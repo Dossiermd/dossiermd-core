@@ -152,7 +152,7 @@ struct AssistantStreamEvent: Codable, Hashable {
 // named by the group key), "conditions" (a body-system checklist → conditions[]), "list" (a
 // repeatable entry built from `entry_fields` → the answers list named by the group key).
 //
-// NOTE: the public unauthenticated fill flow (IntakeShareMeta / the /shared/intake endpoints)
+// NOTE: the public unauthenticated fill flow (IntakeShareMeta / the /capabilities/intake endpoints)
 // is a browser-only surface — iOS mints + shares the link instead (like Android), so those
 // DTOs (IntakeShareMeta, IntakePublicSubmitResult) are intentionally omitted here.
 
@@ -493,6 +493,8 @@ struct VoiceApplyRequest: Codable, Hashable {
     // (`VoiceApplyRequest.sealedJournal`); `journal_text` is then left out.
     // TWIN: Android data/ApiModels.kt ↔ web lib/api.ts sealVoiceJournalAction.
     var encrypted_text: String? = nil
+    // The sealed text replaces the day's prose, so this names the entry it was built on.
+    var journal_expected_updated_at: String? = nil
     var symptom_kind: String? = nil
     var severity: Int? = nil
     var ongoing: Bool? = nil

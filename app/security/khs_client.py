@@ -23,11 +23,10 @@ import httpx
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi import HTTPException
 
 from app.config import get_settings
-from app.security.kms import KEY_SERVICE_IDLE_SECONDS
+from app.security.kms import KEY_SERVICE_IDLE_SECONDS, busy_refusal
 from app.security.opaque import (
     hash_to_p256_scalar,
     oprf_evaluate,
@@ -126,13 +125,16 @@ class KhsClient:
     async def _call(
         self, method: str, path: str, body: dict[str, object] | None = None
     ) -> dict[str, Any]:
-        """One request to the key service; any failure is the same 503. The log line carries the
-        error type and status only: an httpx message can quote the URL."""
+        """One request to the key service. A budget refusal is ``KMSBusy``, which keeps the wait;
+        any other failure is the same 503. The log line carries the error type and status only:
+        an httpx message can quote the URL."""
         client = await self._http()
         try:
             resp = await client.request(
                 method, f"{self._base_url()}{path}", json=body, headers=self._headers()
             )
+            if (busy := busy_refusal(resp)) is not None:
+                raise busy
             resp.raise_for_status()
         except httpx.HTTPError as exc:
             code = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
@@ -327,13 +329,6 @@ class KhsClient:
             int(data["expires_at"]),
             base64.b64decode(str(data["public_key"])),
         )
-
-    def local_identity_public_key(self) -> bytes:
-        master = get_settings().khs_seed_bytes()
-        sk = Ed25519PrivateKey.from_private_bytes(
-            _hkdf32(master, b"dossiermd-khs-identity-ed25519-v1")
-        )
-        return sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
 
     def sign_local_epoch(
         self, *, kid: str, issued_at: int, expires_at: int, epoch_public_key: bytes

@@ -41,7 +41,6 @@ from app.schemas.sessions import CHANGE_ID_SENT, RequestId
 from app.schemas.sessions import BrowserContextBegin as BrowserContextBegin
 from app.schemas.sessions import BrowserContextOut as BrowserContextOut
 from app.schemas.sessions import BrowserContextRead as BrowserContextRead
-from app.schemas.sessions import BrowserLegacyExchangeRequest as BrowserLegacyExchangeRequest
 from app.schemas.sessions import BrowserLogoutRequest as BrowserLogoutRequest
 from app.schemas.sessions import (
     BrowserRefreshRequest as BrowserRefreshRequest,
@@ -329,8 +328,8 @@ class SigninLinkRequest(BaseModel):
 
 
 class SigninLinkExchangeRequest(BaseModel):
-    """The pasted sign-in code. The mailed raw ``token`` here is retired (410); a mailed
-    link opens through ``POST /capabilities/open`` and ``/capabilities/signin/exchange``."""
+    """The pasted sign-in code. A mailed link opens through ``POST /capabilities/open``
+    and ``/capabilities/signin/exchange``."""
 
     email: NormalizedEmail
     code: str = Field(min_length=1, max_length=64, repr=False)
@@ -387,6 +386,7 @@ class TwoFACodeRequest(OwnerProofRequest):
     # A 6-digit TOTP, or a recovery code (128-bit → 35 chars incl. dashes; legacy 9-char
     # codes still accepted).
     code: str = Field(min_length=4, max_length=64)
+    change_id: RequestId | None = Field(default=None, description=CHANGE_ID_SENT, repr=False)
 
 
 class TwoFAEnableRequest(TwoFACodeRequest):
@@ -500,7 +500,7 @@ class DeviceOut(BaseModel):
     created_at: datetime.datetime
     last_seen_at: datetime.datetime
     last_ip: str | None = None
-    ip_source: Literal["direct", "caddy", "app_platform", "tailnet", "unavailable"] | None = None
+    ip_source: Literal["direct", "caddy", "app_platform", "unavailable"] | None = None
     os_name: str | None = None
     browser_name: str | None = None
     current: bool = False
@@ -994,6 +994,14 @@ class UsagePlanSummaryOut(BaseModel):
     manage_available: bool
 
 
+class UploadLimitsOut(BaseModel):
+    """What the server accepts in one document or scan upload."""
+
+    file_bytes: int
+    total_bytes: int  # every file of one scan/folder upload together
+    files: int
+
+
 class UsageOut(BaseModel):
     """A unit's quota usage and coding preference (Settings → plan & usage)."""
 
@@ -1003,6 +1011,7 @@ class UsageOut(BaseModel):
     user_seats: int | None = None  # None == unlimited
     storage_used_bytes: int
     storage_quota_bytes: int | None  # None == unlimited
+    upload_limits: UploadLimitsOut
     preferred_taxonomy: TaxonomySystem
     default_private: bool = False
     nutrition_units: NutritionUnits = NutritionUnits.metric
@@ -1732,8 +1741,12 @@ class VoiceApplyRequest(BaseModel):
     journal_tags: list[ClinicalText] = Field(default_factory=list, max_length=10)
     journal_text: str | None = Field(default=None, max_length=2000)
     # Client-sealed diary prose (same 0x04 form as ``JournalEntryUpsert.encrypted_text``). The
-    # server cannot append to sealed prose, so the client sends the day's WHOLE sealed text.
+    # server cannot append to sealed prose, so the client sends the day's WHOLE sealed text and,
+    # because that replaces the day's prose, the `updated_at` of the entry it was built on (null:
+    # no entry was saved). A mismatch is 409 `journal_entry_conflict`. Two notes for one day in a
+    # batch both name the version saved before the batch.
     encrypted_text: str | None = Field(default=None, max_length=24_000)
+    journal_expected_updated_at: datetime.datetime | None = None
     symptom_kind: str | None = Field(default=None, max_length=40)
     severity: int | None = Field(default=None, ge=0, le=10)
     ongoing: bool | None = None
@@ -1846,8 +1859,7 @@ class InvitationOut(BaseModel):
 
 
 class InvitationAcceptStartRequest(BaseModel):
-    """Empty: the X-Capability-Handle header carries the opened invitation offer (the raw
-    body ``token`` is retired)."""
+    """Empty: the X-Capability-Handle header carries the opened invitation offer."""
 
 
 class InvitationProofSentOut(VerificationSentOut):
@@ -1857,8 +1869,7 @@ class InvitationProofSentOut(VerificationSentOut):
 class InvitationVerifyRequest(BaseModel):
     """The X-Capability-Handle header names the offer. An offer handle needs the body's
     challenge and emailed code; a proof handle supplies both, so only the password (and an
-    optional matching ``challenge_id`` hint) remains. The raw body ``invite_token`` and
-    link ``proof_token`` are retired (410)."""
+    optional matching ``challenge_id`` hint) remains."""
 
     challenge_id: uuid.UUID | None = None
     password: str = Field(min_length=12, max_length=1024)
@@ -1889,7 +1900,7 @@ class InvitationVerifiedOut(
 
 class RegisterAndAcceptRequest(BaseModel):
     """Create a brand-new login from an emailed invite link and join in one step. The
-    X-Capability-Handle header carries the opened offer (the body ``token`` is retired)."""
+    X-Capability-Handle header carries the opened offer."""
 
     password: str = Field(
         description="12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.",
@@ -1908,7 +1919,7 @@ class RegisterAndGraduateRequest(BaseModel):
     """Create a brand-new login from a *graduation* invite link and move the named person
     out into their own family in one step. The name always comes from the person record,
     so there is nothing else to supply. The X-Capability-Handle header carries the opened
-    offer (the body ``token`` is retired)."""
+    offer."""
 
     password: str = Field(
         description="12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.",
@@ -2058,8 +2069,7 @@ class CapabilitySigninExchangeRequest(BaseModel):
 
 class CapabilityInvitationAcceptRequest(BaseModel):
     """An offer handle needs the challenge and the emailed code; a proof handle supplies
-    both (an optional ``challenge_id`` hint must match it). The raw body link
-    ``proof_token`` is retired (410)."""
+    both (an optional ``challenge_id`` hint must match it)."""
 
     model_config = ConfigDict(extra="forbid")
     challenge_id: uuid.UUID | None = None
@@ -2152,6 +2162,16 @@ class ConnectionOut(BaseModel):
     other_family_name: str
     relationship_label: str | None
     created_at: datetime.datetime
+
+
+class ConnectionRevokeOut(ConnectionOut):
+    """A connection just ended, with what keeping the other unit's people could not keep."""
+
+    relationships_not_kept: int = Field(
+        description="Family links that keeping the other unit's people had to leave out, between "
+        "people who are still in the tree: someone in the link stays through another connected "
+        "unit, or the unit's own record of the link differs. 0 when nobody was asked to be kept."
+    )
 
 
 class MemberLinkPropose(BaseModel):
@@ -2378,6 +2398,10 @@ class HereditaryRiskItem(BaseModel):
     may be predisposed to. Shown on the person's profile."""
 
     title: str
+    # The record's catalogue code, so clients can group two titles of one condition. Null when
+    # uncoded and on the physician report, which needs only the title.
+    code_system: str | None = None
+    code: str | None = None
     relative_id: uuid.UUID
     # Null on the physician report — a third-party relative's name is dropped on egress
     # (data minimisation). Present in the authenticated owner view.
@@ -2459,12 +2483,6 @@ class ConnectedTreeResponse(BaseModel):
     # True when the traversal stopped at max_units with more linked households reachable — the
     # tree is partial and clients must say so. Never a count of what was left out.
     truncated: bool = False
-
-
-class ShareCreate(BaseModel):
-    recipient_family_id: uuid.UUID = Field(
-        description="A unit you have an accepted connection with."
-    )
 
 
 class SharedRecordSummary(BaseModel):
@@ -2562,30 +2580,6 @@ class SearchResults(BaseModel):
     query: str
     hits: list[SearchHit]
     truncated: bool = False  # True if record scanning hit its bound (refine the query)
-
-
-class SharedRecordContent(BaseModel):
-    """A decrypted shared record, with provenance for clinical family history."""
-
-    id: uuid.UUID
-    owner_family_id: uuid.UUID
-    source_member_id: uuid.UUID
-    status: ShareStatus
-    record_type: RecordType
-    date_precision: Literal["day", "year", "unknown"] | None = None
-    occurred_on: datetime.date | None
-    occurred_year: int | None = None
-    occurred_on_approximate: bool = False
-    title: str
-    body: str | None
-    is_hereditary: bool
-    inheritance_pattern: InheritancePattern | None
-    owner_family_name: str | None
-    source_member_name: str | None
-    shared_at: str
-    # Age at onset; older payloads carry none and read unknown.
-    onset_age_years: int | None = None
-    onset_age_precision: Literal["years", "approximate", "unknown"] = "unknown"
 
 
 class SharingPolicyOut(BaseModel):
@@ -3426,6 +3420,9 @@ class ReportMeasurementItem(BaseModel):
     # report skips those rather than failing to assemble the whole report.
     value: float | None = None
     value2: float | None = None
+    # False: another source supplies that day's steps, calories or other per-day total
+    # (ADR-0076), so a chart that adds the readings up must leave this one out.
+    counted_in_day_total: bool = True
 
 
 # Where a lab result's reference range came from: printed on the report, typed by the person,
@@ -3799,6 +3796,25 @@ _MAX_RECURRENCE_INTERVAL_DAYS = 366
 _MAX_RECURRENCE_INTERVAL_OTHER = 120
 
 
+def _event_timezone(value: str | None) -> str | None:
+    if value is not None and not is_valid_timezone(value):
+        raise ValueError("unknown timezone")
+    return value
+
+
+# The zone an event's ``scheduled_time`` is a wall clock in.
+EventTimezone = Annotated[str | None, AfterValidator(_event_timezone)]
+_EVENT_TIMEZONE_NOTE = (
+    "IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a "
+    "reminder is delivered by day, not at its time."
+)
+
+
+_EVENT_IS_REMINDER_NOTE = (
+    "For event_type 'other': a custom reminder, not an appointment. Ignored for other types."
+)
+
+
 def _check_recurrence_interval(interval: int | None, unit: RecurrenceUnit | None) -> None:
     if interval is None:
         return
@@ -3818,6 +3834,7 @@ class EventCreate(BaseModel):
     event_type: EventType = EventType.appointment
     scheduled_for: datetime.date
     scheduled_time: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}$")
+    timezone: EventTimezone = Field(default=None, max_length=64, description=_EVENT_TIMEZONE_NOTE)
     title: ClinicalText
     notes: ClinicalText | None = None
     location: ClinicalText | None = None
@@ -3832,6 +3849,7 @@ class EventCreate(BaseModel):
     custom_metric: str | None = Field(default=None, max_length=60)
     # For event_type=assessment: which questionnaire this reminder re-takes (catalog key).
     questionnaire_key: str | None = Field(default=None, max_length=40)
+    is_reminder: bool | None = Field(default=None, description=_EVENT_IS_REMINDER_NOTE)
 
     @model_validator(mode="after")
     def _bound_recurrence(self) -> EventCreate:
@@ -3843,6 +3861,7 @@ class EventUpdate(BaseModel):
     event_type: EventType | None = None
     scheduled_for: datetime.date | None = None
     scheduled_time: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}$")
+    timezone: EventTimezone = Field(default=None, max_length=64, description=_EVENT_TIMEZONE_NOTE)
     title: ClinicalText | None = None
     notes: ClinicalText | None = None
     location: ClinicalText | None = None
@@ -3856,8 +3875,11 @@ class EventUpdate(BaseModel):
     metric_type: MetricType | None = None
     custom_metric: str | None = Field(default=None, max_length=60)
     questionnaire_key: str | None = Field(default=None, max_length=40)
+    is_reminder: bool | None = Field(default=None, description=_EVENT_IS_REMINDER_NOTE)
 
-    @field_validator("event_type", "scheduled_for", "title", "reminder_days_before", "status")
+    @field_validator(
+        "event_type", "scheduled_for", "title", "reminder_days_before", "status", "is_reminder"
+    )
     @classmethod
     def _required_fields_not_null(
         cls, value: EventType | EventStatus | datetime.date | str | int | None
@@ -3889,8 +3911,13 @@ class EventOut(BaseModel):
     # surfaces (widgets, watch) show a neutral title when true.
     effective_private: bool = Field(default=False, json_schema_extra={"readOnly": True})
     event_type: EventType
+    is_reminder: bool = Field(
+        default=False,
+        description="A reminder (a self-logging type or a custom one), not an appointment.",
+    )
     scheduled_for: datetime.date
     scheduled_time: str | None
+    timezone: str | None = Field(default=None, description=_EVENT_TIMEZONE_NOTE)
     status: EventStatus
     completed_on: datetime.date | None
     recurrence_interval: int | None
@@ -3908,6 +3935,14 @@ class EventOut(BaseModel):
     # Email-in document link and opaque ICS UID hash (Tier-0).
     document_id: uuid.UUID | None = None
     external_uid_hash: str | None = None
+    # When this event's reminder is due; null once the event is resolved. The day is civil, in the
+    # event's zone, else the account's, else ``viewer_tz``, else UTC.
+    reminder_due_at: datetime.datetime | None = Field(
+        default=None, json_schema_extra={"readOnly": True}
+    )
+    reminder_due_on: datetime.date | None = Field(
+        default=None, json_schema_extra={"readOnly": True}
+    )
     created_at: datetime.datetime
 
 
@@ -4701,6 +4736,17 @@ class MeasurementOut(BaseModel):
     )
 
 
+class MeasurementIndexOut(BaseModel):
+    """Which series a person has, from the last 90 days."""
+
+    complete: bool = Field(description="Whether `readings` holds every reading of the 90 days.")
+    readings: list[MeasurementOut] = Field(
+        description="Ascending by time. When not complete: the first and the newest nine readings "
+        "of every series, the newest in each unit, and every weight, height, waist or hip "
+        "reading left out of calculations."
+    )
+
+
 class MetricRangeUpsert(BaseModel):
     """Set (create or replace) one person's reference range for a metric. Omitting all
     of low/high/target is rejected — to revert to the built-in default, DELETE the row."""
@@ -5122,6 +5168,10 @@ class JournalEntryUpsert(BaseModel):
     # join — the association is as sensitive as the entry). Validated against the member's
     # own records on write.
     record_ids: list[uuid.UUID] = Field(default_factory=list)
+    # The `updated_at` of the saved entry this write replaces, as the client read it. Null (or
+    # absent) means no entry was saved: the write may create the day but never replace one. A
+    # mismatch is 409 `journal_entry_conflict`, so a stale save can't erase newer text.
+    expected_updated_at: datetime.datetime | None = None
 
 
 class JournalEntryOut(BaseModel):
@@ -5134,6 +5184,8 @@ class JournalEntryOut(BaseModel):
     mood: int | None = None
     tags: list[str] = []
     record_ids: list[uuid.UUID] = []
+    # The revision a save sends back as `expected_updated_at`. Null only when unknown (an archive).
+    updated_at: datetime.datetime | None
 
 
 class JournalVisibilityUpdate(BaseModel):
@@ -7063,9 +7115,12 @@ class CaregiverMemberRow(BaseModel):
     # Non-private lab RESULTS collected in the same lab window — the denominator for
     # abnormal_labs_recent (0 == no labs on record in the window, not "all normal").
     labs_recent: int = 0
-    # Real (non-self-log) calendar events for this person, scheduled or completed, any date —
-    # 0 == no appointments on record at all.
+    # This person's appointments, scheduled or completed, any date — 0 == none on record at all.
     appointments_tracked: int = 0
+    # The newest non-private lab result and attended appointment, whatever their age. Null says
+    # nothing to show, not that none exist: a private one is never hinted at.
+    last_lab_on: datetime.date | None = None
+    last_appointment_on: datetime.date | None = None
     supplements_tracked: int = 0  # active supplements/meds with a measurable schedule
     supplements_assessed: int = Field(default=0, ge=0)
     supplements_unassessed: int = Field(default=0, ge=0)
@@ -7228,34 +7283,6 @@ class RecordUpdate(BaseModel):
         return _require_non_null(value)
 
 
-class CatalogRepairStatusOut(BaseModel):
-    """Operational current/last-pass counts; private candidates have not been inspected."""
-
-    repair_key: Literal["condition_catalog_tree_nut_v1"] = "condition_catalog_tree_nut_v1"
-    version: Literal[1] = 1
-    phase: Literal["pending", "rows", "complete", "paused"] = "pending"
-    scanned: int = Field(default=0, ge=0)
-    changed: int = Field(default=0, ge=0)
-    ambiguous: int = Field(default=0, ge=0)
-    private_skipped: int = Field(default=0, ge=0)
-    unresolved: int = Field(default=0, ge=0)
-    counts_complete: bool = False
-    busy: bool = False
-    unavailable: bool = False
-
-
-class CatalogRepairNotFoundOut(BaseModel):
-    detail: Literal["record not found"] = "record not found"
-
-
-class CatalogRepairConflictDetail(BaseModel):
-    code: Literal["catalog_repair_ambiguous"] = "catalog_repair_ambiguous"
-
-
-class CatalogRepairConflictOut(BaseModel):
-    detail: CatalogRepairConflictDetail
-
-
 class ConditionExistsDetail(BaseModel):
     code: Literal["condition_exists"] = "condition_exists"
     message: str
@@ -7316,7 +7343,6 @@ class RecordOut(BaseModel):
     # Derived from the reserved detail keys; missing or malformed reads unknown.
     onset_age_years: int | None = None
     onset_age_precision: OnsetPrecision = "unknown"
-    catalog_repair_status: Literal["available", "needs_review"] | None = None
 
 
 # --- Health-history intake -----------------------------------------------------------

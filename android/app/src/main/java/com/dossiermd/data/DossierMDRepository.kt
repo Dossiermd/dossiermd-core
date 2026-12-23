@@ -8,17 +8,18 @@ import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.data.offline.OfflineReplay
 import com.dossiermd.data.offline.OfflineVault
+import com.dossiermd.data.offline.SavedCopyUnreadableException
 import com.dossiermd.data.offline.VaultDatasets
 import com.dossiermd.data.offline.VaultKey
 import com.dossiermd.data.offline.VaultSync
 import com.dossiermd.health.HealthConnectManager
 import com.dossiermd.health.ScreenTimeManager
-import com.google.gson.Gson
 import java.io.IOException
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,6 +36,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody.Companion.toResponseBody
+import com.dossiermd.ui.PendingTrackStore
+import com.dossiermd.ui.WorkoutDraftStore
 
 /** Twin: iOS FlagResolution and web FeatureFlagState.status. */
 enum class FlagResolution { PENDING, ERROR, RESOLVED }
@@ -370,7 +373,8 @@ class DossierMDRepository(
     private fun wrapOffline(service: ApiService): ApiService =
         vault?.let {
             OfflineFallbackApi(KnownOfflineApi.wrap(service), it,
-                publication = { synchronized(vaultSweepLock) { vaultPublication } })
+                publication = { synchronized(vaultSweepLock) { vaultPublication } },
+                changed = ::refreshVaultDataset)
         } ?: service
 
     private companion object {
@@ -387,6 +391,9 @@ class DossierMDRepository(
         // app-foreground AND every background worker pass — don't re-GET the 11 datasets
         // more often than this.
         const val VAULT_REFRESH_MIN_INTERVAL_MS = 5 * 60_000L
+
+        /** Waits before a failed top-up of one offline dataset is tried again. */
+        val VAULT_TOP_UP_RETRY_MS = listOf(2_000L, 8_000L, 30_000L)
     }
     /**
      * The widget's saved policy status (status, band, target, summary delta)
@@ -411,6 +418,7 @@ class DossierMDRepository(
         vault?.onSummariesRetired = { _, familyId ->
             CoroutineScope(Dispatchers.IO).launch { owner.get()?.retireWidgetPolicyStatus(familyId) }
         }
+        vault?.unsentWork = { kept -> owner.get()?.let { repo -> kotlinx.coroutines.runBlocking { repo.unsentWork(kept) } }.orEmpty() }
         refreshClients?.let { tokens.configureRefresh(it.refreshService, it.baseUrl) }
         tokens.onReservedSessionFinalized = {
             owner.get()?.appContext?.let { context ->
@@ -469,46 +477,6 @@ class DossierMDRepository(
         reviewToken: String?,
         stepUpToken: String? = null,
     ): HubShareResult = mintHubShare(api, familyId, memberId, hubId, windowDays, expiresInDays, passwordProtect, recipientEmail, reviewToken, stepUpToken)
-
-    /** Explicit saved-record repair; never queued. Twin: iOS repairCatalogRecord, web RecordDetailDialog. */
-    suspend fun repairCatalogRecord(familyId: String, recordId: String): RecordOut {
-        if (com.dossiermd.ui.OfflineState.offline) throw IOException("Catalogue correction needs a connection")
-        val service = rawApi
-        val generation = tokens.sessionOwnerGeneration()
-        val stamp = vault?.scopeStamp()
-        val publication = synchronized(vaultSweepLock) { vaultPublication }
-        fun requireCurrent() {
-            if (rawApi !== service || tokens.sessionOwnerGeneration() != generation || !publication.active ||
-                (stamp != null && (stamp.scope?.second != familyId || vault?.scopeStamp() != stamp))) {
-                throw kotlinx.coroutines.CancellationException("Record scope changed")
-            }
-        }
-        requireCurrent()
-        val updated = service.repairCatalogRecord(familyId, recordId)
-        currentCoroutineContext().ensureActive()
-        requireCurrent()
-        // A failed refresh leaves the sheet and previous snapshot available for a safe retry.
-        val records = service.records(familyId)
-        currentCoroutineContext().ensureActive()
-        requireCurrent()
-        withContext(Dispatchers.IO) {
-            val published = tokens.withSessionGeneration(generation) {
-                publication.publish {
-                    vault?.let { v -> synchronized(v) {
-                        requireCurrent()
-                        if (stamp != null) {
-                            v.requireScope(stamp)
-                            com.dossiermd.data.offline.RecordExplanationCache(v).removeSource(stamp, SourceRef(recordId, SourceKind.record))
-                            v.write(stamp.scope!!.first, familyId, VaultDatasets.RECORDS, gson.toJson(records))
-                        }
-                    } }
-                }
-            }
-            if (!published) throw kotlinx.coroutines.CancellationException("Record session changed")
-        }
-        requireCurrent()
-        return updated
-    }
 
     suspend fun openRecordExplanation(family: String, source: SourceRef) = RecordExplanationAccess(rawApi, vault).open(family, source)
     suspend fun readRecordExplanation(family: String, id: String) = RecordExplanationAccess(rawApi, vault).read(family, id)
@@ -611,43 +579,47 @@ class DossierMDRepository(
         }
     }
 
+    /** Every sign-in and sign-up is saved here. Its password must never be sent, and that is
+     *  recorded first, so no saved session is ever without the mark. Not cancellable once begun:
+     *  a caller that is timed out meanwhile must learn the login that was saved, to give it up.
+     *  TWIN: iOS `saveSignIn`. */
+    private suspend fun saveSignIn(pair: TokenPair, login: Int): Int {
+        currentCoroutineContext().ensureActive()
+        return withContext(kotlinx.coroutines.NonCancellable) {
+            com.dossiermd.security.VaultCustody.markZeroKnowledgeAccount(appContext)
+            tokens.save(pair, login)
+        }
+    }
+
     /**
      * After a sign-in saved its session: authenticate the server's keys, then unwrap this account's
      * vault keys with [muk] (the caller zeroizes it). Fail closed (and the swallowed-unlock
      * finding): on a refusal, a failure or a cancellation the session just saved is given up, so
      * nothing is stored, cached or sealed for that server and the reason reaches the sign-in form
      * (a kept session would open the app with a locked vault and no explanation).
+     * [login] is the one that save began: nothing is stored or given up once another took its place.
      * TWIN: iOS Data/DossierMDRepository.swift.
      */
-    private suspend fun unlockVaultAfterSignIn(muk: ByteArray) {
+    private suspend fun unlockVaultAfterSignIn(muk: ByteArray, login: Int) {
         try {
-            val lockEnabled = tokens.biometricEnabled() || tokens.pinLockEnabled()
-            val vk = rawApi.vaultKeys()
-            requireServerKeysVerified(vk.vault_epoch)
-            com.dossiermd.security.VaultCustody.unlockFromVaultKeys(
-                vk,
-                muk,
-                context = appContext,
-                appLockEnabled = lockEnabled,
-            )
-            onVaultUnlocked()
-            // An email change left a 72-hour recovery copy under the old address: seal it again
-            // now the keys are open. Twin of web `resealRecoveryCopiesInBackground` (lib/api.ts).
-            if (vk.family_keys.orEmpty().any { it.recovery_escrow_stale }) {
-                val origin = activeBaseUrl
-                vaultScope.launch {
-                    com.dossiermd.security.VaultCustody.resealStaleRecoveryCopies(
+            val vk = tokens.duringLogin(login) {
+                val lockEnabled = tokens.biometricEnabled() || tokens.pinLockEnabled()
+                val vk = rawApi.vaultKeys()
+                requireServerKeysVerified(vk.vault_epoch)
+                tokens.whileLogin(login) {
+                    com.dossiermd.security.VaultCustody.unlockFromVaultKeys(
                         vk,
-                        origin,
-                        email = { rawApi.me().email },
-                        pubRecovery = { rawApi.vaultEpoch().pub_recovery },
-                        send = { setStrictTno(it) },
+                        muk,
                         context = appContext,
+                        appLockEnabled = lockEnabled,
                     )
                 }
+                vk
             }
+            onVaultUnlocked()
+            resealRecoveryCopiesInBackground(vk, login)
         } catch (error: Exception) {
-            withContext(kotlinx.coroutines.NonCancellable) { runCatching { abandonSignIn() } }
+            withContext(kotlinx.coroutines.NonCancellable) { runCatching { abandonSignIn(login) } }
             throw when {
                 error is kotlinx.coroutines.CancellationException -> error
                 // Pin refusals carry their own copy; a first-use server asks the person.
@@ -658,6 +630,258 @@ class DossierMDRepository(
                 OfflinePolicy.isUnreachable(error) -> error
                 else -> VaultUnlockFailedException()
             }
+        }
+    }
+
+    /** An email change left a 72-hour recovery copy under the old address: seal it again now the
+     *  keys are open, for as long as [login] lasts. Twin of web `resealRecoveryCopiesInBackground`
+     *  (lib/api.ts). */
+    private fun resealRecoveryCopiesInBackground(vk: VaultKeysOut, login: Int) {
+        if (vk.family_keys.orEmpty().none { it.recovery_escrow_stale }) return
+        val origin = activeBaseUrl
+        vaultScope.launch {
+            tokens.duringLogin(login) {
+                com.dossiermd.security.VaultCustody.resealStaleRecoveryCopies(
+                    vk,
+                    origin,
+                    email = { rawApi.me().email },
+                    pubRecovery = { rawApi.vaultEpoch().pub_recovery },
+                    // Past this check the send is not cancellable.
+                    send = { currentCoroutineContext().ensureActive(); setStrictTno(it) },
+                    context = appContext,
+                )
+            }
+        }
+    }
+
+    private suspend fun appLockArmed() = tokens.biometricEnabled() || tokens.pinLockEnabled()
+
+    /**
+     * Open this login's keys again with the password, keeping the session: a family's keys changed
+     * ([VaultUnlockPrompt]). Nothing here ends the session, whatever fails: signing out would
+     * delete the entries waiting to be sent. False when the server has no copy of [familyId]'s keys
+     * for this login; a stored copy settles the prompt itself.
+     * TWIN: web `api.unlockVaultInPlace` ↔ iOS `DossierMDRepository.unlockVaultInPlace`.
+     */
+    suspend fun unlockVaultInPlace(familyId: String, email: String, password: String, secretKey: String?): Boolean =
+        withContext(Dispatchers.Default) {
+            val login = tokens.loginGeneration()
+            val generation = tokens.sessionOwnerGeneration()
+            // What can fail without the password comes first: a started proof is charged as an attempt.
+            val vk = rawApi.vaultKeys()
+            requireServerKeysVerified(vk.vault_epoch)
+            val (proof, muk) = com.dossiermd.security.OpaqueAccount.reauthProofAndKey(email, password, secretKey) {
+                rawApi.opaqueReauthStart(OpaqueProofStartIn(ke1 = it))
+            }
+            try {
+                // Clears the charged attempt. The keys open without it.
+                try {
+                    rawApi.opaqueReauthFinish(OpaqueLoginFinishIn(proof.ceremonyId, proof.ke3))
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                }
+                val lockEnabled = appLockArmed()
+                // Storing the keys closes the dialog that started this, so the rest must not end with it.
+                withContext(kotlinx.coroutines.NonCancellable) {
+                    // Not into a phone that was locked, or a login that ended, while this ran.
+                    val current = tokens.withSessionGeneration(generation) {
+                        com.dossiermd.security.VaultCustody.unlockFromVaultKeys(vk, muk, appContext, lockEnabled)
+                    }
+                    if (!current) throw kotlinx.coroutines.CancellationException("Session changed")
+                    keepNewVaultKeys()
+                    resealRecoveryCopiesInBackground(vk, login)
+                }
+            } finally {
+                com.dossiermd.security.TnoCrypto.zeroize(muk)
+            }
+            val copy = vk.family_keys.orEmpty().firstOrNull { it.family_id.equals(familyId, ignoreCase = true) }
+            val held = com.dossiermd.security.VaultCustody.heldKeyEpoch(familyId)
+            copy != null && held != null && held >= copy.key_epoch
+        }
+
+    /** New family keys are in memory: put them behind the app lock too, and let what waited go on.
+     *  A failed seal costs one more password prompt after the next app unlock, nothing else. */
+    private suspend fun keepNewVaultKeys() {
+        try {
+            if (appLockArmed()) tokens.resealVaultCustody()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+        }
+        onVaultUnlocked()
+        com.dossiermd.ui.OfflineState.refreshReads()
+    }
+
+    /**
+     * Ask for a key change of [familyId] ([FamilyKeyChange]). The password opens the owner's own
+     * keys here (they sign the new copies) and its proof rides the request; the password itself is
+     * never sent. Afterwards the attempt is [FamilyKeyChange.pending], also when the answer was
+     * lost: the next status read tells which.
+     * TWIN: web lib/familyKeyChange.ts `requestKeyChange` ↔ iOS `requestFamilyKeyChange`.
+     */
+    suspend fun requestFamilyKeyChange(
+        familyId: String,
+        email: String,
+        password: String,
+        secretKey: String?,
+        secondFactor: suspend () -> com.dossiermd.ui.SecondFactor,
+    ) = withContext(Dispatchers.Default) {
+        val login = tokens.loginGeneration()
+        val generation = tokens.sessionOwnerGeneration()
+        val notPrepared = com.dossiermd.ui.KeyChangeCopy.NOT_PREPARED
+        fun refuse(): Nothing = throw com.dossiermd.security.OpaqueAccount.Refusal(notPrepared)
+
+        // Everything that can fail without the password comes before it: a started proof is
+        // charged as an attempt until the request that carries it is accepted.
+        val vk = rawApi.vaultKeys()
+        val roster = rawApi.memberPublicKeys(familyId)
+        val server = rawApi.vaultEpoch()
+        val family = vk.family_keys.orEmpty().firstOrNull { it.family_id == familyId } ?: refuse()
+        if (vk.has_secret_key && secretKey.isNullOrBlank()) {
+            throw com.dossiermd.security.OpaqueAccount.Refusal("This account also needs its Secret Key to confirm your password.")
+        }
+        if ((com.dossiermd.security.VaultCustody.heldKeyEpoch(familyId) ?: 0) < family.key_epoch) {
+            tokens.withSessionGeneration(generation) { VaultUnlockPrompt.raise(familyId, family.key_epoch) }
+            throw FamilyKeyChange.OldKeysException()
+        }
+        // A family without a 72-hour copy does not gain one here.
+        val pubRecovery = server.pub_recovery?.takeIf { it.isNotBlank() && family.recovery_escrow_active && !family.strict_tno }
+        requireServerKeysVerified(server.epoch, pubRecovery)
+        val recoveryKey = pubRecovery?.let(com.dossiermd.security.TnoCrypto::b64uDecode)
+        recoveryKey?.let {
+            com.dossiermd.security.VaultCustody.verifyRecoveryKeyAgainstPin(activeBaseUrl ?: refuse(), it, appContext)
+        }
+
+        val (proof, muk) = com.dossiermd.security.OpaqueAccount.reauthProofAndKey(email, password, secretKey) {
+            rawApi.opaqueReauthStart(OpaqueProofStartIn(ke1 = it))
+        }
+        val made = try {
+            val keys = com.dossiermd.security.OpaqueAccount.openUserKeys(vk, muk)
+            try {
+                FamilyKeyChange.build(familyId, vk.user_id, email, family.key_epoch + 1, roster, keys.xwingSeed, keys.edSeed, recoveryKey)
+            } finally {
+                keys.wipe()
+            }
+        } catch (_: Exception) {
+            refuse()
+        } finally {
+            com.dossiermd.security.TnoCrypto.zeroize(muk)
+        }
+
+        val mine = FamilyKeyChange.Pending(familyId, java.util.UUID.randomUUID().toString(), made.recoveryPhrase, false, vk.user_id, made.bundle)
+        val grant: String
+        val body: FamilyKeyChangeIn
+        try {
+            val factor = secondFactor()
+            // Both sealed headers name the access token, so it is renewed now and not on the way.
+            if (refreshAccess(reusePublished = false) != RefreshOutcome.OK) throw java.io.IOException("DossierMD is offline")
+            val bearer = tokens.accessToken() ?: throw java.io.IOException("DossierMD is offline")
+            val path = "/families/$familyId/key-change"
+            grant = com.dossiermd.security.VaultCustody.grantHeaderForRequest(
+                path, "POST", bearer, activeBaseUrl, appContext, includePrivate = true, includeBlindSeeds = true,
+            ) ?: refuse()
+            val newKeys = com.dossiermd.security.VaultCustody.sealForServer(made.bundle, path, "POST", bearer, activeBaseUrl, appContext) ?: refuse()
+            body = FamilyKeyChangeIn(
+                attempt_id = mine.attemptId,
+                new_keys = newKeys,
+                new_pub_vault_sig = made.pubVaultSig,
+                new_pub_vault_private_sig = made.pubVaultPrivateSig,
+                member_copies = made.copies,
+                recovery_wrapped = made.recoveryWrapped,
+                recovery_hsm_wrapped = made.recoveryHsmWrapped,
+                opaque_ceremony_id = proof.ceremonyId,
+                opaque_ke3 = proof.ke3,
+                totp_code = factor.totpCode,
+                passkey_handle = factor.passkey?.handle,
+                passkey_assertion = factor.passkey?.assertion,
+            )
+            tokens.whileLogin(login) { FamilyKeyChange.publish(mine) }
+        } catch (error: Throwable) {
+            FamilyKeyChange.advance(mine, null) // cancelled just after it was published
+            com.dossiermd.security.VaultCustody.wipeBundle(made.bundle)
+            throw error
+        }
+        // On the repository's scope: leaving the screen must not lose the phrase of a change the
+        // server may already be making.
+        vaultScope.async {
+            var knownBy: Long? = null
+            try {
+                rawApi.requestFamilyKeyChange(familyId, grant, body)
+            } catch (error: Exception) {
+                if (!com.dossiermd.ui.outcomeUnknown(error)) {
+                    FamilyKeyChange.advance(mine, null)
+                    throw error
+                }
+                knownBy = keyChangeClockMs() + FamilyKeyChange.LOST_ANSWER_GRACE_MS
+            }
+            vaultScope.launch { followFamilyKeyChange(mine, login, knownBy) }
+        }.await()
+    }
+
+    private fun keyChangeClockMs() = System.nanoTime() / 1_000_000L
+
+    /**
+     * Follow the attempt to its end, whichever screen is showing. The phrase is dropped only on the
+     * server's word: the attempt failed, or the server no longer tells about it and the family's
+     * keys are not the ones made here. [knownBy] is set when the request's answer was lost.
+     * Nothing is read or adopted while the app is locked.
+     */
+    private suspend fun followFamilyKeyChange(mine: FamilyKeyChange.Pending, login: Int, knownBy: Long?) {
+        var refusedSince: Long? = null
+        while (FamilyKeyChange.pending === mine) {
+            kotlinx.coroutines.delay(FamilyKeyChange.POLL_MS)
+            if (tokens.loginGeneration() != login) { FamilyKeyChange.advance(mine, null); return }
+            val generation = tokens.sessionOwnerGeneration()
+            val readAt = keyChangeClockMs()
+            val attempt = try {
+                if (tokens.accessToken() == null) continue
+                rawApi.familyKeyChange(mine.familyId).attempt.also { refusedSince = null }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                if (!OfflinePolicy.isApiRejection(e, setOf(403, 404))) continue
+                refusedSince = refusedSince ?: readAt
+                null
+            }
+            fun end(message: String) = FamilyKeyChange.advance(mine, null, FamilyKeyChange.Ended(mine.familyId, message))
+            val own = attempt?.takeIf { it.attempt_id == mine.attemptId }
+            if (own?.status == "failed") {
+                end(com.dossiermd.ui.KeyChangeCopy.failure(own.error))
+                return
+            }
+            if (own == null) {
+                // Another attempt may have replaced a finished one: the keys themselves tell.
+                val used = try {
+                    mine.isUsed(rawApi.vaultKeys())
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    continue
+                }
+                if (!used) {
+                    val refused = refusedSince
+                    if (refused != null) {
+                        if (readAt - refused >= FamilyKeyChange.REFUSED_READS_MS) end(com.dossiermd.ui.KeyChangeCopy.failure("owner_changed"))
+                    } else if (knownBy == null) {
+                        end(com.dossiermd.ui.KeyChangeCopy.failure(null))
+                    } else if (readAt >= knownBy) {
+                        end(com.dossiermd.ui.KeyChangeCopy.NOT_RECEIVED)
+                    }
+                    continue
+                }
+            } else if (own.status != "done") {
+                continue
+            }
+            val lockEnabled = appLockArmed()
+            // This phone then doesn't ask for the password again; if it fails, the prompt does.
+            val current = tokens.withSessionGeneration(generation) {
+                runCatching {
+                    com.dossiermd.security.VaultCustody.adoptChangedFamilyKeys(mine.userId, mine.bundle, appContext, lockEnabled)
+                }
+            }
+            if (!current) continue // locked meanwhile: again once it is open
+            if (FamilyKeyChange.advance(mine, mine.finished())) keepNewVaultKeys()
         }
     }
 
@@ -678,6 +902,7 @@ class DossierMDRepository(
     }
 
     private suspend fun opaqueLogin(email: String, password: String, secretKey: String?): LoginOutcome {
+        val login = tokens.loginGeneration()
         val state = com.dossiermd.security.TnoCrypto.opaqueClientStartLogin(
             password = password,
             userIdentity = email.lowercase(java.util.Locale.ROOT),
@@ -704,9 +929,7 @@ class DossierMDRepository(
                 com.dossiermd.security.VaultCustody.stashPendingTwofaMuk(muk, r.challenge)
                 return LoginOutcome.Passkey(r.challenge)
             }
-            tokens.save(r.tokenPair())
-            com.dossiermd.security.VaultCustody.markZeroKnowledgeAccount(appContext)
-            unlockVaultAfterSignIn(muk)
+            unlockVaultAfterSignIn(muk, saveSignIn(r.tokenPair(), login))
             return LoginOutcome.Ok(loadSession())
         } finally {
             com.dossiermd.security.TnoCrypto.zeroize(muk)
@@ -802,29 +1025,34 @@ class DossierMDRepository(
      * and the one-time recovery phrase.
      */
     suspend fun finishSignup(pending: PendingSignup, emailCode: String?): RegisterOutcome {
+        val login = tokens.loginGeneration()
         val finishIn = if (emailCode != null) pending.finishIn.copy(email_code = emailCode) else pending.finishIn
         val pair = rawApi.opaqueRegisterFinish(finishIn)
         val phrase = pending.recoveryPhrase
         // The account exists from here on: its one-time recovery phrase is returned whatever
         // happens next, or it would be lost. A session or keys this device could not keep are
-        // dropped (no keys, no session) and the person signs in after saving the phrase.
+        // dropped (no keys, no session) and the person signs in after saving the phrase. So is an
+        // answer that came after another login began or ended, and that login is left alone.
         var keyProblem: String? = null
+        var mine: Int? = null
         val kept = withContext(kotlinx.coroutines.NonCancellable) {
             try {
-                tokens.save(pair)
-                com.dossiermd.security.VaultCustody.markZeroKnowledgeAccount(appContext)
+                val saved = saveSignIn(pair, login)
+                mine = saved
                 val lockEnabled = tokens.biometricEnabled() || tokens.pinLockEnabled()
-                com.dossiermd.security.VaultCustody.storeBundles(
-                    incoming = listOf(pending.bundle),
-                    epoch = pending.epoch,
-                    context = appContext,
-                    appLockEnabled = lockEnabled,
-                )
+                tokens.whileLogin(saved) {
+                    com.dossiermd.security.VaultCustody.storeBundles(
+                        incoming = listOf(pending.bundle),
+                        epoch = pending.epoch,
+                        context = appContext,
+                        appLockEnabled = lockEnabled,
+                    )
+                }
                 true
             } catch (e: Exception) {
                 // The server key check's refusal is a SecurityException; keep its warning.
                 if (e is SecurityException) keyProblem = e.message
-                runCatching { abandonSignIn() }
+                mine?.let { runCatching { abandonSignIn(it) } }
                 false
             } finally {
                 pending.wipe()
@@ -838,6 +1066,7 @@ class DossierMDRepository(
         } catch (_: Exception) {
             null
         }
+        if (tokens.loginGeneration() != mine) return RegisterOutcome(session = null, recoveryPhrase = phrase, signInRequired = true)
         return RegisterOutcome(session = session, recoveryPhrase = phrase)
     }
 
@@ -901,69 +1130,94 @@ class DossierMDRepository(
      */
     suspend fun changePassword(body: ChangePasswordRequest): Unit = credentialChangeLock.withLock {
         // An earlier change with no known outcome first: a second one would replace its ID.
-        if (!settlePasswordChange()) throw IOException("an earlier password change is unsettled")
+        if (!settlePendingChange()) throw IOException("an earlier change is unsettled")
         withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
             sendPasswordChange { id -> api.changePassword(body.copy(change_id = id)) }
         }
     }
 
-    /**
-     * The one send of a password change. Its ID is sealed on this device first
-     * ([TokenStore.beginPasswordChange]), so an unknown outcome is not the end: the next refresh
-     * asks the server, which answers with the session the change issued (a normal return here) or
-     * rules the change out ([PasswordNotChanged]). Still unreachable: the original failure, with the
-     * session, the vault and the unsent queue kept, and every later refresh asks again.
-     * TWIN: web `passwordChange` (shared browserSession.ts) ↔ iOS DossierMDRepository.sendPasswordChange.
-     */
     private suspend fun sendPasswordChange(send: suspend (changeId: String) -> retrofit2.Response<TokenPair>) {
+        sendChange("change-password", com.dossiermd.ui.PASSWORD_NOT_CHANGED) { id ->
+            val r = send(id)
+            when {
+                r.code() == 204 -> throw PasswordChangedWithoutTokens()
+                !r.isSuccessful -> throw retrofit2.HttpException(r)
+            }
+            Unit to (r.body() ?: throw IOException("change-password answer carried no tokens"))
+        }
+    }
+
+    /**
+     * The one send of a change that replaces this device's session. Its ID is sealed on this device
+     * first ([TokenStore.beginChange]), so an unknown outcome is not the end: the next refresh asks
+     * the server, which answers with the session the change issued (null here: saved, but its answer
+     * is gone) or rules the change out ([ChangeNotSaved] with [notSaved]). Still unreachable: the
+     * original failure, with the session, the vault and the unsent queue kept, and every later
+     * refresh asks again. The caller holds [credentialChangeLock] and has settled an earlier change.
+     *
+     * An answer without a pair is accepted only for a legacy login with no opaque session (a prepare
+     * server cut nothing); an opaque login never accepts a metadata-free downgrade.
+     * TWIN: web `recoverableChange` (shared browserSession.ts) ↔ iOS DossierMDRepository.sendChange.
+     */
+    private suspend fun <T : Any> sendChange(
+        label: String,
+        notSaved: String,
+        send: suspend (changeId: String) -> Pair<T, TokenPair?>,
+    ): T? {
         val before = tokens.refreshOwner() ?: throw IOException("no session")
         tokens.beginCredentialChange(before)
         var published = false
         val failure: Exception
         try {
-            val id = tokens.beginPasswordChange(before) ?: throw IOException("session changed")
+            val id = tokens.beginChange(before) ?: throw IOException("session changed")
             try {
-                val r = kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) { send(id) }
-                    ?: throw java.io.InterruptedIOException("change-password timed out")
-                when {
-                    r.code() == 204 -> throw PasswordChangedWithoutTokens()
-                    !r.isSuccessful -> throw retrofit2.HttpException(r)
+                val (result, pair) = kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) { send(id) }
+                    ?: throw java.io.InterruptedIOException("$label timed out")
+                if (pair == null) {
+                    if (before.sessionId != null) throw IOException("$label answer carried no session")
+                    tokens.dropChange(before, id)
+                    return result
                 }
-                val pair = r.body()
-                if (pair == null || pair.access_token.isNullOrBlank() || pair.refresh_token.isNullOrBlank()) {
-                    throw IOException("change-password answer carried no tokens")
+                @Suppress("SENSELESS_COMPARISON") // Gson can leave non-null fields null
+                if (pair.access_token.isNullOrBlank() || pair.refresh_token.isNullOrBlank()) {
+                    throw IOException("$label answer carried no tokens")
                 }
                 published = tokens.publishCredentialPair(before, pair)
-                return
+                if (!published) throw IOException("$label ended with its login")
+                return result
             } catch (e: Exception) {
                 // DossierMD's own refusal, except a 401: the session a committed change replaced
                 // answers 401 too.
                 if (e is retrofit2.HttpException && e.code() in 400..499 && e.code() != 401 &&
                     OfflinePolicy.isApiRejection(e, setOf(e.code()))) {
-                    tokens.dropPasswordChange(before, id)
+                    tokens.dropChange(before, id)
                     throw e
                 }
-                failure = e
+                // Unsettled, a 401 must not read as a refusal of what the person typed.
+                failure = if (e is retrofit2.HttpException && e.code() == 401) IOException("$label outcome unknown", e) else e
             }
         } finally {
             tokens.endCredentialChange(before, published)
         }
-        if (!settlePasswordChange()) throw failure
+        if (!settlePendingChange()) throw failure
         val now = tokens.refreshOwner()
         if (now?.generation != before.generation || before.sessionId == null) throw failure
-        if (now.sessionId == before.sessionId) throw if (authRetry(failure, System.currentTimeMillis() / 1_000.0) != null) failure else PasswordNotChanged()
+        if (now.sessionId == before.sessionId) {
+            throw if (authRetry(failure, System.currentTimeMillis() / 1_000.0) != null) failure else ChangeNotSaved(notSaved)
+        }
+        return null
     }
 
-    /** Ask the server about a password change with no known outcome. False when it stays unknown. */
-    private suspend fun settlePasswordChange(): Boolean = withContext(Dispatchers.IO) {
+    /** Ask the server about a change with no known outcome. False when it stays unknown. */
+    private suspend fun settlePendingChange(): Boolean = withContext(Dispatchers.IO) {
         // The first round may only join a refresh that was already on the wire without the ID.
         repeat(2) {
-            if (tokens.pendingPasswordChange() == null) return@withContext true
+            if (tokens.pendingChange() == null) return@withContext true
             val owner = tokens.refreshOwner() ?: return@withContext false
             try { kotlinx.coroutines.runInterruptible { tokens.refreshSession(owner) } }
             catch (_: IOException) { return@withContext false }
         }
-        tokens.pendingPasswordChange() == null
+        tokens.pendingChange() == null
     }
 
     /**
@@ -984,7 +1238,7 @@ class DossierMDRepository(
         secondFactor: suspend () -> com.dossiermd.ui.SecondFactor,
     ): Unit = credentialChangeLock.withLock {
         // An earlier change with no known outcome first: a second one would replace its ID.
-        if (!settlePasswordChange()) throw IOException("an earlier password change is unsettled")
+        if (!settlePendingChange()) throw IOException("an earlier change is unsettled")
         suspend fun attempt() {
             val (vaultKeys, prepared) = beforeChange(com.dossiermd.security.OpaqueAccount.PASSWORD_CHANGE_NOT_PREPARED) {
                 val vaultKeys = api.vaultKeys()
@@ -1093,65 +1347,48 @@ class DossierMDRepository(
      * Initial enable, or the explicit "Get new recovery codes" reissue. In enforce the
      * server retires every session and answers the caller's replacement as `.session`; it publishes
      * here through the credential-change fence, the way [changePassword]'s pair does, BEFORE the
-     * codes and generation return to the one screen that asked. Never retried: a lost answer is
-     * outcome-unknown and recovery is a new explicit reissue. TWIN: web api.twofaEnable ↔ iOS
-     * DossierMDRepository.twofaEnable.
+     * codes and generation return to the one screen that asked. Never retried: null means two-factor
+     * is on but the codes are lost with the answer, and new ones need an explicit reissue.
+     * TWIN: web api.twofaEnable ↔ iOS DossierMDRepository.twofaEnable.
      */
-    suspend fun twofaEnable(body: TwoFAEnableRequest): TwoFAEnableResponse =
-        replaceSession("2fa-enable") { api.twofaEnable(body).let { it to it.session } }
+    suspend fun twofaEnable(body: TwoFAEnableRequest): TwoFAEnableResponse? =
+        replaceSession("2fa-enable") { id -> api.twofaEnable(body.copy(change_id = id)).let { it to it.session } }
 
     /** Turn two-factor off. Enforce answers 200 with the replacement session (published through the
      *  fence); a prepare server answers 204, accepted only while this login has no opaque session. */
-    suspend fun twofaDisable(body: TwoFACodeRequest): Unit = replaceSession("2fa-disable") {
-        val r = api.twofaDisable(body)
-        if (!r.isSuccessful) throw retrofit2.HttpException(r)
-        Unit to r.body()?.session
+    suspend fun twofaDisable(body: TwoFACodeRequest) {
+        replaceSession("2fa-disable") { id ->
+            val r = api.twofaDisable(body.copy(change_id = id))
+            if (!r.isSuccessful) throw retrofit2.HttpException(r)
+            Unit to r.body()?.session
+        }
     }
 
-    /**
-     * Run one session-replacing change under [credentialChangeLock] with the fence open, then publish
-     * its replacement pair. Not cancellable once sent (the pair is the only live credential), bounded
-     * by [OfflinePolicy.FORM_WRITE_DEADLINE_MS]. An answer without a pair is accepted only for a
-     * legacy login with no opaque session (a prepare server cut nothing); an opaque login never
-     * accepts a metadata-free downgrade: that answer is outcome-unknown.
-     */
-    private suspend fun <T> replaceSession(label: String, send: suspend () -> Pair<T, TokenPair?>): T =
+    /** Bind the account to a new Secret Key. A normal return means the server now needs the key,
+     *  also when its answer was lost. TWIN: web api.activateSecretKey ↔ iOS activateSecretKey. */
+    suspend fun activateSecretKey(body: StrictTnoIn) {
+        replaceSession("secret-key") { id -> api.setStrictTno(body.copy(change_id = id)).let { it to it.tokens } }
+    }
+
+    /** One session-replacing change that is not a password change, through [sendChange]. Not
+     *  cancellable once sent: the pair is the only live credential. */
+    private suspend fun <T : Any> replaceSession(label: String, send: suspend (changeId: String) -> Pair<T, TokenPair?>): T? =
         credentialChangeLock.withLock {
+            // An earlier change with no known outcome first: a second one would replace its ID.
+            if (!settlePendingChange()) throw IOException("an earlier change is unsettled")
             withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
-                val before = tokens.refreshOwner()
-                before?.let(tokens::beginCredentialChange)
-                var published = false
-                try {
-                    val (result, pair) = kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) { send() }
-                        ?: throw java.io.InterruptedIOException("$label timed out")
-                    if (pair == null) {
-                        if (before?.sessionId != null) throw IOException("$label answer carried no session")
-                        return@withContext result
-                    }
-                    @Suppress("SENSELESS_COMPARISON") // Gson can leave non-null fields null
-                    if (pair.access_token.isNullOrBlank() || pair.refresh_token.isNullOrBlank()) {
-                        throw IOException("$label answer carried no tokens")
-                    }
-                    published = before != null && tokens.publishCredentialPair(before, pair)
-                    if (!published) throw IOException("$label replacement was not published")
-                    result
-                } finally {
-                    before?.let { tokens.endCredentialChange(it, published) }
-                }
+                sendChange(label, com.dossiermd.ui.CHANGE_NOT_SAVED, send)
             }
         }
 
     /** The second step's half of [unlockVaultAfterSignIn]: the same pin gate and the same refusal,
-     *  with the key the password step left behind. A key that is gone is a failed unlock too. */
-    private suspend fun unlockStashedTwofaVault(challenge: String) {
-        com.dossiermd.security.VaultCustody.markZeroKnowledgeAccount(appContext)
+     *  with the key the password step left behind, taken before the save clears it. A key that is
+     *  gone is a failed unlock too, and saves nothing. */
+    private suspend fun finishSecondStep(challenge: String, pair: TokenPair, login: Int) {
         val pendingMuk = com.dossiermd.security.VaultCustody.consumePendingTwofaMuk(challenge)
-        if (pendingMuk == null) {
-            withContext(kotlinx.coroutines.NonCancellable) { runCatching { abandonSignIn() } }
-            throw VaultUnlockFailedException()
-        }
+            ?: throw VaultUnlockFailedException()
         try {
-            unlockVaultAfterSignIn(pendingMuk)
+            unlockVaultAfterSignIn(pendingMuk, saveSignIn(pair, login))
         } finally {
             com.dossiermd.security.TnoCrypto.zeroize(pendingMuk)
         }
@@ -1174,9 +1411,9 @@ class DossierMDRepository(
 
     /** Second login step: exchange the challenge + an OTP/recovery code for a session. */
     suspend fun verifyTwofa(challenge: String, code: String): Session {
+        val login = tokens.loginGeneration()
         requireSecondStepCanUnlock(challenge)
-        tokens.save(api.twofaVerify(TwoFAVerifyRequest(challenge, code.trim())))
-        unlockStashedTwofaVault(challenge)
+        finishSecondStep(challenge, api.twofaVerify(TwoFAVerifyRequest(challenge, code.trim())), login)
         return loadSession()
     }
 
@@ -1188,10 +1425,10 @@ class DossierMDRepository(
 
     /** Second login step for a passkey-only account: joins the path behind [verifyTwofa]. */
     suspend fun passkeyFactorComplete(challenge: String, handle: String, assertionJson: String): Session {
+        val login = tokens.loginGeneration()
         if (!com.dossiermd.security.VaultCustody.hasPendingTwofaMuk(challenge)) throw VaultUnlockFailedException()
         val credential = com.google.gson.JsonParser.parseString(assertionJson).asJsonObject
-        tokens.save(api.passkeyFactorComplete(PasskeyFactorCompleteRequest(challenge, handle, credential)))
-        unlockStashedTwofaVault(challenge)
+        finishSecondStep(challenge, api.passkeyFactorComplete(PasskeyFactorCompleteRequest(challenge, handle, credential)), login)
         return loadSession()
     }
 
@@ -1202,9 +1439,17 @@ class DossierMDRepository(
      *  though each read answered. A read that runs out throws an `InterruptedIOException` — a
      *  transport failure by type, as `boundedRead` raises — never a `TimeoutCancellationException`,
      *  which a caller's `catch (CancellationException) { throw }` would take for its own
-     *  cancellation. Null (every other caller) leaves the reads to the caller's own bound. */
+     *  cancellation. Null (every other caller) leaves the reads to the caller's own bound.
+     *
+     *  [background] is a read whose session the app does not adopt: a reminder check, a sync, a
+     *  snapshot refresh. It neither ends another session read nor is ended by one. When a read the
+     *  app adopts (or a profile save) starts meanwhile, that one decides the preferences and the
+     *  vault, and this read leaves them alone. Of reads that overlap, only one that started later
+     *  than the last to publish may publish. Twin: iOS `loadSession(background:)`. */
     private val flagGeneration = java.util.concurrent.atomic.AtomicLong()
     fun invalidateFeatureFlags() { flagGeneration.incrementAndGet() }
+    private val readOrder = java.util.concurrent.atomic.AtomicLong()
+    private val publishedRead = java.util.concurrent.atomic.AtomicLong()
 
     /** With no app lock, a new process gets its family keys back from the device's own wrap. A read the
      *  server must decrypt for (the reminder feed too) is refused without them. */
@@ -1217,27 +1462,34 @@ class DossierMDRepository(
         }
     }
 
-    suspend fun loadSession(refreshVault: Boolean = true, applyPreferences: Boolean = true, callDeadlineMs: Long? = null, preferredFamilyId: String? = null): Session {
+    suspend fun loadSession(refreshVault: Boolean = true, applyPreferences: Boolean = true, callDeadlineMs: Long? = null, preferredFamilyId: String? = null, background: Boolean = false): Session {
         restoreBackgroundKeys()
-        val flagsRequest = flagGeneration.incrementAndGet()
+        val login = tokens.loginGeneration()
+        val flagsRequest = if (background) flagGeneration.get() else flagGeneration.incrementAndGet()
+        val order = readOrder.incrementAndGet()
         val preferenceGeneration = tokens.displayGeneration()
-        val preferenceRevision = if (applyPreferences) tokens.reserveFormatRevision(preferenceGeneration) else null
+        val preferenceRevision = when {
+            !applyPreferences -> null
+            background -> tokens.currentFormatRevision()
+            else -> tokens.reserveFormatRevision(preferenceGeneration)
+        }
         suspend fun <T : Any> bounded(read: String, call: suspend () -> T): T =
             if (callDeadlineMs == null) call()
             else kotlinx.coroutines.withTimeoutOrNull(callDeadlineMs) { call() }
                 ?: throw java.io.InterruptedIOException("$read timed out after $callDeadlineMs ms")
         fun requireCurrent() {
-            if (tokens.displayGeneration() != preferenceGeneration || flagsRequest != flagGeneration.get())
+            if (tokens.displayGeneration() != preferenceGeneration || (!background && flagsRequest != flagGeneration.get()))
                 throw kotlinx.coroutines.CancellationException("Session changed")
         }
         val me = bounded("me") { rawApi.me() }
         requireCurrent()
+        VaultUnlockPrompt.keepOnly(me.units.map { it.id })
         // Straight after /me, whatever [refreshVault] says: data held since this user's session
         // expired is theirs again, and anyone else's is wiped before this session can see it.
         // A claim stands even if a read below fails: this device still holds the round's tokens and
         // opens from the claimed snapshot (MainViewModel.openWithoutLiveSession). Only a round the
         // user abandons gives it back ([abandonSignIn], through [claimedHold]).
-        val held = reconcileHeldVault(me.id)
+        val held = reconcileHeldVault(me.id, login)
         // Only the decoded live /me above can revoke a vault, never an unreachable read or
         // loadSessionOffline. Check the claimed scope before any later read or refresh can change it.
         // TWIN: ios/DossierMD/Data/DossierMDRepository.swift `loadSession`.
@@ -1247,7 +1499,8 @@ class DossierMDRepository(
             val scope = stamp?.scope
             // An older user's answer must not wipe another account's active vault, even if it
             // switches AFTER this check: the generation is compared again under the vault lock.
-            if (stamp != null && scope != null && scope.first == me.id &&
+            // Nor may an older background answer wipe a family adopted since it began.
+            if (stamp != null && scope != null && scope.first == me.id && flagsRequest == flagGeneration.get() &&
                 !OfflinePolicy.vaultFamilyStillMember(scope.second, me.units.map { it.id })) {
                 wipeOfflineVaultIfScope(stamp)
             }
@@ -1268,22 +1521,25 @@ class DossierMDRepository(
             runCatching { rawApi.usage(unit.id) }.getOrNull()
         }
         currentCoroutineContext().ensureActive()
-        if (flagsRequest != flagGeneration.get()) throw kotlinx.coroutines.CancellationException("Family changed")
-        if (applyPreferences) {
+        requireCurrent()
+        var newest = flagsRequest == flagGeneration.get()
+        if (applyPreferences && newest) {
             val accepted = withContext(Dispatchers.Main.immediate) {
-                tokens.withDisplayGeneration(preferenceGeneration, preferenceRevision) { applySessionPrefs(me) }
+                newest = publishedRead.getAndUpdate { maxOf(it, order) } < order
+                !newest || tokens.withDisplayGeneration(preferenceGeneration, preferenceRevision) { applySessionPrefs(me) }
             }
-            if (!accepted) throw kotlinx.coroutines.CancellationException("Profile changed")
-            persistDisplayPrefs(me, preferenceGeneration, preferenceRevision!!)
+            if (!accepted && !background) throw kotlinx.coroutines.CancellationException("Profile changed")
+            newest = newest && accepted
+            if (newest) persistDisplayPrefs(me, preferenceGeneration, preferenceRevision!!)
         }
         // A cancelled or replaced owner must not schedule a replay or a sweep below.
         currentCoroutineContext().ensureActive()
-        if (tokens.displayGeneration() != preferenceGeneration || flagsRequest != flagGeneration.get()) throw kotlinx.coroutines.CancellationException("Session changed")
-        val session = Session(me, unit.id, self?.id, flags, unit.role ?: "member", usage, flagResolution = FlagResolution.RESOLVED, sessionEpoch = preferenceGeneration)
+        requireCurrent()
+        val session = Session(me, unit.id, self?.id, flags, unit.role ?: "member", usage, flagResolution = FlagResolution.RESOLVED, sessionEpoch = tokens.formEpoch.value)
         // The claimed queue has entries waiting, and this session is what the replay was missing.
         if (held == HeldVault.RESUMED) runCatching { scheduleSessionReplay() }
         // Keep the offline snapshot fresh (background, throttled).
-        if (refreshVault) refreshVaultSoon(session)
+        if (refreshVault && newest && flagsRequest == flagGeneration.get()) refreshVaultSoon(session)
         return session
     }
 
@@ -1393,6 +1649,7 @@ class DossierMDRepository(
      * already means "not solo", so nothing is hidden by its absence (ui/Capabilities.kt).
      */
     suspend fun loadSessionOffline(): Session? = withContext(Dispatchers.IO) {
+        val login = tokens.loginGeneration()
         val appLockOn = tokens.biometricEnabled() || tokens.pinLockEnabled()
         if (!appLockOn && appContext != null) {
             com.dossiermd.security.VaultCustody.restoreHardwareBackgroundWrap(appContext)
@@ -1415,6 +1672,7 @@ class DossierMDRepository(
             readOfflineFlags(v, uid, fid, "feature_flags")?.let(::legacyOfflineFeatureFlags)
         }
         if (me.id != uid || v.scopeStamp() != stamp || flagsRequest != flagGeneration.get()) return@withContext null
+        restoreUnsentWork(v, uid, login)
         val accepted = withContext(Dispatchers.Main.immediate) {
             tokens.withDisplayGeneration(preferenceGeneration, preferenceRevision) { applySessionPrefs(me) }
         }
@@ -1430,7 +1688,7 @@ class DossierMDRepository(
             null,
             featureFlagsLive = false,
             flagResolution = if (flags != null) FlagResolution.RESOLVED else FlagResolution.ERROR,
-            sessionEpoch = preferenceGeneration,
+            sessionEpoch = tokens.formEpoch.value,
         )
     }
 
@@ -1479,7 +1737,10 @@ class DossierMDRepository(
 
     /** After a biometric unlock we hold only the refresh token (in memory); mint a fresh
      *  access token so the authed endpoints work. */
-    suspend fun refreshAccess(deadlineMs: Long = OfflinePolicy.SESSION_DEADLINE_MS): RefreshOutcome = withContext(Dispatchers.IO) {
+    suspend fun refreshAccess(
+        deadlineMs: Long = OfflinePolicy.SESSION_DEADLINE_MS,
+        reusePublished: Boolean = true,
+    ): RefreshOutcome = withContext(Dispatchers.IO) {
         // On IO: refreshOwner takes TokenStore's session monitor, and an unlock calls this from Main.
         val owner = when (val state = tokens.credentialState()) {
             is CredentialLoadState.Present -> state.owner
@@ -1489,7 +1750,7 @@ class DossierMDRepository(
         if (tokens.requiresRefreshSignIn()) return@withContext RefreshOutcome.SIGN_IN_REQUIRED
         try {
             val result = OfflinePolicy.withDeadline(deadlineMs, tokens.deadlineScheduler) {
-                kotlinx.coroutines.runInterruptible { tokens.refreshSession(owner, reusePublishedAccess = true) }
+                kotlinx.coroutines.runInterruptible { tokens.refreshSession(owner, reusePublishedAccess = reusePublished) }
             } ?: return@withContext RefreshOutcome.OFFLINE
             currentCoroutineContext().ensureActive()
             when (result) {
@@ -1520,7 +1781,7 @@ class DossierMDRepository(
         else -> !tokens.requiresRefreshSignIn()
     }
 
-    suspend fun beginReauthentication(): Boolean = withContext(Dispatchers.IO) {
+    suspend fun beginReauthentication(leaveUnkept: Boolean = false): Boolean = withContext(Dispatchers.IO) {
         val owner = tokens.refreshOwner() ?: return@withContext false
         val reservation = tokens.reserveReauthentication(owner) ?: return@withContext false
         try {
@@ -1530,7 +1791,7 @@ class DossierMDRepository(
             var retainedStamp = stamp
             if (vault != null && stamp != null) {
                 vault.withReservedScope(stamp, { reservation.active }) {
-                    retained = vault.retainForReauthentication(stamp)
+                    retained = vault.retainForReauthentication(stamp, leaveUnkept)
                     if (retained) retainedStamp = vault.scopeStamp()
                 }
             }
@@ -1580,7 +1841,7 @@ class DossierMDRepository(
         tokens.notifySessionEnding()
         runCatching {
             kotlinx.coroutines.withTimeoutOrNull(5_000) {
-                if (tokens.pendingPasswordChange() != null) settlePasswordChange()
+                if (tokens.pendingChange() != null) settlePendingChange()
                 api.logout()
             }
         }
@@ -1593,8 +1854,8 @@ class DossierMDRepository(
      *  except offline data held for a signed-out user ([discardSessionData]): a cold start after an
      *  expiry and a cancelled sign-in both come through here, and neither is that user's to wipe. */
     suspend fun clearLocalSession() {
-        tokens.clear()
-        discardSessionData()
+        // Even when the stored session could not be removed: the offline copy must still go.
+        try { tokens.clear() } finally { discardSessionData() }
     }
 
     /** The unlock and the recovery loop found the session `refresh_expired`: hold the offline data
@@ -1612,12 +1873,21 @@ class DossierMDRepository(
      *  saved. Data the round had already claimed back from a hold ([reconcileHeldVault] runs as soon
      *  as /me answers, with three reads still ahead) is held again, not wiped with the round's
      *  tokens — that round opened no session, so the data is still its user's to claim at their
-     *  next sign-in. Everything else goes as [clearLocalSession] does.
+     *  next sign-in. Everything else goes as [clearLocalSession] does. Does nothing once [login], the
+     *  one the round saved, is no longer current: what is there then is not the round's.
      *  TWIN: iOS DossierMDRepository.swift `abandonSignIn()`. */
-    suspend fun abandonSignIn() {
+    suspend fun abandonSignIn(login: Int = tokens.loginGeneration()) {
+        if (tokens.loginGeneration() != login) return
         val claimed = synchronized(vaultSweepLock) { claimedHold }
         val active = withContext(Dispatchers.IO) { vault?.activeScope()?.first }
-        if (claimed != null && active == claimed) endExpiredSession() else clearLocalSession()
+        if (claimed != null && active == claimed) endExpiredSession()
+        else {
+            val cleared = try { tokens.clearLogin(login) } catch (error: Exception) {
+                if (tokens.loginGeneration() != login) discardSessionData()
+                throw error
+            }
+            if (cleared) discardSessionData()
+        }
     }
 
     // --- Offline vault ------------------------------------------------
@@ -1631,8 +1901,9 @@ class DossierMDRepository(
             if (store.activeScope() != identity) return@withContext null
             try {
                 val cached = store.read(accountId, familyId, VaultDatasets.MEASUREMENTS)
-                    ?: return@withContext null
-                val rows = Gson().fromJson<List<MeasurementOut?>>(cached.first,
+                    ?: if (store.hasSnapshot(accountId, familyId, VaultDatasets.MEASUREMENTS)) throw SavedCopyUnreadableException()
+                    else return@withContext null
+                val rows = AppGson.fromJson<List<MeasurementOut?>>(cached.first,
                     object : com.google.gson.reflect.TypeToken<List<MeasurementOut?>>() {}.type)
                     ?: return@withContext null
                 if (cached.second <= 0 || rows.any { it == null || it.id.isNullOrBlank() ||
@@ -1641,6 +1912,7 @@ class DossierMDRepository(
                 if (store.activeScope() != identity) return@withContext null
                 rows.filterNotNull() to cached.second
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
+            } catch (unreadable: SavedCopyUnreadableException) { throw unreadable
             } catch (_: Exception) { null }
         }
 
@@ -1706,9 +1978,95 @@ class DossierMDRepository(
         // sign-out that landed while it was on the wire.
         val publication = synchronized(vaultSweepLock) { vaultPublication }
         vaultScope.launch {
-            runCatching { VaultSync.refreshDataset(rawApi, v, scope.first, scope.second, dataset, publication) }
+            // A top-up that fails leaves the version before the save as the offline copy, so it is
+            // tried again a few times. A newer sign-in, or a wipe, ends it.
+            for (wait in listOf(0L) + VAULT_TOP_UP_RETRY_MS) {
+                kotlinx.coroutines.delay(wait)
+                val done = try {
+                    VaultSync.refreshDataset(rawApi, v, scope.first, scope.second, dataset, publication)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    false
+                }
+                if (done) return@launch
+            }
         }
     }
+
+    /**
+     * Keep one day's unsaved journal words in the active vault, or forget them (null). They share the
+     * offline queue's fate: held for the same user when a session expires, wiped at sign-out, an
+     * account switch or a duress unlock. With no vault nothing is stored. Written in call order.
+     * TWIN: iOS DossierMDRepository.keepJournalDraft.
+     */
+    internal fun keepJournalDraft(userId: String, familyId: String, memberId: String, day: String, draft: com.dossiermd.ui.StoredJournalDraft?) {
+        val v = vault ?: return
+        val publication = synchronized(vaultSweepLock) { vaultPublication }
+        val dataset = com.dossiermd.data.offline.VaultDatasets.journalDraft(memberId, day)
+        vaultScope.launch(journalDraftLane) {
+            runCatching {
+                publication.publish {
+                    if (v.activeScope() != (userId to familyId)) return@publish
+                    if (draft == null) v.remove(userId, familyId, dataset) else v.write(userId, familyId, dataset, gson.toJson(draft))
+                }
+            }
+        }
+    }
+
+    /** Every day with unsaved words for this person, newest first, and the days whose words are there
+     *  but do not open. TWIN: iOS DossierMDRepository.journalDrafts. */
+    internal suspend fun journalDrafts(userId: String, familyId: String, memberId: String): com.dossiermd.ui.StoredJournalDrafts =
+        withContext(journalDraftLane) {
+            val v = vault?.takeIf { it.activeScope() == (userId to familyId) } ?: return@withContext com.dossiermd.ui.StoredJournalDrafts()
+            val prefix = com.dossiermd.data.offline.VaultDatasets.journalDraft(memberId, "")
+            val kept = mutableListOf<Pair<String, com.dossiermd.ui.StoredJournalDraft>>()
+            val unreadable = mutableListOf<com.dossiermd.ui.UnreadableJournalDraft>()
+            for (dataset in v.datasetFiles(userId, familyId, prefix).sortedDescending()) {
+                val day = dataset.removePrefix(prefix)
+                when (val found = v.open(userId, familyId, dataset)) {
+                    com.dossiermd.data.offline.SavedFile.Absent -> Unit
+                    is com.dossiermd.data.offline.SavedFile.CannotOpen -> unreadable += com.dossiermd.ui.UnreadableJournalDraft(day, found.damaged)
+                    // Words that open but are not a draft this build knows are another build's: kept, never offered for deletion.
+                    is com.dossiermd.data.offline.SavedFile.Opened ->
+                        storedJournalDraft(found.json)
+                            ?.let { kept += day to it } ?: run { unreadable += com.dossiermd.ui.UnreadableJournalDraft(day, damaged = false) }
+                }
+            }
+            com.dossiermd.ui.StoredJournalDrafts(kept, unreadable)
+        }
+
+    private fun storedJournalDraft(json: String): com.dossiermd.ui.StoredJournalDraft? = runCatching {
+        // Gson fills in what is missing, so another shape would read as an empty draft and be removed.
+        val fields = com.google.gson.JsonParser.parseString(json).asJsonObject
+        check(listOf("text", "tags", "conditions").all(fields::has))
+        gson.fromJson(fields, com.dossiermd.ui.StoredJournalDraft::class.java)
+    }.getOrNull()
+
+    /** Delete one day's unsaved words, after the person confirmed it. Looks again first: false, and
+     *  nothing deleted, when they open or may open later. TWIN: iOS DossierMDRepository.discardJournalDraft. */
+    internal suspend fun discardJournalDraft(userId: String, familyId: String, memberId: String, day: String): Boolean {
+        val v = vault ?: return false
+        val publication = synchronized(vaultSweepLock) { vaultPublication }
+        val dataset = com.dossiermd.data.offline.VaultDatasets.journalDraft(memberId, day)
+        return withContext(journalDraftLane) {
+            var gone = false
+            publication.publish {
+                if (v.activeScope() != (userId to familyId)) return@publish
+                val damaged = when (val found = v.open(userId, familyId, dataset)) {
+                    com.dossiermd.data.offline.SavedFile.Absent -> { gone = true; return@publish }
+                    is com.dossiermd.data.offline.SavedFile.CannotOpen -> found.damaged
+                    is com.dossiermd.data.offline.SavedFile.Opened -> storedJournalDraft(found.json)?.neverOpens(userId, day) == true
+                }
+                if (!damaged) return@publish
+                runCatching { v.remove(userId, familyId, dataset) } // the file goes first; what counts is whether it is gone
+                gone = !v.hasSnapshot(userId, familyId, dataset)
+            }
+            gone
+        }
+    }
+
+    private val journalDraftLane = Dispatchers.IO.limitedParallelism(1)
 
     /** Unthrottled refresh (the recovery loop, and the replay worker after a successful drain).
      *
@@ -1774,6 +2132,17 @@ class DossierMDRepository(
         }
     }
 
+    /** The food diary, with the days this answer covers. TWIN: iOS DossierMDRepository.foodHistory. */
+    suspend fun foodHistory(
+        familyId: String, memberId: String, start: String, end: String, partial: Boolean = false,
+    ): com.dossiermd.data.offline.FoodHistoryRead {
+        val client = api
+        if (client is OfflineFallbackApi) return client.foodHistory(familyId, memberId, start, end, partial)
+        val asOf = System.currentTimeMillis()
+        val live = client.foodEntryHistory(familyId, memberId, start, end)
+        return com.dossiermd.data.offline.FoodHistoryRead(if (partial) live.items else live.completeOrThrow(), start, asOf)
+    }
+
     fun offlineScope(): Pair<String, String>? = vault?.activeScope()
 
     /** New creates only: durable immutable capture + stable key before the first POST.
@@ -1783,7 +2152,8 @@ class DossierMDRepository(
     suspend fun logWorkout(familyId: String, bodyJson: String, idempotencyKey: String): QuickLogOutcome = withContext(Dispatchers.IO) {
         // On IO: both callers run on Main, and the owner checks take TokenStore's session monitor.
         val owner = offlineScope()
-        val authOwner = tokens.refreshOwner()?.generation ?: throw kotlinx.coroutines.CancellationException("Workout needs an unlocked session")
+        if (tokens.refreshOwner() == null) throw kotlinx.coroutines.CancellationException("Workout needs an unlocked session")
+        val authOwner = tokens.formEpoch.value
         val identity = kotlinx.coroutines.currentCoroutineContext()[com.dossiermd.data.offline.CaptureIdentity]
         if (identity?.ownerGeneration != null && identity.ownerGeneration != authOwner) throw kotlinx.coroutines.CancellationException("Workout owner changed")
         val publication = synchronized(vaultSweepLock) { vaultPublication }
@@ -1795,7 +2165,7 @@ class DossierMDRepository(
             (identity?.idempotencyKey != null && identity.idempotencyKey != idempotencyKey))
             throw kotlinx.coroutines.CancellationException("Workout scope changed")
         val entry = OfflineQueue.PendingWrite(idempotencyKey, "workout", familyId, "workout-sessions", identity?.frozenBodyJson ?: bodyJson, identity?.capturedAtEpochMs ?: queue?.retryClock?.wallMs() ?: System.currentTimeMillis())
-        fun current() = offlineScope() == owner && offlineQueue() === queue && tokens.refreshOwner()?.generation == authOwner && publication.active
+        fun current() = offlineScope() == owner && offlineQueue() === queue && tokens.formEpoch.value == authOwner && publication.active
         val outcome = com.dossiermd.data.offline.captureWorkout(queue, entry, !com.dossiermd.ui.OfflineState.offline, ::current,
             capture = {
                 if (queue != null) {
@@ -1921,7 +2291,8 @@ class DossierMDRepository(
      *  decoy — duress must open a vault-less state. */
     suspend fun wipeOfflineVault() {
         val generation = tokens.displayGeneration()
-        tokens.clearAccountDisplay(generation)
+        // The files go even when the session store cannot be written.
+        runCatching { tokens.clearAccountDisplay(generation) }
         endVaultSession {
             runCatching { vault?.wipeAll() }
             runCatching { deleteVaultKey() }
@@ -1972,31 +2343,85 @@ class DossierMDRepository(
 
     /** True when offline data is held for a signed-out user's next sign-in ([OfflineVault.heldUser]):
      *  what the sign-in form's "entries are kept" copy may promise. A hold whose marker could not be
-     *  written wiped instead ([OfflineVault.hold]), and then this is false.
+     *  written wiped instead ([OfflineVault.hold]), and then this is false. So it is when a workout
+     *  or route could not be kept.
      *  TWIN: iOS DossierMDRepository.swift `holdsOfflineDataForSignIn()`. */
     suspend fun holdsOfflineDataForSignIn(): Boolean =
-        withContext(Dispatchers.IO) { vault?.heldUser() != null }
+        withContext(Dispatchers.IO) { vault?.let { it.heldUser() != null && !it.unsentWorkLost } == true }
 
     /** What [reconcileHeldVault] did with data held for a signed-out user. */
     enum class HeldVault { NONE, RESUMED, DISCARDED }
 
     /** [userId] just signed in: claim the data held for them, or wipe data held for someone else
-     *  (silently). */
-    suspend fun reconcileHeldVault(userId: String): HeldVault {
+     *  (silently). [login] is the one that signed in. */
+    suspend fun reconcileHeldVault(userId: String, login: Int = tokens.loginGeneration()): HeldVault {
         val v = vault ?: return HeldVault.NONE
-        val heldUser = withContext(Dispatchers.IO) { v.heldUser() } ?: return HeldVault.NONE
-        if (heldUser != userId) {
+        val heldUser = withContext(Dispatchers.IO) { v.heldUser() }
+        if (heldUser != null && heldUser != userId) {
             wipeOfflineVault()
             return HeldVault.DISCARDED
         }
+        if (tokens.loginGeneration() != login) throw LoginEndedException()
         // The claim is recorded in the same IO block as the release: a cancel that lands while the
         // release is on IO still finds it (the resume back to the caller throws, but the claim stands).
-        val released = withContext(Dispatchers.IO) {
+        val released = heldUser != null && withContext(Dispatchers.IO) {
             v.release(userId).also { ok ->
                 if (ok) synchronized(vaultSweepLock) { claimedHold = userId }
             }
         }
+        // Whether or not anything was held: a copy that could not be given back is tried again at the next start.
+        restoreUnsentWork(v, userId, login)
         return if (released) HeldVault.RESUMED else HeldVault.NONE
+    }
+
+    /** The workout being typed in and the recorded route, for the vault to hold. */
+    private suspend fun unsentWork(kept: (String) -> String?): Map<String, Result<String?>> {
+        val context = tokens.appContext
+        suspend fun work(same: (String, String) -> Boolean, dataset: String, current: suspend () -> String?) = dataset to runCatching {
+            current()?.also { now -> check(kept(dataset)?.let { same(now, it) } != false) { "other work is kept already" } }
+        }
+        // A route still being recorded, up to now. When that fails the last checkpoint is still kept,
+        // and the entry says that the newest part was not.
+        val newest = runCatching<String?> { PendingTrackStore.checkpoint(context); null }
+        return mapOf(
+            "pending_track_newest" to newest,
+            work(WorkoutDraftStore::sameWorkout, VaultDatasets.WORKOUT_DRAFT) { WorkoutDraftStore.load(context)?.let(WorkoutDraftStore::toJson) },
+            work(PendingTrackStore::sameRoute, VaultDatasets.PENDING_TRACK) { PendingTrackStore.load(context)?.let(PendingTrackStore::toJson) },
+        )
+    }
+
+    /** The login [restoreUnsentWork] ran for: once per app start or sign-in, before a screen can hold
+     *  a workout or recording of its own. */
+    @Volatile internal var unsentWorkReturnedTo: Int? = null
+
+    /** Give [userId]'s [unsentWork] back to the stores the last sign-out wiped, only while [login]
+     *  lasts. A copy leaves the vault only once it is back, and never replaces newer work. A later
+     *  version of the same workout means it was back already. Never cut short: it runs only once. */
+    private suspend fun restoreUnsentWork(v: OfflineVault, userId: String, login: Int) = withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+        val context = tokens.appContext
+        if (v.activeScope()?.first != userId || unsentWorkReturnedTo == login) return@withContext
+        unsentWorkReturnedTo = login
+        val family = VaultDatasets.UNSENT_WORK
+        suspend fun restore(dataset: String, current: suspend () -> String?,
+                            same: (String, String) -> Boolean, save: suspend (String) -> Unit) {
+            val kept = (v.open(userId, family, dataset) as? com.dossiermd.data.offline.SavedFile.Opened)?.json ?: return
+            try {
+                val back = tokens.whileLogin(login) {
+                    val now = current()
+                    if (now == null) save(kept)
+                    now == null || same(now, kept)
+                }
+                if (back) v.remove(userId, family, dataset)
+            } catch (ended: LoginEndedException) { throw ended
+            } catch (_: Exception) { } // kept: tried again when the app next starts
+        }
+        restore(VaultDatasets.WORKOUT_DRAFT,
+            { WorkoutDraftStore.load(context)?.let(WorkoutDraftStore::toJson) },
+            WorkoutDraftStore::sameWorkout) { WorkoutDraftStore.save(context, it) }
+        restore(VaultDatasets.PENDING_TRACK,
+            { PendingTrackStore.load(context)?.let(PendingTrackStore::toJson) }, PendingTrackStore::sameRoute) {
+            PendingTrackStore.save(context, PendingTrackStore.fromJson(it))
+        }
     }
 
     /** The shared tail of [wipeOfflineVault] and [retainOfflineVault]; [dispose] does the one thing
@@ -2031,11 +2456,11 @@ class DossierMDRepository(
 
     /** TWIN: iOS enqueueCaptured. Owner checks and disk publication share the vault boundary. */
     private fun enqueueCaptured(queue: OfflineQueue, entry: OfflineQueue.PendingWrite, user: String,
-        generation: Long?, publication: VaultRefreshGuard, replaceRefused: Boolean = false) {
+        generation: Long, publication: VaultRefreshGuard, replaceRefused: Boolean = false) {
         var captured = false
         publication.publish {
             vault?.publishForQueue(queue, user, entry.familyId) {
-                if (tokens.refreshOwner()?.generation != generation) throw kotlinx.coroutines.CancellationException("Capture owner changed")
+                if (tokens.formEpoch.value != generation) throw kotlinx.coroutines.CancellationException("Capture owner changed")
                 queue.enqueueNow(entry, replaceRefused)
                 captured = true
             }
@@ -2059,11 +2484,12 @@ class DossierMDRepository(
         frozenBodyJson: String? = null,
         explicitKey: String? = null,
         observeSend: Boolean = false,
+        sealedEntryId: String? = null,
         attempt: suspend (captured: OfflineQueue.PendingWrite) -> Any,
     ): QuickLogOutcome {
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         val identity = kotlinx.coroutines.currentCoroutineContext()[com.dossiermd.data.offline.CaptureIdentity]
-        val generation = tokens.refreshOwner()?.generation
+        val generation = tokens.formEpoch.value
         if (identity?.ownerGeneration != null && identity.ownerGeneration != generation)
             throw kotlinx.coroutines.CancellationException("Capture owner changed")
         // A caller's explicit key is the canonical runner's own key, never a second identity.
@@ -2082,8 +2508,8 @@ class DossierMDRepository(
             throw kotlinx.coroutines.CancellationException("Capture scope changed")
         val entry = OfflineQueue.PendingWrite(idempotencyKey, kind, familyId, pathSuffix,
             identity?.frozenBodyJson ?: frozenBodyJson ?: gson.toJson(body), identity?.capturedAtEpochMs ?: queue?.retryClock?.wallMs() ?: System.currentTimeMillis(), method = method,
-            notificationId = identity?.notificationId, sourceDocumentId = identity?.sourceDocumentId)
-        fun current() = tokens.refreshOwner()?.generation == generation && offlineScope() == owner && offlineQueue() === queue && publication.active
+            notificationId = identity?.notificationId, sourceDocumentId = identity?.sourceDocumentId, sealedEntryId = sealedEntryId)
+        fun current() = tokens.formEpoch.value == generation && offlineScope() == owner && offlineQueue() === queue && publication.active
         if (!current() || (owner != null && owner.second != familyId)) throw kotlinx.coroutines.CancellationException("Capture owner changed")
         if (queue == null) {
             kotlinx.coroutines.withTimeout(OfflinePolicy.WRITE_DEADLINE_MS) { attempt(entry) }
@@ -2128,7 +2554,8 @@ class DossierMDRepository(
                     } catch (error: Exception) {
                         if (!current()) return@launch
                         if (OfflinePolicy.isUnreachable(error)) {
-                            if (!headless) com.dossiermd.ui.OfflineState.markOffline(null)
+                            // Refused by the app lock: the entry waits, and the connection is not to blame.
+                            if (!headless && error !is com.dossiermd.data.offline.AppLockedException) com.dossiermd.ui.OfflineState.markOffline(null)
                         } else {
                             // A malformed create ACK is unknown, never a fabricated 422.
                             // TWIN: iOS sendCaptured.
@@ -2313,7 +2740,8 @@ class DossierMDRepository(
         } else {
             body
         }
-        return quickLog(familyId, "journal_entry", "journal-entries", wireBody, method = "PUT", explicitKey = idempotencyKey) { captured ->
+        return quickLog(familyId, "journal_entry", "journal-entries", wireBody, method = "PUT", explicitKey = idempotencyKey,
+            sealedEntryId = entryId.takeUnless { wireBody.encrypted_text.isNullOrBlank() }) { captured ->
             api.upsertJournalEntry(familyId, captured.idempotencyKey, captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() }
         }
     }
@@ -2496,6 +2924,10 @@ class DossierMDRepository(
     suspend fun memberMeasurementSummaries(familyId: String, memberId: String, window: com.dossiermd.ui.MeasurementWindow): List<SeriesSummaryOut> =
         api.measurementsSummary(familyId, memberId, start = window.start, end = window.end, tz = window.tz, histBins = 12, agpSlots = 0)
 
+    /** One metric's summary for everyone in the family over [window]. No saved copy: it fails offline. */
+    suspend fun familyMeasurementSummaries(familyId: String, metric: String, window: com.dossiermd.ui.MeasurementWindow): List<SeriesSummaryOut> =
+        api.measurementsSummary(familyId, metricType = metric, start = window.start, end = window.end, tz = window.tz, histBins = 12, agpSlots = 0)
+
     /** The validated state for one scope: selection by person/series/unit, then `summaryForScope`. */
     suspend fun measurementSummaryState(familyId: String, scope: com.dossiermd.ui.SummaryScope, viaRaw: Boolean = false): com.dossiermd.ui.SummaryState {
         val rows = try {
@@ -2548,6 +2980,10 @@ class DossierMDRepository(
     // derived client-side in ui/CycleScreen.kt; see web/src/lib/cycle.ts twin).
     suspend fun cycleLogs(familyId: String, memberId: String): List<CycleLogOut> =
         api.cycleLogs(familyId, memberId)
+
+    /** One day however old, null when none is saved: [cycleLogs] holds only the latest days. */
+    suspend fun cycleDay(familyId: String, memberId: String, day: String): CycleLogOut? =
+        api.cycleLogs(familyId, memberId, since = day, until = day).firstOrNull { it.logged_on == day }
 
     suspend fun deleteCycle(familyId: String, entryId: String) =
         api.deleteCycle(familyId, entryId)
@@ -2678,8 +3114,9 @@ class DossierMDRepository(
                         cervical_mucus = d.cervicalMucus ?: prev?.cervical_mucus,
                         sexual_activity = d.sexualActivity ?: prev?.sexual_activity,
                         // The upsert rewrites the flag too, so carry "Keep private" across or an
-                        // imported day silently loses its opt-out (iOS already does).
-                        exclude_from_processing = prev?.exclude_from_processing ?: false,
+                        // imported day silently loses its opt-out (iOS already does). A new day
+                        // sends none: the server applies the family's "Private by default".
+                        exclude_from_processing = prev?.exclude_from_processing,
                         // Replace only the version read above; a day changed since is refused.
                         expected_updated_at = prev?.updated_at,
                     ),
@@ -3400,5 +3837,5 @@ class DossierMDRepository(
             }
         }.flowOn(Dispatchers.IO)
 
-    private val gson = Gson()
+    private val gson = AppGson
 }

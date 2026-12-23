@@ -18,6 +18,11 @@ import UIKit
     }
 
     func testFourPlanStatesKeepAllSixActualControlsEnabledAndBehindProof() async throws {
+        executionTimeAllowance = 600 // four plans × six controls, each cancelled and then confirmed
+        // An earlier test's system prompt can leave the test host's scene inactive, and the app shares
+        // a file only over an active one.
+        UIScene.countAsActive(true)
+        defer { UIScene.countAsActive(false) }
         for usage in try portabilityUsageStates() {
             for control in ["archive", "backup", "prepare-archive", "prepare-backup", "ready-archive", "ready-backup"] {
                 try await exercise(usage, control)
@@ -40,8 +45,9 @@ import UIKit
             for name in files.subtracting(before) { try? FileManager.default.removeItem(at: LocalPHI.exports.appendingPathComponent(name)) }
         }
         let kind = control.hasSuffix("backup") ? "backup" : "archive"
+        let jobId = "0b6f2c1e-5d1a-4c55-9a3e-2f7d8c9b1a40" // a stored file is named only by a full UUID
         let usageJSON = String(decoding: try JSONEncoder().encode(usage), as: UTF8.self)
-        let job = #"{"id":"ready-KIND","kind":"KIND","status":"ready","created_at":"2026-10-20T12:00:00Z","byte_size":4}"#.replacingOccurrences(of: "KIND", with: kind)
+        let job = #"{"id":"JOB","kind":"KIND","status":"ready","created_at":"2026-10-20T12:00:00Z","byte_size":4}"#.replacingOccurrences(of: "KIND", with: kind).replacingOccurrences(of: "JOB", with: jobId)
         RepoStubURLProtocol.respond { request in
             let path = request.url!.path
             if path.hasSuffix("/me") {
@@ -70,7 +76,9 @@ import UIKit
         let vm = MainViewModel(repo: DossierMDRepository(api: api, tokens: tokens), startBackgroundWork: false)
         let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u1","email":"synthetic@example.com","display_name":"Alex","country":"GB"}"#.utf8))
         let session = Session(me: me, activeFamilyId: "family", selfMemberId: nil, role: "owner", usage: usage, flagResolution: .resolved)
-        let host = DecimalFormHost(DataExportScreen(vm: vm, session: session), inScene: true)
+        let host = DecimalFormHost(
+            // A hosted view reads its scene as in the background, where the export list pauses its reads.
+            DataExportScreen(vm: vm, session: session).environment(\.scenePhase, .active), inScene: true)
         defer { host.close() }
         XCTAssertTrue(host.hasWindowScene, "A scene is required to exercise the real share sheet")
         XCTAssertFalse(usage.archive_import_enabled)
@@ -113,7 +121,7 @@ import UIKit
         let sent = try XCTUnwrap(operations.first)
         XCTAssertEqual(sent.request.value(forHTTPHeaderField: "X-Step-Up-Token"), "receipt")
         let expectedPath = control.hasPrefix("prepare") ? "/exports" :
-            control.hasPrefix("ready") ? "/exports/ready-\(kind)/download" : "/\(kind)"
+            control.hasPrefix("ready") ? "/exports/\(jobId)/download" : "/\(kind)"
         XCTAssertTrue(sent.request.url!.path.hasSuffix("/families/family\(expectedPath)"))
         XCTAssertEqual(sent.request.httpMethod, control.hasPrefix("prepare") ? "POST" : "GET")
         if control == "archive" { XCTAssertEqual(sent.request.value(forHTTPHeaderField: "X-Archive-Passphrase"), "captured-passphrase") }
@@ -135,4 +143,19 @@ import UIKit
         XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/billing").count, 0)
         XCTAssertFalse(host.accessibleObjects.contains { $0.accessibilityLabel == "Import archive (.zip or .enc)" })
     }
+}
+
+private extension UIScene {
+    private static var countedAsActive = false
+
+    static func countAsActive(_ on: Bool) {
+        guard on != countedAsActive,
+              let original = class_getInstanceMethod(UIScene.self, #selector(getter: UIScene.activationState)),
+              let replacement = class_getInstanceMethod(UIScene.self, #selector(UIScene.dm_test_activationState))
+        else { return }
+        method_exchangeImplementations(original, replacement)
+        countedAsActive = on
+    }
+
+    @objc func dm_test_activationState() -> UIScene.ActivationState { .foregroundActive }
 }

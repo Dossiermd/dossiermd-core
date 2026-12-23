@@ -209,7 +209,7 @@ describe("AddRecordDialog", () => {
     await calledTimes(creates.createRecord, 1);
     await screen.findByRole("button", { name: "Retry" });
     fireEvent.keyDown(dialog(), { key: "Escape" });
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await closed();
     open();
     await expireAttempt();
@@ -236,7 +236,9 @@ describe("AddRecordDialog", () => {
     open();
     submitDialog();
     await calledTimes(creates.createRecord, 1);
-    await clickRetry();
+    await screen.findByRole("alert");
+    // A 422 unlocked the form, so its own button sends it again.
+    if (status === 422) submitDialog(); else await clickRetry();
     await calledTimes(creates.createRecord, 2);
     const [first, retry] = keysOf(creates.createRecord);
     expect(first).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
@@ -317,7 +319,7 @@ describe("AddRelationshipDialog", () => {
     await calledTimes(creates.createRelationship, 1);
     await screen.findByRole("button", { name: "Retry" });
     fireEvent.keyDown(dialog(), { key: "Escape" });
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await closed();
     open();
     await expireAttempt();
@@ -422,7 +424,7 @@ describe("IntakeDialog", () => {
     await calledTimes(creates.submitIntake, 1);
     await screen.findByRole("button", { name: "Retry" });
     fireEvent.keyDown(dialog(), { key: "Escape" });
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await closed();
     await open();
     await expireAttempt();

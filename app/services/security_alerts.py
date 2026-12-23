@@ -127,7 +127,7 @@ async def _stamp_device_identity(
     if (
         identity.verified
         and address is not None
-        and identity.source in ("direct", "caddy", "app_platform", "tailnet")
+        and identity.source in ("direct", "caddy", "app_platform")
     ):
         ip, source = str(address), identity.source
     else:
@@ -234,7 +234,6 @@ async def resolve_signin_device(
         label=label,
         platform=plat if plat in _PLATFORMS else None,
         last_seen_at=now,
-        legacy_refresh_allowed=True,
     )
     session.add(device)
     await _stamp_device_identity(session, device, identity, now, user_agent)
@@ -249,7 +248,6 @@ async def unknown_device(session: AsyncSession, user: User) -> UserDevice:
         client_device_id=secrets.token_urlsafe(32),
         label="Unknown device",
         last_seen_at=datetime.datetime.now(tz=datetime.UTC),
-        legacy_refresh_allowed=True,
     )
     session.add(device)
     await session.flush()

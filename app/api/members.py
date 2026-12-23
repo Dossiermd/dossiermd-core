@@ -109,7 +109,6 @@ from app.services.family_tree import (
 )
 from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
 from app.services.file_safety import SIGNATURE_BYTES, classify_file
-from app.services.file_scan import commit_and_purge
 from app.services.hereditary import compute_hereditary_risk
 from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.life_dates import LIFE_DATE_FIELDS, life_date_errors
@@ -967,7 +966,7 @@ async def upload_member_photo(
     # to the background scan, and is not served until it has a verdict.
     if member.photo_scan_status is ScanStatus.pending:
         await dispatcher.scan_file(session, "member_photo", member.id, scanner=scanner)
-    await commit_and_purge(session)
+    await commit_and_run_followups(session)
     await publish_change(redis, family_id, "members")
     return _member_out(member, current.user.id)
 
@@ -985,6 +984,8 @@ async def get_member_photo(
 
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     await _get_member(session, family_id, member_id)
+    # Reading a sealed name added its audit row; the capture takes no pending state.
+    await session.flush()
     snapshot = await capture_servable_file(
         session, family_id=family_id, file_id=member_id, kind="member_photo"
     )
@@ -1017,7 +1018,7 @@ async def delete_member_photo(
     if not member.has_photo and member.photo_scan_status is not ScanStatus.blocked:
         return
     await clear_member_photo(session, member, current.principal)
-    await commit_and_purge(session)
+    await commit_and_run_followups(session)
     await publish_change(redis, family_id, "members")
 
 

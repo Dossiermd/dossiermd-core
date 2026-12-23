@@ -98,11 +98,11 @@ encryption:
 
 - [`app/models/family.py`](gh:app/models/family.py): `Family`, `Membership`, `Role`,
   `FamilyMember`, `Invitation`
-- [`app/deps.py`](gh:app/deps.py#L326-L388): `require_family_access`,
+- [`app/deps.py`](gh:app/deps.py#require_family_access): `require_family_access`,
   `require_family_member`, `require_family_admin`
-- [`app/services/members.py`](gh:app/services/members.py#L37): `get_member`, scoped to the
+- [`app/services/members.py`](gh:app/services/members.py#get_member): `get_member`, scoped to the
   path family
-- [`app/services/units.py`](gh:app/services/units.py#L323): `create_unit`
+- [`app/services/units.py`](gh:app/services/units.py#create_unit): `create_unit`
 - [`app/services/invitations.py`](gh:app/services/invitations.py): the one-family rule on
   acceptance
 - [`tests/test_cross_tenant_member.py`](gh:tests/test_cross_tenant_member.py),

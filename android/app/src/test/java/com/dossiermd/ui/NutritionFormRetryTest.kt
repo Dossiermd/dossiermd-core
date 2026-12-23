@@ -2,7 +2,7 @@ package com.dossiermd.ui
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import com.dossiermd.data.Session
@@ -86,7 +86,7 @@ class NutritionFormRetryTest {
         api.onMethod("$base/nutrition-goal", "PUT", goal, 200, 1200)
         compose.onNodeWithText("Save targets").performClick()
         compose.awaitText("Saving…")
-        compose.onNodeWithText("Saving…").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Saving…").assertIsNotEnabled().tapEvenIfDisabled()
         compose.onNodeWithText("Cancel", substring = false).assertIsNotEnabled()
         awaitClosed("Daily nutrition targets")
         same("PUT", "nutrition-goal")
@@ -106,7 +106,7 @@ class NutritionFormRetryTest {
         api.onMethod("$base/nutrition-goal", "PUT", goal, 200, 1200)
         compose.onNode(hasText("Save", substring = false) and hasAnyAncestor(isDialog())).performClick()
         compose.awaitText("Saving…")
-        compose.onNodeWithText("Saving…").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Saving…").assertIsNotEnabled().tapEvenIfDisabled()
         awaitClosed("Meals")
         same("PUT", "nutrition-goal")
         val body = JsonParser.parseString(writes("PUT", "nutrition-goal").last().third).asJsonObject
@@ -129,7 +129,7 @@ class NutritionFormRetryTest {
         api.onMethod("$base/meal-presets", "POST", """{"id":"p1","name":"Usual lunch","meal":"breakfast","nutrients":{"calories":450}}""", 200, 1200)
         compose.onNode(hasText("Retry", substring = false) and hasAnyAncestor(isDialog())).performClick()
         compose.awaitText("Saving…")
-        compose.onNodeWithText("Saving…").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Saving…").assertIsNotEnabled().tapEvenIfDisabled()
         awaitClosed("New saved meal")
         same("POST", "meal-presets")
         val body = JsonParser.parseString(writes("POST", "meal-presets").last().third).asJsonObject

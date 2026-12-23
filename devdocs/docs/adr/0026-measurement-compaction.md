@@ -102,9 +102,9 @@ watermark into one immutable **`MeasurementChunk`** per series and day, where a 
   the packer, its candidate rules and verification
 - [`app/services/measurement_codec.py`](gh:app/services/measurement_codec.py): the chunk
   payload format
-- [`app/models/measurement.py`](gh:app/models/measurement.py#L275): `MeasurementChunk`
-- [`app/services/measurement.py`](gh:app/services/measurement.py#L1922): `read_series`
-- [`app/config.py`](gh:app/config.py#L500-L517): the compaction settings
+- [`app/models/measurement.py`](gh:app/models/measurement.py#MeasurementChunk): `MeasurementChunk`
+- [`app/services/measurement.py`](gh:app/services/measurement.py#read_series): `read_series`
+- [`app/config.py`](gh:app/config.py#Settings.measurement_compaction): the compaction settings
 - [`app/security/locks.py`](gh:app/security/locks.py): the per-family crypto lock
 - [`tests/test_measurement_compaction.py`](gh:tests/test_measurement_compaction.py) and
   [`tests/test_pg_compaction.py`](gh:tests/test_pg_compaction.py): lossless round trips,

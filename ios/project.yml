@@ -40,6 +40,9 @@ targets:
       - path: DossierMDWidgetsShared
       - path: ../shared/tno-pins.json
         buildPhase: resources
+      # The page that opens a protected archive, handed out from Your data.
+      - path: ../shared/dossiermd-unlock.html
+        buildPhase: resources
       # Settings → Third-party licences shows it ahead of OpenSourceLicences.txt.
       - path: ../NOTICE
         buildPhase: resources
@@ -135,6 +138,8 @@ targets:
         buildPhase: resources
       - path: ../tests/fixtures/medication_supply_v1.json
         buildPhase: resources
+      - path: ../tests/fixtures/day_total_sources_v1.json
+        buildPhase: resources
       - path: ../tests/fixtures/auth_messages_v1.json
         buildPhase: resources
       - path: ../tests/fixtures/security_activity_v1.json
@@ -153,6 +158,8 @@ targets:
         buildPhase: resources
       - path: ../tests/fixtures/record_dates_v1.json
         buildPhase: resources
+      - path: ../tests/fixtures/family_history_v1.json
+        buildPhase: resources
       - path: ../tests/fixtures/document_review_v1.json
         buildPhase: resources
       - path: ../tests/fixtures/document_extraction_note_v1.json
@@ -162,6 +169,8 @@ targets:
       - path: ../tests/fixtures/account_format_v1.json
         buildPhase: resources
       - path: ../tests/fixtures/onboarding_goals_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/urgent_reading_v1.json
         buildPhase: resources
       - path: ../tests/fixtures/server_address_v1.json
         buildPhase: resources
@@ -183,11 +192,19 @@ targets:
         buildPhase: resources
       - path: ../tests/fixtures/client_signal_v1.json
         buildPhase: resources
+      - path: ../tests/fixtures/reminder_due_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/archive_unlock_v1.json
+        buildPhase: resources
       - path: ../tests/fixtures/key_commitments_v1.json
         buildPhase: resources
       - path: ../tests/fixtures/connection_scope_v1.json
         buildPhase: resources
+      - path: ../tests/fixtures/dicom_jpeg_v1.json
+        buildPhase: resources
       - path: ../tests/fixtures/immunization_schedule_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/family_key_change_v1.json
         buildPhase: resources
     # The widget chart maths + snapshot schema (DossierMDWidgetsShared) are pure, so they are
     # testable without a device. The app target compiles them, so the tests reach them through

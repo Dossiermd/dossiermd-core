@@ -42,7 +42,7 @@ class MeasurementDisplayFormatTest {
     }
 
     @Test fun converted_values_round_on_stories_me_vitals_widget_and_chart() {
-        val us = Me(id = "u", email = "a@example.com", display_name = "A", country = "US", unit_system = "imperial")
+        val us = Me(id = "u", email = "a@example.com", display_name = "A", country = "US", unit_system = "imperial", units = emptyList())
         val weights = listOf(reading("weight", 70.0, i = 0), reading("weight", 72.0, i = 1))
         // The full-precision text once shown, and what web prints for it.
         assertEquals("154.3 lb", measurementForAccount(weights[0], us)!!.display())
@@ -69,7 +69,7 @@ class MeasurementDisplayFormatTest {
         // An edit dialog prefills the stored original through formatDecimalInput, never display().
         assertEquals("154.3235835294143", formatDecimalInput(154.3235835294143))
         assertEquals(154.3235835294143, measurementForAccount(reading("weight", 70.0),
-            Me(id = "u", email = "a@example.com", display_name = "A", unit_system = "imperial"))!!.value, 1e-9)
+            Me(id = "u", email = "a@example.com", display_name = "A", unit_system = "imperial", units = emptyList()))!!.value, 1e-9)
     }
 
     // A reference band or target prints through the reading formatter, so a
@@ -130,12 +130,12 @@ class MeasurementDisplayFormatTest {
     // The People card's "latest reading" fact read
     // `measurementForComputation`, so a US account saw "70 kg" / "5.5 mmol/L" there.
     @Test fun people_card_latest_reading_shows_the_account_display_unit() {
-        val us = Me(id = "u", email = "a@example.com", display_name = "A", country = "US", unit_system = "imperial")
+        val us = Me(id = "u", email = "a@example.com", display_name = "A", country = "US", unit_system = "imperial", units = emptyList())
         assertEquals("154.3 lb", peoplePrimaryFact(reading("weight", 70.0), us).value)
         assertEquals("99.1 mg/dL", peoplePrimaryFact(reading("blood_glucose", 5.5), us).value)
         assertEquals(PeopleSummaryFact("BP", "120/80 mmHg"), peoplePrimaryFact(reading("blood_pressure", 120.0, 80.0), us))
         assertEquals("70 kg", peoplePrimaryFact(reading("weight", 70.0),
-            Me(id = "u", email = "a@example.com", display_name = "A", country = "GB", unit_system = "metric")).value)
+            Me(id = "u", email = "a@example.com", display_name = "A", country = "GB", unit_system = "metric", units = emptyList())).value)
         assertEquals("70 kg", peoplePrimaryFact(reading("weight", 70.0), null).value)
         assertEquals(PeopleSummaryFact("Last reading", "None yet"), peoplePrimaryFact(null, us))
     }

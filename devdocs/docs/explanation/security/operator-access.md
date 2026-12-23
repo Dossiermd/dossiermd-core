@@ -148,7 +148,7 @@ The console never receives a family data key or decrypted family data. A few con
 the server decrypt on its own, such as rebuilding a family's search index, but what is decrypted
 stays on the server. One setting does change where decrypted data goes: a `super_admin`, after a
 fresh passkey step-up, can change the provider address that assistant chat and meal-photo estimates
-are sent to ([`put_ai_settings`](gh:app/api/admin.py#L1694)). An address outside the installation is
+are sent to ([`put_ai_settings`](gh:app/api/admin.py#put_ai_settings)). An address outside the installation is
 accepted only when `DM_AI_EXTERNAL_ENABLED` is on, and under the shipped Compose file the `ai`
 sidecar still has no route to it unless the operator changes the network
 (see [AI features and where data goes](ai-and-data-egress.md#where-the-models-run)).

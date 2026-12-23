@@ -3,6 +3,7 @@ package com.dossiermd.ui
 import androidx.compose.runtime.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.data.offline.RetryClock
 import com.dossiermd.data.QuickLogOutcome
@@ -138,14 +139,25 @@ internal class FormWriteState(
     private var keyedDeadlineMs: Long? = null
     private var keyedSuccess: ((QuickLogOutcome) -> Unit)? = null
     val editsLocked get() = snapshot != null && (busy || uncertain || !correctable)
-    val canRetry get() = !busy && snapshot != null && phase in setOf(WritePhase.FAILED, WritePhase.UNKNOWN)
+    /** What the held attempt sent as "Keep private", while the fields are locked to it: a left-out
+     *  value was shown off. Null once the fields are the person's again. */
+    val sentPrivacy: Boolean? get() = snapshot?.takeIf { editsLocked && it.upload == null }?.let {
+        com.google.gson.JsonParser.parseString(it.bodyJson).asJsonObject["exclude_from_processing"]?.asBoolean == true
+    }
+    /** The attempt is kept and can be sent again, whether or not its fields are locked. For a write with
+     *  nothing to correct (a one-tap entry, a chosen file), whose Retry stays after every refusal. */
+    val canReplay get() = !busy && snapshot != null && phase in setOf(WritePhase.FAILED, WritePhase.UNKNOWN)
+    /** Whether a form offers Retry, which resends the attempt as it was sent: only while the fields are
+     *  locked to it. After a refusal that unlocked them, the form's own button sends what they show now,
+     *  under the same key. TWIN: web FormWriteError / iOS CreateSubmit.canRetry. */
+    val canRetry get() = canReplay && editsLocked
     fun saveAttempt(): String? = snapshot?.takeIf { it.upload == null }?.let {
-        com.google.gson.Gson().toJson(SavedWriteAttempt(it, phase, error, uncertain, correctable,
+        AppGson.toJson(SavedWriteAttempt(it, phase, error, uncertain, correctable,
             lastWall, startedMono, initialAge, failureRevision))
     }
 
     fun restoreAttempt(encoded: String) {
-        val saved = com.google.gson.Gson().fromJson(encoded, SavedWriteAttempt::class.java)
+        val saved = AppGson.fromJson(encoded, SavedWriteAttempt::class.java)
         if (!isCurrent(saved.snapshot.owner)) return
         snapshot = saved.snapshot
         // Disposal cannot prove a send/enqueue stopped. Keep its bytes frozen until reconciled.
@@ -256,9 +268,9 @@ internal class FormWriteState(
         deadlineMs: Long?,
     ) {
         val prior = snapshot
-        val owner = WriteOwner(repo.tokens.refreshOwner()?.generation,
+        val owner = WriteOwner(repo.tokens.formEpoch.value,
             repo.offlineScope()?.first.orEmpty(), familyId, subjectId, endpoint)
-        val attempt = WriteSnapshot(owner, com.google.gson.Gson().toJson(body),
+        val attempt = WriteSnapshot(owner, AppGson.toJson(body),
             prior?.key ?: newCreateKey(), prior?.capturedAtEpochMs ?: retryClock.wallMs())
         var receipt: R? = null
         runKeyed(attempt, write = { frozen ->
@@ -270,11 +282,11 @@ internal class FormWriteState(
         }, onSuccess = { receipt?.let(onSuccess) }, deadlineMs = deadlineMs)
     }
 
-    fun retry() { if (canRetry) dispatchKeyed() }
+    fun retry() { if (canReplay) dispatchKeyed() }
 
     /** Sends a correctable attempt again under its own key, with [bodyJson] in place of its body. */
     fun resend(bodyJson: String) {
-        val attempt = snapshot?.takeIf { canRetry && correctable } ?: return
+        val attempt = snapshot?.takeIf { canReplay && correctable } ?: return
         snapshot = attempt.copy(bodyJson = bodyJson)
         dispatchKeyed()
     }
@@ -316,7 +328,8 @@ internal class FormWriteState(
                 ensureActive()
                 if (!current()) return@launch
             } catch (failure: Exception) {
-                if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
+                // Rethrows when this send was cancelled. A cancellation raised below it (the capture's
+                // owner check) is an unknown outcome like any other lost answer.
                 ensureActive()
                 if (!current()) return@launch
                 lastFailure = failure
@@ -352,7 +365,7 @@ internal class FormWriteState(
                 error = when {
                     phase == WritePhase.PARKED -> if (savedRegimenEntry(failure) != null) REGIMEN_INTENT_CHANGED else KEYED_WRITE_SPENT
                     uncertain -> KEYED_WRITE_UNKNOWN
-                    local -> "Could not save on this device. Your details are still here."
+                    local -> failure.message
                     refused || partial -> failure.message ?: "Couldn't save. Your details are still here."
                     else -> failureMessage(failure, "Couldn't save. Your details are still here.")
                 }
@@ -419,7 +432,7 @@ internal fun rememberFormWrite(
 /** Keep every create attempt in the launcher's composition and retire callbacks at owner loss.
  *  One attempt per [scopeKey]: a switch of person (or row) inside the same session and family
  *  parks the shown key's attempt — hidden, never erased — and returning restores it with its key.
- *  Leaving the launcher, a new session generation or another family
+ *  Leaving the launcher, another login or another family
  *  retires every attempt it held. TWIN: iOS EpisodesScreen addSubmits / web useFormWrite parking. */
 @Composable
 internal fun rememberCreateFormWrite(
@@ -430,13 +443,13 @@ internal fun rememberCreateFormWrite(
     memory: CreateFormMemory? = null,
 ): FormWriteState {
     if (memory != null) return memory.write(scopeKey.toString(), failureMessage)
-    val generation = repo.tokens.refreshOwner()?.generation
+    val generation = formEpoch(repo)
     val scope = rememberCoroutineScope()
     val currentFamily by rememberUpdatedState(familyId)
     val held = remember(repo, familyId, generation) { mutableMapOf<Any, FormWriteState>() }
     val write = held.getOrPut(scopeKey) {
         FormWriteState(scope, failureMessage = failureMessage, isCurrent = { owner ->
-            owner.familyId == currentFamily && repo.tokens.refreshOwner()?.generation == owner.epoch &&
+            owner.familyId == currentFamily && repo.tokens.formEpoch.value == owner.epoch &&
                 (repo.offlineScope()?.let { it.first == owner.userId && it.second == owner.familyId } ?: true)
         })
     }
@@ -457,9 +470,9 @@ internal fun FormWriteState.snapshotFor(
     familyId: String, subjectId: String, endpoint: String, body: Any,
 ): WriteSnapshot {
     val prior = snapshot
-    return WriteSnapshot(WriteOwner(repo.tokens.refreshOwner()?.generation,
+    return WriteSnapshot(WriteOwner(repo.tokens.formEpoch.value,
         repo.offlineScope()?.first.orEmpty(), familyId, subjectId, endpoint),
-        com.google.gson.Gson().toJson(body), prior?.key ?: newCreateKey(),
+        AppGson.toJson(body), prior?.key ?: newCreateKey(),
         prior?.capturedAtEpochMs ?: RetryClock.SYSTEM.wallMs())
 }
 
@@ -477,17 +490,20 @@ internal fun editAttemptKey(pending: EditAttempt?, body: String, mint: () -> Str
     if (pending != null && pending.body == body) pending else EditAttempt(mint(), body)
 
 /** The frozen body as its typed DTO, for wrappers that take one; the queue still sends [bodyJson]. */
-internal inline fun <reified T> WriteSnapshot.decoded(): T = com.google.gson.Gson().fromJson(bodyJson, T::class.java)
+internal inline fun <reified T> WriteSnapshot.decoded(): T = AppGson.fromJson(bodyJson, T::class.java)
 
-/** FormActionMessage's two recovery actions for a retained attempt (null when not offered). */
+/** FormActionMessage's recovery actions for a retained attempt (null when not offered);
+ *  [replayAction] is [retryAction] for a write with nothing to correct. */
 internal val FormWriteState?.retryAction: (() -> Unit)?
     get() = this?.takeIf { it.canRetry }?.let { write -> { write.retry() } }
+internal val FormWriteState?.replayAction: (() -> Unit)?
+    get() = this?.takeIf { it.canReplay }?.let { write -> { write.retry() } }
 internal val FormWriteState?.startNewAction: (() -> Unit)?
     get() = this?.takeIf { it.phase == WritePhase.PARKED }?.let { write -> { write.startNewAfterReview() } }
 
 /** Gson can populate absent non-null DTO fields with null. A marker is never a form receipt. */
 internal fun validateFormReceipt(result: Any) {
-    val json = com.google.gson.Gson().toJsonTree(result).asJsonObject
+    val json = AppGson.toJsonTree(result).asJsonObject
     val required = when (result) {
         is com.dossiermd.data.MemberDto -> listOf("id", "display_name")
         is com.dossiermd.data.RelationshipOut -> listOf("id", "from_member_id", "to_member_id", "relation_type")

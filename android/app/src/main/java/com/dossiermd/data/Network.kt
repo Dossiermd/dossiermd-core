@@ -176,10 +176,12 @@ private fun isBulkProofOrPreparation(request: Request): Boolean {
     val path = request.url.encodedPath
     return path.endsWith("/auth/step-up") || path.endsWith("/auth/step-up/passkey/begin") ||
         path.endsWith("/auth/2fa/recovery/acknowledge") ||
-        Regex("/families/[^/]+/exports$").containsMatchIn(path)
+        // A second copy finds the proof spent, and that refusal would drop the only new recovery
+        // phrase while the first copy still changes the keys.
+        Regex("/families/[^/]+/(exports|key-change)$").containsMatchIn(path)
 }
 
-/** Proofs, preparations and recovery acknowledgements must not replay after a lost answer. */
+/** Proofs, preparations, key changes and recovery acknowledgements must not replay after a lost answer. */
 internal class StepUpNoReplayInterceptor : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
@@ -252,7 +254,7 @@ internal class OpaquePasswordProofInterceptor(
     private val baseUrl: String,
     private val send: (Request) -> Response,
 ) : Interceptor {
-    private val gson = com.google.gson.Gson()
+    private val gson = AppGson
     private val json = "application/json".toMediaType()
 
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -373,6 +375,10 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
             is CredentialLoadState.Present -> state.owner
             is CredentialLoadState.RefreshOnly -> state.owner
             is CredentialLoadState.Unavailable -> throw IOException("DossierMD is offline")
+            // The screens behind the app lock stay composed. Without this their reads would go out
+            // with no session, and the refusals would replace what the person was doing.
+            is CredentialLoadState.Locked ->
+                if (tokens.lockedInPlace) throw com.dossiermd.data.offline.AppLockedException() else null
             else -> null
         }
         val login = LoginTag(tokens.loginGeneration())
@@ -469,8 +475,11 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
             if (retryCode == VAULT_KEY_EPOCH_CODE) {
                 // Buffered and closed first, so the refresh can use this call.
                 refused = keysChangedIfEpochMismatch(response)
-                if (!familyMatches || addressedFamilyId == null ||
-                    !refreshFamilyKeys(chain, liveRequest, addressedFamilyId, expectedKeyEpoch, actualKeyEpoch)) return refused
+                if (!familyMatches || addressedFamilyId == null) return refused
+                if (!refreshFamilyKeys(chain, liveRequest, addressedFamilyId, expectedKeyEpoch, actualKeyEpoch)) {
+                    askForPassword(owner, addressedFamilyId, expectedKeyEpoch)
+                    return refused
+                }
             }
             if (canRetryGrant && familyMatches) {
                 val retryGrant = com.dossiermd.security.VaultCustody.grantHeaderForRequest(
@@ -511,6 +520,16 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
         return keysChangedIfEpochMismatch(response)
     }
 
+    /** Only the password opens the new copy of a real family's keys. Not for a login that ended
+     *  meanwhile, nor when this phone already holds the keys the server named. */
+    private fun askForPassword(owner: TokenStore.RefreshOwner?, familyId: String, expected: Int?) {
+        val held = com.dossiermd.security.VaultCustody.heldKeyEpoch(familyId)
+        if (owner == null || (held != null && expected != null && held >= expected)) return
+        tokens.withSessionGeneration(owner.generation) {
+            VaultUnlockPrompt.raise(familyId, expected ?: ((held ?: 0) + 1))
+        }
+    }
+
     /**
      * One `GET auth/vault-keys` for the session that sent [request], then
      * [com.dossiermd.security.VaultCustody.refreshFamilyBundle] for [familyId]. True only when a
@@ -534,7 +553,7 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
             .build()
         val vaultKeys = chain.proceed(keysRequest).use { answer ->
             if (!answer.isSuccessful) return false
-            com.google.gson.Gson().fromJson(answer.body.string(), VaultKeysOut::class.java)
+            AppGson.fromJson(answer.body.string(), VaultKeysOut::class.java)
         } ?: return false
         val appLock = runBlocking { tokens.biometricEnabled() || tokens.pinLockEnabled() }
         val held = com.dossiermd.security.VaultCustody.refreshFamilyBundle(vaultKeys, familyId, tokens.appContext, appLock)
@@ -573,6 +592,8 @@ internal fun keysChangedIfEpochMismatch(response: Response): Response {
  *  Measurement batches likewise answer after encrypting and committing up to 2,000 readings,
  *  and Inbox filing and private part preview wait for pre-commit malware scans.
  *  A meal-photo estimate waits for the vision model, ~40 s on a CPU (server `ai_vision_timeout`).
+ *  Creating a record explanation and asking whether one can be made wait for the AI provider (12 s,
+ *  and a create up to 5 s more for a busy family): these two get the form-write deadline, 20 s.
  *  These routes wait longer, and only for the answer to START. Once the headers are
  *  in, the body goes back on the ordinary read timeout, so a connection that dies silently
  *  mid-download (a NAT drop, no RST) still fails in 10 s and not 5 minutes. So here
@@ -580,8 +601,8 @@ internal fun keysChangedIfEpochMismatch(response: Response): Response {
  *  archive on a slow link that keeps moving keeps downloading. The client timeouts stay global (a
  *  pre-built export job streams at once, and an ordinary read must still give up at 10 s). iOS
  *  twin: the per-request `timeoutInterval` on `downloadBackup` / `downloadArchive` and on
- *  `importArchive` (through `multipartRequest`'s `timeout`), `fileInboxItem`, `inboxPart` and
- *  `estimateFood` in ApiService.swift. */
+ *  `importArchive` (through `multipartRequest`'s `timeout`), `fileInboxItem`, `inboxPart`,
+ *  `estimateFood`, `createExplanation` and `explanationCapability` in ApiService.swift. */
 private class LongDownloadTimeoutInterceptor : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
@@ -603,11 +624,16 @@ private class LongDownloadTimeoutInterceptor : Interceptor {
             segments[segments.size - 2] == "parts"
         val foodEstimate = request.method == "POST" && segments.size >= 3 &&
             segments[segments.size - 3] == "families" && segments.last() == "food-estimate"
-        if (!wholeZip && !measurementCsv && !archiveImport && !measurementBatch && !inboxFiling && !inboxPreview && !foodEstimate) {
-            return chain.proceed(request)
+        val explanationProvider = segments.size >= 3 && (
+            request.method == "POST" && segments[segments.size - 3] == "families" && segments.last() == "record-explanations" ||
+                request.method == "GET" && segments[segments.size - 2] == "record-explanations" && segments.last() == "capability")
+        val firstByteMs = when {
+            wholeZip || measurementCsv || archiveImport || measurementBatch || inboxFiling || inboxPreview || foodEstimate -> OfflinePolicy.LONG_REQUEST_DEADLINE_MS
+            explanationProvider -> OfflinePolicy.FORM_WRITE_DEADLINE_MS
+            else -> return chain.proceed(request)
         }
         val response = chain
-            .withReadTimeout(OfflinePolicy.LONG_REQUEST_DEADLINE_MS.toInt(), java.util.concurrent.TimeUnit.MILLISECONDS)
+            .withReadTimeout(firstByteMs.toInt(), java.util.concurrent.TimeUnit.MILLISECONDS)
             .proceed(request)
         // The body's reads run on this same timeout (the socket's for HTTP/1, the stream's for
         // HTTP/2), which only this exchange uses: the next one on the connection sets its own.
@@ -859,7 +885,7 @@ object Network {
     private fun apiService(client: OkHttpClient, baseUrl: String): ApiService = Retrofit.Builder()
         .baseUrl(baseUrl)
         .client(client)
-        .addConverterFactory(GsonConverterFactory.create())
+        .addConverterFactory(GsonConverterFactory.create(AppGson))
         .build()
         .create(ApiService::class.java)
 }

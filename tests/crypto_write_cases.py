@@ -223,62 +223,6 @@ async def write_record_edit_target(session, seed):
     return await write_record(session, seed, code="R54", code_display="Synthetic malaise")
 
 
-async def prepare_catalog_repair(session, seed):
-    from app.models.record import MedicalRecord, RecordType
-    from app.security.boundary import open_family_cipher
-
-    # The current record writer normalizes this obsolete code on creation. Seed
-    # the actual historical encrypted payload so the repair must rewrite it.
-    row = MedicalRecord(
-        id=uuid4(),
-        family_id=seed.family_id,
-        member_id=seed.member_id,
-        record_type=RecordType.allergy,
-        code_system="icd10",
-        content_version=7,
-        occurred_on=DAY,
-    )
-    async with open_family_cipher(session, seed.family_id, PRINCIPAL, reason="fixture") as cipher:
-        for column, plaintext in (
-            ("title_ciphertext", b"Tree nut allergy"),
-            ("body_ciphertext", b"Synthetic history"),
-            (
-                "concept_ciphertext",
-                b'{"code": "Z91.011", "display": "Tree nut allergy", "extra": "preserved"}',
-            ),
-        ):
-            setattr(row, column, cipher.encrypt(plaintext, context=row.aad_context(column)))
-            seed.controls.append(
-                EncryptedCell(type(row), row.id, column, row.aad_context(column), plaintext)
-            )
-        session.add(row)
-        await session.flush()
-    seed.rows["catalog-record"] = row.id
-
-
-async def write_catalog_repair(session, seed):
-    from app.models.record import MedicalRecord
-    from app.security.locks import acquire_family_crypto_lock
-    from app.services.condition_catalog_repair import repair_catalog_record
-
-    # The explicit-action service inherits this lock from the route dependency.
-    await acquire_family_crypto_lock(session, seed.family_id, blocking=True)
-    assert await repair_catalog_record(
-        session, seed.family_id, seed.rows["catalog-record"], Principal.user(str(seed.member_id))
-    )
-    row = await session.get(MedicalRecord, seed.rows["catalog-record"])
-    assert row.content_version == 8
-    return [
-        EncryptedCell(
-            type(row),
-            row.id,
-            "concept_ciphertext",
-            row.aad_context("concept_ciphertext"),
-            b'{"code": "Z91.018", "display": "Tree nut allergy", "extra": "preserved"}',
-        ),
-    ]
-
-
 async def write_measurement(session, seed):
     import datetime
 
@@ -604,7 +548,9 @@ async def write_journal(session, seed):
     from app.services.journal import upsert_journal_entry
 
     payload = {"mood": 4, "text": "Synthetic journal", "factors": ["walk"]}
-    row = await upsert_journal_entry(session, **_base(seed), entry_date=DAY, payload=payload)
+    row = await upsert_journal_entry(
+        session, **_base(seed), entry_date=DAY, payload=payload, expected_updated_at=None
+    )
     return [_cell(row, payload)]
 
 
@@ -615,10 +561,27 @@ async def prepare_journal(session, seed):
 
 
 async def write_journal_edit(session, seed):
-    from app.services.journal import upsert_journal_entry
+    from app.services.journal import (
+        JournalEntryConflictError,
+        journal_day_revision,
+        upsert_journal_entry,
+    )
 
     payload = {"mood": 3, "text": "Edited journal", "factors": ["walk"]}
-    row = await upsert_journal_entry(session, **_base(seed), entry_date=DAY, payload=payload)
+    base = _base(seed)
+
+    async def save():
+        saved = await journal_day_revision(session, base["family_id"], base["member_id"], DAY)
+        return await upsert_journal_entry(
+            session, **base, entry_date=DAY, payload=payload, expected_updated_at=saved
+        )
+
+    try:
+        row = await save()
+    except JournalEntryConflictError:
+        # A key rotation that lands while this waits for the lock rewrites the day, so its revision
+        # moves and the save is refused. Read the day again, as every client does.
+        row = await save()
     return [_cell(row, payload)]
 
 
@@ -1755,15 +1718,6 @@ WRITE_CASES = (
         "record",
         ("app.services.records.create_record", "app.services.records.write_record_content"),
         write_record,
-    ),
-    WriteCase(
-        "catalog-repair",
-        (
-            "app.services.condition_catalog_repair.apply_catalog_record_repair",
-            "app.services.records.write_record_content",
-        ),
-        write_catalog_repair,
-        prepare_catalog_repair,
     ),
     WriteCase("measurement", ("app.services.measurement.create_measurement",), write_measurement),
     WriteCase(

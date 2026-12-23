@@ -138,7 +138,9 @@ struct PersonHealthSections: View {
     @State private var exerciseRetry = 0
 
     @State private var records: LoadState<[RecordOut]> = .loading
-    @State private var measurements: LoadState<[MeasurementOut]> = .loading
+    @State private var personReadings: LoadState<PersonReadings> = .loading
+    private var measurements: LoadState<[MeasurementOut]> { personReadings.map { $0.readings } }
+    private var measurementDays: [MeasurementDailyOut]? { personReadings.value?.days }
     @State private var metricRanges: LoadState<[MetricRangeOut]> = .loading
     @State private var panels: LoadState<[LabPanelOut]> = .loading
     @State private var labCatalog: LoadState<LabCatalog> = .loading
@@ -153,7 +155,8 @@ struct PersonHealthSections: View {
     // suspends predictions; the expected lengths seed them before averages are measurable.
     @State private var cyclePregnancies: LoadState<[PregnancyOut]> = .loading
     @State private var cyclePref: LoadState<CyclePreferenceOut> = .loading
-    @State private var foodEntries: LoadState<[FoodEntryOut]> = .loading
+    @State private var foodEntries: LoadState<FoodHistoryRead> = .loading
+    @StateObject private var foodCaptures = PendingCaptures()
     @State private var nutritionGoal: LoadState<NutritionGoalOut> = .loading
     @State private var workouts: LoadState<[WorkoutSessionOut]> = .loading
     @State private var workoutGoal: LoadState<WorkoutGoalOut> = .loading
@@ -173,19 +176,8 @@ struct PersonHealthSections: View {
     private let dedicatedTypes = ["allergy", "intolerance"]
 
     // Split into stages: as one expression the page passed the type checker's time limit.
-    private func repairPersonRecord(_ rec: RecordOut) async throws {
-        _ = try await repo.repairCatalogRecord(fid, rec.id)
-        try Task.checkCancellation()
-        guard editRecord?.id == rec.id else { throw CancellationError() }
-        editRecord = nil
-        recRefresh += 1
-        HubsRefresh.shared.bump(.DATA)
-    }
-
     private func editRecordDialog(_ rec: RecordOut) -> some View {
-        var repair: (@MainActor () async throws -> Void)? = nil
-        if editable { repair = { @MainActor () async throws -> Void in try await repairPersonRecord(rec) } }
-        return AddRecordDialog(
+        AddRecordDialog(
             memberId: memberId,
             repo: repo,
             familyId: fid,
@@ -200,8 +192,7 @@ struct PersonHealthSections: View {
             },
             preferredTaxonomy: preferred,
             existing: rec,
-            onDelete: { deletePersonRecord(rec) },
-            onRepairCatalogCode: repair
+            onDelete: { deletePersonRecord(rec) }
         )
         .id("\(fid)|\(rec.member_id)|\(rec.id)|\(repo.tokens.displayGeneration())")
     }
@@ -300,8 +291,8 @@ struct PersonHealthSections: View {
         .loadTask(id: "\(memberId)|\(recRefresh)|records", session: session, flags: [], currentSession: currentSession, into: $records) {
             try await repo.api.records(fid, memberId: memberId)
         }
-        .loadTask(id: ("\(memberId)|\(measRefresh)|meas") + "|\(displayZone().identifier)", into: $measurements) {
-            try await repo.measurements(fid, memberId)
+        .loadTask(id: ("\(memberId)|\(measRefresh)|meas") + "|\(displayZone().identifier)", into: $personReadings) {
+            try await repo.personReadings(fid, memberId)
         }
         .loadTask(id: "\(memberId)|\(measRefresh)|ranges", into: $metricRanges) {
             try await repo.api.metricRanges(fid, memberId: memberId)
@@ -347,10 +338,12 @@ struct PersonHealthSections: View {
         .loadTask(id: "\(memberId)|\(cycleRetry)|cyclepref", into: $cyclePref) {
             try await repo.api.cyclePreference(fid, memberId: memberId)
         }
+        .observeCaptures(repo, foodCaptures, "\(fid)|\(memberId)")
+        .onFoodConfirmed(foodCaptures) { nutritionRetry += 1 }
         // 14-day window covers the person-screen Nutrition card's "today + recent days".
         .loadTask(id: "\(memberId)|\(nutritionRetry)|food", into: $foodEntries) {
             // Day totals over the whole window, or the card's read failure — never a prefix.
-            try await repo.api.foodEntryHistory(fid, memberId: memberId, start: isoDaysAgo(13), end: today()).completeOrThrow()
+            try await repo.foodHistory(fid, memberId: memberId, start: isoDaysAgo(13), end: today()).requireFrom(isoDaysAgo(13))
         }
         .loadTask(id: "\(memberId)|nutgoal", into: $nutritionGoal) {
             try await repo.api.nutritionGoal(fid, memberId: memberId)
@@ -780,7 +773,7 @@ struct PersonHealthSections: View {
             if summary.anyKnown {
                 // Shareable as soon as ANY section landed — the payload names the ones that did
                 // not, so a partial card informs rather than misleads.
-                ShareLink(item: emergencyText(summary)) {
+                ShareButton(item: emergencyText(summary)) {
                     Text("Share as text").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
@@ -804,6 +797,7 @@ struct PersonHealthSections: View {
                 MutedText("Most recent metrics — tap to open the full chart.")
                 MeasurementSparklines(
                     points: list,
+                    days: measurementDays,
                     onPick: { _ in onOpenMeasurements() },
                     overrides: metricRanges.value ?? [],
                     onToggleFavorite: editable ? { mt, cm, fav in
@@ -840,6 +834,7 @@ struct PersonHealthSections: View {
             ListState(state: measurements, empty: "No measurements yet.", onRetry: { measRefresh += 1 }) { list in
                 MeasurementsBody(
                     list: list,
+                    days: measurementDays,
                     overrides: metricRanges.value ?? [],
                     editable: editable,
                     repo: repo,
@@ -856,7 +851,11 @@ struct PersonHealthSections: View {
     @ViewBuilder private var glucoseBlock: some View {
         let glucose = (measurements.value ?? []).filter { $0.metric_type == "blood_glucose" }
         if !glucose.isEmpty {
-            GlucoseAnalyticsCard(points: glucose)
+            if lineDays(glucose, measurementDays) == nil {
+                GlucoseAnalyticsCard(points: glucose)
+            } else {
+                PersonGlucoseAnalytics(repo: repo, familyId: fid, memberId: memberId, refresh: measRefresh)
+            }
         }
     }
 
@@ -956,13 +955,16 @@ struct PersonHealthSections: View {
         }
 
         PersonReadCard(title: "Nutrition", state: foodEntries, subject: "this person's food diary",
-                       onRetry: { nutritionRetry += 1 }) { entries in
+                       onRetry: { nutritionRetry += 1 }) { food in
             PersonNutritionCard(
-                entries: entries,
+                entries: food.rows,
                 goal: nutritionGoal.value,
                 onOpenNutrition: onOpenNutrition,
                 imperial: nutImperial.value ?? false
             )
+            if foodWaiting(foodCaptures.current(repo).writes, fid, memberId, isoDaysAgo(13)...max(isoDaysAgo(13), today()), food) {
+                MutedText(FOOD_WAITING)
+            }
         }
 
         NutrientsCard(repo: repo, familyId: fid, memberId: memberId, country: country, day: today(),
@@ -1431,8 +1433,57 @@ func personCardSeries(_ originals: [MeasurementOut], _ metric: String, _ me: Me?
     return (points, points.first?.unit ?? accountDisplayUnit(metric, me) ?? (fallback.isEmpty ? nil : fallback))
 }
 
+/// The glucose card over a history too dense for the page's own read: time in range needs every
+/// reading, so each chosen window is read in full, up to `rawTirDays`, and never from the thinned saved copy. TWIN: Android PersonScreen.kt.
+private struct PersonGlucoseAnalytics: View {
+    let repo: DossierMDRepository
+    let familyId: String
+    let memberId: String
+    let refresh: Int
+
+    @State private var range = TimeRangeSel(preset: "14d")
+    @State private var retry = 0
+    @State private var points: LoadState<[MeasurementOut]> = .loading
+    @ObservedObject private var offline = OfflineState.shared
+
+    var body: some View {
+        let asked = editableMeasurementWindow(range)
+        let window = asked.map { clampMeasurementWindow($0, maxDays: rawTirDays) }
+        Group {
+            if let asked, let window, let rows = points.value {
+                GlucoseAnalyticsCard(
+                    points: rows,
+                    controlledWindow: range,
+                    windowNote: window.start == asked.start ? nil
+                        : "Individual readings since \(fmtDate(window.startDate)). Time in range needs every reading, so it looks back at most \(rawTirDays) days.",
+                    onWindow: { range = $0 }
+                )
+            } else {
+                SectionCard("Glucose analytics") {
+                    TimeRangeChips(value: range, onChange: { range = $0 })
+                    if window == nil {
+                        MutedText("Choose valid measurement dates.")
+                    } else if offline.offline {
+                        MutedText(GLUCOSE_NEEDS_CONNECTION)
+                    } else {
+                        ReadFactSection(points, subject: "this person's glucose readings", onRetry: { retry += 1 }) { _ in EmptyView() }
+                    }
+                }
+            }
+        }
+        .loadTask(id: "\(familyId)|\(memberId)|\(window?.start ?? "")|\(window?.end ?? "")|\(refresh)|\(retry)", into: $points) {
+            guard let window else { return [] }
+            return try await repo.rawApi.measurements(familyId, memberId: memberId, metricType: "blood_glucose",
+                                                   start: window.start, end: window.end, tz: window.tz)
+                .sorted { $0.measured_at < $1.measured_at }
+        }
+    }
+}
+
 private struct MeasurementsBody: View {
     let list: [MeasurementOut]
+    /// The lines of a dense history (`PersonReadings.days`); nil when `list` holds every reading.
+    let days: [MeasurementDailyOut]?
     let overrides: [MetricRangeOut]
     let editable: Bool
     let repo: DossierMDRepository
@@ -1445,6 +1496,11 @@ private struct MeasurementsBody: View {
 
     @State private var selected: String? = nil
     @State private var editRangeOpen = false
+    // The chart's window is held here only for a bucketed line, which is read again for it (`cardLine`).
+    @State private var range = TimeRangeSel(preset: "14d")
+    @State private var line: (key: String, read: LoadState<CardLine>)? = nil
+    @State private var lineRetry = 0
+    @ObservedObject private var offline = OfflineState.shared
     // The visible span's complete label summary — the SERVER-RESOLVED band and the
     // policy each row is judged against (no local resolution).
     @State private var policy: ScopedSummaryState? = nil
@@ -1488,7 +1544,31 @@ private struct MeasurementsBody: View {
         return (series.first { $0.0 == effSelected }?.1 ?? []).sorted { $0.measured_at < $1.measured_at }
     }
 
-    private var points: [MeasurementOut] { personCardSeries(originals, activeMetric, me).points }
+    private var cumulative: Bool { isCumulativeMetric(activeMetric, activeCustom) }
+    /// The shown series' day buckets in its display unit, or nil when its readings draw the chart.
+    private var buckets: [MeasurementDailyOut]? {
+        if shownLine?.readings != nil { return nil }
+        // Once each: these regroup the whole list, and there can be 2,160 hours.
+        let (isOther, unit) = (self.isOther, self.unit)
+        return (shownLine?.hours ?? lineDays(originals, days))?.sorted { ($0.day, $0.hour ?? -1) < ($1.day, $1.hour ?? -1) }
+            .compactMap { d in isOther ? d : unit.map { measurementDailyForDisplay(d, $0) } ?? d }
+    }
+
+    private func bands(_ buckets: [MeasurementDailyOut]) -> [ChartBand] {
+        let window = cardBucketWindow()
+        return buckets.compactMap { bucketToBand($0, within: window) }
+    }
+
+    private var lineWindow: MeasurementWindow? {
+        lineDays(originals, days)?.isEmpty == false ? editableMeasurementWindow(range) : nil
+    }
+    private var lineKey: String {
+        guard let lineWindow else { return "" }
+        return "\(familyId)|\(memberId)|\(effSelected ?? "")|\(lineWindow.start)|\(lineWindow.end)|\(originals.last?.id ?? "")|"
+            + "\((days ?? []).hashValue)"
+    }
+    private var lineRead: LoadState<CardLine> { line.flatMap { $0.key == lineKey ? $0.read : nil } ?? .loading }
+    private var shownLine: CardLine? { lineRead.value }
 
     private var isOther: Bool { (effSelected ?? "").hasPrefix("other:") }
     private var activeMetric: String { originals.first?.metric_type ?? "" }
@@ -1508,6 +1588,9 @@ private struct MeasurementsBody: View {
         let resolved = effectiveRange(policyRange, activeMetric, unit)
         let eff = drawableBand(resolved)
         let personal = resolved?.label == "Personal target"
+        let ownDays = lineDays(originals, days)
+        let buckets = self.buckets
+        let points = buckets?.compactMap { cardBucketPoint($0, cumulative: cumulative) } ?? personCardSeries(shownLine?.readings ?? originals, activeMetric, me).points
 
         ChipRow(
             options: series.map { key, rows in
@@ -1520,6 +1603,14 @@ private struct MeasurementsBody: View {
                 let key = policyKey
                 let state = await repo.measurementSummaryState(familyId, scope)
                 if !Task.isCancelled { policy = ScopedSummaryState(key: key, state: state) }
+            }
+            .task(id: "\(lineKey)|\(offline.recoveryVersion)|\(lineRetry)") {
+                guard let window = lineWindow, let latest = originals.last, let own = lineDays(originals, days) else { return }
+                let key = lineKey
+                let read = await LoadState<CardLine>.bounded {
+                    try await cardLine(repo.rawApi, familyId, latest, own, window, cumulative: cumulative)
+                }
+                if let read, !Task.isCancelled { line = (key, read) }
             }
 
         HStack(alignment: .center) {
@@ -1539,16 +1630,24 @@ private struct MeasurementsBody: View {
             }
         }
 
-        if let note=measurementExclusionNote(originals) { MutedText(note) }
-        if points.isEmpty && !originals.isEmpty { MutedText("Measurement chart unavailable — retained readings need review.") } else { MeasurementChart(
+        if let note = ownDays.map({ measurementExclusionNote(excluded: $0.reduce(0) { $0 + $1.excluded_unconvertible }) }) ?? measurementExclusionNote(originals) { MutedText(note) }
+        if ownDays?.isEmpty == false { TimeRangeChips(value: range, onChange: { range = $0 }) }
+        if ownDays?.isEmpty == true { MutedText(LINE_UNAVAILABLE) }
+        else if lineWindow != nil && lineRead.isLoading { MutedText("Loading chart…") }
+        else if lineWindow != nil && lineRead.error != nil { ReadFactSection(lineRead, subject: "these readings", onRetry: { lineRetry += 1 }) { _ in EmptyView() } }
+        else if shownLine?.hours?.isEmpty == true { MutedText("No readings in this range.") }
+        else if points.isEmpty && !originals.isEmpty { MutedText("Measurement chart unavailable — retained readings need review.") } else { MeasurementChart(
             points: points,
+            range: ownDays?.isEmpty == false ? range : nil,
             refLow: eff.low,
             refHigh: eff.high,
             target: eff.target,
             refLabel: personal ? "your range" : resolved?.label == "Condition-based target" ? "target range" : "typical range",
-            cumulative: isCumulativeMetric(activeMetric, activeCustom),
+            cumulative: cumulative,
             // A unitless custom metric used to get no Y-axis title at all.
             yLabel: effSelected.map { seriesAxisTitle($0.components(separatedBy:"\u{001f}")[0], unit) },
+            grain: buckets == nil ? .raw : shownLine?.hours != nil ? .hour : .day,
+            bands: cumulative ? [] : bands(buckets ?? []),
             // The person's own diastolic band (else the built-in), as web MeasurementsCard passes
             // it. Labelled init order: after `domain`, so after every argument passed here.
             ref2Low: eff.value2Low,
@@ -1886,10 +1985,7 @@ struct LogDoseDialog: View {
                     onStartNewAfterReview: write.phase == .PARKED ? onStartNewAfterReview : nil)
             }
         }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: onDismiss)
         .interactiveDismissDisabled(write?.editsLocked == true)
         .formPresentation(isPresented)
         .onChange(of: write?.key) { _, _ in

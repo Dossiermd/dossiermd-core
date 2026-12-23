@@ -1,7 +1,7 @@
 package com.dossiermd.ui
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.runtime.mutableStateOf
 import com.dossiermd.data.*
@@ -147,7 +147,8 @@ class WorkoutDurationEntryTest {
         compose.mainClock.advanceTimeByFrame()
         compose.onNodeWithText("Resume later", substring = false).performClick()
         compose.mainClock.advanceTimeByFrame()
-        compose.waitUntil(5_000) { !open.value }
+        // The save answers on another thread; run what it queues without moving the frozen clock.
+        compose.waitUntil(5_000) { compose.mainClock.scheduler.runCurrent(); !open.value }
         val latest = runBlocking { WorkoutDraftStore.load(context) }!!
         Assert.assertEquals("Latest walk", latest.title)
         Assert.assertEquals("12:30", latest.durationInput)
@@ -191,5 +192,31 @@ class WorkoutDurationEntryTest {
             Assert.assertNull(raw, parseDurationToSecondsW(raw))
             Assert.assertEquals(raw, filterDurationInput(raw))
         }
+    }
+
+    @Test fun aLiveWorkoutLeftOvernightAsksForItsRealLengthEvenOffline() {
+        var saved = false
+        val startedAt = System.currentTimeMillis() - 23 * 3600_000L
+        val draft = WorkoutDraftData(FAMILY_ID, "mem-1", java.time.LocalDate.now().toString(), live = true, startedAtMs = startedAt,
+            activity = "yoga", submissionKey = "overnight-live-key-0001")
+        compose.renderScreen {
+            WorkoutEditorDialog(repo, FAMILY_ID, "mem-1", draft.day, null, emptyList(), live = true,
+                initialDraft = draft, historyAvailable = false, onDismiss = {}, onSaved = { saved = true })
+        }
+        compose.awaitText("Workout in progress")
+        compose.onNodeWithText("Finish", substring = false).assertIsEnabled().performClick()
+        compose.awaitText("The clock ran for 23h 0m. How long was the workout?")
+        compose.onNodeWithText("Done").assertIsNotEnabled()
+        compose.onNodeWithText("Workout length (h:mm or minutes)").performTextInput("1500")
+        compose.onNodeWithText(REAL_LENGTH_ERROR).assertExists()
+        compose.onNodeWithText("Done").assertIsNotEnabled()
+        compose.onNodeWithText("Workout length (h:mm or minutes)").performTextReplacement("40")
+        // No history was loaded, so the week's total is unknown.
+        compose.onNodeWithText("of 150 min", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Done").assertIsEnabled().performClick()
+        compose.waitUntil(10_000) { saved }
+        val pending = runBlocking { repo.offlineQueue()!!.snapshot().single() }
+        val body = Gson().fromJson(pending.bodyJson, WorkoutSessionCreate::class.java)
+        Assert.assertEquals(2400.0, sessionDurationSecondsK(body.started_at, body.ended_at, null, 0), 0.0)
     }
 }

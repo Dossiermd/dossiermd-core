@@ -26,7 +26,7 @@ import { canStartQuestionnaire } from "@/lib/questionnaires";
 import { ApiError, api, sessionEpoch, LOCAL_PHI_CLEARED_EVENT } from "@/lib/api";
 import { useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { useAuth } from "@/providers/AuthProvider";
 import type { Schemas } from "@/lib/schema";
 import type { CalendarEvent } from "@/lib/types";
@@ -258,9 +258,7 @@ export function AssessmentReminderDialog({
         <FormWriteError id="assessment-reminder-error" write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />
       </DialogContent>
     </Dialog>
-    <ConfirmDialog open={confirmLeave} onOpenChange={setConfirmLeave} title="This save hasn't been confirmed. Leave this form?"
-      description="Your details stay here while this page is open. If you reload or leave the page, check your saved history before starting a new entry."
-      confirmLabel="Leave form" onConfirm={() => { setConfirmLeave(false); setOpen(false); }} />
+    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => setOpen(false)} />
     </>
   );
 }

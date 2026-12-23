@@ -414,7 +414,7 @@ private fun MedicalHistoryContent(
             // Recurring self-log nudges (supplement doses, measurement/sleep/cycle/check-in/
             // assessment reminders — e.g. "Take Vitamin C") are a living schedule, not medical
             // history — they belong in the Reminders tab, never the history timeline.
-            if (e.scheduled_for.isNotBlank() && e.event_type !in REMINDER_EVENT_TYPES) {
+            if (e.scheduled_for.isNotBlank() && !isReminderEvent(e)) {
                 val kind = prettyType(e.event_type) + (if (e.status != "scheduled") " · ${prettyType(e.status)}" else "")
                 add(HistoryItem(e.scheduled_for, e.title.ifBlank { prettyType(e.event_type) }, kind))
             }
@@ -695,10 +695,9 @@ private fun MedicalHistoryContent(
     }
 
     val recordWrite = rememberCreateFormWrite(repo, fid,
-        listOf("record-action", readOwner, authorizationGeneration), failureMessage = ::recordWriteError)
+        listOf("record-action", readOwner, authorizationGeneration))
     val recordCreateWrite = rememberCreateFormWrite(repo, fid,
         listOf(readOwner, authorizationGeneration),
-        failureMessage = ::recordWriteError,
     )
     if ((addOpen || recordCreateWrite.snapshot != null) && memberId != null) {
         // One Idempotency-Key per open form (rememberCreateKey): a retry replays, never duplicates.
@@ -742,11 +741,6 @@ private fun MedicalHistoryContent(
             onReadFailure = { failure -> onAuthorizationError(failure) },
             busy = recordWrite.busy, error = recordWrite.error,
             existing = target,
-            onRepairCatalogCode = if (editable) ({
-                recordWrite.run("Couldn't correct the code. Try again.",
-                    write = { medicalHistoryOwnedRequest(onAuthorizationError) { repo.repairCatalogRecord(fid, target.id) } },
-                    onSuccess = { editRecord = null; refresh++; HubsRefresh.bump(HubRefreshKind.DATA) })
-            }) else null,
             memberName = members.find { it.id == target.member_id }?.display_name,
             onDismiss = { if (!recordWrite.busy) { editRecord = null; recordWrite.clear() } },
             onSave = { update ->

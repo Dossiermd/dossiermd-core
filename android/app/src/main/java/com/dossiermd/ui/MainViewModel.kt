@@ -495,6 +495,11 @@ class MainViewModel(
      *  armed, or after the idle timeout). When true, AppRoot shows the lock screen. */
     var locked by mutableStateOf(false)
         private set
+    private var lockedOverShell by mutableStateOf(false)
+    /** Whether the lock keeps the signed-in screens in memory under it. False on a cold start behind
+     *  the lock, and from the moment a duress PIN or "Use password" starts ending the session, so
+     *  those screens are gone before anything else is shown. */
+    internal val keepsShellBehindLock: Boolean get() = lockedOverShell && !sessionEnding
     var biometricEnabled by mutableStateOf(false)
         private set
     var biometricCapability by mutableStateOf(AppLock.Capability.NO_HARDWARE)
@@ -594,6 +599,7 @@ class MainViewModel(
         val sessionOwner = java.lang.ref.WeakReference(this)
         repo.tokens.onSessionEnding = {
             ActivePerson.clear()
+            com.dossiermd.data.VaultUnlockPrompt.clear()
             sessionOwner.get()?.let {
                 it.unlockLifecycle.lock()
                 // The restore may itself be clearing an absent session. Let it finish that
@@ -646,6 +652,7 @@ class MainViewModel(
             }
         }
         restoreJob = viewModelScope.launch { restore() }
+        clearOldFiles()
         viewModelScope.launch {
             themeMode = runCatching { repo.tokens.themeMode()?.let { ThemeMode.valueOf(it) } }
                 .getOrNull() ?: ThemeMode.SYSTEM
@@ -734,6 +741,7 @@ class MainViewModel(
     var refreshSignInRequired by mutableStateOf(false)
         private set
     private var reauthenticating = false
+    private var warnedOfUnkeptWork = false
 
     private fun showRefreshSignIn() {
         // TWIN: iOS showRefreshSignIn. Retire every earlier restore/unlock before recovery.
@@ -742,6 +750,7 @@ class MainViewModel(
         beginReminderTeardown()
         stopRecovery()
         refreshSignInRequired = true
+        warnedOfUnkeptWork = false
         restoreError = REFRESH_SUPERSEDED // twin: iOS showRefreshSignIn; copy fixture
         auth = AuthState.Loading
         locked = false
@@ -754,14 +763,16 @@ class MainViewModel(
         val generation = repo.tokens.sessionOwnerGeneration()
         viewModelScope.launch {
             try {
-                if (repo.beginReauthentication()) {
+                if (repo.beginReauthentication(leaveUnkept = warnedOfUnkeptWork)) {
                     finishLoggedOutState(expectedEndedGeneration = generation + 1)
                     if (auth is AuthState.LoggedOut) loginError = "Sign in again to continue."
                 } else if (repo.tokens.sessionOwnerGeneration() == generation) {
                     restoreError = "Couldn't keep your saved entries. Try again."
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) {
+            catch (_: com.dossiermd.data.offline.UnsentWorkNotKeptException) {
+                if (repo.tokens.sessionOwnerGeneration() == generation) { restoreError = UNSENT_WORK_NOT_KEPT; warnedOfUnkeptWork = true }
+            } catch (_: Exception) {
                 if (repo.tokens.sessionOwnerGeneration() == generation) restoreError = "Couldn't keep your saved entries. Try again."
             } finally { reauthenticating = false }
         }
@@ -1064,6 +1075,7 @@ class MainViewModel(
                         attemptOverdue = true
                         recovering = false
                     }
+                    var superseded = false
                     val fresh = try {
                         // A budget per ROUND TRIP, not per attempt. One
                         // RECOVERY_DEADLINE_MS used to cover the token mint AND loadSession's four
@@ -1074,6 +1086,12 @@ class MainViewModel(
                         // run for all four reads' share and still be adopted. A read that runs out
                         // is an InterruptedIOException, so it fails the attempt like a dropped one.
                         readRecoverySession(OfflinePolicy.RECOVERY_DEADLINE_MS, ::current, owner.second)
+                    } catch (cancelled: CancellationException) {
+                        // Another session read ended this one. Unless this attempt was cancelled too,
+                        // the app still has no answer, so read again after the usual delay.
+                        currentCoroutineContext().ensureActive()
+                        superseded = true
+                        null
                     } finally {
                         overdue.cancel()
                     }
@@ -1115,7 +1133,7 @@ class MainViewModel(
                         }
                         return@launch
                     }
-                    if (!OfflineState.offline) return@launch
+                    if (!superseded && !OfflineState.offline) return@launch
                     withTimeoutOrNull(retryDelay) { recoveryWake.receive() }
                     retryDelay = (retryDelay * 2).coerceAtMost(OfflinePolicy.RECOVERY_RETRY_MAX_MS)
                 }
@@ -1180,7 +1198,7 @@ class MainViewModel(
 
     internal fun settingsOwnerKey(family: Boolean = false): String {
         val session = (auth as? AuthState.LoggedIn)?.session
-        return "${session?.me?.id}:${repo.tokens.displayGeneration()}:${sessionEnding}:${if (family) session?.activeFamilyId else "account"}"
+        return "${session?.me?.id}:${repo.tokens.formEpoch.value}:${sessionEnding}:${if (family) session?.activeFamilyId else "account"}"
     }
     private suspend fun freshSettingsProfile(owner: String, confirmFeatureFlags: Boolean = false): com.dossiermd.data.Me =
         kotlinx.coroutines.withTimeout(com.dossiermd.data.offline.OfflinePolicy.FORM_WRITE_DEADLINE_MS) {
@@ -1792,6 +1810,7 @@ class MainViewModel(
         // The lock sealed the vault's read cache; the unlocked app may cache again.
         repo.unsealOfflineVaultPlaintext()
         locked = false
+        if (wasWarm) OfflineState.refreshAfterUnlock()
         updateWidgetLockDeadline(null)
         setError(null)
         unlocking = false
@@ -2007,6 +2026,11 @@ class MainViewModel(
                     unlockLifecycle.lock()
                     sessionEnding = true
                     stopRecovery()
+                    // As at a sign-out, or they would run on under whoever signs in next. A real
+                    // unlock schedules them again.
+                    runCatching { Reminders.cancelHealthSync(getApplication()) }
+                    runCatching { Reminders.cancelCgmSync(getApplication()) }
+                    runCatching { Reminders.cancelScreenTimeSync(getApplication()) }
                     // Empty state: show the logged-out app. The real refresh stays sealed on disk,
                     // so the real PIN still recovers the account (relaunch → PIN screen). Nothing
                     // signals a decoy — indistinguishable by design.
@@ -2046,6 +2070,11 @@ class MainViewModel(
                     // live "✓ Taken" — sat above it. That leaks exactly what the decoy hides, and
                     // is itself the tell that the app was decoyed.
                     awaitReminderTeardown()
+                    // Where a notification, the add button or a connector left off belongs to the
+                    // real account: the decoy must not open it.
+                    PendingNav.route = null
+                    PendingAdd.target = null
+                    PendingOAuth.clear()
                     locked = false
                     pinError = null
                     unlocking = false
@@ -2083,6 +2112,13 @@ class MainViewModel(
         viewModelScope.launch { runCatching { repo.tokens.setLockTimeoutMinutes(minutes) } }
     }
 
+    /** Off Main, and also when this view model is already going (see [lockNow]). */
+    private fun clearOldFiles() {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            withContext(NonCancellable + Dispatchers.IO) { LocalPhi.clearOldFiles(getApplication()) }
+        }
+    }
+
     /** Drop the in-memory session and show the lock screen (used by the idle timeout). */
     private fun lockNow() {
         if (!repo.tokens.lockMode) return
@@ -2103,10 +2139,10 @@ class MainViewModel(
         // onAppForegrounded() on Main. Every read held that monitor across a whole Keystore decrypt
         // until F2, so a lock that fired while an offline read was decrypting froze the app on its
         // way back from the background; a saved record explanation's read still does
-        // (RecordExplanationCache). It is still handed off BEFORE `locked` is published, which drops the
-        // shell and every screen that could render what the cache holds, and it cannot be
-        // skipped: UNDISPATCHED reaches the NonCancellable block even in a cancelled scope, or a
-        // cleared view model would leave the process-wide vault carrying the record under a lock.
+        // (RecordExplanationCache). It is still handed off BEFORE `locked` is published, which hides
+        // the shell and holds its reads until the unlock, and it cannot be skipped: UNDISPATCHED
+        // reaches the NonCancellable block even in a cancelled scope, or a cleared view model would
+        // leave the process-wide vault carrying the record under a lock.
         //
         // The seal is here, on Main and ahead of the forget, not inside it: a forget waiting
         // on the vault's monitor (behind the explanation cache's fence, since F2) can land after a
@@ -2116,8 +2152,11 @@ class MainViewModel(
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             withContext(NonCancellable + Dispatchers.IO) { repo.forgetOfflineVaultPlaintext() }
         }
+        clearOldFiles()
         unlocking = false // start each lock from a clean state so the prompt/button work
         pinError = null
+        if (!locked) lockedOverShell = auth is AuthState.LoggedIn
+        HiddenShell.cover()
         locked = true
         // Launcher shortcuts are labelled with condition names; they go with the lock and come back
         // only after the unlock (MainActivity hands HubShortcutSync no session while locked).
@@ -2269,6 +2308,7 @@ class MainViewModel(
         biometricEnabled = false
         pinLockEnabled = false
         locked = false
+        lockedOverShell = false
         unlocking = false
         invalidateUploadPresentation()
         forgetDoseLog()
@@ -2302,6 +2342,8 @@ class MainViewModel(
         private set
     var ownServerError by mutableStateOf<String?>(null)
         private set
+    /** The check of a typed address; a test points it at its own server. */
+    internal var probe: (String) -> Boolean = { probeServer(it) }
 
     /** The own server's host, shown plainly on the sign-in screen; null on a preset. */
     var ownServerHost by mutableStateOf(currentOwnServerHost())
@@ -2325,7 +2367,7 @@ class MainViewModel(
                 ownServerError = null
                 ownServerChecking = true
                 viewModelScope.launch {
-                    val answered = withContext(Dispatchers.IO) { probeServer(address.baseUrl) }
+                    val answered = withContext(Dispatchers.IO) { probe(address.baseUrl) }
                     if (answered) {
                         leavePreviousServer()
                         switchServer(ApiEnv.CUSTOM, address.baseUrl)
@@ -2496,7 +2538,7 @@ class MainViewModel(
             } catch (error: Exception) {
                 signinCode.clear()
                 authRetries.record(action, error)
-                signInFailed(heldBefore, error, error.message ?: "Could not sign in.")
+                signInFailed(heldBefore, error, error.message.takeIf { error !is com.google.gson.JsonParseException } ?: "Could not sign in.")
                 return@startSignIn
             }
             when (outcome) {
@@ -2554,10 +2596,16 @@ class MainViewModel(
      *  flight cannot drop the answer that carries the one-time recovery phrase. A refusal lands in
      *  [signupFinishFailure]; [step] stays usable for another try unless it says to restart. */
     fun finishSignup(step: com.dossiermd.data.PendingSignup, emailCode: String?) {
-        if (signupFinishing) return
+        if (signupFinishing || loggingIn) return
         signupFinishing = true
+        val cleanup = signInCleanup
+        val restoring = restoreJob
         viewModelScope.launch {
             try {
+                // As in [startSignIn]: neither an abandoned round's clear nor a cold start may
+                // still be deciding what the device holds.
+                cleanup?.join()
+                restoring?.join()
                 val outcome = repo.finishSignup(step, emailCode)
                 if (signupPending === step) signupPending = null
                 signupDone = outcome
@@ -2632,6 +2680,8 @@ class MainViewModel(
      * ([signInSaved]) rather than trusting whatever the token store happens to hold.
      */
     private fun startSignIn(round: suspend (heldBefore: String?) -> Unit) {
+        // Its answer saves a session too: one at a time.
+        if (signupFinishing) return
         clearLeaveRecovery()
         loggingIn = true
         loginError = null
@@ -2667,6 +2717,11 @@ class MainViewModel(
     private suspend fun signInSaved(heldBefore: String?): Boolean =
         repo.tokens.accessToken().let { it != null && it != heldBefore }
 
+    /** The second step was answered and its session given up: its code and key are gone, so the round
+     *  starts again from the password. TWIN: iOS `vaultUnlockFailed` and `signInTimedOut`. */
+    private fun secondStepSpent(): Boolean = (twofaChallenge ?: passkeyChallenge)
+        ?.let { !com.dossiermd.security.VaultCustody.hasPendingTwofaMuk(it) } == true
+
     /**
      * A sign-in round failed. Before its POST answered, the sign-in failed: say why on the form —
      * and say "can't reach" rather than the raw status when DossierMD never answered, so a captive
@@ -2686,7 +2741,7 @@ class MainViewModel(
             passkeyChallenge = null
             openWithoutLiveSession(error)
         } else {
-            if (restartTwofa) { twofaChallenge = null; passkeyChallenge = null }
+            if (restartTwofa || secondStepSpent()) { twofaChallenge = null; passkeyChallenge = null }
             loginError = authRetryMessage(error) ?: if (OfflinePolicy.isUnreachable(error)) CANNOT_REACH else refused
         }
     }
@@ -2703,6 +2758,7 @@ class MainViewModel(
      */
     private suspend fun signInTimedOut(heldBefore: String?) {
         if (!signInSaved(heldBefore)) {
+            if (secondStepSpent()) { twofaChallenge = null; passkeyChallenge = null }
             loginError = CANNOT_REACH
             return
         }
@@ -3046,9 +3102,9 @@ class MainViewModel(
 
     /** A session began or ended: the dose state it held belongs to nobody who comes next — nor do
      *  the supply attempts ([supplyMemoryFor]). Like the dose state, the memory is only let go
-     *  here: the session boundary that ended the session erases it itself ([CreateFormMemory.bind]),
-     *  while a screen still composed on it (a cold start that settles on signed-out with nothing to
-     *  end) keeps a memory that works rather than one that silently refuses every send. */
+     *  here: the end of the login erases it itself ([CreateFormMemory.bind]), while a
+     *  screen still composed on it (a cold start that settles on signed-out with nothing to end)
+     *  keeps a memory that works rather than one that silently refuses every send. */
     private fun forgetDoseLog() {
         doseLogEpoch++
         heldDoseLog = null
@@ -3065,7 +3121,7 @@ class MainViewModel(
      * and Today's "Running low" rows open the item in a separate screen — and tapping Refilled
      * again sent a fresh key, so the server stored the refill twice and on hand read high (a late
      * alert). Its owner is that of [doseLogFor]: a family switch erases it and reaches another
-     * memory, a sign-in or session end ([forgetDoseLog]) starts a fresh one, and a session boundary
+     * memory, a sign-in or session end ([forgetDoseLog]) starts a fresh one, and the end of a login
      * or generation change, which the memory watches itself ([CreateFormMemory.bind]), erases it.
      * TWIN: iOS keeps the
      * attempt in the session-wide `CreateSubmitStore`, keyed by the item's member and endpoint.
@@ -3417,12 +3473,14 @@ class MainViewModel(
         val claim = claimIntegrationsAction(integrationsOwner) ?: return
         viewModelScope.launch {
             runCatching {
-                if (on && memberId != null) {
-                    repo.tokens.setCgmBroadcastTarget(session.activeFamilyId, memberId)
-                    repo.tokens.setCgmBroadcastEnabled(true)
-                } else {
-                    repo.tokens.setCgmBroadcastEnabled(false)
-                    repo.tokens.clearCgmBroadcastTarget()
+                repo.tokens.duringLogin {
+                    if (on && memberId != null) {
+                        repo.tokens.setCgmBroadcastTarget(session.activeFamilyId, memberId)
+                        repo.tokens.setCgmBroadcastEnabled(true)
+                    } else {
+                        repo.tokens.setCgmBroadcastEnabled(false)
+                        repo.tokens.clearCgmBroadcastTarget()
+                    }
                 }
             }
             if (!isCurrent(claim)) return@launch
@@ -3445,8 +3503,10 @@ class MainViewModel(
         val claim = claimIntegrationsAction(integrationsOwner) ?: return
         viewModelScope.launch {
             runCatching {
-                repo.tokens.setCgmLiveIntervalMin(intervalMin)
-                repo.tokens.setCgmLiveEnabled(on)
+                repo.tokens.duringLogin {
+                    repo.tokens.setCgmLiveIntervalMin(intervalMin)
+                    repo.tokens.setCgmLiveEnabled(on)
+                }
             }
             if (!isCurrent(claim)) return@launch
             if (on) {
@@ -3594,7 +3654,7 @@ class MainViewModel(
             if (loginResult { repo.health.hasReadablePermissions() }.getOrDefault(false)) {
                 // Arm the loss-detection flag while access is confirmed, so the background
                 // worker can notify if it's later revoked (see HealthSyncWorker).
-                runCatching { repo.tokens.setHealthGranted(true) }
+                runCatching { repo.tokens.duringLogin(login) { repo.tokens.setHealthGranted(true) } }
                 if (repo.tokens.loginGeneration() != login) return@launch
                 syncing = true
                 loginResult { repo.syncHealth(session) }

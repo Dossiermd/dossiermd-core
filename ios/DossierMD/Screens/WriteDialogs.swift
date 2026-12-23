@@ -59,7 +59,13 @@ struct CreateSubmit {
     private var startedMono: Int64 = 0
     private var initialAge: Int64 = 0
     var editsLocked: Bool { snapshot != nil && (saving || uncertain || !correctable) }
-    var canRetry: Bool { !saving && snapshot != nil && (phase == .FAILED || phase == .UNKNOWN) }
+    /// The attempt is kept and can be sent again, whether or not its fields are locked. For a write
+    /// with nothing to correct (a one-tap entry, a chosen file), whose Retry stays after every refusal.
+    var canReplay: Bool { !saving && snapshot != nil && (phase == .FAILED || phase == .UNKNOWN) }
+    /// Whether a form offers Retry, which resends the attempt as it was sent: only while the fields
+    /// are locked to it. After a refusal that unlocked them, the form's own button sends what they show
+    /// now, under the same key. TWIN: web FormWriteError / Android FormWriteState.canRetry.
+    var canRetry: Bool { canReplay && editsLocked }
 
     mutating func begin(snapshot proposed: WriteSnapshot, clock: RetryClock = .system) -> WriteSnapshot? {
         guard !saving, phase != .PARKED else { return nil }
@@ -250,6 +256,8 @@ struct AddEventDialog: View {
     var existing: EventOut? = nil
     var onDelete: (() -> Void)? = nil
     var defaultType: String = "appointment"
+    // A fresh reminder the person words themselves. Ignored in edit, which reads the event.
+    var customReminder: Bool = false
     // Book a fresh event for several people at once — the base event is created once per
     // selected member (each gets its own reminder + resolves separately). Ignored in edit.
     var allowMultipleMembers: Bool = false
@@ -266,10 +274,14 @@ struct AddEventDialog: View {
     @State private var memberId: String
     @State private var selectedMembers: Set<String>
     @State private var type: String
+    // A custom reminder: its type is fixed, and it needs a title.
+    // TWIN: web AddEventDialog.tsx ↔ Android ui/WriteDialogs.kt AddEventDialog.
+    @State private var custom: Bool
     @State private var metric: String
     @State private var customMetric: String
     @State private var date: String
     @State private var time: String
+    @State private var adoptZone = false
     @State private var title: String
     @State private var notes: String
     @State private var location: String
@@ -315,6 +327,7 @@ struct AddEventDialog: View {
         existing: EventOut? = nil,
         onDelete: (() -> Void)? = nil,
         defaultType: String = "appointment",
+        customReminder: Bool = false,
         allowMultipleMembers: Bool = false,
         onSaveMembers: (@MainActor ([String: String], EventCreate) async throws -> Void)? = nil,
         draft: EventCreate? = nil,
@@ -335,6 +348,7 @@ struct AddEventDialog: View {
         self.existing = existing
         self.onDelete = onDelete
         self.defaultType = defaultType
+        self.customReminder = customReminder
         self.allowMultipleMembers = allowMultipleMembers
         self.onSaveMembers = onSaveMembers
         self.draft = draft
@@ -345,7 +359,11 @@ struct AddEventDialog: View {
         let mid = existing?.member_id ?? draftMember ?? defaultMemberId ?? members.first?.id ?? ""
         _memberId = State(initialValue: mid)
         _selectedMembers = State(initialValue: mid.isEmpty ? [] : [mid])
-        _type = State(initialValue: existing?.event_type ?? seedDraft?.event_type ?? defaultType)
+        let custom = existing.map { $0.event_type == "other" && $0.is_reminder } ?? (customReminder && draft == nil)
+        // A fresh reminder starts today, every day.
+        let daily = existing == nil && draft == nil && (custom || defaultType == "measurement")
+        _custom = State(initialValue: custom)
+        _type = State(initialValue: existing?.event_type ?? seedDraft?.event_type ?? (custom ? "other" : defaultType))
         _metric = State(initialValue: existing?.metric_type ?? "weight")
         _customMetric = State(initialValue: existing?.custom_metric ?? "")
         _date = State(initialValue: existing?.scheduled_for ?? seedDraft?.scheduled_for ?? today())
@@ -354,8 +372,8 @@ struct AddEventDialog: View {
         _notes = State(initialValue: existing?.notes ?? seedDraft?.notes ?? "")
         _location = State(initialValue: existing?.location ?? seedDraft?.location ?? "")
         _reminder = State(initialValue: String(existing?.reminder_days_before ?? seedDraft?.reminder_days_before ?? 7))
-        _repeatEvery = State(initialValue: (existing?.recurrence_interval).map(String.init) ?? "")
-        _repeatUnit = State(initialValue: existing?.recurrence_unit ?? "week")
+        _repeatEvery = State(initialValue: (existing?.recurrence_interval).map(String.init) ?? (daily ? "1" : ""))
+        _repeatUnit = State(initialValue: existing?.recurrence_unit ?? (daily ? "day" : "week"))
         _weekdays = State(initialValue: parseWeekdays(existing?.recurrence_weekdays))
         let mode: String
         if existing?.recurrence_until != nil {
@@ -373,8 +391,9 @@ struct AddEventDialog: View {
     // The base event is created once per selected member in multi mode.
     private var multiMember: Bool { allowMultipleMembers && existing == nil && !draftMode }
     private var isMeasurement: Bool { type == "measurement" && !draftMode }
-    // Opened from the Reminders screen: the type is fixed to a measurement reminder.
-    private var reminderMode: Bool { existing == nil && defaultType == "measurement" }
+    private var isReminder: Bool { isMeasurement || custom }
+    // Opened from the Reminders screen: the type is fixed.
+    private var reminderMode: Bool { existing == nil && defaultType == "measurement" && isMeasurement }
     // A measurement reminder can fall back to an auto title ("Measure Weight").
     private var hasMember: Bool { multiMember ? !selectedMembers.isEmpty : !memberId.isEmpty }
     private var valid: Bool {
@@ -385,7 +404,7 @@ struct AddEventDialog: View {
 
     private var dialogTitle: String {
         if draftMode { return "Edit event" }
-        switch (existing == nil, isMeasurement) {
+        switch (existing == nil, isReminder) {
         case (true, true): return "Add a reminder"
         case (true, false): return "Add event"
         case (false, true): return "Edit reminder"
@@ -408,9 +427,10 @@ struct AddEventDialog: View {
         let base = EventCreate(
             member_id: multiMember ? (selectedMembers.first ?? "") : memberId,
             event_type: type,
+            is_reminder: custom ? true : nil,
             scheduled_for: date.trimmed,
-            // Reminders are day-granular: no time, fire on the day (0 days before).
-            scheduled_time: isMeasurement ? nil : time.blankToNil,
+            scheduled_time: time.blankToNil,
+            timezone: eventTimezone(time, existing: existing, adopt: adoptZone),
             title: finalTitle,
             notes: notes.blankToNil,
             location: location.blankToNil,
@@ -422,7 +442,8 @@ struct AddEventDialog: View {
                 : nil,
             recurrence_until: (repeats && endMode == "on") ? endDate.blankToNil : nil,
             recurrence_count: (repeats && endMode == "after") ? Int(endCount.trimmed) : nil,
-            reminder_days_before: isMeasurement ? 0 : (Int(reminder.trimmed) ?? 7),
+            // A reminder fires on the day itself, so no days before.
+            reminder_days_before: isReminder ? 0 : (Int(reminder.trimmed) ?? 7),
             metric_type: isMeasurement ? metric : nil,
             custom_metric: (isMeasurement && metric == "other") ? customMetric.blankToNil : nil
         )
@@ -504,7 +525,7 @@ struct AddEventDialog: View {
     private func reseed(from snapshot: WriteSnapshot) -> Bool {
         guard storeOwner != nil, let sent = try? snapshot.decoded(EventCreate.self) else { return false }
         memberId = sent.member_id; selectedMembers = sent.member_id.isEmpty ? [] : [sent.member_id]
-        type = sent.event_type; metric = sent.metric_type ?? "weight"; customMetric = sent.custom_metric ?? ""
+        type = sent.event_type; custom = sent.is_reminder == true; metric = sent.metric_type ?? "weight"; customMetric = sent.custom_metric ?? ""
         date = sent.scheduled_for; time = sent.scheduled_time ?? ""; title = sent.title
         notes = sent.notes ?? ""; location = sent.location ?? ""; reminder = String(sent.reminder_days_before)
         repeatEvery = sent.recurrence_interval.map(String.init) ?? ""; repeatUnit = sent.recurrence_unit ?? "week"
@@ -517,8 +538,9 @@ struct AddEventDialog: View {
     private func clearRetainedDraft() {
         submit.clear(); memberSubmits.removeAll(); childAttempts.removeAll(); frozenMembers = []; completedMembers = []; memberKeys.removeAll()
         memberId = defaultMemberId ?? members.first?.id ?? ""; selectedMembers = []
-        type = defaultType; metric = "weight"; customMetric = ""; date = isoDate(); time = ""; title = ""; notes = ""; location = ""
-        reminder = "7"; repeatEvery = ""; repeatUnit = "week"; weekdays = []; endMode = "never"; endDate = ""; endCount = ""
+        let daily = customReminder || defaultType == "measurement"
+        custom = customReminder; type = customReminder ? "other" : defaultType; metric = "weight"; customMetric = ""; date = isoDate(); time = ""; title = ""; notes = ""; location = ""
+        reminder = "7"; repeatEvery = daily ? "1" : ""; repeatUnit = daily ? "day" : "week"; weekdays = []; endMode = "never"; endDate = ""; endCount = ""
         isPresented?.wrappedValue = false
     }
 
@@ -572,9 +594,10 @@ struct AddEventDialog: View {
                     ) { memberId = $0 }
                 }
             }
-            if !reminderMode && !draftMode {
+            if !reminderMode && !draftMode && !custom {
                 MutedText("Type")
-                ChipRow(options: EVENT_TYPES, selected: type) { type = $0 }
+                // A medication's reminders come from its own schedule.
+                ChipRow(options: EVENT_TYPES.filter { $0.0 != "medication" || existing?.event_type == "medication" }, selected: type) { type = $0 }
             }
             if isMeasurement {
                 MutedText("What to record each time")
@@ -593,14 +616,20 @@ struct AddEventDialog: View {
             }
             Field(isMeasurement ? "Title (optional)" : "Title", text: $title)
             ClinicalTextError(value: title)
-            DateField(isMeasurement ? "Start date" : "Date", value: date) { date = $0 }
-            // Reminders are day-granular and fire on the day — no time, no "days before".
-            if !isMeasurement { TimeField("Time (optional)", value: time) { time = $0 } }
-            if draftMode, let draftTimeZoneNote { MutedText(draftTimeZoneNote) }
+            DateField(isReminder ? "Start date" : "Date", value: date) { date = $0 }
+            TimeField("Time (optional)", value: time) { time = $0 }
+            if isReminder { MutedText("Without a time, it shows all day.") }
+            if let zoneNote = existing != nil
+                ? proposalZoneNote(existing?.timezone, displayZone().identifier) : draftTimeZoneNote {
+                MutedText(zoneNote)
+            }
+            if let existing, time.trimmed == existing.scheduled_time, reminderZoneMissing(existing) {
+                Toggle(adoptZoneLabel(displayZone().identifier), isOn: $adoptZone)
+            }
             Field("Location (optional)", text: $location)
             ClinicalTextError(value: location)
             if !draftMode { Field("Notes (optional)", text: $notes); ClinicalTextError(value: notes) }
-            if !isMeasurement && !draftMode { Field("Remind days before", text: $reminder) }
+            if !isReminder && !draftMode { Field("Remind days before", text: $reminder) }
             if !draftMode {
                 MutedText("Repeat (optional)")
                 Field("Every N (blank = no repeat)", text: $repeatEvery)
@@ -731,7 +760,6 @@ struct AddRecordDialog: View {
     var preferredTaxonomy: String = "none"
     var existing: RecordOut? = nil
     var onDelete: (() -> Void)? = nil
-    var onRepairCatalogCode: (@MainActor () async throws -> Void)? = nil
     var defaultType: String = "condition"
     // Seed the title on a fresh add — e.g. enabling a condition hub pre-fills the matching
     // condition so it's genuinely one tap. Still fully editable. TWIN: web `defaultTitle`.
@@ -801,11 +829,6 @@ struct AddRecordDialog: View {
         get { submitStore[writeOwner, row: submitRow] }
         nonmutating set { submitStore[writeOwner, row: submitRow] = newValue }
     }
-    @State private var repairRequested = false
-    @State private var repairError: String?
-    @State private var repairNeedsReview = false
-    @State private var repairTask: Task<Void, Never>?
-    @FocusState private var repairFocused: Bool
 
     init(
         memberId: String,
@@ -818,7 +841,6 @@ struct AddRecordDialog: View {
         preferredTaxonomy: String = "none",
         existing: RecordOut? = nil,
         onDelete: (() -> Void)? = nil,
-        onRepairCatalogCode: (@MainActor () async throws -> Void)? = nil,
         defaultType: String = "condition",
         defaultTitle: String = "",
         allowedTypes: [String] = GENERIC_RECORD_TYPES,
@@ -840,7 +862,6 @@ struct AddRecordDialog: View {
         self.preferredTaxonomy = preferredTaxonomy
         self.existing = existing
         self.onDelete = onDelete
-        self.onRepairCatalogCode = onRepairCatalogCode
         self.defaultType = defaultType
         self.defaultTitle = defaultTitle
         self.allowedTypes = allowedTypes
@@ -946,43 +967,8 @@ struct AddRecordDialog: View {
         return currentSelection.alternatives(catalog, taxonomy: preferredTaxonomy, retained: retainCode ? existing : nil)
     }
 
-    // Twin: Android AddRecordDialog.repairDirty — every editable field, not just the title.
-    private var repairDirty: Bool {
-        guard let existing else { return false }
-        let d = existing.details ?? [:]
-        // Typed locals: as one expression this did not type-check in reasonable time.
-        let fields: [String] = [type, title, bodyText, endedOn, inheritance, dose, frequency, route, intakeTiming,
-                                reaction, severity, pattern, surgeon, facility, bodySite, outcome, followUp, injury]
-        let saved: [String] = [existing.record_type, existing.title, existing.body ?? "", existing.ended_on ?? "",
-                               existing.inheritance_pattern ?? "unknown", d["dose"] ?? "", d["frequency"] ?? "", d["route"] ?? "",
-                               d["intake_timing"] ?? "", d["reaction"] ?? "", d["severity"] ?? "", d["pattern"] ?? "",
-                               d["surgeon"] ?? "", d["facility"] ?? "", d["body_site"] ?? "", d["outcome"] ?? "", d["follow_up"] ?? "", d["injury"] ?? ""]
-        let flags: [Bool?] = [ongoing, hereditary, keepPrivate == true, erVisit]
-        let savedFlags: [Bool?] = [existing.ended_on == nil, existing.is_hereditary, existing.exclude_from_processing, d["er_visit"] == "true"]
-        if selection.concept != nil { return true }
-        if dates != recordFormState(existing) || onset != onsetFormState(existing) { return true }
-        return fields != saved || flags != savedFlags
-    }
-
-    private func repair() {
-        guard let onRepairCatalogCode, !repairDirty, !offlineState.offline, let key = submit.begin() else { return }
-        let owner = writeOwner, row = submitRow, attempt = submit.attempt
-        repairRequested = true
-        repairError = nil
-        repairTask = Task { @MainActor in
-            let message = await runFormWrite(key: key, failure: "Couldn't correct the code. Try again.",
-                failureMessage: { error, fallback in (error as? ApiError)?.status == 409 ? "This code may need review" : fallback }
-            ) { _ in try await onRepairCatalogCode() }
-            // A repair hidden by a person switch is ignored (canonical rule).
-            guard !Task.isCancelled, submitStore.settle(owner, row: row, attempt: attempt, error: nil) else { return }
-            repairNeedsReview = message == "This code may need review"
-            repairError = repairNeedsReview ? nil : message
-            if message != nil { repairFocused = true }
-        }
-    }
-
     private func save() {
-        guard session.activeFamilyId == familyId, session.permitsCurrentRead(currentSession: currentSession), valid, !offlineState.offline, !repairRequested, heldMatch == nil else { return }
+        guard session.activeFamilyId == familyId, session.permitsCurrentRead(currentSession: currentSession), valid, !offlineState.offline, heldMatch == nil else { return }
         guard !submit.editsLocked else { return }
         var details: [String: String] = existing?.record_type == type ? (existing?.details ?? [:]) : [:]
         for key in ["dose", "frequency", "route", "intake_timing", "reaction", "severity", "pattern", "surgeon", "facility", "body_site", "outcome", "follow_up", "injury", "er_visit"] {
@@ -1022,7 +1008,9 @@ struct AddRecordDialog: View {
             code_display: retainCode ? existing?.code_display : (matchedCode != nil ? matched?.label : nil),
             // The typed onset pair, never the reserved keys echoed back in details.
             details: withoutOnsetKeys(details),
-            exclude_from_processing: keepPrivate
+            // On a new record an "off" nobody chose is left out: the server applies the family's
+            // setting as it is at save time.
+            exclude_from_processing: existing != nil || keepPrivate == true || privacyTouched ? keepPrivate : nil
         ).withDates(recordDates(dateState))
         if let pair = onsetWirePair(onset, initial: existing.map { onsetFormState($0) }, shown: showOnset) {
             record.onset_age_years = pair.years
@@ -1079,18 +1067,18 @@ struct AddRecordDialog: View {
     }
 
     private func clearRetainedDraft() {
-        repairTask?.cancel(); submit.clear(); selection.clear()
+        submit.clear(); selection.clear()
         title = ""; bodyText = ""; dates = RecordFormState(); coding = .preserve; endedOn = ""; inheritance = ""; dose = ""; frequency = ""; route = ""; intakeTiming = ""
         reaction = ""; severity = ""; pattern = ""; surgeon = ""; facility = ""; bodySite = ""; outcome = ""; followUp = ""; injury = ""
         ongoing = false; hereditary = defaultHereditary; onset = OnsetFormState(); keepPrivate = nil; privacyTouched = false; erVisit = false
-        debouncedTitle = ""; catalogQuery = ""; repairError = nil
+        debouncedTitle = ""; catalogQuery = ""
         isPresented?.wrappedValue = false
     }
 
     var body: some View {
         DialogSheet(
             title: existing == nil ? "Add record" : "Edit record",
-            valid: valid && !repairRequested && heldMatch == nil,
+            valid: valid && heldMatch == nil,
             busy: submit.saving,
             error: submit.error,
             blockedReason: networkFormBlockReason(offline: offlineState.offline),
@@ -1141,20 +1129,6 @@ struct AddRecordDialog: View {
             if heldMatch != nil {
                 Text(conditionExistsCopy(memberName ?? "This person"))
                     .accessibilityAddTraits(.updatesFrequently)
-            }
-            if existing?.catalog_repair_status == "needs_review" || repairNeedsReview {
-                Text("This code may need review")
-            }
-            if existing?.catalog_repair_status == "available", onRepairCatalogCode != nil {
-                Button("Correct catalogue code") { repair() }
-                    .disabled(submit.saving || offlineState.offline || repairDirty)
-                    .focused($repairFocused)
-                if repairDirty { MutedText("Save or discard your changes before correcting the code.") }
-                if repairRequested && submit.saving {
-                    Text("Correcting catalogue code…")
-                        .onAppear { AccessibilityNotification.Announcement("Correcting catalogue code…").post() }
-                }
-                if let repairError { WriteErrorText(message: repairError) }
             }
             ForEach(suggestions, id: \.label) { concept in
                 Button(alreadyHeld(concept) ? "\(concept.label) · \(ALREADY_ADDED_LABEL)" : concept.label) {
@@ -1222,7 +1196,7 @@ struct AddRecordDialog: View {
             ToggleRow(label: "Keep private", checked: keepPrivate == true) { keepPrivate = $0; privacyTouched = true }
             if keepPrivate == nil { MutedText("Uses the family privacy default.") }
             MutedText("Excluded from reports, the caregiver digest, and the assistant.")
-            }.disabled(submit.saving && repairRequested)
+            }
         }
         // New record: seed "Keep private" from the unit's default (LaunchedEffect(familyId) twin).
         // A late answer never overwrites a choice or frozen attempt; unset privacy inherits.
@@ -1244,9 +1218,6 @@ struct AddRecordDialog: View {
             debouncedTitle = title.trimmed
         }
         .formPresentation(isPresented)
-        .onDisappear {
-            if repairRequested { repairTask?.cancel(); submit.clear() }
-        }
         // A person switch hides the attempt (CreateSubmitStore) and reseeds the form from the shown
         // person's own; otherwise the form starts afresh.
         .retainsCreateSubmit(owner: writeOwner, row: submitRow, onShow: { restored in
@@ -1278,7 +1249,7 @@ struct AddRecordDialog: View {
                 catalog = result.concepts
                 catalogFailed = false
             } catch {
-                guard session.permitsCurrentRead(currentSession: currentSession), readScope == selectionScope, readQuery == query, title.trimmed == readQuery else { return }
+                guard !Task.isCancelled, session.permitsCurrentRead(currentSession: currentSession), readScope == selectionScope, readQuery == query, title.trimmed == readQuery else { return }
                 catalogFailed = true
             }
         }

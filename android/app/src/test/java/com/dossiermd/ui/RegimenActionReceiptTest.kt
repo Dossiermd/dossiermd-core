@@ -121,6 +121,8 @@ class RegimenActionReceiptTest {
                 hasAnyAncestor(isDialog()),
         ).performScrollTo().performClick()
 
+        // The form holds Add until the account's privacy default has been read.
+        awaitAddEnabled()
         compose.onNode(dialogAddButton()).performClick()
         compose.waitUntil(5_000) { creates().size == 1 }
         compose.awaitText(KEYED_WRITE_UNKNOWN)
@@ -142,7 +144,8 @@ class RegimenActionReceiptTest {
         assertEquals(5.0, rejectedJson["dose"].asDouble, 0.0)
         assertEquals("g", rejectedJson["dose_unit"].asString)
         assertEquals("daily", rejectedJson["frequency"].asString)
-        assertFalse(rejectedJson["exclude_from_processing"].asBoolean)
+        // An "off" nobody chose is left to the server, which applies the setting as it is at save time.
+        assertFalse(rejectedJson.has("exclude_from_processing"))
 
         api.onMethod(createPath, "POST", SUCCESS_RECEIPT, statusCode = 200, bodyDelayMs = 1_200)
         compose.retryUnknownWrite()
@@ -176,7 +179,7 @@ class RegimenActionReceiptTest {
         compose.waitUntil(5_000) { gate.entered.isCompleted }
 
         keepPrivateToggle().assertIsOn()
-        compose.onNode(dialogAddButton()).assertIsNotEnabled().performClick()
+        compose.onNode(dialogAddButton()).assertIsNotEnabled().tapEvenIfDisabled()
         assertEquals(0, creates().size)
 
         gate.succeed(UsageOut(default_private = false))
@@ -185,7 +188,7 @@ class RegimenActionReceiptTest {
         compose.onNode(dialogAddButton()).performClick()
         compose.waitUntil(5_000) { creates().size == 1 }
 
-        assertRawCreate(keepPrivate = false)
+        assertRawCreate(keepPrivate = null)
     }
 
     @Test
@@ -231,10 +234,10 @@ class RegimenActionReceiptTest {
     fun inFlightCreateIgnoresCancelUntilReceipt() {
         val gate = beginInFlightCreate()
 
-        compose.onNode(dialogCancelButton()).performClick()
+        compose.onNode(dialogCancelButton()).tapEvenIfDisabled()
 
         assertDraftStillOpen()
-        assertCapturedCreate(gate, keepPrivate = false)
+        assertCapturedCreate(gate, keepPrivate = null)
         completeInFlightCreate(gate)
     }
 
@@ -245,7 +248,7 @@ class RegimenActionReceiptTest {
         compose.onNode(isDialog()).performTouchInput { click(Offset(4f, 4f)) }
 
         assertDraftStillOpen()
-        assertCapturedCreate(gate, keepPrivate = false)
+        assertCapturedCreate(gate, keepPrivate = null)
         completeInFlightCreate(gate)
     }
 
@@ -257,7 +260,7 @@ class RegimenActionReceiptTest {
         compose.runOnIdle { ShadowDialog.getLatestDialog().onBackPressed() }
 
         assertDraftStillOpen()
-        assertCapturedCreate(gate, keepPrivate = false)
+        assertCapturedCreate(gate, keepPrivate = null)
         completeInFlightCreate(gate)
     }
 
@@ -275,7 +278,7 @@ class RegimenActionReceiptTest {
         ).assertIsNotEnabled()
 
         assertDraftStillOpen()
-        assertCapturedCreate(gate, keepPrivate = false)
+        assertCapturedCreate(gate, keepPrivate = null)
         completeInFlightCreate(gate)
     }
 
@@ -303,7 +306,7 @@ class RegimenActionReceiptTest {
                 LiveRegionMode.Polite,
             ),
         ).assertExists()
-        assertRawCreate(keepPrivate = false)
+        assertRawCreate(keepPrivate = null)
     }
 
     private fun openCustomDialog(
@@ -407,17 +410,18 @@ class RegimenActionReceiptTest {
         if (value) toggle.assertIsOn() else toggle.assertIsOff()
     }
 
-    private fun assertRawCreate(keepPrivate: Boolean) {
+    /** [keepPrivate] null: an "off" nobody chose is left to the server. */
+    private fun assertRawCreate(keepPrivate: Boolean?) {
         val actual = Gson().fromJson(creates().single().third, SupplementCreate::class.java)
         assertEquals(expectedCreate(keepPrivate), actual)
     }
 
-    private fun assertCapturedCreate(gate: CreateGate, keepPrivate: Boolean) {
+    private fun assertCapturedCreate(gate: CreateGate, keepPrivate: Boolean?) {
         assertEquals(FAMILY_ID, gate.familyId)
         assertEquals(expectedCreate(keepPrivate), gate.body)
     }
 
-    private fun expectedCreate(keepPrivate: Boolean) = SupplementCreate(
+    private fun expectedCreate(keepPrivate: Boolean?) = SupplementCreate(
         member_id = MEMBER_ID,
         name = DRAFT_NAME,
         dose = DRAFT_DOSE.toDouble(),

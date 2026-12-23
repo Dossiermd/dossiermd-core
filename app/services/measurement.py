@@ -24,7 +24,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Literal, cast
 
 from cryptography.exceptions import InvalidTag
-from sqlalchemy import Select, and_, delete, func, or_, select, text, tuple_
+from sqlalchemy import Select, and_, case, delete, func, literal, or_, select, text, tuple_
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -55,12 +55,15 @@ from app.security.principal import Principal
 from app.security.tno_metadata import is_blinded
 from app.services import measurement_units
 from app.services.cost_admission import thread_work_to_completion
+from app.services.day_total_sources import counted_in_day_total
+from app.services.dose_schedule import due_at
 from app.services.measurement_codec import (
     ChunkCodecError,
     ChunkSample,
     pack_samples,
     unpack_samples,
 )
+from app.services.measurement_policy import is_cumulative_metric
 from app.services.read_budgets import METADATA_BATCH_SIZE, RAW_READING_CAP
 
 # Key identifying one rollup DAY: (member, metric_type, custom_metric, day). This stays
@@ -75,7 +78,7 @@ BucketKey = tuple[uuid.UUID, MetricType, str | None, datetime.date, str, int]
 # before it can be served as complete. (A rule change that only affects families WITH
 # compacted chunks is handled by a migration marking exactly those families stale —
 # see 0149 — rather than a fleet-wide bump that would rebuild every family's cache.)
-ROLLUP_PAYLOAD_VERSION = 3
+ROLLUP_PAYLOAD_VERSION = 4
 
 
 class MeasurementDataUnreadable(RuntimeError):
@@ -314,7 +317,7 @@ async def custom_metric_names(
         )
         .distinct()
     )
-    if await _chunks_available(session):
+    if await chunks_available(session):
         stmt = stmt.union(
             select(MeasurementChunk.custom_metric)
             .where(
@@ -914,7 +917,7 @@ def decrypt_measurement(
 # the next compaction merge).
 
 
-async def _chunks_available(session: AsyncSession) -> bool:
+async def chunks_available(session: AsyncSession) -> bool:
     """Whether the chunk table exists — mirrors ``_rollups_available`` so harnesses
     (and half-migrated deployments) degrade to rows-only instead of failing reads."""
 
@@ -1094,6 +1097,19 @@ def explode_chunk(
     ]
 
 
+def _readable_chunks(
+    cipher: FamilyCipher, chunks: list[MeasurementChunk]
+) -> dict[uuid.UUID, list[ChunkSample]]:
+    """The samples of every packed day that can be read, by chunk id."""
+    found: dict[uuid.UUID, list[ChunkSample]] = {}
+    for chunk in chunks:
+        try:
+            found[chunk.id] = decode_chunk(cipher, chunk)
+        except MeasurementDataUnreadable:
+            continue
+    return found
+
+
 @asynccontextmanager
 async def open_chunk_reading_keys(
     session: AsyncSession,
@@ -1109,8 +1125,9 @@ async def open_chunk_reading_keys(
 ]:
     """Connector dedup's packed half; open only if Tier-0 finds overlapping chunks.
     The caller truncates timestamps to its own precision and reuses the cipher for
-    bulk inserts, keeping dedup + ingest at one measurement boundary."""
-    if not await _chunks_available(session):
+    bulk inserts, keeping dedup + ingest at one measurement boundary. A packed day that can't
+    be read has no keys to give: it stays as stored and new readings are saved beside it."""
+    if not await chunks_available(session):
         yield [], None
         return
     stmt = select(MeasurementChunk).where(
@@ -1127,15 +1144,16 @@ async def open_chunk_reading_keys(
         chunks = list(
             await session.scalars(stmt.options(undefer(MeasurementChunk.payload_ciphertext)))
         )
-        keys = await asyncio.to_thread(
-            lambda: [
-                (cr.metric_type, cr.custom_metric, cr.measured_at)
+        samples = await asyncio.to_thread(_readable_chunks, cipher, chunks)
+        yield (
+            [
+                (chunk.metric_type, s.custom_metric or chunk.custom_metric, s.measured_at)
                 for chunk in chunks
-                for cr, _ in explode_chunk(cipher, chunk)
-                if _utc_us(cr.measured_at) >= _utc_us(start)
-            ]
+                for s in samples.get(chunk.id, ())
+                if _utc_us(s.measured_at) >= _utc_us(start)
+            ],
+            cipher,
         )
-        yield keys, cipher
 
 
 def _custom_metric_tokens(
@@ -1197,7 +1215,11 @@ async def find_overwrite_measurements(
     device's reading. A name that kept its own spelling matches only itself. So does every name
     on a ``tno_v3`` family: writes there cannot read the stored names to fold onto, so each
     spelling is a series of its own. The rows returned all carry ONE spelling
-    (``stored_custom_name``)."""
+    (``stored_custom_name``).
+
+    There the exact name is only in the ciphertext, so a row whose name can't be read may be
+    another series: it is not returned, and the upload is stored beside it. Every other match
+    is known from plain columns and is replaced whether or not its value can be read."""
     from app.security.tno_metadata import (
         is_blinded,
         is_tno_v3_family,
@@ -1236,9 +1258,15 @@ async def find_overwrite_measurements(
             return _one_spelling(rows, sent, eff_cm)
         tokens = _custom_metric_tokens(tc, eff_cm, include_blind_placeholder=True)
         candidates = list(await session.scalars(stmt.where(Measurement.custom_metric.in_(tokens))))
+        matched: list[Measurement] = []
         for cand in candidates:
-            decrypt_measurement(tc, cand)
-        return [c for c in candidates if stored_custom_name(c) == eff_cm]
+            try:
+                decrypt_measurement(tc, cand)
+            except MeasurementDataUnreadable:
+                pass  # the name may have been read before the rest failed
+            if stored_custom_name(cand) == eff_cm:
+                matched.append(cand)
+        return matched
     finally:
         if tc is not None:
             tc.close()
@@ -1432,7 +1460,9 @@ async def overwrite_chunk_readings(
 
     ``replaced`` are the raw rows to delete: the ones the caller matched under the family's locks
     AND checked with ``require_replaceable_mirrors``. They are never looked up again here, or a
-    delete could reach a row nobody authorised and cascade into another unit."""
+    delete could reach a row nobody authorised and cascade into another unit.
+
+    A packed day that can't be read is never rewritten: the uploads are stored beside it."""
     from app.services.measurement_compaction import _cutoffs
 
     replacing = [d for d, overwrite in zip(drafts, overwrites, strict=True) if overwrite]
@@ -1486,7 +1516,7 @@ async def overwrite_chunk_readings(
     if lock_before_probe:
         await acquire_family_crypto_lock(session, family_id, blocking=True)
     stmt = None
-    if targets and await _chunks_available(session):
+    if targets and await chunks_available(session):
         slots = {(d.member_id, d.metric_type, _rollup_day(d.measured_at)) for d in replacing}
         stmt = select(MeasurementChunk).where(
             MeasurementChunk.family_id == family_id,
@@ -1520,11 +1550,11 @@ async def overwrite_chunk_readings(
         chunks = list(
             await session.scalars(stmt.options(undefer(MeasurementChunk.payload_ciphertext)))
         )
-        pairs = await asyncio.to_thread(
-            lambda: {chunk.id: decode_chunk(cipher, chunk) for chunk in chunks}
-        )
+        pairs = await asyncio.to_thread(_readable_chunks, cipher, chunks)
         touched: set[RollupKey] = set()
         for chunk in chunks:
+            if chunk.id not in pairs:
+                continue
             for cr in pairs[chunk.id]:
                 if _replaces(chunk, cr):
                     touched.add(
@@ -1610,7 +1640,7 @@ async def delete_source_chunks(
     no decryption. When ``source_id`` is given, scope to that registered source so a
     re-import of synced data doesn't drop file-import chunks. Caller recomputes rollups
     (capture ``affected_rollup_keys`` BEFORE calling) and commits."""
-    if not await _chunks_available(session):
+    if not await chunks_available(session):
         return 0
     stmt = MeasurementChunk.__table__.delete().where(
         MeasurementChunk.family_id == family_id,
@@ -1628,7 +1658,7 @@ async def find_chunk_for_reading(
 ) -> tuple[MeasurementChunk, int] | None:
     """Resolve a synthetic reading id to its owning chunk + sample index, or None.
     Family-checked (the standard path-IDOR guard); loads the payload for rewrite."""
-    if not await _chunks_available(session):
+    if not await chunks_available(session):
         return None
     lo, hi, index = _chunk_locator(reading_id)
     chunks = list(
@@ -1903,7 +1933,7 @@ async def measurement_candidate_count(
                 )
             ).scalar_one()
         )
-        if await _chunks_available(session):
+        if await chunks_available(session):
             count += int(
                 (
                     await session.execute(
@@ -1933,6 +1963,7 @@ async def read_series(
     offset: int | None = None,
     candidate_cap: int | None = None,
     charge: Callable[[int], None] | None = None,
+    unreadable: list[MeasurementChunk | Measurement | ChunkReading] | None = None,
 ) -> SeriesResult:
     """THE shared series reader: rows + chunks merged, ascending by time, with an
     ALREADY-OPEN cipher (``list_measurements`` opens one for the API; the trigger
@@ -1941,11 +1972,15 @@ async def read_series(
     semantics; work per page is bounded by walking chunks newest-first only until
     enough candidates are gathered (Tier-0 ``count`` bounds the walk only for
     wholly in-window chunks). Bounds are aware UTC instants with an inclusive
-    start and exclusive end."""
+    start and exclusive end.
+
+    Stored data that can't be read refuses the whole read, never a partial answer. Only a
+    duplicate check of the whole window (no ``custom_metric``) passes ``unreadable``, which
+    collects it instead."""
     start_us = _utc_us(start) if start is not None else None
     end_us = _utc_us(end) if end is not None else None
     explode_cap = get_settings().measurement_explode_cap
-    chunked = await _chunks_available(session)
+    chunked = await chunks_available(session)
 
     def _in_window(us: int) -> bool:
         # Half-open bounds — matching the row query (measured_at >= start / < end).
@@ -2112,7 +2147,13 @@ async def read_series(
             if budget <= 0:
                 truncated += chunk.count
                 continue
-            exploded = explode_chunk(cipher, chunk)
+            try:
+                exploded = explode_chunk(cipher, chunk)
+            except MeasurementDataUnreadable:
+                if unreadable is None:
+                    raise
+                unreadable.append(chunk)
+                continue
             if len(exploded) > admitted_counts[chunk.id]:
                 # Forged/inconsistent Tier-0 count: refuse rather than expand past budget.
                 raise MeasurementReadTooLarge()
@@ -2167,16 +2208,24 @@ async def read_series(
 
     # Decrypt the row members that made the cut (chunk readings already carry values).
     to_decrypt = [m for _, _, m, v in merged if v is None]
-    if to_decrypt:
-        values = await thread_work_to_completion(
-            lambda: {m.id: decrypt_measurement(cipher, m) for m in to_decrypt}
-        )
-    else:
-        values = {}
+
+    def _decrypt_rows() -> dict[uuid.UUID, MeasurementValue]:
+        found = {}
+        for m in to_decrypt:
+            try:
+                found[m.id] = decrypt_measurement(cipher, m)
+            except MeasurementDataUnreadable:
+                if unreadable is None:
+                    raise
+                unreadable.append(m)
+        return found
+
+    values = await thread_work_to_completion(_decrypt_rows) if to_decrypt else {}
     items: list[tuple[Measurement | ChunkReading, MeasurementValue]] = [
         (m, v if v is not None else values[m.id])
         for _, _, m, v in merged
-        if not post_filter_custom or m.custom_metric == custom_metric
+        if (v is not None or m.id in values)
+        and (not post_filter_custom or m.custom_metric == custom_metric)
     ]
     return SeriesResult(items=items, exploded_truncated=truncated)
 
@@ -2248,6 +2297,9 @@ class _RollupSample:
     original_unit: str | None
     status: str
     custom_metric: str | None = None
+    source_app: str | None = None
+    # False when another source supplies this day's total (`day_total_sources`).
+    counted: bool = True
 
 
 def _canonical_rollup_sample(
@@ -2276,7 +2328,22 @@ def _canonical_rollup_sample(
         original_unit=sample.original_unit,
         status=canonical.canonical_status,
         custom_metric=raw_cm,
+        source_app=target.source_app,
     )
+
+
+def _count_one_source_per_day(
+    samples: list[_RollupSample], metric_type: MetricType, custom_metric: str | None
+) -> list[_RollupSample]:
+    """Mark what one WHOLE UTC day leaves out of its total, before the hours are cut from it,
+    so the day's hour totals always add up to its day total."""
+    # A tno_v3 key holds the blinded name; the samples then carry the real one.
+    name = next((s.custom_metric for s in samples if s.custom_metric is not None), custom_metric)
+    if not is_cumulative_metric(metric_type, name):
+        return samples
+    usable = [s for s in samples if s.value is not None]
+    counted = {id(s) for s in counted_in_day_total(usable, lambda s: s.unit or "")}
+    return [s if id(s) in counted else replace(s, counted=False) for s in samples]
 
 
 def _iso_us(at_us: int) -> str:
@@ -2286,7 +2353,8 @@ def _iso_us(at_us: int) -> str:
 def _merged_rollup_samples(
     cipher: FamilyCipher, rows: list[Measurement], chunks: list[MeasurementChunk]
 ) -> list[tuple[RollupKey, _RollupSample]]:
-    """Canonical samples with the rollup's original-identity, row-wins dedup."""
+    """Canonical samples with the rollup's original-identity, row-wins dedup. Raises
+    ``MeasurementDataUnreadable`` when any of them can't be read: never a partial answer."""
     row_keys = {
         _dedup_key(
             m.member_id,
@@ -2300,10 +2368,15 @@ def _merged_rollup_samples(
         )
         for m in rows
     }
-    samples = [
-        (rollup_key(m), _canonical_rollup_sample(cipher, m, _measurement_chunk_sample(cipher, m)))
-        for m in rows
-    ]
+
+    def _row_sample(m: Measurement) -> _RollupSample:
+        try:
+            return _canonical_rollup_sample(cipher, m, _measurement_chunk_sample(cipher, m))
+        except (InvalidTag, ValueError, KeyError, TypeError):
+            logging.getLogger(__name__).error("measurement_data_unreadable row=%s", m.id)
+            raise MeasurementDataUnreadable() from None
+
+    samples = [(rollup_key(m), _row_sample(m)) for m in rows]
     for chunk in chunks:
         key = (chunk.member_id, chunk.metric_type, chunk.custom_metric, chunk.day)
         for sample in decode_chunk(cipher, chunk):
@@ -2350,7 +2423,7 @@ async def _canonical_rollup_window(
         stmt = stmt.where(Measurement.custom_metric.in_(tokens))
     rows = list((await session.scalars(stmt)).all())
     chunks: list[MeasurementChunk] = []
-    if await _chunks_available(session):
+    if await chunks_available(session):
         chunks = list(
             (
                 await session.scalars(
@@ -2393,7 +2466,12 @@ def _moments(vals: list[float]) -> tuple[float, float]:
 
 
 def _aggregate(samples: list[_RollupSample]) -> dict[str, Any]:
-    """Exact v3 arithmetic over compatible included values; provenance covers all input."""
+    """Exact arithmetic over compatible included values; provenance covers all input.
+
+    ``sum`` covers every included value (``mean`` is ``sum / count``). ``total`` is the
+    amount the bucket adds to its day: the same number, except that a cumulative metric
+    counts one source per day. None when the bucket holds only readings left out of it.
+    """
     included = [s for s in samples if s.status != "unconvertible" and s.value is not None]
 
     def histogram(values: Iterable[str | None]) -> dict[str, int]:
@@ -2406,7 +2484,7 @@ def _aggregate(samples: list[_RollupSample]) -> dict[str, Any]:
     def reduce_same_unit(group: list[_RollupSample]) -> dict[str, Any]:
         vals = [cast(float, s.value) for s in group]
         agg: dict[str, Any] = dict.fromkeys(
-            ("sum", "min", "max", "first", "last", "m2", "sum2", "min_at", "max_at")
+            ("sum", "total", "min", "max", "first", "last", "m2", "sum2", "min_at", "max_at")
         )
         agg["count"] = len(vals)
         if not vals:
@@ -2414,8 +2492,11 @@ def _aggregate(samples: list[_RollupSample]) -> dict[str, Any]:
         total, m2 = _moments(vals)
         lo = min(range(len(vals)), key=lambda i: vals[i])
         hi = max(range(len(vals)), key=lambda i: vals[i])
+        left_out = any(not s.counted for s in group)
+        counted = [cast(float, s.value) for s in group if s.counted]
         agg.update(
             sum=total,
+            total=total if not left_out else sum(counted) if counted else None,
             min=vals[lo],
             max=vals[hi],
             first=vals[0],
@@ -2474,13 +2555,19 @@ async def _refresh_rollups(
     cipher: FamilyCipher,
     keys: set[RollupKey],
     principal: Principal,
+    strict: bool = False,
 ) -> None:
     """Recompute the rollups for the given (member, metric, custom, day) buckets by
     re-aggregating each day from THE MERGED VIEW — raw rows unioned with any packed
     chunks covering the day, with the same exact-timestamp row-wins dedup the read
     path applies — using the ALREADY-OPEN ``cipher`` (no extra key_unwrap). A day
     with no remaining readings has its rollup deleted. Called on every measurement
-    write/delete; ``keys`` is small (the few days a batch touched)."""
+    write/delete; ``keys`` is small (the few days a batch touched).
+
+    A stored reading that can't be read must not stop a write to its day, and a total that
+    leaves it out must not be served as whole. So the buckets of ``keys`` are dropped (they may
+    still count a reading this write removed) and the family's cache is marked stale.
+    ``strict`` (the rebuild) raises ``MeasurementDataUnreadable`` instead."""
     from app.security.boundary import validate_family_cipher
 
     validate_family_cipher(session, family_id, cipher)
@@ -2513,7 +2600,7 @@ async def _refresh_rollups(
         ).scalars()
     )
     chunk_rows: list[MeasurementChunk] = []
-    if await _chunks_available(session):
+    if await chunks_available(session):
         chunk_rows = list(
             (
                 await session.execute(
@@ -2600,7 +2687,9 @@ async def _refresh_rollups(
             by_day.setdefault(k, []).append(sample)
         empty: set[BucketKey] = set()
         for k in keys:
-            samples = sorted(by_day.get(k, []), key=lambda s: s.at_us)
+            samples = _count_one_source_per_day(
+                sorted(by_day.get(k, []), key=lambda s: s.at_us), k[1], k[2]
+            )
             # Fan the day's readings out to their hour buckets. Hour is derived from the
             # SAME UTC instant the day key was derived from, so a reading can never land
             # in an hour outside its own day.
@@ -2619,7 +2708,17 @@ async def _refresh_rollups(
                 )
         return empty
 
-    empty = await asyncio.to_thread(_work)
+    try:
+        empty = await asyncio.to_thread(_work)
+    except MeasurementDataUnreadable:
+        # Raised while the day is read, before any bucket is touched.
+        if strict:
+            raise
+        for bk, row in existing.items():
+            if bk[:4] in keys:
+                await session.delete(row)
+        await mark_rollups_stale(session, family_id)
+        return
     for k, row in new_rows.items():
         if k not in empty:
             session.add(row)  # pending rows for empty buckets are simply never added
@@ -2734,7 +2833,7 @@ async def affected_rollup_keys(
         return v if isinstance(v, datetime.date) else datetime.date.fromisoformat(str(v))
 
     keys = {(mid, mt, cm, _as_date(d)) for mid, mt, cm, d in rows}
-    if await _chunks_available(session):
+    if await chunks_available(session):
         cstmt = select(
             MeasurementChunk.member_id,
             MeasurementChunk.metric_type,
@@ -2750,8 +2849,10 @@ async def affected_rollup_keys(
     return keys
 
 
-# A rebuild that meets an unreadable reading pauses that family's rebuilds under this key.
+# A rebuild that meets an unreadable reading pauses that family's rebuilds under this key. The
+# reading may be deleted or replaced later, so the sweep tries the family again after a week.
 ROLLUP_REPAIR_KEY = "measurement_rollup_v1"
+ROLLUP_PAUSE = datetime.timedelta(days=7)
 
 
 def _rollup_eligible() -> tuple[ColumnElement[bool], ...]:
@@ -2777,7 +2878,8 @@ async def families_needing_rollups(session: AsyncSession, *, limit: int = 50) ->
     state row says — no DEK is unwrapped for a family with nothing to do, which is what
     keeps a fleet-wide sweep from becoming a key-unwrap storm. Demo families are
     excluded (their data is fabricated and re-seeded wholesale). Capped so a large
-    instance spreads a rebuild over several runs rather than one long one.
+    instance spreads a rebuild over several runs rather than one long one. A family paused by an
+    unreadable reading comes back after ``ROLLUP_PAUSE``, behind every family that is not paused.
     """
     if not await _rollups_available(session) or not await _rollup_state_available(session):
         return []
@@ -2786,7 +2888,7 @@ async def families_needing_rollups(session: AsyncSession, *, limit: int = 50) ->
     from app.models.family_key import FamilyKey
     from app.security.boundary import CUSTODY_TNO_V3
 
-    if await _chunks_available(session):
+    if await chunks_available(session):
         # UNION (not UNION ALL) keeps a mixed raw+chunk family to one sweep entry.
         with_data = (
             select(Measurement.family_id)
@@ -2801,6 +2903,14 @@ async def families_needing_rollups(session: AsyncSession, *, limit: int = 50) ->
         MeasurementRollupState.family_id,
         MeasurementRollupState.version,
     ).subquery()
+    paused = select(ClinicalDataRepairState.id).where(
+        ClinicalDataRepairState.family_id == Family.id,
+        ClinicalDataRepairState.repair_key == ROLLUP_REPAIR_KEY,
+        ClinicalDataRepairState.phase == "paused",
+    )
+    resting = paused.where(
+        ClinicalDataRepairState.updated_at > datetime.datetime.now(tz=datetime.UTC) - ROLLUP_PAUSE
+    )
     rows = await session.execute(
         select(with_data.c.family_id)
         .join(Family, Family.id == with_data.c.family_id)
@@ -2812,14 +2922,9 @@ async def families_needing_rollups(session: AsyncSession, *, limit: int = 50) ->
             ~select(FamilyKey.id)
             .where(FamilyKey.family_id == Family.id, FamilyKey.custody_mode == CUSTODY_TNO_V3)
             .exists(),
-            ~select(ClinicalDataRepairState.id)
-            .where(
-                ClinicalDataRepairState.family_id == Family.id,
-                ClinicalDataRepairState.repair_key == ROLLUP_REPAIR_KEY,
-                ClinicalDataRepairState.phase == "paused",
-            )
-            .exists(),
+            ~resting.exists(),
         )
+        .order_by(case((paused.exists(), 1), else_=0))
         .limit(limit)
     )
     ids = [r[0] for r in rows]
@@ -2861,7 +2966,7 @@ async def _day_keys_in_window(
     )
     for member_id, metric_type, custom_metric, measured_at in rows:
         keys.add((member_id, metric_type, custom_metric, _rollup_day(measured_at)))
-    if await _chunks_available(session):
+    if await chunks_available(session):
         chunks = await session.execute(
             select(
                 MeasurementChunk.member_id,
@@ -2909,7 +3014,7 @@ async def _rollup_span(
         days.extend(
             _rollup_day(t) if isinstance(t, datetime.datetime) else t for t in row if t is not None
         )
-    if await _chunks_available(session):
+    if await chunks_available(session):
         row = (
             await session.execute(
                 select(func.min(MeasurementChunk.day), func.max(MeasurementChunk.day)).where(
@@ -3070,6 +3175,7 @@ async def backfill_rollups(
                                 cipher=cipher,
                                 keys=keys,
                                 principal=principal,
+                                strict=True,
                             )
                             state.built_through = (
                                 window_end - datetime.timedelta(days=1) if prefix else None
@@ -3101,7 +3207,6 @@ async def backfill_rollups(
                         repair = ClinicalDataRepairState(
                             family_id=family_id,
                             repair_key=ROLLUP_REPAIR_KEY,
-                            registry_version=measurement_units.MEASUREMENT_REGISTRY_VERSION,
                         )
                         session.add(repair)
                     repair.phase = "paused"
@@ -3346,7 +3451,8 @@ async def mark_rollups_stale(session: AsyncSession, family_id: uuid.UUID) -> Non
 
     Call this from every path that writes measurements WITHOUT going through
     ``_refresh_rollups`` — archive import, backup restore, the demo bulk seeder,
-    mirror-cascade deletes. Those paths leave real readings with no aggregate, and the
+    mirror-cascade deletes. ``_refresh_rollups`` itself calls it for a day it can't read.
+    Those paths leave real readings with no aggregate, and the
     difference between "no rollup" and "no data" is invisible at read time: without this
     the client would render a confidently empty chart over data that exists. Marking
     stale makes ``coverage.complete`` false, which routes the clients back to raw rows
@@ -3392,7 +3498,7 @@ async def _family_has_measurements(session: AsyncSession, family_id: uuid.UUID) 
     ).first()
     if row is not None:
         return True
-    if not await _chunks_available(session):
+    if not await chunks_available(session):
         return False
     packed = (
         await session.execute(
@@ -3617,7 +3723,7 @@ async def list_measurements(
     probe = select(Measurement.id).where(Measurement.family_id == family_id).limit(1)
     has_rows = (await session.execute(probe)).first() is not None
     has_chunks = False
-    if not has_rows and await _chunks_available(session):
+    if not has_rows and await chunks_available(session):
         chunk_probe = (
             select(MeasurementChunk.id).where(MeasurementChunk.family_id == family_id).limit(1)
         )
@@ -3791,6 +3897,8 @@ async def satisfied_measurement_days(
     session: AsyncSession,
     quads: set[tuple[uuid.UUID, MetricType, str | None, datetime.date]],
     family_id: uuid.UUID | None = None,
+    *,
+    tz: str | None = None,
 ) -> set[tuple[uuid.UUID, MetricType, str | None, datetime.date]]:
     """Of the given ``(member_id, metric_type, custom_metric, date)`` quads, the subset
     where a matching reading already exists on that date — i.e. the measurement reminder
@@ -3798,32 +3906,34 @@ async def satisfied_measurement_days(
     custom_metric) is satisfied ONLY by readings of that exact series — logging water
     never clears an INR reminder; a NULL custom_metric keeps the legacy any-custom
     behaviour. Decoupled model: doneness comes from the logged readings, never from
-    completing the reminder event (mirrors ``satisfied_supplement_days``)."""
+    completing the reminder event (mirrors ``satisfied_supplement_days``). A day runs from
+    midnight to midnight in ``tz``, the reminder's zone (UTC when it has none)."""
     if not quads:
         return set()
     members = {m for m, _, _, _ in quads}
     metrics = {mt for _, mt, _, _ in quads}
     days = {d for _, _, _, d in quads}
-    # Sargable range bound first (func.date(...) alone can't use the measured_at
-    # index, so a dense series would be scanned on every notifications poll); the
-    # func.date() check then does the exact per-day match within the bounded slice.
-    range_lo = datetime.datetime.combine(min(days), datetime.time.min, tzinfo=datetime.UTC)
-    range_hi = datetime.datetime.combine(
-        max(days) + datetime.timedelta(days=1), datetime.time.min, tzinfo=datetime.UTC
-    )
+    # One index-friendly range per day, so a dense series is never scanned on a poll. The
+    # matched day comes back as its position in ``ordered``: SQL needs no timezone support.
+    ordered = sorted(days)
+    in_day = [
+        and_(
+            Measurement.measured_at >= due_at(day, "00:00", tz),
+            Measurement.measured_at < due_at(day + datetime.timedelta(days=1), "00:00", tz),
+        )
+        for day in ordered
+    ]
     stmt = (
         select(
             Measurement.member_id,
             Measurement.metric_type,
             Measurement.custom_metric,
-            func.date(Measurement.measured_at),
+            case(*((cond, literal(i)) for i, cond in enumerate(in_day))).label("day"),
         )
         .where(
             Measurement.member_id.in_(members),
             Measurement.metric_type.in_(metrics),
-            Measurement.measured_at >= range_lo,
-            Measurement.measured_at < range_hi,
-            func.date(Measurement.measured_at).in_(days),
+            or_(*in_day),
         )
         .distinct()
     )
@@ -3831,16 +3941,11 @@ async def satisfied_measurement_days(
         stmt = stmt.where(Measurement.family_id == family_id)
     rows = (await session.execute(stmt)).all()
 
-    # ``func.date(...)`` returns a Python date on Postgres but a 'YYYY-MM-DD' string on
-    # SQLite; normalise so the membership test works on either dialect.
-    def _as_date(v: object) -> datetime.date:
-        return v if isinstance(v, datetime.date) else datetime.date.fromisoformat(str(v))
-
     def _norm(c: str | None) -> str | None:
         return c.strip().lower() if c else None
 
-    have = {(mid, mt, _norm(cm), _as_date(day)) for mid, mt, cm, day in rows}
-    have_any = {(mid, mt, _as_date(day)) for mid, mt, _cm, day in rows}
+    have = {(mid, mt, _norm(cm), ordered[day]) for mid, mt, cm, day in rows}
+    have_any = {(mid, mt, ordered[day]) for mid, mt, _cm, day in rows}
     out: set[tuple[uuid.UUID, MetricType, str | None, datetime.date]] = set()
     for q in quads:
         mid, mt, cm, day = q

@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -17,10 +16,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.ImmunizationCreate
 import com.dossiermd.data.Session
 import com.dossiermd.data.SupplementCreate
+import com.dossiermd.ui.design.DropdownMenu
 
 private fun requirementLabel(req: String): String = when (req) {
     "required" -> "Required"
@@ -85,14 +86,14 @@ fun TravelScreen(
             val recordWrite = vaccineMemory.write(target)
             recordWrite.snapshot?.let { frozen ->
                 // TWIN: iOS TravelScreen / web TravelPage label the frozen target, not the selected person.
-                val pending = com.google.gson.Gson().fromJson(frozen.bodyJson, ImmunizationCreate::class.java)
+                val pending = AppGson.fromJson(frozen.bodyJson, ImmunizationCreate::class.java)
                 val person = members.firstOrNull { it.id == pending.member_id }?.display_name ?: "Person unavailable"
                 // Read-safe: a name for a pending save; its code is the fallback.
                 val vaccine = catalogState?.getOrNull()?.destinations.orEmpty().flatMap { it.vaccines }
                     .firstOrNull { it.code == pending.vaccine_code }?.name ?: pending.vaccine_code
                 Text("$person · $vaccine")
                 FormActionMessage(error = recordWrite.error, blockedReason = networkFormBlockReason(OfflineState.offline),
-                    onRetry = if (recordWrite.canRetry) recordWrite::retry else null, retryEnabled = !recordWrite.busy, failureRevision = recordWrite.failureRevision,
+                    onRetry = recordWrite.replayAction, retryEnabled = !recordWrite.busy, failureRevision = recordWrite.failureRevision,
                     onStartNewAfterReview = if (recordWrite.phase == WritePhase.PARKED) recordWrite::startNewAfterReview else null)
             }
         }

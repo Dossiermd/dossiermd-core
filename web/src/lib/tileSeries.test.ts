@@ -25,20 +25,20 @@ describe("tileReadSource", () => {
     ["never built", { ...covered, complete: false }],
     ["rebuilding", { ...covered, rebuilding: true }],
     ["truncated, so the window was not fully counted", { ...covered, truncated: true }],
-  ])("falls back to raw readings when the cache is %s", (_why, coverage) => {
-    expect(tileReadSource({ coverage, days: dense })).toBe("raw");
+  ])("asks the index when the cache is %s", (_why, coverage) => {
+    expect(tileReadSource({ coverage, days: dense })).toBe("index");
   });
 
-  it("falls back to raw when any series mixed units, which a bucket must not convert", () => {
+  it("takes the index when any series mixed units, which a bucket must not convert", () => {
     const mixed = [...dense, bucket("2026-11-03", { mixed_units: true })];
-    expect(tileReadSource({ coverage: covered, days: mixed })).toBe("raw");
+    expect(tileReadSource({ coverage: covered, days: mixed })).toBe("index");
   });
 
-  it("falls back to raw when a custom series holds two scales under one name", () => {
+  it("takes the index when a custom series holds two scales under one name", () => {
     // /measurements/daily splits such a day into one ordinary row per scale, and /latest holds
     // only the newest scale, so buckets would lose the other scale's tile.
     const scale = (unit: string) => bucket("2026-11-03", { metric_type: "other", custom_metric: "water", unit });
-    expect(tileReadSource({ coverage: covered, days: [...dense, scale("ml"), scale("l")] })).toBe("raw");
+    expect(tileReadSource({ coverage: covered, days: [...dense, scale("ml"), scale("l")] })).toBe("index");
   });
 
   it("keeps buckets for a custom series on one scale", () => {
@@ -46,9 +46,9 @@ describe("tileReadSource", () => {
     expect(tileReadSource({ coverage: covered, days: [...dense, water("2026-11-03"), water("2026-11-04")] })).toBe("buckets");
   });
 
-  it("reads a sparse window raw, so a small series keeps every reading on its line", () => {
+  it("takes a sparse window from the index, so a small series keeps every reading on its line", () => {
     const sparse = [bucket("2026-11-05", { count: 1000, n_total: 1000 })];
-    expect(tileReadSource({ coverage: covered, days: sparse })).toBe("raw");
+    expect(tileReadSource({ coverage: covered, days: sparse })).toBe("index");
   });
 
   it("makes no second read for a covered window holding nothing", () => {

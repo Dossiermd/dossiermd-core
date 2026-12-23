@@ -8,7 +8,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -127,6 +126,7 @@ class HeaderTitleGeometryTest {
                 "$base/usage",
                 """{"members_used":1,"users_used":1,"storage_used_bytes":0}""",
             )
+            .on("auth/account-policy", """{"signup_enabled":false}""")
         val vm = testViewModel(api.repository())
 
         compose.renderScreen { SettingsScreen(vm, testSession()) }

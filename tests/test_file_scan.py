@@ -17,10 +17,12 @@ from app.models.audit import AuditAction, AuditLog
 from app.models.document import Document, ParseStatus, ScanStatus
 from app.models.embedding import DocumentChunk
 from app.models.family import FamilyMember
-from app.services import file_scan
+from app.services import blob_mutation, file_scan
+from app.services.blob_mutation import run_due_blob_deletes
 from app.services.malware import MalwareFound, ScanInterrupted, ScannerUnavailable
 from tests.file_safety_helpers import CORPUS
 from tests.test_malware_scan import CLEAN, EICAR, _auth, _ctx, _upload
+from tests.window_counter import CountsInWindow
 
 
 class ScriptedScanner:
@@ -268,7 +270,7 @@ async def test_outage_keeps_the_decrypt_audit(scanning_pending, app_session):
     assert (await app_session.get(Document, doc_id)).scan_status is ScanStatus.pending
 
 
-class FakeRedis:
+class FakeRedis(CountsInWindow):
     """The few Redis calls the scan path makes: the interruption counter, publish, enqueue."""
 
     def __init__(self):
@@ -746,7 +748,8 @@ async def _external_pending_doc(client, monkeypatch, data=EICAR):
     monkeypatch.setattr(documents_service, "get_blob_store", lambda: store)
     monkeypatch.setattr(documents_service, "blob_store_for", lambda backend, _f=lambda: store: _f())
     monkeypatch.setattr(inbound_storage, "get_blob_store", lambda: store)
-    monkeypatch.setattr(file_scan, "blob_store_for", lambda backend: store)
+    monkeypatch.setattr(inbound_storage, "blob_store_for", lambda backend: store)
+    monkeypatch.setattr(blob_mutation, "blob_store_for", lambda backend: store)
     await _set(
         Document, doc_id, storage_backend="fs", storage_ref="fam/blob.bin", content_ciphertext=b""
     )
@@ -765,8 +768,9 @@ async def test_blocked_external_blob_is_deleted_after_the_commit(
         dispatcher=RecordingDispatcher(),
     )
     assert out == "blocked"
+    assert store.deleted == []
+    await run_due_blob_deletes()
     assert store.deleted == ["fam/blob.bin"]
-    assert "file_scan_stale_refs" not in app_session.info
 
 
 async def test_failed_commit_never_deletes_the_blob(scanning_pending, app_session, monkeypatch):
@@ -792,9 +796,7 @@ async def test_failed_commit_never_deletes_the_blob(scanning_pending, app_sessio
     await app_session.rollback()
     doc = await app_session.get(Document, doc_id)
     assert doc.storage_ref == "fam/blob.bin" and doc.scan_status is ScanStatus.pending
-    assert store.deleted == []
-    # A later purge on the same session has nothing left to delete.
-    await file_scan.purge_blocked_blobs(app_session)
+    await run_due_blob_deletes()
     assert store.deleted == []
 
 

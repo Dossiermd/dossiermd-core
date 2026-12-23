@@ -850,7 +850,7 @@ final class QuickLogCaptureTests: XCTestCase {
             // but the shipped native editor is an online form (no native queue wrapper).
             // The mcp_* kinds are the patient MCP connector's retried writes, not a phone queue.
             XCTAssertEqual(Self.queueKinds(in: python),
-                           Self.backendQueueKinds.union(["supplement", "mcp_measurement", "mcp_dose"]),
+                           Self.backendQueueKinds.union(["supplement", "mcp_measurement", "mcp_dose", "mcp_event"]),
                            "QUEUE_KINDS changed in app/services/idempotency.py: add the repository wrapper")
         }
 
@@ -879,8 +879,7 @@ final class QuickLogCaptureTests: XCTestCase {
     }
 
     /// `saveJournalEntry` captures a WHOLE-DAY REPLACE offline. A screen may call it only behind the
-    /// read gate (Android `journalSaveEnabled`): Save needs a successful read of the day,
-    /// or a capture of that day already queued. Without it, an editor that opened blank because the
+    /// read gate (Android `journalSaveEnabled`): Save needs a successful read of the day. Without it, an editor that opened blank because the
     /// read failed captures the user's one new line, and the replay deletes the entry the server held
     /// for that day. Checked against the app sources when the repo is on disk (a simulator run).
     func testTheJournalWrapperIsOnlyUsedBehindTheReadGate() {

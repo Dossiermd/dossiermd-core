@@ -623,6 +623,9 @@ export interface FamilyHistoryEntry {
 // `relation`/`degree` are derived relative to the person whose risk this is.
 export interface HereditaryRiskItem {
   title: string;
+  // The relative's own condition code, to group records of one condition; null on the report.
+  code_system?: string | null;
+  code?: string | null;
   relative_id: string;
   relative_name: string | null; // null on the shared physician report (third-party privacy)
   relation: string | null;
@@ -770,6 +773,9 @@ export interface ReportMeasurement extends Pick<Measurement, "canonical_value" |
   measured_at: string;
   value: number | null;
   value2: number | null;
+  /** False: another source supplies that day's total (ADR-0076), so the chart leaves this
+   *  reading out of it. Absent on an older payload. */
+  counted_in_day_total?: boolean;
 }
 export interface ReportLabResult {
   analyte: string;
@@ -1079,8 +1085,12 @@ export interface CalendarEvent {
   treatment_cycle_id?: string | null;
   readonly exclude_from_processing?: boolean;
   event_type: EventType;
+  is_reminder?: boolean;
   scheduled_for: string; // YYYY-MM-DD
   scheduled_time: string | null;
+  timezone?: string | null; // IANA zone scheduled_time is in
+  readonly reminder_due_at?: string | null; // UTC instant, resolved by the server
+  readonly reminder_due_on?: string | null; // YYYY-MM-DD
   status: EventStatus;
   completed_on: string | null;
   recurrence_interval: number | null;
@@ -1143,6 +1153,12 @@ export type Measurement = Omit<Schemas["MeasurementOut"], "canonical_status"> & 
   canonical_status?: string | null;
   canonical_version?: number | null;
 };
+
+/** `GET /measurements/index`: a person's last 90 days, or enough of them to name every series. */
+export interface MeasurementIndex {
+  complete: boolean;
+  readings: Measurement[];
+}
 type MeasurementCounts = "n_total" | "excluded_unconvertible";
 export type MeasurementDaily = Omit<Schemas["MeasurementDailyOut"], MeasurementCounts> &
   Partial<Pick<Schemas["MeasurementDailyOut"], MeasurementCounts>>;
@@ -1177,6 +1193,9 @@ export interface JournalEntry {
   // Linked condition/record ids — resolved to names client-side from the member's records.
   // Stored inside the encrypted payload, never a cleartext join.
   record_ids: string[];
+  /** The entry's revision, sent back as `expected_updated_at`. An opaque string: parsing it to a
+   * Date would drop its microseconds. */
+  updated_at?: string | null;
 }
 
 // One row per person, lazily created. drug_use_notes is the most sensitive field in
@@ -1330,6 +1349,9 @@ export interface ReminderNotification {
     | "connection_accepted"
     | "connection_request"
     | "break_glass"
+    // This family's keys changed / a family with emergency access here has new keys.
+    | "key_change"
+    | "emergency_key_change"
     | "support"
     | "adherence_drop"
     | "security"

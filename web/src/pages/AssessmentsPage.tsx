@@ -70,7 +70,7 @@ function TrendArrow({ delta, higherIsWorse }: { delta: number; higherIsWorse: bo
   return (
     <Icon
       role="img"
-      className={cn("size-3.5 shrink-0", worse ? "text-destructive" : "text-emerald-600")}
+      className={cn("size-3.5 shrink-0", worse ? "text-destructive" : "text-success")}
       aria-label={worse ? "worse than last time" : "better than last time"}
     />
   );
@@ -536,7 +536,7 @@ function AssessmentRestore({ familyId, assessment, onSaved }: { familyId: string
     return () => { current = false; };
   }, []);
   return <div aria-describedby={errorId}>
-    <FormWriteError id={errorId} write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />
+    <FormWriteError id={errorId} nothingToCorrect write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />
     {write.phase === "editing" && <WriteGate><Button onClick={submit}>Restore assessment</Button></WriteGate>}
   </div>;
 }
@@ -878,7 +878,7 @@ const log = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1];
                         "disabled:cursor-not-allowed disabled:opacity-60",
                         v === i
                           ? sc.higherIsWorse && i >= 7
-                            ? "border-clay bg-clay/15 text-clay"
+                            ? "border-clay bg-clay-tint text-clay"
                             : "border-primary bg-primary/15 text-primary"
                           : "bg-card text-muted-foreground hover:bg-muted",
                       )}

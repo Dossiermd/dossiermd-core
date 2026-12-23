@@ -1662,6 +1662,12 @@ enum TnoCrypto {
         return b64uEncode(Data([slotJournal]) + nonce + ct)
     }
 
+    /// Is this journal text in the one format this build writes? Another build's may be another.
+    static func isJournalProse(_ encryptedTextB64: String) -> Bool {
+        guard let raw = try? b64uDecode(encryptedTextB64) else { return false }
+        return raw.count >= 29 && raw.first == slotJournal
+    }
+
     static func decryptJournalProse(
         vkJournal: Data,
         encryptedTextB64: String,

@@ -326,6 +326,7 @@ class RegimenRedesignScreenshotTest {
             SupplementsScreen(vm, testSession(), "medication", preselectMemberId = "mem-1", day = day)
         }
         compose.awaitText("Adherence · 7 weeks")
+        compose.settleFakeApi()
         compose.onAllNodesWithText("Metformin 500 mg").assertCountEquals(2)
         compose.onNodeWithText("Lisinopril 10 mg").assertDoesNotExist()
         compose.onNodeWithText("Private regimen").assertDoesNotExist()

@@ -7,11 +7,11 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.RoutePoint
 import com.dossiermd.data.TrackKey
 import com.dossiermd.data.offline.VaultCodec
 import com.dossiermd.notify.RouteRecorder
-import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import java.security.GeneralSecurityException
 import java.security.ProviderException
@@ -79,8 +79,8 @@ object LocalPhi {
      *
      * `docs/` and `exports/` are the two roots `res/xml/file_paths.xml` exposes to the
      * FileProvider — opened documents, camera captures, meal photos, archive/backup ZIPs and the
-     * audit JSON; `previews/` holds the document preview temp files. NOTHING prunes any of them, so
-     * before this list they survived sign-out, session rejection AND the duress decoy. That is the
+     * audit JSON; `previews/` holds the document preview temp files. Before this
+     * list they survived sign-out, session rejection AND the duress decoy. That is the
      * on-device half of the rule `SECURITY.md` states for HTTP caches: a copy of decrypted content
      * outliving its session is the exact failure the encryption model exists to prevent. The
      * `exports/` case is the sharpest — it holds the whole portable archive of a family record.
@@ -97,6 +97,26 @@ object LocalPhi {
     fun cacheDir(context: Context, name: String): java.io.File {
         require(name in CACHE_DIR_NAMES) { "$name is not a registered PHI cache directory" }
         return java.io.File(context.cacheDir, name).apply { mkdirs() }
+    }
+
+    /** How long a file opened in another app stays: that app may still be reading it (an email draft
+     *  with the attachment), so a lock can't delete every file. */
+    const val OPENED_FILE_MS = 60 * 60 * 1000L
+
+    /** Delete the cached decrypted files older than [OPENED_FILE_MS], at an app lock and when the app
+     *  starts. A date over an hour ahead counts as old too: the clock was changed.
+     *  iOS deletes its opened originals at once, because its share sheet closes with the lock. */
+    fun clearOldFiles(context: Context) {
+        for (name in CACHE_DIR_NAMES) {
+            java.io.File(context.cacheDir, name).listFiles()?.forEach { file ->
+                // One step with the lock: a new download can be renamed over an old file.
+                synchronized(publicationLock) {
+                    if (kotlin.math.abs(System.currentTimeMillis() - file.lastModified()) > OPENED_FILE_MS) {
+                        file.deleteRecursively()
+                    }
+                }
+            }
+        }
     }
 
     /** Drop every entry in [KEY_NAMES]. Never throws: a session must end even if the store is
@@ -163,7 +183,7 @@ object LocalPhi {
     }
 }
 
-private val gson = Gson()
+private val gson = AppGson
 
 /** One set's editor state, serialised exactly as typed (display-unit strings, not kg). */
 data class WorkoutDraftSet(
@@ -211,6 +231,10 @@ object WorkoutDraftStore {
     fun fromJson(json: String?): WorkoutDraftData? =
         json?.let { runCatching { gson.fromJson(it, WorkoutDraftData::class.java) }.getOrNull() }
 
+    /** Two versions of one workout: the editor gives each workout its own [WorkoutDraftData.submissionKey]. */
+    fun sameWorkout(a: String, b: String): Boolean =
+        a == b || fromJson(a)?.submissionKey.let { it != null && it == fromJson(b)?.submissionKey }
+
     suspend fun save(context: Context, json: String) {
         context.editWorkoutStore { it[DRAFT_KEY] = json }
     }
@@ -252,6 +276,13 @@ const val CHECKPOINT_INTERVAL_MS = 30_000L
 object PendingTrackStore {
     private val AAD = "gps-track:v1".toByteArray()
 
+    fun toJson(t: PendingTrackData): String = gson.toJson(t)
+
+    fun fromJson(json: String): PendingTrackData = gson.fromJson(json, PendingTrackData::class.java)
+
+    /** Two versions of one recording: a checkpoint and what followed it. */
+    fun sameRoute(a: String, b: String): Boolean = a == b || fromJson(a).startMs == fromJson(b).startMs
+
     /** The sealing key. Tests replace it: Robolectric has no Android Keystore. */
     @Volatile internal var key: () -> SecretKey = TrackKey::get
 
@@ -273,8 +304,10 @@ object PendingTrackStore {
 
     /** Keep the running recording. Skipped once Finish, Discard or a sign-out has begun, checked
      *  inside the edit (edits run one at a time), so a late one never replaces the finished track
-     *  or brings back a deleted one. Call on the main thread, which owns the recorder. */
+     *  or brings back a deleted one. Call on the main thread, which owns the recorder; a hold, which
+     *  ends the session anyway, calls it from its own. */
     suspend fun checkpoint(context: Context) {
+        if (!RouteRecorder.recording) return
         val points = RouteRecorder.points.toList()
         val last = points.lastOrNull() ?: return
         val startMs = RouteRecorder.startedAtMs
@@ -293,7 +326,7 @@ object PendingTrackStore {
 
     private suspend fun write(context: Context, t: PendingTrackData, generation: Long, stillWanted: () -> Boolean) {
         withContext(Dispatchers.IO) {
-            val blob = VaultCodec.sealWith(VaultCodec.KEYSTORE_VERSION, key(), gson.toJson(t).toByteArray(), AAD)
+            val blob = VaultCodec.sealWith(VaultCodec.KEYSTORE_VERSION, key(), toJson(t).toByteArray(), AAD)
             val sealed = Base64.getEncoder().encodeToString(blob)
             context.editWorkoutStore {
                 if (LocalPhi.generation == generation && stillWanted()) it[TRACK_KEY] = sealed
@@ -308,7 +341,7 @@ object PendingTrackStore {
             val json = checkNotNull(
                 VaultCodec.openStrict(VaultCodec.KEYSTORE_VERSION, key(), Base64.getDecoder().decode(sealed), AAD),
             ) { "the stored track is malformed" }
-            gson.fromJson(String(json), PendingTrackData::class.java)
+            fromJson(String(json))
         }.takeIf { it.points.isNotEmpty() }
     }
 

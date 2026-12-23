@@ -18,9 +18,6 @@ x-auth-env: &auth-env
   DM_BROWSER_ADMIN_ORIGINS: '${DM_BROWSER_ADMIN_ORIGINS:-["http://localhost:7402"]}'
   DM_ADMIN_CONSOLE_ORIGIN: ${DM_ADMIN_CONSOLE_ORIGIN:-http://localhost:7402}
   DM_ADMIN_PRIVATE: ${DM_ADMIN_PRIVATE:-false}
-  DM_LEGACY_ISSUANCE_CUTOFF: ${DM_LEGACY_ISSUANCE_CUTOFF:-}
-  DM_LEGACY_REGIONAL_KEYS_ATTESTED: ${DM_LEGACY_REGIONAL_KEYS_ATTESTED:-false}
-  DM_LEGACY_REFRESH_UNTIL: ${DM_LEGACY_REFRESH_UNTIL:-}
   DM_SESSION_IDLE_TTL_SECONDS: ${DM_SESSION_IDLE_TTL_SECONDS:-2592000}
   DM_SESSION_ABSOLUTE_TTL_SECONDS: ${DM_SESSION_ABSOLUTE_TTL_SECONDS:-7776000}
   DM_ADMIN_ACCESS_TOKEN_TTL_SECONDS: ${DM_ADMIN_ACCESS_TOKEN_TTL_SECONDS:-300}
@@ -34,7 +31,7 @@ services:
     # `docker buildx imagetools inspect <ref>`.
     # Stay on Debian bookworm: another Debian release sorts text differently, which breaks the
     # text indexes of a database that already exists until they are rebuilt.
-    image: pgvector/pgvector:pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+    image: postgres:16-bookworm@sha256:13549a9e842d6c688c77087e518976f54fa998fb961eeb642e9f86ff0af27caa
     networks: [data_internal]
     security_opt: ["no-new-privileges:true"]
     environment:

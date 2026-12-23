@@ -100,14 +100,14 @@ class QuickLogWrappersTest {
      * `refreshDataset`) so the offline copy is never one write behind: a kind that maps to a
      * vaulted dataset re-reads that one dataset immediately instead of waiting for the next
      * throttled whole-vault sweep. `episode`, `cycle_log` and `newborn_log` map to a FAMILY-WIDE
-     * dataset — one request each. `journal_entry` maps to the roster-shaped `journal_entries`, so
+     * dataset — one request each; `food_entry` and `meal_preset_log` both read the food diary. `journal_entry` maps to the roster-shaped `journal_entries`, so
      * it reads the member list first and then one journal window per person (a stale
      * journal snapshot is not a slow list, it is a whole day of writing replaced). Check-in, stand
      * test and pregnancy are still sweep-only, which is a recorded follow-up rather than a defect.
      * Keep this list in step with `datasetForQuickLog`, or a new top-up silently becomes an
      * unmatched request.
      */
-    private val TOP_UP_PATHS = listOf("episodes", "members", "journal-entries", "cycle-logs", "newborn-logs")
+    private val TOP_UP_PATHS = listOf("episodes", "members", "journal-entries", "cycle-logs", "newborn-logs", "food-entries", "food-entries")
 
     @Before fun setup() {
         OfflineState.markOnline()

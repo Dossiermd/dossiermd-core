@@ -204,8 +204,7 @@ if TYPE_CHECKING:
     from app.tasks import TaskDispatcher
 
 ARCHIVE_FORMAT = "dossiermd.archive.v2"
-# 4 added dataset omissions, 5 hub privacy ancestry; 6 adds canonical measurements and the
-# measurement-unit registry snapshot (written as "4" before it met the other two).
+# The one schema an import accepts.
 SCHEMA_VERSION = 6
 _EVENT_SOURCE_PRIVACY_VERSION = 1
 
@@ -1190,7 +1189,6 @@ async def _collect(
                     "id": str(r.id),
                     "member_id": str(r.member_id),
                     "record_type": r.record_type.value,
-                    # Optional for old archives (absent reads as day/unknown).
                     "date_precision": r.date_precision,
                     "occurred_on": r.occurred_on.isoformat() if r.occurred_on else None,
                     "occurred_year": r.occurred_year,
@@ -1206,7 +1204,6 @@ async def _collect(
                     "code_system": r.code_system,
                     **rec_concept,
                     "details": details,
-                    # Optional typed onset (old archives omit it → unknown).
                     **onset_fields(details),
                 }
             )
@@ -1558,7 +1555,7 @@ async def _collect(
                 }
             )
 
-        from app.services.schedule import decrypt_event
+        from app.services.schedule import decrypt_event, is_reminder_event
 
         for ev in events:
             # Supplement reminders are a derived layer tied to a supplement; the
@@ -1582,6 +1579,7 @@ async def _collect(
                     ),
                     "exclude_from_processing": ev.exclude_from_processing,
                     "event_type": ev.event_type.value,
+                    "is_reminder": is_reminder_event(ev),
                     "metric_type": ev.metric_type.value if ev.metric_type else None,
                     "custom_metric": ev.custom_metric,
                     "scheduled_for": ev.scheduled_for.isoformat(),
@@ -1689,7 +1687,6 @@ async def _collect(
                     "name": c.name,
                     "document_type": c.document_type.value,
                     "collection_date": c.collection_date.isoformat() if c.collection_date else None,
-                    # Optional: older archives omit it (imports as no links).
                     "linked_record_ids": links_by_collection.get(str(c.id), []),
                     # A private file this export had no key for is missing above. The viewer's
                     # doctor report then keeps the study's name out, as the server's does.
@@ -2329,6 +2326,7 @@ async def _collect(
                 "member_id": str(cp.member_id),
                 "expected_cycle_length": cp.expected_cycle_length,
                 "expected_period_length": cp.expected_period_length,
+                "suppresses_ovulation": cp.suppresses_ovulation,
             }
             for cp in cycle_preferences
         ],
@@ -2842,7 +2840,6 @@ ARCHIVE_EXCLUDED_TABLES: dict[str, str] = {
     "auth_sessions": "Account authentication state; never restored or exported with family health data.",
     "refresh_credentials": "Account authentication state; never restored or exported with family health data.",
     "browser_auth_contexts": "Account authentication state; never restored or exported with family health data.",
-    "legacy_refresh_exchanges": "Account authentication state; never restored or exported with family health data.",
     "totp_used_steps": "Account authentication state; never restored or exported with family health data.",
     # The operator realm is installation authority, never patient data.
     "admin_users": "Operator console identities, factors and sessions; never restored or exported with family health data.",
@@ -2867,7 +2864,7 @@ ARCHIVE_EXCLUDED_TABLES: dict[str, str] = {
     "connection_codes": "transient connection discovery authority; never exported/restored; create a new code after restore",
     "users": "Account authentication state; never restored or exported with family health data.",
     "user_devices": "Account authentication state; never restored or exported with family health data.",
-    "instance_settings": "installation settings/authority-repair checkpoints; never portable patient authority",
+    "instance_settings": "installation settings; never portable patient authority",
     "erasure_ledger_entries": (
         "Installation-local cache/checkpoint of the external erasure ledger index; "
         "ids and fixed state only. Must never roll back with a database restore."
@@ -2891,6 +2888,7 @@ ARCHIVE_EXCLUDED_TABLES: dict[str, str] = {
     ),
     "audit_logs": "append-only operational log, not user data",
     "export_jobs": "transient async export/import job state + TTL'd artifacts, not user data",
+    "family_key_changes": "the state of one background key change; holds no user data",
     "ai_jobs": "transient durable-queue state for background AI work, not user data",
     "notifications": "derived reminder state; regenerated from events",
     "record_chunks": "RAG index; rebuilt by reindex",
@@ -2947,7 +2945,7 @@ ARCHIVE_EXCLUDED_TABLES.update(extension_archive_excluded(ARCHIVE_EXCLUDED_TABLE
 async def _owner_display_format(
     session: AsyncSession, family_id: uuid.UUID
 ) -> dict[str, str | None] | None:
-    """The family owner's country and zone, for an archive with no exporting user.
+    """The family owner's country, zone and date/time styles, for an archive with no exporting user.
 
     A CLI or operator archive carries no ``viewer_context``, so its viewer would otherwise
     format dates in the reader's browser locale (US dates for a UK account). Tier-0 account
@@ -2957,14 +2955,14 @@ async def _owner_display_format(
 
     row = (
         await session.execute(
-            select(User.country, User.timezone)
+            select(User.country, User.timezone, User.date_style, User.time_style)
             .join(Membership, Membership.user_id == User.id)
             .where(Membership.family_id == family_id, Membership.role == Role.owner)
             .order_by(User.id)
             .limit(1)
         )
     ).first()
-    return None if row is None else {"country": row.country, "timezone": row.timezone}
+    return None if row is None else dict(row._mapping)
 
 
 def _build_manifest(
@@ -3340,17 +3338,17 @@ async def _prepare_portable_import_zip(
         manifest = json.loads(read_archive_member(z, "manifest.json"))
     except KeyError as exc:
         raise ValueError("archive is missing manifest.json") from exc
-    fmt = str(manifest.get("format", ""))
-    schema_version = manifest.get("schema_version", 1)
-    if type(schema_version) is not int or not 1 <= schema_version <= SCHEMA_VERSION:
-        raise UnsupportedArchive("Unsupported archive schema version.")
-    source_privacy_version = manifest.get("event_source_privacy")
-    preserves_source_privacy = (
-        type(source_privacy_version) is int
-        and source_privacy_version == _EVENT_SOURCE_PRIVACY_VERSION
-    )
-    if not fmt.startswith("dossiermd.archive"):
-        raise UnsupportedArchive(f"unsupported archive format {fmt!r}")
+    if manifest.get("format") != ARCHIVE_FORMAT:
+        raise UnsupportedArchive("Unsupported archive format.")
+    # `event_source_privacy` is the exporter's promise that an event whose private source was
+    # left out is itself marked private. Without it an import could show what was private.
+    for key, supported in (
+        ("schema_version", SCHEMA_VERSION),
+        ("event_source_privacy", _EVENT_SOURCE_PRIVACY_VERSION),
+    ):
+        version = manifest.get(key)
+        if type(version) is not int or version != supported:
+            raise UnsupportedArchive("Unsupported archive schema version.")
 
     members = _read_json(z, "data/members.json")
     relationships = _read_json(z, "data/relationships.json")
@@ -3507,7 +3505,6 @@ async def _prepare_portable_import_zip(
                 "workout_goals": workout_goals,
                 "hubs_in": hubs_in,
                 "manifest": manifest,
-                "preserves_source_privacy": preserves_source_privacy,
                 "explanations": explanations,
                 "explanations_skipped": explanations_skipped,
                 "scan_status": scan_status,
@@ -3599,7 +3596,6 @@ async def apply_portable_import(
     weight_goals = prepared.rows["weight_goals"]
     workout_goals = prepared.rows["workout_goals"]
     hubs_in = prepared.rows["hubs_in"]
-    preserves_source_privacy = prepared.rows["preserves_source_privacy"]
     manifest = prepared.rows["manifest"]
     explanations = prepared.rows["explanations"]
     explanations_skipped = prepared.rows["explanations_skipped"]
@@ -3909,6 +3905,7 @@ async def apply_portable_import(
                     member_id=member_id,
                     expected_cycle_length=cp.get("expected_cycle_length"),
                     expected_period_length=cp.get("expected_period_length"),
+                    suppresses_ovulation=bool(cp.get("suppresses_ovulation", False)),
                 )
             )
             counts["cycle_preferences"] += 1
@@ -4284,15 +4281,8 @@ async def apply_portable_import(
                 ("record_id", record_id),
                 ("treatment_cycle_id", treatment_cycle_id),
             ):
-                if (
-                    ev.get(key)
-                    and mapped_id is None
-                    and source_privacy[key].get(ev[key], not preserves_source_privacy)
-                ):
+                if ev.get(key) and mapped_id is None and source_privacy[key].get(ev[key], False):
                     private = True
-            if not preserves_source_privacy and ev.get("supplement_id"):
-                # Supplement links are not restored on events.
-                private = True
             raw_ev_cm = ev.get("custom_metric")
             raw_ev_qk = ev.get("questionnaire_key")
             event = CalendarEvent(
@@ -4303,6 +4293,9 @@ async def apply_portable_import(
                 treatment_cycle_id=treatment_cycle_id,
                 exclude_from_processing=private,
                 event_type=EventType(ev["event_type"]),
+                is_reminder=(
+                    ev["event_type"] == EventType.other.value and bool(ev.get("is_reminder"))
+                ),
                 metric_type=_enum(MetricType, ev.get("metric_type")),
                 custom_metric=(
                     blind_if_strict(cipher, "custom_metric", raw_ev_cm) if raw_ev_cm else None
@@ -4453,11 +4446,7 @@ async def apply_portable_import(
                 if not sp.get("started_on"):
                     continue
                 # Preserve creation-time ties, including uncertain paused histories.
-                # Older archives only carried the ambiguity flag: keep their newest
-                # pair tied rather than inventing a uniquely current period.
                 group = sp.get("creation_group", ordinal)
-                if "creation_group" not in sp and sup.get("period_order_ambiguous"):
-                    group = min(ordinal, max(0, len(periods) - 2))
                 session.add(
                     SupplementSpan(
                         id=uuid.uuid4(),
@@ -5320,7 +5309,7 @@ async def apply_portable_import(
         for linked_event, old_doc_id, ev_raw, raw_ev_cm, raw_ev_qk in event_doc_links:
             linked_event.document_id = doc_id_map.get(old_doc_id)
             if linked_event.document_id is None and source_privacy["document_id"].get(
-                old_doc_id, not preserves_source_privacy
+                old_doc_id, False
             ):
                 was_private = bool(linked_event.exclude_from_processing)
                 linked_event.exclude_from_processing = True
@@ -5408,14 +5397,12 @@ async def apply_portable_import(
                 collected_on=datetime.date.fromisoformat(p["collected_on"]),
                 fasting=p.get("fasting", False),
                 source=_enum(ObservationSource, p.get("source")) or ObservationSource.lab_import,
-                # A panel read from a private document is private too, whatever an
-                # older archive wrote for the panel itself.
+                # A panel read from a private document is private too, whatever the
+                # archive says of the panel itself.
                 exclude_from_processing=bool(p.get("exclude_from_processing", False))
                 or bool(
                     p.get("document_id")
-                    and source_privacy["document_id"].get(
-                        p["document_id"], not preserves_source_privacy
-                    )
+                    and source_privacy["document_id"].get(p["document_id"], False)
                 ),
                 panel_name_ciphertext=b"",
             )
@@ -5576,9 +5563,6 @@ async def apply_portable_import(
             scan_with = scanner or get_scanner()
             for kind, file_id in to_scan:
                 await dispatcher.scan_file(session, kind, file_id, scanner=scan_with)
-    from app.services.condition_catalog_repair import mark_catalog_repair_pending
-
-    await mark_catalog_repair_pending(session, target_family_id)
     if actor_user_id is None and principal.actor_type == ActorType.user:
         # A user principal IS the initiating login; worker/operator principals must name one.
         actor_user_id = uuid.UUID(principal.actor_id)
@@ -5689,8 +5673,9 @@ def _render_readme(manifest: dict[str, Any]) -> str:
         f"It re-encrypts the data under the target unit's key, so it works across versions.\n\n"
         f"An optional archive passphrase protects the downloaded archive; it is separate "
         f"from your recovery phrase. A forgotten archive passphrase cannot be recovered.\n\n"
-        f"Keep an unprotected ZIP in a secure location for direct offline viewing; the "
-        f"protected download cannot be opened directly in the offline viewer.\n\n"
+        f"The protected download is an encrypted .enc file. To open it, use the unlock page "
+        f"on a computer: it gives you back the ZIP, with no internet and no DossierMD server. "
+        f"Save the page from Your data and keep it with the file.\n\n"
         f"This copy can contain authorised private records. Private journals are limited "
         f"to those the requester can access. Store it securely.\n"
     )

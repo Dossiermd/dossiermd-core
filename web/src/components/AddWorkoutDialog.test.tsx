@@ -1,8 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
+import { toast } from "sonner";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { api } from "@/lib/api";
+import { api, ApiError, NetworkError } from "@/lib/api";
 import type { Member } from "@/lib/types";
 const auth = vi.hoisted(() => ({ user: { id: "u", is_demo: false, hidden_features: [], unit_system: "metric" } }));
 vi.mock("@/providers/AuthProvider", () => ({ useAuth: () => auth }));
@@ -30,8 +32,8 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new 
 afterEach(() => { auth.user.unit_system = "metric"; localStorage.clear(); cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 import { AddWorkoutDialog } from "./AddWorkoutDialog";
-import { loadWorkoutDraft } from "./LiveWorkoutShell";
-import { emptySet } from "@/lib/workouts";
+import { loadWorkoutDraft, setLiveWorkoutOpen } from "./LiveWorkoutShell";
+import { emptySet, sessionDurationSeconds } from "@/lib/workouts";
 import { DECIMAL_HINT } from "@/lib/utils";
 import type { WorkoutExercise } from "@/lib/types";
 const oversized = ["35791394.2", "35791394,2", "2147483647:00", "596523:14:08", "9223372036854775807:00", "0:9223372036854775807", "9".repeat(308) + ".5", "9".repeat(308) + ",5", "9".repeat(308) + ":00"];
@@ -241,6 +243,65 @@ it("a resumed live draft retains comma text across sibling updates and finish re
   expect((save.mock.calls[1][1] as {exercises:WorkoutExercise[]}).exercises[0].sets[0].weight).toBe(6.2);
 });
 
+// The first Finish was stored and its answer lost; the workout was then resumed and trained on.
+const replayed = (id: string) => ({ id, idempotent_replay: true }) as never;
+const gone = () => new ApiError(404, "workout not found", undefined, true);
+function resumeAndFinish() {
+  const exercise = {name:"Synthetic lift",measurement_type:"weight_reps",sets:[{...emptySet(),weight:20,reps:6,completed:true},{...emptySet(),weight:22,reps:5,completed:true}]} as WorkoutExercise;
+  mount(<AddWorkoutDialog familyId="f" memberId="m" loggedOn="2026-10-01" open live
+    draft={{familyId:"f",memberId:"m",loggedOn:"2026-10-01",live:true,startedAtMs:Date.now()-60000,exercises:[exercise],title:"Resume",activity:"strength_training",notes:""} as never} />);
+  fireEvent.click(screen.getByRole("button",{name:"Finish workout"})); fireEvent.click(screen.getByRole("button",{name:"Done"}));
+}
+
+it("a resumed workout whose first save had landed stores the sets added since", async () => {
+  const save = vi.spyOn(api,"logWorkout").mockResolvedValue(replayed("stored-1"));
+  const update = vi.spyOn(api,"updateWorkout").mockRejectedValueOnce(new NetworkError()).mockResolvedValue({} as never);
+  resumeAndFinish();
+  // An unanswered replacement stays unconfirmed: the workout is not called saved.
+  fireEvent.click(await screen.findByRole("button",{name:"Retry"}));
+  await waitFor(() => expect(loadWorkoutDraft()).toBeNull());
+  expect(update).toHaveBeenCalledTimes(2);
+  const [family, id, body] = update.mock.calls[1];
+  expect([family, id]).toEqual(["f", "stored-1"]);
+  expect(body).toEqual(save.mock.calls[0][1]);
+  expect((body as {exercises:WorkoutExercise[]}).exercises[0].sets).toHaveLength(2);
+  expect(save.mock.calls[1]).toEqual(save.mock.calls[0]);
+});
+
+it("a resumed workout whose stored copy was deleted is logged again", async () => {
+  const save = vi.spyOn(api,"logWorkout").mockResolvedValueOnce(replayed("stored-1-abcdef")).mockResolvedValue({ id: "stored-2" } as never);
+  const update = vi.spyOn(api,"updateWorkout").mockRejectedValue(gone());
+  resumeAndFinish();
+  await waitFor(() => expect(loadWorkoutDraft()).toBeNull());
+  expect(update).toHaveBeenCalledTimes(1);
+  expect(save).toHaveBeenCalledTimes(2);
+  const keys = save.mock.calls.map((c) => (c[2] as { idempotencyKey: string }).idempotencyKey);
+  expect(keys[1]).toBe(`${keys[0]}-stored-1`);
+  expect(save.mock.calls[1][1]).toEqual(save.mock.calls[0][1]);
+});
+
+it("a starred exercise keeps its catalogue link and type", async () => {
+  const plank = { id: "cat-plank", name: "Plank", measurement_type: "duration", category: "strength", equipment: null, primary_muscles: [] };
+  const shelves: [unknown[], unknown][] = [[["routines", "f"], []], [["workouts", "f", "m"], []]];
+  vi.spyOn(api,"searchExerciseCatalog").mockResolvedValue({ items: [plank], scope: "full" } as never);
+  const save = vi.spyOn(api,"logWorkout").mockResolvedValue({ id: "w" } as never);
+  mount(<AddWorkoutDialog familyId="f" memberId="m" loggedOn="2026-10-01" open />, shelves);
+  fireEvent.change(screen.getByPlaceholderText(/search/i), { target: { value: "plank" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Add Plank to favourites" }));
+  cleanup();
+
+  mount(<AddWorkoutDialog familyId="f" memberId="m" loggedOn="2026-10-01" open />, shelves);
+  fireEvent.click(await screen.findByRole("button", { name: "Plank" }));
+  fireEvent.change(screen.getByPlaceholderText("mm:ss"), { target: { value: "1:00" } });
+  fireEvent.blur(screen.getByPlaceholderText("mm:ss"));
+  fireEvent.click(screen.getByRole("button", { name: "Log workout" }));
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  expect((save.mock.calls[0][1] as {exercises:WorkoutExercise[]}).exercises[0]).toMatchObject({
+    name: "Plank", catalog_item_id: "cat-plank", measurement_type: "duration",
+  });
+});
+
 it("collapsing set options retains invalid effort text and blocks stale saves", async () => {
   localStorage.setItem("dm.exercise.effort","rir");
   const save = vi.spyOn(api,"logWorkout").mockResolvedValue({} as never);
@@ -253,4 +314,256 @@ it("collapsing set options retains invalid effort text and blocks stale saves", 
   expect(save).not.toHaveBeenCalled();
   fireEvent.click(screen.getAllByRole("button",{name:"More set options"})[0]);
   expect((screen.getByLabelText("RPE") as HTMLInputElement).value).toBe("1e3");
+});
+
+const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
+const editor = (props: Partial<Parameters<typeof AddWorkoutDialog>[0]> = {}) =>
+  mount(<AddWorkoutDialog familyId="f" memberId="m" loggedOn="2026-10-01" open {...props} />);
+
+it("logs a workout that has a duration and no sets, and says what is missing until then", async () => {
+  const save = vi.spyOn(api, "logWorkout").mockResolvedValue({} as never);
+  editor({ initialActivity: "yoga", initialTitle: "Flow" });
+  const missing = screen.getByText("Enter a duration greater than zero or add an exercise with a set.");
+  expect(button("Log workout").getAttribute("aria-describedby")).toBe(missing.id);
+  expect(button("Log workout").disabled).toBe(true);
+  replace("Duration (mm:ss or minutes, optional)", "1e3");
+  expect(screen.getByText("Correct the highlighted numbers before saving.")).toBeTruthy();
+  replace("Duration (mm:ss or minutes, optional)", "40");
+  expect(button("Save as routine").disabled).toBe(true); // a routine is its exercises
+  fireEvent.click(button("Log workout"));
+  fireEvent.click(button("Done"));
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  expect(save.mock.calls[0][1]).toMatchObject({ activity_type: "yoga", duration_min: 40, exercises: [] });
+});
+
+it("a strength workout or a routine still needs an exercise with a set", () => {
+  editor({ initialActivity: "strength_training" });
+  replace("Duration (mm:ss or minutes, optional)", "40");
+  expect(button("Log workout").disabled).toBe(true);
+  expect(screen.getByText("Add an exercise with at least one set.")).toBeTruthy();
+  cleanup();
+  editor({ routineEdit: { id: "r", name: "Flow", activity_type: "yoga", exercises: [] } as never });
+  expect(button("Update routine").disabled).toBe(true);
+  expect(screen.getByText("Add an exercise with at least one set.")).toBeTruthy();
+});
+
+it("edits a workout whose only duration is its recorded start and end", async () => {
+  const update = vi.spyOn(api, "updateWorkout").mockResolvedValue({} as never);
+  const span = { started_at: "2026-10-01T08:00:00Z", ended_at: "2026-10-01T08:40:00Z" };
+  editor({ session: { id: "s", performed_on: "2026-10-01", activity_type: "yoga", exercises: [], ...span } as never });
+  fireEvent.click(button("Save changes"));
+  await waitFor(() => expect(update).toHaveBeenCalledOnce());
+  expect(update.mock.calls[0][2]).toMatchObject(span);
+});
+
+it("a duration typed on an edit replaces the recorded clock, and an untouched one changes nothing", async () => {
+  const update = vi.spyOn(api, "updateWorkout").mockResolvedValue({} as never);
+  const session = { id: "s", performed_on: "2026-10-01", activity_type: "yoga", exercises: [], source: "manual", duration_min: null,
+    started_at: "2026-10-01T18:00:00Z", ended_at: "2026-10-02T17:00:00Z" };
+  const saved = async () => {
+    fireEvent.click(button("Save changes"));
+    await waitFor(() => expect(update).toHaveBeenCalledOnce());
+    const body = update.mock.calls[0][2] as typeof session;
+    cleanup(); update.mockClear();
+    return body;
+  };
+  editor({ session: session as never });
+  expect((screen.getByLabelText("Duration (mm:ss or minutes, optional)") as HTMLInputElement).value).toBe("1380:00");
+  replace("Class name", "Flow");
+  expect(await saved()).toMatchObject({ title: "Flow", started_at: session.started_at, ended_at: session.ended_at, duration_min: null });
+
+  editor({ session: session as never });
+  replace("Duration (mm:ss or minutes, optional)", "45");
+  const body = await saved();
+  expect(body).toMatchObject({ started_at: session.started_at, ended_at: "2026-10-01T18:45:00.000Z", duration_min: 45 });
+  expect(sessionDurationSeconds({ ...session, ...body } as never)).toBe(45 * 60);
+  // A cleared field is no correction: the recorded clock stays.
+  editor({ session: session as never });
+  replace("Duration (mm:ss or minutes, optional)", "");
+  expect(await saved()).toMatchObject({ ended_at: session.ended_at });
+  // A route's moving time always wins, so no duration is offered beside it.
+  for (const moving_seconds of [1800, 0]) {
+    editor({ session: { ...session, moving_seconds } as never });
+    expect(screen.queryByLabelText("Duration (mm:ss or minutes, optional)")).toBeNull();
+    expect(button("Save changes").disabled).toBe(false);
+    cleanup();
+  }
+});
+
+it("keeps a length corrected elsewhere while the edit was open", async () => {
+  const update = vi.spyOn(api, "updateWorkout").mockResolvedValue({} as never);
+  const session = { id: "s", performed_on: "2026-10-01", activity_type: "yoga", exercises: [], source: "manual", duration_min: null as number | null,
+    started_at: "2026-10-01T18:00:00Z", ended_at: "2026-10-02T17:00:00Z" };
+  const corrected: typeof session = { ...session, ended_at: "2026-10-01T18:45:00Z", duration_min: 45 };
+  let refetched!: () => void;
+  function Host() {
+    const [current, setCurrent] = useState(session);
+    refetched = () => setCurrent(corrected);
+    return <AddWorkoutDialog familyId="f" memberId="m" loggedOn="2026-10-01" open session={current as never} />;
+  }
+  mount(<Host />);
+  act(refetched);
+  replace("Class name", "Flow");
+  fireEvent.click(button("Save changes"));
+  await waitFor(() => expect(update).toHaveBeenCalledOnce());
+  expect(update.mock.calls[0][2]).toMatchObject({ title: "Flow", ended_at: corrected.ended_at, duration_min: 45 });
+});
+
+it("asks for the real length when a live clock ran on overnight", async () => {
+  const save = vi.spyOn(api, "logWorkout").mockResolvedValue({} as never);
+  editor({ live: true, initialActivity: "yoga" });
+  const draft = loadWorkoutDraft()!;
+  cleanup();
+  vi.setSystemTime(Date.now() + 23 * 3600_000);
+  editor({ live: true, draft });
+  fireEvent.click(button("Finish workout"));
+  expect(screen.getByText("The clock ran for 23h 0m. How long was the workout?")).toBeTruthy();
+  expect(button("Done").disabled).toBe(true);
+  replace("Workout length (h:mm or minutes)", "24:00:00");
+  expect(screen.getByRole("alert").textContent).toBe("Enter a time no longer than the clock ran, such as 45 or 1:15.");
+  expect(button("Done").disabled).toBe(true);
+  replace("Workout length (h:mm or minutes)", "40");
+  fireEvent.click(button("Done"));
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  expect(save.mock.calls[0][1]).toMatchObject({ started_at: "2026-10-19T08:05:00.000Z", ended_at: "2026-10-19T08:45:00.000Z" });
+});
+
+it("does not save the clock when the computer slept with the summary open", () => {
+  const save = vi.spyOn(api, "logWorkout").mockResolvedValue({} as never);
+  editor({ live: true, initialActivity: "yoga" });
+  const draft = loadWorkoutDraft()!;
+  cleanup();
+  vi.setSystemTime(Date.now() + 40 * 60_000);
+  editor({ live: true, draft });
+  fireEvent.click(button("Finish workout"));
+  vi.setSystemTime(Date.now() + 9 * 3600_000);
+  fireEvent.click(button("Done"));
+  expect(save).not.toHaveBeenCalled();
+  expect(screen.getByText("The clock ran for 9h 40m. How long was the workout?")).toBeTruthy();
+});
+
+it("protects a live workout that only has its clock, and resumes it", () => {
+  editor({ live: true, initialActivity: "yoga" });
+  const draft = loadWorkoutDraft()!;
+  expect(draft).toMatchObject({ activity: "yoga", exercises: [] });
+  fireEvent.click(button("Cancel"));
+  expect(screen.getByText("Discard this workout?")).toBeTruthy();
+  cleanup();
+  vi.setSystemTime(Date.now() + 40 * 60_000);
+  const onOpenChange = vi.fn();
+  editor({ live: true, draft, onOpenChange });
+  expect(button("Finish workout").disabled).toBe(false);
+  fireEvent.change(screen.getByLabelText("Type"), { target: { value: "strength_training" } });
+  expect(loadWorkoutDraft()).toMatchObject({ activity: "strength_training", startedAtMs: draft.startedAtMs });
+  fireEvent.click(button("Cancel"));
+  fireEvent.click(button("Discard workout"));
+  expect(loadWorkoutDraft()).toBeNull();
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+});
+
+it.each([
+  ["f", ["Finish or discard the workout in progress first."]],
+  ["g", [
+    "You have an unfinished workout in another family. Switch to that family to finish it.",
+    { action: { label: "Discard it", onClick: expect.any(Function) }, duration: 10_000 },
+  ]],
+])("does not start a live workout in family %s while an unfinished one is waiting", (family, notice) => {
+  const info = vi.spyOn(toast, "info");
+  workout(true);
+  const crashed = loadWorkoutDraft();
+  expect(crashed?.exercises).toHaveLength(2);
+  cleanup();
+  mount(<AddWorkoutDialog familyId={family} memberId="m" loggedOn="2026-10-01" live initialActivity="yoga"
+    trigger={<button type="button">Start workout</button>} />);
+  fireEvent.click(button("Start workout"));
+  expect(info).toHaveBeenCalledWith(...notice);
+  expect(screen.queryByRole("button", { name: "Finish workout" })).toBeNull();
+  expect(loadWorkoutDraft()).toEqual(crashed);
+});
+
+it("removing the last exercise keeps the live workout and asks before discarding it", () => {
+  editor({
+    live: true,
+    initialActivity: "strength_training",
+    initialExercises: [{ name: "Row", measurement_type: "weight_reps", sets: [emptySet()] }] as WorkoutExercise[],
+  });
+  fireEvent.click(button("Remove exercise"));
+  expect(loadWorkoutDraft()).toMatchObject({ exercises: [] });
+  fireEvent.click(button("Cancel"));
+  expect(screen.getByText("Discard this workout?")).toBeTruthy();
+  fireEvent.click(button("Discard workout"));
+  expect(loadWorkoutDraft()).toBeNull();
+});
+
+it("the start button goes back to a minimized workout instead of starting over", () => {
+  mount(<AddWorkoutDialog familyId="f" memberId="m" loggedOn="2026-10-01" live initialActivity="yoga"
+    trigger={<button type="button">Start workout</button>} />);
+  fireEvent.click(button("Start workout"));
+  const draft = loadWorkoutDraft()!;
+  fireEvent.click(button("Minimize workout"));
+  vi.setSystemTime(Date.now() + 40 * 60_000);
+  fireEvent.click(button("Start workout"));
+  expect(button("Finish workout")).toBeTruthy();
+  expect(loadWorkoutDraft()!.startedAtMs).toBe(draft.startedAtMs);
+});
+
+it("a minimized workout stays with the person and day it was started for", async () => {
+  const save = vi.spyOn(api, "logWorkout").mockResolvedValue({} as never);
+  const info = vi.spyOn(toast, "info");
+  const trigger = <button type="button">Start workout</button>;
+  // The page's person and day pickers, which stay in reach of a minimized workout.
+  function Page() {
+    const [[person, day], move] = useState(["m", "2026-10-01"]);
+    return <>
+      <button type="button" onClick={() => move(["other", "2026-09-30"])}>Move</button>
+      <AddWorkoutDialog familyId="f" memberId={person} loggedOn={day} live initialActivity="yoga"
+        weekMinutes={200} weekMinutesTarget={150} trigger={trigger} />
+    </>;
+  }
+  mount(<Page />);
+  fireEvent.click(button("Start workout"));
+  const started = loadWorkoutDraft()!;
+  fireEvent.click(button("Minimize workout"));
+  vi.setSystemTime(Date.now() + 40 * 60_000);
+  fireEvent.click(button("Move"));
+  fireEvent.click(button("Start workout")); // the other person's page does not open this workout
+  expect(info).toHaveBeenCalledWith("Finish or discard the workout in progress first.");
+  expect(screen.queryByRole("button", { name: "Finish workout" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Reopen workout in progress/ }));
+  expect(loadWorkoutDraft()).toMatchObject({ memberId: "m", loggedOn: "2026-10-01", startedAtMs: started.startedAtMs });
+  await waitFor(() => expect(button("Finish workout").disabled).toBe(false), { timeout: 2000 });
+  fireEvent.click(button("Finish workout"));
+  expect(screen.queryByText(/200/)).toBeNull(); // the week's minutes on the page are someone else's
+  fireEvent.click(button("Done"));
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  expect(save.mock.calls[0][1]).toMatchObject({ member_id: "m", performed_on: "2026-10-01" });
+});
+
+it("does not start a second live workout beside a running one", () => {
+  const info = vi.spyOn(toast, "info");
+  const start = (name: string) => <AddWorkoutDialog familyId="f" memberId="m" loggedOn="2026-10-01" live
+    initialActivity="yoga" trigger={<button type="button">{name}</button>} />;
+  mount(<>{start("First")}{start("Second")}</>);
+  fireEvent.click(button("First"));
+  fireEvent.click(button("Minimize workout"));
+  fireEvent.click(button("Second"));
+  expect(info).toHaveBeenCalledWith("Finish or discard the workout in progress first.");
+  expect(screen.queryByRole("button", { name: "Finish workout" })).toBeNull();
+});
+
+it("offers to discard another family's unfinished workout, never one still running", () => {
+  const info = vi.spyOn(toast, "info");
+  workout(true);
+  cleanup();
+  mount(<AddWorkoutDialog familyId="g" memberId="m" loggedOn="2026-10-01" live trigger={<button type="button">Start workout</button>} />);
+  fireEvent.click(button("Start workout"));
+  const discard = (info.mock.lastCall![1]!.action as { onClick: (e: never) => void }).onClick;
+  setLiveWorkoutOpen(true); // resumed since the notice appeared
+  discard({} as never);
+  expect(loadWorkoutDraft()).not.toBeNull();
+  fireEvent.click(button("Start workout"));
+  expect(info).toHaveBeenLastCalledWith("Finish or discard the workout in progress first.");
+  setLiveWorkoutOpen(false);
+  discard({} as never);
+  expect(loadWorkoutDraft()).toBeNull();
 });

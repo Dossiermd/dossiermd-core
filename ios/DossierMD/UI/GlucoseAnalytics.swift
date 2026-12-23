@@ -130,6 +130,8 @@ struct GlucoseAnalyticsCard: View {
     let points: [MeasurementOut]
     var controlledWindow: TimeRangeSel? = nil
     var windowNote: String? = nil
+    /// The caller reads each window itself, so the choice stays on screen without readings.
+    var onWindow: ((TimeRangeSel) -> Void)? = nil
 
     @State private var range = TimeRangeSel(preset: "14d")
 
@@ -142,14 +144,18 @@ struct GlucoseAnalyticsCard: View {
     }
 
     var body: some View {
-        if !points.isEmpty {
+        if !points.isEmpty || onWindow != nil {
             // Every threshold, tile label and AGP band below is a literal in mmol/L, so the rows
             // are normalised into that unit once here — see normaliseGlucoseRows for why this is
             // essential rather than tidiness.
             let filtered = normaliseGlucoseRows(windowPoints)
 
             SectionCard("Glucose analytics") {
-                if controlledWindow == nil { TimeRangeChips(value: range, onChange: { range = $0 }) }
+                if let controlledWindow {
+                    if let onWindow { TimeRangeChips(value: controlledWindow, onChange: onWindow) }
+                } else {
+                    TimeRangeChips(value: range, onChange: { range = $0 })
+                }
                 if let windowNote {
                     MutedText(windowNote)
                 }

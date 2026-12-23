@@ -18,8 +18,6 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -354,6 +352,8 @@ class RegimenSaveFlowTest {
         render()
         openEdit()
         saveEdit(1)
+        // The fields stay locked until the lost answer lands.
+        compose.waitUntil(10_000) { compose.onAllNodes(editSave).fetchSemanticsNodes().isNotEmpty() }
         click("More details (optional)")
         compose.onNode(field("Notes")).performTextInput(" again")
         saveEdit(2)

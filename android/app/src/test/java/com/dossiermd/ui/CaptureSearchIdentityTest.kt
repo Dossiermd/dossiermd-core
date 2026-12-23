@@ -2,7 +2,7 @@ package com.dossiermd.ui
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.*
@@ -217,7 +217,7 @@ class CaptureSearchIdentityTest {
     @Test fun familyChangeRetiresPendingLegacyLookup() = pendingLookupBoundary("family")
     @Test fun selfChangeRetiresPendingLegacyLookup() = pendingLookupBoundary("self")
     @Test fun personChangeRetiresPendingLegacyLookup() = pendingLookupBoundary("person")
-    @Test fun lockRetiresPendingLegacyLookup() = pendingLookupBoundary("lock")
+    @Test fun signOutRetiresPendingLegacyLookup() = pendingLookupBoundary("sign-out")
     @Test fun closeRetiresPendingLegacyLookup() = pendingLookupBoundary("close")
 
     private fun pendingLookupBoundary(boundary: String) {
@@ -244,7 +244,7 @@ class CaptureSearchIdentityTest {
                     "family" -> session.value = session.value.copy(activeFamilyId = "replacement")
                     "self" -> session.value = session.value.copy(selfMemberId = "mem-2")
                     "person" -> person.value = "mem-2"
-                    "lock" -> repo.tokens.clearMemory()
+                    "sign-out" -> repo.tokens.clearMemory(sessionEnding = true)
                 }
             }
             // Let the boundary recompose (key() disposes the old SearchContent) before the

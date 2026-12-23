@@ -56,6 +56,7 @@ const val VIEW_ONLY_MESSAGE = "You have view-only access to this family"
 
 /** What every form says when the write could not reach the server at all. Plain, and it
  *  never claims the draft is gone — the editor keeps it (FormWriteState). */
+internal const val APP_LOCKED_WRITE_MESSAGE = "The app locked before this was sent. Your details are still here. Try again."
 const val OFFLINE_WRITE_MESSAGE = "You're offline and this needs a connection. Your details are still here."
 
 // Twins: web/src/components/BackgroundExports.tsx ↔ ios/DossierMD/UI/Roles.swift.
@@ -190,8 +191,11 @@ fun privateProcessingMessage(error: Throwable): String? {
 
 /** The structured ``detail.code`` of an HTTP refusal, read from a PEEK of the body so other
  *  readers still see it; null for a string detail or a non-JSON body. */
-fun httpDetailCode(http: retrofit2.HttpException): String? = runCatching {
-    val body = http.response()?.errorBody()?.source()?.peek()?.readUtf8() ?: return@runCatching null
+fun httpDetailCode(http: retrofit2.HttpException): String? =
+    runCatching { http.response()?.errorBody()?.source()?.peek()?.readUtf8() }.getOrNull()?.let(::refusalCode)
+
+/** `detail.code` of a refusal body, as read live or kept by the offline queue. */
+internal fun refusalCode(body: String): String? = runCatching {
     JsonParser.parseString(body).asJsonObject.getAsJsonObject("detail")
         ?.get("code")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
 }.getOrNull()
@@ -201,7 +205,10 @@ fun friendlyWriteError(e: Throwable, fallback: String): String {
     // to … after 10000ms" or the known-offline sentinel. It must be a REAL transport failure
     // though: a plain IOException from local work (launching a viewer, reading a file) is not
     // evidence of being offline, and saying so to a user with full signal is a lie.
+    if (e is com.dossiermd.data.offline.AppLockedException) return APP_LOCKED_WRITE_MESSAGE
     if (OfflinePolicy.isTransportFailure(e)) return OFFLINE_WRITE_MESSAGE
+    // AppGson's "DocumentOut.id is missing" names our own fields: it is for a log, not a person.
+    if (e is com.google.gson.JsonParseException) return fallback
     val http = e as? retrofit2.HttpException ?: return e.message ?: fallback
     // An exact foreground admission 503 (busy KDF/ZIP/parser lane) says so, with its
     // wait — read from a body PEEK before the body is consumed below.

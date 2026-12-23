@@ -277,7 +277,9 @@ final class WriteSubmitTests: XCTestCase {
             _ = submit.begin(snapshot: original, clock: clock.clock)
             submit.end(outcome: nil, error: ApiError.http(status: status, body: #"{"detail":"Check value"}"#, contentType: "application/json"))
             XCTAssertEqual(submit.snapshot, original)
-            XCTAssertEqual(submit.canRetry, ![404, 409].contains(status))
+            // A correctable refusal offers no Retry: the form's own button sends what it shows.
+            XCTAssertEqual(submit.canRetry, ![404, 409, 422].contains(status))
+            XCTAssertEqual(submit.canReplay, ![404, 409].contains(status))
             XCTAssertEqual(!submit.editsLocked, status == 422)
             XCTAssertEqual(submit.phase, status >= 500 ? .UNKNOWN : [404, 409].contains(status) ? .PARKED : .FAILED)
         }

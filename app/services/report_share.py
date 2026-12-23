@@ -23,6 +23,7 @@ import secrets
 import uuid
 from collections import Counter
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from sqlalchemy import or_, select
@@ -47,7 +48,7 @@ from app.models.family import FamilyMember
 from app.models.immunization import Immunization
 from app.models.lab import LabPanel, LabResult
 from app.models.lifestyle import SocialHistory
-from app.models.measurement import Measurement, MeasurementChunk
+from app.models.measurement import Measurement, MeasurementChunk, MetricType
 
 # (Measurement rows are read via the shared chunk-aware reader below)
 from app.models.nutrition import FoodEntry, FoodEntrySource
@@ -92,9 +93,9 @@ from app.security.tno_metadata import (
 )
 from app.services import assessment as assessment_service
 from app.services import questionnaire_catalog as qcatalog
-from app.services.account_acceptance import is_underage
 from app.services.condition_pack_catalog import CATALOG
-from app.services.dose_schedule import describe_schedule, effective_schedule, local_today
+from app.services.day_total_sources import counted_in_day_total
+from app.services.dose_schedule import describe_schedule, effective_schedule
 from app.services.erasure.guard import subject_erasure_pending
 from app.services.feature_flags import (
     PolicyAction,
@@ -106,9 +107,17 @@ from app.services.hereditary import compute_hereditary_risk
 from app.services.immunization import decrypt_immunization
 from app.services.integration_authority import subject_live
 from app.services.lab import decrypt_panel, decrypt_result, resolve_flag, stored_ref_source
-from app.services.measurement import _downsample_per_series, measurement_computation
+from app.services.measurement import (
+    ChunkReading,
+    MeasurementValue,
+    _downsample_per_series,
+    measurement_computation,
+)
+from app.services.measurement_policy import is_cumulative_metric
 from app.services.measurement_summary import (
     MeasurementSummaryTooLarge,
+    _aware,
+    is_known_minor,
     summarise_with_cipher,
     summary_for_egress,
 )
@@ -183,6 +192,43 @@ def _round_half_away(value: float, places: int = 0) -> float:
     summary agree; Python's ``round`` is half-to-even and read 450.5 minutes as 450."""
     scale = 10**places
     return math.copysign(math.floor(abs(value) * scale + 0.5), value) / scale
+
+
+def _by_day_source(
+    items: list[tuple[Measurement | ChunkReading, MeasurementValue]],
+    whole_days: list[tuple[Measurement | ChunkReading, MeasurementValue]],
+    zone: ZoneInfo,
+) -> tuple[
+    list[tuple[Measurement | ChunkReading, MeasurementValue]],
+    list[tuple[Measurement | ChunkReading, MeasurementValue]],
+]:
+    """The report's convertible readings: those its charts add up, then the steps, calories
+    and other per-day amounts that another source already supplies for the day. The source is
+    chosen from ``whole_days``, like the summaries'."""
+    usable = [(m, v) for m, v in items if measurement_computation(m, v) is not None]
+    daily = [
+        m
+        for m, v in whole_days
+        if is_cumulative_metric(m.metric_type, m.custom_metric)
+        and measurement_computation(m, v) is not None
+    ]
+    counted = {
+        id(m)
+        for m in counted_in_day_total(
+            daily,
+            lambda m: (
+                m.metric_type,
+                m.custom_metric,
+                m.unit if m.metric_type == MetricType.other else None,
+                _aware(m.measured_at).astimezone(zone).date(),
+            ),
+        )
+    }
+    left_out = {id(m) for m in daily} - counted
+    return (
+        [(m, v) for m, v in usable if id(m) not in left_out],
+        [(m, v) for m, v in usable if id(m) in left_out],
+    )
 
 
 # Fixed copy twins: web src/lib/reportAvailability.ts ↔ Android ui/Roles.kt ↔ iOS UI/Roles.swift.
@@ -1092,10 +1138,19 @@ async def assemble_report(
                         measurement_unavailable = "no_convertible_values"
                     # Excluded observations stay out of the drawing rows (they are counted above);
                     # the downsampler itself now passes them through for the measurement list.
-                    drawable = [
-                        (m, v) for m, v in merged.items if measurement_computation(m, v) is not None
+                    # Steps and calories another source already supplies that day are listed but
+                    # marked, so the report's chart leaves them out. Each part is thinned on its
+                    # own: one source must not push the other's days off the chart.
+                    counted, left_out = _by_day_source(
+                        merged.items, batch.whole_days, ZoneInfo(measurement_window.tz)
+                    )
+                    rows_out = [
+                        (m, val, in_total)
+                        for part, in_total in ((counted, True), (left_out, False))
+                        for m, val in _downsample_per_series(part, 200)
                     ]
-                    for m, val in reversed(_downsample_per_series(drawable, 200)):  # newest first
+                    rows_out.sort(key=lambda row: _aware(row[0].measured_at), reverse=True)
+                    for m, val, in_total in rows_out:  # newest first
                         # A non-numeric / absent reading value must never 500 the whole report.
                         if val.value is None:
                             continue
@@ -1115,6 +1170,7 @@ async def assemble_report(
                                 canonical_version=val.canonical_version,
                                 value=val.value,
                                 value2=val.value2,
+                                counted_in_day_total=in_total,
                             )
                         )
 
@@ -1508,7 +1564,7 @@ async def assemble_report(
                             if distance is not None and distance > 0:
                                 set_distance += distance
                         items.append(ReportWorkoutExerciseItem(name=name, sets=lines))
-                    duration = _session_duration_seconds(
+                    duration = session_duration_seconds(
                         moving_seconds=ws.moving_seconds,
                         source=ws.source,
                         started_at=ws.started_at,
@@ -1831,15 +1887,9 @@ async def assemble_report(
         measurement_summaries=measurement_summaries,
         measurement_excluded_unconvertible=measurement_excluded,
         measurement_unavailable_reason=measurement_unavailable,
-        # A deceased person is judged at their death. TWIN: `isKnownMinor` in
-        # viewer/src/data/report.ts.
         adult_bmi_bands=not (
             any(m.metric_type == "bmi" for m in measurements)
-            and is_underage(
-                member,
-                (member.deceased_on if member.is_deceased else None)
-                or local_today(measurement_tz, as_of),
-            )
+            and is_known_minor(member, measurement_tz, as_of)
         ),
         labs=labs,
         immunizations=immunizations,
@@ -1866,7 +1916,7 @@ def _finite_number(value: Any) -> float | None:
     return number if math.isfinite(number) else None
 
 
-def _session_duration_seconds(
+def session_duration_seconds(
     *,
     moving_seconds: int | None,
     source: str,

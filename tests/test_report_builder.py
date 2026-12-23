@@ -98,7 +98,7 @@ async def test_report_says_when_adult_bmi_bands_do_not_apply(client, monkeypatch
     now = datetime.datetime(2026, 7, 1, 10, tzinfo=datetime.UTC)
     monkeypatch.setattr(report_share, "_now", lambda: now)
 
-    async def add(metric: str, value: float, unit: str) -> None:
+    async def add(metric: str, value: float, unit: str, value2: float | None = None) -> None:
         saved = await client.post(
             f"/families/{fid}/measurements",
             headers=_auth(token),
@@ -106,6 +106,7 @@ async def test_report_says_when_adult_bmi_bands_do_not_apply(client, monkeypatch
                 "member_id": member_id,
                 "metric_type": metric,
                 "value": value,
+                "value2": value2,
                 "unit": unit,
                 "measured_at": "2026-06-30T08:00:00Z",
             },
@@ -122,11 +123,18 @@ async def test_report_says_when_adult_bmi_bands_do_not_apply(client, monkeypatch
         assert response.status_code == 200, response.text
         assert response.json()["profile"] is None
         assert response.json()["measurements"]
+        # A blood pressure is staged on the adult cut-points for the same people.
+        for s in response.json()["measurement_summaries"]:
+            if s["metric_type"] == "blood_pressure":
+                staged = s["bp_below_stage1"] is not None
+                assert staged is any(v["code"] == "stage_1_range" for v in s["verdicts"])
+                assert staged is response.json()["adult_bmi_bands"]
         return response.json()["adult_bmi_bands"]
 
     await add("weight", 40, "kg")
     assert await bands() is True  # no BMI reading: nothing is said about the person's age
     await add("bmi", 16, "kg/m²")
+    await add("blood_pressure", 132, "mmHg", 78)
     assert await bands() is adult
     if member.get("birth_date") == "2008-07-02":
         now = datetime.datetime(2026, 7, 1, 22, 30, tzinfo=datetime.UTC)
@@ -955,7 +963,7 @@ def test_report_duration_seconds_shared_vectors(vector):
         except ValueError:
             return None
 
-    actual = report_share._session_duration_seconds(
+    actual = report_share.session_duration_seconds(
         moving_seconds=vector["moving_seconds"],
         source=vector["source"],
         started_at=instant(vector["started_at"]),
@@ -993,7 +1001,7 @@ def test_workout_seconds_vectors_match_all_four_suites():
 @pytest.mark.parametrize("invalid", [float("nan"), float("inf"), float("-inf"), "bad", -0.000001])
 def test_report_duration_skips_invalid_numbers(invalid):
     assert (
-        report_share._session_duration_seconds(
+        report_share.session_duration_seconds(
             moving_seconds=invalid,
             source="strava",
             started_at=None,
@@ -1004,7 +1012,7 @@ def test_report_duration_skips_invalid_numbers(invalid):
         == 1950
     )
     assert (
-        report_share._session_duration_seconds(
+        report_share.session_duration_seconds(
             moving_seconds=None,
             source="manual",
             started_at=None,

@@ -233,6 +233,30 @@ final class OfflineRecoveryTests: XCTestCase {
         XCTAssertEqual(RecoveryURLProtocol.peakMeRequests, 1)
     }
 
+    // TWIN: Android MainViewModelOfflineRecoveryTest.aReloadEndedByAnotherReadIsTriedAgain.
+    @MainActor func testAReloadEndedByAnotherReadIsTriedAgain() async throws {
+        for offline in [true, false] {
+            try await openOffline()
+            if !offline { OfflineState.shared.markOnline() }
+            let gate = RecoveryResponseGate()
+            defer { gate.release() }
+            RecoveryURLProtocol.configure(status: 200)
+            RecoveryURLProtocol.route("/feature-flags", .init(body: "{}", gate: gate), .init(body: "{}"))
+            vm.onAppForegrounded(); vm.reloadSession()
+            try await waitUntil { gate.isPending }
+            repository.invalidateFeatureFlags()
+            gate.release()
+            try await waitUntil {
+                guard case .LoggedIn(let live) = self.vm.auth else { return false }
+                return !OfflineState.shared.offline && live.me.display_name == "Live account"
+            }
+            vm.onAppBackgrounded()
+            fixture.tearDown()
+            await RecoveryURLProtocol.cancelAll()
+            RecoveryURLProtocol.reset()
+        }
+    }
+
     @MainActor func testMissingAccessIsMintedBeforeRecoveryRead() async throws {
         try await openOffline()
         try NativeRefreshFixtures.armPinSession(repository.tokens, pair: TokenPair(access_token: "access", refresh_token: "sealed-refresh"))
@@ -596,6 +620,7 @@ final class RecoveryURLProtocol: URLProtocol {
     private static let lock = NSLock()
     /// Per path suffix, the replies still to give; the last one repeats.
     private static var scripts: [String: [Reply]] = [:]
+    private static var patched: [String: [String: Reply]] = [:]
     private static var seen: [String] = []
     private static var captured: [URLRequest] = []
     private static var sessions: [String: URLSession] = [:]
@@ -638,13 +663,21 @@ final class RecoveryURLProtocol: URLProtocol {
 
     static func reset() {
         lock.lock(); defer { lock.unlock() }
-        scripts = [:]; seen = []; captured = []; peak = inFlight
+        patched = [:]; scripts = [:]; seen = []; captured = []; peak = inFlight
     }
 
     /// Answer requests whose path ends in `suffix` with `replies`, in order; the last one repeats.
     static func route(_ suffix: String, _ replies: Reply...) {
         lock.lock(); defer { lock.unlock() }
         scripts[suffix] = replies
+    }
+
+    /// Answer the next PATCH of `suffix`, and every request to it after that, with `reply`. Reads
+    /// before the PATCH, however many, still get what `route` gives. `patching` names the path
+    /// whose PATCH counts, when it is another one.
+    static func routeOncePatched(_ suffix: String, patching path: String? = nil, _ reply: Reply) {
+        lock.lock(); defer { lock.unlock() }
+        patched[path ?? suffix, default: [:]][suffix] = reply
     }
 
     /// Script `/me` alone (the other session reads answer 200 at once).
@@ -708,6 +741,9 @@ final class RecoveryURLProtocol: URLProtocol {
         }
         Self.seen.append(path)
         Self.captured.append(request)
+        if request.httpMethod == "PATCH", let suffix = Self.patched.keys.first(where: { path.hasSuffix($0) }) {
+            for (target, reply) in Self.patched.removeValue(forKey: suffix) ?? [:] { Self.scripts[target] = [reply] }
+        }
         var reply = Reply()
         if let suffix = Self.scripts.keys.filter({ path.hasSuffix($0) }).max(by: { $0.count < $1.count }),
            var replies = Self.scripts[suffix], !replies.isEmpty {
@@ -754,23 +790,23 @@ final class RecoveryURLProtocol: URLProtocol {
 // TWIN: Android ScreenHarness.ControlledResponse. No elapsed delay determines completion order.
 final class RecoveryResponseGate: @unchecked Sendable {
     private let lock = NSLock()
-    private var work: DispatchWorkItem?
+    private var work: [DispatchWorkItem] = []
     private var released = false
     var isPending: Bool {
         lock.lock(); defer { lock.unlock() }
-        return work != nil && !released
+        return !work.isEmpty && !released
     }
     func hold(_ item: DispatchWorkItem) {
         lock.lock()
         if released { lock.unlock(); item.perform(); return }
-        work = item
+        work.append(item)
         lock.unlock()
     }
     func release() {
         lock.lock()
         released = true
-        let item = work; work = nil
+        let items = work; work = []
         lock.unlock()
-        item?.perform()
+        items.forEach { $0.perform() }
     }
 }

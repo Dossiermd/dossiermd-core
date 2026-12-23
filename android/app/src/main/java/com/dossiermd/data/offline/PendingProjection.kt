@@ -1,15 +1,15 @@
 package com.dossiermd.data.offline
 
 import com.dossiermd.data.*
+import com.dossiermd.data.AppGson
 import com.dossiermd.ui.MeasurementWindow
 import com.dossiermd.ui.TimeRangeSel
 import com.dossiermd.ui.measurementFetchBounds
 import com.dossiermd.ui.measurementContains
-import com.google.gson.Gson
 import java.time.Instant
 
 // TWIN: iOS Data/Offline/PendingProjection.swift.
-internal val VAULTED_CAPTURE_KINDS = setOf("measurement", "supplement_intake", "sleep", "dose", "journal_entry", "newborn_log", "episode", "checkin", "stand_test", "cycle_log", "pregnancy_log")
+internal val VAULTED_CAPTURE_KINDS = setOf("measurement", "supplement_intake", "sleep", "dose", "journal_entry", "newborn_log", "episode", "checkin", "stand_test", "cycle_log", "pregnancy_log", "food_entry", "meal_preset_log")
 
 class PendingProjection<T> {
     private var saved: List<T>? = null
@@ -25,19 +25,21 @@ class PendingProjection<T> {
     private var held = emptyMap<String, OfflineQueue.PendingWrite>()
     private val reconciled = mutableSetOf<String>()
 
-    fun update(writes: List<OfflineQueue.PendingWrite>, savedIds: Set<String>,
+    /** [answered]: captures already confirmed when the read behind [savedIds] was sent. When their
+     *  row is not in that read, it was deleted since. */
+    fun update(writes: List<OfflineQueue.PendingWrite>, savedIds: Set<String>, answered: Set<String> = emptySet(),
         matchesRead: (OfflineQueue.PendingWrite) -> Boolean = { true }): List<OfflineQueue.PendingWrite> {
         // A confirmed receipt removed by the vault sweep stays in the displayed model until
         // this read sees its server row. A discarded/unconfirmed capture does not stay.
         val next = held.filterValues { it.confirmedId != null } + writes.associateBy { it.idempotencyKey }
-        next.values.filter { it.confirmedId in savedIds && matchesRead(it) }.forEach { reconciled += it.idempotencyKey }
+        next.values.filter { it.confirmedId != null && if (it.confirmedId in savedIds) matchesRead(it) else it.idempotencyKey in answered }.forEach { reconciled += it.idempotencyKey }
         held = next.filterKeys { it !in reconciled }
         return held.values.toList()
     }
 }
 
 private inline fun <reified T> body(write: OfflineQueue.PendingWrite): T? =
-    runCatching { Gson().fromJson(write.bodyJson, T::class.java) }.getOrNull()
+    runCatching { AppGson.fromJson(write.bodyJson, T::class.java) }.getOrNull()
 
 // TWIN: iOS Data/Offline/PendingProjection.swift doseChangeCaptures.
 fun doseChangeCaptures(writes: List<OfflineQueue.PendingWrite>, familyId: String, memberId: String): List<OfflineQueue.PendingWrite> =
@@ -73,11 +75,18 @@ fun projectSleep(saved: List<SleepEntryOut>, writes: List<OfflineQueue.PendingWr
     }.distinctBy { it.night_of }
 }
 
+/** Revisions are the server's UTC timestamps, whose fraction is left out when it is zero, so they
+ *  compare as text without the zone. TWIN: iOS Data/Offline/PendingProjection.swift. */
+internal fun isNewerRevision(revision: String?, than: String?): Boolean {
+    fun order(r: String) = r.removeSuffix("Z").removeSuffix("+00:00")
+    return revision != null && (than == null || order(revision) > order(than))
+}
+
 // TWIN: iOS Data/Offline/PendingProjection.swift journalCaptureMatchesRead.
 internal fun journalCaptureMatchesRead(write: com.dossiermd.data.offline.OfflineQueue.PendingWrite,
     saved: List<JournalEntryOut>, writes: List<com.dossiermd.data.offline.OfflineQueue.PendingWrite>): Boolean {
     fun body(w: com.dossiermd.data.offline.OfflineQueue.PendingWrite) =
-        runCatching { com.google.gson.Gson().fromJson(w.bodyJson, com.dossiermd.data.JournalEntryUpsert::class.java) }.getOrNull()
+        runCatching { AppGson.fromJson(w.bodyJson, com.dossiermd.data.JournalEntryUpsert::class.java) }.getOrNull()
     val b = body(write) ?: return false
     val sameDay = writes.filter { w -> w.familyId == write.familyId && w.kind == "journal_entry" && w.failureStatus == null &&
         body(w)?.let { it.member_id == b.member_id && it.entry_date == b.entry_date } == true
@@ -88,8 +97,11 @@ internal fun journalCaptureMatchesRead(write: com.dossiermd.data.offline.Offline
         val capture = body(candidate) ?: return@any false
         saved.any { row -> row.id == candidate.confirmedId && row.member_id == capture.member_id &&
             row.entry_date == capture.entry_date &&
+            // A saved entry newer than the one this save replaced is this save, or later. An older
+            // one is an offline copy from before it.
+            (isNewerRevision(row.updated_at, capture.expected_updated_at) ||
             (row.text == capture.text || (!capture.encrypted_text.isNullOrEmpty() && row.encrypted_text == capture.encrypted_text)) &&
             row.mood == capture.mood &&
-            row.tags == capture.tags && row.record_ids == capture.record_ids }
+            row.tags == capture.tags && row.record_ids == capture.record_ids) }
     }
 }

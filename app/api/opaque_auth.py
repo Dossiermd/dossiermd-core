@@ -357,6 +357,14 @@ def opaque_dummy_seed() -> bytes:
     ).derive(get_settings().jwt_secret.get_secret_value().encode("utf-8"))
 
 
+def _dummy_user_ref(email: str) -> str:
+    """The key-service reference for an address without an account: shaped like the account id a
+    real one sends, whatever the address's length. It depends on the address alone. With a
+    secret of ours in it, replacing that secret would change these answers and no real ones."""
+    digest = hashlib.sha256(b"dossiermd/dummy-user-ref/v1|" + email.encode())
+    return str(UUID(bytes=digest.digest()[:16]))
+
+
 def _decode_b64_exact(val: str, expected_len: int, field_name: str) -> bytes:
     try:
         raw = b64u_decode(val)
@@ -572,6 +580,7 @@ class StrictTnoIn(BaseModel):
     totp_code: str | None = Field(default=None, min_length=4, max_length=64, repr=False)
     passkey_handle: str | None = Field(default=None, min_length=1, max_length=128, repr=False)
     passkey_assertion: dict[str, Any] | None = Field(default=None, repr=False)
+    change_id: RequestId | None = Field(default=None, description=CHANGE_ID_SENT, repr=False)
 
     @model_validator(mode="after")
     def paired_passkey_proof(self) -> Self:
@@ -582,6 +591,14 @@ class StrictTnoIn(BaseModel):
             and len(json.dumps(self.passkey_assertion).encode()) > 65536
         ):
             raise ValueError("Passkey proof is too large.")
+        return self
+
+    @model_validator(mode="after")
+    def change_id_needs_a_new_session(self) -> Self:
+        # Any other request keeps the session, so a refresh that asked about it would call a
+        # change that was saved "not changed".
+        if self.change_id is not None and self.opaque_record is None:
+            raise ValueError("change_id goes only with a new opaque_record")
         return self
 
 
@@ -689,6 +706,13 @@ async def opaque_register_start(
         await admit_request(redis, request, "register", email=email)
     if req.setup_token is not None:  # the database is read only once the request is admitted
         setup_digest = await owner_setup.check(session, req.setup_token)
+    blinded = _decode_b64_exact(req.blinded_element, 33, "blinded_element")
+    user_id, family_id = uuid4(), uuid4()
+    # Always evaluate: the taken-address branch must cost the same as the new one. Before the
+    # mail is reserved, so a retry after a busy key service still gets its code.
+    eval_out = await get_khs_client().evaluate_oprf(
+        user_ref=str(user_id), cred_version=1, blinded_element=blinded
+    )
     if verify_first:
         async with auth_store_transaction():
             try:
@@ -710,8 +734,6 @@ async def opaque_register_start(
                 "message": refusal,
             },
         )
-    blinded = _decode_b64_exact(req.blinded_element, 33, "blinded_element")
-    user_id, family_id = uuid4(), uuid4()
     registration: dict[str, Any] = {
         "user_id": str(user_id),
         "family_id": str(family_id),
@@ -727,10 +749,6 @@ async def opaque_register_start(
         exists = await session.scalar(select(User.id).where(User.email == email))
         if exists is not None or await email_reserved(session, email):
             raise HTTPException(status.HTTP_409_CONFLICT, "email already registered")
-    # Always evaluate: the taken-address branch must cost the same as the new one.
-    eval_out = await get_khs_client().evaluate_oprf(
-        user_ref=str(user_id), cred_version=1, blinded_element=blinded
-    )
     pub_rec = await get_recovery_hsm_client().get_pub_recovery()
     if verify_first:
         cid = uuid4().hex
@@ -1085,7 +1103,7 @@ async def opaque_login_start(
             )
         else:
             eval_out = await get_khs_client().evaluate_oprf(
-                user_ref=email,
+                user_ref=_dummy_user_ref(email),
                 cred_version=1,
                 blinded_element=blinded,
                 client_eph_pub=client_eph_pub,
@@ -1396,6 +1414,26 @@ async def _factor_enrolled(session: AsyncSession, user: User) -> bool:
     return user.totp_enabled or await passkey_is_only_factor(session, user)
 
 
+async def require_valid_escrow(owner: User, family_id: UUID, blob: bytes) -> None:
+    """The recovery service can read this 72-hour copy and it names ``owner``, or a refusal."""
+    try:
+        await get_recovery_hsm_client().validate_escrow(
+            user_id=owner.id, email=owner.email, families=[(family_id, blob)]
+        )
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 422:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid recovery escrow blob"
+            ) from None
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, RECOVERY_ESCROW_SERVICE_DOWN
+        ) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, RECOVERY_ESCROW_SERVICE_DOWN
+        ) from exc
+
+
 @router.post(
     "/strict-tno",
     response_model=StrictTnoOut,
@@ -1568,6 +1606,12 @@ async def configure_strict_tno(
         locked_user = await lock_credential_user(
             session, current.user_id, token_version=current.token_version
         )
+        if changing_cred and auth_api._enforced():
+            async with auth_api._session_refusals(session):
+                await recheck_current_session(session, current)
+                await session_core.refuse_abandoned_change(
+                    session, session_id=current.session_id, change_id=req.change_id
+                )
         prior_epoch = auth_links.auth_credential_epoch(locked_user)
         now = datetime.now(UTC)
         needs_proof_now = (
@@ -1717,24 +1761,7 @@ async def configure_strict_tno(
             escrow_blob = _decode_b64_exact(
                 req.recovery_hsm_wrapped, _ESCROW_V4_BLOB_LEN, "recovery_hsm_wrapped"
             )
-            try:
-                await get_recovery_hsm_client().validate_escrow(
-                    user_id=current.user_id,
-                    email=locked_user.email,
-                    families=[(req.family_id, escrow_blob)],
-                )
-            except httpx.HTTPStatusError as exc:
-                if exc.response.status_code == 422:
-                    raise HTTPException(
-                        status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid recovery escrow blob"
-                    ) from None
-                raise HTTPException(
-                    status.HTTP_503_SERVICE_UNAVAILABLE, RECOVERY_ESCROW_SERVICE_DOWN
-                ) from exc
-            except httpx.HTTPError as exc:
-                raise HTTPException(
-                    status.HTTP_503_SERVICE_UNAVAILABLE, RECOVERY_ESCROW_SERVICE_DOWN
-                ) from exc
+            await require_valid_escrow(locked_user, req.family_id, escrow_blob)
             fk.recovery_hsm_wrapped = escrow_blob
             fk.recovery_escrow_owner_id = current.user_id
             fk.recovery_escrow_stale = False
@@ -1761,7 +1788,14 @@ async def configure_strict_tno(
             # Commits the change with the replacement session, once.
             async with auth_api._session_refusals(session):
                 fresh_tokens, _ = await auth_api._issue_session(
-                    session, request, response, user=locked_user, context=context, device=device
+                    session,
+                    request,
+                    response,
+                    user=locked_user,
+                    context=context,
+                    device=device,
+                    replaces=current.session_id,
+                    change_id=req.change_id,
                 )
         else:
             await session.commit()
@@ -1890,6 +1924,15 @@ async def start_recovery_escrow(
             auth_row.consumed_at = now
         if _live_staged_grant(locked, now) is not None:
             raise _unavailable  # released since the check above: that recovery finishes first
+        # The family's keys changed since the copies were read: the hold carries the old ones, and
+        # the change may have purged the family's holds before this one was made.
+        copies = await session.execute(
+            select(FamilyKey.family_id, FamilyKey.recovery_hsm_wrapped).where(
+                FamilyKey.family_id.in_([family_id for family_id, _ in families])
+            )
+        )
+        if {fid: copy for fid, copy in copies} != dict(families):
+            raise _unavailable
         # The later ceremony wins: a staged reset ends here, and the hold row this restarts no
         # longer names one. The owner is told the earlier request was replaced.
         earlier = await session.scalar(
@@ -2414,6 +2457,8 @@ async def opaque_invitation_start(
     if req.kind == "join" and not (display_name or "").strip():
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "a name is required")
     user_id = uuid4()
+    # Evaluated before anything is spent, so a retry after a busy key service still gets its code.
+    reply = await _invite_start_reply(blinded, user_id=user_id, challenge_id=uuid4(), dummy=False)
     try:
         # Inside the suppression below: a recipient or per-invitation limit on a VALID
         # invitation answers exactly like an unavailable one (202), never a telling 429.
@@ -2452,9 +2497,7 @@ async def opaque_invitation_start(
         )
         bound = (pending.payload or {}).get("opaque_user_id") if pending is not None else None
         if pending is None or bound is None:
-            return await _invite_start_reply(
-                blinded, user_id=uuid4(), challenge_id=uuid4(), dummy=True
-            )
+            return reply
         return await _invite_start_reply(
             blinded, user_id=UUID(bound), challenge_id=pending.id, dummy=False
         )
@@ -2472,9 +2515,7 @@ async def opaque_invitation_start(
         ),
     }
     await session.flush()
-    reply = await _invite_start_reply(
-        blinded, user_id=user_id, challenge_id=issued.challenge.id, dummy=False
-    )
+    reply.challenge_id = issued.challenge.id
     inviter, family_id = invitation.invited_by_user_id, invitation.family_id
     await session.commit()
     ip.spawn_invite_proof_mail(issued, inviter_user_id=cast(UUID, inviter), family_id=family_id)

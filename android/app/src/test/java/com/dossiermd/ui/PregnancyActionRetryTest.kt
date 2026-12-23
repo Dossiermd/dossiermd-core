@@ -2,7 +2,7 @@ package com.dossiermd.ui
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.ui.theme.ThemeMode
 import com.google.gson.JsonParser
 import org.junit.*
@@ -65,7 +65,7 @@ class PregnancyActionRetryTest {
         api.on("$base/pregnancies", "[$pregnancy]")
         compose.onNodeWithText("Retry", substring = false).performClick()
         compose.awaitText("Saving…")
-        compose.onNodeWithText("Saving…").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Saving…").assertIsNotEnabled().tapEvenIfDisabled()
         compose.onNodeWithText("Notes (optional)").assertIsNotEnabled()
         compose.awaitText("Pregnancy settings")
         sameBodies("POST", "pregnancies")
@@ -86,7 +86,7 @@ class PregnancyActionRetryTest {
         api.on("$base/pregnancies", "[${pregnancy.replace("2026-12-17", "2026-12-20")}]" )
         compose.onNodeWithText("Save due date").performScrollTo().performClick()
         compose.awaitText("Saving…")
-        compose.onNodeWithText("Saving…").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Saving…").assertIsNotEnabled().tapEvenIfDisabled()
         compose.onNodeWithText("Hide pregnancy settings").assertIsNotEnabled()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Saving…").fetchSemanticsNodes().isEmpty() }
         sameBodies("PATCH", "pregnancies/p1")
@@ -103,7 +103,7 @@ class PregnancyActionRetryTest {
         api.on("$base/pregnancies", "[]")
         compose.onNodeWithText("Mark pregnancy ended").performScrollTo().performClick()
         compose.awaitText("Saving…")
-        compose.onNodeWithText("Mark pregnancy ended").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Mark pregnancy ended").assertIsNotEnabled().tapEvenIfDisabled()
         compose.awaitText("Start tracking")
         sameBodies("PATCH", "pregnancies/p1")
         val body = JsonParser.parseString(writes("PATCH", "pregnancies/p1").last().third).asJsonObject

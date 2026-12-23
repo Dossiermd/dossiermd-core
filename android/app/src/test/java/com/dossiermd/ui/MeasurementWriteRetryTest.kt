@@ -6,7 +6,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.height
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.work.Configuration
 import androidx.work.impl.WorkManagerImpl
@@ -252,7 +252,7 @@ class MeasurementWriteRetryTest {
         val body = MeasurementCreate("mem-1", "weight", 72.5, measured_at = stamp.toString(), notes = "Fictional note")
         val json = com.google.gson.Gson().toJson(body)
         val outcome = withContext(CaptureIdentity("w2a-measurement-0001", capturedAtEpochMs = clock.wall,
-            ownerGeneration = repo.tokens.refreshOwner()!!.generation)) {
+            ownerGeneration = repo.tokens.formEpoch.value)) {
             repo.logMeasurement(FAMILY_ID, body, confirmOffline = false, frozenBodyJson = json)
         }
         Assert.assertEquals(QuickLogOutcome.CAPTURED, outcome)

@@ -5,7 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.*
 import com.google.gson.Gson
 import com.google.gson.JsonObject
@@ -38,7 +38,7 @@ class DecimalMedicationFormsTest {
             ref_low = 0.0, ref_high = 10.0)))
     @Before fun setup() {
         api = FakeApi().on("$base/usage", """{"default_private":false}""")
-            .on("$base/supplement-catalog", "[]").on("$base/questionnaire-catalog", """{"questionnaires":[]}""")
+            .on("$base/supplement-catalog", "[]").on("$base/questionnaire-catalog", """{"questionnaires":[],"crisis_resources":{"country":null,"lines":[],"fallback_url":"https://example.test/help","emergency_hint":"Synthetic emergency guidance."}}""")
         ActivePerson.memberId = "mem-1"; OfflineState.markOnline()
     }
     @After fun close() { api.stop(); ActivePerson.memberId = null; OfflineState.markOnline() }

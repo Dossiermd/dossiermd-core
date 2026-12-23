@@ -22,6 +22,8 @@ let TWOFA_REISSUE_TITLE = "New recovery codes created"
 let TWOFA_RECOVERY_REISSUE = "New recovery codes were created for your DossierMD account. All earlier recovery codes were replaced. If this wasn't you, change your password and review your signed-in devices."
 // 409 refresh_superseded: a newer owner replaced this session; queued work is kept.
 let REFRESH_SUPERSEDED = "Sign in again to continue. Your saved records are safe."
+// TWIN: Android, which also names a recorded route.
+let UNSENT_WORK_NOT_KEPT = "Couldn't keep your unfinished workout. Sign in again to continue without it."
 // The passkey step after a correct password.
 let PASSKEY_FACTOR_UNAVAILABLE = "This device can't use passkeys. Sign in on a device that can, reset your password, or add an authenticator app."
 let PASSKEY_FACTOR_CANCELLED = "Passkey check was cancelled. Try again."
@@ -58,9 +60,14 @@ let EXPORT_ORDERED_NOTICE = "If you didn't expect this, change your password and
 let RECOVERY_SAVED_LABEL = "I saved these recovery codes somewhere safe."
 let RECOVERY_FINISH = "Finish"
 let RECOVERY_REPLACED = "These recovery codes were replaced. Get new recovery codes to see the ones that work."
+let RECOVERY_NOT_SHOWN = "Your recovery codes were created, but they never reached you. Get new recovery codes to see the ones that work."
 let RECOVERY_ACK_RETRY = "We couldn't record that you saved these codes. They still work. Press Finish again."
 let RECOVERY_REISSUE_WARNING = "New codes replace all earlier recovery codes."
 let RECOVERY_GET_NEW = "Get new recovery codes"
+// A factor or Secret Key change whose answer was lost (DossierMDRepository.sendChange).
+let CHANGE_NOT_SAVED = "The change wasn't saved. Check your connection and try again."
+let SECRET_KEY_UNCONFIRMED = "We couldn't confirm the change. Keep this Secret Key: you may now need it to sign in."
+let SECRET_KEY_SAVED = "I've saved this key"
 
 let RECOVERY_HOLD_TITLE = "An account recovery is waiting"
 
@@ -83,6 +90,8 @@ func securityNoticeCopy(_ kind: String) -> (title: String, body: String)? {
     case "twofa_reissue": return (TWOFA_REISSUE_TITLE, TWOFA_RECOVERY_REISSUE)
     case "security_reset_hold": return (RESET_HOLD_TITLE, RESET_HOLD_NOTICE)
     case "security_export": return (EXPORT_ORDERED_TITLE, EXPORT_ORDERED_NOTICE)
+    case "key_change": return (KeyChangeCopy.NOTICE_TITLE, KeyChangeCopy.NOTICE)
+    case "emergency_key_change": return (KeyChangeCopy.EMERGENCY_NOTICE_TITLE, KeyChangeCopy.EMERGENCY_NOTICE)
     default: return nil
     }
 }

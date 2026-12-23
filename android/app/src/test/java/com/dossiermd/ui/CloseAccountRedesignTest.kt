@@ -2,7 +2,7 @@ package com.dossiermd.ui
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.ui.theme.DossierMDTheme
 import com.dossiermd.ui.theme.ThemeMode
 import com.google.gson.Gson
@@ -299,8 +299,9 @@ class CloseAccountRedesignTest {
         Assert.assertTrue(payloads().isEmpty())
         api.on("auth/2fa/status", """{"enabled":false}""")
         compose.onNodeWithText("Try again").performClick()
-        compose.waitUntil(5000) { compose.onAllNodesWithText("Couldn't check two-factor authentication. Try again.").fetchSemanticsNodes().isEmpty() }
-        compose.onNodeWithText("Close account", substring = false).assertIsEnabled()
+        // The failure goes as soon as Try again is tapped, so wait for the answer.
+        awaitConfirmEnabled()
+        Assert.assertEquals(0, compose.countOf("Couldn't check two-factor authentication. Try again."))
     }
 
     @Test fun pendingRecoveryFactorReadCannotReuseItsPriorOffStatus() {
@@ -338,8 +339,7 @@ class CloseAccountRedesignTest {
             compose.waitForIdle()
             compose.waitUntil(5000) { arrived.count == 0L }
             compose.awaitText("Checking two-factor authentication…")
-            compose.onNodeWithText("Close account", substring = false).assertIsNotEnabled()
-            tapConfirm()
+            compose.onNodeWithText("Close account", substring = false).assertIsNotEnabled().tapEvenIfDisabled()
             Assert.assertTrue(payloads().isEmpty())
         } finally {
             release.countDown()

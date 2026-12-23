@@ -272,12 +272,12 @@ export const containers = [
     name: "PostgreSQL",
     compose: "db",
     shape: "store",
-    tech: "PostgreSQL with pgvector",
+    tech: "PostgreSQL",
     summary:
       "Every record. Medical content is stored as ciphertext; operational metadata is stored in plain text so the server can list, sort and schedule.",
     code: ["migrations/", "app/models/"],
     docs: "/explanation/architecture/data-storage",
-    evidence: ["docker-compose.yml::pgvector/pgvector"],
+    evidence: ["docker-compose.yml::postgres:16"],
   },
   {
     id: "redis",
@@ -416,10 +416,9 @@ export const components = [
     layer: 0,
     name: "Application and middleware",
     summary:
-      "Start-up, the middleware stack, the route policy table, request metrics, and the loader for extension packages named in configuration with the runner for their schema migrations. Every request passes through here first.",
+      "Start-up, the middleware stack, request metrics, and the loader for extension packages named in configuration with the runner for their schema migrations. Every request passes through here first.",
     code: [
       "app/main.py",
-      "app/route_policy.py",
       "app/route_freeze.py",
       "app/process_guard.py",
       "app/extensions.py",
@@ -680,6 +679,7 @@ export const unmapped = {
   app: {
     "__init__.py": "package marker",
     "CLAUDE.md": "contributor guidance",
+    guide: "contributor guidance, one file per subject; left out of the image",
   },
   // Compose `depends_on` pairs with no relation above.
   dependsOn: {

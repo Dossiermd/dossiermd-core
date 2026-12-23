@@ -36,10 +36,10 @@ import { Combobox } from "@/components/ui/combobox";
 import { Field } from "@/components/ui/label";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/feedback";
-import { api, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
+import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
 import { useFormWrite, type WriteAck, type WriteOwner, type WriteSnapshot } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import {
   hasJumpRule,
   measurementDraftError,
@@ -74,6 +74,14 @@ import { DECIMAL_HINT, effectiveTimeZone, parseNumber, tempUnitLabel, today as t
 import { useAuth } from "@/providers/AuthProvider";
 
 type UnitSystem = "metric" | "imperial";
+
+/** This device's clock runs ahead: a future time typed in never leaves the dialog. */
+const CLOCK_AHEAD = "This time is in the future. Check the date and time set on this device.";
+
+/** The server's own refusal of a reading's time, which stored nothing. */
+const refusedAsFuture = (failure: unknown): failure is ApiError =>
+  failure instanceof ApiError && failure.status === 422 && failure.isApiResponse && Array.isArray(failure.detail)
+  && failure.detail.some((d: { loc?: unknown[] }) => d.loc?.length === 2 && d.loc[0] === "body" && d.loc[1] === "measured_at");
 
 // The user's last-used unit per metric becomes their default — so someone who logs
 // weight in lb or height in ft only picks it once. Stored locally (display-only).
@@ -176,10 +184,6 @@ export function AddMeasurementDialog({
   const [date, setDate] = useState(hideTrigger ? todayIso() : "");
   const [time, setTime] = useState("");
   const [notes, setNotes] = useState("");
-  // While the custom-name suggestion popover is open, Escape must close it, not the
-  // whole dialog. Radix listens for Escape in the document capture phase, so the only
-  // reliable guard is DialogContent's own onEscapeKeyDown.
-  const [nameComboOpen, setNameComboOpen] = useState(false);
   const [subjectId, setSubjectId] = useState(member.id);
   // A day sheet with unconfirmed rows stays bound to its own person across a host person switch
   // (their frozen bodies and keys are never dropped or re-targeted).
@@ -336,7 +340,6 @@ export function AddMeasurementDialog({
     setTime("");
     setNotes("");
     setCustomName("");
-    setNameComboOpen(false);
     setFormError(null);
     setConfirmLeave(false);
     setReviewed(false);
@@ -363,16 +366,34 @@ export function AddMeasurementDialog({
     qc.invalidateQueries({ queryKey: ["events", familyOfWrite] });
     qc.invalidateQueries({ queryKey: ["notifications", familyOfWrite] });
   };
+  // A reading's time put right after the server refused it as future. Every Retry sends it again.
+  const corrected = useRef<{ key: string; from: string; to: string } | null>(null);
+  // How far ahead this device's clock runs, once the server has put a time right.
+  const aheadMs = useRef(0);
   const write = useFormWrite<Body, Created>({
     owner,
     send: async (snapshot) => ({ outcome: "confirmed", result: await ownWrite(
       qc, snapshot.owner.familyId, "measurements", async () => {
-        const created = await api.createMeasurement(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key });
+        const { body, key, capturedAtMs, capturedMonoMs } = snapshot, from = body.measured_at!;
+        const fixed = () => (corrected.current?.key === key && corrected.current.from === from ? corrected.current.to : null);
+        const send = () => api.createMeasurement(snapshot.owner.familyId, { ...body, measured_at: fixed() ?? from }, { idempotencyKey: key });
+        const created = await send().catch((failure) => {
+          // Taken when it was saved, by this device's own clock, which runs fast: the server's
+          // clock less the time since then is when it was taken. The refusal stored nothing, so
+          // the key is still this reading's.
+          const takenNow = Math.abs(Date.parse(from) - capturedAtMs) <= 60_000;
+          if (!refusedAsFuture(failure) || !takenNow || !failure.serverTimeMs || fixed()) throw failure;
+          const since = Math.max(performance.now() - capturedMonoMs, Date.now() - capturedAtMs);
+          corrected.current = { key, from, to: new Date(failure.serverTimeMs - since).toISOString() };
+          aheadMs.current = Date.parse(from) - Date.parse(corrected.current.to);
+          return send();
+        });
         // Fence the local refresh as well as the hook's success callback.
         if (!isCurrent(snapshot.owner)) throw new Error("Write owner changed");
         return created;
       }, (created) => !("idempotent_replay" in created && created.idempotent_replay === true), () => isCurrent(snapshot.owner),
     ) }),
+    failureMessage: (failure) => (refusedAsFuture(failure) ? CLOCK_AHEAD : null),
     onAcknowledged: (ack, snapshot) => {
       if (ack.outcome !== "confirmed" || !isCurrent(snapshot.owner)) return;
       const body = snapshot.body;
@@ -381,7 +402,10 @@ export function AddMeasurementDialog({
         // Keep person, series and unit; clear the reading; advance its instant one minute (never
         // past now) and say so. The host is only notified — it never closes or navigates.
         disposition.current = "close";
-        const next = nextMeasurementTime(Date.parse(body.measured_at!), Date.now(), zone);
+        const fix = corrected.current, taken = fix?.key === snapshot.key && fix.from === body.measured_at ? fix.to : body.measured_at!;
+        // The server takes nothing more than 5 minutes ahead of it, so this clock was set right since.
+        if (Date.parse(taken) > Date.now() - aheadMs.current + 5 * 60_000) aheadMs.current = 0;
+        const next = nextMeasurementTime(Date.parse(taken), Date.now() - aheadMs.current, zone);
         setValue("");
         setValue2("");
         setNotes("");
@@ -665,7 +689,6 @@ export function AddMeasurementDialog({
             required
             value={customName}
             onChange={setCustomName}
-            onOpenChange={setNameComboOpen}
             items={suggestions.map((n) => ({ label: n }))}
             placeholder="e.g. Ketones, Cravings, Mood (AM)"
           />
@@ -699,12 +722,7 @@ export function AddMeasurementDialog({
           )}
         </DialogTrigger>
       )}
-      <DialogContent
-        onEscapeKeyDown={(e) => {
-          // The name field exists only for "Other" — a stale flag from it must never hold.
-          if (isOther && nameComboOpen) e.preventDefault();
-        }}
-      >
+      <DialogContent>
         {/* The day sheet validates every row itself (and says which row), never the browser's
             first-empty-field bubble. */}
         <form aria-describedby={write.error ? "ms-write-error" : undefined} noValidate={mode === "day"}
@@ -778,7 +796,7 @@ export function AddMeasurementDialog({
               </>}
             </>}
             {softPrompt && !formError && (
-              <p role="status" className="text-[13px] text-amber-700 dark:text-amber-400">
+              <p role="status" className="text-[13px] text-ochre">
                 {softPrompt}
               </p>
             )}
@@ -815,7 +833,7 @@ export function AddMeasurementDialog({
             </fieldset>
             {displayedError && <p id="ms-error" className="text-sm text-destructive" role="alert">{displayedError.message}</p>}
             {heldFor && heldFor.id !== member.id && (
-              <p role="alert" className="text-sm text-amber-700 dark:text-amber-400">
+              <p role="alert" className="text-sm text-ochre">
                 {`These readings for ${heldFor.display_name} aren't confirmed yet. Retry them, or check ${heldFor.display_name}'s saved history, before entering readings for ${member.display_name}.`}
               </p>
             )}
@@ -857,12 +875,8 @@ export function AddMeasurementDialog({
           onRemove: rows.length > 1 && !dayStarted ? () => setRows((all) => all.filter((r) => r.id !== row.id)) : undefined,
         }} />
     ))}
-    <ConfirmDialog open={confirmLeave} onOpenChange={(o) => { setConfirmLeave(o); if (!o) setLeaveTo(null); }}
-      title="This save hasn't been confirmed. Leave this form?"
-      confirmLabel="Leave" cancelLabel="Keep editing"
-      onConfirm={() => {
-        const href = leaveTo;
-        setConfirmLeave(false); setLeaveTo(null); setOpen(false);
+    <LeaveFormDialog open={confirmLeave} onOpenChange={(o) => { setConfirmLeave(o); if (!o) setLeaveTo(null); }} onLeave={() => {
+        const href = leaveTo; setLeaveTo(null); setOpen(false);
         if (href) navigate(href);
       }} />
     </>

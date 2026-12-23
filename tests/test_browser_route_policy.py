@@ -18,7 +18,6 @@ CASES = [
     "admin-refresh",
     "user-logout",
     "admin-logout",
-    "user-legacy",
 ]
 
 
@@ -28,12 +27,8 @@ CASES = [
 @pytest.mark.parametrize("case", CASES)
 async def test_browser_admission(pg_race, monkeypatch, exhausted_browser_network, case):  # noqa: F811 -- imported pytest fixture
     realm, operation = case.split("-")
-    async with browser_case(pg_race, realm=realm, legacy=operation == "legacy") as c:
-        if operation == "legacy":
-            await c.reserve()
-            body = {"legacy_refresh_token": await c.legacy_pair(), "request_id": c.operation_id(1)}
-            suffix = "/legacy-exchange"
-        elif operation == "begin":
+    async with browser_case(pg_race, realm=realm) as c:
+        if operation == "begin":
             body, suffix = (
                 {
                     "action": "begin_signin",
@@ -85,9 +80,9 @@ async def test_browser_admission(pg_race, monkeypatch, exhausted_browser_network
 def test_reviewed_browser_operations_have_exact_guard_and_budget_bindings():
     from app.config import get_settings
     from app.main import create_app
-    from app.route_policy import OPERATION_POLICIES, OperationKey, enforcement_matches
-    from app.services.ratelimit import limiter_registry
-    from scripts.generate_route_policy import inventory_app
+    from scripts.generate_route_policy import inventory_app, reviewed_policies
+    from scripts.limiter_policy import limiter_registry
+    from scripts.route_policy import OperationKey, enforcement_matches
 
     observations = {row.key: row for row in inventory_app(create_app())}
     budgets = limiter_registry(get_settings())
@@ -97,10 +92,9 @@ def test_reviewed_browser_operations_have_exact_guard_and_budget_bindings():
         suffix = {
             "context": "/browser-context",
             "begin": "/browser-context",
-            "legacy": "/legacy-exchange",
         }.get(operation, "/" + operation)
         key = OperationKey("POST", prefix + suffix)
-        policy = OPERATION_POLICIES[key]
+        policy = reviewed_policies()[key]
         assert policy.realm == ("operator-session" if realm == "admin" else "patient-session")
         if operation == "begin":
             continue
@@ -131,8 +125,8 @@ def test_session_adapter_review_is_explicit_and_recursively_discovers_issuers(mo
     from pydantic import BaseModel
 
     from app.main import create_app
-    from app.route_policy import OperationKey, SessionAdapterPolicy, session_adapter_violations
     from scripts.generate_route_policy import inventory_app, load_review
+    from scripts.route_policy import OperationKey, SessionAdapterPolicy, session_adapter_violations
 
     app = create_app()
     policies, _ = load_review(Path("tests/snapshots/route-policy-review.json"))
@@ -190,8 +184,8 @@ def test_alternate_openapi_response_models_cannot_hide_a_new_issuer():
     from fastapi import FastAPI
     from pydantic import BaseModel
 
-    from app.route_policy import session_adapter_violations
     from scripts.generate_route_policy import inventory_app
+    from scripts.route_policy import session_adapter_violations
 
     class Credential(BaseModel):
         refresh_token: str
@@ -209,8 +203,8 @@ def test_alternate_openapi_response_models_cannot_hide_a_new_issuer():
 def test_openapi_extra_response_schema_cannot_hide_a_new_issuer():
     from fastapi import FastAPI
 
-    from app.route_policy import session_adapter_violations
     from scripts.generate_route_policy import inventory_app
+    from scripts.route_policy import session_adapter_violations
 
     application = FastAPI()
     application.add_api_route(
@@ -237,8 +231,8 @@ def test_serialized_aliases_cannot_hide_a_new_issuer():
     from fastapi import FastAPI
     from pydantic import BaseModel, Field
 
-    from app.route_policy import OperationKey, session_adapter_violations
     from scripts.generate_route_policy import inventory_app
+    from scripts.route_policy import OperationKey, session_adapter_violations
 
     # Each model is inventoried separately so a visible sibling cannot mask a miss.
     for field in (
@@ -268,8 +262,8 @@ def test_computed_serialization_alias_cannot_hide_a_new_issuer():
     from fastapi import FastAPI
     from pydantic import BaseModel, computed_field
 
-    from app.route_policy import session_adapter_violations
     from scripts.generate_route_policy import inventory_app
+    from scripts.route_policy import session_adapter_violations
 
     class Credential(BaseModel):
         @computed_field(alias="access_token")
@@ -293,8 +287,8 @@ def test_unaliased_response_serialization_cannot_hide_a_new_issuer(credential_na
     from fastapi import FastAPI
     from pydantic import BaseModel, Field, computed_field, create_model
 
-    from app.route_policy import OperationKey, session_adapter_violations
     from scripts.generate_route_policy import inventory_app
+    from scripts.route_policy import OperationKey, session_adapter_violations
 
     if response_kind == "computed":
         credential = type(
@@ -335,8 +329,8 @@ def test_model_serializer_return_schema_cannot_hide_a_new_issuer():
     from pydantic import BaseModel, model_serializer
     from typing_extensions import TypedDict
 
-    from app.route_policy import session_adapter_violations
     from scripts.generate_route_policy import inventory_app
+    from scripts.route_policy import session_adapter_violations
 
     class CredentialBody(TypedDict):
         refresh_token: str
@@ -365,8 +359,8 @@ def test_nonissuing_adapter_cannot_classify_a_credential_response(realm, operati
     from pydantic import BaseModel
 
     from app.api import browser_sessions
-    from app.route_policy import OperationKey, session_adapter_violations
     from scripts.generate_route_policy import inventory_app, load_review
+    from scripts.route_policy import OperationKey, session_adapter_violations
 
     prefix = "/admin/auth" if realm == "admin" else "/auth"
     suffix = "/browser-context" if operation == "context" else "/logout"

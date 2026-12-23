@@ -130,7 +130,7 @@ class RecentAuthDialogTest {
     }
 
     @Test fun exchangedOwnerCodeEnablesPasskeyDuringOrdinaryWait() {
-        api.on("me","""{"id":"owner","email":"owner@example.test","display_name":"Owner"}""")
+        api.on("me","""{"id":"owner","email":"owner@example.test","display_name":"Owner","units":[]}""")
             .on("auth/signin-link/exchange","""{"attempt_grant":"owner-grant","expires_in":300}""")
         val repo=api.repository()
         lateinit var state:RecentAuthState

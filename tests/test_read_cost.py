@@ -48,6 +48,7 @@ COST = {
     "daily readings": (16, 266, 39067),
     "this fortnight's summary": (20, 1596, 362590),
     "last fortnight's summary": (20, 1596, 362699),
+    "one person's index": (13, 58, 10874),
     "one person's readings": (12, 1344, 238932),
 }
 
@@ -173,6 +174,7 @@ async def test_main_page_reads_cost_what_they_did(rclient, monkeypatch):
         "daily readings": ("measurements/daily", {"grain": "day", **days}),
         "this fortnight's summary": ("measurements/summary", {**window(0), **summary}),
         "last fortnight's summary": ("measurements/summary", {**window(DAYS), **summary}),
+        "one person's index": ("measurements/index", {"member_id": self_id}),
         "one person's readings": (
             "measurements",
             {"member_id": self_id, "metric_type": "blood_glucose", "max_points": 1000, **window(0)},

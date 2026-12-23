@@ -1,7 +1,7 @@
 package com.dossiermd.ui
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.lifecycle.viewModelScope
 import com.dossiermd.data.*
 import com.dossiermd.data.offline.OfflineVault
@@ -64,7 +64,7 @@ class NutritionInlineRetryTest {
         OfflineState.markOnline()
         api = FakeApi()
         api.on("$base/members", """[{"id":"mem-1","display_name":"Maya","is_self":true}]""")
-        api.on("$base/nutrition-goal", """{"member_id":"mem-1","calorie_target":2000,"water_target_ml":2000}""")
+        api.on("$base/nutrition-goal", """{"member_id":"mem-1","calorie_target":2000,"protein_g":0,"carbs_g":0,"fat_g":0,"water_target_ml":2000}""")
         api.on("$base/food-entries", "[$food]")
         api.on("$base/usage", """{"nutrition_units":"metric"}""")
         api.on("$base/measurements", canonicalReadingsJson("[$water]"))

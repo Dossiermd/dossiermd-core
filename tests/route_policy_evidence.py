@@ -7,8 +7,8 @@ from contextvars import ContextVar
 from fastapi import FastAPI
 from fastapi.routing import _get_scope_effective_route_context
 
-from app.route_policy import OperationKey
 from app.services import admission_observer
+from scripts.route_policy import OperationKey
 
 request_scope = ContextVar("admission_request_scope", default=None)
 service_scope = ContextVar("admission_service", default="api")
@@ -19,7 +19,6 @@ REVIEWED_DECISION_SITES = frozenset(
     {
         "app.services.auth_links.protected_admit",
         "app.services.ratelimit.claim_mutation_limit",
-        "app.services.ratelimit.catalog_repair_limit",
         "app.services.ratelimit.network_rate_limit",
         "app.services.ratelimit.browser_auth_admission",
         "app.services.ratelimit.invitation_attempt_limit",

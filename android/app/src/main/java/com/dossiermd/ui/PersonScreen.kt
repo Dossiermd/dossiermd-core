@@ -1,7 +1,6 @@
 package com.dossiermd.ui
 
 import com.dossiermd.data.pregnancyHistory
-import com.dossiermd.data.foodEntryHistory
 import com.dossiermd.data.workoutSessionHistory
 import com.dossiermd.data.labPanelHistory
 import com.dossiermd.data.toMemberProfileUpdateBody
@@ -29,7 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -46,6 +44,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -86,6 +85,7 @@ import com.dossiermd.data.Session
 import com.dossiermd.data.SupplementOut
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.*
+import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.activityBandFill
@@ -570,8 +570,8 @@ fun PersonScreen(
 
         if (removeOpen && m != null) {
             // Deleting a person re-authenticates like leave. Never queued offline.
-            var removePassword by remember { mutableStateOf("") }
-            var removeCode by remember { mutableStateOf("") }
+            var removePassword by rememberUntilLock { "" }
+            var removeCode by rememberUntilLock { "" }
             val removeOwner = rememberSigninCodeState(repo, "remove/$fid/$memberId")
             val removeTotp by load(Unit) { repo.api.twofaStatus() }
             val removeReauth = rememberReauthPasskey(repo.api, me = session.me, twoFactorEnabled = removeTotp?.getOrNull()?.enabled)
@@ -964,9 +964,9 @@ private fun PersonHealthSections(
     var addRecordOpen by remember(fid, memberId) { mutableStateOf(false) }
     var addAllergyOpen by remember(fid, memberId) { mutableStateOf(false) }
     var editRecord by remember(fid, memberId) { mutableStateOf<RecordOut?>(null) }
-    val recordWrite = rememberCreateFormWrite(repo, fid, "record", failureMessage = ::recordWriteError)
-    val allergyCreateWrite = rememberCreateFormWrite(repo, fid, "new-allergy/$memberId", failureMessage = ::recordWriteError)
-    val recordCreateWrite = rememberCreateFormWrite(repo, fid, "new-record/$memberId", failureMessage = ::recordWriteError)
+    val recordWrite = rememberCreateFormWrite(repo, fid, "record")
+    val allergyCreateWrite = rememberCreateFormWrite(repo, fid, "new-allergy/$memberId")
+    val recordCreateWrite = rememberCreateFormWrite(repo, fid, "new-record/$memberId")
     val readingDeleteWrite = rememberFormWrite("delete-reading/$fid/$memberId")
     val favoriteWrite = rememberFormWrite(listOf(repo, fid, memberId, "favorite"))
     val labWrite = rememberFormWrite("lab/$fid/$memberId")
@@ -996,7 +996,10 @@ private fun PersonHealthSections(
     val labs = domain == "labs"
     // Records feed the Profile tab's own three cards AND the Docs tab's condition filter.
     val records = if (profile || docs) featureLoad(session, emptyList(), memberId to recRefresh) { repo.api.records(fid, memberId) }.value else null
-    val measurements = if (vitals) load(listOf(memberId to measRefresh, displayZone().id)) { repo.measurements(fid, memberId) }.value else null
+    val personReadings = if (vitals) load(listOf(memberId to measRefresh, displayZone().id)) { repo.personReadings(fid, memberId) }.value else null
+    val measurements = personReadings?.map { it.readings }
+    // Read-safe: the failed read is shown by every card that takes `measurements`.
+    val measurementDays = personReadings?.getOrNull()?.days
     val metricRanges = if (vitals) load(memberId to measRefresh) { repo.api.metricRanges(fid, memberId) }.value else null
     // Panels carry the Vitals tab's HbA1c story as well as the Labs tab's own list.
     val panels = if (vitals || labs) featureLoad(session, listOf("labs"), memberId to labRefresh) { repo.api.labPanelHistory(fid, memberId).items }.value else null
@@ -1059,12 +1062,8 @@ private fun PersonHealthSections(
     val foodEntries = if (vitals) {
         load(memberId to nutritionRefresh) {
             // Day totals over the whole window, or the card's read failure — never a prefix.
-            repo.api.foodEntryHistory(
-                fid,
-                memberId,
-                start = todayDate().minusDays(13).toString(),
-                end = today(),
-            ).completeOrThrow()
+            val start = todayDate().minusDays(13).toString()
+            repo.foodHistory(fid, memberId, start = start, end = today()).requireFrom(start)
         }.value
     } else {
         null
@@ -1093,7 +1092,7 @@ private fun PersonHealthSections(
 
     if (vitals) {
         PersonVitalStories(measurements, if (labsEnabled) panels else Result.success(emptyList()), metricRanges, onOpenMeasurements, onOpenLabs, onOpenMetric, me = me, repo = repo, familyId = fid,
-            onRetryReadings = { measRefresh++ }, onRetryPanels = { labRefresh++ })
+            onRetryReadings = { measRefresh++ }, onRetryPanels = { labRefresh++ }, days = measurementDays)
     }
 
     if (profile) {
@@ -1293,11 +1292,6 @@ private fun PersonHealthSections(
             memberName = memberName,
             busy = recordWrite.busy, error = recordWrite.error,
             existing = rec,
-            onRepairCatalogCode = if (editable) ({
-                recordWrite.run("Couldn't correct the code. Try again.",
-                    write = { repo.repairCatalogRecord(fid, rec.id) },
-                    onSuccess = { editRecord = null; recRefresh++; HubsRefresh.bump(HubRefreshKind.DATA) })
-            }) else null,
             onDismiss = { editRecord = null; recordWrite.clear() },
             onSave = { upd ->
                 recordWrite.run("Couldn't save the record.", write = { repo.api.updateRecord(fid, rec.id, upd.toUpdateBody()) },
@@ -1330,6 +1324,7 @@ private fun PersonHealthSections(
                         onSuccess = { measRefresh++ })
                 } else null,
                 favoriteBusy = favoriteWrite.busy,
+                days = measurementDays,
             )
         }
         BodyCompositionCard(it, sex, memberAgeYears(birthDate, birthYear, isDeceased, deceasedOn), onOpenGrowth)
@@ -1359,6 +1354,7 @@ private fun PersonHealthSections(
                     onChanged = { measRefresh++ },
                     onDeleteReading = { m -> deleteReading = m },
                     me = me,
+                    days = measurementDays,
                 )
             }
         }
@@ -1393,7 +1389,10 @@ private fun PersonHealthSections(
     measurements?.getOrNull()
         ?.filter { it.metric_type == "blood_glucose" }
         ?.takeIf { it.isNotEmpty() }
-        ?.let { GlucoseAnalyticsCard(it) }
+        ?.let { points ->
+            if (lineDays(points, measurementDays) == null) GlucoseAnalyticsCard(points)
+            else PersonGlucoseAnalytics(repo, fid, memberId, measRefresh)
+        }
 
     }
 
@@ -1582,13 +1581,16 @@ private fun PersonHealthSections(
     val nutritionUsage by load(fid) { repo.api.usage(fid) }
     val nutritionUnits = nutritionUsage?.getOrNull()?.nutrition_units ?: "metric"
 
+    val foodCaptures = rememberPendingCaptures(repo, fid, repo.offlineScope()?.first.orEmpty()).writes
+    OnCaptureConfirmed(foodCaptures, fid, setOf("food_entry", "meal_preset_log")) { nutritionRefresh++ }
     PersonReadCard("Nutrition", foodEntries.readFact(), "this person's food diary", onRetry = { nutritionRefresh++ }) { entries ->
         PersonNutritionCard(
-            entries = entries,
+            entries = entries.rows,
             goal = nutritionGoal?.getOrNull(),
             onOpenNutrition = onOpenNutrition,
             imperial = nutritionUnits == "imperial",
         )
+        if (foodWaiting(foodCaptures, fid, memberId, todayDate().minusDays(13).toString()..today(), entries)) MutedText(FOOD_WAITING)
     }
 
     // Pin "list": a 15-tile card grid is too dense in the profile layout.
@@ -2042,8 +2044,47 @@ internal fun personCardSeries(originals: List<MeasurementOut>, metric: String, i
     return points to unit
 }
 
+/** The glucose card over a history too dense for the page's own read: time in range needs every
+ *  reading, so each chosen window is read in full, up to [RAW_TIR_DAYS], and never from the thinned saved copy. TWIN: iOS PersonSections. */
 @Composable
-private fun MeasurementsBody(
+internal fun PersonGlucoseAnalytics(repo: DossierMDRepository, familyId: String, memberId: String, refresh: Int) {
+    var range by remember { mutableStateOf(TimeRangeSel(preset = "14d")) }
+    var retry by remember { mutableIntStateOf(0) }
+    val zone = displayZone()
+    val asked = editableMeasurementWindow(range, zone)
+    val window = asked?.let { clampMeasurementWindow(it, RAW_TIR_DAYS.toInt()) }
+    if (window == null) {
+        SectionCard("Glucose analytics") {
+            TimeRangeChips(value = range, onChange = { range = it })
+            MutedText("Choose valid measurement dates.")
+        }
+        return
+    }
+    // Keyed by window: `load` keeps the last answer, and another window's readings are not this one's.
+    val points = key(familyId, memberId, window.start, window.end) {
+        load(refresh to retry) {
+            repo.rawApi.measurements(familyId, memberId, "blood_glucose", start = window.start, end = window.end, tz = window.tz)
+        }.value
+    }
+    // Read-safe: the failure is shown in the card below.
+    val rows = points?.getOrNull()
+    if (rows == null) {
+        SectionCard("Glucose analytics") {
+            TimeRangeChips(value = range, onChange = { range = it })
+            if (OfflineState.offline) MutedText(GLUCOSE_NEEDS_CONNECTION)
+            else ReadFactSection(points.readFact(), "this person's glucose readings", { retry++ }) {}
+        }
+        return
+    }
+    GlucoseAnalyticsCard(
+        rows.sortedBy { it.measured_at }, controlledWindow = range, onWindow = { range = it },
+        windowNote = "Individual readings since ${fmtDate(window.startDate)}. Time in range needs every reading, so it looks back at most $RAW_TIR_DAYS days."
+            .takeIf { window.start != asked.start },
+    )
+}
+
+@Composable
+internal fun MeasurementsBody(
     list: List<MeasurementOut>,
     overrides: List<com.dossiermd.data.MetricRangeOut>,
     editable: Boolean,
@@ -2054,6 +2095,8 @@ private fun MeasurementsBody(
     onDeleteReading: (MeasurementOut) -> Unit,
     // The signed-in account: the chart, range and axis read in its display unit.
     me: com.dossiermd.data.Me?,
+    // The lines of a dense history ([PersonReadings.days]); null when [list] holds every reading.
+    days: List<com.dossiermd.data.MeasurementDailyOut>? = null,
 ) {
     val series = remember(list) { list.groupBy { measurementComputationKey(it) } }
     val keys = series.keys.toList()
@@ -2082,7 +2125,26 @@ private fun MeasurementsBody(
     val isOther = (selected ?: "").startsWith("other:")
     val activeMetric = sample?.metric_type ?: ""
     val activeCustom = sample?.custom_metric
-    val (points, unit) = personCardSeries(originals, activeMetric, isOther, me)
+    val (readingPoints, unit) = personCardSeries(originals, activeMetric, isOther, me)
+    val cumulative = isCumulativeMetric(activeMetric, activeCustom)
+    val lineDays = remember(originals, days) { lineDays(originals, days) }
+    // The chart's window is held here only for a bucketed line, which is read again for it ([cardLine]).
+    var range by remember { mutableStateOf(TimeRangeSel(preset = "14d")) }
+    val lineWindow = if (lineDays.isNullOrEmpty()) null else editableMeasurementWindow(range)
+    var lineRetry by remember { mutableIntStateOf(0) }
+    val lineRead = lineWindow?.let { window ->
+        key(familyId, memberId, selected, window.start, window.end) {
+            load(days to lineRetry) { repo.cardLine(familyId, originals.last(), lineDays.orEmpty(), window, cumulative) }.value
+        }
+    }
+    // Read-safe: a failure is shown in place of the chart below.
+    val line = lineRead?.getOrNull()
+    val hours = line?.hours
+    val lineBuckets = if (line?.readings != null) null else hours ?: lineDays
+    val buckets = remember(lineBuckets, unit) {
+        lineBuckets?.sortedWith(compareBy({ it.day }, { it.hour }))?.mapNotNull { d -> if (isOther || unit == null) d else measurementDailyForDisplay(d, unit) }
+    }
+    val points = buckets?.mapNotNull { cardBucketPoint(it, cumulative) } ?: line?.readings?.let { personCardSeries(it, activeMetric, isOther, me).first } ?: readingPoints
     val override = findRangeOverride(overrides, activeMetric, activeCustom)
     // The chart band is the SERVER-RESOLVED policy of the visible span (label-only),
     // projected into the shown unit — never a local override/default resolution.
@@ -2112,14 +2174,23 @@ private fun MeasurementsBody(
         }
     }
 
-    measurementExclusionNote(originals)?.let { MutedText(it) }
-    if (points.isEmpty() && originals.isNotEmpty()) MutedText("Measurement chart unavailable — retained readings need review.") else MeasurementChart(
+    (if (lineDays == null) measurementExclusionNote(originals) else measurementExclusionNote(lineDays.sumOf { it.excluded_unconvertible }))
+        ?.let { MutedText(it) }
+    if (!lineDays.isNullOrEmpty()) TimeRangeChips(value = range, onChange = { range = it })
+    if (lineDays?.isEmpty() == true) MutedText(LINE_UNAVAILABLE)
+    else if (lineWindow != null && lineRead == null) MutedText("Loading chart…")
+    else if (lineRead?.isFailure == true) ReadFactSection(lineRead.readFact(), "these readings", { lineRetry++ }) {}
+    else if (hours?.isEmpty() == true) MutedText("No readings in this range.")
+    else if (points.isEmpty() && originals.isNotEmpty()) MutedText("Measurement chart unavailable — retained readings need review.") else MeasurementChart(
         points = points,
         refLow = eff.low,
         refHigh = eff.high,
         target = eff.target,
         refLabel = if (personal) "your range" else if (resolved?.label == "Condition-based target") "target range" else "typical range",
-        cumulative = isCumulativeMetric(activeMetric, activeCustom),
+        cumulative = cumulative,
+        grain = if (buckets == null) Grain.RAW else if (hours != null) Grain.HOUR else Grain.DAY,
+        range = range.takeIf { !lineDays.isNullOrEmpty() },
+        bands = if (cumulative) emptyList() else cardBucketWindow().let { win -> buckets?.mapNotNull { bucketToBand(it, within = win) }.orEmpty() },
         // A unitless custom metric had no Y-axis title at all (binding convention).
         // Twin: iOS PersonSections' chart, web MeasurementsCard.
         yLabel = selected?.let { seriesAxisTitle(it.substringBefore("\u001f"), unit) },
@@ -2354,10 +2425,12 @@ fun MeasurementChart(
             memberPoints
         } else {
             val zone = hardWindow?.tz?.let(java.time.ZoneId::of) ?: java.time.ZoneId.systemDefault()
+            val dayOf = { m: MeasurementOut ->
+                java.time.Instant.ofEpochMilli(measuredMillis(m.measured_at)).atZone(zone).toLocalDate()
+            }
             val byDay = LinkedHashMap<java.time.LocalDate, MeasurementOut>()
-            memberPoints.forEach { m ->
-                val d = java.time.Instant.ofEpochMilli(measuredMillis(m.measured_at))
-                    .atZone(zone).toLocalDate()
+            countedInDayTotal(memberPoints, dayOf).forEach { m ->
+                val d = dayOf(m)
                 val ex = byDay[d]
                 byDay[d] = if (ex == null) m else ex.copy(value = ex.value + m.value)
             }
@@ -3476,8 +3549,8 @@ private fun MemberPhotoHeader(
 
     val pickImage = rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.GetContent(),
-    ) { uri ->
-        if (uri == null || uploading) return@rememberLauncherForActivityResult
+        afterUnlock { uri ->
+        if (uri == null || uploading) return@afterUnlock
         uploading = true
         scope.launch {
             val ok = runCatching {
@@ -3506,7 +3579,7 @@ private fun MemberPhotoHeader(
                 // the pending status and the avatar then shows the local copy.
                 if (bumpsPhotoVersion(ok.getOrNull()?.photo_scan_status, member.photo_scan_status)) photoVersion++
                 onUpdated()
-                android.widget.Toast.makeText(context, "Photo updated", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(context, "Photo updated", android.widget.Toast.LENGTH_SHORT).showUnlessLocked()
             } else {
                 // Through the one mapper: a malware-scan rejection or a 409/410 reads as itself, and
                 // a lost connection as "offline", never a bare "Upload failed.".
@@ -3514,10 +3587,10 @@ private fun MemberPhotoHeader(
                     context,
                     friendlyWriteError(ok.exceptionOrNull() ?: IllegalStateException(), "Upload failed."),
                     android.widget.Toast.LENGTH_SHORT,
-                ).show()
+                ).showUnlessLocked()
             }
         }
-    }
+    })
 
     androidx.compose.foundation.layout.Box {
         // photoVersion in the key forces a refetch after an upload (avatar caches by id).
@@ -3647,7 +3720,7 @@ internal fun CreatedReportLink(link: ReportLinkOut, chooserTitle: String) {
     val context = LocalContext.current
     fun copy(label: String, value: String, toast: String, sensitive: Boolean = false) {
         copyShareText(context, label, value, sensitive = sensitive)
-        android.widget.Toast.makeText(context, toast, android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(context, toast, android.widget.Toast.LENGTH_SHORT).showUnlessLocked()
     }
     fun shareUrl(url: String) {
         val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
@@ -3924,7 +3997,7 @@ internal fun DosesBody(
                 // The shared formatter, so the row and its delete confirmation read the same
                 // date in the account's own format rather than a raw ISO day.
                 fmtDate(d.taken_at),
-                d.source.takeIf { it != "manual" },
+                d.source.takeIf { it.isNotBlank() && it != "manual" },
                 d.notes,
             ).joinToString(" · ") + if (onDelete != null && tag == null) " · tap to delete" else "",
             onClick = if (tag != null) null else onDelete?.let { del -> { del(d) } },
@@ -3952,21 +4025,14 @@ internal fun LogDoseDialog(
     createWrite: FormWriteState? = null,
     memory: CreateFormMemory? = null,
 ) {
-    var kind by remember(memory) { memory?.state("kind") { "insulin" } ?: mutableStateOf("insulin") }
-    var name by remember(memory) { memory?.state("name") { "" } ?: mutableStateOf("") }
-    var amount by remember(memory) { memory?.state("amount") { "" } ?: mutableStateOf("") }
-    var unit by remember(memory) { memory?.state("unit") { "units" } ?: mutableStateOf("units") }
-    var notes by remember(memory) { memory?.state("notes") { "" } ?: mutableStateOf("") }
+    var kind by rememberField(memory, "kind") { "insulin" }
+    var name by rememberField(memory, "name") { "" }
+    var amount by rememberField(memory, "amount") { "" }
+    var unit by rememberField(memory, "unit") { "units" }
+    var notes by rememberField(memory, "notes") { "" }
     var localError by remember(memory) { memory?.state<String?>("localError") { null } ?: mutableStateOf<String?>(null) }
     val locked = createWrite?.editsLocked ?: busy
-    var confirmLeave by remember { mutableStateOf(false) }
-    val close = { if (!busy) { if (createWrite?.snapshot != null) confirmLeave = true else onDismiss() } }
-    if (confirmLeave) com.dossiermd.ui.design.ConfirmDialog(
-        title = "This save hasn't been confirmed. Leave this form?",
-        body = "Your details stay here while this page is open. Check your saved history before starting a new entry.",
-        confirmLabel = "Leave form", dismissLabel = "Keep editing",
-        onConfirm = { confirmLeave = false; onDismiss() }, onDismiss = { confirmLeave = false },
-    )
+    val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
     val valid = name.isNotBlank()
     FullPageForm(
         onDismissRequest = close,

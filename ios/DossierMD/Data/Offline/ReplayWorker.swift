@@ -185,7 +185,7 @@ enum ReplayWorker {
         if (drained || failures > 0) && current() { await Reminders.pollNow() }
         if finished && drained && current() {
             // The replayed rows are server-side now — refresh the snapshot to include them.
-            if let session = try? await repo.loadSession(refreshVault: false, applyPreferences: false),
+            if let session = try? await repo.loadSession(refreshVault: false, applyPreferences: false, background: true),
                current(), session.me.id == owner.user, session.activeFamilyId == owner.family {
                 await repo.refreshVaultNow(session, queueOwner: queue)
             }

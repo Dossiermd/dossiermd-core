@@ -14,7 +14,7 @@ This lab is for people who want to check what DossierMD's data tiers and its Kee
 
 ## What the two controls mean
 
-A tier belongs to a field, not to a record. On a medical record the type, the dates and the hereditary marker are plaintext columns (Tier 0); the name, notes, code and details are AES-256-GCM ciphertext under the family's key (Tier 1). The columns are in [`MedicalRecord`](gh:app/models/record.py#L108-L144), and the three tiers are named in [`app/security/tiers.py`](gh:app/security/tiers.py).
+A tier belongs to a field, not to a record. On a medical record the type, the dates and the hereditary marker are plaintext columns (Tier 0); the name, notes, code and details are AES-256-GCM ciphertext under the family's key (Tier 1). The columns are in [`MedicalRecord`](gh:app/models/record.py#MedicalRecord), and the three tiers are named in [`app/security/tiers.py`](gh:app/security/tiers.py).
 
 Tier 2 is not a column or a separate setting. It is Tier 1 content on a row whose `exclude_from_processing` flag is true, which the apps call **Keep private**. On a record the two cannot differ: turning the flag on is what makes the content Tier 2. The flag exists on medical records, documents, medications and supplements, lab panels, cycle-tracking days, pregnancies, treatment cycles, calendar events and genetic variants. A measurement has no flag, so its value is always Tier 1.
 
@@ -22,7 +22,7 @@ The flag filters whole rows. A path that leaves private items out drops the reco
 
 ## A copy of record is not a share
 
-Every path builds its query with one filter, [`source_predicate`](gh:app/services/private_egress.py#L557-L567), and one of three purposes ([`EgressPurpose`](gh:app/services/private_egress.py#L54-L57)). Automated processing and anything shared outside the family leave private rows out; a filtered query applies [the rule](gh:app/services/private_egress.py#L460-L463) in SQL, before anything is counted or decrypted. The family's own copies use the third purpose and keep them.
+Every path builds its query with one filter, [`source_predicate`](gh:app/services/private_egress.py#source_predicate), and one of three purposes ([`EgressPurpose`](gh:app/services/private_egress.py#EgressPurpose)). Automated processing and anything shared outside the family leave private rows out; a filtered query applies [the rule](gh:app/services/private_egress.py#_predicate) in SQL, before anything is counted or decrypted. The family's own copies use the third purpose and keep them.
 
 That difference is deliberate. A backup is for getting everything back: one that dropped private records would lose them on the first restore. The encrypted backup copies ciphertext and never decrypts it. The portable archive, the readable export and the move-out copy keep the flag, so the choice survives a re-import.
 
@@ -32,13 +32,13 @@ The portable archive and the readable export are decrypted, private items includ
 
 ## The one opt-in
 
-An emergency (break-glass) release to a connected family is the only outward path that can carry a private record. It does so only if the grant was set up in advance to include private items ([`include_private`](gh:app/models/breakglass.py#L54), off by default), and for a person with their own login only that person can make that choice ([the check](gh:app/api/breakglass.py#L133-L139)). Even then the family-history section of the release leaves private hereditary conditions out.
+An emergency (break-glass) release to a connected family is the only outward path that can carry a private record. It does so only if the grant was set up in advance to include private items ([`include_private`](gh:app/models/breakglass.py#BreakGlassGrant.include_private), off by default), and for a person with their own login only that person can make that choice ([the check](gh:app/api/breakglass.py#_private_needs_subject)). Even then the family-history section of the release leaves private hereditary conditions out.
 
 ## What the operator can read
 
 The tiers control what the software does with data. They do not control what the people who run the server can read. Tier 0 fields are plaintext in the database in every family. What the operator can do with Tier 1 and Tier 2 depends on how the family's keys are held:
 
-- In a family created while the server runs `DM_TNO_MODE=enforce` (the setting the Compose install ships), the server stores no key that opens the family's data. It decrypts only while a key is in reach: a member's request, a token in use, a background job, or the recovery escrow. Keep private uses a [second key](gh:app/security/envelope.py#L333-L337) that a member's device sends only when a request needs it.
+- In a family created while the server runs `DM_TNO_MODE=enforce` (the setting the Compose install ships), the server stores no key that opens the family's data. It decrypts only while a key is in reach: a member's request, a token in use, a background job, or the recovery escrow. Keep private uses a [second key](gh:app/security/envelope.py#_resolve_slot_key) that a member's device sends only when a request needs it.
 - In a family created under `compat`, the server holds the family key and can decrypt Tier 1 and Tier 2 alike, because Keep private falls back to that same key.
 
 In both modes the data is not end-to-end encrypted: the server decrypts whenever a key is in reach. See [The encryption model](../explanation/security/encryption-model.md) and [What an operator can see and do](../explanation/security/operator-access.md).
@@ -57,4 +57,4 @@ The lab follows one medical record. Documents, medications, lab panels and the o
 
 ## How the lab is checked
 
-The answers live in one data file, [`matrix.ts`](gh:devdocs/src/components/playground/tiers/matrix.ts). Each way out cites the lines of code that enforce it, together with a fragment of that code. A test, [`matrix.test.ts`](gh:devdocs/src/components/playground/tiers/matrix.test.ts), reads every cited file from the repository and fails if a path is missing, a line is out of range, or the quoted code is no longer on the cited lines. It also checks that the family's own copies carry everything and that every other path leaves private items out, apart from the opt-in emergency release.
+The answers live in one data file, [`matrix.ts`](gh:devdocs/src/components/playground/tiers/matrix.ts). Each way out cites the code that enforces it: the file, the function or class, and a fragment of the code itself. A test, [`matrix.test.ts`](gh:devdocs/src/components/playground/tiers/matrix.test.ts), reads every cited file from the repository and fails if a path or a definition is missing, or the quoted code is no longer in it. It also checks that the family's own copies carry everything and that every other path leaves private items out, apart from the opt-in emergency release.

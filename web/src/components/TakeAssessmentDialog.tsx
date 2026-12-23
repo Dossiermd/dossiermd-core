@@ -13,6 +13,7 @@ import { AssessmentFlagCallout } from "@/components/AssessmentRisk";
 import { PollReadError } from "@/components/PollReadError";
 import { QuestionnairePicker } from "@/components/QuestionnairePicker";
 import { Button } from "@/components/ui/button";
+import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
@@ -207,10 +208,7 @@ export function TakeAssessmentDialog({
             />
       </Dialog>
 
-      <ConfirmDialog open={confirmLeave} onOpenChange={setConfirmLeave}
-        title="This save hasn't been confirmed. Leave this form?"
-        description="Your details stay here while this page is open. If you reload or leave the page, check your saved history before starting a new entry."
-        confirmLabel="Leave form" onConfirm={() => { setConfirmLeave(false); setOpen(false); }} />
+      <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => setOpen(false)} />
 
       <ConfirmDialog
         open={confirmDiscard !== null}
@@ -533,9 +531,10 @@ function TakeAssessmentBody({
           </div>
         )}
 
-        {def.questions.map((q, qi) =>
-          q.input === "count" ? (
-            <div key={q.id}>
+        {def.questions.map((q, qi) => (
+          <div key={q.id}>
+          {q.input === "count" ? (
+            <div>
               <label htmlFor={`q-${q.id}`} className="mb-2 block text-sm font-medium">
                 {qi + 1}. {q.text}
               </label>
@@ -567,7 +566,7 @@ function TakeAssessmentBody({
               </div>
             </div>
           ) : (
-            <fieldset key={q.id} role="none" disabled={save.editsLocked} className="min-w-0">
+            <fieldset role="none" disabled={save.editsLocked} className="min-w-0">
               <p id={`q-${q.id}`} className="mb-2 text-sm font-medium">
                 {qi + 1}. {q.text}
               </p>
@@ -578,12 +577,34 @@ function TakeAssessmentBody({
                 onChange={(v) => setAnswers((a) => ({ ...a, [q.id]: v }))}
               />
             </fieldset>
-          ),
-        )}
+          )}
+          {/* The warning belongs beside the answer that caused it: at the end of a long form it
+              is off screen. Outside the fieldset, so saving never locks the help links. The
+              live region is mounted before the callout, or screen readers don't announce it. */}
+          {def.item_flags.some((f) => f.question_id === q.id) && (
+            <div aria-live="polite">
+              <AssessmentFlagCallout
+                className="mt-3"
+                flags={flags.filter((f) => f.question_id === q.id)}
+                resources={crisis}
+              />
+            </div>
+          )}
+          </div>
+        ))}
 
-        {/* Item-level risk + where to get help. Rendered as soon as a flagged item is
-            endorsed — not gated on completing the form, and not gated on the total. */}
-        <AssessmentFlagCallout flags={flags} bandSeverity={band?.severity} resources={crisis} />
+        {/* A severe total still brings up where to get help, unless a crisis answer already
+            shows it above. */}
+        <div aria-live="polite" className="!mt-0">
+          {!flags.some((f) => f.crisis) && (
+            <AssessmentFlagCallout
+              className="mt-5"
+              flags={[]}
+              bandSeverity={band?.severity}
+              resources={crisis}
+            />
+          )}
+        </div>
 
         {complete && band?.advice && (
           <p className="rounded-md border border-primary/30 bg-primary/5 p-3 text-sm text-muted-foreground">

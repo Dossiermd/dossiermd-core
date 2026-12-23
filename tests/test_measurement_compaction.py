@@ -604,7 +604,7 @@ async def test_rollup_discovery_keeps_raw_fallback_when_chunks_table_is_unavaila
     async def no_chunks(_session):
         return False
 
-    monkeypatch.setattr(measurement_service, "_chunks_available", no_chunks)
+    monkeypatch.setattr(measurement_service, "chunks_available", no_chunks)
     async with _db.SessionLocal() as session:
         pending = await measurement_service.families_needing_rollups(session)
     assert pending.count(family_id) == 1
@@ -1276,7 +1276,6 @@ async def test_corrupt_chunk_refuses_reads_without_hiding_healthy_metric(client,
 async def test_corrupt_chunk_compaction_preserves_every_source(client, kind):
     import app.db as db
     from app.models.measurement import Measurement, MeasurementChunk
-    from app.services.measurement import MeasurementDataUnreadable
 
     token, unit_id, member, day, chunk_id = await _corrupted_history(client, kind)
 
@@ -1292,8 +1291,7 @@ async def test_corrupt_chunk_compaction_preserves_every_source(client, kind):
             )
 
     before = await snapshot()
-    with pytest.raises(MeasurementDataUnreadable, match="^measurement_data_unreadable$"):
-        await _compact(unit_id)
+    assert (await _compact(unit_id)).rows_packed == 0
     assert await snapshot() == before
 
 
@@ -1334,14 +1332,13 @@ async def test_corrupt_chunk_uses_public_api_error_contract(client):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("consumer", ["rollups", "report", "triggers"])
+@pytest.mark.parametrize("consumer", ["report", "triggers"])
 async def test_corrupt_chunk_refuses_derived_consumers(client, consumer):
     import app.db as db
-    from app.models.measurement import MetricType
     from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.condition_pack_catalog import SRC_MEASUREMENT, ConditionPack, Feature
-    from app.services.measurement import MeasurementDataUnreadable, recompute_rollups
+    from app.services.measurement import MeasurementDataUnreadable
     from app.services.report_share import assemble_report
     from app.services.triggers import compute_triggers
 
@@ -1350,14 +1347,7 @@ async def test_corrupt_chunk_refuses_derived_consumers(client, consumer):
     principal = Principal.worker("test")
     async with db.SessionLocal() as session:
         with pytest.raises(MeasurementDataUnreadable, match="^measurement_data_unreadable$"):
-            if consumer == "rollups":
-                await recompute_rollups(
-                    session,
-                    family_id=family_id,
-                    principal=principal,
-                    keys={(member_id, MetricType.blood_glucose, None, day)},
-                )
-            elif consumer == "report":
+            if consumer == "report":
                 await assemble_report(
                     session,
                     family_id=family_id,

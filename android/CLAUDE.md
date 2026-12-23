@@ -5,7 +5,7 @@ The root CLAUDE.md's binding rules (cross-platform parity, the twins list, the
 Android-DTO reconcile step of the contract codegen, the a11y / axis-label /
 date-input conventions) apply here. The patient-UI feature map — including every
 Android mirror by name — is `web/CLAUDE.md`'s "Web UI" section; domain architecture
-is `app/CLAUDE.md` — read the relevant "Architecture:" section before feature work.
+is in `app/guide/` (index in `app/CLAUDE.md`) — read the subject's guide before feature work.
 Offline vault: the offline-vault design is binding (overview: `devdocs/docs/explanation/security/devices-and-offline-data.md`, ADR-0031) — quick-log writes go through the
 repository wrappers so they queue offline, and a new vaulted dataset is added to
 `VaultSync` on BOTH mobile clients (full detail in `app/CLAUDE.md` → "Architecture:
@@ -92,6 +92,15 @@ dark and high contrast, at both adaptive widths and at a 2.0× font scale. Golde
 `app/src/test/snapshots` and CI gates them with an unqualified `verifyRoborazziDebug`; re-record
 with `./gradlew :app:recordRoborazziDebug` and **read the diff** — a golden that changed without a
 change to the screen is the suite telling you something.
+A capture may differ from its golden by 0.01% of its pixels, less than one changed word: the one
+`SCREENSHOT_CHANGE_THRESHOLD` in `testShared/`, for `:app` and `:wear`. Don't raise it for a capture
+that keeps changing; make the test wait (`awaitText`, `settleFakeApi`). A request the fake server has
+seen is not yet an answer on screen. Tap ripples draw nothing in tests (`NoTapRipple.kt`).
+
+**Tests that touch the screen** use the v2 `createComposeRule` and the `performClick` / `performScrollTo`
+in `SteadyActions.kt`, which wait until the button is there and enabled; `ComposeRuleVersionTest`
+refuses Compose's own. `tapEvenIfDisabled` proves that a locked button does nothing. To find a test
+that only passes on a fast machine, set `FakeApi.serverLatencyMs` to 150 for a run.
 
 ## UI conventions
 
@@ -347,8 +356,10 @@ Calendar/Day, Reminders, Latest readings/Vitals, Readiness, **Water**, **Meds**,
 - **The feed is the authority.** An alarm runs the same `publishFeed` as `ReminderWorker`. Only when
   that fails does it post `postDoseFallback`, which names nothing and has no "✓ Taken"; the next feed
   read removes it. Never put a name in the saved slots.
-- **Never `loadSession` in an alarm.** Session reads cancel each other, so it would break an app that is
-  just opening. The alarm restores the family keys and reads only whose feed to ask for.
+- **Never `loadSession` in an alarm.** It is four reads, and an alarm has seconds. The alarm restores the
+  family keys and reads only whose feed to ask for. Everywhere else, a session read whose result the app
+  does not adopt passes `background = true` (iOS too): two adopted reads end each other, a background one
+  ends nothing and is never ended by one.
 - **Doses not sent yet.** Both paths hold back a reminder that the offline queue already covers, and
   every dose write outside a screen (notice, widget, queue drain) ends in `pollForSession` or
   `pollNow`, so the saved counts follow it.
@@ -537,6 +548,21 @@ twins. Read `data/TokenStore.kt` before changing any of it.
   - **`bumpGeneration()` is THE place held secrets die**: every generation change (save, clear,
     `rejectRefresh`, enable/disable biometric or PIN, `setMemoryTokens`, `clearMemory` on idle lock
     and duress) drops the held PIN and zeroes K. Never `sessionGeneration++` directly.
+- **The lock covers the screens, it does not remove them** (`ui/HiddenShell.kt`; `AppRootContent`
+  keeps one `LockableShell` call site). Hidden screens keep their state and nothing else: not placed,
+  no semantics, no focus, lifecycle at CREATED. Duress, "Use password instead" and every sign-out
+  drop the shell first (`MainViewModel.keepsShellBehindLock`). Pinned by `AppLockKeepsPlaceTest`.
+  - A dialog, sheet or menu is a window above the lock screen: use the same-named wrappers in
+    `ui/design/AppWindows.kt`, never the androidx originals (`check_kotlin_sources.py` refuses them).
+  - Typed text, drafts and retry keys are keyed on `tokens.formEpoch`, which an app lock does not
+    move. A typed password or code uses `rememberUntilLock`, and sign-in codes and step-up receipts are
+    keyed on `sessionGeneration(repo)`: neither waits behind the lock. A result that is shown once
+    (a recovery phrase, an API key, an invite link) does wait, because it may be the only copy.
+    A warm unlock re-reads the mounted screens (`OfflineState.refreshAfterUnlock`).
+  - A request from behind the lock fails with `AppLockedException`: not an outage, no vault answer.
+    `boundedRead` waits for the unlock. A toast uses `showUnlessLocked()`, and an effect that uses up
+    a pending route skips while `LocalAppLocked` is true. A picker result that sends something goes
+    through `afterUnlock`; work that opens another app calls `HiddenShell.awaitShown()` first.
 - **Session end: only `refresh_expired` keeps data.** `RefreshRefusal` (`data/SessionEnd.kt`) reads
   the server's refusal code; `keepsOfflineData` is true for `EXPIRED` alone. Then
   the elected worker reserves that owner and vault scope, invokes `OfflineVault.hold()`
@@ -569,7 +595,7 @@ twins. Read `data/TokenStore.kt` before changing any of it.
   (under IO + `NonCancellable`, bounded by `FORM_WRITE_DEADLINE_MS`); a refusal landing inside the
   fence is deferred, dropped if the new pair published (`publishCredentialPair`, which retries while
   the generation holds), applied otherwise. `sendPasswordChange` seals a change ID first
-  (`beginPasswordChange`): while it is unsettled (`pendingPasswordChange`), a refused refresh signs
+  (`beginChange`, through `sendChange`): while it is unsettled (`pendingChange`), a refused refresh signs
   nobody out, and every refresh after the fence closes carries the ID, also after a restart. The
   answer brings the session the change issued or rules the change out (`PasswordNotChanged`).
   Pinned by `PasswordChangeLostAnswerTest`. A 204 with no tokens is `PasswordChangedWithoutTokens`,
@@ -707,8 +733,10 @@ Twins: `app/services/client_signal.py` ↔ web `lib/clientSignal.ts` ↔ `data/C
   `GET auth/vault-keys`, then `VaultCustody.refreshFamilyBundle` → `unlockFromVaultKeys(onlyFamilyId)`,
   the unlock path itself. It stores a bundle only at a strictly NEWER key epoch and never another
   family's. This app keeps no user private key after unlock and has no demo session
-  (`VaultCustody.acceptDemoBundles` stays false), so a real family's new wrap waits for the next
-  sign-in. Every unlock, a full sign-in included, refuses a bundle below the held epoch or the
+  (`VaultCustody.acceptDemoBundles` stays false), so for a real family the interceptor raises
+  `VaultUnlockPrompt`: a dialog once per change, then a banner. The password opens the new copy
+  through `DossierMDRepository.unlockVaultInPlace`, which never ends the session (a sign-out would
+  delete unsent entries) and seals the new keys behind the app lock too. Every unlock, a full sign-in included, refuses a bundle below the held epoch or the
   per-login floor (`FLOOR_PREFS_NAME`, kept across sign-out). No
   newer bundle, or a re-send refused the same way, leaves DossierMD's 428 with its code and the
   message `VAULT_KEYS_CHANGED` (`keysChangedIfEpochMismatch`): never a session end, and the replay
@@ -719,7 +747,8 @@ Twins: `app/services/client_signal.py` ↔ web `lib/clientSignal.ts` ↔ `data/C
 Twins: iOS `Data/Offline/OfflineQueue.swift` / `VaultKey.swift`.
 
 - **A key is made only when it provably does not exist.** `VaultKey.get()` goes through
-  `openOrCreateDeviceKey`: no alias → create; a Keystore that cannot be read, or an alias whose key
+  `openOrCreateDeviceKey`: no alias AND a read that finds no key → create (since Android 12
+  `containsAlias` answers false for any Keystore error); a Keystore that cannot be read, or an alias whose key
   does not load → `DeviceKeyUnavailableException`, nothing created (generating under an alias
   REPLACES the key). `VaultDataKey.get()` mints only when `vault.key` is absent; a `vault.key`
   that does not open throws `VaultKeyCannotOpenException` and is kept. Only a deliberate wipe
@@ -729,9 +758,24 @@ Twins: iOS `Data/Offline/OfflineQueue.swift` / `VaultKey.swift`.
   `Entries` / `Empty` / `CannotOpen`. No file is the ONLY empty. A file that fails its check, is
   not a queue, is at a newer schema version, or whose key cannot be had → every operation throws
   `QueueCannotOpenException` (`QUEUE_CANNOT_OPEN_MESSAGE`), the file is untouched, and each access
-  reads again. One undecodable entry is kept raw and written back after the readable ones.
-- **Surfaces:** the shell strip (`OfflineBanner(queueCannotOpen)`, also while online) shows
-  `QUEUE_CANNOT_OPEN_MESSAGE`; the sign-out confirm (`SignOutQueueNote`) shows
+  reads again. One undecodable entry is kept raw and written back after the readable ones, and
+  `Entries.unreadable` lists it.
+- **Discard.** `CannotOpen.damage` names a `QueueDamage` only when no later read can succeed (`FILE`,
+  or `KEY` for a dead `vault.key`); null is a Keystore that did not answer or a newer build's file, and
+  offers nothing. `OfflineQueue.discardUnreadable` deletes exactly the damage the confirmation named,
+  checked again under the queue's lock, and keeps every readable entry. Nothing calls it without a tap.
+- **Dead key, nothing waiting.** With no `queue.bin`, `open()` checks the key and answers `KeyDamaged`
+  (damage `KEY_ONLY`) for a `vault.key` that never opens: reads stay empty, but every new entry fails with
+  `VAULT_KEY_DAMAGED_MESSAGE` until the person discards the key. A silent Keystore or a newer key is `Empty`.
+- **Journal drafts** exist only on this device, so they are read with `OfflineVault.open` (`SavedFile`:
+  absent / opened / cannot open, damaged or not), never `read`. `DossierMDRepository.journalDrafts` lists every day from the
+  files on disk; `openJournalDrafts` splits off the days that do not open. `JournalScreen` shows a
+  line for each, never writes or removes that day's file, and offers a confirmed
+  `discardJournalDraft` only when it is damaged. Twin: iOS, same names.
+- **Saved copies.** A snapshot that is there and cannot be opened throws
+  `SavedCopyUnreadableException` (`ReadFailureKind.SAVED_COPY`), never "nothing saved".
+- **Surfaces:** `UnreadableQueueNotice` under the shell's banner (also while online) shows
+  `QUEUE_CANNOT_OPEN_MESSAGE` or the count, and the discard; the sign-out confirm (`SignOutQueueNote`) shows
   `QUEUE_CANNOT_OPEN_SIGN_OUT` and always confirms; a capture is refused with the message
   (`captureStorageFailure`); the drain ends without sending. Read the queue through
   `OfflineQueue.open()`, never by treating a failed read as zero.

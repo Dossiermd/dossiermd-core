@@ -4,7 +4,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.*
 import com.google.gson.Gson
 import com.google.gson.JsonParser
@@ -196,7 +196,7 @@ class DecimalNutritionFormsTest {
                     val before = saves.size
                     replace(label, raw); error(label)
                     compose.onNodeWithText("Enter a whole number.").assertExists()
-                    compose.onNodeWithText("Save targets").assertIsNotEnabled().performClick()
+                    compose.onNodeWithText("Save targets").assertIsNotEnabled().tapEvenIfDisabled()
                     compose.runOnIdle { assertEquals(before, saves.size) }
                 }
                 for (raw in listOf("6", "")) {

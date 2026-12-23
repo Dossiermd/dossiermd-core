@@ -21,7 +21,7 @@ import { establishSession as saveTokens, storedSession, browserReply } from "@/l
 // request() runs against a stubbed fetch.
 import { vi } from "vitest";
 vi.unmock("@/lib/api");
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), dismiss: vi.fn() } }));
 // The real OPAQUE client, wrapped so a test can stand in for the server's half of the exchange
 // (a valid KE2 needs the server's keys); unmocked calls run the real code.
 vi.mock("@/lib/tnoCrypto", async (importOriginal) => {
@@ -41,6 +41,7 @@ vi.mock("@/lib/vaultCustody", async (importOriginal) => {
     ensureServerKeysPinned: vi.fn(actual.ensureServerKeysPinned),
     verifyPinnedRecoveryKey: vi.fn(actual.verifyPinnedRecoveryKey),
     getUnlockedTier1ForEscrow: vi.fn(actual.getUnlockedTier1ForEscrow),
+    buildSecretKeyRebind: vi.fn(actual.buildSecretKeyRebind),
   };
 });
 // The cards read the active unit (and the caller's role in it) from UnitProvider. Mutable so a
@@ -79,9 +80,10 @@ import {
   STRICT_RECOVERY_UNAVAILABLE,
   ZeroKnowledgeCustodyCard,
 } from "@/components/SecurityCards";
-import { SESSION_ENDED_EVENT, ApiError, api, clearTokens, hasSession } from "@/lib/api";
+import { SESSION_ENDED_EVENT, ApiError, api, NetworkError, clearTokens, hasSession } from "@/lib/api";
+import { SECRET_KEY_SAVED, SECRET_KEY_UNCONFIRMED } from "@/lib/authMessages";
 import { b64uEncode, opaqueClientFinishLogin, sealTier1ToRecovery, wrapVaultToRecoveryKey, xwingKeygenDerand } from "@/lib/tnoCrypto";
-import { getUnlockedTier1ForEscrow, verifyPinnedRecoveryKey } from "@/lib/vaultCustody";
+import { buildSecretKeyRebind, getUnlockedTier1ForEscrow, verifyPinnedRecoveryKey } from "@/lib/vaultCustody";
 import { createQueryClient } from "@/lib/queryClient";
 import { RECOVERY_ESCROW_COPY } from "@/lib/recoveryEscrow";
 import { clearUserFormatPreferences, formatDateTime, setUserFormatPreferences } from "@/lib/utils";
@@ -865,7 +867,6 @@ describe("DevicesCard provenance", () => {
   it("shows verified source copy and hides historic addresses while retaining sign-out", async () => {
     const rows = [
       { id: "direct", last_ip: "203.0.113.7", ip_source: "direct", current: true },
-      { id: "tailnet", last_ip: "100.101.102.103", ip_source: "tailnet", current: false },
       { id: "unavailable", last_ip: null, ip_source: "unavailable", current: false },
       { id: "historic", last_ip: "172.18.0.9", current: false },
       { id: "future", last_ip: "172.18.0.9", ip_source: "future-source", current: false },
@@ -878,9 +879,9 @@ describe("DevicesCard provenance", () => {
     renderCards(<AuthProvider><DevicesCard /></AuthProvider>);
     await screen.findByText("This device");
     const details = [...document.querySelectorAll("li")].map((node) => node.querySelector("div.text-xs p:last-child")?.textContent);
-    expect(details).toEqual(["IP 203.0.113.7", "Tailnet IP 100.101.102.103", "IP unavailable", "IP unavailable", "IP unavailable"]);
+    expect(details).toEqual(["IP 203.0.113.7", "IP unavailable", "IP unavailable", "IP unavailable"]);
     expect(document.body.textContent).not.toContain("172.18.0.9");
-    expect(screen.getAllByRole("button", { name: /^Sign out (?!everywhere)/ })).toHaveLength(4);
+    expect(screen.getAllByRole("button", { name: /^Sign out (?!everywhere)/ })).toHaveLength(3);
     expect(screen.getByRole("button", { name: "Sign out everywhere" })).toBeDefined();
   });
 });
@@ -1212,7 +1213,7 @@ describe("ZeroKnowledgeCustodyCard (C4/D5 copy, C6 no SEV-SNP badge, token swap)
     await user.click(within(dialog).getByRole("button", { name: "Turn on strict mode" }));
   }
 
-  it("omits SEV-SNP badge, renders strict-OFF D5 copy, proves the current password and swaps access token on strict-tno response", async () => {
+  it("omits SEV-SNP badge, renders strict-OFF D5 copy, and proves the current password", async () => {
     vi.spyOn(api, "vaultKeys").mockResolvedValue(vaultKeysOff as never);
     vi.spyOn(api, "vaultEpoch").mockResolvedValue({
       epoch: null,
@@ -1220,22 +1221,9 @@ describe("ZeroKnowledgeCustodyCard (C4/D5 copy, C6 no SEV-SNP badge, token swap)
       tno_mode: "enforce",
       attestation: { snp_report_b64: "AAAA", vcek_cert_pem: "PEM" },
     } as never);
-    // The change itself goes through the REAL api method: it alone applies the replacement
-    // session the answer carries (the card used to apply it a second time).
-    const realSetStrict = api.setStrictTno;
-    const before = globalThis.fetch;
-    const strictAnswers = vi.fn(async () => new Response(JSON.stringify({
-      family_id: "fam-1",
-      strict_tno: true,
-      recovery_escrow_active: false,
-      has_secret_key: false,
-      tokens: { access_token: "fresh-access-after-strict", refresh_token: "fresh-refresh" },
-    }), { status: 200, headers: { "content-type": "application/json" } }));
-    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
-      String(input).endsWith("/auth/strict-tno") ? strictAnswers() : before(input, init)));
     const setStrictSpy = vi.spyOn(api, "setStrictTno")
       .mockResolvedValueOnce(challenge as never)
-      .mockImplementationOnce((body) => realSetStrict(body));
+      .mockResolvedValueOnce({ family_id: "fam-1", strict_tno: true, recovery_escrow_active: false, has_secret_key: false } as never);
     // The server's KE2 is accepted: the client derives KE3 from the password it was given.
     vi.mocked(opaqueClientFinishLogin).mockResolvedValueOnce({
       ke3: new Uint8Array(32).fill(0x33), muk: new Uint8Array(32), sessionKey: new Uint8Array(32),
@@ -1267,9 +1255,40 @@ describe("ZeroKnowledgeCustodyCard (C4/D5 copy, C6 no SEV-SNP badge, token swap)
     });
     // The password is used in this browser only.
     expect(JSON.stringify(setStrictSpy.mock.calls)).not.toContain(PASSWORD);
-    await waitFor(() => expect(storedSession()?.access_token).toBe("fresh-access-after-strict"));
-    expect(strictAnswers).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("keeps the new Secret Key on screen while its activation has no known outcome", async () => {
+    vi.spyOn(api, "vaultKeys").mockResolvedValue(vaultKeysOff as never);
+    vi.spyOn(api, "vaultEpoch").mockResolvedValue({ epoch: null, pub_recovery: null, tno_mode: "enforce" } as never);
+    vi.spyOn(api, "setStrictTno").mockResolvedValue({
+      ...challenge, rebind_cred_version: 2, rebind_evaluated_element: "AAAA", rebind_server_public_key: "AAAA",
+    } as never);
+    vi.mocked(opaqueClientFinishLogin).mockResolvedValue({
+      ke3: new Uint8Array(32), muk: new Uint8Array(32), sessionKey: new Uint8Array(32),
+    } as never);
+    vi.mocked(buildSecretKeyRebind).mockResolvedValue({ newMuk: new Uint8Array(32), opaque_record: "rec" } as never);
+    const activate = vi.spyOn(api, "activateSecretKey").mockRejectedValueOnce(new NetworkError())
+      .mockRejectedValueOnce(new ApiError(400, "Invalid proof"));
+
+    const user = renderCard();
+    await user.click(await screen.findByRole("button", { name: "Add 31-char Secret Key" }));
+    const key = screen.getByText(/^DM3-/).textContent!;
+    await user.type(screen.getByLabelText("Confirm current password"), PASSWORD);
+    await user.click(screen.getByRole("button", { name: "Activate Secret Key" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(SECRET_KEY_UNCONFIRMED);
+    expect(screen.getByText(key)).toBeTruthy();
+    // A later refusal says nothing about the first attempt: the warning stays.
+    await user.click(screen.getByRole("button", { name: "Activate Secret Key" }));
+    await waitFor(() => expect(activate).toHaveBeenCalledTimes(2));
+    expect(screen.getByText(SECRET_KEY_UNCONFIRMED)).toBeTruthy();
+    expect(screen.getByText(key)).toBeTruthy();
+    // Nothing named Cancel may drop a key the account may already need.
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: SECRET_KEY_SAVED }));
+    expect(screen.queryByText(key)).toBeNull();
+    vi.mocked(opaqueClientFinishLogin).mockReset();
+    vi.mocked(buildSecretKeyRebind).mockReset();
   });
 
   it("says when an email change left the 72-hour recovery out of date", async () => {

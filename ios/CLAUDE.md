@@ -5,8 +5,8 @@ SwiftUI patient app, a 1:1 port of the Android app. **`ios/PORTING.md` is bindin
 `APP_STORE_COMPLIANCE.md`); buildable via XcodeGen on a Mac (`project.yml`). The root
 CLAUDE.md's binding rules (cross-platform parity, the twins list, the a11y /
 axis-label / date-input conventions) apply here. The patient-UI feature map is
-`web/CLAUDE.md`'s "Web UI" section; domain architecture is `app/CLAUDE.md` — read the
-relevant "Architecture:" section before feature work.
+`web/CLAUDE.md`'s "Web UI" section; domain architecture is in `app/guide/`
+(index in `app/CLAUDE.md`) — read the subject's guide before feature work.
 Offline vault: the offline-vault design is binding (overview: `devdocs/docs/explanation/security/devices-and-offline-data.md`, ADR-0031) — quick-log writes go through the
 repository wrappers so they queue offline, and a new vaulted dataset is added to
 `VaultSync` on BOTH mobile clients (full detail in `app/CLAUDE.md` → "Architecture:
@@ -17,8 +17,9 @@ login security (devices) & offline vault").
 passed`. `ios-tests` (`ios-tests.yml`) runs every `DossierMDTests` XCTest with coverage. It does not
 block a merge yet, while the failures listed in `ios/known-test-failures.txt` are fixed. Its summary
 names any failure that is not on that list, so check it for your change. When you fix a listed test,
-delete its line in the same change: a listed test that passes fails the lane. The UI tests are
-compiled, not run.
+delete its line in the same change: a listed test that passes fails the lane. So does a test that
+never ran: Xcode can drop queued classes after a crash or a timeout, so the lane runs those once more
+and names any that still have no result. The UI tests are compiled, not run.
 
 **Screens for optional server services.** The store app serves every server, so this code also
 holds plan status, referral, promotion, support and feedback screens. Each stays behind its gate:
@@ -136,6 +137,9 @@ neutral copy neutral. A dose still waiting for its time keeps its sound and bann
   the replay, or silently wipes it for a different user. Every other refusal wipes, as do logout,
   duress, account close and an environment switch (`wipeOfflineVault` → `wipeAll`);
   `discardSessionData` wipes only when nothing is held.
+  The workout draft is held with it (`keepUnsentWork`, Android `unsentWork`, which also keeps the
+  recorded route) and given back by `reconcileHeldVault`; a new per-login store holding what the
+  person typed goes there too.
 - **Durable native refresh.** `native_credentials_v1` holds the full record (server identity,
   refresh generation/deadlines, pending request id and superseded flag). Lock-mode records omit
   access. The real unlock's biometric key or PIN seals `prepareRefresh` BEFORE the native POST;
@@ -161,7 +165,7 @@ neutral copy neutral. A dose still waiting for its time keeps its sound and bann
   `TokenStore.beginCredentialChange` before the call: a `revoked` refusal from a request still in
   flight under the old token is held (the request fails as unreachable) until the new pair is
   published. `endCredentialChange` applies it only if nothing was published and no
-  change is unsettled. `sendPasswordChange` seals a change ID first (`beginPasswordChange`); after a
+  change is unsettled. `sendPasswordChange` seals a change ID first (`beginChange`, through `sendChange`); after a
   lost answer the next refresh carries it, also after a restart, and brings the session the change
   issued or rules the change out (`PasswordNotChanged`). Twin: Android, `PasswordChangeLostAnswerTests`.
 - **Copy.** `MainViewModel.sessionExpiredKeepsEntries` ↔ Android `SESSION_EXPIRED_KEEPS_ENTRIES` and
@@ -322,12 +326,23 @@ Twin: Android `data/offline/OfflineQueue.kt` / `VaultKey.kt` (same names).
   file stays byte for byte, every mutation throws `QueueCannotOpenError`
   (`QUEUE_CANNOT_OPEN_MESSAGE`), nothing is held in memory, and every access tries the read again.
   One undecodable ENTRY is kept raw and written back after the readable ones on each rewrite; the
-  readable entries load and replay.
+  readable entries load and replay, and `.entries(live, unreadable:)` lists it (never `.empty`).
+- **Discard.** `.cannotOpen(damage:)` names a `QueueDamage` only when no later read can succeed; nil is
+  a phone still locked, a Keychain that did not answer or a newer build's file, and offers nothing.
+  `OfflineQueue.discardUnreadable(_:)` deletes exactly the damage the confirmation named, checked
+  again under the queue's lock, and keeps every readable entry. Nothing calls it without a tap.
+- **Journal drafts** exist only on this device, so they are read with `OfflineVault.open` (`SavedFile`:
+  absent / opened / cannot open, damaged or not), never `read`. `DossierMDRepository.journalDrafts` lists every day from the
+  files on disk; `openJournalDrafts` splits off the days that do not open. `JournalScreen` shows a
+  line for each, never writes or removes that day's file, and offers a confirmed
+  `discardJournalDraft` only when it is damaged. Twin: Android, same names.
+- **Saved copies.** A snapshot that is there and cannot be opened throws `SavedCopyUnreadableError`
+  (`ReadFailureKind.savedCopy`), never "nothing saved".
 - **Wipes** go through `OfflineVault.wipe` / `wipeAll`, which delete the file whatever its state.
-- **Surface.** `MainShell`'s banner area shows `QUEUE_CANNOT_OPEN_MESSAGE`
-  (`OfflineQueue.cannotOpenNow()`, memory only), and `SignOutConfirm` asks with
-  `QUEUE_CANNOT_OPEN_SIGN_OUT` instead of signing out as if nothing waited
-  (`MainViewModel.queuedEntriesCannotOpen`).
+- **Surface.** `UnreadableQueueNotice` in `MainShell`'s banner area shows
+  `QUEUE_CANNOT_OPEN_MESSAGE` or the count (`OfflineQueue.unreadableNow()`, memory only) and the
+  discard. Every sign-out confirm, the change-email and change-password dialogs and the lock screens
+  take their line from `MainViewModel.signOutQueueLine()`, never from a count alone.
 
 ## Email in (Inbox) — iOS specifics
 
@@ -369,4 +384,6 @@ A port of the Android Inbox wiring; names follow `ios/PORTING.md`. Architecture:
 
 ### File safety
 
-File previews/saves use `UI/FileSafety.swift`, paired with TS/Kotlin goldens. `DocumentDownloadButton` binds one prepared byte value, classified UTType and opaque filename. PDF previews use bounded CoreGraphics page rasterization, not interactive PDFKit. Unknown/active originals get an explicit `.bin` ShareLink; pending uploader bytes cannot leave the app.
+File previews/saves use `UI/FileSafety.swift`, paired with TS/Kotlin goldens. `DocumentDownloadButton` binds one prepared byte value, classified UTType and opaque filename. PDF previews use bounded CoreGraphics page rasterization, not interactive PDFKit. Unknown/active originals get an explicit `.bin` share button; pending uploader bytes cannot leave the app.
+
+Every system share sheet opens through `ShareButton`/`ShareSecretButton` (`UI/SharePasswords.swift`) or `presentFileShareSheet`, so `OpenShareSheets` can close it when the app locks. Never use SwiftUI's `ShareLink`: nothing can close it, and it stays above the lock screen.

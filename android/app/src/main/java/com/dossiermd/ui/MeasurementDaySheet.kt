@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.MeasurementCreate
 import com.dossiermd.data.QuickLogOutcome
 import com.dossiermd.data.offline.OfflineQueue
@@ -32,7 +33,7 @@ internal data class DayRowDraft(
     val notes: String = "", val offsetAt: Long? = null, val softAck: Boolean = false, val key: String? = null,
 )
 
-private val gson = com.google.gson.Gson()
+private val gson = AppGson
 
 /** A row's preflight refusal in its visual order: time, then the value(s). Null = sendable. */
 internal fun dayRowError(row: DayRowDraft, date: String, metric: String, unit: String, paired: Boolean,
@@ -198,13 +199,9 @@ internal fun MeasurementDaySheet(
     val queued = rows.count(::isQueued)
     val review = rows.count(::needsReview)
     val allHandedOff = rows.all(::handedOff)
-    if (leaving != null) com.dossiermd.ui.design.FormDialog(
-        onDismissRequest = { leaving = null },
-        title = { Text("This save hasn't been confirmed. Leave this form?") },
-        text = { Text("Check your saved history before starting a new entry.") },
-        confirmButton = { TextButton(onClick = { val to = leaving; leaving = null; if (to == "") onDismiss() else to?.let(onImport) }) { Text("Leave form") } },
-        dismissButton = { TextButton(onClick = { leaving = null }) { Text("Keep editing") } },
-    )
+    FormLeaveConfirmation(leaving != null, onKeep = { leaving = null }, onLeave = {
+        val to = leaving; leaving = null; if (to == "") onDismiss() else to?.let(onImport)
+    })
     EntryPage(
         title = { Text("Enter several readings") },
         onDismiss = { if (unresolved) leaving = "" else onDismiss() },

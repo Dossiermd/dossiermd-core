@@ -260,6 +260,13 @@ struct PregnancyScreen: View {
     private var pregnancies: [PregnancyOut] { pregnancyRead.value ?? [] }
     private var active: PregnancyOut? { pregnancies.first { $0.active == true && $0.member_id == memberId } }
 
+    /// Forgets one card's session after a refusal; one that may have been saved is kept.
+    private func discardSession(_ card: String, _ pregnancy: PregnancyOut) {
+        let key = slot(card, pregnancy.id), owner = logOwner(pregnancy.member_id)
+        guard let write = submitStore.peek(owner, row: key), !write.saving, !write.editsLocked else { return }
+        submitStore[owner, row: key].clear()
+    }
+
     /// One finished session from a card: its end time and count are frozen here, once.
     private func logSession(_ card: String, _ create: PregnancyLogCreate, _ pregnancy: PregnancyOut) {
         let key = slot(card, pregnancy.id), owner = logOwner(pregnancy.member_id)
@@ -311,7 +318,7 @@ struct PregnancyScreen: View {
         let card = slot(cardName, active?.id)
         if let pregnancy = active, let write = logWrite(cardName, pregnancy) {
             FormActionMessage(error: write.error,
-                onRetry: write.canRetry ? { if let snapshot = logWrite(cardName, pregnancy)?.snapshot { sendSession(card, snapshot) } } : nil,
+                onRetry: write.canReplay ? { if let snapshot = logWrite(cardName, pregnancy)?.snapshot { sendSession(card, snapshot) } } : nil,
                 retryEnabled: !write.saving, failureRevision: write.failureRevision,
                 onStartNewAfterReview: write.phase == .PARKED ? { submitStore[logOwner(pregnancy.member_id), row: card].startNewAfterReview() } : nil)
         }
@@ -383,10 +390,10 @@ struct PregnancyScreen: View {
                         // Quick logs: behind `try?` an offline session was
                         // lost and a refused one looked saved, and the card had already reset. Each
                         // card now keeps its session until the keyed write is acknowledged.
-                        KickCounterCard(write: logWrite("kick", active), onSave: { create in logSession("kick", create, active) })
+                        KickCounterCard(write: logWrite("kick", active), onSave: { create in logSession("kick", create, active) }, onDiscard: { discardSession("kick", active) })
                         sessionRecovery("kick")
 
-                        ContractionTimerCard(logs: logs, write: logWrite("contraction", active), onSave: { create in logSession("contraction", create, active) })
+                        ContractionTimerCard(logs: logs, write: logWrite("contraction", active), onSave: { create in logSession("contraction", create, active) }, onDiscard: { discardSession("contraction", active) })
                         sessionRecovery("contraction")
                     }
 
@@ -705,6 +712,8 @@ private struct KickCounterCard: View {
     let write: CreateSubmit?
     /// Starts the keyed save; the card keeps the finished session until it is acknowledged.
     let onSave: (PregnancyLogCreate) -> Void
+    /// Forgets a refused session, which is saved nowhere.
+    let onDiscard: () -> Void
 
     @State private var startedAt: Int64? = nil
     @State private var count = 0
@@ -758,13 +767,15 @@ private struct KickCounterCard: View {
                     .disabled(locked)
                 }
                 Button(pending == nil ? "Cancel" : "Discard session") {
+                    // A refused session from before this count is not this one, and keeps its Retry.
+                    if pending != nil { onDiscard() }
                     startedAt = nil
                     count = 0
                     pending = nil
                 }
                 .font(.subheadline)
                 // An unresolved save may already have landed, so it is never discarded silently.
-                .disabled(busy || write?.snapshot != nil)
+                .disabled(busy || locked)
             } else {
                 MutedText("Count your baby's movements — many providers suggest timing how long 10 kicks take.")
                 Button {
@@ -791,6 +802,8 @@ private struct ContractionTimerCard: View {
     let write: CreateSubmit?
     /// Starts the keyed save; the card keeps the stopped contraction until it is acknowledged.
     let onSave: (PregnancyLogCreate) -> Void
+    /// Forgets a refused session, which is saved nowhere.
+    let onDiscard: () -> Void
 
     @State private var startedAt: Int64? = nil
     @State private var now: Int64 = currentTimeMillis()
@@ -826,14 +839,15 @@ private struct ContractionTimerCard: View {
                     .buttonStyle(.bordered)
                     .disabled(locked)
                 }
-                if write?.error != nil {
+                if pending != nil, write?.error != nil {
                     Button("Discard") {
+                        onDiscard()
                         startedAt = nil
                         pending = nil
                     }
                     .font(.subheadline)
                     // An unresolved save may already have landed, so it is never discarded silently.
-                    .disabled(busy || write?.snapshot != nil)
+                    .disabled(busy || locked)
                 }
             } else {
                 Button {
@@ -1113,10 +1127,7 @@ struct ReviewPregnancySession: View {
             }.navigationTitle("Review session")
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: close).disabled(busy) } }
         }.interactiveDismissDisabled(busy || submit.snapshot != nil)
-            .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-                Button("Leave form", role: .destructive, action: onDismiss)
-                Button("Keep editing", role: .cancel) {}
-            } message: { Text("Check your saved history before starting a new entry.") }
+            .leaveFormPrompt($leaving, onLeave: onDismiss)
             .onAppear {
                 guard let original else { return }
                 start = Date(timeIntervalSince1970: Double(measuredMillis(original.started_at)) / 1000)

@@ -112,6 +112,25 @@ final class UnlockTests: XCTestCase {
         XCTAssertEqual(fixture.vault.heldUser(), "user-1")
     }
 
+    // TWIN: MainViewModelOfflineUnlockTest.signingInAgainWarnsBeforeItLeavesWorkBehind.
+    @MainActor func testSigningInAgainWarnsBeforeItLeavesAWorkoutBehind() async throws {
+        fixture = VMFixture.make()
+        fixture.seedVault()
+        try fixture.tokens.save(NativeRefreshFixtures.legacyPair())
+        _ = try await fixture.tokens.markRefreshSuperseded(XCTUnwrap(fixture.tokens.refreshOwner()))
+        vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
+        try await waitUntil { self.vm.refreshSignInRequired }
+        fixture.vault.keepUnsentWork = { _ in false }
+
+        vm.reauthenticate()
+        try await waitUntil { self.vm.restoreError == UNSENT_WORK_NOT_KEPT }
+        XCTAssertNotNil(fixture.tokens.refreshToken())
+
+        vm.reauthenticate()
+        try await waitUntil { if case .LoggedOut = self.vm.auth { return true }; return false }
+        XCTAssertEqual(fixture.vault.heldUser(), "user-1")
+    }
+
     // TWIN: MainViewModelOfflineUnlockTest.failedReauthenticationKeepsRecoveryAndQueue.
     @MainActor func testFailedReauthenticationKeepsRecoveryAndQueue() async throws {
         fixture = VMFixture.make()
@@ -798,7 +817,7 @@ final class UnlockTests: XCTestCase {
 
     /// The sign-out confirmations count EVERY row signing out would delete — a row the server
     /// refused included, since it is deleted just the same.
-    @MainActor func testQueuedEntryCountCountsEveryRowSigningOutWouldDelete() async throws {
+    @MainActor func testTheSignOutLineCountsEveryRowSigningOutWouldDelete() async throws {
         let queue = try await lockedWithAQueuedEntry()
         let refused = OfflineQueue.PendingWrite(
             idempotencyKey: UUID().uuidString, kind: "dose", familyId: "family-1",
@@ -806,8 +825,21 @@ final class UnlockTests: XCTestCase {
         )
         try await queue.enqueue(refused)
         try await queue.setFailure(refused.idempotencyKey, 422)
-        let counted = await vm.queuedEntryCount()
-        XCTAssertEqual(counted, 2)
+        let line = await vm.signOutQueueLine()
+        XCTAssertEqual(line, "2 entries saved on this device have not been sent yet. Signing out deletes them.")
+    }
+
+    /// A file that cannot be opened is not "nothing waiting": the same line for every sign-out confirm,
+    /// the change-email dialog and the lock screens.
+    @MainActor func testTheSignOutLineSaysWhenTheEntriesCannotBeOpened() async throws {
+        fixture = VMFixture.make()
+        fixture.seedVault()
+        vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
+        let folder = fixture.directory.appendingPathComponent("user-1")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data([2, 0]).write(to: folder.appendingPathComponent("queue.bin"))
+        let line = await vm.signOutQueueLine()
+        XCTAssertEqual(line, QUEUE_CANNOT_OPEN_SIGN_OUT)
     }
 
     /// An online unlock mints a fresh pair, and the fresh refresh token is re-sealed under the
@@ -930,6 +962,38 @@ final class UnlockTests: XCTestCase {
         for folder in LocalPHI.folders {
             XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [])
         }
+    }
+
+    /// iOS can stop the app with an original open, and then nothing deletes its file until the next start.
+    @MainActor func testAStartDeletesAnOriginalLeftByAStoppedApp() throws {
+        let left = LocalPHI.documents.appendingPathComponent("left-behind/report.bin")
+        try FileManager.default.createDirectory(at: left.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("original".utf8).write(to: left)
+        fixture = VMFixture.make()
+        vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: left.path))
+    }
+
+    /// The lock takes the page that would delete an opened original, so it deletes the file itself,
+    /// and a download that was still running can't write one behind the lock screen.
+    @MainActor func testALockDeletesOpenedOriginalsAndRefusesALateOne() async throws {
+        _ = try await lockedWithAQueuedEntry()
+        RecoveryURLProtocol.route("/auth/refresh", .init(failure: .notConnectedToInternet))
+        try await unlock()
+        let generation = LocalPHI.documentsGeneration
+        let session = LocalPHI.generation
+        let opened = try DecryptedFile(name: "report.bin", bytes: Data("original".utf8), generation: generation)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: opened.url.path))
+        vm.setLockTimeout(0)
+
+        vm.onAppBackgrounded()
+
+        XCTAssertTrue(vm.locked)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: opened.url.path))
+        XCTAssertThrowsError(try DecryptedFile(name: "late.bin", bytes: Data("late".utf8), generation: generation))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: LocalPHI.documents.path), [])
+        XCTAssertEqual(LocalPHI.generation, session, "a lock is not a sign-out: an unfinished workout stays")
+        await vm.awaitReminderTeardown()
     }
 
     @MainActor func testInstantLocksOnBackgroundBeforeAnyForegroundEvent() async throws {

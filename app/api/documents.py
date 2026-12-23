@@ -112,7 +112,6 @@ from app.services.email import (
 )
 from app.services.extract import CandidateResult
 from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
-from app.services.file_scan import commit_and_purge
 from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.link_revoke import link_revoke_rights, may_revoke_link, require_link_revoker
 from app.services.malware import MalwareScanner, get_scanner
@@ -416,7 +415,7 @@ async def upload_document(
             documents[0].display_name = custom_name
     await _dispatch_stored(session, dispatcher, scanner, documents, scan_status, private)
     # Commit before announcing, so any client that refetches sees the new rows.
-    await commit_and_purge(session)
+    await commit_and_run_followups(session)
     await publish_change(redis, family_id, "documents")
     return [_to_out(d, []) for d in documents]
 
@@ -625,7 +624,7 @@ async def upload_collection(
     if reservation is not None:
         reservation.resource_id = collection.id
     await _dispatch_stored(session, dispatcher, scanner, documents, scan_status, private)
-    await commit_and_purge(session)
+    await commit_and_run_followups(session)
     await publish_change(redis, family_id, "documents")
     return _collection_out(collection, len(documents), [_to_out(d, []) for d in documents])
 
@@ -847,7 +846,6 @@ async def delete_collection(
     )
     for d in docs:
         if delete_documents:
-            # Drop the external blob first (no-op for db-backed rows) so an fs file doesn't orphan.
             await delete_source_document(session, d)
         else:
             d.collection_id = None
@@ -903,7 +901,7 @@ async def list_documents(
     current: CurrentUser = Depends(require_family_access),
     session: AsyncSession = Depends(get_session),
 ) -> list[DocumentOut]:
-    return await _list_documents(
+    return await read_documents(
         family_id=family_id,
         member_id=member_id,
         document_type=document_type,
@@ -919,7 +917,7 @@ async def list_documents(
     )
 
 
-async def _list_documents(
+async def read_documents(
     *,
     family_id: uuid.UUID,
     member_id: uuid.UUID | None,
@@ -934,6 +932,7 @@ async def _list_documents(
     offset: int | None,
     session: AsyncSession,
     exclude_private: bool = False,
+    document_id: uuid.UUID | None = None,
 ) -> list[DocumentOut]:
     if member_id is not None:
         await get_member(session, family_id, member_id, allow_missing=True)
@@ -945,6 +944,8 @@ async def _list_documents(
             source_predicate("documents", family_id=family_id, check_scan=False),
             Document.scan_status != ScanStatus.blocked,
         )
+    if document_id is not None:
+        stmt = stmt.where(Document.id == document_id)
     if member_id is not None:
         stmt = stmt.where(Document.member_id == member_id)
     if document_type is not None:
@@ -1184,6 +1185,8 @@ async def download_document(
     from app.services.file_safety import file_response_headers
     from app.services.file_snapshot import capture_servable_file, decrypt_file_snapshot
 
+    # Reading a sealed file name added its audit row; the capture takes no pending state.
+    await session.flush()
     snapshot = await capture_servable_file(
         session, family_id=document.family_id, file_id=document.id, kind="document"
     )
@@ -1731,7 +1734,6 @@ async def delete_document(
     await require_keys_to_replace(session, family_id)
     await lock_source_egress_families(session, family_id=family_id, sources=())
     document = await _get_document(session, family_id, document_id)
-    # Remove the external blob first (no-op for db-backed rows) so an fs file doesn't orphan.
     await delete_source_document(session, document)
     await record_audit(
         session,
@@ -2110,19 +2112,6 @@ def _linked_to(record: MedicalRecord) -> Any:
     return (RecordDocumentLink.record_id == record.id) & (
         RecordDocumentLink.family_id == record.family_id
     )
-
-
-@router.get("/records/{record_id}/documents", response_model=list[DocumentOut])
-async def documents_for_record(
-    family_id: uuid.UUID,
-    record_id: uuid.UUID,
-    current: CurrentUser = Depends(require_family_access),
-    session: AsyncSession = Depends(get_session),
-) -> list[DocumentOut]:
-    """Directly linked documents only (the original array shape);
-    ``/document-links`` adds whole collections."""
-    record = await get_record_resource(session, family_id, record_id)
-    return await _record_documents(session, record)
 
 
 async def _record_documents(session: AsyncSession, record: MedicalRecord) -> list[DocumentOut]:

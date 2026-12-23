@@ -18,6 +18,7 @@ from pydantic import SecretStr
 from app import db
 from app.config import get_settings
 from app.main import app
+from app.services.email import spawn_email
 from app.services.observability import redis_health
 from app.services.secops import (
     blocks,
@@ -217,18 +218,39 @@ async def test_on_shutdown_stops_the_loop(monkeypatch):
     assert len(final.calls) == 1
 
 
-async def test_on_shutdown_with_no_loop_is_quiet():
+async def test_on_shutdown_waits_for_mail_a_job_just_spawned():
+    sent = asyncio.Event()
+
+    async def send() -> bool:
+        await asyncio.sleep(0.05)
+        sent.set()
+        return True
+
+    spawn_email(send())
     await worker.on_shutdown({})
 
+    assert sent.is_set()
 
-async def test_repair_worker_starts_no_loop(client, secops_on, monkeypatch):
-    monkeypatch.setattr(flusher, "start_loop", banned)
-    ctx: dict[str, Any] = {}
 
-    await worker.on_authority_repair_startup(ctx)
+async def test_a_stalled_relay_does_not_hold_the_worker_shutdown(monkeypatch):
+    monkeypatch.setattr(worker, "_SHUTDOWN_EMAIL_DRAIN_S", 0.05)
+    relay = asyncio.Event()
 
-    assert "secops_loop" not in ctx
-    assert not hasattr(worker.AuthorityRepairWorkerSettings, "on_shutdown")
+    async def send() -> bool:
+        await relay.wait()
+        return True
+
+    task = spawn_email(send())
+    try:
+        await asyncio.wait_for(worker.on_shutdown({}), timeout=5)
+        assert not task.done()
+    finally:
+        relay.set()
+        await task
+
+
+async def test_on_shutdown_with_no_loop_is_quiet():
+    await worker.on_shutdown({})
 
 
 # --- The middleware --------------------------------------------------------------------------
@@ -310,7 +332,6 @@ def boot(client, monkeypatch):
 
     monkeypatch.setattr(main, "get_settings", lambda: settings)
     monkeypatch.setattr(ledger, "startup_guard", AsyncMock())
-    monkeypatch.setattr("app.services.authority_repair.startup_guard", AsyncMock())
     monkeypatch.setattr("app.services.sessions.startup_guard", AsyncMock())
     monkeypatch.setattr(main, "engine", SimpleNamespace(dispose=AsyncMock()))
     monkeypatch.setattr(main, "open_redis", open_redis)

@@ -97,7 +97,7 @@ class PersonShellParityTest {
     private val vitalsReads get() = listOf(
         "$base/members/mem-2",
         "$base/events",
-        "$base/measurements",
+        "$base/measurements/index",
         "$base/metric-ranges",
         "$base/lab-panels",
         "$base/sleep-entries",
@@ -229,7 +229,7 @@ class PersonShellParityTest {
         api.on("$base/intake-catalog", """{"version":1,"groups":[{"key":"demographics","label":"About you","kind":"fields",
             "questions":[{"id":"sex","group":"demographics","kind":"text","label":"Sex"}]}]}""",
             statusCode = if (failed) 503 else 200)
-        api.on("$base/questionnaire-catalog", """{"questionnaires":[]}""")
+        api.on("$base/questionnaire-catalog", """{"questionnaires":[],"crisis_resources":{"country":null,"lines":[],"fallback_url":"https://example.test/help","emergency_hint":"Synthetic emergency guidance."}}""")
         render()
         compose.onNodeWithText("Manage", substring = false).performTouchInput { click() }
         // Robolectric adds each window in the session's touch mode (NATIVE graphics: Touch). Leave it

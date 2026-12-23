@@ -105,7 +105,7 @@ class AssessmentCardActionsTest {
     @Test fun remindersRowHasNoClickActionWithAnEmptyCatalog() {
         // Nothing to schedule a reminder for: the foot row must not merely look inert — it must
         // carry no click action at all (the old header button was `enabled = false` here).
-        api.on("$base/questionnaire-catalog", """{"questionnaires":[],"crisis_resources":null}""")
+        api.on("$base/questionnaire-catalog", """{"questionnaires":[],"crisis_resources":{"country":null,"lines":[],"fallback_url":"https://example.test/help","emergency_hint":"Synthetic emergency guidance."}}""")
         api.on("$base/assessments", "[]")
         val repo = api.repository()
         compose.renderScreen { AssessmentsScreen(repo, testSession(), todayDate = day) }
@@ -164,6 +164,8 @@ class AssessmentCardActionsTest {
         // This error comes from the raw catalogue read; retained data must not hide it.
         compose.awaitText("We can't tell you about questionnaires yet — this didn't load. Nothing has been lost.")
         compose.onNodeWithText("Try again").performScrollTo().assertIsDisplayed().assertIsEnabled()
+        // The deleted result leaves the history on a read of its own, and its row carries the same name.
+        compose.settleFakeApi()
         compose.onNodeWithText("Take questionnaire").performScrollTo().assertIsEnabled().performClick()
         compose.awaitText("Depression · PHQ-9")
         compose.onNodeWithText("Depression · PHQ-9").performClick()
@@ -506,7 +508,7 @@ class AssessmentCardActionsTest {
                 listOf(QuestionnaireOptionOut("No", 0)))),
             bands = listOf(QuestionnaireBandOut(0, 8, "Low risk", "none")),
         )
-        api.on("$base/questionnaire-catalog", """{"questionnaires":[${gson.toJson(def)}]}""")
+        api.on("$base/questionnaire-catalog", """{"questionnaires":[${gson.toJson(def)}],"crisis_resources":{"country":null,"lines":[],"fallback_url":"https://example.test/help","emergency_hint":"Synthetic emergency guidance."}}""")
         api.on("$base/assessments", "[]")
         val repo = api.repository()
         RuntimeEnvironment.setQualifiers("+w412dp-h900dp")
@@ -533,7 +535,7 @@ class AssessmentCardActionsTest {
                 listOf(QuestionnaireOptionOut("No", 0)))),
             bands = listOf(QuestionnaireBandOut(0, 8, "Low risk", "none")),
         )
-        api.on("$base/questionnaire-catalog", """{"questionnaires":[${gson.toJson(def)}]}""")
+        api.on("$base/questionnaire-catalog", """{"questionnaires":[${gson.toJson(def)}],"crisis_resources":{"country":null,"lines":[],"fallback_url":"https://example.test/help","emergency_hint":"Synthetic emergency guidance."}}""")
         api.on("$base/assessments", gson.toJson(listOf(AssessmentOut(
             "past-mem8", "mem-1", "mem8", day.toString(), 1, 8, "Low risk", "none", "none",
             emptyList(), mapOf("q1" to 0), created_at = "${day}T08:00:00Z",
@@ -615,9 +617,9 @@ class AssessmentCardActionsTest {
                 if (recovering && !eventsHeld) { started.set(true); held.await() }
                 return underlying.api.questionnaireCatalog(familyId)
             }
-            override suspend fun events(familyId: String, memberId: String?, start: String?, end: String?, limit: Int?): List<EventOut> {
+            override suspend fun events(familyId: String, memberId: String?, start: String?, end: String?, limit: Int?, viewerTz: String?): List<EventOut> {
                 if (recovering && eventsHeld) { started.set(true); held.await() }
-                return underlying.api.events(familyId, memberId, start, end, limit)
+                return underlying.api.events(familyId, memberId, start, end, limit, viewerTz)
             }
         }
         val repo = DossierMDRepository(heldApi, underlying.tokens, underlying.health)

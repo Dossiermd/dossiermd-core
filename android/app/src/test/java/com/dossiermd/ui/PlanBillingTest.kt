@@ -3,7 +3,7 @@ package com.dossiermd.ui
 import kotlinx.coroutines.async
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import okhttp3.mockwebserver.MockResponse
 import org.junit.*
 import org.junit.Assert.*

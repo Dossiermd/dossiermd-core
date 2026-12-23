@@ -2,8 +2,7 @@
 
 Covers: (1) the threaded per-row decrypt in the records / assessments / lab-panel list
 handlers still returns correct decrypted data; (2) the humanized member/user seat 403
-copy (no dead "upgrade this unit's plan"); (3) the operator RAG-reindex surface — the
-admin endpoint enqueues the worker job, and the CLI wires the command.
+copy (no dead "upgrade this unit's plan"); (3) the CLI wires the RAG-reindex command.
 """
 
 from __future__ import annotations
@@ -167,55 +166,7 @@ async def test_member_seat_limit_message_is_humanized(client):
     assert "operator" in detail["message"]
 
 
-# --- (3) operator RAG-reindex surface -------------------------------------------------
-
-
-class _FakeRedis:
-    """Minimal ARQ-pool stand-in: records enqueued jobs so the enqueue path is testable
-    without a real Redis/worker."""
-
-    def __init__(self) -> None:
-        self.jobs: list[tuple[str, tuple, dict]] = []
-
-    async def enqueue_job(self, name: str, *args, **kwargs):
-        self.jobs.append((name, args, kwargs))
-        return None
-
-
-@pytest.mark.asyncio
-async def test_admin_reindex_enqueues_worker_job(client):
-    from app.main import app
-
-    token, unit_id, _ = await _ctx(client, "reindex-target@example.com")
-    await _seed_admin()
-    admin_token = await _admin_login(client)
-
-    fake = _FakeRedis()
-    app.state.redis = fake
-    try:
-        resp = await client.post(f"/admin/reindex?family_id={unit_id}", headers=_auth(admin_token))
-        # A full rebuild decrypts and re-embeds everything: it goes to the worker too, never
-        # inline in the API request.
-        full = await client.post(
-            f"/admin/reindex?family_id={unit_id}&full=true", headers=_auth(admin_token)
-        )
-    finally:
-        app.state.redis = None
-    assert resp.status_code in (200, 202), resp.text
-    assert resp.json()["status"] == "enqueued"
-    assert full.json()["status"] == "enqueued"
-    assert fake.jobs == [
-        ("reindex_family_job", (unit_id, False), {}),
-        ("reindex_family_job", (unit_id, True), {}),
-    ]
-
-
-@pytest.mark.asyncio
-async def test_admin_reindex_unknown_family_404(client):
-    await _seed_admin()
-    admin_token = await _admin_login(client)
-    resp = await client.post(f"/admin/reindex?family_id={uuid.uuid4()}", headers=_auth(admin_token))
-    assert resp.status_code == 404
+# --- (3) RAG-reindex CLI -------------------------------------------------
 
 
 def test_cli_reindex_command_parses():

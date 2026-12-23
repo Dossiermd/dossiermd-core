@@ -9,7 +9,9 @@ from starlette.requests import Request
 
 from app.config import get_settings
 from app.services.ratelimit import ClientIdentity, client_identity, network_bucket
+from scripts.limiter_policy import limiter_registry
 from tests.account_acceptance import valid_acceptance
+from tests.window_counter import CountsInWindow
 
 
 def _request(host, xff=None):
@@ -41,7 +43,7 @@ def test_client_ip_requires_a_single_assertion_from_an_exact_peer(monkeypatch):
 # --- 429 carries Retry-After; trusted-proxy clients keep separate buckets -----------
 
 
-class _StubRedis:
+class _StubRedis(CountsInWindow):
     """The incr/expire surface rate_limit uses — proves the 429 path without a real Redis."""
 
     def __init__(self) -> None:
@@ -87,14 +89,13 @@ async def test_trusted_proxy_login_buckets_are_per_client_and_429_has_retry_afte
     client, monkeypatch, memory_auth_policy
 ):
     from app.main import app
-    from app.services import ratelimit
 
     monkeypatch.setattr(get_settings(), "client_ip_mode", "caddy")
     monkeypatch.setattr(get_settings(), "trusted_proxy_peers", ["127.0.0.1"])
     from app.services.proxy_peers import ProxyPeerSet
 
     monkeypatch.setattr(app.state, "client_proxy_peers", ProxyPeerSet(["127.0.0.1"]), raising=False)
-    policy = ratelimit.limiter_registry(get_settings())["auth.login.network"]
+    policy = limiter_registry(get_settings())["auth.login.network"]
     assert (policy.ceiling, policy.window_seconds) == (60, 60)
     # Both requests share the exact trusted edge peer; each has one asserted address.
     # DO overwrite attestation remains a staging release gate.

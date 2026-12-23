@@ -18,6 +18,8 @@ import com.dossiermd.data.headlessToast
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.hydrationMeasuredAt
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -72,6 +74,10 @@ private suspend fun writable(context: Context): Boolean = runCatching {
     )
 }.getOrDefault(false)
 
+/** The login a tap belongs to, read before anything else it does. */
+private fun loginOf(context: Context): Int =
+    (context.applicationContext as DossierMDApp).repository.tokens.loginGeneration()
+
 /** Log one quick-add of water against the snapshot's member. */
 class LogWaterAction : ActionCallback {
     override suspend fun onAction(
@@ -80,6 +86,7 @@ class LogWaterAction : ActionCallback {
         parameters: ActionParameters,
     ) {
         val ml = parameters[KEY_AMOUNT] ?: return
+        val login = loginOf(context)
         if (!writable(context)) return
         val snap = snapshotOf(context)
         if (snap.familyId.isBlank() || snap.memberId.isBlank()) return
@@ -88,7 +95,7 @@ class LogWaterAction : ActionCallback {
         // No re-entry guard, deliberately — see [WidgetDoseGuard] for why water is exempt.
         // One key per tap, minted before the write: every attempt and replay of THIS tap shares it.
         val idempotencyKey = java.util.UUID.randomUUID().toString()
-        val outcome = attemptWrite(context, WATER_NOT_LOGGED) {
+        val outcome = attemptWrite(context, login, WATER_NOT_LOGGED) {
             repo.logMeasurement(
                 snap.familyId,
                 MeasurementCreate(
@@ -110,7 +117,7 @@ class LogWaterAction : ActionCallback {
                 idempotencyKey = idempotencyKey,
             )
         }
-        refreshAfterWrite(context, outcome)
+        refreshAfterWrite(context, login, outcome)
     }
 }
 
@@ -122,6 +129,7 @@ class LogDoseAction : ActionCallback {
         parameters: ActionParameters,
     ) {
         val supplementId = parameters[KEY_SUPPLEMENT]?.takeIf { it.isNotBlank() } ?: return
+        val login = loginOf(context)
         if (!writable(context)) return
         val snap = snapshotOf(context)
         if (snap.familyId.isBlank()) return
@@ -133,7 +141,7 @@ class LogDoseAction : ActionCallback {
         // One key per tap, minted before the write: every attempt and replay of THIS tap shares it.
         val idempotencyKey = java.util.UUID.randomUUID().toString()
         try {
-            val outcome = attemptWrite(context, DOSE_NOT_LOGGED) {
+            val outcome = attemptWrite(context, login, DOSE_NOT_LOGGED) {
                 repo.logSupplementIntake(
                     snap.familyId,
                     supplementId,
@@ -146,11 +154,11 @@ class LogDoseAction : ActionCallback {
             }
             // SAVED_OFFLINE is served: the dose is durable in the queue and will replay.
             served = outcome != null
-            refreshAfterWrite(context, outcome) { snap, answeredAt -> snap.withDoseLogged(supplementId, answeredAt) }
+            refreshAfterWrite(context, login, outcome) { snap, answeredAt -> snap.withDoseLogged(supplementId, answeredAt) }
         } finally {
             WidgetDoseGuard.finish(supplementId, served)
-            // The day's later alarms were saved before this dose. After the rebuild, not before it:
-            // two session reads at once cancel each other.
+            // The day's later alarms were saved before this dose. After the rebuild, so the tap
+            // shows on the widget first.
             if (served) com.dossiermd.notify.pollForSession(context, repo)
         }
     }
@@ -164,10 +172,11 @@ class LogDoseAction : ActionCallback {
  * what arrives here is DossierMD refusing the write (a 4xx — the supplement was deleted on another
  * device, a validation error), a rejected session, or a capture that could not be made. Whatever
  * it is, the tap says so. A cancellation is rethrown: `quickLog` has already queued the entry on
- * that path.
+ * that path. Once [login] has ended the tap says nothing: whoever is looking did not make it.
  */
 private suspend fun attemptWrite(
     context: Context,
+    login: Int,
     failure: String,
     write: suspend () -> QuickLogOutcome,
 ): QuickLogOutcome? =
@@ -176,7 +185,7 @@ private suspend fun attemptWrite(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        headlessToast(context, failure)
+        if (loginOf(context) == login) headlessToast(context, failure)
         null
     }
 
@@ -216,12 +225,13 @@ private suspend fun attemptWrite(
  */
 private suspend fun refreshAfterWrite(
     context: Context,
+    login: Int,
     outcome: QuickLogOutcome?,
     countLocally: (WidgetSnapshot, Long) -> WidgetSnapshot = { snap, _ -> snap },
 ) {
     val repo = (context.applicationContext as? DossierMDApp ?: return).repository
     try {
-        repo.tokens.duringLogin { refreshAfterWriteNow(context, repo, outcome, countLocally) }
+        repo.tokens.duringLogin(login) { refreshAfterWriteNow(context, repo, outcome, countLocally) }
     } catch (_: LoginEndedException) {
         // Signed out meanwhile: the sign-out cleared the widgets, and nothing goes back on them.
     }
@@ -241,7 +251,7 @@ private suspend fun refreshAfterWriteNow(
         withTimeoutOrNull(OfflinePolicy.SESSION_DEADLINE_MS) {
             try {
                 // False when it ran but published nothing (the day could not be read).
-                refreshWidget(context, repo, repo.loadSession())
+                refreshWidget(context, repo, repo.loadSession(background = true))
             } catch (e: CancellationException) {
                 // The deadline — withTimeoutOrNull turns it into null. Never swallowed here, or
                 // the rest of the rebuild would run on as if the budget had not expired.
@@ -271,7 +281,9 @@ private suspend fun refreshAfterWriteNow(
             if (counted != cached) runCatching { repo.tokens.setWidgetSnapshot(counted.toJson()) }
         }
     }
-    runCatching { refreshWidgetsNow(context) }
+    // A sign-out blanks the watch itself; this push must not put the last figures back after it.
+    val work = currentCoroutineContext()
+    runCatching { refreshWidgetsNow(context) { work.isActive } }
 }
 
 /**

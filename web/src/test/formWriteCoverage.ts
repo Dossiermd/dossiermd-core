@@ -5,11 +5,28 @@ import { dirname, join, relative } from "node:path";
 import ts from "typescript";
 
 export type SourceFiles = Record<string, string>;
-export type Operation = { platform: string; adapter: string; method: string; path: string; mode?: string; file?: string; kind?: string; reason?: string; receiptScope?: string };
-export type Site = { id: string; platform: string; file: string; scope: string; operation: string; ordinal: number; adapter: string; mode?: string; primitive?: string; presenter?: string; testCaseId?: string; reason?: string; editor?: string; presentation?: string; editors?: string[] };
-export type CoverageManifest = { operations: Operation[]; sites: Site[] };
-const modes = new Set(["form", "queue", "batch", "absolute", "read", "protocol", "headless", "local-only"]);
-const adopted = new Set(["form", "queue", "batch"]);
+/** A client method that sends a create, as the scanner reads it from the client's API file. */
+export type Operation = { platform: string; adapter: string; method: string; path: string; file?: string };
+/** One place in a client that starts a create. */
+export type Site = { id: string; platform: string; file: string; scope: string; operation: string; ordinal: number; adapter: string };
+/** The reviewed list (formWriteManifest.ts reads it from formWriteSites.json). */
+export type CoverageManifest = {
+  operations: { method: string; path: string; mode: string; kind?: string; reason?: string }[];
+  /** Client calls whose path is not one server route (file:name outside the API files), each with the reason it needs no receipt check. */
+  clientOnly?: Record<string, string>;
+  sites: { id: string; mode: string; editor?: string; presentation?: string; testCaseId?: string; reason?: string }[];
+};
+/** A create whose server route keeps a receipt: each of its sites must send a key. */
+const keyedModes = new Set(["form", "queue", "batch"]);
+const operationModes = new Set([...keyedModes, "absolute", "read", "protocol"]);
+const siteModes = new Set(["form", "headless"]);
+/** The one submit helper and the one failure presenter of each client. */
+const primitives: Record<string, string> = {web: "useFormWrite", android: "runKeyed", ios: "runFormWrite"};
+const presenters: Record<string, string> = {web: "FormWriteError", android: "FormActionMessage", ios: "FormActionMessage"};
+/** The shared web add-or-edit dialog (components/RecordDialog.tsx): its hook hands `send` to
+ * useFormWrite, and its frame renders FormWriteError. RecordDialog.test.tsx proves both. */
+const webSubmits = new Set([primitives.web, "useRecordDialog"]);
+const webPresenters = new Set([presenters.web, "RecordDialog"]);
 // The client extension's web folder (vitest.config.ts passes its root), repository-relative. Its
 // formWriteSites.json names, under "transports", the files that call the extension's routes.
 const extensionRoot = process.env.DM_CLIENT_EXTENSION_ROOT;
@@ -39,7 +56,7 @@ export function loadCreateSources(root: string): SourceFiles {
 }
 
 type Declaration = {name: string; start: number; end: number; code: string; container?: boolean; parameters?: string[]};
-type Call = {name: string; start: number; code: string; scope: Declaration; host?: boolean; method?: string; path?: string; receiver?: string; keyed?: boolean; owned?: boolean; snapshotParam?: string};
+type Call = {name: string; start: number; code: string; scope: Declaration; method?: string; path?: string; receiver?: string; keyed?: boolean; owned?: boolean; snapshotParam?: string};
 type Token = {value: string; start: number; end: number; quoted: boolean};
 /** Balanced native reader: comments and quoted literals are tokens, never executable calls. */
 function tokens(source: string): Token[] {
@@ -78,7 +95,7 @@ function argumentsOf(t: Token[], open = t.findIndex(token => token.value === "("
 function nativeRead(source: string) {
   const t = tokens(source), declarations: Declaration[] = [];
   for (let i = 0; i < t.length; i++) {
-    if (!["fun", "func", "struct", "class"].includes(t[i].value)) continue;
+    if (!["fun", "func", "struct", "class", "enum"].includes(t[i].value)) continue;
     const name = t[i+1]?.value;
     let j = i + 2;
     for (; j < t.length && !["{", "=", "fun", "func", "@"].includes(t[j].value); j++) if (t[j].value === "(") j = matching(t, j);
@@ -92,7 +109,7 @@ function nativeRead(source: string) {
         if (!t[k+1] || source.slice(end, t[k+1].start).includes("\n") && ![".", "?", "{"].includes(t[k+1].value)) break;
       }
     }
-    declarations.push({name, start: t[i].start, end, code: source.slice(t[i].start, end), container: ["class", "struct"].includes(t[i].value)});
+    declarations.push({name, start: t[i].start, end, code: source.slice(t[i].start, end), container: ["class", "struct", "enum"].includes(t[i].value)});
   }
   // Native sender contracts: Android FormWriteState.runKeyed's second (`write`)
   // argument; iOS UI/WriteSubmit.swift runFormWrite's write closure. Kotlin's
@@ -128,7 +145,7 @@ function nativeRead(source: string) {
   return {calls, declarations, tokens: t, imports: new Map<string, {path: string; name: string}>()};
 }
 function webRead(file: string, source: string) {
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, file.endsWith(".ts") ? ts.ScriptKind.TS : ts.ScriptKind.TSX);
   const calls: Call[] = [], declarations: Declaration[] = [];
   const aliases: {name: string; target: string; start: number; end: number}[] = [];
   const imports = new Map<string, {path: string; name: string}>();
@@ -181,13 +198,12 @@ function webRead(file: string, source: string) {
       let sender = false;
       for (let parent: ts.Node | undefined = node.parent; parent && parent.getStart(sf) >= scope.start; parent = parent.parent) {
         if (ts.isPropertyAssignment(parent) && parent.name.getText(sf) === "send") sender = true;
-        if (ts.isCallExpression(parent) && parent.expression.getText(sf) === "useFormWrite") { owned = sender; break; }
+        if (ts.isCallExpression(parent) && webSubmits.has(parent.expression.getText(sf))) { owned = sender; break; }
       }
       calls.push({name, start: node.getStart(sf), code: node.getText(sf), scope, method, path, keyed, owned, receiver: ts.isPropertyAccessExpression(node.expression) ? node.expression.expression.getText(sf) : undefined});
     }
     if (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) {
-      const host = node.attributes.properties.some(p => ts.isJsxAttribute(p) && /^(onSave|onSubmit)$/.test(p.name.getText(sf)));
-      if (host || /^[A-Z]/.test(node.tagName.getText(sf))) calls.push({name: node.tagName.getText(sf), start: node.getStart(sf), code: node.getText(sf), scope, host});
+      if (/^[A-Z]/.test(node.tagName.getText(sf))) calls.push({name: node.tagName.getText(sf), start: node.getStart(sf), code: node.getText(sf), scope});
     }
     ts.forEachChild(node, child => walk(child, scope));
   }
@@ -228,7 +244,6 @@ export function discoverCreateSites(sources: SourceFiles, known: Operation[] = [
   }
   const adapters = [...known, ...operations];
   const filesByPath = new Map(files.map(file => [file.file, file]));
-  const savingNames = new Set(files.flatMap(({platform, parsed}) => parsed.declarations.filter(d=>d.container && /\bonSave\b/.test(tokens(d.code).filter(t=>!t.quoted).map(t=>t.value).join(" "))).map(d=>`${platform}:${d.name}`)));
   const helpers = new Map<Declaration, {operations: Operation[]; file: string; parent?: Declaration}>();
   const helpersByName = new Map<string, Declaration[]>();
   function helperDeclarations(platform: string, file: string, call: Call) {
@@ -275,13 +290,12 @@ export function discoverCreateSites(sources: SourceFiles, known: Operation[] = [
     for (const call of parsed.calls) {
       const adapter = aliases.get(call.name) ?? call.name;
       const targets = targetsFor(platform, file, {...call, name: adapter});
-      const host = call.host || savingNames.has(`${platform}:${call.name}`) || (platform !== "web" && /\bon(Save|Submit)\s*[:=]/.test(tokens(call.code).filter(t=>!t.quoted).map(t=>t.value).join(" ")));
-      if ((!targets.length && !host) || transports.has(file)) continue;
-      // A component is one saving host; its editor edges identify its creates.
-      for (const operation of targets.length && !/^[A-Z]/.test(adapter) ? targets : [targets[0]]) {
+      // A component is not a site: the create calls inside it, or in the closure it is given, are.
+      if (transports.has(file) || /^[A-Z]/.test(adapter)) continue;
+      for (const operation of targets) {
         const key = `${platform}:${file}:${call.scope.name}:${adapter}`;
         const ordinal = (counts.get(key) ?? 0) + 1; counts.set(key,ordinal);
-        const site = {id:`${key}:${ordinal}`, platform,file,scope:call.scope.name,adapter,ordinal,operation:operation && !/^[A-Z]/.test(adapter) ? `${operation.method} ${normalizePath(operation.path)}` : `HOST ${adapter}`};
+        const site = {id:`${key}:${ordinal}`, platform,file,scope:call.scope.name,adapter,ordinal,operation:`${operation.method} ${normalizePath(operation.path)}`};
         if (platform === "web" && !call.keyed) {
           const declarations = helperDeclarations(platform, file, call);
           const transport = files.filter(f => f.platform === "web" && transports.has(f.file)).flatMap(f => f.parsed.declarations).find(d => d.name === adapter);
@@ -322,10 +336,11 @@ export function discoverCreateSites(sources: SourceFiles, known: Operation[] = [
       return {file: targetFile, declaration, calls: filesByPath.get(targetFile)!.parsed.calls.filter(c => c.start >= declaration.start && c.start < declaration.end)};
     }));
   }
-  return {operations,sites,scopes,callBodies,callEvidence,scopeCalls,declarations,files,helperTargets};
+  return {operations,adapters,sites,scopes,callBodies,callEvidence,scopeCalls,declarations,files,helperTargets};
 }
 
-export function auditCreateSites(sources: SourceFiles, manifest: unknown): string[] {
+/** `known` adds client methods to the ones the API files declare (the scanner's own tests have none). */
+export function auditCreateSites(sources: SourceFiles, manifest: unknown, known: Operation[] = []): string[] {
   const errors: string[] = [];
   if (!manifest || typeof manifest !== "object") return ["invalid manifest"];
   const candidate = manifest as Partial<CoverageManifest>;
@@ -334,21 +349,27 @@ export function auditCreateSites(sources: SourceFiles, manifest: unknown): strin
     const value = (row as Record<string, unknown>)[field];
     return value == null || typeof value === "string";
   });
-  if (candidate.operations.some(o=> !o || ![o.platform,o.adapter,o.method,o.path].every(v=>typeof v === "string") || !modes.has(o.mode ?? "") || !optionalStrings(o, ["file", "kind", "reason", "receiptScope"])) || candidate.sites.some(s=>!s || ![s.id,s.file,s.scope,s.adapter,s.platform,s.operation].every(v=>typeof v === "string") || !modes.has(s.mode ?? "") || !Number.isInteger(s.ordinal) || !optionalStrings(s, ["primitive", "presenter", "testCaseId", "reason", "editor", "presentation"]) || s.editors != null && (!Array.isArray(s.editors) || s.editors.some(e=>typeof e !== "string")))) return ["invalid manifest row"];
-  const operations = candidate.operations, sites = candidate.sites;
-  const found = discoverCreateSites(sources,operations);
+  if (candidate.operations.some(o => !o || ![o.method, o.path].every(v => typeof v === "string") || !operationModes.has(o.mode) || !optionalStrings(o, ["kind", "reason"]))
+    || candidate.sites.some(s => !s || typeof s.id !== "string" || !siteModes.has(s.mode) || !optionalStrings(s, ["testCaseId", "reason", "editor", "presentation"]))) return ["invalid manifest row"];
+  const sites = candidate.sites;
+  const found = discoverCreateSites(sources, known);
+  const modeOf = new Map<string, string>();
+  for (const op of candidate.operations) {
+    const id = `${op.method} ${normalizePath(op.path)}`;
+    if (modeOf.has(id)) errors.push(`duplicate operation: ${id}`);
+    modeOf.set(id, op.mode);
+    if (!keyedModes.has(op.mode) && !op.reason) errors.push(`operation reason missing: ${id}`);
+  }
+  const clientOnly = candidate.clientOnly ?? {};
+  // A name alone counts only in a client's API file; a call sent from elsewhere is listed as file:name.
+  const clientOnlyName = ({file, adapter}: Operation) => file && transports.has(file) ? adapter : `${file}:${adapter}`;
   for (const operation of found.operations) {
-    if (!operations.some(o=>o.platform === operation.platform && o.adapter === operation.adapter && o.method === operation.method && normalizePath(o.path) === normalizePath(operation.path))) errors.push(`unclassified operation: ${operation.file}:${operation.adapter} ${operation.method} ${operation.path}`);
-    if (operation.file && !transports.has(operation.file)) errors.push(`raw HTTP outside transport: ${operation.file}:${operation.adapter}`);
+    if (clientOnlyName(operation) in clientOnly) continue;
+    const {file, adapter, method, path} = operation;
+    if (!modeOf.has(`${method} ${path}`)) errors.push(`unclassified operation: ${file}:${adapter} ${method} ${path}`);
+    if (file && !transports.has(file)) errors.push(`raw HTTP outside transport: ${file}:${adapter}`);
   }
-  const operationIds = new Set<string>();
-  for (const op of operations) {
-    const id = `${op.platform}:${op.adapter}:${op.method}:${normalizePath(op.path)}`;
-    if (operationIds.has(id)) errors.push(`duplicate operation: ${id}`);
-    operationIds.add(id);
-    if (!adopted.has(op.mode!) && !op.reason) errors.push(`operation reason missing: ${id}`);
-    if (op.platform !== "backend" && op.file && !found.operations.some(o => o.platform === op.platform && o.adapter === op.adapter && o.method === op.method && normalizePath(o.path) === normalizePath(op.path))) errors.push(`stale operation: ${op.file}:${op.adapter}`);
-  }
+  for (const name of Object.keys(clientOnly)) if (!found.operations.some(o => clientOnlyName(o) === name)) errors.push(`stale client-only call: ${name}`);
   type Editor = {file: string; declaration: Declaration; calls: Call[]};
   const enclosing = (file: string, evidence: Call) => found.files.find(f => f.file === file)?.parsed.calls.filter(c => c.start < evidence.start && c.start + c.code.length >= evidence.start + evidence.code.length) ?? [];
   function callbackProof(file: string, evidence: Call, editor: Editor) {
@@ -375,7 +396,7 @@ export function auditCreateSites(sources: SourceFiles, manifest: unknown): strin
   }
   function ownedSend(call: Call, file: string) {
     if (call.owned) return true;
-    return sites.some(s => s.file === file && found.callEvidence.get(s.id) === call && s.editor &&
+    return sites.some(s => found.callEvidence.get(s.id) === call && s.editor &&
       found.declarations.has(s.editor) && callbackProof(file, call, found.declarations.get(s.editor)!));
   }
   const ids = new Set<string>();
@@ -383,29 +404,25 @@ export function auditCreateSites(sources: SourceFiles, manifest: unknown): strin
     if (ids.has(site.id)) errors.push(`duplicate site: ${site.id}`); ids.add(site.id);
     const actual = found.sites.find(s=>s.id === site.id);
     if (!actual) { errors.push(`stale site: ${site.id}`); continue; }
-    if (actual.operation !== site.operation) errors.push(`operation moved: ${site.id}`);
+    if (!keyedModes.has(modeOf.get(actual.operation) ?? "")) errors.push(`site of an operation without a receipt: ${site.id}`);
     if (site.editor && !found.scopes.has(site.editor) && !found.declarations.has(site.editor)) errors.push(`saving editor missing: ${site.id} -> ${site.editor}`);
-    for (const editor of site.editors ?? []) if (!found.scopes.has(editor)) errors.push(`saving editor missing: ${site.id} -> ${editor}`);
-    if (site.operation.startsWith("HOST ") && (site.editors?.length || site.editor) && !site.testCaseId) errors.push(`rendered host case missing: ${site.id}`);
-    const op = operations.find(o => o.platform === site.platform && `${o.method} ${normalizePath(o.path)}` === site.operation);
-    if (op && adopted.has(op.mode!) && !adopted.has(site.mode!) && site.mode !== "headless") errors.push(`adopted operation excluded: ${site.id}`);
     const evidence = found.callEvidence.get(site.id);
     const editor = site.editor ? found.declarations.get(site.editor) : undefined;
-    const enclosingCalls = evidence ? enclosing(site.file, evidence) : [];
+    const enclosingCalls = evidence ? enclosing(actual.file, evidence) : [];
     const hostCall = editor && enclosingCalls.find(c => c.name === editor.declaration.name);
-    const forwardedSend = editor && evidence ? callbackProof(site.file, evidence, editor) : false;
+    const forwardedSend = editor && evidence ? callbackProof(actual.file, evidence, editor) : false;
     const helper = editor && evidence && found.helperTargets.get(evidence)?.some(t => t.declaration === editor.declaration);
-    const editorContains = editor && evidence && editor.file === site.file && editor.declaration.start <= evidence.start && editor.declaration.end >= evidence.start + evidence.code.length;
+    const editorContains = editor && evidence && editor.file === actual.file && editor.declaration.start <= evidence.start && editor.declaration.end >= evidence.start + evidence.code.length;
     // An explicit caller edge may own a keyed helper's transport call (web shared actions).
     const ownedCaller = editor && evidence && editor.calls.some(c => c.owned && c.keyed &&
-      found.helperTargets.get(c)?.some(t => t.file === site.file && t.declaration === evidence.scope));
+      found.helperTargets.get(c)?.some(t => t.file === actual.file && t.declaration === evidence.scope));
     const helperSends: {call: Call; file: string}[] = [];
     const visitedHelpers = new Set<Declaration>();
     const collectSends = (record: NonNullable<typeof editor>) => {
       if (visitedHelpers.has(record.declaration)) return;
       visitedHelpers.add(record.declaration);
       for (const call of record.calls) {
-        if (operations.some(o => o.platform === site.platform && o.adapter === call.name && `${o.method} ${normalizePath(o.path)}` === site.operation)) helperSends.push({call, file: record.file});
+        if (found.adapters.some(o => o.platform === actual.platform && o.adapter === call.name && `${o.method} ${normalizePath(o.path)}` === actual.operation)) helperSends.push({call, file: record.file});
         else {
           for (const target of found.helperTargets.get(call) ?? []) collectSends(target);
         }
@@ -420,27 +437,27 @@ export function auditCreateSites(sources: SourceFiles, manifest: unknown): strin
     // own: it is keyed exactly when every create its named helper reaches carries a key.
     const helperKeyed = site.mode === "headless" && helperSends.length > 0 && helperSends.every(({call}) => call.keyed);
     const keyed = evidence?.keyed || callbackKey || helperOwned || helperKeyed;
-    if ((adopted.has(site.mode!) || site.mode === "headless") && !keyed) errors.push(`create key missing: ${site.id}`);
-    if (!adopted.has(site.mode!)) {
+    if (!keyed) errors.push(`create key missing: ${site.id}`);
+    if (site.mode === "headless") {
       if (!site.reason) errors.push(`exclusion reason missing: ${site.id}`);
       continue;
     }
     const code = editor?.declaration.code ?? found.scopes.get(site.editor ?? site.id) ?? "";
+    const presenter = presenters[actual.platform];
     const executable = tokens(code).filter(t=>!t.quoted).map(t=>t.value).join(" ");
-    const typedWebSubmit = site.platform === "web" && site.primitive === "useFormWrite" && (evidence?.owned || ownedCaller);
-    const helperSubmit = helperOwned && site.primitive === ({web: "useFormWrite", android: "runKeyed", ios: "runFormWrite"} as Record<string, string>)[site.platform];
-    if (!site.primitive || (!typedWebSubmit && !helperSubmit && !new RegExp(`\\b${site.primitive}\\s*[({]`).test(executable))) errors.push(`canonical submit missing: ${site.id}`);
+    const typedWebSubmit = actual.platform === "web" && (evidence?.owned || ownedCaller);
+    if (!typedWebSubmit && !helperOwned && !new RegExp(`\\b${primitives[actual.platform]}\\s*[({]`).test(executable)) errors.push(`canonical submit missing: ${site.id}`);
     const presentation = site.presentation ? found.declarations.get(site.presentation) : undefined;
-    const reportedChild = presentation && evidence && presentation.file === site.file && presentation.calls.some(c =>
+    const reportedChild = presentation && evidence && presentation.file === actual.file && presentation.calls.some(c =>
       c.name === evidence.scope.name && /\breport\s*=/.test(c.code)) &&
-      found.files.find(f => f.file === site.file)?.parsed.calls.some(c => c.scope === evidence.scope && c.name === "report" &&
+      found.files.find(f => f.file === actual.file)?.parsed.calls.some(c => c.scope === evidence.scope && c.name === "report" &&
         argumentsOf(tokens(c.code)).some(arg => arg.length === 1 && arg[0].value === evidence.scope.code.match(/\b(?:const|let)\s+(\w+)\s*=\s*useFormWrite\b/)?.[1]));
-    const launcherPresenter = presentation && evidence && found.files.find(f => f.file === site.file)?.parsed.declarations.some(parent =>
+    const launcherPresenter = presentation && evidence && found.files.find(f => f.file === actual.file)?.parsed.declarations.some(parent =>
       parent.start <= evidence.start && parent.end >= evidence.start + evidence.code.length &&
-      found.files.find(f => f.file === site.file)?.parsed.calls.some(c => c.start >= parent.start && c.start < parent.end &&
+      found.files.find(f => f.file === actual.file)?.parsed.calls.some(c => c.start >= parent.start && c.start < parent.end &&
         c.name === presentation.declaration.name && argumentsOf(tokens(c.code)).some(arg => arg[0]?.value === "write" && ["=", ":"].includes(arg[1]?.value))));
     const presentationLinked = presentation && evidence && (reportedChild || launcherPresenter ||
-      presentation.file === site.file && presentation.declaration.start <= evidence.start && presentation.declaration.end >= evidence.start + evidence.code.length ||
+      presentation.file === actual.file && presentation.declaration.start <= evidence.start && presentation.declaration.end >= evidence.start + evidence.code.length ||
       enclosingCalls.some(c => c.name === presentation.declaration.name) ||
       found.scopeCalls.get(site.id)?.includes(presentation.declaration.name) ||
       helper && helperSends.some(({call, file}) => presentation.file === file && presentation.declaration.start <= call.start && presentation.declaration.end >= call.start + call.code.length));
@@ -450,19 +467,18 @@ export function auditCreateSites(sources: SourceFiles, manifest: unknown): strin
     // DialogSheet is the native form chrome: a file's own definition, else the shared iOS one, which
     // shows a failure only when the editor hands it one (`error:` or `edit:`). Resolve the real
     // definition: deleting FormActionMessage there must fail every editor which delegates to it.
-    const presenterFile = presentationLinked ? presentation!.file : editor?.file ?? site.file;
-    const localChrome = found.declarations.get(`decl:${site.platform}:${presenterFile}:DialogSheet`);
+    const presenterFile = presentationLinked ? presentation!.file : editor?.file ?? actual.file;
+    const localChrome = found.declarations.get(`decl:${actual.platform}:${presenterFile}:DialogSheet`);
     const chrome = localChrome ?? found.declarations.get("decl:ios:ios/DossierMD/UI/DialogSheet.swift:DialogSheet");
-    const reportsFailure = localChrome ? /\bDialogSheet\s*\(/.test(presenterTokens) : site.platform === "ios" && nativeRead(presenterCode).calls.some(c =>
+    const reportsFailure = localChrome ? /\bDialogSheet\s*\(/.test(presenterTokens) : actual.platform === "ios" && nativeRead(presenterCode).calls.some(c =>
       c.name === "DialogSheet" && argumentsOf(tokens(c.code)).some(arg => ["error", "edit"].includes(arg[0]?.value) && arg[1]?.value === ":" && arg[2]?.value !== "nil"));
-    const delegatedChrome = reportsFailure && chrome?.calls.some(c => c.name === site.presenter);
-    const presenterFound = site.platform === "web"
-      ? (presentationLinked ? presentation!.calls : editor?.calls)?.some(c => c.name === site.presenter) ?? found.scopeCalls.get(site.editor ?? site.id)?.includes(site.presenter ?? "")
-      : new RegExp(`\\b${site.presenter}\\s*[(]`).test(presenterTokens) || delegatedChrome;
-    if (!site.presenter || !presenterFound) errors.push(`canonical presenter missing: ${site.id}`);
+    const delegatedChrome = reportsFailure && chrome?.calls.some(c => c.name === presenter);
+    const presenterFound = actual.platform === "web"
+      ? (presentationLinked ? presentation!.calls : editor?.calls)?.some(c => webPresenters.has(c.name)) ?? found.scopeCalls.get(site.editor ?? site.id)?.some(name => webPresenters.has(name))
+      : new RegExp(`\\b${presenter}\\s*[(]`).test(presenterTokens) || delegatedChrome;
+    if (!presenterFound) errors.push(`canonical presenter missing: ${site.id}`);
     if (!evidence?.owned && !(ownedCaller || (editor ? forwardedSend || helperOwned : site.editor))) errors.push(`canonical sender edge missing: ${site.id}`);
-    if (!site.testCaseId) errors.push(`rendered test case missing: ${site.id}`);
   }
-  for (const site of found.sites) if (!ids.has(site.id)) errors.push(`unclassified create: ${site.id}`);
+  for (const site of found.sites) if (keyedModes.has(modeOf.get(site.operation) ?? "") && !ids.has(site.id)) errors.push(`unclassified create: ${site.id}`);
   return [...new Set(errors)].sort();
 }

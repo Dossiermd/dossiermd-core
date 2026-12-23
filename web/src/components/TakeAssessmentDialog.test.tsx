@@ -389,7 +389,7 @@ describe("TakeAssessmentDialog catalogue reads", () => {
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Close" })).toBeTruthy());
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(await screen.findByRole("dialog", { name: "This save hasn't been confirmed. Leave this form?" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "This save hasn't been confirmed. Leave this form?" })).toBeNull());
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
@@ -479,5 +479,60 @@ describe("TakeAssessmentDialog catalogue reads", () => {
     await act(async () => { resolve(catalog); });
     await waitFor(() => expect(within(dialog).queryByText(message)).toBeNull());
     expect(within(dialog).getByRole("radio", { name: "Yes" }).getAttribute("aria-checked")).toBe("true");
+  });
+});
+
+// TWIN: Android TrackParityFollowupTest / iOS AssessmentLauncherTests.
+describe("where a warning shows", () => {
+  const count = { id: "q2", text: "Synthetic count", input: "count", count_min: 0, count_max: 5, options: [] };
+  const flag = { question_id: "q1", min_value: 1, severity: "severe", label: "Synthetic warning", advice: "Synthetic advice", crisis: true };
+  const open = async (def: object) => {
+    const qc = createQueryClient();
+    qc.setQueryData(["questionnaire-catalog", "fam_fixture"], { ...catalog, questionnaires: [{ ...definition, ...def }] });
+    render(<QueryClientProvider client={qc}><TakeAssessmentDialog familyId="fam_fixture" memberId="mem_fixture" memberName="Robin" defaultKey="fixture" open /></QueryClientProvider>);
+    return within(await screen.findByRole("dialog"));
+  };
+  const follows = (a: Element, b: Element) =>
+    (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+  const help = { name: "Where to get help" };
+
+  it("puts it, with where to get help, right after its question and before the next one", async () => {
+    const dialog = await open({ questions: [...definition.questions, count], item_flags: [flag] });
+    const yes = dialog.getByRole("radio", { name: "Yes" });
+    // The live region is there before the warning, or a screen reader stays silent.
+    const live = yes.closest("fieldset")!.nextElementSibling!;
+    expect(live.getAttribute("aria-live")).toBe("polite");
+    fireEvent.click(yes);
+    const warning = dialog.getByText("Synthetic warning");
+    expect(live.contains(warning)).toBe(true);
+    expect(live.contains(dialog.getByRole("region", help))).toBe(true);
+    expect(follows(warning, dialog.getByText("2. Synthetic count"))).toBe(true);
+    fireEvent.click(dialog.getByRole("radio", { name: "No" }));
+    expect(dialog.queryByText("Synthetic warning")).toBeNull();
+  });
+
+  it("shows one for a count question too", async () => {
+    const dialog = await open({
+      questions: [count, ...definition.questions],
+      item_flags: [{ ...flag, question_id: "q2", min_value: 3 }],
+    });
+    fireEvent.change(dialog.getByRole("spinbutton"), { target: { value: "3" } });
+    const warning = dialog.getByText("Synthetic warning");
+    expect(follows(dialog.getByRole("spinbutton"), warning)).toBe(true);
+    expect(follows(warning, dialog.getByRole("radio", { name: "Yes" }))).toBe(true);
+  });
+
+  const severe = { bands: [{ min: 0, max: 0, label: "Low", severity: "none" }, { min: 1, max: 9, label: "High", severity: "severe" }] };
+  it("shows where to get help once for a severe total, beside the crisis answer when there is one", async () => {
+    const dialog = await open({ ...severe, item_flags: [flag] });
+    fireEvent.click(dialog.getByRole("radio", { name: "Yes" }));
+    expect(dialog.getAllByRole("region", help)).toHaveLength(1);
+  });
+
+  it("still shows where to get help for a severe total with no crisis answer", async () => {
+    const dialog = await open({ ...severe, item_flags: [{ ...flag, crisis: false }] });
+    fireEvent.click(dialog.getByRole("radio", { name: "Yes" }));
+    expect(follows(dialog.getByText("Synthetic warning"), dialog.getByRole("region", help))).toBe(true);
+    expect(dialog.getAllByRole("region", help)).toHaveLength(1);
   });
 });

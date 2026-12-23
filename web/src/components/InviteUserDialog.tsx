@@ -19,7 +19,7 @@ import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api"
 import { withSharingAuth } from "@/lib/useRecentAuth";
 import { useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { useAuth } from "@/providers/AuthProvider";
 import { roleLabel } from "@/lib/roles";
 import type { Invitation, Role } from "@/lib/types";
@@ -52,7 +52,7 @@ export function InviteUserDialog({
   // The created invitation, kept whole: its one-time raw token and what happened to the email
   // (`email_delivery`) are both shown in the result, in memory only.
   const [created, setCreated] = useState<Invitation | null>(null);
-
+  const [submittedName, setSubmittedName] = useState("");
 
   // Tracked people who don't yet have their own login — the claimable candidates.
   // A linked person (shared in from a connected account) already has their own
@@ -74,6 +74,7 @@ export function InviteUserDialog({
     onAcknowledged: (ack, snapshot) => {
       if (ack.outcome !== "confirmed") return;
       setCreated(ack.result);
+      setSubmittedName(snapshot.body.name ?? "");
       qc.invalidateQueries({ queryKey: ["invitations", snapshot.owner.familyId] });
       qc.invalidateQueries({ queryKey: ["members", snapshot.owner.familyId] });
     },
@@ -85,10 +86,11 @@ export function InviteUserDialog({
     void write.submit(body);
   };
 
-  // A whitespace-only name falls back to "them" in the result copy (inviteDeliveryMessage).
-  const invitedName = addingNew
-    ? name.trim() || null
-    : claimable.find((m) => m.id === person)?.display_name ?? null;
+  // The person the saved invitation is for, never the form. Until the list has a new person, the
+  // name that was sent; a whitespace-only one falls back to "them" (inviteDeliveryMessage).
+  const invitedName = created
+    ? members.data?.find((m) => m.id === created.member_id)?.display_name ?? (submittedName.trim() || null)
+    : null;
 
   const reset = () => {
     setPerson(NEW_PERSON);
@@ -96,6 +98,7 @@ export function InviteUserDialog({
     setEmail("");
     setRole("member");
     setCreated(null);
+    setSubmittedName("");
     write.clear();
     setReviewed(false);
   };
@@ -109,7 +112,7 @@ export function InviteUserDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownerScope]);
   useEffect(() => {
-    const clear = () => { setEmail(""); setCreated(null); setConfirmLeave(false); setReviewed(false); setName(""); setPerson(NEW_PERSON); setRole("member"); };
+    const clear = () => { setEmail(""); setCreated(null); setSubmittedName(""); setConfirmLeave(false); setReviewed(false); setName(""); setPerson(NEW_PERSON); setRole("member"); };
     window.addEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
     return () => window.removeEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
   }, []);
@@ -203,7 +206,7 @@ export function InviteUserDialog({
                 </Select>
               </Field>
               </fieldset>
-              <FormWriteError id="invite-write-error" write={write} onRetry={write.editsLocked ? write.retry : sendInvite} />
+              <FormWriteError id="invite-write-error" write={write} onRetry={write.retry} />
               {write.snapshot && !write.canRetry && !write.busy && <>
                 <Button type="button" variant="outline" onClick={() => setReviewed(true)}>I've checked invitations</Button>
                 {reviewed && <>
@@ -220,10 +223,7 @@ export function InviteUserDialog({
         )}
       </DialogContent>
     </Dialog>
-    <ConfirmDialog open={confirmLeave} onOpenChange={setConfirmLeave}
-      title="This save hasn't been confirmed. Leave this form?"
-      confirmLabel="Leave" cancelLabel="Keep editing"
-      onConfirm={() => { setConfirmLeave(false); setOpen(false); }} />
+    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => setOpen(false)} />
     </>
   );
 }

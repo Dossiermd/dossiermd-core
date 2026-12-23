@@ -212,9 +212,9 @@ final class DevicesHistoryTests: XCTestCase {
         legacy.ip_source = nil
         XCTAssertTrue(deviceHistoryLines(legacy, [legacy]).contains("OS/browser unavailable"))
         XCTAssertTrue(deviceHistoryLines(legacy, [legacy]).contains("IP unavailable"))
-        legacy.last_ip = "100.101.102.103"
-        legacy.ip_source = "tailnet"
-        XCTAssertTrue(deviceHistoryLines(legacy, [legacy]).contains("Tailnet IP 100.101.102.103"))
+        legacy.last_ip = "203.0.113.7"
+        legacy.ip_source = "caddy"
+        XCTAssertTrue(deviceHistoryLines(legacy, [legacy]).contains("IP 203.0.113.7"))
     }
 
     func testCurrentOwnerRevokeRefreshesAndRevokeAllLogsOut() async {

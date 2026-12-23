@@ -18,7 +18,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Card
@@ -41,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.dossiermd.ui.design.DropdownMenu
 import com.dossiermd.ui.design.ScreenTitleVariant
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.theme.CardShape
@@ -438,9 +438,7 @@ private fun SupplementTakeDialog(
     var adjust by remember(memory) { memory.state("adjust") { false } }
     var dose by remember(memory) { memory.state("dose") { "" } }
     var time by remember(memory) { memory.state("time") { nowClock() } }
-    var confirmLeave by remember { mutableStateOf(false) }
-    val close = { if (!write.busy) { if (write.snapshot != null) confirmLeave = true else onDismiss() } }
-    FormLeaveConfirmation(confirmLeave, onKeep = { confirmLeave = false }, onLeave = { confirmLeave = false; onDismiss() })
+    val close = leaveGuard(write, busy = write.busy, onDismiss = onDismiss)
 
     // Prefill the dose field from the regimen once the supplement loads.
     androidx.compose.runtime.LaunchedEffect(supplement?.id) {
@@ -515,7 +513,9 @@ private fun SupplementTakeDialog(
                 regimenNextDueLabel(supplement, supplement.doses_today, java.time.Instant.now())?.let { MutedText(it) }
                 supplement.notes?.takeIf { it.isNotBlank() }?.let { MutedText(it) }
                 // Whatever the server rejected, said in the dialog rather than swallowed.
-                FormActionMessage(write.error, onRetry = write.retryAction,
+                // "Taken as prescribed" (no dose) is the moment it was tapped: Retry sends that, not a later one.
+                val asPrescribed = !adjust && write.snapshot?.decoded<SupplementIntakeCreate>()?.dose == null
+                FormActionMessage(write.error, onRetry = if (asPrescribed) write.replayAction else write.retryAction,
                     failureRevision = write.failureRevision, onStartNewAfterReview = write.startNewAction)
 
                 if (adjust) {

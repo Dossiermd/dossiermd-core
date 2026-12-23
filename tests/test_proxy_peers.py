@@ -224,9 +224,8 @@ async def test_lifespan_initializes_refreshes_and_cancels_peers(monkeypatch):
     )
     monkeypatch.setattr(main, "get_settings", lambda: settings)
     monkeypatch.setattr(ledger, "startup_guard", AsyncMock())
-    # The lifespan also runs the authority and session guards, which read the
-    # database; these tests boot without one.
-    monkeypatch.setattr("app.services.authority_repair.startup_guard", AsyncMock())
+    # The lifespan also runs the session guard, which reads the database; these tests
+    # boot without one.
     monkeypatch.setattr("app.services.sessions.startup_guard", AsyncMock())
     monkeypatch.setattr(main, "engine", SimpleNamespace(dispose=AsyncMock()))
     monkeypatch.setattr(

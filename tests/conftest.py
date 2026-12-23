@@ -1,8 +1,8 @@
 """Test fixtures: a real ASGI client backed by temporary SQLite.
 
 We exercise the actual FastAPI app and real ORM/crypto code paths, swapping only
-the database (SQLite instead of Postgres) via a dependency override. The pgvector
-``record_chunks`` table is skipped since SQLite has no vector type; auth/creation
+the database (SQLite instead of Postgres) via a dependency override. The
+``record_chunks`` table is skipped; auth/creation
 flows don't touch it.
 """
 
@@ -124,7 +124,7 @@ def pytest_sessionfinish(session, exitstatus):
         parser_runtime_support.sessionfinish(session)
 
 
-# Tables needed for auth/creation flows (everything except the pgvector table).
+# Tables needed for auth/creation flows (everything except the chunk tables).
 _TABLES = [
     "users",
     "email_challenges",
@@ -132,6 +132,7 @@ _TABLES = [
     "memberships",
     "family_members",
     "family_keys",
+    "family_key_changes",
     "invitations",
     "claim_grants",
     "unit_connections",
@@ -237,7 +238,7 @@ _TABLES = [
     "supplement_source_status",
     "instance_settings",
     "webauthn_credentials",
-    # RAG chunk tables now store the embedding as an encrypted blob (no pgvector type), so
+    # RAG chunk tables now store the embedding as an encrypted blob (no vector type), so
     # SQLite can create them and the RAG round-trip is testable off Postgres.
     "record_chunks",
     "document_chunks",
@@ -248,7 +249,6 @@ _TABLES = [
     "browser_auth_contexts",
     "auth_sessions",
     "refresh_credentials",
-    "legacy_refresh_exchanges",
     "totp_used_steps",
     # Operator-only factor/ceremony/assurance state.
     "admin_webauthn_credentials",
@@ -266,6 +266,7 @@ _TABLES = [
     "idempotency_keys",
     "erasure_requests",
     "erasure_side_effects",
+    "blob_deletes",
     "erasure_ledger_entries",
     "erasure_ledger_checkpoints",
     "restore_replays",
@@ -303,9 +304,11 @@ def _extension_tables() -> list[str]:
 
 def _is_closed_family_read(request) -> bool:
     """The combined record → documents reverse read admits through a closed store (GET only), as does the
-    tiles' per-series latest read."""
+    per-series newest and index reads."""
     return request.method == "GET" and (
-        request.url.path.endswith(("/document-links", "/measurements/latest"))
+        request.url.path.endswith(
+            ("/document-links", "/measurements/latest", "/measurements/index")
+        )
         or ("/inbox/" in request.url.path and "/parts/" in request.url.path)
         # One questionnaire's answers (``/intake-submissions/{id}``).
         or "/intake-submissions/" in request.url.path
@@ -410,20 +413,15 @@ async def _override_session():
     with its compiled-SQL and type caches, about 1 MB a test. That was gigabytes over the suite
     and per pytest-xdist worker."""
     import app.db as _appdb
-    from app.services.blob_mutation import mark_settle_owner, settle_blob_writes
 
     async with _appdb.SessionLocal() as session:
         ordinary_session(session)
-        mark_settle_owner(session)
         try:
             yield session
             assert_followups_owned(session)
             await session.commit()
-            # Mirrors app.db.get_session: released old / abandoned new blob refs.
-            await settle_blob_writes(session)
         except Exception:
             await session.rollback()
-            await settle_blob_writes(session)
             raise
 
 
@@ -499,10 +497,11 @@ class FunctionalHandleStore(HandleStore):
 
     async def eval(self, script, numkeys, *keys_and_args):  # type: ignore[no-untyped-def]
         from app.services.cost_admission import _ANONYMOUS_ADMIT
+        from app.services.ratelimit import _COUNT_IN_WINDOW
 
         if self.deny:
-            return 0
-        if script == _ANONYMOUS_ADMIT:
+            return 10**9 if script == _COUNT_IN_WINDOW else 0
+        if script in (_ANONYMOUS_ADMIT, _COUNT_IN_WINDOW):
             return await super().eval(script, numkeys, *keys_and_args)
         return 1
 
@@ -577,28 +576,6 @@ async def _sqlite_client(
         sessionmaker = async_sessionmaker(
             engine, expire_on_commit=False, sync_session_class=RestoreGuardedSession
         )
-        from app.models.instance_setting import InstanceSetting
-
-        async with sessionmaker() as seed:
-            for key in (
-                "authority_repair_actors_v1",
-                "authority_repair_bridges_v1",
-                "authority_repair_assistant_v1",
-            ):
-                seed.add(
-                    InstanceSetting(
-                        key=key,
-                        value={
-                            "state": "complete",
-                            "stage": "complete",
-                            "cursor": None,
-                            "scanned": 0,
-                            "invalidated": 0,
-                        },
-                    )
-                )
-            await seed.commit()
-
         app.dependency_overrides[get_session] = _override_session
         # Functional SQLite requests use the real decision sites with an admitted store.
         # PG/store/concurrency lanes keep their own real dependencies.
@@ -695,7 +672,6 @@ def tick_reminders():
         from app.models.family import Family
         from app.security.principal import Principal
         from app.services.schedule import (
-            SELF_LOG_REMINDER_TYPES,
             advance_due_reminders,
             generate_due_reminders,
             generate_teen_handover_nudges,
@@ -707,7 +683,7 @@ def tick_reminders():
             family_ids = list((await session.execute(select(Family.id))).scalars())
         for fid in family_ids:
             async with _db.SessionLocal() as session:
-                await advance_due_reminders(session, fid, today, SELF_LOG_REMINDER_TYPES, now=now)
+                await advance_due_reminders(session, fid, today, now=now)
                 await generate_due_reminders(
                     session, fid, today, Principal.worker("reminders"), now=now
                 )
@@ -721,7 +697,7 @@ def tick_reminders():
 
 @pytest_asyncio.fixture
 async def pg_client(configured_parser_client, memory_auth_policy):
-    """ASGI client backed by a REAL Postgres (pgvector + pg_trgm + native enums), for
+    """ASGI client backed by a REAL Postgres (pg_trgm + native enums), for
     ``@pytest.mark.pg`` tests that exercise behaviour SQLite can't model. Opt-in: SKIPPED
     unless ``DM_TEST_DATABASE_URL`` (or ``DM_DATABASE_URL``) points at a Postgres already
     migrated to head. In CI this runs inside the smoke job after ``alembic upgrade head``;

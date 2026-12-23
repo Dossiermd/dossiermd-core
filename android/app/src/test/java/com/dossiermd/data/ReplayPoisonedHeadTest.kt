@@ -85,7 +85,7 @@ class ReplayPoisonedHeadTest {
         vault.setActiveScope("user-1", FAMILY)
         val service = Retrofit.Builder()
             .baseUrl(server.url("/"))
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(GsonConverterFactory.create(AppGson))
             .build()
             .create(ApiService::class.java)
         val ctx = RuntimeEnvironment.getApplication()
@@ -235,7 +235,7 @@ class ReplayPoisonedHeadTest {
         assertEquals(0, refused)
         assertTrue(sent.isEmpty())
         assertTrue(java.util.Arrays.equals(corrupt, file.readBytes()))
-        assertEquals(com.dossiermd.data.offline.QueueOpen.CannotOpen, repo.offlineQueue()!!.open())
+        assertEquals(com.dossiermd.data.offline.QueueOpen.CannotOpen(com.dossiermd.data.offline.QueueDamage.FILE), repo.offlineQueue()!!.open())
         assertTrue(repo.hasSession())
     }
 

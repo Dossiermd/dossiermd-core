@@ -421,9 +421,3 @@ async def test_prune_row_bound_on_host(db_session, revoked):
     await retention.test_prune_bounds_rows_including_chain_detail(
         LocalHarness(db_session.bind), revoked
     )
-
-
-async def test_context_prune_row_bound_on_host(db_session):
-    await retention.test_context_pruning_bounds_legacy_set_null_cascade(
-        LocalHarness(db_session.bind)
-    )

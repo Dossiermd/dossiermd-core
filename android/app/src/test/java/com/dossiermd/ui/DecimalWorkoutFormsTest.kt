@@ -1,7 +1,7 @@
 package com.dossiermd.ui
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.width
 import com.dossiermd.data.*
 import com.dossiermd.data.offline.OfflineVault
@@ -70,7 +70,7 @@ class DecimalWorkoutFormsTest {
             field.performTextReplacement(raw)
             field.assertTextContains(raw)
             field.assert(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Error))
-            compose.onNodeWithText("Log", substring = false).assertIsNotEnabled().performClick()
+            compose.onNodeWithText("Log", substring = false).assertIsNotEnabled().tapEvenIfDisabled()
             Assert.assertEquals(0, saved)
             Assert.assertTrue(runBlocking { repo.offlineQueue()!!.snapshot() }.isEmpty())
             Assert.assertTrue(api.requests.none { it.startsWith("POST") })
@@ -173,7 +173,7 @@ class DecimalWorkoutFormsTest {
         for ((label, bad, correction) in listOf(Triple("kg", "1e3", "6,2"), Triple("mm:ss", "2147483647:00", "2:29"))) {
             val input = compose.onNode(hasSetTextAction() and hasText(label, substring = false))
             input.performScrollTo().performTextReplacement(bad)
-            compose.onNodeWithText(action, substring = false).performScrollTo().assertIsNotEnabled().performClick()
+            compose.onNodeWithText(action, substring = false).performScrollTo().assertIsNotEnabled().tapEvenIfDisabled()
             Assert.assertTrue(api.requests.none { it.startsWith("POST") || it.startsWith("DELETE") })
             input.performScrollTo().performTextReplacement(correction)
         }

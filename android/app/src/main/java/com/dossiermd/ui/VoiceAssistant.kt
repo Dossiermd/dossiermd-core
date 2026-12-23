@@ -9,14 +9,14 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.dossiermd.ui.design.Dialog
+import com.dossiermd.ui.design.DropdownMenu
 import com.dossiermd.ui.theme.CardShape
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneTint
@@ -71,6 +71,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -154,9 +155,10 @@ fun VoiceAssistant(
     autoStart: Boolean = false,
     open: Boolean = true,
 ) {
-    var started by remember(repo, session.me.id, session.activeFamilyId, repo.tokens.refreshOwner()?.generation) { mutableStateOf(false) }
+    val login by repo.tokens.formEpoch.collectAsState()
+    var started by remember(repo, session.me.id, session.activeFamilyId, login) { mutableStateOf(false) }
     if (open) androidx.compose.runtime.SideEffect { started = true }
-    if (open || started) androidx.compose.runtime.key(repo, session.me.id, session.activeFamilyId, repo.tokens.refreshOwner()?.generation) {
+    if (open || started) androidx.compose.runtime.key(repo, session.me.id, session.activeFamilyId, login) {
         VoiceAssistantContent(repo, session, onDismiss, initialMemberId, today, autoStart, open)
     }
 }
@@ -285,6 +287,7 @@ private fun VoiceAssistantContent(
     }
 
     fun startListening(attempt: Int = 0) {
+        if (HiddenShell.hidden) return
         if (OfflineState.offline || parsing || applying || parseMember == null) return
         val rec = recognizer ?: return
         // A recogniser still busy with a previous session answers ERROR_RECOGNIZER_BUSY/CLIENT.
@@ -365,6 +368,10 @@ private fun VoiceAssistantContent(
         level = 0f
     }
 
+    // The microphone never runs behind the app lock.
+    val locked = LocalAppLocked.current
+    LaunchedEffect(locked) { if (locked) cancelListening() }
+
     val audioLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -372,14 +379,14 @@ private fun VoiceAssistantContent(
     }
 
     fun onMicTap() {
-        if (!open || OfflineState.offline || plan != RecognizerPlan.ON_DEVICE || parsing || applying || defaultMember == null) return
+        if (!open || HiddenShell.hidden || OfflineState.offline || plan != RecognizerPlan.ON_DEVICE || parsing || applying || defaultMember == null) return
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         if (granted) startListening() else audioLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
-    LaunchedEffect(open, plan, defaultMember) {
-        if (open && autoStart && !autoStarted && !parsed && saved == null && defaultMember != null && plan == RecognizerPlan.ON_DEVICE && !OfflineState.offline) {
+    LaunchedEffect(open, plan, defaultMember, locked) {
+        if (open && !locked && autoStart && !autoStarted && !parsed && saved == null && defaultMember != null && plan == RecognizerPlan.ON_DEVICE && !OfflineState.offline) {
             autoStarted = true
             onMicTap()
         }
@@ -427,7 +434,16 @@ private fun VoiceAssistantContent(
         val sealAuthors = capturedRows.map { voiceJournalSealAuthor(it.memberId, members, session.me.id, session.selfMemberId) }
         fun send(actions: List<com.dossiermd.data.VoiceApplyRequest>) {
             write.runKeyed(repo, fid, "voice-batch", "voice-intent/apply-batch", VoiceApplyBatch(actions),
-                write = { frozen -> repo.api.voiceIntentApplyBatch(frozen.owner.familyId, frozen.key, frozen.requestBody()) },
+                write = { frozen ->
+                    try {
+                        repo.api.voiceIntentApplyBatch(frozen.owner.familyId, frozen.key, frozen.requestBody())
+                    } catch (refused: retrofit2.HttpException) {
+                        // The whole batch was refused and no receipt was spent. Confirming again reads the day
+                        // and seals the note onto what is saved now.
+                        if (isJournalConflict(refused)) throw LocalWriteRefusal(VOICE_JOURNAL_DAY_CHANGED)
+                        throw refused
+                    }
+                },
                 onSuccess = { out ->
                     saved = out
                     if (!out.idempotent_replay) capturedRows.forEach { row ->
@@ -480,7 +496,7 @@ private fun VoiceAssistantContent(
             }
             undoing = false
             if (failed == 0) {
-                Toast.makeText(context, "Undone", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Undone", Toast.LENGTH_SHORT).showUnlessLocked()
                 onDismiss()
             } else {
                 error = "Couldn't undo everything — remove the rest where it was logged."
@@ -557,7 +573,7 @@ private fun VoiceAssistantContent(
         onDismissRequest = requestClose,
         confirmButton = {
             FormActionMessage(write.error, networkFormBlockReason(OfflineState.offline),
-                onRetry = if (write.canRetry) ({ write.retry() }) else null, failureRevision = write.failureRevision, onStartNewAfterReview = if (write.phase == WritePhase.PARKED) ({ write.startNewAfterReview() }) else null)
+                onRetry = write.retryAction, failureRevision = write.failureRevision, onStartNewAfterReview = if (write.phase == WritePhase.PARKED) ({ write.startNewAfterReview() }) else null)
             val done = saved
             when {
                 done != null -> Button(onClick = { close() }) { Text("Done") }

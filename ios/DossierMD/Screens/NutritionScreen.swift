@@ -101,7 +101,7 @@ private struct NutritionBody: View {
 
     // Food units follow the family setting (Settings → Food & nutrition units).
     @State private var usage: LoadState<UsageOut> = .loading
-    @State private var entries: LoadState<[FoodEntryOut]> = .loading
+    @State private var entries: LoadState<FoodHistoryRead> = .loading
     @State private var goal: LoadState<NutritionGoalOut> = .loading
     @State private var presets: LoadState<[MealPresetOut]> = .loading
     // Energy expended (calorie-balance card) — synced calories_burned readings.
@@ -110,7 +110,7 @@ private struct NutritionBody: View {
     @State private var waterReadings: LoadState<[MeasurementOut]> = .loading
     @StateObject private var captures = PendingCaptures()
     @State private var waterProjection = PendingProjection<MeasurementOut>()
-    @State private var foodProjection = PendingProjection<FoodEntryOut>()
+    @State private var foodProjection = FoodProjection()
     @State private var waterRefreshError: String?
     @State private var foodRefreshError: String?
     @State private var goalRefreshError: String?
@@ -242,14 +242,16 @@ private struct NutritionBody: View {
         // viewed day minus (trendDays - 1), end = viewed day. The day view / daily
         // summary only use the viewed day, which stays inside this window.
         let trendStart = addDays(day, -Int64(trendDays - 1))
+        let foodScope: String = "\(memberId)|\(trendStart)|\(day)"
         let waterStart = addDays(day, -6)
         let waterWindow = measurementFetchBounds(TimeRangeSel(preset: "custom", start: waterStart, end: day))
         // The fetch spans the whole trend window; the day view uses only the viewed day.
         let unconfirmed = captureRead.writes.filter { $0.confirmedId == nil }
-        let unconfirmedFood = projectFood([], unconfirmed, fid, memberId, nil).contains { $0.logged_on >= trendStart && $0.logged_on <= day }
-        let foodBaseline = foodProjection.baseline(entries.value, !captureRead.ready || unconfirmedFood, failed: entries.error != nil)
-        let windowEntries = foodBaseline ?? []
-        let pendingFood = foodProjection.update(captureRead.writes, Set(windowEntries.map(\.id)))
+        let foodAnswer: FoodHistoryRead? = entries.value.flatMap { $0.scope == foodScope ? $0 : nil }
+        let unconfirmedFood = projectFood([], unconfirmed.filter { $0.mayBeIn(foodAnswer) }, fid, memberId, nil).contains { $0.logged_on >= trendStart && $0.logged_on <= day }
+        let foodBaseline = foodProjection.adopt(foodAnswer, awaitingIdentity: !captureRead.ready || unconfirmedFood, failed: entries.error != nil)
+        let windowEntries: [FoodEntryOut] = foodBaseline?.rows ?? []
+        let pendingFood = foodProjection.waiting(captureRead.writes)
         let projectedFood = projectFood(windowEntries, pendingFood, fid, memberId, nil).filter { $0.logged_on >= trendStart && $0.logged_on <= day }
         let list = projectedFood.filter { $0.logged_on == day }
         let unconfirmedWater = projectHydration([], unconfirmed, fid, memberId, nil, window: waterWindow).isEmpty == false
@@ -261,18 +263,23 @@ private struct NutritionBody: View {
         let expendedOriginals = (measurements.value ?? []).filter {
             ($0.metric_type == "calories_burned" || ($0.metric_type == "other" && $0.custom_metric == "calories_burned")) && measurementContains($0.measured_at, energyWindow)
         }
-        let expendedValues = expendedOriginals.compactMap { expendedEnergyKcal($0) }
-        let expendedDay: Double? = expendedValues.isEmpty ? nil : expendedValues.reduce(0,+)
+        let expendedDay: Double? = expendedDailyKcal(expendedOriginals)
         let intakeKcal: Double = list.reduce(0.0) { $0 + $1.nutrients.calories }
-        let foodWindowLabel: String = "\(fmtDate(trendStart))–\(fmtDate(day))"
+        let foodWindowLabel: String = "\(fmtDate(foodBaseline?.start ?? trendStart))–\(fmtDate(day))"
         let foodKnown = foodBaseline != nil
+        // A saved copy may start inside the trend window; the days before it are unknown, not empty.
+        let foodWindowKnown: Bool = foodBaseline.map { $0.start <= trendStart } ?? false
+        // The phone does not hold a saved meal's nutrients, so a queued one cannot be counted yet.
+        let savedMealQueued: Bool = foodCaptured(pendingFood, fid, memberId, day...day, kinds: ["meal_preset_log"])
+        let savedMealWaiting: Bool = foodCaptured(pendingFood.filter { $0.willReplay || $0.confirmedId != nil }, fid, memberId, day...day, kinds: ["meal_preset_log"])
+        let foodLoading: Bool = foodAnswer == nil && entries.error == nil
 
         ScreenColumn("Nutrition") {
             // First-run setup takes over the page for a fresh, editable account whose food diary is
             // still empty (parity with the web page — keyed on entries, not the goal; the whole day
             // view is hidden during first-run). Also the fix for "goals unreachable until one exists":
             // the CTA opens the goal editor. Marks done on goal save OR first food logged.
-            if g != nil && foodBaseline != nil && windowEntries.isEmpty && list.isEmpty && onboardingActive(session, "nutrition") {
+            if g != nil && foodWindowKnown && !savedMealQueued && windowEntries.isEmpty && list.isEmpty && onboardingActive(session, "nutrition") {
                 PageSetup(
                     session: session,
                     pageKey: "nutrition",
@@ -339,8 +346,9 @@ private struct NutritionBody: View {
                 if goalRefreshError != nil { MutedText("Using your last saved targets.") }
                 if foodBaseline != nil {
                     DailySummaryCard(entries: list, goal: g, imperial: imperial)
+                    if savedMealWaiting { MutedText(SAVED_MEAL_WAITING) }
                 } else {
-                    MutedText("Food totals unknown. This day's food is not saved on this device.")
+                    MutedText(foodLoading ? "Loading…" : "Food totals unknown. This day's food couldn't be loaded.")
                 }
                 if list.contains(where: { $0.id.hasPrefix("pending:") }) { MutedText("Includes food saved on this device · Pending sync") }
                 if waterRows.contains(where: { $0.id.hasPrefix("pending:") }) { MutedText("Includes water saved on this device · Pending sync") }
@@ -391,7 +399,7 @@ private struct NutritionBody: View {
                 // Calories in (food) vs out (synced) vs net — only when expenditure has synced.
                 if expendedDay == nil && !expendedOriginals.isEmpty { MutedText("Energy expenditure unavailable — no compatible saved kcal readings.") }
                 if let note = expendedEnergyExclusionNote(expendedOriginals) { MutedText(note) }
-                if let expendedDay {
+                if let expendedDay, foodKnown {
                     CalorieBalanceCard(
                         intake: intakeKcal,
                         expended: expendedDay
@@ -401,6 +409,8 @@ private struct NutritionBody: View {
                 // Switchable, range-selectable trend (nutrient + shared 7D/14D/…/All/Custom).
                 NutritionTrendCard(
                     entries: projectedFood,
+                    known: foodWindowKnown,
+                    loading: foodLoading,
                     endDay: day,
                     trendDays: trendDays,
                     range: trendRange,
@@ -466,11 +476,16 @@ private struct NutritionBody: View {
         .observeCaptures(repo, captures, "\(session.me.id)|\(fid)|\(memberId)")
         .onChange(of: captures.confirmations) { _, _ in refresh += 1 }
         .onChange(of: "\(session.me.id)|\(fid)|\(memberId)|\(day)|\(trendDays)") { _, _ in
-            foodProjection = PendingProjection<FoodEntryOut>(); waterProjection = PendingProjection<MeasurementOut>()
+            foodProjection = FoodProjection(); waterProjection = PendingProjection<MeasurementOut>()
         }
-        .retainedLoadTask(identity: "\(session.me.id)|\(fid)|\(memberId)|\(day)|\(trendDays)", id: refresh, into: $entries, refreshError: $foodRefreshError) { [api = repo.api] in
-            // Day totals over the window: the whole window or a failed read, never a prefix.
-            try await api.foodEntryHistory(fid, memberId: memberId, start: trendStart, end: day).completeOrThrow()
+        .retainedLoadTask(identity: "\(session.me.id)|\(fid)|\(memberId)|\(day)|\(trendDays)", id: refresh, into: $entries, refreshError: $foodRefreshError) {
+            // Day totals: the whole window, or offline the saved copy's days up to the viewed one, or
+            // a failed read. Never a prefix.
+            var read = try await repo.foodHistory(fid, memberId: memberId, start: trendStart, end: day)
+            read.scope = foodScope
+            let answer = read
+            await MainActor.run { if !Task.isCancelled { foodProjection.offer(answer) } }
+            return read
         }
         .retainedLoadTask(identity: "\(session.me.id)|\(fid)|\(memberId)", id: refresh, into: $goal, refreshError: $goalRefreshError) { [api = repo.api] in
             try await api.nutritionGoal(fid, memberId: memberId)
@@ -620,7 +635,7 @@ private struct NutritionBody: View {
             Button("Delete", role: .destructive) {
                 actions.run("food|\(e.id)", "Couldn't remove this food.", deleting: true) {
                     try await repo.api.deleteFood(fid, e.id)
-                } onDone: { refresh += 1 }
+                } onLanded: { foodProjection.remove(e.id) } onDone: { refresh += 1 }
             }
             Button("Cancel", role: .cancel) { deleteEntry = nil }
         } message: { e in
@@ -946,7 +961,7 @@ struct WaterCard: View {
         let dayWindow = measurementFetchBounds(TimeRangeSel(preset: "custom", start: day, end: day), zone: zone)
         let todayReadings = hydration.filter { measurementContains($0.measured_at, dayWindow) }
         let savedMl = todayReadings.compactMap { hydrationMl($0) }
-        let dayMl = savedMl.reduce(0.0,+)
+        let dayMl = hydrationDailyMl(todayReadings) ?? 0
         let pendingHydration = pendingHydrationHistory(hydration, day, zone: zone)
         // With no target (0 = "no goal"), the glass still fills against a soft reference so it
         // stays a useful "how much today" gauge — the % / progress bar / target line stay hidden.
@@ -1184,6 +1199,9 @@ private struct CalorieRing: View {
 
 // --- person-screen summary card ----------------------------------------------
 
+/// TWIN: Android NutritionScreen.kt `SAVED_MEAL_WAITING`.
+let SAVED_MEAL_WAITING = "A saved meal is still syncing, so these totals may not include it yet."
+
 /// Compact today's-nutrition summary for one member — calories vs goal, macro
 /// lines, and a couple of recent days — for the person-screen Nutrition section.
 /// Reuses [MacroLine] and the daily sums so it stays in lockstep with the full
@@ -1331,6 +1349,9 @@ private struct FoodEntryRow: View {
 /// back the food-entries fetch reaches (via [trendDays]).
 private struct NutritionTrendCard: View {
     let entries: [FoodEntryOut]
+    /// False when the food for every day of the window could not be read.
+    let known: Bool
+    let loading: Bool
     let endDay: String
     let trendDays: Int
     let range: TimeRangeSel
@@ -1340,12 +1361,16 @@ private struct NutritionTrendCard: View {
 
     init(
         entries: [FoodEntryOut],
+        known: Bool,
+        loading: Bool,
         endDay: String,
         trendDays: Int,
         range: TimeRangeSel,
         onRangeChange: @escaping (TimeRangeSel) -> Void
     ) {
         self.entries = entries
+        self.known = known
+        self.loading = loading
         self.endDay = endDay
         self.trendDays = trendDays
         self.range = range
@@ -1379,7 +1404,9 @@ private struct NutritionTrendCard: View {
             TimeRangeChips(value: range, onChange: onRangeChange)
             Spacer().frame(height: 8)
 
-            if !values.contains(where: { $0 > 0 }) {
+            if !known {
+                MutedText(loading ? "Loading…" : "Food trend unknown. Food for some of these days couldn't be loaded.")
+            } else if !values.contains(where: { $0 > 0 }) {
                 BlurredPreview(
                     title: "Nothing logged yet",
                     description: "Log food to see your trend over this window — it fills in like the preview behind this.",
@@ -1629,11 +1656,17 @@ private func trimNum(_ d: Double) -> String {
         : String(d)
 }
 
-/// Selected ml custom-scale subtotal; absent/incompatible days stay unavailable. TWIN: Android.
-func hydrationDailyMl(_ rows:[MeasurementOut]) -> Double? {
-    let values=rows.compactMap { hydrationMl($0) }
-    return values.isEmpty ? nil : values.reduce(0,+)
+/// One day's readings → its total, from one automatic source (ADR-0076); nil without a usable one.
+private func dayTotal(_ rows: [MeasurementOut], _ amount: (MeasurementOut) -> Double?) -> Double? {
+    let values = countedInDayTotal(rows.filter { amount($0) != nil }) { _ in "" }.compactMap(amount)
+    return values.isEmpty ? nil : values.reduce(0, +)
 }
+
+/// One day's water in the ml custom scale; absent/incompatible days stay unavailable. TWIN: web nutrition.ts ↔ Android.
+func hydrationDailyMl(_ rows: [MeasurementOut]) -> Double? { dayTotal(rows, hydrationMl) }
+
+/// One day's kcal burned. TWIN: web nutrition.ts ↔ Android.
+func expendedDailyKcal(_ rows: [MeasurementOut]) -> Double? { dayTotal(rows, expendedEnergyKcal) }
 
 /// Canonical known energy and the selected custom kcal scale. TWIN: web nutrition.ts ↔ Android.
 func expendedEnergyKcal(_ m:MeasurementOut) -> Double? {

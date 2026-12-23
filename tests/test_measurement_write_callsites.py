@@ -212,6 +212,7 @@ REFERENCES = {
     "app.services.measurement_compaction:_compact_group",
     "app.services.measurement_compaction:_sibling_chunks",
     "app.services.measurement_export:_write_chunks",
+    "app.services.measurement_index:_chunks_for",
     "app.services.newborn:create_newborn_log",
     "app.services.nutrition:create_food_entries_bulk",
     "app.services.nutrition:create_food_entries_bulk._encrypt_all",
@@ -233,8 +234,6 @@ REFERENCES = {
     "app.services.sharing:_encrypt_shared_record",
     # An existing share's payload re-encrypted under its own CEK after a record edit.
     "app.services.sharing:refresh_record_shares",
-    # Sleep payload re-encryption by the sleep-semantics repair.
-    "app.services.sleep_semantics_repair:repair_sleep_semantics_batch",
     # Supplement metadata reads that defer(Supplement.payload_ciphertext).
     "app.services.caregiver:find_adherence_drops",
     "app.services.caregiver:members_needing_attention",

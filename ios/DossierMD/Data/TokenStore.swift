@@ -351,6 +351,13 @@ final class TokenStore: @unchecked Sendable {
     /// app lock and new tokens for the same person, so a long health upload still finishes for them.
     func loginGeneration() -> Int { mutation { loginCount } }
 
+    /// Here and not in [onSessionEnding]: an ending that is called off keeps the new phrase, which
+    /// may already be the family's only one. Caller holds sessionMutationLock.
+    private func loginEnded() {
+        loginCount += 1
+        FamilyKeyChange.shared.forget()
+    }
+
     /// Runs [publish] only while [expected] is still the login; throws once it has ended.
     func withLogin(_ expected: Int, _ publish: () throws -> Void = {}) throws {
         try mutation {
@@ -492,19 +499,26 @@ final class TokenStore: @unchecked Sendable {
     /// a restart: the server then hands this device the session the change issued, or rules the
     /// change out. Nil when the login moved on or an earlier change is unsettled; a failed write
     /// throws. Nothing was sent then.
-    /// Twin: Android `TokenStore.beginPasswordChange`.
-    func beginPasswordChange(_ owner: RefreshOwner) async throws -> String? {
-        guard pendingPasswordChange() == nil else { return nil } // its outcome is still unknown
+    /// Twin: Android `TokenStore.beginChange`.
+    func beginChange(_ owner: RefreshOwner) async throws -> String? {
+        guard pendingChange() == nil else { return nil } // its outcome is still unknown
         let id = try requestIdFactory()
         return try await editRecord(owner) { $0.pending_change_id = id } ? id : nil
     }
 
     /// DossierMD refused the change `id`: nothing was saved, so nothing needs settling.
-    func dropPasswordChange(_ owner: RefreshOwner, _ id: String) async throws {
+    func dropChange(_ owner: RefreshOwner, _ id: String) async throws {
         _ = try await editRecord(owner) { if $0.pending_change_id == id { $0.pending_change_id = nil } }
     }
 
-    func pendingPasswordChange() -> String? { mutation { (try? currentRecord())?.pending_change_id } }
+    func pendingChange() -> String? { mutation { (try? currentRecord())?.pending_change_id } }
+
+    /// Put the family keys now in memory behind the app lock too: they are sealed with the login's
+    /// record. False when there is no unlocked login. TWIN: Android `resealVaultCustody`.
+    func resealVaultCustody() async throws -> Bool {
+        guard let owner = refreshOwner() else { return false }
+        return try await editRecord(owner) { _ in }
+    }
 
     /// Rewrite the record of `owner`'s login under its seal. A refresh that rotated it meanwhile
     /// only means "read it again", as in ``publishCredentialPair(before:pair:)``.
@@ -526,7 +540,7 @@ final class TokenStore: @unchecked Sendable {
 
     /// The password change sent from `owner`'s session is over. If it `published` its pair the
     /// refusal held meanwhile was for the revoked tokens it replaced, and is dropped, as it is for a
-    /// password change with no known outcome (``pendingPasswordChange()``); otherwise it
+    /// password change with no known outcome (``pendingChange()``); otherwise it
     /// is applied now, through [rejectRefresh], which re-checks that its owner is still the live
     /// session. Twin: Android `TokenStore.endCredentialChange`.
     func endCredentialChange(_ owner: RefreshOwner, published: Bool) {
@@ -537,7 +551,7 @@ final class TokenStore: @unchecked Sendable {
         let deferred = deferredRefusal
         deferredRefusal = nil
         sessionMutationLock.unlock()
-        if !published, let deferred, pendingPasswordChange() == nil { rejectRefresh(deferred.owner, deferred.refusal) }
+        if !published, let deferred, pendingChange() == nil { rejectRefresh(deferred.owner, deferred.refusal) }
     }
 
     /// Publish the pair a password change minted into the session that sent it (`before`, read
@@ -805,6 +819,16 @@ final class TokenStore: @unchecked Sendable {
     private var credentialsLoaded = false
     private var credentialsUnavailable = false
     private var credentialDeviceLocked = false
+    // A session that ended while its stored credential could not be removed: that credential's
+    // fingerprint, or ``anyCredential`` when it could not be read. Every read of the store tries the
+    // removal again first (``readItem(_:)``), so it is never opened again, and a session stored since
+    // is left alone. Kept outside the Keychain, which is what failed, so that it outlives the process.
+    // TWIN: Android `condemned`.
+    private var condemned: String? {
+        get { defaults.string(forKey: "session_removal_pending") }
+        set { defaults.set(newValue, forKey: "session_removal_pending") }
+    }
+    private static let anyCredential = "any"
 
     // TWIN: Android credentialFailureMessage. Keep both copy lines byte-identical.
     func credentialFailureMessage() -> String {
@@ -858,6 +882,7 @@ final class TokenStore: @unchecked Sendable {
     private func readItem(_ account: String) throws -> String? {
         do {
             try beforeCredentialRead()
+            try finishRemoval()
             switch credentialReader(account) {
             case let .present(data):
                 guard let value = String(data: data, encoding: .utf8) else { throw CredentialStorageError() }
@@ -943,13 +968,13 @@ final class TokenStore: @unchecked Sendable {
                 }
                 if raw == nil { return loadCredentials() }
                 let live = try currentRecord()
-                if credentialsUnavailable { return .unavailable }
+                if credentialsUnavailable { return failedLoad() }
                 if let live { return live.access_token == nil ? .refreshOnly(ownerOf(live)) : .present(ownerOf(live)) }
                 return loadCredentials()
             } catch {
                 noteCredentialFailure(error)
                 credentialsUnavailable = true
-                return .unavailable
+                return failedLoad()
             }
         }
     }
@@ -988,7 +1013,7 @@ final class TokenStore: @unchecked Sendable {
             } catch {
                 noteCredentialFailure(error)
                 credentialsLoaded = true; credentialsUnavailable = true
-                return .unavailable
+                return failedLoad()
             }
         }
     }
@@ -1244,17 +1269,42 @@ final class TokenStore: @unchecked Sendable {
         }
     }
 
-    func save(_ tokens: TokenPair) throws {
+    /// A new sign-in. Refreshes and password changes keep their login: ``publishPair``.
+    ///
+    /// `login` is the login the round began under, read before its first request: an answer that
+    /// lands after another login began or ended is refused with `CancellationError`. Whatever an
+    /// earlier login left on the phone goes first, so nothing carries over; a duress unlock is the
+    /// one session end that leaves it there. Returns the login this one is.
+    /// TWIN: Android TokenStore.save.
+    @discardableResult func save(_ tokens: TokenPair, login: Int? = nil) throws -> Int {
         try mutation {
+            if let login { try withLogin(login) }
             let next = try CredentialRecord.fromPair(tokens, apiBase: apiBase())
-            let raw = try writeCredentials(StoredCredentials(mode: "none", payload: next.encode(includeAccess: true)), durableTransition: {
-                reminderPublication.retireIdentity()
-                retireDurableIdentity()
-            })
+            // "Any" must not come to mean the session about to be stored.
+            if condemned == Self.anyCredential { condemned = try readableFingerprint() }
+            loginEnded()
+            // Before the credential: a stop in between leaves the old login with less, never the new
+            // one with something of the old.
+            wipeLogin(newSignIn: true)
+            var written = false
+            let raw: String
+            do {
+                raw = try writeCredentials(StoredCredentials(mode: "none", payload: next.encode(includeAccess: true)), durableTransition: {
+                    written = true
+                    condemned = nil
+                    reminderPublication.retireIdentity()
+                    retireDurableIdentity()
+                })
+            } catch {
+                // Written but not confirmed: a sign-in that failed must leave no session behind.
+                if written { clearValue() }
+                throw error
+            }
             record = next; installedItem = raw
             credentialsLoaded = true; credentialsUnavailable = false
             biometricMode = false; pinMode = false
             AppLock.deleteKey()
+            return loginCount
         }
     }
 
@@ -1264,28 +1314,78 @@ final class TokenStore: @unchecked Sendable {
         clearValue()
     }
 
+    /// ``clear()``, only while `login` is still the current one. False, and nothing cleared, otherwise.
+    /// TWIN: Android TokenStore.clearLogin.
+    func clearLogin(_ login: Int) -> Bool {
+        if loginGeneration() != login { return false }
+        notifySessionEnding()
+        return mutation {
+            if loginCount != login { return false }
+            clearValue()
+            return true
+        }
+    }
+
     /// Caller holds sessionMutationLock and has already fired the session-ending hook.
     private func clearValue() {
         reminderPublication.retireIdentity()
         bumpGeneration()
-        loginCount += 1
+        loginEnded()
+        record = nil; installedItem = nil
+        biometricMode = false
+        pinMode = false
+        AppLock.deleteKey()
+        condemned = removeCredentials() ? nil : storedFingerprint() ?? Self.anyCredential
+        credentialsLoaded = true; credentialsUnavailable = condemned != nil
+        wipeLogin()
+    }
+
+    private func storedFingerprint() -> String? {
+        guard case let .present(data) = credentialReader(credentialKey) else { return nil }
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The store failed. When what it holds is an ended session still to be removed, nobody is
+    /// signed in. TWIN: Android failedLoad.
+    private func failedLoad() -> CredentialLoadState {
+        guard let ended = condemned, let stored = try? readableFingerprint() ?? ended,
+              ended == Self.anyCredential || stored == ended else { return .unavailable }
+        return .absent
+    }
+
+    private func finishRemoval() throws {
+        guard let ended = condemned else { return }
+        // A sign-in stored since is another credential, and stays.
+        if try ended == Self.anyCredential || (readableFingerprint() ?? ended) == ended {
+            guard removeCredentials() else { throw CredentialStorageError() }
+        }
+        condemned = nil
+    }
+
+    /// Nil only when nothing is stored: an item that cannot be read may be a newer sign-in.
+    private func readableFingerprint() throws -> String? {
+        if credentialReader(credentialKey) == .absent { return nil }
+        guard let stored = storedFingerprint() else { throw CredentialStorageError() }
+        return stored
+    }
+
+    /// Every slot is tried; false when one could not be removed.
+    private func removeCredentials() -> Bool {
+        ([credentialKey] + legacyAccounts).map(credentialRemover).allSatisfy { $0 }
+    }
+
+    /// What one login leaves on the phone besides its credential. Shared by sign-out and ``save(_:login:)``.
+    private func wipeLogin(newSignIn: Bool = false) {
         // The device-local copies of DECRYPTED content go with the session — the twin of web
         // `clearTokens()` → `clearLocalPHI()` and of Android `TokenStore.clear()`. Signing out
         // (or a rejected session, via `clearBlocking()`) must not leave an in-progress workout
         // in plaintext for the next person holding the phone.
         WidgetSnapshotStore.clear()
         LocalPHI.clearAll()
-        record = nil; installedItem = nil
-        credentialsLoaded = true; credentialsUnavailable = false
-        biometricMode = false
-        pinMode = false
-        AppLock.deleteKey()
-        // Drop the on-device CGM credential key too (its sealed blob is wiped below).
+        // The on-device CGM credentials and the key that seals them.
         CgmCrypto.deleteKey()
-        VaultCustody.clearAll()
-        for account in [credentialKey, accessKey, refreshKey, encRefreshKey, encRefreshPinKey, duressSealKey, cgmCredsKey] {
-            KeychainStore.remove(account)
-        }
+        KeychainStore.remove(cgmCredsKey)
+        VaultCustody.clearAll(newSignIn: newSignIn)
         // Mirror the Android dataStore.clear(): every session pref goes. The server URL
         // is deliberately NOT here (Network owns it — logging out keeps the server), and neither
         // are the `bg_*` Data & background settings — device data policy, not session state, so
@@ -1523,7 +1623,7 @@ final class TokenStore: @unchecked Sendable {
         mutation {
             reminderPublication.retireIdentity(keepingNeutralDoses: !sessionEnding)
             bumpGeneration()
-            if sessionEnding { loginCount += 1 }
+            if sessionEnding { loginEnded() }
             record = nil
             VaultCustody.lockInMemory()
         }

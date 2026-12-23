@@ -46,7 +46,7 @@ class AuthRefreshCooldownTest {
             }
         }
         val service = Retrofit.Builder().baseUrl(server.url("/"))
-            .addConverterFactory(GsonConverterFactory.create()).build().create(ApiService::class.java)
+            .addConverterFactory(GsonConverterFactory.create(AppGson)).build().create(ApiService::class.java)
         val repo = DossierMDRepository(service, tokens, HealthConnectManager(context),
             refreshClients = Network.build(tokens, server.url("/").toString()))
         runBlocking { tokens.save(TokenPair("old-access", "old-refresh")) }
@@ -99,7 +99,7 @@ class AuthRefreshCooldownTest {
         val tokens = TokenStore(context, apiBase = { server.url("/").toString() }, retryClock = { 1_000.0 })
         server.enqueue(MockResponse().setResponseCode(429).setHeadersDelay(200, TimeUnit.MILLISECONDS)
             .setHeader("Retry-After", "120").setHeader("Content-Type", "application/json").setBody("{}"))
-        val service = Retrofit.Builder().baseUrl(server.url("/")).addConverterFactory(GsonConverterFactory.create())
+        val service = Retrofit.Builder().baseUrl(server.url("/")).addConverterFactory(GsonConverterFactory.create(AppGson))
             .build().create(ApiService::class.java)
         runBlocking { tokens.save(TokenPair("old-access", "old-refresh")) }
         Network.build(tokens, server.url("/").toString())
@@ -156,7 +156,7 @@ class AuthRefreshCooldownTest {
         val client = okhttp3.OkHttpClient.Builder().authenticator(auth).addInterceptor { chain ->
             chain.proceed(chain.request().newBuilder().header("Authorization", "Bearer old-access").build())
         }.build()
-        val api = Retrofit.Builder().baseUrl(server.url("/")).client(client).addConverterFactory(GsonConverterFactory.create())
+        val api = Retrofit.Builder().baseUrl(server.url("/")).client(client).addConverterFactory(GsonConverterFactory.create(AppGson))
             .build().create(ApiService::class.java)
         runBlocking { tokens.save(TokenPair("old-access", "old-refresh")) }
         val pool = Executors.newSingleThreadExecutor()
@@ -191,7 +191,7 @@ class AuthRefreshCooldownTest {
                     .setBody("""{"access_token":"fresh-access","refresh_token":"fresh-refresh","token_type":"bearer"}""")
             }
         }
-        val service = Retrofit.Builder().baseUrl(server.url("/")).addConverterFactory(GsonConverterFactory.create())
+        val service = Retrofit.Builder().baseUrl(server.url("/")).addConverterFactory(GsonConverterFactory.create(AppGson))
             .build().create(ApiService::class.java)
         val repo = DossierMDRepository(service, tokens, HealthConnectManager(context),
             refreshClients = Network.build(tokens, server.url("/").toString()))
@@ -269,7 +269,7 @@ class AuthRefreshCooldownTest {
                     .setBody("""{"access_token":"fresh-$number-access","refresh_token":"fresh-$number-refresh","token_type":"bearer"}""")
             }
         }
-        val service = Retrofit.Builder().baseUrl(server.url("/")).addConverterFactory(GsonConverterFactory.create())
+        val service = Retrofit.Builder().baseUrl(server.url("/")).addConverterFactory(GsonConverterFactory.create(AppGson))
             .build().create(ApiService::class.java)
         val repo = DossierMDRepository(service, tokens, HealthConnectManager(context),
             refreshClients = Network.build(tokens, server.url("/").toString()))

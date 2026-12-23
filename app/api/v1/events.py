@@ -29,7 +29,7 @@ async def list_events(
     caller: ApiCaller = Depends(require_scope("events:read")),
     session: AsyncSession = Depends(get_session),
 ) -> list[EventOut]:
-    events = await schedule_api._list_calendar_events(
+    events = await schedule_api.read_calendar_events(
         family_id=caller.family_id,
         member_id=member_id,
         event_status=status_filter,

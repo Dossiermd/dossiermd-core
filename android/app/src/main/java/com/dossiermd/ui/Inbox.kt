@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.EventCreate
 import com.dossiermd.data.InboxCountsOut
 import com.dossiermd.data.InboxFileAppointment
@@ -17,7 +18,6 @@ import com.dossiermd.data.MedicalExpenseCreate
 import com.dossiermd.data.MedicalExpenseOut
 import com.dossiermd.data.SupplementCreate
 import com.dossiermd.data.SupplementOut
-import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonNull
@@ -105,8 +105,14 @@ fun proposalKindLabel(kind: String): String = when (kind) {
 /** TWIN: web/src/lib/inbox.ts ↔ this file ↔ ios/DossierMD/UI/Inbox.swift. */
 fun proposalZoneNote(tz: String?, accountTz: String?): String? {
     if (tz.isNullOrBlank() || accountTz.isNullOrBlank() || tz == accountTz) return null
-    return "${tz.substringAfterLast('/').replace('_', ' ')} time"
+    return "${zoneCity(tz)} time"
 }
+
+private fun zoneCity(tz: String): String = tz.substringAfterLast('/').replace('_', ' ')
+
+/** The editor's switch that gives a reminder without a zone the account's.
+ *  TWIN: web/src/lib/zoneNote.ts ↔ iOS UI/Inbox.swift. */
+fun adoptZoneLabel(accountTz: String): String = "Use ${zoneCity(accountTz)} time"
 
 /** The "N forwarded emails to file" line; null when nothing is waiting. */
 fun homeInboxLine(n: Int): String? = when {
@@ -544,8 +550,8 @@ fun inboxEmailDate(sentAt: String?, receivedAt: String?, zone: java.time.ZoneId 
     (isoToEpochMs(sentAt) ?: isoToEpochMs(receivedAt))
         ?.let { java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toString() }
 
-// Default Gson: a record's null fields stay out of its tree, so only what a change sets lays over it.
-private val overlayGson = Gson()
+// Nulls left out: a record's null fields stay out of its tree, so only what a change sets lays over it.
+private val overlayGson = AppGson
 
 /** [record] as wire JSON, as this client holds it: what an update's change set is computed against
  *  ([changedFields]). A field it holds as null is left out, which [changedFields] reads as null. */

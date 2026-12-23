@@ -299,10 +299,6 @@ def _destination_dict(d: Destination) -> dict:
     }
 
 
-def get_destination(key: str) -> Destination | None:
-    return _BY_KEY.get(key)
-
-
 def catalog_payload() -> dict:
     return {
         "disclaimer": DISCLAIMER,

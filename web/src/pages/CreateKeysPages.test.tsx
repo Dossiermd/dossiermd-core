@@ -331,7 +331,8 @@ describe("TreatmentsPage", () => {
     const [trigger] = await screen.findAllByRole("button", { name: /add treatment/i });
     fireEvent.click(trigger);
     fireEvent.change(within(dialog()).getByLabelText("Regimen"), { target: { value: "FOLFOX" } });
-    const submit = within(dialog()).getByRole("button", { name: /add treatment/i });
+    const submit = within(dialog()).getByRole("button", { name: /add treatment/i }) as HTMLButtonElement;
+    await waitFor(() => expect(submit.disabled).toBe(false));
 
     fireEvent.click(submit);
     await calledTimes(api.createTreatmentCycle, 1);
@@ -348,7 +349,10 @@ describe("TreatmentsPage", () => {
     const [trigger] = await screen.findAllByRole("button", { name: /add treatment/i });
     fireEvent.click(trigger);
     fireEvent.change(within(dialog()).getByLabelText("Regimen"), { target: { value: "FOLFOX" } });
-    return within(dialog()).getByRole("button", { name: /add treatment/i });
+    const submit = within(dialog()).getByRole("button", { name: /add treatment/i }) as HTMLButtonElement;
+    // Held until the family's "Private by default" has been read.
+    await waitFor(() => expect(submit.disabled).toBe(false));
+    return submit;
   };
 
   it("aNewTreatmentAfterASaveGetsANewKey", async () => {

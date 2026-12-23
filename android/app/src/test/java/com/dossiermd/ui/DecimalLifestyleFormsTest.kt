@@ -4,7 +4,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.*
 import com.dossiermd.data.offline.VaultDatasets
 import com.google.gson.JsonParser
@@ -73,7 +73,7 @@ class DecimalLifestyleFormsTest {
     // DECIMAL_FORM_CASE D16.alcohol
     @Test fun commaAndDotReachTheRealSaveAndMalformedNonblankBlocksTheRealSave() {
         val path = "members/mem-1/social-history"
-        val fixture = """{"smoking_status":"current","drug_use_notes":"Private fictional note"}"""
+        val fixture = """{"member_id":"mem-1","smoking_status":"current","drug_use_notes":"Private fictional note"}"""
         api.on("$base/$path", fixture).onMethod("$base/$path", "PUT", fixture)
         val scenario = mutableStateOf(0); val repo = api.repository()
         compose.renderScreen { key(scenario.value) { SocialHistorySection(repo, FAMILY_ID, "mem-1", true) } }
@@ -114,7 +114,7 @@ class DecimalLifestyleFormsTest {
     // DECIMAL_FORM_CASE D17.target
     @Test fun goalPreservesBothTargetWritesAndTheSelectedUnit() {
         val path = "members/mem-1/weight-goal"
-        val goal = """{"target_value":0.0000001,"unit":"lb","start_value":90,"start_date":"2026-10-01","active":true}"""
+        val goal = """{"member_id":"mem-1","target_value":0.0000001,"unit":"lb","start_value":90,"start_date":"2026-10-01","active":true}"""
         api.on("$base/$path", goal).onMethod("$base/$path", "PUT", goal)
             .onMethod("$base/metric-ranges", "PUT", """{"id":"r","member_id":"mem-1","metric_type":"weight","unit":"lb"}""")
         val scenario = mutableStateOf(0); val repo = api.repository()
@@ -170,7 +170,7 @@ class DecimalLifestyleFormsTest {
             field("Hours").assertTextContains(hours); field("Minutes").assertTextContains(minutes)
             val before = writes("sleep-entries/night").size
             replace("Hours", ""); replace("Minutes", "")
-            compose.onNodeWithText("Save", substring = false).assertIsNotEnabled(); tap("Save")
+            compose.onNodeWithText("Save", substring = false).assertIsNotEnabled().tapEvenIfDisabled()
             assertEquals(before, writes("sleep-entries/night").size)
             replace("Hours", hours); replace("Minutes", minutes)
             tap("Save")
@@ -205,7 +205,7 @@ class DecimalLifestyleFormsTest {
                 Triple("24", "1", ""), Triple("8", "0", "481"), Triple("0", "0", ""),
             )) {
                 replace("Hours", hours); replace("Minutes", minutes); replace("Time to fall asleep (min)", latency)
-                compose.onNodeWithText("Save", substring = false).assertIsNotEnabled(); tap("Save")
+                compose.onNodeWithText("Save", substring = false).assertIsNotEnabled().tapEvenIfDisabled()
                 assertEquals(before, writes("sleep-entries").size)
                 assertTrue(kotlinx.coroutines.runBlocking { queue.snapshot() }.isEmpty())
             }
@@ -213,7 +213,7 @@ class DecimalLifestyleFormsTest {
             // The default 23:00–07:00 night is at most nine hours, even across a DST change.
             for (latency in listOf("-0.5", "600")) {
                 replace("Time to fall asleep (min)", latency)
-                compose.onNodeWithText("Save", substring = false).assertIsNotEnabled(); tap("Save")
+                compose.onNodeWithText("Save", substring = false).assertIsNotEnabled().tapEvenIfDisabled()
                 assertEquals(before, writes("sleep-entries").size)
                 assertTrue(kotlinx.coroutines.runBlocking { queue.snapshot() }.isEmpty())
             }
@@ -269,7 +269,7 @@ class DecimalLifestyleFormsTest {
     // DECIMAL_FORM_CASE D21.bbt
     @Test fun cycleCommaIsNeverFilteredIntoDigits() {
         api.on("$base/cycle-logs", "[]").on("$base/pregnancies", "[]")
-            .on("$base/cycle-preference", "{}")
+            .on("$base/cycle-preference", """{"member_id":"mem-1"}""")
             .on("$base/usage", """{"default_private":true}""")
             .onMethod("$base/cycle-logs", "POST", """{"id":"c","member_id":"mem-1","logged_on":"2026-10-01","symptoms":[]}""")
         val repo = api.repository(); sessionRepo = repo; val vm = compose.loggedInTestViewModel(repo)
@@ -310,7 +310,7 @@ class DecimalLifestyleFormsTest {
             compose.awaitText("Edit night"); field("Time to fall asleep (min)").assertTextContains("6.2")
             val before = writes("sleep-entries/night").size
             replace("Time to fall asleep (min)", "-0.5")
-            compose.onNodeWithText("Save", substring = false).assertIsNotEnabled(); tap("Save")
+            compose.onNodeWithText("Save", substring = false).assertIsNotEnabled().tapEvenIfDisabled()
             assertEquals(before, writes("sleep-entries/night").size)
             replace("Time to fall asleep (min)", "6,2"); tap("Save")
             compose.waitUntil(10_000) { writes("sleep-entries/night").size == before + 1 }

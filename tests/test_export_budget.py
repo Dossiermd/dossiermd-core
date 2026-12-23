@@ -26,6 +26,7 @@ from app.deps import get_redis
 from app.main import app
 from tests.account_acceptance import valid_acceptance
 from tests.recent_auth_cases import proof_headers
+from tests.window_counter import CountsInWindow
 
 # `_throttle_export`'s per-user cap. A failing build is attempted one MORE time than this, so
 # the old charge-before-build code answers the last failing attempt with 429.
@@ -45,7 +46,7 @@ def _pin_clock(monkeypatch) -> None:
     monkeypatch.setattr(ratelimit, "time", clock)
 
 
-class _FakeRedis:
+class _FakeRedis(CountsInWindow):
     """The slice of the Redis API `rate_limit` and the refund use, over a plain dict."""
 
     def __init__(self) -> None:
@@ -92,43 +93,6 @@ class _BuildFailed(RuntimeError):
     connection, a decrypt error)."""
 
 
-class _ExpireFailureRedis(_FakeRedis):
-    def __init__(self, failures: int) -> None:
-        super().__init__()
-        self.failures = failures
-
-    async def expire(self, key: str, seconds: int, *, nx: bool = False) -> bool:
-        if self.failures:
-            self.failures -= 1
-            raise ConnectionError("injected EXPIRE failure")
-        return await super().expire(key, seconds, nx=nx)
-
-
-@pytest.mark.parametrize(
-    "is_demo, mode, windows",
-    [(False, "direct", [3600]), (True, "direct", [600, 3600]), (True, "unverified_proxy", [3600])],
-)
-async def test_successful_export_next_charge_repairs_missing_ttl(
-    monkeypatch, is_demo, mode, windows
-):
-    from app.config import get_settings
-
-    _pin_clock(monkeypatch)
-    monkeypatch.setattr(get_settings(), "client_ip_mode", mode)
-    fake = _ExpireFailureRedis(failures=len(windows))
-    current = SimpleNamespace(user=SimpleNamespace(is_demo=is_demo, id="successful-expiry-failure"))
-    request = Request({"type": "http", "client": ("203.0.113.7", 1234), "headers": []})
-    async with data_api._export_budget(current, request, fake):
-        pass
-    assert sorted(fake.counts.values()) == [1] * len(windows)
-    assert fake.expiries == {}
-
-    async with data_api._export_budget(current, request, fake):
-        pass
-    assert sorted(fake.counts.values()) == [2] * len(windows)
-    assert sorted([await fake.ttl(key) for key in fake.counts]) == windows
-
-
 @pytest.mark.parametrize(
     "is_demo, mode",
     [(False, "direct"), (True, "direct"), (True, "unverified_proxy")],
@@ -152,37 +116,9 @@ async def test_successful_export_next_charge_preserves_healthy_ttl(monkeypatch, 
     assert [await fake.ttl(key) for key in fake.counts] == [17] * len(fake.counts)
 
 
-@pytest.mark.parametrize(
-    "is_demo, mode, windows",
-    [(False, "direct", [3600]), (True, "direct", [600, 3600]), (True, "unverified_proxy", [3600])],
-)
-@pytest.mark.parametrize("retained", [0, 1])
-async def test_expire_failure_keeps_export_charge_refundable_and_repairs_ttl(
-    monkeypatch, is_demo, mode, windows, retained
-):
-    from app.config import get_settings
-
-    _pin_clock(monkeypatch)
-    monkeypatch.setattr(get_settings(), "client_ip_mode", mode)
-    fake = _ExpireFailureRedis(failures=len(windows) * (retained + 1))
-    current = SimpleNamespace(user=SimpleNamespace(is_demo=is_demo, id="expiry-failure"))
-    request = Request({"type": "http", "client": ("203.0.113.7", 1234), "headers": []})
-    if retained:
-        async with data_api._export_budget(current, request, fake):
-            pass
-    with pytest.raises(_BuildFailed):
-        async with data_api._export_budget(current, request, fake):
-            assert sorted(fake.counts.values()) == [retained + 1] * len(windows)
-            assert fake.expiries == {}  # INCR succeeded, but every initial EXPIRE failed.
-            raise _BuildFailed("build died after EXPIRE failed")
-    assert sorted(fake.counts.values()) == [retained] * len(windows)
-    assert set(fake.expiries) == set(fake.counts)
-    assert sorted(fake.expiries.values()) == windows
-
-
 async def test_export_refund_does_not_extend_a_healthy_ttl(monkeypatch):
     _pin_clock(monkeypatch)
-    fake = _ExpireFailureRedis(failures=0)
+    fake = _FakeRedis()
     key = f"rl:dataexport:user:healthy-ttl:{_PINNED_NOW // 3600}"
     fake.counts[key] = 1
     fake.expiries[key] = 17
@@ -449,7 +385,7 @@ async def test_a_saturated_kdf_lane_refuses_a_protected_archive_before_any_build
     try:
         resp = await client.get(
             f"/families/{unit}/archive",
-            headers={**headers, "X-Archive-Passphrase": "correct horse battery"},
+            headers={**headers, "X-Archive-Passphrase": "correct-horse-battery"},
         )
     finally:
         stop.set()

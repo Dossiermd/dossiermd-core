@@ -3,14 +3,14 @@ package com.dossiermd.ui
 import android.os.Looper
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.TokenPair
 import com.dossiermd.data.TokenStore
+import com.dossiermd.data.offline.OfflineVault
 import java.lang.management.ManagementFactory
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -44,7 +44,10 @@ import org.robolectric.annotation.GraphicsMode
 class WorkoutEditorSessionMonitorTest {
     @get:Rule val compose = createComposeRule()
     private lateinit var api: FakeApi
+    @get:Rule val tmp = org.junit.rules.TemporaryFolder()
     private lateinit var repo: DossierMDRepository
+    private lateinit var vault: OfflineVault
+    private val key = javax.crypto.spec.SecretKeySpec(ByteArray(32) { 7 }, "AES")
     private val context get() = RuntimeEnvironment.getApplication()
     private val draft = WorkoutDraftData(FAMILY_ID, "mem-1", "2026-09-17", title = "Evening strength",
         exercises = listOf(WorkoutDraftExercise(name = "Squat", sets = listOf(WorkoutDraftSet(completed = true, weight = "40", reps = "8")))),
@@ -54,7 +57,8 @@ class WorkoutEditorSessionMonitorTest {
         OfflineState.markOnline()
         runBlocking { WorkoutDraftStore.clear(context) }
         api = FakeApi()
-        repo = api.repository()
+        vault = OfflineVault(tmp.root, { key }).also { it.setActiveScope("user-1", FAMILY_ID) }
+        repo = api.repository(vault)
         runBlocking { repo.tokens.save(TokenPair("access-user-1", "refresh-user-1")) }
     }
 
@@ -148,7 +152,7 @@ class WorkoutEditorSessionMonitorTest {
     @Test fun aDraftDiscardedWhileTheAutosaveWaitedOnItsOwnerIsNotWrittenBack() {
         render()
         awaitSavedDraftTitle("Evening strength")
-        val lock = sessionMonitor(repo.tokens)
+        val lock = queueMonitor()
         val release = holdMonitor(lock)
         try {
             compose.onNode(hasSetTextAction() and hasText("Evening strength")).performTextReplacement("Morning strength")
@@ -173,7 +177,7 @@ class WorkoutEditorSessionMonitorTest {
      * Holding the monitor through several pauses in typing parks ONE IO thread, not one per pause.
      *
      * Cancelling a coroutine cannot free a thread blocked entering a monitor, so it looked as if
-     * every pause would park another IO thread behind a long hold (a sign-out's DataStore edits) —
+     * every pause would park another IO thread behind a long hold (a sign-out's wipe) —
      * the saturation `TokenStore`'s own kdoc warns about. It does not, because `collectLatest`
      * cancels AND JOINS the previous autosave before starting the next (kotlinx.coroutines
      * `ChannelFlowTransformLatest`), and the parked one cannot finish until its check returns. This
@@ -183,7 +187,7 @@ class WorkoutEditorSessionMonitorTest {
     @Test fun pausesInTypingWhileTheMonitorIsHeldParkOneOwnerCheck() {
         render()
         awaitSavedDraftTitle("Evening strength")
-        val lock = sessionMonitor(repo.tokens)
+        val lock = queueMonitor()
         val release = holdMonitor(lock)
         var parked = 0
         try {
@@ -202,7 +206,7 @@ class WorkoutEditorSessionMonitorTest {
             }
         } finally { release() }
 
-        Assert.assertEquals("Each pause in typing parked another IO thread on TokenStore's monitor", 1, parked)
+        Assert.assertEquals("Each pause in typing parked another IO thread on the vault's queue monitor", 1, parked)
         // And the newest text is still what gets saved once the monitor frees.
         awaitSavedDraftTitle("Morning legs")
     }
@@ -222,7 +226,7 @@ class WorkoutEditorSessionMonitorTest {
         val release = CountDownLatch(1)
         Thread { synchronized(lock) { held.countDown(); release.await(20, TimeUnit.SECONDS) } }
             .apply { isDaemon = true; start() }
-        check(held.await(5, TimeUnit.SECONDS)) { "could not take the session monitor" }
+        check(held.await(5, TimeUnit.SECONDS)) { "could not take the monitor" }
         return { release.countDown() }
     }
 
@@ -230,6 +234,10 @@ class WorkoutEditorSessionMonitorTest {
      *  the store deliberately exposes no way to hold it — and holding the REAL one is the point. */
     private fun sessionMonitor(tokens: TokenStore): Any =
         TokenStore::class.java.getDeclaredField("sessionMutationLock").apply { isAccessible = true }.get(tokens)!!
+
+    /** The monitor the autosave's owner check enters to compare the login's queue. */
+    private fun queueMonitor(): Any =
+        OfflineVault::class.java.getDeclaredField("queueMembership").apply { isAccessible = true }.get(vault)!!
 
     /** Samples the main thread's state and records whether it was ever blocked on [lock]. */
     private class MainThreadMonitorWatch(private val lock: Any) : AutoCloseable {
@@ -255,7 +263,7 @@ class WorkoutEditorSessionMonitorTest {
             val held = CountDownLatch(1)
             val holder = Thread { synchronized(lock) { held.countDown(); Thread.sleep(millis) } }
                 .apply { isDaemon = true; start() }
-            check(held.await(5, TimeUnit.SECONDS)) { "could not take the session monitor" }
+            check(held.await(5, TimeUnit.SECONDS)) { "could not take the monitor" }
             return holder
         }
 

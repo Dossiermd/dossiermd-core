@@ -499,10 +499,14 @@ async def _seed(client, token, unit_id, self_id):
         },
         headers=h,
     )
-    # A cycle preference (Tier-0 expected lengths) so the predictor works from cycle 1.
+    # A cycle preference (Tier-0): expected lengths, and contraception that stops ovulation.
     await client.put(
         f"/families/{unit_id}/cycle-preference?member_id={self_id}",
-        json={"expected_cycle_length": 30, "expected_period_length": 6},
+        json={
+            "expected_cycle_length": 30,
+            "expected_period_length": 6,
+            "suppresses_ovulation": True,
+        },
         headers=h,
     )
     await client.put(
@@ -832,13 +836,15 @@ async def test_archive_round_trips_into_another_unit(client):
     # would push it back into every egress path.
     assert cyc[0]["exclude_from_processing"] is True
 
-    # The cycle preference (Tier-0 expected lengths) round-tripped, remapped to the new member.
+    # The cycle preference (Tier-0) round-tripped, remapped to the new member. Losing
+    # suppresses_ovulation would draw a fertile window for someone who has none.
     assert counts["cycle_preferences"] == 1
     imp_member = cyc[0]["member_id"]
     pref = (
         await client.get(f"/families/{unit2}/cycle-preference?member_id={imp_member}", headers=h2)
     ).json()
     assert pref["expected_cycle_length"] == 30 and pref["expected_period_length"] == 6
+    assert pref["suppresses_ovulation"] is True
 
     # The daily check-in round-tripped (Tier-1 stress/toggles, re-encrypted).
     assert counts["daily_checkins"] == 1
@@ -998,6 +1004,19 @@ async def test_event_recurrence_detail_round_trips(client):
         headers=h,
     )
     assert retake.status_code == 201, retake.text
+    for title, is_reminder in (("Do the stretches", True), ("Support group", False)):
+        r = await client.post(
+            f"/families/{unit_id}/events",
+            json={
+                "member_id": self_id,
+                "event_type": "other",
+                "is_reminder": is_reminder,
+                "title": title,
+                "scheduled_for": start.isoformat(),
+            },
+            headers=h,
+        )
+        assert r.status_code == 201, r.text
 
     archive = (
         await client.get(
@@ -1012,9 +1031,15 @@ async def test_event_recurrence_detail_round_trips(client):
         headers=h2,
     )
     assert imp.status_code == 200, imp.text
-    assert imp.json()["counts"]["events"] == 2
+    assert imp.json()["counts"]["events"] == 4
 
     events = (await client.get(f"/families/{unit2}/events", headers=h2)).json()
+    assert {e["title"]: e["is_reminder"] for e in events} == {
+        "Physio": False,
+        "Re-take PHQ-9": True,
+        "Do the stretches": True,
+        "Support group": False,
+    }
     physio = next(e for e in events if e["title"] == "Physio")  # decrypts under the new key
     assert physio["recurrence_weekdays"] == "0,2,4"
     assert physio["recurrence_until"] == (start + datetime.timedelta(days=60)).isoformat()
@@ -1565,7 +1590,7 @@ async def test_duplicate_guard_sees_through_the_passphrase_container(client):
     ).content
 
     wrapped = io.BytesIO()
-    archive_crypto.wrap_stream(io.BytesIO(archive), wrapped, "correct horse battery staple")
+    archive_crypto.wrap_stream(io.BytesIO(archive), wrapped, "correct-horse-battery-staple")
 
     token2, unit2, _ = await _ctx(client, "dupe-enc-dst@example.com")
     h2 = _auth(token2)
@@ -1579,7 +1604,7 @@ async def test_duplicate_guard_sees_through_the_passphrase_container(client):
     again = await client.post(
         f"/families/{unit2}/archive/import",
         files={"file": ("archive.zip.enc", wrapped.getvalue(), "application/octet-stream")},
-        headers={**h2, "X-Archive-Passphrase": "correct horse battery staple"},
+        headers={**h2, "X-Archive-Passphrase": "correct-horse-battery-staple"},
     )
     assert again.status_code == 409, again.text
     assert again.json()["detail"].startswith("archive_already_imported")
@@ -2377,12 +2402,10 @@ async def test_pg_archive_257_character_provenance_does_not_abort_import(pg_clie
     await _assert_archive_provenance_is_only_a_unit(pg_client)
 
 
-def schema3_measurement_entries():
+def measurement_archive_entries():
     from pathlib import Path
 
-    return json.loads(
-        (Path(__file__).parent / "fixtures/archive_schema3_measurements.json").read_text()
-    )
+    return json.loads((Path(__file__).parent / "fixtures/archive_measurements.json").read_text())
 
 
 def zip_entries(entries):
@@ -2416,23 +2439,12 @@ async def fixed_measurement_archive(family):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("version", [None, 1, 2, 3, 4])
-async def test_prepackage_measurement_archive_import_reexports_both_representations(
-    client, caplog, version
-):
+@pytest.mark.parametrize("forged", [False, True])
+async def test_measurement_archive_import_reexports_both_representations(client, caplog, forged):
     from tests.test_viewer_emit import shard_payload
 
-    entries = schema3_measurement_entries()
-    if version is None:
-        del entries["manifest.json"]["schema_version"]
-    else:
-        entries["manifest.json"]["schema_version"] = version
-    if version in (1, 2):
-        for member in entries["data/members.json"]:
-            member.pop("birth_date")
-        for row in entries["data/measurements.json"]:
-            row.pop("original_unit")
-    if version == 4:
+    entries = measurement_archive_entries()
+    if forged:
         entries["manifest.json"]["measurement_units"] = {"registry_version": 99}
         for row in entries["data/measurements.json"]:
             row.update(
@@ -2443,11 +2455,11 @@ async def test_prepackage_measurement_archive_import_reexports_both_representati
                 canonical_version=99,
             )
     originals = entries["data/measurements.json"]
-    token, family, _ = await _ctx(client, "schema4-import@example.com")
+    token, family, _ = await _ctx(client, "measurement-import@example.com")
     result = await client.post(
         f"/families/{family}/archive/import",
         headers=_auth(token),
-        files={"file": ("legacy.zip", zip_entries(entries), "application/zip")},
+        files={"file": ("archive.zip", zip_entries(entries), "application/zip")},
     )
     assert result.status_code == 200, result.text
     from app import db
@@ -2523,7 +2535,7 @@ async def test_prepackage_measurement_archive_import_reexports_both_representati
                 {**r, "source_id": None, "source_label": None} for r in rows
             ]
         if round_trip == 0:
-            token, family, _ = await _ctx(client, "schema4-second@example.com")
+            token, family, _ = await _ctx(client, "measurement-second@example.com")
             result = await client.post(
                 f"/families/{family}/archive/import",
                 headers=_auth(token),
@@ -2535,9 +2547,7 @@ async def test_prepackage_measurement_archive_import_reexports_both_representati
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("tamper", ["version", "scale"])
-async def test_schema4_descriptor_only_tamper_is_counted_without_trusting_it(
-    client, caplog, tamper
-):
+async def test_descriptor_only_tamper_is_counted_without_trusting_it(client, caplog, tamper):
     from app import db
     from app.audit.log import AUDIT_FIXED_REASON
     from app.models.audit import AuditAction, AuditLog
@@ -2547,7 +2557,7 @@ async def test_schema4_descriptor_only_tamper_is_counted_without_trusting_it(
         f"/families/{source}/archive/import",
         headers=_auth(token),
         files={
-            "file": ("legacy.zip", zip_entries(schema3_measurement_entries()), "application/zip")
+            "file": ("archive.zip", zip_entries(measurement_archive_entries()), "application/zip")
         },
     )
     assert result.status_code == 200, result.text
@@ -2610,21 +2620,31 @@ async def test_schema4_descriptor_only_tamper_is_counted_without_trusting_it(
 
 
 @pytest.mark.asyncio
-# Schema 6 is current (4 dataset omissions, 5 hub privacy, 6 canonical).
-@pytest.mark.parametrize("version", [0, -1, 7, 99, "4", True, None])
-async def test_unsupported_archive_schema_is_refused_before_writes(client, version):
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        *(("schema_version", v) for v in (0, 1, 3, 5, 7, "6", 6.0, True, None)),
+        # Without the exporter's promise about left-out private sources, nothing is imported.
+        *(("event_source_privacy", v) for v in (0, 2, "1", True, None)),
+        *(("format", v) for v in ("dossiermd.archive.v1", "dossiermd.archive", None)),
+    ],
+)
+async def test_unsupported_archive_is_refused_before_writes(client, key, value):
     from app import db
     from app.export.portable import import_portable_archive
     from app.models.family import FamilyMember
     from app.security.principal import Principal
     from app.tasks import InlineDispatcher
 
-    entries = schema3_measurement_entries()
-    entries["manifest.json"]["schema_version"] = version
+    entries = measurement_archive_entries()
+    if value is None:
+        del entries["manifest.json"][key]
+    else:
+        entries["manifest.json"][key] = value
     _, family, _ = await _ctx(client, "schema-refuse@example.com")
     async with db.SessionLocal() as session:
         before = set(await session.scalars(select(FamilyMember.id)))
-        with pytest.raises(ValueError, match="^Unsupported archive schema version\.$"):
+        with pytest.raises(ValueError, match=r"^Unsupported archive (format|schema version)\.$"):
             await import_portable_archive(
                 session,
                 uuid.UUID(family),
@@ -3049,8 +3069,8 @@ def test_readme_contents_counts_lab_panels():
         {
             "family": {"name": "Example"},
             "created_at": "2026-12-21",
-            "format": "dossiermd.archive.v1",
-            "schema_version": 1,
+            "format": "dossiermd.archive.v2",
+            "schema_version": 6,
             "counts": {
                 "members": 1,
                 "relationships": 0,

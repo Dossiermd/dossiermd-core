@@ -181,10 +181,10 @@ describe("help copy: phone twins", () => {
     }
   });
 
-  // Email in, Insurance and the two connection articles: the web links words inline where the phones show buttons, so an
+  // Email in, Insurance, the two connection articles and emergency access: the web links words inline where the phones show buttons, so an
   // inline link is part of its sentence. Every block of prose is still identical and in order; the
   // phones' buttons match each other, and the web's own buttons are among them in its order.
-  it.each(["email-in", "insurance-wallet", "connect-families", "link-relatives"])(
+  it.each(["email-in", "insurance-wallet", "connect-families", "link-relatives", "break-glass"])(
     "keeps every visible %s article block identical to both phone twins",
     (slug) => {
       // A step reads without its number, and a list item's paragraph is the item.

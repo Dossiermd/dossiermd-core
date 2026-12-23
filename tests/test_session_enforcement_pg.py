@@ -25,7 +25,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import (
     AuthSecurityNotice,
     AuthSession,
-    LegacyRefreshExchange,
     Notification,
     RefreshCredential,
     User,
@@ -33,7 +32,6 @@ from app.models import (
 )
 from app.models.audit import AuditAction, AuditLog
 from app.services import auth_security_notices as notices
-from app.services import legacy_sessions as legacy_core
 from app.services import sessions as core
 from app.services.api_key import lock_credential_user
 from tests.browser_session_cases import browser_case
@@ -44,9 +42,7 @@ from tests.test_session_enforcement_http import (
     NEW_PASSWORD,
     _auth,
     _claims,
-    _device_less_jwt,
     _expire_grace,
-    _legacy_config,
     _native,
     _refresh,
     _roomy_store_deadline,  # autouse: no test here is about the 1 s store deadline
@@ -946,126 +942,6 @@ async def test_http_lost_change_recovery_vs_the_change_itself(
         assert changed.status_code == (200 if first == "change" else 409)
 
 
-@pytest.mark.pg_race
-@pytest.mark.parametrize("held", [True, False], ids=["held", "free"])
-@pytest.mark.parametrize("same_digest", [True, False], ids=["same_digest", "distinct_digests"])
-async def test_http_concurrent_device_less_digests_cut_the_account_once(
-    pg_client, pg_race, enforced_mode, monkeypatch, held, same_digest
-):
-    settings = enforced_mode.settings
-    _legacy_config(settings, monkeypatch)
-    monkeypatch.setattr(settings, "session_mode", "prepare")
-    _, user = await _account(pg_client, "race-device-less")  # prepare: a JWT pair, no session
-    monkeypatch.setattr(settings, "session_mode", "enforce")
-    tokens = [_device_less_jwt(settings, user.id), _device_less_jwt(settings, user.id, days_ago=2)]
-    if same_digest:
-        tokens[1] = tokens[0]
-    try:
-        first, second = await race(
-            pg_race,
-            monkeypatch,
-            held,
-            lambda: _refresh(pg_client, tokens[0], request_id(1)),
-            lambda: _refresh(pg_client, tokens[1], request_id(2)),
-        )
-        snap = await snapshot(pg_race, user.id)
-        assert snap.tv == 1  # the first exchange cuts the version; nothing else bumps it
-        assert len(snap.chains) == 1 and len(snap.live) == 1
-        async with pg_race.observer() as s:
-            recorded = (
-                await s.scalars(
-                    select(LegacyRefreshExchange.secret_hash).where(
-                        LegacyRefreshExchange.session_id == snap.chains[0].id
-                    )
-                )
-            ).all()
-        if same_digest:
-            assert first.status_code == second.status_code == 200, (first.text, second.text)
-            assert first.json()["session_id"] == second.json()["session_id"]
-            assert first.json()["refresh_token"] == second.json()["refresh_token"]
-        else:
-            assert sorted([first.status_code, second.status_code]) == [200, 401]
-            loser = first if first.status_code == 401 else second
-            _refused(loser, "revoked")  # unidentified history died with the cut
-        assert len(recorded) == 1
-    finally:
-        async with pg_race.observer() as s:
-            await s.execute(
-                delete(LegacyRefreshExchange).where(
-                    LegacyRefreshExchange.secret_hash.in_(
-                        [legacy_core._legacy_digest(t) for t in tokens]
-                    )
-                )
-            )
-            await s.commit()
-
-
-@pytest.mark.pg_race
-@pytest.mark.parametrize("first", ["native", "browser"])
-async def test_http_native_and_browser_legacy_exchanges_admit_one_transport(
-    pg_race, monkeypatch, first
-):
-    """One historical token presented to /auth/refresh (native) and /auth/legacy-exchange
-    (browser) at once: the first commit records the digest for its transport; the other
-    transport is refused as revoked and creates nothing. Both orders, blocking edge observed."""
-    import app.api.auth as auth_api
-
-    async with browser_case(pg_race, legacy=True) as c:
-        now = c.core.now
-
-        class Frozen(datetime):
-            @classmethod
-            def now(cls, tz=None):
-                return now
-
-        # The native route reads the process clock and settings; align both with the case.
-        monkeypatch.setattr(auth_api, "datetime", Frozen)
-        monkeypatch.setattr(auth_api, "get_settings", lambda: c.settings)
-        legacy = await c.legacy_pair()
-        digest = legacy_core._legacy_digest(legacy)
-        await c.reserve()
-        native = AsyncClient(
-            transport=ASGITransport(app=c.app), base_url="https://app.eu.example.org"
-        )
-        requests = {
-            "native": lambda: native.post(
-                "/auth/refresh", json={"refresh_token": legacy, "request_id": request_id(41)}
-            ),
-            "browser": lambda: c.exchange(legacy, request_id(42)),
-        }
-        other = "browser" if first == "native" else "native"
-        try:
-            async with native:
-                answers = dict(
-                    zip(
-                        (first, other),
-                        await race(pg_race, monkeypatch, True, requests[first], requests[other]),
-                        strict=True,
-                    )
-                )
-            assert answers[first].status_code == 200, answers[first].text
-            _refused(answers[other], "revoked")
-            snap = await snapshot(pg_race, c.core.user_id)
-            [chain] = snap.chains
-            assert chain.transport == first and chain.revoked_at is None
-            assert [d.auth_epoch for d in snap.devices] == [1]  # one epoch advance
-            async with pg_race.observer() as s:
-                rows = (
-                    await s.execute(
-                        select(LegacyRefreshExchange.transport).where(
-                            LegacyRefreshExchange.secret_hash == digest
-                        )
-                    )
-                ).all()
-            assert [row.transport for row in rows] == [first]
-        finally:
-            async with pg_race.observer() as s:
-                await s.execute(
-                    delete(LegacyRefreshExchange).where(LegacyRefreshExchange.secret_hash == digest)
-                )
-                await s.commit()
-
-
 # --- The rollback floor on PostgreSQL -------------------------------------
 
 
@@ -1081,23 +957,3 @@ async def test_startup_cannot_reopen_prepare_over_opaque_sessions(pg_race):
             ):
                 await core.validate_session_startup(session, settings)
         assert (await c.read_session()).revoked_at is None
-
-
-@pytest.mark.pg_race
-async def test_startup_cannot_reopen_prepare_with_a_cutoff_after_pruning(pg_race):
-    from app.config import Settings
-
-    settings = Settings(
-        _env_file=None,
-        environment="development",
-        session_mode="prepare",
-        legacy_issuance_cutoff="2026-11-02T12:00:00Z",
-    )
-    async with pg_race.observer() as session:
-        # "Pruned" inside this transaction only: the guard sees no session row, and the
-        # rollback leaves the shared database untouched for other tests.
-        await session.execute(delete(AuthSession))
-        assert not await session.scalar(select(func.count()).select_from(AuthSession))
-        with pytest.raises(ValueError, match="prepare cannot serve enforced authentication state"):
-            await core.validate_session_startup(session, settings)
-        await session.rollback()

@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.TokenStore
 import com.dossiermd.health.HealthConnectManager
@@ -49,7 +50,7 @@ class ReadFailureTest {
     private val vault by lazy { OfflineVault(tmp.root) { SecretKeySpec(ByteArray(32), "AES") } }
     private val raw by lazy {
         Retrofit.Builder().baseUrl(server.url("/"))
-            .addConverterFactory(GsonConverterFactory.create()).build().create(ApiService::class.java)
+            .addConverterFactory(GsonConverterFactory.create(AppGson)).build().create(ApiService::class.java)
     }
     @Before fun online() = OfflineState.markOnline()
     @After fun reset() { OfflineState.markOnline(); server.shutdown() }
@@ -174,6 +175,41 @@ class ReadFailureTest {
         OfflineState.markOnline()
         server.enqueue(reply(500))
         assertEquals(listOf("saved-notification"), api.notifications("f").map { it.id }) // no observer: fallback unchanged
+    }
+
+    /** #1013: a saved copy that does not open is said to be unreadable, never "nothing saved" and
+     *  never an empty list, after a failed attempt and while known offline alike. */
+    @Test fun `a saved copy that cannot be opened is reported as unreadable`() = runBlocking {
+        vault.setActiveScope("u", "f")
+        val api = repositoryApi()
+        val unreadable = ReadFailure(ReadFailureKind.SAVED_COPY)
+        assertEquals("Couldn't reach DossierMD, and the copy saved on this device can't be opened. Try again when you're online.",
+            readFailureMessage(unreadable))
+        for (damage in listOf("bytes", "json")) {
+            if (damage == "json") vault.write("u", "f", VaultDatasets.NOTIFICATIONS, "not json")
+            else {
+                vault.write("u", "f", VaultDatasets.NOTIFICATIONS, "[]")
+                val file = tmp.root.walk().single { it.name == "${VaultDatasets.NOTIFICATIONS}.bin" }
+                file.writeBytes(file.readBytes().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() })
+            }
+            OfflineState.markOnline()
+            // DossierMD's own answer is the cause, and keeps its request ID; anything else was not reached.
+            server.enqueue(reply(500))
+            assertEquals(damage, ReadFailure(ReadFailureKind.SERVER, id), readFailure(runCatching { api.notifications("f") }.exceptionOrNull()))
+            OfflineState.markOnline()
+            server.enqueue(MockResponse().setResponseCode(502).setHeader("Content-Type", "text/html").setBody("proxy"))
+            assertEquals(damage, unreadable, readFailure(runCatching { api.notifications("f") }.exceptionOrNull()))
+            OfflineState.markOffline(null)
+            assertEquals(damage, unreadable, readFailure(runCatching { api.notifications("f") }.exceptionOrNull()))
+        }
+        // Measurements have their own reader. No file at all stays "no saved copy".
+        val repo = DossierMDRepository(raw, TokenStore(RuntimeEnvironment.getApplication()),
+            HealthConnectManager(RuntimeEnvironment.getApplication()), vault = vault)
+        assertNull(repo.cachedMeasurements("u", "f"))
+        vault.write("u", "f", VaultDatasets.MEASUREMENTS, "[]")
+        val file = tmp.root.walk().single { it.name == "${VaultDatasets.MEASUREMENTS}.bin" }
+        file.writeBytes(byteArrayOf(2, 0))
+        assertEquals(unreadable, readFailure(runCatching { repo.cachedMeasurements("u", "f") }.exceptionOrNull()))
     }
 
     @Test fun `overlapping notifications and measurements fallback never exchange references`() = runBlocking {

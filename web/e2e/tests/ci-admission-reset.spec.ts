@@ -19,11 +19,11 @@ test("CI admission setup rejects unsafe projects and failed Redis reset", async 
     process.env.E2E_BROWSER_PROJECT = "browser-gate-0-1";
     await expect(registerFreshUser({} as APIRequestContext))
       .rejects.toMatchObject({ status: 71 });
-    // Only this project's sign-up and patient browser-admission network buckets: never every limiter.
+    // Only this project's sign-up, key-read and patient browser-admission network buckets: never every limiter.
     const args = readFileSync(join(bin, "args"), "utf8").split("\n");
     expect(args.slice(0, 3)).toEqual(["compose", "-p", "browser-gate-0-1"]);
     expect(args.at(-2)).toBe(ADMISSION_RESET);
-    expect(ADMISSION_RESET).toBe('for p in "auth:v1:network:register:*" "rl:browser:user:network:*"; do redis-cli --scan --pattern "$p" | xargs -r redis-cli del >/dev/null; done');
+    expect(ADMISSION_RESET).toBe('for p in "auth:v1:network:register:*" "auth:v1:network:vault_epoch:*" "rl:browser:user:network:*"; do redis-cli --scan --pattern "$p" | xargs -r redis-cli del >/dev/null; done');
   } finally {
     if (project === undefined) delete process.env.E2E_BROWSER_PROJECT;
     else process.env.E2E_BROWSER_PROJECT = project;
@@ -50,7 +50,7 @@ test("portability admission reset accepts only a container id and targets db 15"
     const args = readFileSync(join(bin, "args"), "utf8").split("\n");
     expect(args.slice(0, 4)).toEqual(["exec", "0123456789abcdef", "sh", "-ec"]);
     expect(args.at(-2)).toBe(PORTABILITY_ADMISSION_RESET);
-    expect(PORTABILITY_ADMISSION_RESET).toBe('for p in "auth:v1:network:register:*" "rl:browser:user:network:*"; do redis-cli -n 15 --scan --pattern "$p" | xargs -r redis-cli -n 15 del >/dev/null; done');
+    expect(PORTABILITY_ADMISSION_RESET).toBe('for p in "auth:v1:network:register:*" "auth:v1:network:vault_epoch:*" "rl:browser:user:network:*"; do redis-cli -n 15 --scan --pattern "$p" | xargs -r redis-cli -n 15 del >/dev/null; done');
   } finally {
     if (container === undefined) delete process.env.E2E_PORTABILITY_REDIS_CONTAINER;
     else process.env.E2E_PORTABILITY_REDIS_CONTAINER = container;

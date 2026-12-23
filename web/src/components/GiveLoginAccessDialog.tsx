@@ -18,7 +18,7 @@ import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api"
 import { withSharingAuth } from "@/lib/useRecentAuth";
 import { useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { useAuth } from "@/providers/AuthProvider";
 import type { Invitation, Member } from "@/lib/types";
 
@@ -154,7 +154,7 @@ export function GiveLoginAccessDialog({ familyId, member, open: controlledOpen, 
                 />
               </Field>
               </fieldset>
-              <FormWriteError id="invite-write-error" write={write} onRetry={write.editsLocked ? write.retry : sendInvite} />
+              <FormWriteError id="invite-write-error" write={write} onRetry={write.retry} />
               {write.snapshot && !write.canRetry && !write.busy && <>
                 <Button type="button" variant="outline" onClick={() => setReviewed(true)}>I've checked invitations</Button>
                 {reviewed && <>
@@ -171,10 +171,7 @@ export function GiveLoginAccessDialog({ familyId, member, open: controlledOpen, 
         )}
       </DialogContent>
     </Dialog>
-    <ConfirmDialog open={confirmLeave} onOpenChange={setConfirmLeave}
-      title="This save hasn't been confirmed. Leave this form?"
-      confirmLabel="Leave" cancelLabel="Keep editing"
-      onConfirm={() => { setConfirmLeave(false); setOpen(false); }} />
+    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => setOpen(false)} />
     </>
   );
 }

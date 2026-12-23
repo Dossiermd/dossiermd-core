@@ -1,4 +1,5 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { expect } from "vitest";
 import { AddSleepDialog } from "@/components/AddSleepDialog";
 import { LogIntimacyDialog } from "@/components/LogIntimacyDialog";
 import { DosesCard } from "@/components/DosesCard";
@@ -72,7 +73,9 @@ export const createRetryTrackingCases = [
   }),
   createRenderedCase({ id: pid("CyclePage", "CyclePage", "logCycle"), group: "tracking", fullReplay: false, path: `${familyPath}/cycle-logs`,
     view: () => <CyclePage />, reads: cycleReads,
-    fill: async () => { await click("Log today"); input("Notes", "Fictional cycle note"); }, submit: () => click("Save entry"),
+    fill: async () => { await click("Log today"); input("Notes", "Fictional cycle note");
+      // Save waits for the family's "Private by default".
+      await waitFor(() => expect((screen.getByRole("button", { name: "Save entry" }) as HTMLButtonElement).disabled).toBe(false)); }, submit: () => click("Save entry"),
   }),
   createRenderedCase({ id: pid("CyclePage", "CycleReminderCard", "createEvent"), group: "people", path: `${familyPath}/events`,
     view: () => <CyclePage />, reads: cycleReads,

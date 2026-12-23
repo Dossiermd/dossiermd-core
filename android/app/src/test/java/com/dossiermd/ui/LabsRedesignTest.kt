@@ -1,7 +1,7 @@
 package com.dossiermd.ui
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.*
 import com.dossiermd.ui.theme.ThemeMode
 import com.google.gson.Gson
@@ -20,12 +20,12 @@ class LabsRedesignTest {
     private val gson = Gson()
     private val current = LabPanelOut("current", "mem-1", panel_type = "metabolic", panel_name = "Metabolic panel",
         collected_on = "2026-08-24", lab_name = "Meridian Pathology", results = listOf(
-            LabResultOut("a", "hba1c", 6.8, unit = "%", ref_low = 4.0, ref_high = 7.0),
+            LabResultOut("a", "hba1c", 6.8, unit = "%", ref_low = 4.0, ref_high = 7.0, flag = "normal"),
             LabResultOut("b", "glucose", 7.4, unit = "mmol/L", ref_low = 4.0, ref_high = 7.0, flag = "high"),
             LabResultOut("c", "cholesterol", 5.1, unit = "mmol/L", ref_high = 5.0, flag = "high"),
-            LabResultOut("d", "hdl", 1.3, unit = "mmol/L", ref_low = 1.0),
-            LabResultOut("e", "egfr", 78.0, unit = "mL/min", ref_low = 60.0),
-            LabResultOut("f", "creatinine", 94.0, unit = "μmol/L", ref_low = 60.0, ref_high = 110.0)))
+            LabResultOut("d", "hdl", 1.3, unit = "mmol/L", ref_low = 1.0, flag = "normal"),
+            LabResultOut("e", "egfr", 78.0, unit = "mL/min", ref_low = 60.0, flag = "normal"),
+            LabResultOut("f", "creatinine", 94.0, unit = "μmol/L", ref_low = 60.0, ref_high = 110.0, flag = "normal")))
     private val earlier = current.copy(id = "earlier", panel_name = "Earlier panel", collected_on = "2026-05-12",
         results = listOf(LabResultOut("prior", "hba1c", 7.1, unit = "%", ref_low = 4.0, ref_high = 7.0, flag = "high")))
     private val other = current.copy(id = "other", member_id = "mem-2", panel_name = "Other person's panel", collected_on = "2026-08-20")

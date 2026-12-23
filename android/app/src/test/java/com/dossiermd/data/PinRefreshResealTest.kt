@@ -153,7 +153,7 @@ class PinRefreshResealTest {
         try {
             val service = Retrofit.Builder()
                 .baseUrl(server.url("/"))
-                .addConverterFactory(GsonConverterFactory.create())
+                .addConverterFactory(GsonConverterFactory.create(AppGson))
                 .build()
                 .create(ApiService::class.java)
             val repo = DossierMDRepository(service, tokens, HealthConnectManager(RuntimeEnvironment.getApplication()),

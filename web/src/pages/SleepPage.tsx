@@ -32,6 +32,7 @@ import { Field } from "@/components/ui/label";
 import { SectionCard, SectionLabel, Segmented } from "@/components/ui/section";
 import { measurementForComputation } from "@/lib/units";
 import { api, ApiError, sessionEpoch } from "@/lib/api";
+import { eventTimeLabel, eventTimezone } from "@/lib/eventActions";
 import { useDoIntent } from "@/lib/intent";
 import { useMemberRoute } from "@/lib/memberRoute";
 import {
@@ -63,7 +64,7 @@ import {
   type TimeRangeSel,
 } from "@/lib/timeRange";
 import type { SleepEntry } from "@/lib/types";
-import { cn, formatClock, formatClockMinutes, formatDate, today } from "@/lib/utils";
+import { cn, formatClockMinutes, formatDate, today } from "@/lib/utils";
 import { addDays, startOfWeek } from "@/lib/workouts";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
@@ -878,7 +879,7 @@ function SleepReminderCard({
   memberId: string;
   memberName: string;
 }) {
-  const formatContext = useFormatPreferences();
+  useFormatPreferences();
   const qc = useQueryClient();
   const [time, setTime] = useState("22:00");
   const [mode, setMode] = useState<"every" | "days">("every");
@@ -925,6 +926,7 @@ function SleepReminderCard({
     const body: Schemas["EventCreate"] = {
       member_id: memberId, event_type: "sleep", reminder_days_before: 0, title: "Log your sleep",
       scheduled_for: nextMatchingDate(useDays ? days : new Set()), scheduled_time: time,
+      timezone: eventTimezone(time),
       recurrence_interval: 1, recurrence_unit: useDays ? "week" : "day",
       recurrence_weekdays: useDays ? [...days].sort((a, b) => a - b).join(",") : null,
     };
@@ -951,7 +953,7 @@ function SleepReminderCard({
         <p className="text-sm font-semibold">Remind me to log sleep</p>
         {!open && reminders.length > 0 && (
           <span className="truncate text-xs text-muted-foreground">
-            {reminders[0].scheduled_time ? `${formatClock(reminders[0].scheduled_time, formatContext)} · ` : ""}
+            {reminders[0].scheduled_time ? `${eventTimeLabel(reminders[0])} · ` : ""}
             {reminderDaysLabel(reminders[0].recurrence_weekdays)}
             {reminders.length > 1 ? ` +${reminders.length - 1}` : ""}
           </span>
@@ -976,7 +978,7 @@ function SleepReminderCard({
                 <div className="flex min-w-0 items-center gap-2 text-sm">
                   <BedDouble className="size-4 shrink-0 text-muted-foreground" />
                   {r.scheduled_time && (
-                    <span className="font-medium">{formatClock(r.scheduled_time, formatContext)}</span>
+                    <span className="font-medium">{eventTimeLabel(r)}</span>
                   )}
                   <span className="text-muted-foreground">
                     {r.scheduled_time ? "· " : ""}{reminderDaysLabel(r.recurrence_weekdays)}
@@ -1264,7 +1266,7 @@ function SleepEntryRestore({ familyId, entry, onSaved }: { familyId: string; ent
   const latestSubmit = useRef(submit); latestSubmit.current = submit;
   useEffect(() => { let current = true; queueMicrotask(() => { if (current) latestSubmit.current(); }); return () => { current = false; }; }, []);
   return <div aria-describedby={errorId}>
-    <FormWriteError id={errorId} write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />
+    <FormWriteError id={errorId} nothingToCorrect write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />
     {write.phase === "editing" && <WriteGate><Button onClick={submit}>Restore night</Button></WriteGate>}
   </div>;
 }

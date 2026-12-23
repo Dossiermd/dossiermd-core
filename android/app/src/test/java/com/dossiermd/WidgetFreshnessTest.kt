@@ -2,7 +2,7 @@ package com.dossiermd
 
 import android.content.Context
 import android.content.ContextWrapper
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import com.dossiermd.ui.RemindersScreen
 import com.dossiermd.ui.SessionHarnessCleanupRule
@@ -617,6 +617,7 @@ class WidgetFreshnessTest {
                 start: String?,
                 end: String?,
                 limit: Int?,
+                viewerTz: String?,
             ): List<EventOut> {
                 readingTheDay.complete(Unit)
                 release.await()

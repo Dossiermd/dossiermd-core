@@ -27,7 +27,6 @@ const api = vi.hoisted(() => ({
   uploadDocument: vi.fn(),
   conditionCatalog: vi.fn(),
   searchSupplementCatalog: vi.fn(),
-  listImportRuns: vi.fn(),
   addSupplement: vi.fn(),
 }));
 const self = { id: "self-1", display_name: "Jamie", is_self: true } as Member;
@@ -40,10 +39,14 @@ vi.mock("@/lib/api", async (importOriginal) => ({
     listMembers: vi.fn(async () => [self]),
     listRecords: vi.fn(async () => []),
     listMeasurements: vi.fn(async () => []),
+    listSupplements: vi.fn(async () => []),
     listDocuments: vi.fn(async () => []),
     listCollections: vi.fn(async () => []),
     listIntegrations: vi.fn(async () => []),
-    unitUsage: vi.fn(async () => ({ nutrition_units: "metric" })),
+    unitUsage: vi.fn(async () => ({
+      nutrition_units: "metric",
+      upload_limits: { file_bytes: 1024 * 1024, total_bytes: 1024 * 1024, files: 200 },
+    })),
     updateProfile: vi.fn(async () => ({})),
   },
 }));
@@ -81,12 +84,9 @@ beforeEach(() => {
   sessionStorage.clear();
   for (const fn of Object.values(api)) fn.mockReset();
   vi.mocked(toast.error).mockClear();
+  vi.mocked(mockedApi.listSupplements).mockReset().mockResolvedValue([]);
   api.conditionCatalog.mockResolvedValue({ concepts: [] });
   api.searchSupplementCatalog.mockResolvedValue({ items: [], scope: "full" as const });
-  api.listImportRuns.mockResolvedValue({
-    runs: [],
-    limits: { max_import_rows: 10000, max_parse_rows: 20000, max_upload_mb: 1 },
-  });
 });
 
 afterEach(() => {
@@ -107,16 +107,19 @@ const keysOf = (fn: Mock) =>
   fn.mock.calls.map((c) => (c[c.length - 1] as { idempotencyKey?: string } | undefined)?.idempotencyKey);
 const calledTimes = (fn: Mock, n: number) => waitFor(() => expect(fn).toHaveBeenCalledTimes(n));
 
-/** Open the wizard on the n-th starter step (1 = profile, 2 = member, …, 5 = document). */
-async function openAtStep(n: number, onOpenChange: (open: boolean) => void = () => {}) {
+function renderWizard(onOpenChange: (open: boolean) => void = () => {}, flags?: Record<string, boolean>) {
   const queryClient = new QueryClient({
     defaultOptions: { mutations: { retry: false }, queries: { retry: false } },
   });
   render(
-    <QueryClientProvider client={queryClient}><ResolvedFlagFixture familyId="f1" userId="u1">
+    <QueryClientProvider client={queryClient}><ResolvedFlagFixture familyId="f1" userId="u1" flags={flags}>
       <GettingStartedWizard open onOpenChange={onOpenChange} />
     </ResolvedFlagFixture></QueryClientProvider>,
   );
+}
+/** Open the wizard on the n-th starter step (1 = profile, 2 = member, …, 5 = document). */
+async function openAtStep(n: number, onOpenChange?: (open: boolean) => void, flags?: Record<string, boolean>) {
+  renderWizard(onOpenChange, flags);
   fireEvent.click(await screen.findByRole("button", { name: /get started/i }));
   for (let i = 1; i < n; i++) fireEvent.click(screen.getByRole("button", { name: /skip step/i }));
   await waitFor(() => expect(within(screen.getByRole("dialog")).queryByRole("button", { name: /^save$/i })).not.toBeNull());
@@ -187,7 +190,7 @@ describe("GettingStartedWizard quick-add keys", () => {
     save();
     await calledTimes(write, 1);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await act(async () => { reject(new Error("Response lost")); });
     const replay = screen.getByRole("button", { name: "Replay setup" });
@@ -485,19 +488,146 @@ describe("GettingStartedWizard record step typeahead", () => {
     expect(body.code_system).toBeUndefined();
   });
 
-  it("offers catalogue medications and keeps a typed name that is not listed", async () => {
+});
+
+// A medication added in the record step is a real one: it lives on the Medications page, never as a
+// medication record. TWIN: Android OnboardingShellTest / iOS OnboardingWriteSitesTests.
+describe("GettingStartedWizard record step, Medication", () => {
+  const flags = (medications: boolean) => ({ documents: true, medications });
+  const metformin = { id: "c1", name: "Metformin", default_dose: 500, default_unit: "mg", form: "tablet", category: "other", unii: "9100L32L2N" };
+  const chooseMedication = () => fireEvent.change(screen.getByLabelText("Type"), { target: { value: "medication" } });
+  const nameField = () => screen.findByLabelText("Medication") as Promise<HTMLInputElement>;
+  const add = () => fireEvent.click(screen.getByRole("button", { name: "Add medication" }));
+
+  it("saves a picked medication as a real one with its catalogue details and no reminder", async () => {
     api.searchSupplementCatalog.mockImplementation(async (_f: string, q: string) =>
-      ({ items: q === "metf" ? [{ id: "c1", name: "Metformin", default_dose: 500, default_unit: "mg", unii: "9100L32L2N" }] : [], scope: "full" }));
-    api.createRecord.mockResolvedValue({ id: "r1" });
-    await openAtStep(3);
-    fireEvent.change(screen.getByLabelText("Type"), { target: { value: "medication" } });
-    fireEvent.change(await screen.findByLabelText("Medication"), { target: { value: "metf" } });
+      ({ items: q === "metf" || q === "Metformin" ? [metformin] : [], scope: "full" }));
+    api.addSupplement.mockResolvedValue({ id: "med-1" });
+    await openAtStep(3, undefined, flags(true));
+    chooseMedication();
+    fireEvent.change(await nameField(), { target: { value: "metf" } });
     fireEvent.mouseDown(await screen.findByRole("option", { name: /Metformin/ }));
-    expect(api.searchSupplementCatalog).toHaveBeenCalledWith("f1", "metf", "medication", expect.any(AbortSignal));
-    save();
-    await calledTimes(api.createRecord, 1);
-    expect(api.createRecord.mock.calls[0][1]).toMatchObject({ record_type: "medication", title: "Metformin" });
+    add();
+    await calledTimes(api.addSupplement, 1);
+    expect(api.addSupplement.mock.calls[0][1]).toMatchObject({
+      member_id: "self-1", kind: "medication", name: "Metformin", dose: 500, dose_unit: "mg", form: "tablet",
+      unii_code: "9100L32L2N", schedule: { remind: false },
+    });
+    expect(await screen.findByText("Log a measurement")).toBeTruthy();
+    expect(api.createRecord).not.toHaveBeenCalled();
   });
+
+  it("saves a typed name that is not listed as a real medication, keeping it across a type change", async () => {
+    api.addSupplement.mockResolvedValue({ id: "med-1" });
+    await openAtStep(3, undefined, flags(true));
+    await fillRecord("My rare tablet");
+    chooseMedication();
+    expect((await nameField()).value).toBe("My rare tablet");
+    // Typed text is still guarded after the type changed, in both directions.
+    fireEvent.click(screen.getByRole("button", { name: /skip step/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
+    fireEvent.change(await nameField(), { target: { value: "My rarer tablet" } });
+    fireEvent.change(screen.getByLabelText("Type"), { target: { value: "allergy" } });
+    expect(((await screen.findByLabelText("Allergy")) as HTMLInputElement).value).toBe("My rarer tablet");
+    fireEvent.click(screen.getByRole("button", { name: /skip step/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
+    chooseMedication();
+    await nameField();
+    add();
+    await calledTimes(api.addSupplement, 1);
+    expect(api.addSupplement.mock.calls[0][1]).toMatchObject({ kind: "medication", name: "My rarer tablet", dose: null });
+    expect(api.createRecord).not.toHaveBeenCalled();
+  });
+
+  it("resends a lost save once under the same key, after leaving and reopening the wizard", async () => {
+    api.addSupplement.mockRejectedValueOnce(new Error("Response lost")).mockResolvedValue({ id: "med-1" });
+    function Host() {
+      const [open, setOpen] = useState(true);
+      return <><button onClick={() => setOpen(true)}>Replay setup</button>
+        <GettingStartedWizard open={open} onOpenChange={setOpen} /></>;
+    }
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    render(<QueryClientProvider client={qc}><ResolvedFlagFixture familyId="f1" userId="u1" flags={flags(true)}>
+      <Host />
+    </ResolvedFlagFixture></QueryClientProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "Get started" }));
+    for (let n = 1; n < 3; n++) fireEvent.click(screen.getByRole("button", { name: "Skip step" }));
+    await fillRecord("Metformin");
+    chooseMedication();
+    await nameField();
+    add();
+    await screen.findByRole("button", { name: "Retry" });
+    // Another type now would drop the only copy of the unconfirmed save.
+    expect((screen.getByLabelText("Type") as HTMLSelectElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Replay setup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    await calledTimes(api.addSupplement, 2);
+    expectSameKey(api.addSupplement);
+    expect(api.addSupplement.mock.calls[1]).toEqual(api.addSupplement.mock.calls[0]);
+    expect(api.createRecord).not.toHaveBeenCalled();
+  });
+
+  it("counts a saved medication as the step done, also after a reload", async () => {
+    vi.mocked(mockedApi.listSupplements).mockResolvedValue([{ id: "med-1" }] as never);
+    renderWizard(undefined, flags(true));
+    fireEvent.click(await screen.findByRole("button", { name: /get started/i }));
+    for (let n = 1; n < 3; n++) fireEvent.click(screen.getByRole("button", { name: /skip step/i }));
+    expect(await screen.findByText("Done")).toBeTruthy();
+    expect(screen.getByText("Record a condition, medication or allergy")).toBeTruthy();
+    expect(mockedApi.listSupplements).toHaveBeenCalledWith("f1", { kind: "medication", include_inactive: true }, expect.anything());
+  });
+
+  it("offers no medication, and reads none, while Medications is switched off", async () => {
+    await openAtStep(3, undefined, flags(false));
+    expect(screen.getByText("Record a condition or allergy")).toBeTruthy();
+    expect([...(screen.getByLabelText("Type") as HTMLSelectElement).options].map((o) => o.value))
+      .toEqual(["condition", "allergy", "procedure", "note"]);
+    expect(mockedApi.listSupplements).not.toHaveBeenCalled();
+  });
+
+  it.each([[true, 0, true], [true, 1, false], [false, 1, true]])(
+    "first run with Medications %s and %i medications opens by itself: %s", async (on, count, opens) => {
+      unitState.role = "owner";
+      authState.user.disclaimer_acknowledged_at = "2026-01-01T00:00:00Z";
+      vi.mocked(mockedApi.listSupplements).mockResolvedValue(Array.from({ length: count }, () => ({ id: "med-1" })) as never);
+      try {
+        renderProvider("/", flags(on));
+        if (opens) expect(await screen.findByRole("button", { name: /get started/i })).toBeTruthy();
+        else {
+          await waitFor(() => expect(mockedApi.listSupplements).toHaveBeenCalled());
+          await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+          expect(screen.queryByRole("dialog")).toBeNull();
+        }
+      } finally { delete authState.user.disclaimer_acknowledged_at; }
+    });
+});
+
+it("opens by itself on a first run while Documents is switched off", async () => {
+  unitState.role = "owner";
+  authState.user.disclaimer_acknowledged_at = "2026-01-01T00:00:00Z";
+  vi.mocked(mockedApi.listDocuments).mockClear();
+  try {
+    renderProvider("/", { documents: false });
+    expect(await screen.findByRole("button", { name: /get started/i })).toBeTruthy();
+    expect(screen.queryByText("Upload a document")).toBeNull();
+    expect(mockedApi.listDocuments).not.toHaveBeenCalled();
+  } finally { delete authState.user.disclaimer_acknowledged_at; }
+});
+
+it("waits on a first run while it isn't known whether Documents is on", async () => {
+  unitState.role = "owner";
+  authState.user.disclaimer_acknowledged_at = "2026-01-01T00:00:00Z";
+  // The fixture's flags never land, and the flag request itself fails.
+  vi.spyOn(QueryClient.prototype, "setQueryData").mockImplementation(() => undefined);
+  try {
+    renderProvider();
+    await waitFor(() => expect(mockedApi.listRecords).toHaveBeenCalled());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  } finally { delete authState.user.disclaimer_acknowledged_at; }
 });
 
 describe("GettingStartedWizard document step footer", () => {
@@ -836,20 +966,20 @@ const GATE_QUESTION = "What do you want to use DossierMD for?";
 const dialog = () => within(screen.getByRole("dialog"));
 const skipStep = () => fireEvent.click(dialog().getByRole("button", { name: "Skip step" }));
 
-async function openWizard(onOpenChange: (open: boolean) => void = () => {}) {
+async function openWizard(onOpenChange: (open: boolean) => void = () => {}, flags?: Record<string, boolean>) {
   const queryClient = new QueryClient({
     defaultOptions: { mutations: { retry: false }, queries: { retry: false } },
   });
   render(
-    <MemoryRouter><QueryClientProvider client={queryClient}><ResolvedFlagFixture familyId="f1" userId="u1">
+    <MemoryRouter><QueryClientProvider client={queryClient}><ResolvedFlagFixture familyId="f1" userId="u1" flags={flags}>
       <GettingStartedWizard open onOpenChange={onOpenChange} />
     </ResolvedFlagFixture></QueryClientProvider></MemoryRouter>,
   );
   fireEvent.click(await screen.findByRole("button", { name: /get started/i }));
 }
 /** Skip the five starter steps (from the first) and land on the goal question. */
-async function openAtGate(onOpenChange: (open: boolean) => void = () => {}) {
-  await openWizard(onOpenChange);
+async function openAtGate(onOpenChange: (open: boolean) => void = () => {}, flags?: Record<string, boolean>) {
+  await openWizard(onOpenChange, flags);
   for (let i = 0; i < 5; i++) skipStep();
   await screen.findByText(GATE_QUESTION);
 }
@@ -884,7 +1014,7 @@ describe("GettingStartedWizard goal gate", () => {
   });
 
   it("saves the ticked goals, then runs their steps in registry order", async () => {
-    await openAtGate();
+    await openAtGate(undefined, { documents: true, medications: true, labs: true });
     fireEvent.click(dialog().getByLabelText(/Manage a condition/));
     cont();
     await waitFor(() => expect(vi.mocked(mockedApi.updateProfile)).toHaveBeenCalledWith({ goals: ["condition"] }));
@@ -895,6 +1025,71 @@ describe("GettingStartedWizard goal gate", () => {
     expect(screen.getByText(/Step 2 of 2/)).toBeTruthy();
     skipStep();
     expect(await screen.findByText(/Nothing was saved this time/)).toBeTruthy();
+  });
+
+  it.each([
+    ["Medications", { documents: true, medications: false, labs: true }, "Add a lab result", "Add a medication"],
+    ["Lab results", { documents: true, medications: true, labs: false }, "Add a medication", "Add a lab result"],
+  ])("leaves out the step of a page that is switched off: %s", async (_, flags, shown, hidden) => {
+    await openAtGate(undefined, flags);
+    fireEvent.click(dialog().getByLabelText(/Manage a condition/));
+    cont();
+    expect(await screen.findByText(shown)).toBeTruthy();
+    expect(screen.getByText(/Step 1 of 1/)).toBeTruthy();
+    expect(screen.queryByText(hidden)).toBeNull();
+  });
+
+  it("keeps the goal steps and typed input when a page is switched off after they started", async () => {
+    unitState.role = "owner";
+    authState.user.goals = ["condition"];
+    const flags = { documents: true, medications: true, labs: true };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    render(<MemoryRouter><QueryClientProvider client={qc}><ResolvedFlagFixture familyId="f1" userId="u1" flags={flags}>
+      <GettingStartedWizard open onOpenChange={() => {}} />
+    </ResolvedFlagFixture></QueryClientProvider></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: /get started/i }));
+    for (let i = 0; i < 5; i++) skipStep();
+    await screen.findByText(GATE_QUESTION);
+    cont();
+    fireEvent.change(await screen.findByLabelText("Medication"), { target: { value: "Metformin" } });
+    act(() => { qc.setQueryData(["feature-flags", "u1", sessionEpoch(), "f1"], { ...flags, medications: false }); });
+    expect((screen.getByLabelText("Medication") as HTMLInputElement).value).toBe("Metformin");
+    expect(screen.getByText(/Step 1 of 2/)).toBeTruthy();
+    qc.clear();
+  });
+
+  it("leaves out both document steps while Documents is switched off", async () => {
+    unitState.role = "owner";
+    authState.user.goals = ["documents"];
+    await openWizard(undefined, { documents: false, email_in: true });
+    for (let i = 0; i < 4; i++) { expect(screen.queryByText("Upload a document")).toBeNull(); skipStep(); }
+    await screen.findByText(GATE_QUESTION);
+    cont();
+    expect(await screen.findByText("Set up your email-in address")).toBeTruthy();
+    expect(screen.getByText(/Step 1 of 1/)).toBeTruthy();
+  });
+
+  it("keeps the document step and its file when Documents is switched off after setup started", async () => {
+    const flags = { documents: true };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    render(<MemoryRouter><QueryClientProvider client={qc}><ResolvedFlagFixture familyId="f1" userId="u1" flags={flags}>
+      <GettingStartedWizard open onOpenChange={() => {}} />
+    </ResolvedFlagFixture></QueryClientProvider></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: /get started/i }));
+    for (let i = 0; i < 4; i++) skipStep();
+    fireEvent.change(await screen.findByLabelText("File"), { target: { files: [new File(["x"], "letter.pdf")] } });
+    act(() => { qc.setQueryData(["feature-flags", "u1", sessionEpoch(), "f1"], { documents: false }); });
+    expect((screen.getByLabelText("File") as HTMLInputElement).files?.[0]?.name).toBe("letter.pdf");
+    qc.clear();
+  });
+
+  it.each([[true, true], [false, false]])("welcome screen with Nutrition %s shows the food units: %s", async (nutrition, shown) => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<MemoryRouter><QueryClientProvider client={qc}><ResolvedFlagFixture familyId="f1" userId="u1" flags={{ nutrition }}>
+      <GettingStartedWizard open onOpenChange={() => {}} />
+    </ResolvedFlagFixture></QueryClientProvider></MemoryRouter>);
+    expect(await screen.findByLabelText("Measurement units")).toBeTruthy();
+    expect(screen.queryByLabelText("Food units") !== null).toBe(shown);
   });
 
   it("drops steps the user can't do (not a manager) and never shows an empty step", async () => {
@@ -951,6 +1146,23 @@ describe("GettingStartedWizard recap", () => {
     await screen.findByText(GATE_QUESTION);
     cont();
     expect((await screen.findByRole("link", { name: "Open Robin" })).getAttribute("href")).toBe("/people/m-new");
+  });
+});
+
+describe("GettingStartedWizard birth year", () => {
+  it("explains an impossible year beside the field and holds Save", async () => {
+    await openWizard();
+    const year = screen.getByLabelText("Birth year");
+    fireEvent.change(year, { target: { value: "2030" } });
+    expect(dialog().getByRole("alert").textContent).toBe("Birth year can't be in the future.");
+    expect((dialog().getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+
+    // Nothing is wrong yet while a year is still being typed.
+    fireEvent.focus(year);
+    fireEvent.change(year, { target: { value: "19" } });
+    expect(dialog().queryByRole("alert")).toBeNull();
+    fireEvent.blur(year);
+    expect(dialog().getByRole("alert").textContent).toBe("Enter a year from 1850 on, like 1990.");
   });
 });
 
@@ -1026,12 +1238,12 @@ afterEach(() => vi.useRealTimers());
 
 const ASTHMA: RecapItem = { kind: "record", id: "r1", label: "Asthma", href: "/history/self-1" };
 
-function renderProvider(path = "/") {
+function renderProvider(path = "/", flags?: Record<string, boolean>) {
   const queryClient = new QueryClient({
     defaultOptions: { mutations: { retry: false }, queries: { retry: false } },
   });
   render(
-    <MemoryRouter initialEntries={[path]}><QueryClientProvider client={queryClient}><ResolvedFlagFixture familyId="f1" userId="u1">
+    <MemoryRouter initialEntries={[path]}><QueryClientProvider client={queryClient}><ResolvedFlagFixture familyId="f1" userId="u1" flags={flags}>
       <OnboardingProvider><p>page</p></OnboardingProvider>
     </ResolvedFlagFixture></QueryClientProvider></MemoryRouter>,
   );
@@ -1041,6 +1253,23 @@ describe("GettingStartedWizard resume", () => {
   beforeEach(() => {
     unitState.role = "owner";
     authState.user.goals = ["everyday"];
+  });
+
+  it("keeps the document step after a resume when Documents is switched off meanwhile", async () => {
+    saveResume({ userId: "u1", step: "device", saved: [] });
+    const flags = { documents: true };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    render(<MemoryRouter><QueryClientProvider client={qc}><ResolvedFlagFixture familyId="f1" userId="u1" flags={flags}>
+      <OnboardingProvider><p>page</p></OnboardingProvider>
+    </ResolvedFlagFixture></QueryClientProvider></MemoryRouter>);
+    expect(await screen.findByText("Connect a device")).toBeTruthy();
+    back();
+    await screen.findByText(GATE_QUESTION);
+    back();
+    expect(await screen.findByText("Upload a document")).toBeTruthy();
+    act(() => { qc.setQueryData(["feature-flags", "u1", sessionEpoch(), "f1"], { documents: false }); });
+    expect(screen.getByText("Upload a document")).toBeTruthy();
+    qc.clear();
   });
 
   it("reopens on the device step with the saved items restored, then drops the marker", async () => {
@@ -1083,9 +1312,12 @@ describe("GettingStartedWizard follow-up steps", () => {
   beforeEach(() => {
     unitState.role = "owner";
   });
-  const FLAGS = { documents: true, labs: true, family_history: true, genetics: true, lab_extraction: true, imaging_viewer: true };
+  const FLAGS = { documents: true, medications: true, labs: true, family_history: true, genetics: true, lab_extraction: true, imaging_viewer: true };
 
-  it("keeps a follow-up save whose answer was lost when the dialog is left and reopened", async () => {
+  it.each([
+    ["", true],
+    [", even with Medications switched off meanwhile", false],
+  ])("keeps a follow-up save whose answer was lost when the dialog is left and reopened%s", async (_, stillOn) => {
     authState.user.goals = ["condition"];
     let reject!: (reason: Error) => void;
     api.addSupplement.mockReturnValueOnce(new Promise((_, fail) => { reject = fail; })).mockResolvedValue({ id: "med-1" });
@@ -1095,7 +1327,7 @@ describe("GettingStartedWizard follow-up steps", () => {
         <GettingStartedWizard open={open} onOpenChange={setOpen} /></>;
     }
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-    render(<MemoryRouter><QueryClientProvider client={qc}><ResolvedFlagFixture familyId="f1" userId="u1">
+    render(<MemoryRouter><QueryClientProvider client={qc}><ResolvedFlagFixture familyId="f1" userId="u1" flags={FLAGS}>
       <Host />
     </ResolvedFlagFixture></QueryClientProvider></MemoryRouter>);
     fireEvent.click(await screen.findByRole("button", { name: "Get started" }));
@@ -1106,9 +1338,10 @@ describe("GettingStartedWizard follow-up steps", () => {
     fireEvent.click(await screen.findByRole("button", { name: /add medication/i }));
     await calledTimes(api.addSupplement, 1);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await act(async () => { reject(new Error("Response lost")); });
+    act(() => { qc.setQueryData(["feature-flags", "u1", sessionEpoch(), "f1"], { ...FLAGS, medications: stillOn }); });
     fireEvent.click(screen.getByRole("button", { name: "Replay setup" }));
     expect(await screen.findByText("Add a medication")).toBeTruthy();
     expect((screen.getByLabelText("Medication") as HTMLInputElement).value).toBe("Metformin");

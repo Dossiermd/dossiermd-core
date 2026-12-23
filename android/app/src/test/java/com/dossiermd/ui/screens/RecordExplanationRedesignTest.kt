@@ -2,6 +2,7 @@ package com.dossiermd.ui.screens
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import com.dossiermd.ui.performScrollTo
 import com.dossiermd.data.*
 import com.dossiermd.ui.*
 import com.dossiermd.ui.theme.ThemeMode

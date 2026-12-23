@@ -6,8 +6,8 @@ import org.junit.Test
 
 /**
  * Pins the BP signal examples in web/src/lib/signals.test.ts: a signal speaks in the person's own range
- * terms (never "normal" or a hypertension stage), only with a COMPLETE paired personal range, plus the
- * one fixed-limit urgency prompt.
+ * terms (never "normal" or a hypertension stage), only with a COMPLETE paired personal range. The
+ * very-high prompt is UrgentReadingTest's.
  */
 class HomeBloodPressureSignalTest {
     private val mine = DrawableBand(low = 100.0, high = 130.0, value2Low = 60.0, value2High = 85.0)
@@ -16,9 +16,7 @@ class HomeBloodPressureSignalTest {
     private fun readings(sys: Double, dia: Double) = listOf(
         reading(115.0, 70.0, "2026-09-05"), reading(118.0, 75.0, "2026-09-06"), reading(sys, dia),
     )
-    // Two hours after the fixture's newest reading (2026-09-07T08:00Z): fresh for the urgent prompt.
-    private val nowMs = java.time.Instant.parse("2026-09-07T10:00:00Z").toEpochMilli()
-    private fun signal(sys: Double, dia: Double, range: DrawableBand? = mine) = homeBloodPressureSignal(readings(sys, dia), range, nowMs)
+    private fun signal(sys: Double, dia: Double, range: DrawableBand? = mine) = homeBloodPressureSignal(readings(sys, dia), range)
 
     @Test fun `a signal is worded in the persons own range terms`() {
         val within = signal(120.0, 75.0)!!
@@ -47,51 +45,14 @@ class HomeBloodPressureSignalTest {
         assertNull(signal(135.0, 85.0, range = DrawableBand(value2Low = 60.0, value2High = 85.0)))
     }
 
-    @Test fun `a latest reading of 180 over 120 or above says to get help whether or not a range is set`() {
-        val urgent = "Very high reading (180/120 or above). If you feel unwell, get medical help."
-        listOf(185.0 to 70.0, 100.0 to 125.0).forEach { (s, d) ->
-            listOf(null, mine).forEach { range ->
-                val sig = signal(s, d, range)!!
-                assertEquals(urgent, sig.headline)
-                assertTrue(sig.elevated)
-                assertTrue(sig.urgent)
-            }
-        }
-        // Just under the limit is only a range matter.
-        assertFalse(signal(179.0, 119.0)!!.urgent)
-        assertNull(signal(179.0, 119.0, range = null))
+    @Test fun `a very high reading is only a range matter here`() {
+        assertNull(signal(185.0, 125.0, range = null))
+        assertEquals("Latest blood pressure reading is above your range", signal(185.0, 125.0)!!.headline)
     }
 
     @Test fun `insufficient or excluded records never imply a signal`() {
-        assertNull(homeBloodPressureSignal(listOf(reading(142.0,88.0)), mine, nowMs))
-        assertNull(homeBloodPressureSignal(List(3) { reading(142.0,null) }, mine, nowMs))
-        assertNull(homeBloodPressureSignal(listOf(reading(142.0,88.0), reading(140.0,85.0), reading(138.0,80.0).copy(unit="cups",canonical_value=null,canonical_value2=null,canonical_status="unconvertible")), mine, nowMs))
-    }
-
-    @Test fun aSingleUrgentReadingPromptsWithOrWithoutARange() {
-        listOf(null, mine).forEach { range ->
-            val sig = homeBloodPressureSignal(listOf(reading(190.0, 125.0)), range, nowMs)!!
-            assertTrue(sig.urgent)
-            assertTrue(sig.elevated)
-            assertEquals("Very high reading (180/120 or above). If you feel unwell, get medical help.", sig.headline)
-        }
-        // A single reading just under the limit is still no signal.
-        assertNull(homeBloodPressureSignal(listOf(reading(179.0, 119.0)), mine, nowMs))
-    }
-
-    @Test fun anUrgentReadingOlderThan48HoursNoLongerPrompts() {
-        val later = java.time.Instant.parse("2026-09-10T08:00:00Z").toEpochMilli()
-        assertNull(homeBloodPressureSignal(listOf(reading(190.0, 125.0)), null, later))
-        // The range verdict (three readings) still applies to an old urgent reading; it just is not a prompt.
-        val withRange = homeBloodPressureSignal(readings(190.0, 125.0), mine, later)!!
-        assertFalse(withRange.urgent)
-        assertEquals("Latest blood pressure reading is above your range", withRange.headline)
-        // Exactly 48 hours is still fresh.
-        assertTrue(homeBloodPressureSignal(listOf(reading(190.0, 125.0)), null, java.time.Instant.parse("2026-09-09T08:00:00Z").toEpochMilli())!!.urgent)
-    }
-
-    @Test fun theUrgentEvidenceNamesTheReadingAndItsDate() {
-        val sig = homeBloodPressureSignal(listOf(reading(190.0, 125.0)), null, nowMs)!!
-        assertEquals("latest 190/125 · ${fmtDate("2026-09-07T08:00:00Z")}", sig.evidence)
+        assertNull(homeBloodPressureSignal(listOf(reading(142.0,88.0)), mine))
+        assertNull(homeBloodPressureSignal(List(3) { reading(142.0,null) }, mine))
+        assertNull(homeBloodPressureSignal(listOf(reading(142.0,88.0), reading(140.0,85.0), reading(138.0,80.0).copy(unit="cups",canonical_value=null,canonical_value2=null,canonical_status="unconvertible")), mine))
     }
 }

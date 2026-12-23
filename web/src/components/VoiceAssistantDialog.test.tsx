@@ -342,6 +342,21 @@ describe("VoiceAssistantDialog", () => {
     expect(vi.mocked(api.applyVoiceBatch).mock.calls[1]).toEqual(vi.mocked(api.applyVoiceBatch).mock.calls[0]);
   });
 
+  it("a journal day that changed is read again by the next confirm, and the card is not spent", async () => {
+    serve(async () => json(INTENT));
+    vi.mocked(api.applyVoiceBatch)
+      .mockRejectedValueOnce(new ApiError(409, "changed", { code: "journal_entry_conflict", message: "changed" }, true))
+      .mockResolvedValueOnce(APPLIED);
+    mount();
+    await reviewTyped();
+    fireEvent.click(confirmButton());
+    expect((await screen.findByRole("alert")).textContent).toContain("The journal entry changed on another device. Nothing was saved.");
+    expect((screen.getByLabelText("Amount (ml)") as HTMLInputElement).closest("fieldset")?.disabled).toBe(false);
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(api.applyVoiceBatch).toHaveBeenCalledTimes(2));
+    expect(keyOf(1)).toBe(keyOf(0));
+  });
+
   it.each([false, true])("a lost voice save can leave and reopen without reparsing (parked=%s)", async (parked) => {
     const parsed = serve(async () => json(INTENT));
     let reject!: (error: Error) => void;

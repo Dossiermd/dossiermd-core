@@ -100,7 +100,7 @@ class PersonActionRetryTest {
         api.onMethod("$base/members/mem-1", "PATCH", gson.toJson(member), bodyDelayMs = 1500)
         open(); compose.onNodeWithText("Edit details").performClick()
         compose.onNodeWithText("Save", substring = false).performClick()
-        compose.onNodeWithText("Saving…").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Saving…").assertIsNotEnabled().tapEvenIfDisabled()
         compose.onNodeWithText("Cancel", substring = false).assertIsNotEnabled()
         compose.waitUntil(5000) { compose.onAllNodesWithText("Edit person").fetchSemanticsNodes().isEmpty() }
         assertEquals(1, writes("PATCH", "members/mem-1").size)

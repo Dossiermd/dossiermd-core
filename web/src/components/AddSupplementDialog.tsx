@@ -4,7 +4,7 @@ import { FormWriteError } from "@/components/FormWriteError";
 import { createDuplicateReview, RegimenDuplicateReview, regimenConflictMessage, SavedRegimenLink, useAskedReview } from "@/components/RegimenDuplicateReview";
 import { useFormWrite } from "@/lib/useFormWrite";
 import { outcomeUnknown } from "@/lib/writeOutcome";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Pill, Plus, Search, Sparkles } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useId } from "react";
 import { toast } from "sonner";
@@ -58,6 +58,7 @@ import {
 } from "@/lib/supplements";
 import type { Nutrients, Supplement, SupplementCatalogItem } from "@/lib/types";
 import { CatalogueScopeNote, CatalogueSearchNotice, useCatalogueSearch } from "@/lib/useCatalogueSearch";
+import { useKeepPrivateDefault } from "@/lib/useKeepPrivateDefault";
 import { addDaysIso, formatDecimalInput, parseNumber, today as todayIso } from "@/lib/utils";
 
 /** The generated `Schemas` types mark every field the server defaults as required
@@ -68,7 +69,7 @@ type DefaultsOptional<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>;
 /** A create body exactly as this dialog sends it: `POST …/supplements`, or a draft host's request. */
 export type SupplementCreateBody = DefaultsOptional<
   Schemas["SupplementCreate"],
-  "frequency" | "reminder_days_before" | "confirm_duplicate"
+  "frequency" | "reminder_days_before" | "confirm_duplicate" | "exclude_from_processing"
 >;
 /** An update body exactly as this dialog sends it: `PATCH …/supplements/{id}`, or a draft host's
  *  request. */
@@ -308,21 +309,12 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
   // draft host (the Inbox): a filing's own Keep private decides for everything in it, so a
   // collected item is never private, and the control is hidden.
   const collecting = !!props.onSubmitDraft;
-  const usage = useQuery({
-    queryKey: ["usage", familyId],
-    queryFn: () => api.unitUsage(familyId),
-    enabled: !!familyId && !collecting,
-  });
-  const familyDefault = !collecting && (usage.data?.default_private ?? true);
-  // Fail closed: until that default is known the item shows private, with the toggle and Save held,
-  // and a failed read leaves it private. Once this open has settled on private, a later answer never
-  // turns it off under the person. TWIN: Android / iOS AddSupplementDialog `privacyReady`.
-  const [settledPrivate, setSettledPrivate] = useState(false);
-  const privacyReady = collecting || settledPrivate || !usage.isPending;
-  const defaultPrivate = settledPrivate || familyDefault;
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
   const setOpen = onOpenChange ?? setInternalOpen;
+  const familyDefault = useKeepPrivateDefault(familyId, open && !collecting && !props.supplement);
+  const defaultPrivate = !collecting && familyDefault.defaultPrivate;
+  const privacyReady = collecting || familyDefault.privacyReady;
   // A reopened draft (one saved with a name) opens on its fields, with no Search/Custom tabs and so
   // no way back to the catalogue: the fields ARE the item. TWIN: Android ui/SupplementsScreen.kt /
   // iOS Screens/SupplementDialogs.swift AddSupplementDialog `reopened`.
@@ -344,10 +336,7 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
       setTab("search");
       setPrefillName("");
       setSeedVersion((v) => v + 1);
-      setSettledPrivate(false);
     }
-  } else if (open && privacyReady && defaultPrivate && !settledPrivate) {
-    setSettledPrivate(true);
   }
 
   const invalidate = () =>
@@ -614,7 +603,7 @@ type RegimenBodyFields = {
   is_course: boolean;
   ended_on: string | null;
   storage: string | null;
-  exclude_from_processing: boolean;
+  exclude_from_processing?: boolean;
   supply?: Schemas["SupplyIn"] | null;
 };
 
@@ -659,7 +648,8 @@ function regimenBody(
     is_course: regimen.isCourse,
     ended_on: endedOn,
     storage: regimen.storage.trim() || null,
-    exclude_from_processing: regimen.keepPrivate ?? true,
+    // Unchosen: the server applies the family's setting as it is when the item is stored.
+    exclude_from_processing: regimen.keepPrivate ?? undefined,
     ...(supply === undefined ? {} : { supply }),
   };
 }
@@ -792,7 +782,9 @@ function SearchTab({
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<SupplementCatalogItem | null>(null);
   const [regimen, setRegimen] = useState<RegimenState>(() => draftRegimen(draft));
-  const keepPrivate = regimen.keepPrivate ?? defaultPrivate;
+  // A shown "on" is sent; "off" that nobody chose is left out, for the server to decide. The Inbox has
+  // its own Keep private, so a collected body always says.
+  const keepPrivate = regimen.keepPrivate ?? (defaultPrivate || (onSubmitDraft ? false : null));
   // Seeded from the catalogue's suggestion on each pick; the person can change it.
   const [dose, setDose] = useState(doseDraft());
   const parsedDose = doseOf(dose);
@@ -865,10 +857,13 @@ function SearchTab({
       return;
     }
     const captured: { payload: Parameters<typeof api.addSupplement>[1] } = { payload: body() };
-    // The toggle keeps showing what this attempt sends, whatever the default does meanwhile.
+    // A sent value stays on the toggle, whatever the default does meanwhile.
     setRegimen((r) => ({ ...r, keepPrivate }));
     add.correct(captured); void add.submit(captured);
   }
+
+  // An attempt waiting for its answer shows what Retry sends, not a setting read since.
+  const shownDefault = add.editsLocked && add.snapshot ? !!add.snapshot.body.payload.exclude_from_processing : defaultPrivate;
 
   if (selected) {
     return renderContent((
@@ -892,14 +887,14 @@ function SearchTab({
               .join(" · ")}
           </p>
           {selected.unii && (
-            <p className="mt-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+            <p className="mt-1 text-xs font-medium text-success">
               ✓ Coded as UNII {selected.unii}
             </p>
           )}
         </div>
         <RegimenDoseFields value={dose} onChange={setDose} idPrefix="as-search" />
         <DerivedNutrientHint name={selected.name} dose={dose} />
-        <RegimenFields state={regimen} onChange={setRegimen} idPrefix="as-search" kind={kind} defaultPrivate={defaultPrivate} privacyReady={privacyReady} hideKeepPrivate={!!onSubmitDraft}
+        <RegimenFields state={regimen} onChange={setRegimen} idPrefix="as-search" kind={kind} defaultPrivate={shownDefault} privacyReady={privacyReady} hideKeepPrivate={!!onSubmitDraft}
           hideSupply={!!onSubmitDraft} form={selected.form} refusal={timing.refusal} onRefusalResolved={timing.resolve} />
         <Button
           ref={addButton}
@@ -1035,7 +1030,9 @@ function CustomTab({
     fromNutrients(draft?.nutrients),
   );
   const [regimen, setRegimen] = useState<RegimenState>(() => draftRegimen(draft));
-  const keepPrivate = regimen.keepPrivate ?? defaultPrivate;
+  // A shown "on" is sent; "off" that nobody chose is left out, for the server to decide. The Inbox has
+  // its own Keep private, so a collected body always says.
+  const keepPrivate = regimen.keepPrivate ?? (defaultPrivate || (onSubmitDraft ? false : null));
   const [saveToCatalog, setSaveToCatalog] = useState(false);
   // An explicit class wins; supplements otherwise follow the name, medications default to Other.
   // A draft's class that its own name gives anyway was never chosen, so it follows a rename (as on
@@ -1123,6 +1120,8 @@ function CustomTab({
 
   useEffect(() => { if (initialName && !add.snapshot) setName(initialName); }, [initialName, add.snapshot]);
   const saving = add.editsLocked;
+  // An attempt waiting for its answer shows what Retry sends, not a setting read since.
+  const shownDefault = add.editsLocked && add.snapshot ? !!add.snapshot.body.payload.exclude_from_processing : defaultPrivate;
   const submit = async () => {
     if (saving || !privacyReady || !name.trim() || invalid || supplyBlocked(regimen, form.trim() || null, !!onSubmitDraft)) return;
     // Keep both writes on the same validated draft across the catalog await.
@@ -1162,7 +1161,7 @@ function CustomTab({
     // A kept key keeps its parent (and its confirmed/refused state); a new key is a new parent.
     catalogParent.current = parent ? (prior && prior.key === parent.key ? prior : { ...parent, scope: parentScope }) : prior;
     const captured = { payload: body, catalog: parent };
-    // The toggle keeps showing what this attempt sends, whatever the default does meanwhile.
+    // A sent value stays on the toggle, whatever the default does meanwhile.
     setRegimen((r) => ({ ...r, keepPrivate }));
     add.correct(captured); void add.submit(captured);
   };
@@ -1189,7 +1188,7 @@ function CustomTab({
           dose={dose}
         />
       )}
-      <RegimenFields state={regimen} onChange={setRegimen} idPrefix="as-custom" kind={kind} defaultPrivate={defaultPrivate} privacyReady={privacyReady} hideKeepPrivate={!!onSubmitDraft}
+      <RegimenFields state={regimen} onChange={setRegimen} idPrefix="as-custom" kind={kind} defaultPrivate={shownDefault} privacyReady={privacyReady} hideKeepPrivate={!!onSubmitDraft}
         hideSupply={!!onSubmitDraft} form={form.trim() || null} refusal={timing.refusal} onRefusalResolved={timing.resolve} />
       <Disclosure label="More details (optional)">
         <div className="space-y-3">

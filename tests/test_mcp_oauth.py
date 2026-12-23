@@ -453,6 +453,30 @@ async def test_refresh_reuse_revokes_grant(client, store, connector_on):
     assert len(reuse) == 1 and reuse[0].resource == str(grant.id)
 
 
+async def test_a_revoked_unused_refresh_token_is_not_reported_as_stolen(
+    client, store, connector_on
+):
+    """Key maintenance revokes tokens and leaves the connection; the honest client then presents
+    its refresh token for the first time."""
+    reg, fid = await _account(client, "oauth-revoked-unused@example.com")
+    pair = await _oauth_grant(client, reg["access_token"], fid)
+    async with db.SessionLocal() as session:
+        await session.execute(
+            update(McpToken).values(revoked_at=datetime.datetime.now(datetime.UTC))
+        )
+        await session.commit()
+
+    refused = await _refresh(client, pair["client_id"], pair["refresh_token"])
+
+    assert refused.status_code == 400
+    assert refused.json()["error"] == "invalid_grant"
+    async with db.SessionLocal() as session:
+        actions = set((await session.execute(select(AuditLog.action))).scalars())
+        grant = (await session.execute(select(McpGrant))).scalar_one()
+    assert AuditAction.mcp_refresh_reuse not in actions
+    assert grant.revoked_at is None
+
+
 async def _two_sign_ins(client, session_token: str, family_id: str) -> tuple[str, dict, dict]:
     """Two accounts of one assistant (one OAuth client), signed in for the same family: the
     first approved with write, the second read-only."""

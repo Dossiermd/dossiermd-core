@@ -607,7 +607,9 @@ function Insights({
     const dia = s.value2?.mean != null ? Math.round(s.value2.mean) : null;
     // The category needs a window-mean verdict from the server (enough paired readings).
     const meanReady = (s.verdicts ?? []).some((v) => v.basis === "window_mean");
-    const cat = dia != null ? bpCategory(sys, dia) : null;
+    // The stages are adults' cut-points: for someone under 18 the summary carries no share below
+    // them, and then there is no category either.
+    const cat = dia != null && s.bp_below_stage1 ? bpCategory(sys, dia) : null;
     const below = !sparse ? s.bp_below_stage1?.percentage ?? null : null;
     return (
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -644,7 +646,7 @@ function Insights({
         <Stat
           label="Net change"
           value={`${change >= 0 ? "+" : ""}${num(change)}${u}`}
-          tone={change > 0 ? "text-amber-600" : "text-success"}
+          tone={change > 0 ? "text-ochre" : "text-success"}
         />
         <Stat
           label="Per week"
@@ -678,7 +680,7 @@ function Insights({
   if (metric === "oxygen_saturation") {
     return (
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <Stat label="Lowest SpO₂" value={`${num(s.min)}%`} tone={s.min != null && s.min < 95 ? "text-amber-600" : undefined} />
+        <Stat label="Lowest SpO₂" value={`${num(s.min)}%`} tone={s.min != null && s.min < 95 ? "text-ochre" : undefined} />
       </div>
     );
   }
@@ -694,8 +696,8 @@ function Insights({
         : p >= 80
           ? { label: "Green zone", tone: "text-success" }
           : p >= 50
-            ? { label: "Yellow zone", tone: "text-amber-600" }
-            : { label: "Red zone", tone: "text-rose-600" };
+            ? { label: "Yellow zone", tone: "text-ochre" }
+            : { label: "Red zone", tone: "text-destructive" };
     return (
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         <Stat label="Best (this window)" value={`${Math.round(best)}${u}`} />
@@ -715,7 +717,7 @@ function Insights({
             label={`In range (${formatBand(low, high)})`}
             value={`${within}%`}
             help={summaryMethodLabel(s.range_method) ?? undefined}
-            tone={within >= 70 ? "text-success" : within >= 50 ? "text-amber-600" : "text-rose-600"}
+            tone={within >= 70 ? "text-success" : within >= 50 ? "text-ochre" : "text-destructive"}
           />
         )}
         {latest != null && <Stat label="Latest INR" value={num(latest, 2)} />}
@@ -731,7 +733,7 @@ function Insights({
         label={`Within your range (${low != null ? formatReadingValue(low) : "–"}–${high != null ? formatReadingValue(high) : "–"})`}
         value={`${within}%`}
         help={summaryMethodLabel(s.range_method) ?? undefined}
-        tone={within >= 80 ? "text-success" : within >= 50 ? "text-amber-600" : "text-rose-600"}
+        tone={within >= 80 ? "text-success" : within >= 50 ? "text-ochre" : "text-destructive"}
       />
     </div>
   );

@@ -97,7 +97,7 @@ for (const width of [390, 1280]) {
     await expect(dialog.getByLabel("Notes", { exact: true })).toHaveValue(marker);
     expect(posted).toHaveLength(1);
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-    await leave.getByRole("button", { name: "Leave", exact: true }).click();
+    await leave.getByRole("button", { name: "Leave form" }).click();
     await expect(dialog).toBeHidden();
     await expect(page.getByRole("button", { name: "Quick add", exact: true })).toBeFocused();
     expect(posted).toHaveLength(1);

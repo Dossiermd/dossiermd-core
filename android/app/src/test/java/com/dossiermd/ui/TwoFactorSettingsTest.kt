@@ -23,8 +23,19 @@ class TwoFactorSettingsTest {
     @Before fun setup() {
         api = FakeApi().strict().on("auth/2fa/status", """{"enabled":false}""")
             .onMethod("auth/2fa/setup", "POST", """{"secret":"secret","uri":"otpauth://test"}""")
+        // Signed in without a server-side session: such a login accepts an answer without a pair.
+        signedInWith(com.dossiermd.data.NativeRefreshFixtures.legacyPair())
     }
-    @After fun cleanup() { api.stop() }
+    private fun signedInWith(pair: com.dossiermd.data.TokenPair) = kotlinx.coroutines.runBlocking { api.repository().tokens.save(pair) }
+    @After fun cleanup() {
+        kotlinx.coroutines.runBlocking { api.repository().tokens.clear() }
+        api.stop()
+    }
+
+    /** A change's own deadline runs on the real clock: once sent, the screen can't cut it short. */
+    private fun awaitChangeDeadline() = compose.waitUntil(com.dossiermd.data.offline.OfflinePolicy.FORM_WRITE_DEADLINE_MS + 10_000) {
+        compose.onAllNodesWithText(UNCONFIRMED_WRITE_MESSAGE).fetchSemanticsNodes().isNotEmpty()
+    }
 
     private fun prepareEnable(repo: com.dossiermd.data.DossierMDRepository = api.repository()) {
         compose.renderScreen { Column { TwoFactorSettings(repo) } }
@@ -52,7 +63,7 @@ class TwoFactorSettingsTest {
         api.onMethod("auth/2fa/enable", "POST", """{"recovery_codes":["saved-code"]}""", bodyDelayMs = 1500)
         prepareEnable()
         compose.onNodeWithText("Confirm & enable").performClick()
-        compose.onNodeWithText("Confirm & enable").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Confirm & enable").assertIsNotEnabled().tapEvenIfDisabled()
         compose.onNodeWithText("Cancel").assertIsNotEnabled()
         compose.awaitText("Save your recovery codes")
         assertEquals(1, api.requests.count { it == "POST auth/2fa/enable" })
@@ -99,7 +110,7 @@ class TwoFactorSettingsTest {
         compose.onNodeWithText("Enter a current code to disable").performTextInput("123456")
         compose.onNode(hasText("Current password") and hasSetTextAction()).performTextInput("pw")
         compose.onNodeWithText("Disable").performClick()
-        compose.onNodeWithText("Disable").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Disable").assertIsNotEnabled().tapEvenIfDisabled()
         compose.awaitText("Too many attempts. Try again in 1 minute.")
         compose.onNodeWithText("Disable").assertIsNotEnabled()
         assertEquals(1, api.requests.count { it == "POST auth/2fa/disable" })
@@ -130,6 +141,8 @@ class TwoFactorSettingsTest {
     }
     @Test fun unknownEnableChecksStatusAndRetainsAWorkingRecoveryCodesRetry() {
         api.onMethod("auth/2fa/enable", "POST", "{}", statusCode = 503)
+        // The refresh that asks about the change answers, so the retry may send another one.
+        api.onMethod("auth/refresh", "POST", com.google.gson.Gson().toJson(com.dossiermd.data.NativeRefreshFixtures.legacyPair()))
         prepareEnable()
         api.on("auth/2fa/status", """{"enabled":true}""")
         compose.onNodeWithText("Confirm & enable").performClick()
@@ -144,6 +157,18 @@ class TwoFactorSettingsTest {
         compose.awaitText("working-code")
         assertEquals(2, api.requests.count { it == "POST auth/2fa/enable" })
         api.assertNoUnmatchedRequests()
+    }
+
+    @Test fun aLostEnableAnswerSaysTheCodesNeverArrived() {
+        signedInWith(com.dossiermd.data.NativeRefreshFixtures.pair())
+        api.onMethod("auth/2fa/enable", "POST", "{}", statusCode = 500)
+        api.onMethod("auth/refresh", "POST", com.google.gson.Gson().toJson(com.dossiermd.data.NativeRefreshFixtures.pair(0, com.dossiermd.data.NativeRefreshFixtures.OTHER_SID)))
+        prepareEnable()
+        api.on("auth/2fa/status", """{"enabled":true}""")
+        compose.onNodeWithText("Confirm & enable").performClick()
+        compose.awaitText(RECOVERY_NOT_SHOWN)
+        compose.awaitText(RECOVERY_GET_NEW)
+        assertEquals(1, api.requests.count { it == "POST auth/2fa/enable" })
     }
 
     @Test fun neverAnsweringEnableReleasesAtCanonicalDeadlineAndStatusCheckIsBounded() {
@@ -163,8 +188,7 @@ class TwoFactorSettingsTest {
         prepareEnable(com.dossiermd.data.DossierMDRepository(service, base.tokens, base.health))
         compose.onNodeWithText("Confirm & enable").performClick()
         compose.waitUntil(5000) { started.isCompleted }
-        compose.advanceVirtualTime(com.dossiermd.data.offline.OfflinePolicy.FORM_WRITE_DEADLINE_MS + 1000)
-        compose.awaitText(UNCONFIRMED_WRITE_MESSAGE)
+        awaitChangeDeadline()
         compose.onNodeWithText("Confirm & enable").assertIsEnabled()
         compose.advanceVirtualTime(com.dossiermd.data.offline.OfflinePolicy.SESSION_DEADLINE_MS + 1000)
         compose.awaitText("Two-factor status couldn't be checked. Connect to the internet and try again.")
@@ -227,8 +251,7 @@ class TwoFactorSettingsTest {
         compose.onNode(hasText("Current password") and hasSetTextAction()).performTextInput("pw")
         compose.onNodeWithText("Disable").performClick()
         compose.waitUntil(5000) { started.isCompleted }
-        compose.advanceVirtualTime(com.dossiermd.data.offline.OfflinePolicy.FORM_WRITE_DEADLINE_MS + 1000)
-        compose.awaitText(UNCONFIRMED_WRITE_MESSAGE)
+        awaitChangeDeadline()
         compose.awaitText("Disable")
         compose.onNodeWithText("Disable").assertIsEnabled()
     }

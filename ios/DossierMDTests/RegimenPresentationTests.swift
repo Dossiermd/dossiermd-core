@@ -136,18 +136,20 @@ import UIKit
             var row = SupplementOut(id: "example", member_id: "person", name: "Example")
             row.kind = kind
             row.active = true
-            var writes = 0
-            let host = UIHostingController(rootView: EditSupplementDialog(supplement: row,
-                onDismiss: {}, onSave: { _, _ in }, onDeactivate: { writes += 1 }, onDelete: {}))
-            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 1800))
-            window.rootViewController = host
-            window.makeKeyAndVisible()
-            host.view.layoutIfNeeded()
-            try stop(choosing: "Keep taking", in: host.view)
-            XCTAssertEqual(writes, 0)
-            try stop(choosing: "Stop taking", in: host.view)
-            XCTAssertEqual(writes, 1)
-            window.isHidden = true
+            // Each choice gets its own dialog: a confirmation the test closes itself can leave SwiftUI
+            // believing it is still open, and the next tap then opens nothing.
+            for (choice, expected) in [("Keep taking", 0), ("Stop taking", 1)] {
+                var writes = 0
+                let host = UIHostingController(rootView: EditSupplementDialog(supplement: row,
+                    onDismiss: {}, onSave: { _, _ in }, onDeactivate: { writes += 1 }, onDelete: {}))
+                let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 1800))
+                window.rootViewController = host
+                window.makeKeyAndVisible()
+                host.view.layoutIfNeeded()
+                try stop(choosing: choice, in: host.view)
+                XCTAssertEqual(writes, expected)
+                window.isHidden = true
+            }
         }
     }
 

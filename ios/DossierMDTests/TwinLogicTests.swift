@@ -1687,8 +1687,8 @@ final class TwinLogicTests: XCTestCase {
     private var bpV5: [MeasurementOut] { bpSeries([(118, nil), (125, nil)]) }
     private var bpSplit: [MeasurementOut] { bpSeries([(118, 95), (85, 70), (130, 55), (110, 55), (110, 70)]) }
 
-    private func bpInsightTiles(_ s: [MeasurementOut]) -> [(String, String)] {
-        metricInsightTiles("blood_pressure", s, analyzeSeries(s, false)!, "mmHg", 90, 120, false)
+    private func bpInsightTiles(_ s: [MeasurementOut], minor: Bool = false) -> [(String, String)] {
+        metricInsightTiles("blood_pressure", s, analyzeSeries(s, false)!, "mmHg", 90, 120, false, nil, minor)
     }
 
     func testDiastolicSeriesIsTheSecondValueAsItsOwnSeries() {
@@ -1885,11 +1885,30 @@ final class TwinLogicTests: XCTestCase {
         XCTAssertEqual(0, week[1].count) // Tuesday's reading had no diastolic
     }
 
+    // The same people as tests/test_report_builder.py and viewer report.test.ts.
+    func testAKnownMinorIsUnder18ByEitherBirthField() {
+        let today = LocalDate.parse("2026-07-01")!
+        XCTAssertFalse(isKnownMinor("2008-07-01", 2008, false, nil, today))
+        XCTAssertTrue(isKnownMinor("2008-07-02", 2008, false, nil, today))
+        XCTAssertTrue(isKnownMinor(nil, 2009, false, nil, today))
+        XCTAssertFalse(isKnownMinor(nil, 2008, false, nil, today))
+        XCTAssertTrue(isKnownMinor("1988-07-02", 2016, false, nil, today))
+        XCTAssertFalse(isKnownMinor(nil, nil, false, nil, today))
+        XCTAssertTrue(isKnownMinor("1980-01-01", 1980, true, "1990-01-01", today))
+        XCTAssertTrue(isKnownMinor("2016-01-01", 2016, true, nil, today))
+        // The people list hasn't loaded or failed to load.
+        XCTAssertTrue(mayBeMinor(nil))
+    }
+
     func testBpInsightTilesRoundTheAverageAndLabelTheStage1Share() {
         // A mean of 119.5 is 120 — "Elevated" — not a truncated 119 "Normal".
         let tiles = bpInsightTiles(bpSeries([(119, 79), (120, 79), (119, 79), (120, 79), (119.5, 79)]))
         XCTAssertEqual(["Average BP", "Category", "Below 130/80"], tiles.map { $0.0 })
         XCTAssertEqual(["120/79", "Elevated", "100%"], tiles.map { $0.1 })
+        // The stages are adults' cut-points: a known child gets the average alone.
+        let five = bpSeries([(119, 79), (120, 79), (119, 79), (120, 79), (119.5, 79)])
+        XCTAssertEqual(["Average BP"], bpInsightTiles(five, minor: true).map { $0.0 })
+        XCTAssertEqual(["120/79"], bpInsightTiles(five, minor: true).map { $0.1 })
         // Fewer than five of each component: no mean category (bpMeanSufficient).
         let two = bpInsightTiles(bpSeries([(119, 79), (120, 79)]))
         XCTAssertEqual(["Average BP", "Below 130/80"], two.map { $0.0 })
@@ -2768,9 +2787,9 @@ WORKOUT_SECONDS_VECTORS_V1_END */
 
     func testSessionDurationPrefillPreservesKnownZero() {
         // TWIN: web CatalogueTypeahead.test.tsx / Android TwinLogicTest.kt.
-        XCTAssertEqual("0:00", sessionDurationInputW(0))
-        XCTAssertEqual("", sessionDurationInputW(nil))
-        XCTAssertEqual("30:30", sessionDurationInputW(30.5))
+        XCTAssertEqual("0:00", sessionDurationInputW(nil, nil, 0, "manual"))
+        XCTAssertEqual("", sessionDurationInputW(nil, nil, nil, "manual"))
+        XCTAssertEqual("30:30", sessionDurationInputW(nil, nil, 30.5, "manual"))
     }
 
     func testPaceFormatsPreRoundTotalSeconds() {
@@ -2872,7 +2891,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
       ["mixed",7,4,3,2,0,0,0,0,0,"attention","2 of 7 items behind; 3 not yet assessed"],
       ["unknown",7,0,7,0,0,0,0,0,0,"coverage","7 items tracked; none assessed yet"],
       ["clear",7,7,0,0,0,0,0,0,0,"clear","0 of 7 items behind; all assessed"],
-      ["none",0,0,0,0,0,0,0,0,0,"untracked","No regimen recorded"],
+      ["none",0,0,0,0,0,0,0,0,0,"untracked","No scheduled regimen to assess"],
       ["one-unknown",1,0,1,0,0,0,0,0,0,"coverage","1 item tracked; none assessed yet"],
       ["one-clear",1,1,0,0,0,0,0,0,0,"clear","0 of 1 item behind; all assessed"],
       ["partial",7,4,3,0,0,0,0,0,0,"coverage","0 of 7 items behind; 3 not yet assessed"],
@@ -2880,8 +2899,8 @@ WORKOUT_SECONDS_VECTORS_V1_END */
       ["results-first",7,0,7,0,3,0,1,0,0,"review","7 items tracked; none assessed yet"],
       ["critical-first",7,0,7,0,3,0,1,1,0,"attention","7 items tracked; none assessed yet"],
       ["overdue-first",7,0,7,0,0,1,0,0,1,"attention","7 items tracked; none assessed yet"],
-      ["lab-only",0,0,0,0,3,0,0,0,0,"clear","No regimen recorded"],
-      ["appointment-only",0,0,0,0,0,1,0,0,0,"clear","No regimen recorded"],
+      ["lab-only",0,0,0,0,3,0,0,0,0,"clear","No scheduled regimen to assess"],
+      ["appointment-only",0,0,0,0,0,1,0,0,0,"clear","No scheduled regimen to assess"],
       ["legacy",7,null,null,0,0,0,0,0,0,"coverage","7 items tracked; assessment coverage unavailable"]
     ]
     """
@@ -4107,6 +4126,33 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         // Periods are still predicted — the pill has a withdrawal bleed worth expecting.
         XCTAssertEqual("2026-02-26", s.nextPeriod)
         XCTAssertNotEqual("FERTILE", s.phase.name)
+    }
+
+    // cycleOptionsFor: twin of cycleEngine.test.ts, same cases.
+    func testCycleOptionsSuppressTheFertileWindowForOvulationSuppressingContraception() {
+        let pref = CyclePreferenceOut(member_id: "m", expected_cycle_length: 30, expected_period_length: 4,
+                                      suppresses_ovulation: true)
+        let opts = cycleOptionsFor([], pref)
+        XCTAssertTrue(opts.suppressesOvulation)
+        XCTAssertFalse(opts.pregnant || opts.postpartum)
+        XCTAssertEqual(30, opts.expectedCycleLength)
+        XCTAssertEqual(4, opts.expectedPeriodLength)
+        XCTAssertTrue(analyzeCycles(cyclePeriod("2026-01-01"), "2026-01-12", opts).fertileWindow == nil)
+    }
+
+    func testCycleOptionsPauseAfterTheMostRecentBirthUntilAPeriodFollowsIt() {
+        func birth(_ on: String) -> PregnancyOut {
+            PregnancyOut(id: on, member_id: "m", started_on: "2020-01-01", active: false, ended_on: on)
+        }
+        let opts = cycleOptionsFor([birth("2023-02-01"), birth("2026-10-01")], nil)
+        XCTAssertTrue(opts.postpartum)
+        XCTAssertEqual("2026-10-01", opts.postpartumSince)
+        let before = cyclePeriod("2026-01-01")
+        XCTAssertEqual("POSTPARTUM", analyzeCycles(before, "2026-11-20", opts).phase.name)
+        XCTAssertNotEqual("POSTPARTUM", analyzeCycles(before + cyclePeriod("2026-11-01"), "2026-11-20", opts).phase.name)
+        let again = PregnancyOut(id: "now", member_id: "m", started_on: "2026-11-01", active: true)
+        let next = cycleOptionsFor([birth("2026-10-01"), again], nil)
+        XCTAssertTrue(next.pregnant && !next.postpartum)
     }
 
     // MARK: - pregnancy (twin: web/src/lib/pregnancy.ts + pregnancy.test.ts)

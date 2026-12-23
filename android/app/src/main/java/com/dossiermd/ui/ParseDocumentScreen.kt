@@ -12,7 +12,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.DocumentExtract
 import com.dossiermd.data.DocumentLabExtract
 import com.dossiermd.data.DocumentOut
@@ -49,6 +49,7 @@ import com.dossiermd.data.MeasurementCreate
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import com.dossiermd.ui.design.DropdownMenu
 import com.dossiermd.ui.design.LocalScreenBack
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.SwipeAction
@@ -368,7 +369,7 @@ private fun ExtractSection(
                     // is off because one toast per row would be a stack of them — the receipt below
                     // says how many were held. Each row carries its OWN key and frozen bytes.
                     val previous = documentCaptures.firstOrNull { it.idempotencyKey == row.reviewedKey && it.failureStatus != null }
-                    val rowJson = com.google.gson.Gson().toJson(row.body)
+                    val rowJson = AppGson.toJson(row.body)
                     // Owner/availability loss ends the attempt as UNKNOWN with Retry (rows already
                     // confirmed are skipped); never a cancellation, which would leave it SUBMITTING.
                     owner.assertWritable()
@@ -448,7 +449,7 @@ private fun ExtractSection(
                 MutedText(CaptureReceipt(write.idempotencyKey, com.dossiermd.data.QuickLogOutcome.CAPTURED).text(documentCaptures).orEmpty())
             }
             refusedReadings.forEach { refused ->
-                val body = com.google.gson.Gson().fromJson(refused.bodyJson, MeasurementCreate::class.java)
+                val body = AppGson.fromJson(refused.bodyJson, MeasurementCreate::class.java)
                 RefusedCaptureReceipt(repo, refused, "Reading refused: ${prettyMetric(body.metric_type, body.custom_metric)}", "reading",
                     reviewLabel = "Review reading", onReview = {
                         if (!importLocked && !processingDenied && refused.idempotencyKey !in reviewKeys.values) {

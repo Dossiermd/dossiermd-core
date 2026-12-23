@@ -67,9 +67,9 @@ To combine compromises and see the result for each kind of data, use [What an at
 
 ### Outside attacker
 
-Every family route requires an authenticated session whose login is a member of the family in the URL path, checked on each request ([`require_family_access`](gh:app/deps.py#L326-L335)). Authentication, rate limits, factors and session handling are covered in [Authentication, sessions and account recovery](authentication-and-sessions.md).
+Every family route requires an authenticated session whose login is a member of the family in the URL path, checked on each request ([`require_family_access`](gh:app/deps.py#require_family_access)). Authentication, rate limits, factors and session handling are covered in [Authentication, sessions and account recovery](authentication-and-sessions.md).
 
-The unauthenticated surface is the set of capability links: report links, document links, intake forms, emergency releases. Each is a random token stored only as a SHA-256 digest ([`hash_token`](gh:app/services/share_link.py#L165-L168), [ADR-0009](/adr/0009-capability-tokens-stored-hashed)), so a database read yields no working link. Public responses are `no-store` and serve active file types only as downloads. Someone who obtains a link can read what the link was made to show, until it expires or is revoked. Private items are never in a link, with the one break-glass exception described in [Data tiers](data-tiers.md#the-exception-emergency-access). See [Sharing, invitations and capability links](sharing-and-links.md).
+The unauthenticated surface is the set of capability links: report links, document links, intake forms, emergency releases. Each is a random token stored only as a SHA-256 digest ([`hash_token`](gh:app/services/share_link.py#hash_token), [ADR-0009](/adr/0009-capability-tokens-stored-hashed)), so a database read yields no working link. Public responses are `no-store` and serve active file types only as downloads. Someone who obtains a link can read what the link was made to show, until it expires or is revoked. Private items are never in a link, with the one break-glass exception described in [Data tiers](data-tiers.md#the-exception-emergency-access). See [Sharing, invitations and capability links](sharing-and-links.md).
 
 ### User of another family
 
@@ -177,7 +177,8 @@ The design accepts these trade-offs on purpose. Most of them follow from a decis
 8. **Copies that left cannot be recalled.** Exports, archives, emails, opened reports, records received by another family and offline phones are outside the reach of revocation and erasure. Earlier backups persist until the operator's backup expiry deletes them.
 9. **Person erasure in a shared family is not instant.** The family's key survives because others still use it, so the person's rows become unreadable when the sweep deletes them, not at the moment of the request.
 10. **Key material in memory is cleared on a best-effort basis.** DEK buffers are overwritten when a unit of work ends, but Python and OpenSSL can keep copies that the application cannot reach.
-11. **Zero-standing-key families have no key rotation, and the apps trust the server's keys on first use.** The server keys the apps check are not pinned yet.
+11. **Someone who left a zero-standing-key family keeps the keys their devices held until an owner changes them**, and a copy of the data made before the change stays open to them ([Changing the keys](encryption-model.md#changing-the-keys)).
+12. **The apps trust the server's keys on first use.** The server keys the apps check are not pinned yet.
 
 ## Related
 

@@ -140,6 +140,7 @@ private struct SharingAccessContent: View {
     @State private var cancelRequestFor: ConnectionOut?
     @State private var disconnectBusy = false
     @State private var disconnectError: String?
+    @State private var notKept: String?
     // A refused link revoke's own sentence (Android SharingScreen actionError).
     @State private var revokeError: String?
     @State private var visible = false
@@ -165,6 +166,7 @@ private struct SharingAccessContent: View {
                 "scheduled reports, and shared records. Pause future sends or revoke access here."
             )
             if let disconnectError { Text(disconnectError).foregroundStyle(Color.brandDestructive) }
+            if let notKept { Text(notKept) }
             if let revokeError { Text(revokeError).foregroundStyle(Color.brandDestructive) }
             ActionWriteErrors(writes: actions)
             let all = authorizationRejected ? [] : overview.value.map(sharingAccessItems) ?? []
@@ -359,14 +361,16 @@ private struct SharingAccessContent: View {
 
     private func disconnect(_ connection: ConnectionOut, mode: String, revokeShares: Bool) {
         guard currentOwner, !disconnectBusy, !offlineState.offline else { return }
-        disconnectBusy = true; disconnectError = nil
+        disconnectBusy = true; disconnectError = nil; notKept = nil
         operation = Task { @MainActor in
             defer { if !Task.isCancelled { disconnectBusy = false; operation = nil } }
             do {
-                _ = try await boundedFormWrite {
+                let ended = try await boundedFormWrite {
                     try await repo.api.revokeConnection(connection.id, mode: mode, revokeShares: revokeShares)
                 }
                 guard currentOwner, !Task.isCancelled else { return }
+                notKept = linksNotKeptMessage(ended.relationships_not_kept ?? 0)
+                if let notKept { UIAccessibility.post(notification: .announcement, argument: notKept) }
                 disconnectFor = nil; refresh += 1
             } catch { connectionFailure(error, fallback: "Couldn't disconnect. Try again.") }
         }

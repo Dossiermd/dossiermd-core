@@ -100,33 +100,6 @@ it("sends the selected family on voice transcription and retains the session on 
 
 const HANDLE = "handle-sentinel" as CapabilityHandle;
 
-describe("catalogue repair contract", () => {
-  it("sends an empty explicit POST and preserves private coding in its response", async () => {
-    const corrected = { id: "r1", member_id: "m1", record_type: "allergy", title: "Tree nut allergy",
-      code_system: "icd10", code: "Z91.018", exclude_from_processing: true, catalog_repair_status: null };
-    fetchMock.mockResolvedValue(resp(200, corrected));
-    expect(await api.repairCatalogRecord("f1", "r1")).toEqual(corrected);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, options] = fetchMock.mock.calls[0];
-    expect(fetchUrl(url).pathname).toBe(`${BASE}/families/f1/records/r1/repair-catalog`);
-    expect(options.method).toBe("POST");
-    expect(options.body).toBeUndefined();
-  });
-
-  it("reads typed owner status and propagates a deliberate-review conflict", async () => {
-    const status = { repair_key: "condition_catalog_tree_nut_v1", version: 1, phase: "paused",
-      scanned: 2, changed: 0, ambiguous: 1, private_skipped: 1, unresolved: 2,
-      counts_complete: false, busy: false, unavailable: false };
-    fetchMock.mockResolvedValueOnce(resp(200, status));
-    const result = await api.catalogRepairStatus("f1");
-    expectTypeOf(result).toEqualTypeOf<Schemas["CatalogRepairStatusOut"]>();
-    expect(result).toEqual(status);
-    expect(fetchUrl(fetchMock.mock.calls[0][0]).pathname).toBe(`${BASE}/families/f1/catalog-repair`);
-    fetchMock.mockResolvedValueOnce(resp(409, { detail: { code: "catalog_repair_ambiguous" } }));
-    await expect(api.repairCatalogRecord("f1", "r1")).rejects.toMatchObject({ status: 409 });
-  });
-});
-
 function retryResponse(status = 429, header: string | null = "120", seconds = 2) {
   const response = resp(status, { detail: {
     code: status === 503 ? "security_store_unavailable" : "rate_limited",
@@ -917,6 +890,20 @@ describe("claimSelf / archive import (duplicate + force)", () => {
   });
 });
 
+describe("uploads and the family's privacy default", () => {
+  // Sending "false" for a caller that said nothing stored scan folders and setup-wizard files as
+  // shared in a family that is private by default.
+  it.each([[undefined, null], [true, "true"], [false, "false"]] as const)("exclude_from_processing %s is sent as %s", async (value, sent) => {
+    const file = new File(["x"], "a.pdf");
+    fetchMock.mockResolvedValueOnce(resp(201, []));
+    await api.uploadDocument("fam", { file, member_id: "m1", document_type: "letter", exclude_from_processing: value });
+    expect((lastCall()[1].body as FormData).get("exclude_from_processing")).toBe(sent);
+    fetchMock.mockResolvedValueOnce(resp(201, {}));
+    await api.uploadCollection("fam", { files: [file], member_id: "m1", name: "Scan", exclude_from_processing: value });
+    expect((lastCall()[1].body as FormData).get("exclude_from_processing")).toBe(sent);
+  });
+});
+
 describe("health-data import client (preview → commit → history)", () => {
   it("previewMeasurementImport posts multipart to the preview endpoint", async () => {
     fetchMock.mockResolvedValueOnce(resp(201, { run_id: "run-1", staged: 12 }));
@@ -1327,10 +1314,10 @@ describe("two-factor total deadlines", () => {
     await vi.advanceTimersByTimeAsync(20_000);
     const error = await enable;
     expect(error).toBeInstanceOf(NetworkError);
-    expect(lastCall()[1].signal?.aborted).toBe(true);
+    expect((fetchMock.mock.calls[0][1] as RequestInit).signal?.aborted).toBe(true);
     resolveBody({ recovery_codes: ["too-late"] });
     await vi.advanceTimersByTimeAsync(0);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(paths()).toEqual(["/auth/2fa/enable", "/auth/refresh"]);
     expect(storedSession()).toEqual(before);
   });
 });
@@ -2067,7 +2054,7 @@ describe("factor changes publish the nested session", () => {
   it("enable publishes .session through the credential-change lock, then returns codes and generation", async () => {
     const session = access(0, "after-enable", REPLACEMENT);
     fetchMock.mockResolvedValue(resp(200, { recovery_codes: ["rc-alpha-one", "rc-alpha-two"], recovery_generation: GEN_2, session }));
-    const out = await api.twofaEnable({ code: "123456", current_password: "pw" });
+    const out = (await api.twofaEnable({ code: "123456", current_password: "pw" }))!;
     expect(out.recovery_codes).toEqual(["rc-alpha-one", "rc-alpha-two"]);
     expect(out.recovery_generation).toBe(GEN_2);
     expect(storedSession()?.access_token).toBe("after-enable");
@@ -2084,7 +2071,6 @@ describe("factor changes publish the nested session", () => {
   // A factor change is sent once and never refreshed-and-resent, so a JSON 401 on
   // an access token that ran out while the person typed a code would end the session.
   const jwt = (exp: number) => `h.${btoa(JSON.stringify({ exp })).replace(/=+$/, "")}.s`;
-  const paths = () => fetchMock.mock.calls.map(([url]) => String(url).replace(/\?.*$/, "").replace(/^.*\/auth\//, "/auth/"));
 
   it("refreshes a nearly expired access token before entering the change", async () => {
     await saveTokens({ access_token: jwt(Math.floor(Date.now() / 1000) + 10), refresh_token: "r", token_type: "bearer" });
@@ -2120,7 +2106,7 @@ describe("factor changes publish the nested session", () => {
     fetchMock.mockResolvedValue(resp(200, { recovery_codes: ["c1"], recovery_generation: GEN_2 }));
     await expect(api.twofaEnable({ code: "123456", current_password: "pw" })).rejects.toThrow(/Couldn't confirm the change/);
     expect(storedSession()).toEqual(before);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(paths()).toEqual(["/auth/2fa/enable", "/auth/refresh"]);
   });
 
   it("disable publishes the replacement and a 204 without a session is refused", async () => {
@@ -2130,6 +2116,26 @@ describe("factor changes publish the nested session", () => {
     fetchMock.mockResolvedValue(resp(204));
     await expect(api.twofaDisable("123456", { current_password: "pw" })).rejects.toThrow();
     expect(storedSession()?.access_token).toBe("after-disable");
+  });
+
+  it.each([
+    ["enable", () => api.twofaEnable({ code: "123456", current_password: "pw" }), "/auth/2fa/enable"],
+    ["disable", () => api.twofaDisable("123456", { current_password: "pw" }), "/auth/2fa/disable"],
+    ["a new Secret Key", () => api.activateSecretKey({ family_id: "fam-1", opaque_record: "rec" }), "/auth/strict-tno"],
+  ])("recovers the session when the answer to %s is lost", async (_name, change, path) => {
+    const lost = () => fetchMock.mockReset().mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    lost().mockResolvedValueOnce(resp(200, access(0, "recovered", REPLACEMENT)));
+    expect(await change() ?? null).toBeNull();
+    expect(paths()).toEqual([path, "/auth/refresh"]);
+    const [sent, asked] = fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init.body)).change_id);
+    expect(sent).toMatch(/^[\w-]{43}$/);
+    expect(asked).toBe(sent);
+    expect(storedSession()?.access_token).toBe("recovered");
+
+    // The same session goes on: the server never saved the change.
+    lost().mockResolvedValueOnce(resp(200, access(1, "same", REPLACEMENT)));
+    await expect(change()).rejects.toThrow("The change wasn't saved. Check your connection and try again.");
+    expect(storedSession()?.access_token).toBe("same");
   });
 
   it("maps a 409 refresh_superseded to the fixed sign-in copy and keeps the session", async () => {
@@ -2159,6 +2165,7 @@ async function signedEpoch(issuerFill = 0x41, kid = "ep_api_test_0001"): Promise
     signature: b64uEncode(await ed25519Sign(issuerSeed, msg)),
   };
 }
+const paths = () => fetchMock.mock.calls.map(([url]) => String(url).replace(/\?.*$/, "").replace(/^.*\/auth\//, "/auth/"));
 const pathsFetched = () => fetchMock.mock.calls.map(([url]) => fetchUrl(url).pathname.replace(/^\/api/, ""));
 
 describe("TNO hardening (always-OPAQUE & 428 addressed family only)", () => {

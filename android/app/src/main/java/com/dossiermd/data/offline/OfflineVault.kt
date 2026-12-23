@@ -1,11 +1,15 @@
 package com.dossiermd.data.offline
 
 import com.dossiermd.DevLog
+import com.dossiermd.data.AppGson
 import java.security.MessageDigest
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.SecretKey
 import org.json.JSONObject
+
+/** "Sign in again" could not keep a workout or route; the session is still open, with it in place. */
+class UnsentWorkNotKeptException(cause: Throwable? = null) : java.io.IOException("Unsent work could not be kept", cause)
 
 /** Dataset names the vault snapshots — one encrypted file each.
  *  Shared by the refresher ([VaultSync]) and the read fallback ([OfflineFallbackApi]); the
@@ -32,6 +36,7 @@ object VaultDatasets {
     const val PREGNANCY_LOGS = "pregnancy_logs"
     const val DAILY_CHECKINS = "daily_checkins"
     const val STAND_TESTS = "stand_tests"
+    const val FOOD_ENTRIES = "food_entries"
     const val CONDITION_PACK_CATALOG = "condition_pack_catalog"
     const val RECORD_EXPLANATIONS = "record_explanations"
 
@@ -44,6 +49,30 @@ object VaultDatasets {
     // TWIN: iOS VaultDatasets.hubAccess — encrypted, per-reader/family/person quarantine.
     fun hubAccess(memberId: String): String = "hub_access_" + safeSegment(memberId)
 
+    // Unsaved journal words for one person and day; the login is the vault's directory. Written only
+    // on this device, never fetched. TWIN: iOS VaultDatasets.journalDraft ↔ web `draftKey`.
+    fun journalDraft(memberId: String, day: String): String = "journal_draft_" + safeSegment(memberId) + "_" + safeSegment(day)
+
+    // What the phone still holds unsaved when a session expires ([OfflineVault.unsentWork]); written
+    // by the hold, given back and removed at the same user's next sign-in, never fetched. iOS has no
+    // route recorder and moves its draft file instead (OfflineVault.swift `keepUnsentWork`).
+    const val WORKOUT_DRAFT = "workout_draft"
+    const val PENDING_TRACK = "pending_track"
+
+    /** Stands in for a family: these two belong to the person, whichever family they open next. */
+    const val UNSENT_WORK = "unsent_work"
+}
+
+/** DossierMD could not be reached, and the copy saved on this device is there but cannot be opened.
+ *  Still "unreachable" to [OfflinePolicy.isTransportFailure]. TWIN: iOS `SavedCopyUnreadableError`. */
+class SavedCopyUnreadableException : java.io.IOException("The copy saved on this device can't be opened")
+
+/** What [OfflineVault.open] found. TWIN: iOS `SavedFile`. */
+sealed interface SavedFile {
+    data object Absent : SavedFile
+    data class Opened(val json: String) : SavedFile
+    /** [damaged]: no later read can succeed, so the person may be offered to discard it. */
+    data class CannotOpen(val damaged: Boolean) : SavedFile
 }
 
 /** Ids are server-issued UUIDs, but never trust them as path segments — anything outside
@@ -209,6 +238,11 @@ class OfflineVault(
 
     /** Seal + store one dataset's JSON and stamp its `synced_at` in the manifest. */
     fun write(userId: String, familyId: String, dataset: String, json: String) {
+        if (dataset != VaultDatasets.FOOD_ENTRIES) return store(userId, familyId, dataset, json)
+        synchronized(this) { foodToStore(userId, familyId, json)?.let { store(userId, familyId, dataset, it) } }
+    }
+
+    private fun store(userId: String, familyId: String, dataset: String, json: String, syncedAt: Long = System.currentTimeMillis()) {
         val blob = VaultCodec.seal(
             dataKey.get(),
             json.toByteArray(Charsets.UTF_8),
@@ -223,9 +257,33 @@ class OfflineVault(
             val manifestFile = File(dir, MANIFEST)
             val manifest = runCatching { JSONObject(manifestFile.readText()) }
                 .getOrDefault(JSONObject())
-            manifest.put(dataset, System.currentTimeMillis())
+            manifest.put(dataset, syncedAt)
             atomicWrite(manifestFile, manifest.toString().toByteArray(Charsets.UTF_8))
         }
+    }
+
+    /** What a food answer becomes beside the stored copy. A sweep and a top-up can be on the wire
+     *  together and the older answer can land last: null, the later copy stays. An answer sent before
+     *  an edit was confirmed takes the edit. A stored time ahead of the clock (the clock was moved
+     *  back) proves nothing. TWIN: iOS OfflineVault.foodToStore. */
+    private fun foodToStore(userId: String, familyId: String, json: String): String? {
+        val mine = foodSnapshot(json) ?: return json
+        val stored = read(userId, familyId, VaultDatasets.FOOD_ENTRIES)?.first?.let(::foodSnapshot) ?: return json
+        val now = System.currentTimeMillis()
+        if (stored.fetched_at > mine.fetched_at && stored.fetched_at <= now) return null
+        val since = stored.edits.orEmpty().filter { it.at > mine.fetched_at && it.at <= now }
+        return if (since.isEmpty()) json else AppGson.toJson(since.fold(mine) { copy, edit -> copy.with(edit) })
+    }
+
+    /** Applies a change DossierMD has confirmed to the stored food diary, so it holds even if the
+     *  next refresh never lands. TWIN: iOS OfflineVault.editFood. */
+    @Synchronized
+    internal fun editFood(userId: String, familyId: String, edit: FoodEdit) {
+        if (activeScope() != (userId to familyId)) return
+        val (json, syncedAt) = read(userId, familyId, VaultDatasets.FOOD_ENTRIES) ?: return
+        val edited = foodSnapshot(json)?.with(edit) ?: return
+        // Nothing was read again, so the copy keeps the time it was last synced.
+        store(userId, familyId, VaultDatasets.FOOD_ENTRIES, AppGson.toJson(edited), syncedAt)
     }
 
     /**
@@ -243,6 +301,33 @@ class OfflineVault(
             .map { it to manifest.optLong(it, 0L) }
             .sortedWith(compareBy<Pair<String, Long>>({ it.second }, { it.first }))
             .toList()
+    }
+
+    /** The dataset files on disk whose name starts with [prefix]. Read from the directory, not the
+     *  manifest: a file whose stamp was lost is still there. TWIN: iOS `datasetFiles(withPrefix:)`. */
+    fun datasetFiles(userId: String, familyId: String, prefix: String): List<String> =
+        familyDir(userId, familyId).list().orEmpty()
+            .filter { it.startsWith(prefix) && it.endsWith(".bin") }.map { it.removeSuffix(".bin") }
+
+    /** What opening one dataset found, for data that exists only on this device: a file that cannot
+     *  be opened is never "nothing there" ([read] says null for both). Damaged only when no later
+     *  read can succeed: it fails its check under the right key, or its key is gone. A `vault.key` that
+     *  never opens is not this file's damage: the shell's notice discards the key first
+     *  ([QueueDamage]), and until then nothing new could be kept in its place. Never cached. TWIN: iOS `OfflineVault.open`. */
+    fun open(userId: String, familyId: String, dataset: String): SavedFile {
+        val file = File(familyDir(userId, familyId), "$dataset.bin")
+        val blob = try { file.readBytes() } catch (_: Exception) {
+            return if (file.exists()) SavedFile.CannotOpen(damaged = false) else SavedFile.Absent
+        }
+        val plain = try {
+            VaultCodec.open(blob, VaultCodec.aad(userId, familyId, dataset), key) { dataKey.get(mintIfAbsent = false) }
+        } catch (_: VaultKeyAbsentException) {
+            return SavedFile.CannotOpen(damaged = true)
+        } catch (_: Exception) {
+            return SavedFile.CannotOpen(damaged = false)
+        }
+        return if (plain != null) SavedFile.Opened(plain.toString(Charsets.UTF_8))
+        else SavedFile.CannotOpen(damaged = !VaultCodec.isNewer(blob, VaultCodec.VERSION))
     }
 
     // One counter per (user, family), bumped whenever that family's saved summaries are
@@ -287,8 +372,14 @@ class OfflineVault(
      *  that later fails its auth check still reads as "no snapshot" ([read]). */
     fun hasActiveSnapshot(dataset: String): Boolean {
         val (userId, familyId) = activeScope() ?: return false
-        return File(familyDir(userId, familyId), "$dataset.bin").isFile
+        return hasSnapshot(userId, familyId, dataset)
     }
+
+    /** Whether a [dataset] file is on disk for exactly this (user, family). When it is and [read]
+     *  answers null, the saved copy cannot be opened: [SavedCopyUnreadableException], never "nothing
+     *  saved". */
+    fun hasSnapshot(userId: String, familyId: String, dataset: String): Boolean =
+        File(familyDir(userId, familyId), "$dataset.bin").isFile
 
     /** The stored JSON + its `synced_at` (epoch ms), or null when absent/unopenable —
      *  a blob that fails its AAD/auth check reads as "no snapshot", never as garbage.
@@ -479,6 +570,52 @@ class OfflineVault(
     // SAME user's next sign-in. Held data sits on disk under its user's directory with no active
     // marker, so nothing serves a read from it, replays it or sweeps it until [release].
 
+    /** What this phone holds unsaved outside the vault: dataset to JSON, null when there is none. The
+     *  sign-out that follows a hold wipes those stores, so they are kept here with the unsent queue.
+     *  Given what is kept already, which only a later version of the same work may replace.
+     *  Runs under this monitor: it must take no other lock. */
+    @Volatile var unsentWork: ((kept: (String) -> String?) -> Map<String, Result<String?>>)? = null
+
+    /** Something unsaved could not be kept by the last hold: the sign-in form must not say it was. */
+    @Volatile var unsentWorkLost = false
+        private set
+
+    /** The datasets kept, and why the others could not be. */
+    private fun keepUnsentWork(userId: String): Pair<List<String>, List<Throwable>> {
+        val kept = mutableListOf<String>()
+        val errors = unsentWork?.invoke { keptWork(userId, it) }.orEmpty().mapNotNull { (dataset, work) ->
+            runCatching { work.getOrThrow()?.let { write(userId, VaultDatasets.UNSENT_WORK, dataset, it); kept += dataset } }
+                .exceptionOrNull()
+        }
+        unsentWorkLost = errors.isNotEmpty()
+        return kept to errors
+    }
+
+    /** Null when nothing is kept, or what is can never be read again. Work that only does not open
+     *  now, tried twice, throws, so that nothing is written over it. */
+    private fun keptWork(userId: String, dataset: String): String? {
+        fun saved() = open(userId, VaultDatasets.UNSENT_WORK, dataset)
+        val cannotOpen = SavedFile.CannotOpen(damaged = false)
+        val saved = saved().takeIf { it != cannotOpen } ?: saved()
+        if (saved == cannotOpen) throw java.io.IOException("Kept work does not open")
+        return (saved as? SavedFile.Opened)?.json
+    }
+
+    /** [keepUnsentWork], then [end]. When either fails the session stays open with its work where it
+     *  was, and no copy stays here to come back once that work is saved. [leaveUnkept] goes on without
+     *  what cannot be kept: the person was told, and it may never be readable again. */
+    private fun keepingUnsentWork(userId: String, leaveUnkept: Boolean, end: () -> Unit) {
+        val (kept, errors) = keepUnsentWork(userId)
+        try {
+            if (!leaveUnkept) errors.firstOrNull()?.let { throw UnsentWorkNotKeptException(it) }
+            end()
+        } catch (error: Exception) {
+            unsentWorkLost = false
+            kept.forEach { dataset -> runCatching { remove(userId, VaultDatasets.UNSENT_WORK, dataset) } }
+            throw error
+        }
+    }
+
     /** Hold the active user's snapshot + queue for their next sign-in. With no active scope there is
      *  nothing to hold: an existing hold is kept, and anything else is wiped as before. So is a hold
      *  whose marker cannot be written ([wipeAll]): callers learn which it was from [heldUser].
@@ -486,9 +623,11 @@ class OfflineVault(
     @Synchronized
     fun hold() {
         val (userId, familyId) = activeScope() ?: run {
-            if (heldUser() == null) wipeAll()
+            // Held already, by a hold cut short before the sign-out: work typed since is kept too.
+            held()?.let { keepUnsentWork(it.first) } ?: wipeAll()
             return
         }
+        keepUnsentWork(userId)
         // A held vault serves nothing. Saved explanations are a server cache, not the entries being
         // held, so they go now rather than at [release].
         retireExplanations()
@@ -527,7 +666,7 @@ class OfflineVault(
 
     // TWIN: iOS retainForReauthentication. Manual recovery must never use destructive hold().
     @Synchronized
-    fun retainForReauthentication(expected: ScopeStamp): Boolean {
+    fun retainForReauthentication(expected: ScopeStamp, leaveUnkept: Boolean = false): Boolean {
         if (expected != scopeStamp()) return false
         fun marker(name: String): Pair<String, String>? {
             val bytes = try { java.nio.file.Files.readAllBytes(File(baseDir, name).toPath()) }
@@ -543,21 +682,26 @@ class OfflineVault(
         val held = marker(HELD)
         if (active != expected.scope) return false
         if (active == null) {
-            if (held != null) return true
+            if (held != null) { keepingUnsentWork(held.first, leaveUnkept) {}; return true }
             // Absence is checked; orphaned encrypted data is not an empty vault.
             val children = try { java.nio.file.Files.newDirectoryStream(baseDir.toPath()).use { it.toList() } }
             catch (_: java.nio.file.NoSuchFileException) { emptyList() }
             if (children.any { java.nio.file.Files.readAttributes(it, java.nio.file.attribute.BasicFileAttributes::class.java).isDirectory })
                 throw java.io.IOException("Vault unavailable")
+            // No person to keep it for: said first, like work that cannot be kept.
+            if (!leaveUnkept && unsentWork?.invoke { null }.orEmpty().values.any { it.isFailure || it.getOrNull() != null })
+                throw UnsentWorkNotKeptException()
             return true
         }
         if (held != null && held != active) return false
         beforeRetentionMarkerWrite()
         atomicWrite(File(baseDir, HELD), JSONObject().put("user", active.first).put("family", active.second)
             .toString().toByteArray(Charsets.UTF_8))
-        beforeRetentionActiveRemoval()
-        java.nio.file.Files.delete(File(baseDir, ACTIVE).toPath())
-        if (marker(ACTIVE) != null) throw java.io.IOException("Vault unavailable")
+        keepingUnsentWork(active.first, leaveUnkept) {
+            beforeRetentionActiveRemoval()
+            java.nio.file.Files.delete(File(baseDir, ACTIVE).toPath())
+            if (marker(ACTIVE) != null) throw java.io.IOException("Vault unavailable")
+        }
         // Only now may caches/queue instances be retired. Failure above preserves their usability.
         retireExplanations()
         synchronized(queueMembership) { queues.values.forEach { it.invalidate() }; queues.clear() }
@@ -580,7 +724,8 @@ class OfflineVault(
      *  pointer goes — the window a read could otherwise cache the held user's plaintext in. */
     @Volatile internal var onHoldRecorded: (() -> Unit)? = null
 
-    private fun held(): Pair<String, String>? = runCatching {
+    /** The (user, family) whose data is held, or null when nothing is. */
+    fun held(): Pair<String, String>? = runCatching {
         val json = JSONObject(File(baseDir, HELD).readText())
         json.getString("user") to json.getString("family")
     }.getOrNull()

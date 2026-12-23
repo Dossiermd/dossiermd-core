@@ -142,11 +142,6 @@ data class BrowserLogoutRequest(
     val target_epoch: Long,
 )
 
-data class BrowserLegacyExchangeRequest(
-    val legacy_refresh_token: String,
-    val request_id: String,
-)
-
 data class SessionErrorDetail(
     val code: String,
     val message: String,
@@ -315,8 +310,8 @@ class PasskeyFactorCompleteRequest(val challenge: String, val handle: String, va
 }
 
 data class TwoFASetupResponse(val secret: String, val uri: String)
-data class TwoFACodeRequest(val code: String, val preauth_nonce: String? = null, val attempt_grant: String? = null, val current_password: String? = null)
-data class TwoFAEnableRequest(val code: String, val current_password: String, val preauth_nonce: String? = null, val attempt_grant: String? = null)
+data class TwoFACodeRequest(val code: String, val preauth_nonce: String? = null, val attempt_grant: String? = null, val current_password: String? = null, val change_id: String? = null)
+data class TwoFAEnableRequest(val code: String, val current_password: String, val preauth_nonce: String? = null, val attempt_grant: String? = null, val change_id: String? = null)
 // TWIN: iOS Data/ApiModelsCore.swift. Missing additive fields mean unknown on old servers.
 data class TwoFAEnableResponse(
     val recovery_codes: List<String> = emptyList(),
@@ -489,8 +484,7 @@ data class UnitDto(
     val id: String,
     val name: String,
     val is_personal: Boolean = false,
-    // Nullable: Gson instantiates via Unsafe, so a payload missing "role" would leave a
-    // non-null default NULL at runtime. Callers default to "member" (fail open, not viewer).
+    // Null when the payload has no "role". Callers default to "member" (fail open, not viewer).
     val role: String? = null,
     val pending_role: String? = null,
 )
@@ -651,16 +645,17 @@ data class Me(
     // (Map<String, Any?>); we narrow to strings — the server only ever persists "done"/"skipped".
     val onboarding: Map<String, String> = emptyMap(),
     // What the user wants from the app (welcome-wizard goal gate): a subset of condition / family /
-    // documents / everyday in that fixed order. PATCH /me replaces the whole list. Nullable on
-    // purpose: Gson skips Kotlin defaults, so a /me from an older server or a vault written before
-    // this field existed reads it as null. Read it with `.orEmpty()` (iOS: @DefaultEmptyList).
+    // documents / everyday in that fixed order. PATCH /me replaces the whole list. Null in a
+    // /me from an older server or a vault written before this field existed. Read it
+    // with `.orEmpty()` (iOS: @DefaultEmptyList).
     val goals: List<String>? = null,
     // When the user accepted the one-time "not medical advice" notice; null = not yet → gate.
     val disclaimer_acknowledged_at: String? = null,
     // Shared public-demo account (read-only server-side). Android has
     // no demo entry point yet — the field rides along for contract parity with web.
     val is_demo: Boolean = false,
-    val units: List<UnitDto> = emptyList(),
+    // No default: "no families" wipes this device's offline copy, so an answer without them is refused.
+    val units: List<UnitDto>,
     val email_status: String = "unchecked",
     val pending_email: String? = null,
     // Whether this instance really sends email (twin of web `email_configured`); an older server omits it.
@@ -739,8 +734,6 @@ data class RecordOut(
     val details: Map<String, String>? = null,
     // "Keep private": exclude from reports, caregiver digest, and the assistant.
     val exclude_from_processing: Boolean = false,
-    // Twin: web MedicalRecord and iOS RecordOut; old cached records omit the hint.
-    val catalog_repair_status: String? = null,
     // Day | year | unknown (required on the wire; nullable so an old vault snapshot still
     // decodes — read through ui/Records.kt recordPrecision). occurred_year is set only for "year".
     val date_precision: String? = null,
@@ -749,21 +742,6 @@ data class RecordOut(
     // read as unknown (ui/RecordOnset.kt onsetAgeLabel); never derived from a date or a birth date.
     val onset_age_years: Int? = null,
     val onset_age_precision: String? = null,
-)
-
-// Operational aggregates only. Twin: iOS CatalogRepairStatusOut and generated web schema.
-data class CatalogRepairStatusOut(
-    val repair_key: String,
-    val version: Int,
-    val phase: String,
-    val scanned: Int,
-    val changed: Int,
-    val ambiguous: Int,
-    val private_skipped: Int,
-    val unresolved: Int,
-    val counts_complete: Boolean,
-    val busy: Boolean,
-    val unavailable: Boolean,
 )
 
 data class CollectionOut(
@@ -813,7 +791,8 @@ data class LabResultOut(
     val ref_low: Double? = null,
     val ref_high: Double? = null,
     val ref_text: String? = null,
-    val flag: String = "normal",
+    // Unknown until the server says so: a missing flag must never read as normal.
+    val flag: String = "indeterminate",
     val notes: String? = null,
     /** Where the range came from: "report" | "user" | "suggested", or null when there is no range or
      *  it was saved before sources were recorded (never inferred). */
@@ -1056,7 +1035,8 @@ data class MeasurementOut(
     val value: Double,
     val value2: Double? = null,
     val notes: String? = null,
-    val source: String = "manual",
+    // Blank is unknown (`isUserEntered`, `sourceLabel`): a missing source is not the person's own entry.
+    val source: String = "",
     // The registered source this reading came through, with its friendly label
     // ("Android · Health Connect", a CSV's name…); null for manual entry.
     val source_id: String? = null,
@@ -1072,6 +1052,14 @@ data class MeasurementOut(
     val canonical_unit: String? = null,
     val canonical_status: String? = null,
     val canonical_version: Int? = null,
+)
+
+/** Which series a person has, from the last 90 days. [complete]: every reading of them; else each
+ *  series' first and newest readings, its newest in each unit, and the body measurements left out
+ *  of calculations. Mirrors backend MeasurementIndexOut. */
+data class MeasurementIndexOut(
+    val complete: Boolean = false,
+    val readings: List<MeasurementOut> = emptyList(),
 )
 
 /** One rollup BUCKET for a metric series (the wide-window chart shape). Every number is EXACT
@@ -1278,18 +1266,18 @@ data class DailyTotalsSummaryOut(
     val basis: String = "daily_total",
     val by_weekday: List<WeekdayStat> = emptyList(),
     val days_logged: Int = 0,
-    val first: Double = 0.0,
+    val first: Double,
     val histogram: List<HistogramBin> = emptyList(),
-    val last: Double = 0.0,
-    val max: Double = 0.0,
-    val mean: Double = 0.0,
+    val last: Double,
+    val max: Double,
+    val mean: Double,
     val median: Double? = null,
-    val min: Double = 0.0,
+    val min: Double,
     val p25: Double? = null,
     val p75: Double? = null,
     val sd: Double? = null,
     val sd_population: Double? = null,
-    val total: Double = 0.0,
+    val total: Double,
 )
 
 data class GlucoseEstimatesOut(
@@ -1300,9 +1288,9 @@ data class GlucoseEstimatesOut(
 )
 
 data class LatestReadingOut(
-    val id: String = "",
-    val measured_at: String = "",
-    val value: Double = 0.0,
+    val id: String,
+    val measured_at: String,
+    val value: Double,
     val value2: Double? = null,
 )
 
@@ -1339,11 +1327,11 @@ data class RangeCountsOut(
 )
 
 data class RangePercentagesOut(
-    val above: Double = 0.0,
-    val below: Double = 0.0,
-    val denominator: Double = 0.0,
+    val above: Double,
+    val below: Double,
+    val denominator: Double,
     val denominator_unit: String = "",
-    val within: Double = 0.0,
+    val within: Double,
 )
 
 data class RangeSourcesOut(
@@ -1381,7 +1369,7 @@ data class ResolvedRangeOut(
 
 data class SummaryTrendOut(
     val basis: String = "",
-    val delta: Double = 0.0,
+    val delta: Double,
     val newer_count: Int = 0,
     val older_count: Int = 0,
 )
@@ -1451,7 +1439,7 @@ data class DoseLogOut(
     val member_id: String,
     val taken_at: String,
     val kind: String,
-    val source: String = "manual",
+    val source: String = "",
     val name: String,
     val amount: Double? = null,
     val unit: String? = null,
@@ -1915,8 +1903,16 @@ data class EventOut(
     val document_id: String? = null,
     val external_uid_hash: String? = null,
     val event_type: String,
+    // A custom reminder (event_type "other"), as opposed to a custom appointment.
+    val is_reminder: Boolean = false,
     val scheduled_for: String, // YYYY-MM-DD
     val scheduled_time: String? = null,
+    // IANA zone scheduled_time is a wall time in; null on a row that never named one.
+    val timezone: String? = null,
+    // When its reminder is due, resolved by the server: a UTC instant and its civil day; null once
+    // the event is resolved.
+    val reminder_due_at: String? = null,
+    val reminder_due_on: String? = null,
     val status: String,
     val completed_on: String? = null,
     val recurrence_interval: Int? = null,
@@ -2110,7 +2106,10 @@ data class FamilyHistoryEntry(
     val owner_family_name: String? = null,
     val source_member_id: String? = null,
     val source_member_name: String? = null,
+    val linked_member_id: String? = null, // the person here this is identity-linked to
     val degree: Int? = null,
+    // With no degree: true = not a close blood relative, false or absent = relationship unknown.
+    val relatedness_known: Boolean? = null,
     val record_type: String,
     val title: String,
     val body: String? = null,
@@ -2192,6 +2191,10 @@ data class CaregiverMemberRow(
     // New servers emit counts; old server/cache payloads have unknown assessment coverage.
     val supplements_assessed: Int? = null,
     val supplements_unassessed: Int? = null,
+    // The days supplement_adherence covers; the overview's own window when null.
+    val supplement_adherence_window_days: Int? = null,
+    val last_lab_on: String? = null,
+    val last_appointment_on: String? = null,
 )
 
 data class CaregiverOverviewOut(
@@ -2455,7 +2458,7 @@ data class MemberDataQuality(
     val member_id: String,
     val is_deceased: Boolean = false,
     val missing_demographics: List<String> = emptyList(),
-    // impossible_dates | ancestry_loop. Null from an older server (Gson skips the default).
+    // impossible_dates | ancestry_loop. Null from an older server.
     val problems: List<String>? = null,
     val domains: Map<String, DomainFreshness> = emptyMap(),
 )
@@ -2471,8 +2474,10 @@ data class DataQualityOut(
 data class EventCreate(
     val member_id: String,
     val event_type: String = "appointment",
+    val is_reminder: Boolean? = null,
     val scheduled_for: String, // YYYY-MM-DD
     val scheduled_time: String? = null, // HH:MM
+    val timezone: String? = null, // IANA zone of scheduled_time
     val title: String,
     val notes: String? = null,
     val location: String? = null,
@@ -2559,6 +2564,9 @@ data class ConnectionOut(
     val created_at: String? = null,
 )
 
+/** A connection just ended. [relationships_not_kept]: family links that keeping their people left out. */
+data class ConnectionRevokeOut(val id: String, val status: String, val relationships_not_kept: Int = 0)
+
 // Code-only clients ship before the server removes its temporary legacy selector.
 data class ConnectionCreate(val connection_code: String, val relationship_label: String? = null)
 data class ConnectionCodeStatus(val exists: Boolean, val expires_at: String? = null, val revoked_at: String? = null)
@@ -2570,7 +2578,7 @@ data class MemberLinkOut(
     val status: String, // pending | confirmed | removed
     val a_family_id: String,
     val a_member_id: String,
-    val a_member_name: String,
+    val a_member_name: String = "",
     val b_family_id: String,
     val b_member_id: String? = null,
     val b_member_name: String? = null,
@@ -2940,7 +2948,7 @@ data class SleepEntryOut(
     val id: String,
     val member_id: String,
     val night_of: String, // YYYY-MM-DD (morning you woke)
-    val source: String = "manual",
+    val source: String = "",
     val sleep_start: String? = null,
     val sleep_end: String? = null,
     val duration_min: Double? = null,
@@ -2998,7 +3006,7 @@ data class SleepEntryUpdate(
     val duration_basis: String? = null,
 )
 
-private val sleepBodyGson = com.google.gson.Gson()
+private val sleepBodyGson = AppGson
 
 /**
  * This patch as a request body, writing the keys named in [clear] as explicit JSON nulls.
@@ -3304,7 +3312,7 @@ data class FoodCatalogItemOut(
     val serving_unit: String = "serving",
     val verified: Boolean = false,
     val is_custom: Boolean = false,
-    // custom | seed | off | usda. Nullable: Gson leaves an absent field null (older servers).
+    // custom | seed | off | usda. Null from an older server.
     val source: String? = null,
     val calories: Double = 0.0,
     val protein_g: Double = 0.0,
@@ -3618,9 +3626,8 @@ data class WorkoutSessionOut(
     val status: String = "completed",
     val started_at: String? = null,
     val ended_at: String? = null,
-    // Nullable: optional in the contract, and Gson (Unsafe) leaves a missing "source" null whatever
-    // the default says. Readers fall back to "manual".
-    val source: String? = "manual",
+    // Nullable: optional in the contract. Readers fall back to "manual".
+    val source: String? = null,
     val position: Int = 0,
     val title: String? = null,
     val notes: String? = null,
@@ -4126,7 +4133,7 @@ data class SupplementOut(
     // (decide "as needed" from the schedule: `takenAsNeeded`).
     val adherence_30d: Double? = null,
     // Why there is no figure yet, and when there will be; null for as needed. Absent
-    // from responses cached before it existed (Gson leaves it null): `regimenHistoryMessage` then
+    // from responses cached before it existed (null): `regimenHistoryMessage` then
     // works it out with the same pure helper.
     val adherence_availability: AdherenceAvailabilityOut? = null,
     val reminder_event_id: String? = null,
@@ -4665,7 +4672,7 @@ class MeasurementUpdateAdapter : com.google.gson.TypeAdapterFactory {
 // named by the group key), "conditions" (a body-system checklist → conditions[]), "list" (a
 // repeatable entry built from `entry_fields` → the answers list named by the group key).
 //
-// NOTE: the public unauthenticated fill flow (IntakeShareMeta / the /shared/intake endpoints)
+// NOTE: the public unauthenticated fill flow (IntakeShareMeta / the /capabilities/intake endpoints)
 // is a browser-only surface — Android mints + shares the link instead, so those DTOs
 // (IntakeShareMeta, IntakePublicSubmitResult) are intentionally omitted here.
 
@@ -4855,6 +4862,8 @@ data class JournalEntryOut(
     val record_ids: List<String> = emptyList(),
     val encrypted_text: String? = null,
     val author_user_id: String? = null,
+    // The entry's revision, sent back as [JournalEntryUpsert.expected_updated_at]. Opaque: never parsed.
+    val updated_at: String? = null,
 )
 
 // Author-only: open this person's journal to the family, or close it again. Sharing
@@ -4876,6 +4885,8 @@ data class JournalEntryUpsert(
     val tags: List<String> = emptyList(),
     val record_ids: List<String> = emptyList(),
     val encrypted_text: String? = null,
+    // The revision this save replaces; null = no entry was saved. A stale one is refused (409).
+    val expected_updated_at: String? = null,
 )
 
 // --- lifestyle: social history + weight goals -------------------------------------
@@ -5016,6 +5027,8 @@ data class ReportMeasurementItem(
     val measured_at: String,
     val value: Double? = null,
     val value2: Double? = null,
+    // False: another source supplies that day's total (ADR-0076). Null on an older server.
+    val counted_in_day_total: Boolean? = null,
 )
 
 data class ReportLabResultItem(
@@ -5383,17 +5396,16 @@ data class VoiceIntentOut(
     val dose_amount: Double? = null,
     val dose_unit: String? = null,
     val mood: Int? = null,
-    val journal_tags: List<String>? = null, // omitted by a pre-overhaul server (Gson null)
+    val journal_tags: List<String>? = null, // null from a pre-overhaul server
     val journal_text: String? = null,
     val symptom_kind: String? = null,
     val severity: Int? = null,
     val ongoing: Boolean? = null,
     val meal: String? = null,
-    val food_items: List<VoiceFoodItem>? = null, // omitted by a pre-overhaul server (Gson null)
+    val food_items: List<VoiceFoodItem>? = null, // null from a pre-overhaul server
     val activity_type: String? = null,
     val distance_m: Double? = null,
-    // Nullable: a pre-overhaul server omits it, and Gson leaves an omitted list null whatever
-    // the Kotlin default says — `voiceDrafts` then falls back to the top-level action.
+    // Null from a pre-overhaul server: `voiceDrafts` then falls back to the top-level action.
     val actions: List<VoiceAction>? = null,
 )
 
@@ -5436,6 +5448,8 @@ data class VoiceApplyRequest(
     // A sealed dictated note (the author's private journal): the `0x04` ciphertext a typed entry
     // carries, with `journal_text` left out. TWIN: web api.ts `sealVoiceJournalAction`.
     val encrypted_text: String? = null,
+    // The sealed text replaces the day's prose, so this names the entry it was built on.
+    val journal_expected_updated_at: String? = null,
     val symptom_kind: String? = null,
     val severity: Int? = null,
     val ongoing: Boolean? = null,
@@ -5786,7 +5800,8 @@ data class InboxFileRequest(
     val member_id: String,
     val keep_email: Boolean = true,
     // JSON key "private" (Gson uses the field name); back-ticked because it is a Kotlin modifier.
-    val `private`: Boolean = false,
+    // Null (left out) = the family's "Private by default" when the email is filed.
+    val `private`: Boolean? = null,
     val parts: List<InboxFilePart> = emptyList(),
     val appointments: List<InboxFileAppointment> = emptyList(),
     // Records filed with the email. A private filing sends all four empty.
@@ -6303,7 +6318,7 @@ data class SigninLinkExchangeRequest(
     val email: String? = null,
     val code: String? = null,
 )
-data class AttemptGrantOut(val attempt_grant: String, val expires_in: Int)
+data class AttemptGrantOut(val attempt_grant: String, val expires_in: Int = 300)
 data class PasskeyRegisterBeginRequest(
     val current_password: String,
     val totp_code: String? = null,
@@ -6480,6 +6495,52 @@ data class VaultKeysOut(
     val vault_epoch: Map<String, Any?>,
 )
 
+/** Who in the family holds its keys, and the public key a new copy is sealed to. */
+data class MemberPublicKeyOut(
+    val user_id: String,
+    val has_family_key: Boolean = false,
+    val pub_user_kem: String? = null,
+    val pub_user_sign: String? = null,
+)
+
+/** One member's sealed copy of the new keys; [sealed_to] is the SHA-256 of their public key. */
+data class KeyChangeMemberCopy(
+    val user_id: String,
+    val sealed_to: String,
+    val wrapped_vk: String,
+    val signature: String,
+)
+
+data class FamilyKeyChangeIn(
+    val attempt_id: String,
+    val new_keys: String,
+    val new_pub_vault_sig: String,
+    val new_pub_vault_private_sig: String,
+    val member_copies: List<KeyChangeMemberCopy>,
+    val recovery_wrapped: String,
+    val recovery_hsm_wrapped: String? = null,
+    val password: String = "",
+    val opaque_ceremony_id: String? = null,
+    val opaque_ke3: String? = null,
+    val totp_code: String? = null,
+    val passkey_handle: String? = null,
+    val passkey_assertion: com.google.gson.JsonObject? = null,
+) {
+    override fun toString() = "FamilyKeyChangeIn([redacted])"
+}
+
+data class FamilyKeyChangeAttempt(
+    val attempt_id: String,
+    val status: String,
+    val status_at: String,
+    val error: String? = null,
+)
+
+data class FamilyKeyChangeOut(
+    val recommended: Boolean,
+    val attempt: FamilyKeyChangeAttempt? = null,
+)
+
 data class StrictTnoIn(
     val family_id: String,
     val strict_tno: Boolean? = null,
@@ -6497,6 +6558,8 @@ data class StrictTnoIn(
     val totp_code: String? = null,
     val passkey_handle: String? = null,
     val passkey_assertion: com.google.gson.JsonObject? = null,
+    // Only with a rebuilt sign-in record, which replaces the session.
+    val change_id: String? = null,
 ) {
     override fun toString() = "StrictTnoIn([redacted])"
 }

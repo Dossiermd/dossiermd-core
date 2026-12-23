@@ -1,6 +1,7 @@
 package com.dossiermd.ui
 
 import androidx.compose.runtime.*
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.EventCreate
 import com.dossiermd.data.MemberDto
@@ -18,9 +19,9 @@ internal fun ClassBookingDialog(
     onSaved: () -> Unit,
     onPartialChange: () -> Unit,
     open: Boolean = true,
-) = key(repo, fid, repo.tokens.refreshOwner()?.generation) {
+) = key(repo, fid, formEpoch(repo)) {
     val scope = rememberCoroutineScope()
-    val generation = repo.tokens.refreshOwner()?.generation
+    val generation = formEpoch(repo)
     var attempts by remember { mutableStateOf<List<Pair<WriteSnapshot, FormWriteState>>>(emptyList()) }
     var acknowledged by remember { mutableStateOf(setOf<String>()) }
     var draftRevision by remember { mutableIntStateOf(0) }
@@ -50,17 +51,17 @@ internal fun ClassBookingDialog(
             val base = requests.first()
             attempts = attempts.map { (attempt, write) ->
                 if (attempt.owner.subjectId in acknowledged) attempt to write
-                else attempt.copy(bodyJson = com.google.gson.Gson().toJson(base.copy(member_id = attempt.owner.subjectId))) to write
+                else attempt.copy(bodyJson = AppGson.toJson(base.copy(member_id = attempt.owner.subjectId))) to write
             }
         } else {
             val capturedAt = System.currentTimeMillis()
             attempts = requests.mapIndexed { index, request ->
                 val owner = WriteOwner(generation, repo.offlineScope()?.first.orEmpty(), fid, request.member_id, "events")
                 val write = if (index == 0) firstWrite else FormWriteState(scope, isCurrent = { submitted ->
-                    repo.tokens.refreshOwner()?.generation == submitted.epoch &&
+                    repo.tokens.formEpoch.value == submitted.epoch &&
                         (repo.offlineScope()?.let { it.first == submitted.userId && it.second == submitted.familyId } ?: true)
                 })
-                WriteSnapshot(owner, com.google.gson.Gson().toJson(request), newCreateKey(), capturedAt) to write
+                WriteSnapshot(owner, AppGson.toJson(request), newCreateKey(), capturedAt) to write
             }
         }
         submit(attempts.indexOfFirst { it.first.owner.subjectId !in acknowledged })

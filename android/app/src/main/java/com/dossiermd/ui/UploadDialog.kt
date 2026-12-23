@@ -23,6 +23,8 @@ import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material3.Icon
+import com.dossiermd.data.AppGson
+import com.dossiermd.ui.design.ModalBottomSheet
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneTint
 import androidx.compose.foundation.layout.Box
@@ -30,7 +32,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -39,7 +40,6 @@ import com.dossiermd.ui.theme.Space
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -164,7 +164,7 @@ internal suspend fun readUploadPart(
 /** One frozen upload attempt: a retained attempt keeps its key and capture time (a Retry or a
  *  password correction resends under the same key); a new one mints both. */
 internal fun uploadSnapshot(prior: WriteSnapshot?, endpoint: String, fields: Any, parts: List<WriteUploadPart>): WriteSnapshot =
-    WriteSnapshot(WriteOwner(null, "", "", "", endpoint), com.google.gson.Gson().toJson(fields),
+    WriteSnapshot(WriteOwner(null, "", "", "", endpoint), AppGson.toJson(fields),
         prior?.key ?: newCreateKey(), prior?.capturedAtEpochMs ?: com.dossiermd.data.offline.RetryClock.SYSTEM.wallMs(),
         WriteUpload(parts))
 
@@ -213,7 +213,7 @@ internal fun UploadDocumentDialog(
     var photoUri by remember { mutableStateOf<Uri?>(null) }
     // Password retry state — mirrors the web flow.
     var needsPassword by remember { mutableStateOf(false) }
-    var password by remember { mutableStateOf("") }
+    var password by rememberUntilLock { "" }
     var pwError by remember { mutableStateOf<String?>(null) }
     var reading by remember { mutableStateOf(false) }
     // "Sync only on Wi-Fi" (Data & background settings) — a large upload on mobile data asks first.

@@ -29,13 +29,20 @@ const val TWOFA_REISSUE_TITLE = "New recovery codes created"
 const val TWOFA_RECOVERY_REISSUE = "New recovery codes were created for your DossierMD account. All earlier recovery codes were replaced. If this wasn't you, change your password and review your signed-in devices."
 // 409 refresh_superseded: a newer owner replaced this session; queued work is kept.
 const val REFRESH_SUPERSEDED = "Sign in again to continue. Your saved records are safe."
+// TWIN: iOS, which has no route recorder and names the workout only.
+const val UNSENT_WORK_NOT_KEPT = "Couldn't keep your unfinished workout or recorded route. Sign in again to continue without it."
 // Recovery-code step (ui/TwoFactorRecovery.kt); twin of web authMessages.ts.
 const val RECOVERY_SAVED_LABEL = "I saved these recovery codes somewhere safe."
 const val RECOVERY_FINISH = "Finish"
 const val RECOVERY_REPLACED = "These recovery codes were replaced. Get new recovery codes to see the ones that work."
+const val RECOVERY_NOT_SHOWN = "Your recovery codes were created, but they never reached you. Get new recovery codes to see the ones that work."
 const val RECOVERY_ACK_RETRY = "We couldn't record that you saved these codes. They still work. Press Finish again."
 const val RECOVERY_REISSUE_WARNING = "New codes replace all earlier recovery codes."
 const val RECOVERY_GET_NEW = "Get new recovery codes"
+// A factor or Secret Key change whose answer was lost (DossierMDRepository.sendChange).
+const val CHANGE_NOT_SAVED = "The change wasn't saved. Check your connection and try again."
+const val SECRET_KEY_UNCONFIRMED = "We couldn't confirm the change. Keep this Secret Key: you may now need it to sign in."
+const val SECRET_KEY_SAVED = "I've saved this key"
 // The passkey step after a correct password.
 const val PASSKEY_FACTOR_UNAVAILABLE = "This device can't use passkeys. Sign in on a device that can, reset your password, or add an authenticator app."
 const val PASSKEY_FACTOR_CANCELLED = "Passkey check was cancelled. Try again."
@@ -86,6 +93,8 @@ fun securityNoticeCopy(kind: String): Pair<String, String>? = when (kind) {
     "twofa_reissue" -> TWOFA_REISSUE_TITLE to TWOFA_RECOVERY_REISSUE
     "security_reset_hold" -> RESET_HOLD_TITLE to RESET_HOLD_NOTICE
     "security_export" -> EXPORT_ORDERED_TITLE to EXPORT_ORDERED_NOTICE
+    "key_change" -> KeyChangeCopy.NOTICE_TITLE to KeyChangeCopy.NOTICE
+    "emergency_key_change" -> KeyChangeCopy.EMERGENCY_NOTICE_TITLE to KeyChangeCopy.EMERGENCY_NOTICE
     else -> null
 }
 

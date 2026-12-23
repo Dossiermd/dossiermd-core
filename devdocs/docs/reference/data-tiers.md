@@ -13,15 +13,15 @@ Lookup tables for the tier model: which domains carry the private flag, which co
 
 | Tier | Name | At rest | Automated processing | Defined in |
 | --- | --- | --- | --- | --- |
-| 0 | Operational | plaintext | allowed | [`Tier.OPERATIONAL`](gh:app/security/tiers.py#L21-L24) |
-| 1 | Medical | AES-256-GCM under the family DEK (legacy) or `DK_Standard` (zero-standing-key) | allowed, through `open_family_cipher` | [`Tier.MEDICAL`](gh:app/security/tiers.py#L21-L24) |
-| 2 | Private | AES-256-GCM under the family DEK (legacy) or `DK_Private` (zero-standing-key) | never | [`Tier.PRIVATE`](gh:app/security/tiers.py#L21-L24) |
+| 0 | Operational | plaintext | allowed | [`Tier.OPERATIONAL`](gh:app/security/tiers.py#Tier.OPERATIONAL) |
+| 1 | Medical | AES-256-GCM under the family DEK (legacy) or `DK_Standard` (zero-standing-key) | allowed, through `open_family_cipher` | [`Tier.MEDICAL`](gh:app/security/tiers.py#Tier.MEDICAL) |
+| 2 | Private | AES-256-GCM under the family DEK (legacy) or `DK_Private` (zero-standing-key) | never | [`Tier.PRIVATE`](gh:app/security/tiers.py#Tier.PRIVATE) |
 
-Tier 2 is Tier 1 content whose row has `exclude_from_processing = true`. In a legacy family (custody mode `legacy_kms`, created under `DM_TNO_MODE=compat`) it uses the same key as Tier 1. In a zero-standing-key family (`tno_v3`, created under `enforce`) it is written to the private key slot, `DK_Private`, which personal access tokens, assistant connector tokens, the 72-hour recovery escrow and non-export worker tickets never hold ([`_resolve_slot_key`](gh:app/security/envelope.py#L330-L337)). See [The encryption model](../explanation/security/encryption-model.md#zero-standing-key-families).
+Tier 2 is Tier 1 content whose row has `exclude_from_processing = true`. In a legacy family (custody mode `legacy_kms`, created under `DM_TNO_MODE=compat`) it uses the same key as Tier 1. In a zero-standing-key family (`tno_v3`, created under `enforce`) it is written to the private key slot, `DK_Private`, which personal access tokens, assistant connector tokens, the 72-hour recovery escrow and non-export worker tickets never hold ([`_resolve_slot_key`](gh:app/security/envelope.py#_resolve_slot_key)). See [The encryption model](../explanation/security/encryption-model.md#zero-standing-key-families).
 
 ## Egress purposes
 
-Every filtered path builds its query with [`source_predicate`](gh:app/services/private_egress.py#L556-L567) and one of three purposes ([`EgressPurpose`](gh:app/services/private_egress.py#L54-L57)):
+Every filtered path builds its query with [`source_predicate`](gh:app/services/private_egress.py#source_predicate) and one of three purposes ([`EgressPurpose`](gh:app/services/private_egress.py#EgressPurpose)):
 
 | Purpose | Private rows | Family or person with a pending erasure | Files the scanner has not approved |
 | --- | --- | --- | --- |
@@ -49,7 +49,7 @@ The predicate runs in SQL before any ciphertext column is selected and before an
 
 ## Inherited privacy
 
-A row is treated as private when any of these is private ([`PARENTS`](gh:app/services/private_egress.py#L238-L243) and [`_predicate`](gh:app/services/private_egress.py#L447-L553)):
+A row is treated as private when any of these is private ([`PARENTS`](gh:app/services/private_egress.py#PARENTS) and [`_predicate`](gh:app/services/private_egress.py#_predicate)):
 
 | Row | Inherits from |
 | --- | --- |
@@ -115,8 +115,8 @@ Paths where the family takes its own data. Private items are included and keep t
 
 Notes:
 
-- The encrypted family backup carries the recovery-wrapped key, not the master-key wrap (a zero-standing-key family has no master-key wrap). It omits logins, memberships, sessions, capability links, invitations, audit logs, notifications, search chunks, rollups, assistant threads and Email-in staging, plus any tables an extension excludes ([`BACKUP_EXCLUDED_TABLES`](gh:app/backup/archive.py#L283)). Tier 0 columns are plaintext in its manifest.
-- The portable archive excludes assistant threads and messages. An archive built as a background job is stored encrypted in the database or file store for 24 hours, for download, then pruned: sealed to the family's vault key in a zero-standing-key family, under the family key otherwise. Journals are filtered by [`readable_journal_member_ids`](gh:app/services/journal.py#L117): a user gets the journals they may read; only the `cli` and `moveout` worker identities get every journal; any other worker gets none. The direct download can be wrapped in a passphrase container ([`app/export/archive_crypto.py`](gh:app/export/archive_crypto.py)).
+- The encrypted family backup carries the recovery-wrapped key, not the master-key wrap (a zero-standing-key family has no master-key wrap). It omits logins, memberships, sessions, capability links, invitations, audit logs, notifications, search chunks, rollups, assistant threads and Email-in staging, plus any tables an extension excludes ([`BACKUP_EXCLUDED_TABLES`](gh:app/backup/archive.py#BACKUP_EXCLUDED_TABLES)). Tier 0 columns are plaintext in its manifest.
+- The portable archive excludes assistant threads and messages. An archive built as a background job is stored encrypted in the database or file store for 24 hours, for download, then pruned: sealed to the family's vault key in a zero-standing-key family, under the family key otherwise. Journals are filtered by [`readable_journal_member_ids`](gh:app/services/journal.py#readable_journal_member_ids): a user gets the journals they may read; only the `cli` and `moveout` worker identities get every journal; any other worker gets none. The direct download can be wrapped in a passphrase container ([`app/export/archive_crypto.py`](gh:app/export/archive_crypto.py)).
 - The installation backup seals each object under a random 32-byte key that is itself sealed with RSA-OAEP-SHA256 to an offline custody public key of at least 3072 bits ([`app/backup/regional_crypto.py`](gh:app/backup/regional_crypto.py)). The worker that writes it holds nothing that can decrypt it.
 
 ## Egress paths: outward shares
@@ -133,14 +133,14 @@ Paths that send data to someone outside the family.
 | Document or collection share link | the file; the share email names neither the person nor the file | refused (409 `private_source`) | n/a | [`app/services/share_link.py`](gh:app/services/share_link.py) |
 | Record share with a connected family | re-encrypted under a per-share CEK | refused (409 `private_source`); making the record private later revokes the share | n/a | [`app/services/sharing.py`](gh:app/services/sharing.py) |
 | Hereditary propagation to connected families | hereditary records shared automatically | never propagated | n/a | [`app/services/propagation.py`](gh:app/services/propagation.py) |
-| Caregiver overview and caregiver digest email | counts and statuses; the email carries counts and a link | excluded from counts | n/a | [`app/services/caregiver.py`](gh:app/services/caregiver.py) |
+| Caregiver overview and caregiver digest email | counts, statuses and the dates of the last lab result and appointment; the email carries counts and a link | excluded from counts | n/a | [`app/services/caregiver.py`](gh:app/services/caregiver.py) |
 | Weekly digest email | Tier 0 counts and a link only | excluded from counts | n/a | [`app/services/digest.py`](gh:app/services/digest.py) |
 | Public API `/api/v1` (personal access tokens) | people, records, documents, events, labs, measurements, medications | filtered in SQL before limits; a private medication cannot be logged (`404`); files the malware scan removed are not listed | cycle, journal, genetics, insurance, intake, inbox and support are not exposed | [`app/api/v1/`](gh:app/api/v1/) |
 | Assistant connector (patient MCP) | the same filtered reads; results go to the assistant's provider on the user's instruction | filtered in SQL before limits; files the malware scan removed are not listed, counted, found or fetched | cycle, journal, genetics, insurance, intake, inbox and support are not registered | [`app/mcp_patient/reads.py`](gh:app/mcp_patient/reads.py) |
 | Calendar reminders for medications | reminder title is "Take" and the item's name | title is "Medication reminder" or "Supplement reminder" | n/a | [`app/services/supplement.py`](gh:app/services/supplement.py) |
 | Android and iOS home-screen widgets, and the watch complications fed from them | item and event names | neutral label ("Medication reminder", "Supplement reminder" or "Reminder") | n/a | [`WidgetRefresh.kt`](gh:android/app/src/main/java/com/dossiermd/widget/WidgetRefresh.kt), [`WidgetRefresh.swift`](gh:ios/DossierMD/Data/WidgetRefresh.swift) |
 
-In a family with a server-held key, report links and digests are rebuilt from live data on every read, so an item made private drops out of them. In a zero-standing-key family, links, scheduled runs and emergency copies are sealed on a member's device in advance, with the same Tier 2 rules applied when the server builds them; the server records each copy's sources and deletes the copy when one becomes private or is deleted, and re-checks the sources on every read ([sealed copies](../explanation/security/sharing-and-links.md#sealed-copies-in-a-zero-standing-key-family), [`app/services/outward.py`](gh:app/services/outward.py)). A condition hub cannot be shared by link in such a family. For a medical record, [`retire_source_egress`](gh:app/services/private_egress.py#L881) also runs in the same transaction: it revokes the record's shares with other families (deleting the recipient's key wrap), revokes report links that name the record or a hub built on it, marks attached documents and the lab panels and events linked to them private, and revokes share links to those documents and their collections.
+In a family with a server-held key, report links and digests are rebuilt from live data on every read, so an item made private drops out of them. In a zero-standing-key family, links, scheduled runs and emergency copies are sealed on a member's device in advance, with the same Tier 2 rules applied when the server builds them; the server records each copy's sources and deletes the copy when one becomes private or is deleted, and re-checks the sources on every read ([sealed copies](../explanation/security/sharing-and-links.md#sealed-copies-in-a-zero-standing-key-family), [`app/services/outward.py`](gh:app/services/outward.py)). A condition hub cannot be shared by link in such a family. For a medical record, [`retire_source_egress`](gh:app/services/private_egress.py#retire_source_egress) also runs in the same transaction: it revokes the record's shares with other families (deleting the recipient's key wrap), revokes report links that name the record or a hub built on it, marks attached documents and the lab panels and events linked to them private, and revokes share links to those documents and their collections.
 
 ## Processing paths
 
@@ -159,7 +159,7 @@ Automated jobs and features that decrypt data inside the server.
 | Email in | text extraction and suggestions for mail from trusted senders | `#private` in the subject: headers and part list only, no extraction, no AI, filed documents marked private. Suggested appointments are never matched to a private event, and a filing that is not private cannot change one (`422`) | [`app/services/inbound_mail/process.py`](gh:app/services/inbound_mail/process.py) |
 | Measurement compaction and rollups | decrypted by worker identities | n/a (measurements have no private flag) | [`app/services/measurement_compaction.py`](gh:app/services/measurement_compaction.py) |
 
-In a zero-standing-key family a worker decrypts only with the keys in a ticket a member's request queued, valid for up to 30 minutes ([`app/security/worker_ticket.py`](gh:app/security/worker_ticket.py#L51)); a scheduled job that finds none skips the family. Only an export ticket can hold `DK_Private`.
+In a zero-standing-key family a worker decrypts only with the keys in a ticket a member's request queued, valid for up to 30 minutes ([`app/security/worker_ticket.py`](gh:app/security/worker_ticket.py#VAULT_TICKET_TTL_SECONDS)); a scheduled job that finds none skips the family. Only an export ticket can hold `DK_Private`.
 
 The server's own AI features send nothing to an external provider unless `DM_AI_EXTERNAL_ENABLED=true`. The assistant connector is different: the person's own assistant fetches the data, on their instruction. Both are covered in [AI features and where data goes](../explanation/security/ai-and-data-egress.md).
 

@@ -27,7 +27,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -68,6 +67,7 @@ import com.dossiermd.data.MedicalExpenseOut
 import com.dossiermd.data.Session
 import com.dossiermd.data.SupplementOut
 import com.dossiermd.ui.design.ConfirmDialog
+import com.dossiermd.ui.design.DropdownMenu
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ReadFact
 import com.dossiermd.ui.design.ReadFactSection
@@ -267,14 +267,15 @@ private fun InboxItemForm(
     val editable = canEdit(session)
     val busy = write.busy || filing.busy
     val error = write.error ?: filing.error
-    val usageState by load(listOf(fid, refresh)) { repo.api.usage(fid) }
+    var settingRead by remember(itemId) { mutableStateOf(0) }
+    val usageState by load(listOf(fid, refresh, settingRead)) { repo.api.usage(fid) }
     var confirmDiscard by remember { mutableStateOf(false) }
 
     // Filing choices, keyed on the item so another item never inherits them.
     var memberId by remember(itemId) { mutableStateOf<String?>(null) }
     var keepEmail by remember(itemId) { mutableStateOf(true) }
     var privateChoice by remember(itemId) { mutableStateOf<Boolean?>(null) }
-    var passwords by remember(itemId) { mutableStateOf(emptyMap<String, String>()) }
+    var passwords by rememberUntilLock(itemId) { emptyMap<String, String>() }
     var excluded by remember(itemId) { mutableStateOf(emptySet<String>()) }
     var types by remember(itemId) { mutableStateOf(emptyMap<String, String>()) }
     var choices by remember(itemId) { mutableStateOf(emptyMap<String, ProposalChoice>()) }
@@ -325,6 +326,8 @@ private fun InboxItemForm(
                 coroutineContext.ensureActive()
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
+                // The setting may have been turned on meanwhile: show it, so the next try can go through.
+                if ((failure as? retrofit2.HttpException)?.code() in setOf(409, 422)) settingRead++
                 val message = inboxScanRefusalMessage(failure)
                     ?: if (outcomeUnknown(failure)) UNCONFIRMED_WRITE_MESSAGE
                     else friendlyWriteError(failure, "Couldn't save — please try again.")
@@ -464,10 +467,12 @@ private fun InboxItemForm(
                                     choices = choices,
                                     passwords = passwords,
                                     records = records,
-                                )
+                                    // An "off" nobody chose is left out: the server applies the
+                                    // setting as it is when the email is filed.
+                                ).copy(`private` = if (keepPrivate) true else privateChoice)
                                 act(block = { repo.api.fileInboxItem(fid, itemId, req) }, state = filing, onSuccess = {
                                     val name = members.firstOrNull { it.id == req.member_id }?.display_name.orEmpty()
-                                    Toast.makeText(context, "Filed to $name", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Filed to $name", Toast.LENGTH_SHORT).showUnlessLocked()
                                     InboxRefresh.bump()
                                     DocumentsRefresh.bump()
                                     // An open Medications screen reloads (web invalidates ["supplements"]). Insurance

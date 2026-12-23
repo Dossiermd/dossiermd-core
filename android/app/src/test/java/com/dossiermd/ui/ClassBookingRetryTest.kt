@@ -1,7 +1,7 @@
 package com.dossiermd.ui
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.*
 import com.dossiermd.health.HealthConnectManager
 import com.google.gson.Gson
@@ -79,7 +79,7 @@ class ClassBookingRetryTest {
     @After fun cleanup() { server.shutdown(); ActivePerson.memberId = null }
     private fun mountExercise() {
         val context = RuntimeEnvironment.getApplication()
-        val api = Retrofit.Builder().baseUrl(server.url("/")).addConverterFactory(GsonConverterFactory.create()).build().create(ApiService::class.java)
+        val api = Retrofit.Builder().baseUrl(server.url("/")).addConverterFactory(GsonConverterFactory.create(AppGson)).build().create(ApiService::class.java)
         val repo = DossierMDRepository(api, TokenStore(context), HealthConnectManager(context))
         compose.renderScreen { ExerciseScreen(repo, testSession(), view = "classes") }
         compose.awaitText("Book a class")
@@ -109,7 +109,8 @@ class ClassBookingRetryTest {
     private fun correctRecurrence(member: String) {
         invalidRecurrenceMember = member; failMember = ""
         openBooking(true, interval = "0")
-        compose.awaitText("Retry")
+        compose.awaitText("recurrence_interval must be positive")
+        compose.onNodeWithText("Retry", substring = false).assertDoesNotExist()
         val refusedIndex = posts.indexOfFirst { it.member_id == member }
         val refused = posts[refusedIndex]
         val refusedKey = keys[refusedIndex].second

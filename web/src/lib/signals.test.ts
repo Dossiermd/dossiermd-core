@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   allClear,
-  APPOINTMENT_TYPES,
   coverageSummary,
   diffSignals,
   groupByMember,
   LAB_WINDOW_DAYS,
   MEASUREMENT_WINDOW_DAYS,
   MIN_SERIES_READINGS,
+  overdueEvents,
   signalCoverage,
   shiftDate,
   signalsSince,
@@ -23,7 +23,7 @@ import type {
   SeriesSummary,
   Supplement,
 } from "./types";
-import { formatDateTime } from "@/lib/utils";
+import { formatDateTime, setUserMeasurementPrefs } from "@/lib/utils";
 import { resolvedBand } from "@/test/measurementSummaryFixtures";
 
 // The signal sweep is what the home briefing and the weekly digest both read, so a regression
@@ -299,6 +299,27 @@ describe("measurement signals", () => {
     expect(run(1)).toHaveLength(1);
     expect(run(3)).toHaveLength(0);
     expect(run(12)).toHaveLength(0);
+  });
+
+  it("shows no urgent prompt for someone who has died", () => {
+    const urgency = { basis: "latest_reading", guidance_key: "urgent_result", guidance_version: 1, observation_id: "o1",
+      observed_at: iso(1), trigger: "bp_very_high", value: 184, value2: 122 } as SeriesSummary["urgency"];
+    const s = sweepSignals(base({
+      members: [{ ...MEMBERS[0], is_deceased: true } as Member, MEMBERS[1]],
+      measurementSummaries: [bp(150, 98, true, { resolved_range: null, urgency })],
+    }));
+    expect(s.filter((x) => x.severity === "urgent")).toEqual([]);
+  });
+
+  it("words the very-low glucose prompt in the account's glucose unit", () => {
+    setUserMeasurementPrefs(null, "US");
+    const urgency = { basis: "latest_reading", guidance_key: "urgent_result", guidance_version: 1, observation_id: "o2",
+      observed_at: iso(1), trigger: "glucose_very_low", value: 2.6, value2: null } as SeriesSummary["urgency"];
+    const [s] = sweepSignals(base({ measurementSummaries: [summary({ metric_type: "blood_glucose", unit: "mmol/L",
+      resolved_range: null, urgency })] }));
+    setUserMeasurementPrefs(null, null);
+    expect(s.headline).toBe("Very low reading (54 mg/dL or below). If you feel unwell, get medical help.");
+    expect(s.evidence).toBe(`latest 47 mg/dL · ${formatDateTime(iso(1))}`);
   });
 
   it("keeps the very-low glucose urgency with fixed wording", () => {
@@ -824,8 +845,17 @@ describe("signalCoverage — what the sweep could actually check", () => {
     expect(MIN_SERIES_READINGS).toBe(3);
     expect(LAB_WINDOW_DAYS).toBe(120);
     expect(MEASUREMENT_WINDOW_DAYS).toBe(14);
-    // The existing list, deliberately unchanged here (the dead "procedure" type is E2, deferred).
-    expect([...APPOINTMENT_TYPES]).toEqual(["appointment", "test", "vaccination", "procedure"]);
+  });
+
+  // The server half is tests/test_caregiver_coverage.py `test_only_appointments_are_overdue`.
+  it("calls the same events overdue as the caregiver overview", () => {
+    const overdue = (event_type: string, is_reminder = false) =>
+      overdueEvents(base({ events: [event({ event_type, is_reminder, scheduled_for: day(3) } as never)] }), () => "Robin").length;
+    for (const type of ["appointment", "test", "screening", "vaccination", "treatment", "review", "other"]) {
+      expect(overdue(type), type).toBe(1);
+    }
+    for (const type of ["class", "medication", "measurement"]) expect(overdue(type), type).toBe(0);
+    expect(overdue("other", true), "a custom reminder").toBe(0);
   });
 
   it("has no sources on an empty account", () => {

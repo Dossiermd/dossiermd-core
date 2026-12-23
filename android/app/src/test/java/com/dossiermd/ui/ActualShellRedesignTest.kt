@@ -63,9 +63,8 @@ class ActualShellRedesignTest {
             api.stop(); PendingNav.route = null; PendingAdd.target = null; ActivePerson.memberId = null
         }
     }
-    /** MainShell reads the real clock, so the measurement fixture is dated from it: yesterday, so
-     *  that no reading is in the future whatever the hour and zone the suite runs in. */
-    private val recentDay = java.time.LocalDate.now(java.time.ZoneOffset.UTC).minusDays(1)
+    /** Noon on the measurement fixture's newest day, so that its captures show the same dates every day. */
+    private val fixtureNoon = { java.time.Instant.parse("2026-09-08T12:00:00Z").toEpochMilli() }
 
     private fun render(
         session: Session = testSession(),
@@ -75,6 +74,7 @@ class ActualShellRedesignTest {
         contrast: Boolean = false,
         theme: ThemeMode = ThemeMode.LIGHT,
         initialDestination: String? = null,
+        nowMillis: () -> Long = System::currentTimeMillis,
     ) {
         api.onQuery("feature-flags", mapOf("family_id" to session.activeFamilyId), com.google.gson.Gson().toJson(session.featureFlags))
         val vm = compose.loggedInTestViewModel(api.repository(), session)
@@ -86,6 +86,8 @@ class ActualShellRedesignTest {
                         vm.auth as AuthState.LoggedIn,
                         foregroundServices = false,
                         initialDestination = initialDestination,
+                        homeToday = { java.time.Instant.ofEpochMilli(nowMillis()).atZone(displayZone()).toLocalDate() },
+                        nowMillis = nowMillis,
                     )
             }
         }
@@ -483,9 +485,9 @@ class ActualShellRedesignTest {
     }
 
     @Test fun actualPhoneMeasurementsCarriesTrendsChromeAndPersonSwitcher() {
-        api.withAdaptiveMeasurementFixture(lastDay = recentDay)
+        api.withAdaptiveMeasurementFixture()
         api.on("$base/members", """[{"id":"mem-1","display_name":"Robert Ellison","is_self":true},{"id":"mem-2","display_name":"Maya Ellison"}]""")
-        render(initialDestination = "measurements/mem-1")
+        render(initialDestination = "measurements/mem-1", nowMillis = fixtureNoon)
         compose.waitUntil(10_000) {
             compose.onAllNodesWithContentDescription("Measurement chart, 5 hours", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
@@ -497,9 +499,9 @@ class ActualShellRedesignTest {
     }
 
     @Test fun actualPhoneHighContrastMeasurementsKeepsChartAndControlsReachable() {
-        api.withAdaptiveMeasurementFixture(lastDay = recentDay)
+        api.withAdaptiveMeasurementFixture()
         api.on("$base/members", """[{"id":"mem-1","display_name":"Robert Ellison","is_self":true},{"id":"mem-2","display_name":"Maya Ellison"}]""")
-        render(contrast = true, initialDestination = "measurements/mem-1")
+        render(contrast = true, initialDestination = "measurements/mem-1", nowMillis = fixtureNoon)
         compose.waitUntil(10_000) {
             compose.onAllNodesWithContentDescription("Measurement chart, 5 hours", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
@@ -511,14 +513,14 @@ class ActualShellRedesignTest {
     }
 
     @Test fun actualTabletMetricSelectionDoesNotAddBackStackEntries() {
-        api.withAdaptiveMeasurementFixture(lastDay = recentDay)
+        api.withAdaptiveMeasurementFixture()
         api.on("$base/members", """[{"id":"mem-1","display_name":"Robert Ellison","is_self":true},{"id":"mem-2","display_name":"Maya Ellison"}]""")
         // The library reads every series as DAY buckets (the adaptive fixture only carries the hour
         // buckets the metric screen charts), so give it Robert's day of blood pressure.
         api.onQuery("$base/measurements/daily", mapOf("grain" to "day"),
             """{"coverage":{"complete":true,"rebuilding":false,"truncated":false},"days":[
-              {"member_id":"mem-1","metric_type":"blood_pressure","day":"$recentDay","grain":"day","count":1,"mean":128,"min":128,"max":128,"first":128,"last":128,"unit":"mmHg","value2_mean":82,"value2_last":82}]}""")
-        render(width = 1024, height = 768, contrast = true)
+              {"member_id":"mem-1","metric_type":"blood_pressure","day":"2026-09-08","grain":"day","count":1,"mean":128,"min":128,"max":128,"first":128,"last":128,"unit":"mmHg","value2_mean":82,"value2_last":82}]}""")
+        render(width = 1024, height = 768, contrast = true, nowMillis = fixtureNoon)
         // Trends is a library now: its Blood pressure row opens the metric screen.
         tab("Track").performClick()
         val bloodPressureRow = hasText("Blood pressure", substring = false) and hasClickAction()
@@ -756,6 +758,8 @@ class ActualShellRedesignTest {
         }
         compose.awaitText("Maya Ellison")
         awaitPeopleGets("$base/members", 2)
+        // The shell picks its own person once the roster lands, which would undo an earlier choice.
+        compose.settleFakeApi()
         compose.onNodeWithText("Select a person").assertExists()
     }
 

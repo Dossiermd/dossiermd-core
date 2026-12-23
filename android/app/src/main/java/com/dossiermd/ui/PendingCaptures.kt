@@ -10,8 +10,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.data.offline.FoodHistoryRead
 import com.dossiermd.data.offline.OfflineQueue
+import com.dossiermd.data.offline.isMissingFrom
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -39,11 +42,11 @@ internal fun CaptureFeedback(repo: DossierMDRepository, writes: List<OfflineQueu
     visible.forEach { write ->
         key(queue, write.idempotencyKey) {
             val body = remember(write.bodyJson) { runCatching {
-                com.google.gson.Gson().fromJson(write.bodyJson, com.dossiermd.data.MeasurementCreate::class.java)
+                AppGson.fromJson(write.bodyJson, com.dossiermd.data.MeasurementCreate::class.java)
             }.getOrNull() }
             val context = androidx.compose.ui.platform.LocalContext.current
             val scope = rememberCoroutineScope()
-            val generation = remember { repo.tokens.refreshOwner()?.generation }
+            val generation = remember { repo.tokens.formEpoch.value }
             var busy by remember { mutableStateOf(false) }
             var actionError by remember { mutableStateOf<String?>(null) }
             var reviewed by remember { mutableStateOf(false) }
@@ -55,18 +58,18 @@ internal fun CaptureFeedback(repo: DossierMDRepository, writes: List<OfflineQueu
                     scope.launch {
                         try {
                             withContext(Dispatchers.IO) {
-                                if (repo.offlineQueue() !== queue || repo.tokens.refreshOwner()?.generation != generation) return@withContext
+                                if (repo.offlineQueue() !== queue || repo.tokens.formEpoch.value != generation) return@withContext
                                 val live = queue.snapshot().firstOrNull { it.idempotencyKey == write.idempotencyKey } ?: return@withContext
                                 if (live.retryBlockedReason != null || live.failureStatus in listOf(401, 403, 404, 409)) return@withContext
                                 if (live.failureStatus != null) queue.setFailure(live.idempotencyKey, null)
                                 if (queue.prepareForSend(live.idempotencyKey, queue.retryClock.wallMs()) == null) return@withContext
-                                if (repo.offlineQueue() !== queue || repo.tokens.refreshOwner()?.generation != generation) return@withContext
+                                if (repo.offlineQueue() !== queue || repo.tokens.formEpoch.value != generation) return@withContext
                                 OfflineState.retry()
                                 com.dossiermd.data.offline.OfflineReplay.schedule(context, com.dossiermd.data.offline.ReplayTrigger.USER_RETRY)
                             }
                         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
                         } catch (_: Exception) {
-                            if (repo.offlineQueue() === queue && repo.tokens.refreshOwner()?.generation == generation)
+                            if (repo.offlineQueue() === queue && repo.tokens.formEpoch.value == generation)
                                 actionError = "Could not retry this reading. Please try again."
                         } finally { busy = false }
                     }
@@ -163,6 +166,16 @@ internal fun rememberPendingCaptures(repo: DossierMDRepository, familyId: String
     return captureRead(queue, rows)
 }
 
+/** TWIN: iOS PendingCaptures.swift `FOOD_WAITING`. */
+internal const val FOOD_WAITING = "Food waiting to sync isn't included here yet."
+
+/** Whether [read] leaves out food or a saved meal captured for a day in [days]. TWIN: iOS foodWaiting. */
+internal fun foodWaiting(writes: List<OfflineQueue.PendingWrite>, familyId: String, memberId: String, days: ClosedRange<String>, read: FoodHistoryRead?): Boolean {
+    val waiting = writes.filter { (it.willReplay || it.confirmedId != null) && it.isMissingFrom(read) }
+    return queuedFoodEntries(waiting, familyId, memberId).any { it.body.logged_on in days } ||
+        queuedMealPresetLogs(waiting, familyId, memberId).any { it.body.logged_on in days }
+}
+
 /** Read again only after the capture has its server identity, preserving the prior baseline. */
 @Composable
 internal fun OnCaptureConfirmed(writes: List<OfflineQueue.PendingWrite>, familyId: String, kinds: Set<String>, onConfirmed: () -> Unit) {
@@ -236,9 +249,9 @@ internal fun RefusedIntakeReceipts(repo: DossierMDRepository, writes: List<Offli
  * an unchanged retry retains the original immutable payload/key. */
 internal suspend fun recaptureReviewed(repo: DossierMDRepository, previous: OfflineQueue.PendingWrite?,
     body: Any, sourceDocumentId: String? = previous?.sourceDocumentId,
-    write: suspend () -> com.dossiermd.data.QuickLogOutcome): CaptureReceipt {
+    write: suspend (idempotencyKey: String) -> com.dossiermd.data.QuickLogOutcome): CaptureReceipt {
     val queue = repo.offlineQueue()
-    val unchanged = previous != null && com.google.gson.Gson().toJsonTree(body) ==
+    val unchanged = previous != null && AppGson.toJsonTree(body) ==
         com.google.gson.JsonParser.parseString(previous.bodyJson)
     val key = if (unchanged) previous!!.idempotencyKey else java.util.UUID.randomUUID().toString()
     suspend fun dropRefused() {
@@ -247,7 +260,7 @@ internal suspend fun recaptureReviewed(repo: DossierMDRepository, previous: Offl
         }
     }
     val receipt = try {
-        CaptureReceipt(key, kotlinx.coroutines.withContext(com.dossiermd.data.offline.CaptureIdentity(key, sourceDocumentId = sourceDocumentId)) { write() })
+        CaptureReceipt(key, kotlinx.coroutines.withContext(com.dossiermd.data.offline.CaptureIdentity(key, sourceDocumentId = sourceDocumentId)) { write(key) })
     } catch (e: Throwable) {
         // The corrected copy may already be durably queued when the write throws afterwards;
         // leaving the refused one beside it would replay the same entry twice.
@@ -262,7 +275,7 @@ internal suspend fun recaptureReviewed(repo: DossierMDRepository, previous: Offl
 }
 
 /** A reviewed capture's stored body as its DTO, to reopen its editor. */
-internal inline fun <reified T> OfflineQueue.PendingWrite.decodedBody(): T = com.google.gson.Gson().fromJson(bodyJson, T::class.java)
+internal inline fun <reified T> OfflineQueue.PendingWrite.decodedBody(): T = AppGson.fromJson(bodyJson, T::class.java)
 
 /** Canonical-form twin of [recaptureReviewed]: the keyed runner's CaptureIdentity already carries
  *  this NEW intent's key and frozen bytes, so nothing is re-keyed here. Once the replacement is

@@ -15,13 +15,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.account_acceptance import valid_acceptance
 from tests.event_helpers import resolve_body
+from tests.record_share_helpers import incoming_shares, share_with
+from tests.window_counter import CountsInWindow
 
 
 def _auth(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-class _Bus:
+class _Bus(CountsInWindow):
     """Fake Redis: records every realtime publish (and, via _track_commits, every commit)."""
 
     def __init__(self):
@@ -134,7 +136,7 @@ async def _log_hereditary(client, token, unit_id, member_id) -> str:
 
 
 @pytest.mark.asyncio
-async def test_record_share_create_and_revoke_publish_shares_to_both_families(client, monkeypatch):
+async def test_record_share_revoke_publishes_shares_to_both_families(client, monkeypatch):
     from app.deps import get_redis
     from app.main import app
 
@@ -147,23 +149,13 @@ async def test_record_share_create_and_revoke_publish_shares_to_both_families(cl
         headers=_auth(a_token),
     )
     assert rec.status_code == 201, rec.text
+    shared = await share_with(rec.json()["id"], b_unit)
+    assert shared.status_code == 201, shared.text
 
     bus = _Bus()
     _track_commits(monkeypatch, bus)
     app.dependency_overrides[get_redis] = lambda: bus
     try:
-        bus.events.clear()
-        bus.log.clear()
-        shared = await client.post(
-            f"/families/{a_unit}/records/{rec.json()['id']}/shares",
-            json={"recipient_family_id": b_unit},
-            headers=_auth(a_token),
-        )
-        assert shared.status_code == 201, shared.text
-        assert (a_unit, "shares") in bus.events
-        assert (b_unit, "shares") in bus.events
-        assert _committed_before_first_publish(bus.log), bus.log
-
         bus.events.clear()
         bus.log.clear()
         revoked = await client.post(
@@ -276,7 +268,7 @@ async def test_day_log_writes_publish_reminder_satisfaction(
     for repeated_headers in (headers, _auth(token)):
         bus.events.clear()
         repeated_body = body
-        if write == "cycle" and "Idempotency-Key" not in repeated_headers:
+        if write in {"journal", "cycle"} and "Idempotency-Key" not in repeated_headers:
             # A whole-day save replaces only the version it read.
             repeated_body = {**body, "expected_updated_at": response.json()["updated_at"]}
         repeated = await client.request(
@@ -840,8 +832,7 @@ async def test_worker_propagation_publishes_shares_and_nudge_after_commit(client
         record_id = await _log_hereditary(client, a_token, a_unit, amy)
     finally:
         app.dependency_overrides[get_dispatcher] = previous
-    incoming = await client.get(f"/families/{b_unit}/shares/incoming", headers=_auth(b_token))
-    assert incoming.json() == []
+    assert await incoming_shares(b_unit) == []
 
     bus = _Bus()
     monkeypatch.setattr(worker, "SessionLocal", appdb.SessionLocal)

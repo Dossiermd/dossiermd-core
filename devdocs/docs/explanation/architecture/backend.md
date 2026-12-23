@@ -54,13 +54,12 @@ flowchart TB
   restore["RestoreGateMiddleware"]
   headers["SecurityHeadersMiddleware"]
   signal["ClientSignalMiddleware"]
-  retired["RetiredLinkMiddleware"]
   grant["VaultGrantMiddleware"]
   bodycap["PublicBodyCapMiddleware"]
   metrics["MetricsMiddleware"]
   auditctx["AuditContextMiddleware"]
   routes["Routers"]
-  access --> docs --> cors --> block --> restore --> headers --> signal --> retired --> grant --> bodycap --> metrics --> auditctx --> routes
+  access --> docs --> cors --> block --> restore --> headers --> signal --> grant --> bodycap --> metrics --> auditctx --> routes
 ```
 
 The stack is assembled in `create_app` and `_CorsOutermostApp.build_middleware_stack` in
@@ -84,7 +83,6 @@ The stack is assembled in `create_app` and `_CorsOutermostApp.build_middleware_s
 - **The client signal** reads the app's version and capability headers and answers 426 to an app
   older than the operator's minimum version
   ([ADR-0062](/adr/0062-client-version-signal-and-minimum-version)).
-- **Retired links** refuse old capability-link shapes before the body is read.
 - **The vault grant** layer notes when the request's headers arrived and keeps its
   `X-Vault-Grant` header for the crypto boundary. That header carries a zero-standing-key
   family's key, sealed by the member's app ([the crypto boundary](#the-crypto-boundary)).
@@ -208,7 +206,7 @@ guessing IDs.
 
 Medical content is stored as AES-256-GCM ciphertext under the family's keys. The one
 sanctioned way to read or write it is
-[`open_family_cipher`](gh:app/security/boundary.py#L1345):
+[`open_family_cipher`](gh:app/security/boundary.py#open_family_cipher):
 
 ```python
 async with open_family_cipher(

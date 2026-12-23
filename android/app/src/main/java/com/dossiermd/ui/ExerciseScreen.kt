@@ -1,10 +1,13 @@
 package com.dossiermd.ui
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.workoutSessionHistory
 import androidx.compose.runtime.key
 import kotlinx.coroutines.ensureActive
 
+import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.ConfirmDialog
+import com.dossiermd.ui.design.Dialog
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ReadFact
 import com.dossiermd.ui.design.ReadFactSection
@@ -40,7 +43,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
@@ -87,7 +89,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.dossiermd.notify.GpsRecorderService
 import com.dossiermd.notify.RouteRecorder
@@ -187,8 +188,11 @@ fun ExerciseScreen(
     val memberId = requestedId?.takeIf { id -> localMembers.any { it.id == id } }
         ?: session.selfMemberId?.takeIf { id -> localMembers.any { it.id == id } }
         ?: localMembers.firstOrNull()?.id
-    LaunchedEffect(quickAddRequest, members, memberId) {
-        if (quickAddRequest && members != null && memberId == null) {
+    // The roster [memberId] was chosen from: read live in the effect, a roster that landed in between would pair
+    // with the old null [memberId] and decline a request that has a person.
+    val roster = members
+    LaunchedEffect(quickAddRequest, roster, memberId) {
+        if (quickAddRequest && roster != null && memberId == null) {
             quickAddRequest = false
             quickAddResolution?.invoke(QuickAddResolution.Declined)
             quickAddResolution = null
@@ -291,9 +295,9 @@ fun ExerciseScreen(
         val importScope = rememberCoroutineScope()
         remember { RouteImportState(repo, context.applicationContext, fid, memberId, importScope, routeImportWrite) { refresh++ } }
     }
-    val routeImporter = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    val routeImporter = rememberLauncherForActivityResult(ActivityResultContracts.GetContent(), afterUnlock { uri ->
         uri?.let(routeImport::select)
-    }
+    })
 
     val defaultActivity = defaultActivityForView(view)
 
@@ -1183,7 +1187,7 @@ internal fun WearablesCard(rows: List<MeasurementOut>) {
     val synced = rows.filter { it.source == "device" || it.source == "health_app" }
     if (synced.isEmpty()) return
     val week = synced.filter { measurementContains(it.measured_at, weekWindow) }
-    val totals = wearableMeasurementTotals(week)
+    val totals = wearableMeasurementTotals(week, java.time.ZoneId.of(weekWindow.tz))
     val steps = totals.steps
     val calories = totals.calories
     val avgHr = totals.averageHr?.let { Math.round(it).toInt() }
@@ -1272,8 +1276,8 @@ private fun GpsRecorderCard(
         // a Retry after a lost response cannot create a second workout out of the same track.
         // The key survives process death because the recording it is derived from does
         // (PendingTrackStore). The body is encoded once, here.
-        val frozen = WriteSnapshot(WriteOwner(repo.tokens.refreshOwner()?.generation, repo.offlineScope()?.first.orEmpty(),
-            fid, memberId, "workout-sessions"), com.google.gson.Gson().toJson(body), gpsIdempotencyKey(t),
+        val frozen = WriteSnapshot(WriteOwner(repo.tokens.formEpoch.value, repo.offlineScope()?.first.orEmpty(),
+            fid, memberId, "workout-sessions"), AppGson.toJson(body), gpsIdempotencyKey(t),
             com.dossiermd.data.offline.RetryClock.SYSTEM.wallMs())
         saveWrite.runKeyed(frozen, write = { sending ->
             repo.logWorkout(sending.owner.familyId, sending.bodyJson, idempotencyKey = sending.key)
@@ -1321,7 +1325,7 @@ private fun GpsRecorderCard(
     SectionCard {
         if (!connected) MutedText("Connect to start a recording or save a finished track. Local recording controls stay available.")
         saveError?.let { FormActionMessage(it) }
-        FormActionMessage(saveWrite.error, onRetry = saveWrite.retryAction,
+        FormActionMessage(saveWrite.error, onRetry = saveWrite.replayAction,
             failureRevision = saveWrite.failureRevision, onStartNewAfterReview = saveWrite.startNewAction)
         val unsaved = pending
         if (pending == null && stashState?.isFailure == true && !recording) {
@@ -2355,24 +2359,24 @@ internal fun WorkoutEditorDialog(
     val system = UnitSystemPrefs.system
     val isDraftable = existing == null && routineEdit == null
     val offline = OfflineState.offline
-    // The capture identity (this login's queue + session generation) is pinned at mount and
-    // re-checked before every draft write and save — both OFF the main thread. `refreshOwner()` is a
-    // `runBlocking` DataStore read inside TokenStore's session monitor and `offlineQueue()` takes the
-    // vault's queue-membership lock (and may read the active-scope file): read from composition and
-    // from the 400 ms autosave, they put a blocking disk read on Main at every pause in typing, and
-    // froze the editor for as long as a token refresh or a sign-out held either lock.
+    // The capture identity (this login's queue + its form epoch) is pinned at mount and re-checked
+    // before every draft write and save, both OFF the main thread: `offlineQueue()` takes the vault's
+    // queue-membership lock (and may read the active-scope file), and `refreshOwner()`, which a save
+    // also asks, is a `runBlocking` DataStore read inside TokenStore's session monitor. Read from
+    // composition and from the 400 ms autosave, they put a blocking disk read on Main at every pause
+    // in typing, and froze the editor for as long as a token refresh or a sign-out held either lock.
     // A save awaits the pin, never skips it.
     var captureUserId by remember { mutableStateOf<String?>(null) }
-    val captureIdentity = remember { kotlinx.coroutines.CompletableDeferred<Triple<com.dossiermd.data.offline.OfflineQueue?, Long?, String?>>() }
+    val captureIdentity = remember { kotlinx.coroutines.CompletableDeferred<Triple<com.dossiermd.data.offline.OfflineQueue?, Long, String?>>() }
     LaunchedEffect(captureIdentity) {
-        val capture = withContext(Dispatchers.IO) { Triple(repo.offlineQueue(), repo.tokens.refreshOwner()?.generation, repo.offlineScope()?.first) }
+        val capture = withContext(Dispatchers.IO) { Triple(repo.offlineQueue(), repo.tokens.formEpoch.value, repo.offlineScope()?.first) }
         captureUserId = capture.third
         captureIdentity.complete(capture)
     }
     suspend fun currentCaptureOwner(): Boolean {
         val (captureQueue, captureOwner) = captureIdentity.await()
-        return captureOwner != null && withContext(Dispatchers.IO) {
-            repo.offlineQueue() === captureQueue && repo.tokens.refreshOwner()?.generation == captureOwner
+        return withContext(Dispatchers.IO) {
+            repo.offlineQueue() === captureQueue && repo.tokens.formEpoch.value == captureOwner
         }
     }
     val submissionKey = rememberSaveable { initialDraft?.submissionKey ?: java.util.UUID.randomUUID().toString() }
@@ -2383,13 +2387,15 @@ internal fun WorkoutEditorDialog(
     // Attended-class metadata — shown only when the activity is a class.
     var studio by rememberSaveable { mutableStateOf(initialDraft?.studio ?: existing?.studio ?: "") }
     var instructor by rememberSaveable { mutableStateOf(initialDraft?.instructor ?: existing?.instructor ?: "") }
-    // Retrospective session duration — "27:35" (mm:ss) or plain minutes.
-    // Editing an existing session prefills it (web AddWorkoutDialog parity) so a mistyped
-    // duration_min can be corrected — or cleared — on Android too.
+    // Session duration — "27:35" (mm:ss) or plain minutes; live, the real length of a clock that
+    // ran on. Editing an existing session prefills the length its card shows (web
+    // AddWorkoutDialog parity) so it can be corrected on Android too.
+    // Kept as opened: a refresh behind the editor is not something typed here.
+    val existingDuration = rememberSaveable { existing?.let { sessionDurationInputW(it.started_at, it.ended_at, it.duration_min, it.source) } ?: "" }
     var durationInput by rememberSaveable {
         mutableStateOf(
             initialDraft?.durationInput
-                ?: sessionDurationInputW(existing?.duration_min),
+                ?: existingDuration,
         )
     }
     val isClass = activityView(activity) == "classes"
@@ -2609,6 +2615,9 @@ internal fun WorkoutEditorDialog(
 
     fun buildBody(): WorkoutSessionCreate {
         val durSecs = parseDurationToSecondsW(durationInput)
+        val durationTyped = durationInput != existingDuration
+        val now = System.currentTimeMillis()
+        val clockSeconds = ((now - startedAtMs) / 1000).coerceAtLeast(0)
         val performedOn = existing?.performed_on ?: day
         return WorkoutSessionCreate(
             member_id = memberId,
@@ -2620,15 +2629,22 @@ internal fun WorkoutEditorDialog(
                 else -> null
             },
             ended_at = when {
-                live -> java.time.Instant.now().toString()
-                existing != null -> existing.ended_at
+                live -> java.time.Instant.ofEpochMilli(
+                    if (clockSeconds > LIVE_CLOCK_CHECK_SECONDS) {
+                        startedAtMs + (liveWorkoutSeconds(clockSeconds, durationInput) ?: clockSeconds) * 1000
+                    } else now,
+                ).toString()
+                existing != null -> correctedEndedAt(existing.started_at, existing.ended_at, existing.source,
+                    durSecs.takeIf { durationTyped })
                 else -> null
             },
             // Retrospective logs carry an explicit duration (Tier-1 payload key); the
-            // duration twin prefers started/ended, so live sessions ignore this. The field
-            // is AUTHORITATIVE whenever shown (edits included — clearing it clears the
-            // stored duration); preserve seconds through the unrounded minutes conversion.
-            duration_min = if (!live && durSecs != null && durSecs > 0) {
+            // duration twin prefers started/ended, so live sessions ignore this. An edit
+            // that leaves the field alone keeps the stored value; clearing it clears that;
+            // preserve seconds through the unrounded minutes conversion.
+            duration_min = if (existing != null && !durationTyped) {
+                existing.duration_min
+            } else if (!live && durSecs != null && durSecs > 0) {
                 durSecs / 60.0
             } else {
                 null
@@ -2662,9 +2678,21 @@ internal fun WorkoutEditorDialog(
     val replaceWrite = rememberFormWrite("routine-replace")
     val editorLocked = sessionWrite.editsLocked || routineWrite.editsLocked || replaceWrite.editsLocked
 
+    /** A live clock that ran on is not the workout's length, so the summary asks for the real one —
+     *  unless the workout was captured before the clock ran on, when Retry resends exactly that. */
+    fun askRealLength(atMs: Long): Boolean =
+        live && (atMs - startedAtMs) / 1000 > LIVE_CLOCK_CHECK_SECONDS && (submissionBody == null || durationInput.isNotBlank())
+
     fun saveSession() {
         if (invalidNumbers()) return
         if (busy || sessionWrite.busy) return
+        // Read the clock afresh: the summary may have stayed open while the phone slept.
+        val atMs = System.currentTimeMillis()
+        if (askRealLength(atMs) && liveWorkoutSeconds((atMs - startedAtMs) / 1000, durationInput) == null) {
+            nowMs = atMs
+            summaryOpen = true
+            return
+        }
         if (existing != null) {
             busy = true
             val body = buildBody()
@@ -2688,7 +2716,13 @@ internal fun WorkoutEditorDialog(
             val owner = try {
                 if (!currentCaptureOwner()) throw kotlinx.coroutines.CancellationException("Workout owner changed")
                 draftSuppressed = true
-                if (submissionBody == null) submissionBody = com.google.gson.Gson().toJson(buildBody())
+                val finished = submissionBody
+                if (finished == null) submissionBody = AppGson.toJson(buildBody())
+                // A refusal that unlocked the editor is answered with what it shows now, but the
+                // workout still ended when it was first finished.
+                else if (sessionWrite.snapshot != null && !sessionWrite.editsLocked) {
+                    submissionBody = AppGson.toJson(buildBody().copy(ended_at = AppGson.fromJson(finished, WorkoutSessionCreate::class.java).ended_at))
+                }
                 // Await the draft/key handoff before enqueueing: crash/reopen cannot mint a new key.
                 WorkoutDraftStore.save(context, WorkoutDraftStore.toJson(draftData()))
                 val (_, generation, userId) = captureIdentity.await()
@@ -2865,9 +2899,16 @@ internal fun WorkoutEditorDialog(
         if (dirty) confirmDiscard = true else closeNow(clearDraft = isDraftable)
     }
 
+    val editedSeconds = existing?.let { editedWorkoutSeconds(it.started_at, it.ended_at, it.moving_seconds, durationInput) }
     val saveRequirement = if (invalidNumbers()) "Correct the highlighted numbers before saving." else workoutSaveRequirement(
         activity,
-        if (live) ((nowMs - startedAtMs) / 1000).coerceAtLeast(0).toInt() else parseDurationToSecondsW(durationInput),
+        when {
+            live -> ((nowMs - startedAtMs) / 1000).coerceAtLeast(0).toInt()
+            // A route's length is its own moving time, even a zero one: nothing can be typed for it.
+            existing?.moving_seconds != null -> 1
+            existing != null -> editedSeconds
+            else -> parseDurationToSecondsW(durationInput)
+        },
         exercises.map { it.sets.size },
         routine = routineEdit != null,
     )
@@ -3053,8 +3094,9 @@ internal fun WorkoutEditorDialog(
                     // Session duration for a retrospective log OR edit — counts
                     // toward the weekly ring even with no timed sets. Text keyboard: Decimal
                     // keypads have no ':' so mm:ss would be untypeable; the filter keeps the
-                    // full raw draft intact until validation.
-                    if (!live && routineEdit == null) {
+                    // full raw draft intact until validation. A route's moving time is always the
+                    // length shown, so no duration is offered beside it.
+                    if (!live && routineEdit == null && existing?.moving_seconds == null) {
                         OutlinedTextField(
                             value = durationInput,
                             onValueChange = { durationInput = filterDurationInput(it) },
@@ -3266,13 +3308,16 @@ internal fun WorkoutEditorDialog(
         WorkoutFinishSummary(
             live = live,
             elapsedSec = if (live) ((nowMs - startedAtMs) / 1000).coerceAtLeast(0) else null,
-            durationInput = durationInput,
+            durationInput = editedSeconds?.let(::formatMmSsW) ?: durationInput,
+            onRealLengthChange = if (askRealLength(nowMs)) { text -> durationInput = filterDurationInput(text) } else null,
+            captured = submissionBody != null,
             exercises = exercises,
             system = system,
             priorPRsFor = ::priorPRsFor,
             weekMinutesBefore = weekMinutesBefore,
             weekMinutesTarget = weekMinutesTarget,
-            weekCounts = summaryOn >= summaryWeek && summaryOn <= addDaysW(summaryWeek, 6),
+            // An edited workout is already in the week's total, and without history that total is unknown.
+            weekCounts = existing == null && historyAvailable && summaryOn >= summaryWeek && summaryOn <= addDaysW(summaryWeek, 6),
             busy = busy,
             error = saveError,
             write = sessionWrite,
@@ -3776,6 +3821,10 @@ private fun WorkoutFinishSummary(
     live: Boolean,
     elapsedSec: Long?,
     durationInput: String,
+    // Set when a live clock ran on: the real length must be entered before Done.
+    onRealLengthChange: ((String) -> Unit)?,
+    // Already captured: Retry resends exactly that, so the length can't change any more.
+    captured: Boolean,
     exercises: List<EditExercise>,
     system: String,
     priorPRsFor: (String) -> ExercisePRsK,
@@ -3804,7 +3853,10 @@ private fun WorkoutFinishSummary(
     }
     val distanceM = dtos.sumOf { (_, sets) -> sets.sumOf { if (it.completed) (it.distance_m ?: 0.0) else 0.0 } }
     val setSeconds = dtos.sumOf { (_, sets) -> sets.sumOf { if (it.completed) (it.duration_seconds ?: 0) else 0 } }
-    val durationSeconds = workoutFinishSecondsW(elapsedSec, durationInput, setSeconds)
+    val realLength = if (onRealLengthChange != null && elapsedSec != null) liveWorkoutSeconds(elapsedSec, durationInput) else null
+    val lengthMissing = onRealLengthChange != null && realLength == null
+    val durationSeconds = if (onRealLengthChange != null) (realLength ?: 0L).toDouble()
+        else workoutFinishSecondsW(elapsedSec, durationInput, setSeconds)
     val durationMin = durationSeconds / 60.0
     val prLines = dtos.flatMap { (name, sets) ->
         val prior = priorPRsFor(name)
@@ -3812,22 +3864,38 @@ private fun WorkoutFinishSummary(
             .flatMap { st -> setPrBadges(st, prior).map { "$name — $it" } }
             .distinct()
     }
-    AlertDialog(
+    // FormDialog: a text field in a wrap-content AlertDialog remeasures without end.
+    FormDialog(
         onDismissRequest = { if (!busy) onBack() },
         confirmButton = {
-            TextButton(enabled = !busy && !write.editsLocked, onClick = onDone) {
+            TextButton(enabled = !busy && !write.editsLocked && !lengthMissing, onClick = onDone) {
                 Text(if (busy || write.busy) "Saving…" else if (error != null) "Retry save" else "Done")
             }
         },
         dismissButton = { TextButton(enabled = !busy && !write.busy, onClick = onBack) { Text("Keep editing") } },
         title = { Text(if (live) "Workout complete" else "Ready to log") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.barSides)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.barSides)) {
                 error?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
                 FormActionMessage(write.error, onRetry = write.retryAction, failureRevision = write.failureRevision,
                     onStartNewAfterReview = write.startNewAction)
+                if (onRealLengthChange != null && elapsedSec != null) {
+                    val invalid = lengthMissing && durationInput.isNotBlank()
+                    Text(realLengthPrompt(elapsedSec))
+                    OutlinedTextField(
+                        value = durationInput,
+                        onValueChange = onRealLengthChange,
+                        enabled = !busy && !write.editsLocked && !captured,
+                        label = { Text("Workout length (h:mm or minutes)") },
+                        isError = invalid,
+                        supportingText = { if (invalid) Text(REAL_LENGTH_ERROR) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 if (durationMin > 0) StatRow("Duration", formatDurationW(durationSeconds))
                 StatRow("Exercises", "${exercises.size}")
                 StatRow("Completed sets", "$completed")
@@ -4254,10 +4322,6 @@ fun formatMmSsW(seconds: Int): String {
     if (seconds <= 0) return ""
     return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 }
-
-// TWIN: web AddWorkoutDialog prefill / iOS WorkoutEditor.swift sessionDurationInputW.
-internal fun sessionDurationInputW(durationMin: Double?): String =
-    durationMin?.let { if (it == 0.0) "0:00" else formatMmSsW(Math.round(it * 60).toInt()) } ?: ""
 
 /** Duration edits retain raw text; validation belongs to the parser, never a key filter. */
 internal fun filterDurationInput(raw: String): String = raw
@@ -5208,11 +5272,13 @@ private fun SportBreakdownCard(sessions: List<WorkoutSessionOut>) {
 internal data class WearableMeasurementTotals(val steps: Double?, val calories: Double?, val averageHr: Double?, val hrSamples: List<Double>, val excluded: Int)
 internal fun checkedHeartRateRows(rows: List<MeasurementOut>): List<MeasurementOut> =
     rows.filter { it.metric_type == "heart_rate" }.mapNotNull { measurementForComputation(it) }
-internal fun wearableMeasurementTotals(rows: List<MeasurementOut>): WearableMeasurementTotals {
+internal fun wearableMeasurementTotals(rows: List<MeasurementOut>, zone: java.time.ZoneId = displayZone()): WearableMeasurementTotals {
     val checked=rows.mapNotNull { measurementForComputation(it) }
-    val steps=checked.filter { it.metric_type == "steps" }.map { it.value }
+    // One source per day: the phone and a cloud wearable both report the same steps.
+    val dayOf = { m: MeasurementOut -> localDayOf(m.measured_at, zone) }
+    val steps=countedInDayTotal(checked.filter { it.metric_type == "steps" }, dayOf).map { it.value }
     // Total calories already include activity; keep active_calories separate, as on web.
-    val calories=checked.filter { it.metric_type == "calories_burned" || (it.metric_type == "other" && it.custom_metric == "calories_burned" && it.unit == "kcal") }.map { it.value }
+    val calories=countedInDayTotal(checked.filter { it.metric_type == "calories_burned" || (it.metric_type == "other" && it.custom_metric == "calories_burned" && it.unit == "kcal") }, dayOf).map { it.value }
     val hr=checked.filter { it.metric_type == "heart_rate" }.map { it.value }
     return WearableMeasurementTotals(steps.takeIf { it.isNotEmpty() }?.sum(),calories.takeIf { it.isNotEmpty() }?.sum(),hr.takeIf { it.isNotEmpty() }?.average(),hr,rows.size-checked.size)
 }

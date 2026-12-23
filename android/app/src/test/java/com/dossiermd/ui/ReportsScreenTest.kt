@@ -1,7 +1,7 @@
 package com.dossiermd.ui
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import org.junit.After
 import org.junit.Assert
 import org.junit.Before
@@ -33,7 +33,7 @@ class ReportsScreenTest {
             )
             .on(
                 "families/$FAMILY_ID/report-schedules",
-                """[{"id":"s1","template_id":"t1","template_name":"Monthly wellness pack","recipient_email":"robert@example.test","cadence":"monthly","active":true,"password_set":true,"next_run_at":"2026-09-24","created_at":"2026-08-24"}]""",
+                """[{"id":"s1","member_id":"mem-1","template_id":"t1","template_name":"Monthly wellness pack","recipient_email":"robert@example.test","cadence":"monthly","active":true,"password_set":true,"next_run_at":"2026-09-24","created_at":"2026-08-24"}]""",
             )
             .on(templatePath, "{}")
             .on(schedulePath, "{}")
@@ -120,7 +120,7 @@ class ReportsScreenTest {
 
     @Test fun policyPausedScheduleKeepsCleanupAndRequiresExplicitResume() {
         api.on("families/$FAMILY_ID/report-schedules",
-            """[{"id":"s1","template_id":"t1","template_name":"Monthly wellness pack","recipient_email":"robert@example.test","cadence":"monthly","active":false,"password_set":true,"last_status":"policy_denied","next_run_at":"2026-09-24","created_at":"2026-08-24"}]""")
+            """[{"id":"s1","member_id":"mem-1","template_id":"t1","template_name":"Monthly wellness pack","recipient_email":"robert@example.test","cadence":"monthly","active":false,"password_set":true,"last_status":"policy_denied","next_run_at":"2026-09-24","created_at":"2026-08-24"}]""")
         api.onMethod(schedulePath, "PATCH", """{"detail":"feature not available"}""", statusCode = 404)
         openBuilder()
         compose.onNodeWithText(POLICY_DENIED_MESSAGE).assertExists()

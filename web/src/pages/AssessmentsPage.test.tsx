@@ -16,7 +16,7 @@ import { toast, type Action } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchUrl } from "@/test/fetchUrl";
 import { demoMe, demoMembers, demoUnit } from "../../.storybook/withApp";
-import { api, NetworkError } from "@/lib/api";
+import { api, ApiError, NetworkError } from "@/lib/api";
 import { createQueryClient } from "@/lib/queryClient";
 import { setRealtimeStreamLive } from "@/lib/realtime";
 import type { Assessment, Measurement, QuestionnaireCatalog, QuestionnaireDef, Role } from "@/lib/types";
@@ -557,9 +557,12 @@ describe("unavailable questionnaires", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("retries an unanswered assessment Undo with the same create key", async () => {
+  it.each([
+    ["an unanswered", new NetworkError(), /couldn't confirm/],
+    ["a refused", new ApiError(422, "Check the fictional answers", undefined, true), "Check the highlighted details and try again."],
+  ])("retries %s assessment Undo with the same create key", async (_, failure, copy) => {
     vi.spyOn(api, "deleteAssessment").mockResolvedValue(undefined);
-    const restore = vi.spyOn(api, "createAssessment").mockRejectedValueOnce(new NetworkError()).mockResolvedValue(ad8Rows[0]);
+    const restore = vi.spyOn(api, "createAssessment").mockRejectedValueOnce(failure).mockResolvedValue(ad8Rows[0]);
     mount([{ ...ad8, available_for_new: true }], ad8Rows);
     fireEvent.click(await screen.findByRole("button", { name: "History (2)" }));
     fireEvent.click(screen.getAllByRole("button", { name: /^Delete AD8 from/ })[0]);
@@ -570,7 +573,7 @@ describe("unavailable questionnaires", () => {
     const undoToast = render(<button onClick={undo}>Undo synthetic take</button>);
     fireEvent.click(within(undoToast.container).getByRole("button", { name: "Undo synthetic take" }));
     undoToast.unmount();
-    const message = await screen.findByText(/couldn't confirm/);
+    const message = await screen.findByText(copy);
     fireEvent.click(within(message.closest('[role="alert"]')!.parentElement!).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(restore).toHaveBeenCalledTimes(2));
     const first = restore.mock.calls[0][2]?.idempotencyKey;

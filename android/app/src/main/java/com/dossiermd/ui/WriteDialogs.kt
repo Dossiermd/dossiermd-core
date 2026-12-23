@@ -19,8 +19,8 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.EditorDialog
 import com.dossiermd.ui.design.EditorPresentation
@@ -292,6 +292,8 @@ internal fun AddEventDialog(
     open: Boolean = true,
     onDelete: (() -> Unit)? = null,
     defaultType: String = "appointment",
+    // A fresh reminder the person words themselves. Ignored in edit, which reads the event.
+    customReminder: Boolean = false,
     // Book a fresh event for several people at once — the base event is created once per
     // selected member (each gets its own reminder + resolves separately). Ignored in edit.
     allowMultipleMembers: Boolean = false,
@@ -322,6 +324,11 @@ internal fun AddEventDialog(
         leaving = false; onDismiss()
     })
     val draftMode = existing == null && draft != null
+    // A custom reminder: its type is fixed, and it needs a title.
+    // TWIN: web AddEventDialog.tsx ↔ iOS Screens/WriteDialogs.swift AddEventDialog.
+    val custom = !draftMode && if (existing != null) existing.event_type == "other" && existing.is_reminder else customReminder
+    // Opened from the Reminders screen: the type is fixed, and it starts today, every day.
+    val reminderMode = existing == null && !draftMode && (custom || defaultType == "measurement")
     var memberId by rememberSaveable {
         mutableStateOf(existing?.member_id ?: draft?.member_id ?: defaultMemberId ?: members.firstOrNull()?.id ?: "")
     }
@@ -329,17 +336,18 @@ internal fun AddEventDialog(
     var selectedMembers by rememberSaveable {
         mutableStateOf(if (memberId.isNotBlank()) setOf(memberId) else emptySet())
     }
-    var type by rememberSaveable { mutableStateOf(existing?.event_type ?: draft?.event_type ?: defaultType) }
+    var type by rememberSaveable { mutableStateOf(existing?.event_type ?: draft?.event_type ?: if (custom) "other" else defaultType) }
     var metric by rememberSaveable { mutableStateOf(existing?.metric_type ?: "weight") }
     var customMetric by rememberSaveable { mutableStateOf(existing?.custom_metric ?: "") }
     var date by rememberSaveable { mutableStateOf(existing?.scheduled_for ?: draft?.scheduled_for ?: defaultDate) }
     var time by rememberSaveable { mutableStateOf(existing?.scheduled_time ?: draft?.scheduled_time ?: "") }
+    var adoptZone by rememberSaveable { mutableStateOf(false) }
     var title by rememberSaveable { mutableStateOf(existing?.title ?: draft?.title ?: "") }
     var notes by rememberSaveable { mutableStateOf(existing?.notes ?: draft?.notes ?: "") }
     var location by rememberSaveable { mutableStateOf(existing?.location ?: draft?.location ?: "") }
     var reminder by rememberSaveable { mutableStateOf((existing?.reminder_days_before ?: 7).toString()) }
-    var repeatEvery by rememberSaveable { mutableStateOf(existing?.recurrence_interval?.toString() ?: "") }
-    var repeatUnit by rememberSaveable { mutableStateOf(existing?.recurrence_unit ?: "week") }
+    var repeatEvery by rememberSaveable { mutableStateOf(existing?.recurrence_interval?.toString() ?: if (reminderMode) "1" else "") }
+    var repeatUnit by rememberSaveable { mutableStateOf(existing?.recurrence_unit ?: if (reminderMode) "day" else "week") }
     var weekdays by rememberSaveable { mutableStateOf(parseWeekdays(existing?.recurrence_weekdays)) }
     // Ends: "never" | "on" (a date) | "after" (N occurrences). Seeded from the event.
     var endMode by rememberSaveable {
@@ -355,8 +363,7 @@ internal fun AddEventDialog(
     var endCount by rememberSaveable { mutableStateOf(existing?.recurrence_count?.toString() ?: "10") }
 
     val isMeasurement = type == "measurement" && !draftMode
-    // Opened from the Reminders screen: the type is fixed to a measurement reminder.
-    val reminderMode = existing == null && defaultType == "measurement"
+    val isReminder = isMeasurement || custom
     // A measurement reminder can fall back to an auto title ("Measure Weight").
     val hasMember = draftMode || (if (multiMember) selectedMembers.isNotEmpty() else memberId.isNotBlank())
     val valid = hasMember && date.isNotBlank() && (title.isNotBlank() || isMeasurement) &&
@@ -406,9 +413,10 @@ internal fun AddEventDialog(
                         val base = EventCreate(
                             member_id = if (multiMember) selectedMembers.firstOrNull().orEmpty() else memberId,
                             event_type = type,
+                            is_reminder = custom.takeIf { it },
                             scheduled_for = date.trim(),
-                            // Reminders are day-granular: no time, fire on the day (0 days before).
-                            scheduled_time = if (isMeasurement) null else time.trim().ifBlank { null },
+                            scheduled_time = time.trim().ifBlank { null },
+                            timezone = eventTimezone(time.trim(), existing, adoptZone),
                             title = finalTitle,
                             notes = notes.trim().ifBlank { null },
                             location = location.trim().ifBlank { null },
@@ -425,7 +433,8 @@ internal fun AddEventDialog(
                                 if (repeats && endMode == "on") endDate.trim().ifBlank { null } else null,
                             recurrence_count =
                                 if (repeats && endMode == "after") endCount.trim().toIntOrNull() else null,
-                            reminder_days_before = if (isMeasurement) 0 else (reminder.trim().toIntOrNull() ?: 7),
+                            // A reminder fires on the day itself, so no days before.
+                            reminder_days_before = if (isReminder) 0 else (reminder.trim().toIntOrNull() ?: 7),
                             metric_type = if (isMeasurement) metric else null,
                             custom_metric =
                                 if (isMeasurement && metric == "other") {
@@ -447,9 +456,9 @@ internal fun AddEventDialog(
             Text(
                 when {
                     draftMode -> "Edit event"
-                    existing == null && isMeasurement -> "Add a reminder"
+                    existing == null && isReminder -> "Add a reminder"
                     existing == null -> "Add event"
-                    isMeasurement -> "Edit reminder"
+                    isReminder -> "Edit reminder"
                     else -> "Edit event"
                 },
             )
@@ -474,9 +483,10 @@ internal fun AddEventDialog(
                         ChipRow(members.map { it.id to it.display_name }, memberId, enabled = !locked) { if (!locked) memberId = it }
                     }
                 }
-                if (!reminderMode && !draftMode) {
+                if (!reminderMode && !draftMode && !custom) {
                     MutedText("Type")
-                    ChipRow(EVENT_TYPES, type, enabled = !locked) { if (!locked) type = it }
+                    // A medication's reminders come from its own schedule.
+                    ChipRow(EVENT_TYPES.filter { it.first != "medication" || existing?.event_type == "medication" }, type, enabled = !locked) { if (!locked) type = it }
                 }
                 if (isMeasurement) {
                     MutedText("What to record each time")
@@ -500,15 +510,19 @@ internal fun AddEventDialog(
                 }
                 field(title, if (isMeasurement) "Title (optional)" else "Title", enabled = !locked) { if (!locked) title = it }
                 ClinicalTextError(title)
-                DateField(if (isMeasurement) "Start date" else "Date", date, enabled = !locked) { if (!locked) date = it }
-                // Reminders are day-granular and fire on the day — no time, no "days before".
-                if (!isMeasurement) TimeField("Time (optional)", time, enabled = !locked) { if (!locked) time = it }
-                if (draftMode) draftTimeZoneNote?.let { MutedText(it) }
+                DateField(if (isReminder) "Start date" else "Date", date, enabled = !locked) { if (!locked) date = it }
+                TimeField("Time (optional)", time, enabled = !locked) { if (!locked) time = it }
+                if (isReminder) MutedText("Without a time, it shows all day.")
+                (if (existing != null) proposalZoneNote(existing.timezone, displayZone().id) else draftTimeZoneNote)
+                    ?.let { MutedText(it) }
+                if (existing != null && time.trim() == existing.scheduled_time && reminderZoneMissing(existing)) {
+                    ToggleRow(adoptZoneLabel(displayZone().id), adoptZone, enabled = !locked) { adoptZone = it }
+                }
                 field(location, "Location (optional)", enabled = !locked) { if (!locked) location = it }
                 ClinicalTextError(location)
                 if (!draftMode) field(notes, "Notes (optional)", enabled = !locked) { if (!locked) notes = it }
                 if (!draftMode) ClinicalTextError(notes)
-                if (!isMeasurement && !draftMode) field(reminder, "Remind days before", enabled = !locked) { if (!locked) reminder = it }
+                if (!isReminder && !draftMode) field(reminder, "Remind days before", enabled = !locked) { if (!locked) reminder = it }
                 if (!draftMode) {
                     MutedText("Repeat (optional)")
                     field(repeatEvery, "Every N (blank = no repeat)", enabled = !locked) { if (!locked) repeatEvery = it }
@@ -617,12 +631,6 @@ internal class ConditionCatalogSelection {
 
 }
 
-// Twin: iOS AddRecordDialog repair error handling. Keep clinical/server detail out of the notice.
-internal fun recordWriteError(error: Throwable, fallback: String): String =
-    if (fallback == "Couldn't correct the code. Try again.") {
-        if ((error as? retrofit2.HttpException)?.code() == 409) "This code may need review" else fallback
-    } else friendlyWriteError(error, fallback)
-
 @Composable
 internal fun AddRecordDialog(
     memberId: String,
@@ -634,7 +642,6 @@ internal fun AddRecordDialog(
     existing: RecordOut? = null,
     memberName: String? = null,
     onDelete: (() -> Unit)? = null,
-    onRepairCatalogCode: (() -> Unit)? = null,
     defaultType: String = "condition",
     // Seed the title on a fresh add — e.g. enabling a condition hub pre-fills the matching
     // condition so it's genuinely one tap. Still fully editable. TWIN: web `defaultTitle`.
@@ -808,23 +815,6 @@ internal fun AddRecordDialog(
             if (ongoing) null else endedOn.trim().ifBlank { null })
     } else null
 
-    // Compare every editable field, including untouched type-specific details and coding selection.
-    val repairDirty = existing != null && (selection.concept != null ||
-        listOf(type, title, body, precision, occurredOn, occurredYear, approximate, ongoing, endedOn, hereditary, inheritance, keepPrivate, onsetPrecision, onsetAge,
-            dose, frequency, route, intakeTiming, reaction, severity, pattern, surgeon, facility, bodySite,
-            outcome, followUp, injury, erVisit) !=
-        listOf(existing.record_type, existing.title, existing.body ?: "", initialDates.precision, initialDates.occurredOn,
-            initialDates.occurredYear, initialDates.approximate, existing.ended_on == null, existing.ended_on ?: "",
-            existing.is_hereditary, existing.inheritance_pattern ?: "unknown", existing.exclude_from_processing, initialOnset.precision, initialOnset.age,
-            d["dose"] ?: "", d["frequency"] ?: "", d["route"] ?: "", d["intake_timing"] ?: "",
-            d["reaction"] ?: "", d["severity"] ?: "", d["pattern"] ?: "", d["surgeon"] ?: "",
-            d["facility"] ?: "", d["body_site"] ?: "", d["outcome"] ?: "", d["follow_up"] ?: "",
-            d["injury"] ?: "", d["er_visit"] == "true"))
-    var repairRequested by remember { mutableStateOf(false) }
-    val repairFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-    LaunchedEffect(busy, error) {
-        if (repairRequested && !locked && error != null) repairFocus.requestFocus()
-    }
 
     if (open) EditorDialog(
         presentation = EditorPresentation.Sheet,
@@ -832,13 +822,13 @@ internal fun AddRecordDialog(
         onDismissRequest = dismiss,
         confirmButton = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FormActionMessage(if (repairRequested) null else write?.error ?: error, blockedReason, onRetry = onRetry?.takeIf { write?.canRetry == true }, retryEnabled = write?.canRetry == true, failureRevision = write?.failureRevision ?: 0, onStartNewAfterReview = if (write?.phase == WritePhase.PARKED) ({ write.startNewAfterReview() }) else null)
+                FormActionMessage(write?.error ?: error, blockedReason, onRetry = onRetry?.takeIf { write?.canRetry == true }, retryEnabled = write?.canRetry == true, failureRevision = write?.failureRevision ?: 0, onStartNewAfterReview = if (write?.phase == WritePhase.PARKED) ({ write.startNewAfterReview() }) else null)
                 androidx.compose.material3.Button(
                     modifier = Modifier.fillMaxWidth(),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-                    enabled = coreOwner.allowed && session.activeFamilyId == familyId && valid && !locked && blockedReason == null && !repairRequested && heldMatch == null && !codingChoiceRequired,
+                    enabled = coreOwner.allowed && session.activeFamilyId == familyId && valid && !locked && blockedReason == null && heldMatch == null && !codingChoiceRequired,
                     onClick = {
-                        if (coreOwner.allowed && session.activeFamilyId == familyId && !locked && valid && blockedReason == null && !repairRequested && heldMatch == null && !codingChoiceRequired) {
+                        if (coreOwner.allowed && session.activeFamilyId == familyId && !locked && valid && blockedReason == null && heldMatch == null && !codingChoiceRequired) {
                             val details = buildMap {
                                 // Keep fields supplied by other clients; rebuild only fields this editor owns.
                                 if (existing?.record_type == type) putAll(d)
@@ -880,7 +870,9 @@ internal fun AddRecordDialog(
                                     code_display = if (retainCode) existing?.code_display else if (matchedCode != null) matched?.label else null,
                                     // The typed onset pair, never the reserved keys echoed back in details.
                                     details = withoutOnsetKeys(details),
-                                    exclude_from_processing = keepPrivate,
+                                    // On a new record an "off" nobody chose is left out: the server
+                                    // applies the family's setting as it is at save time.
+                                    exclude_from_processing = keepPrivate.takeIf { existing != null || it == true || privacyTouched },
                                     onset_age_years = onset?.first,
                                     onset_age_precision = onset?.second,
                                     coding = existing?.let { effectiveCoding.wire },
@@ -888,7 +880,7 @@ internal fun AddRecordDialog(
                             )
                         }
                     },
-                // The keyed create names its busy state in text; a repair or delete in flight is not "Saving…".
+                // The keyed create names its busy state in text; a delete in flight is not "Saving…".
                 ) { Text(if (write?.busy == true) "Saving…" else "Save") }
             }
         },
@@ -1007,26 +999,6 @@ internal fun AddRecordDialog(
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 }
-                if (existing?.catalog_repair_status == "needs_review" || (repairRequested && error == "This code may need review")) {
-                    Text("This code may need review", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                }
-                if (existing?.catalog_repair_status == "available" && onRepairCatalogCode != null) {
-                    TextButton(
-                        modifier = Modifier.focusRequester(repairFocus),
-                        enabled = !locked && blockedReason == null && !repairDirty,
-                        onClick = {
-                            if (!locked && blockedReason == null && !repairDirty) {
-                                repairRequested = true
-                                onRepairCatalogCode()
-                            }
-                        },
-                    ) { Text("Correct catalogue code") }
-                    if (repairDirty) MutedText("Save or discard your changes before correcting the code.")
-                    if (repairRequested && busy) Text("Correcting catalogue code…", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    if (repairRequested && error != null && error != "This code may need review") {
-                        com.dossiermd.ui.design.WriteError("Couldn't correct the code. Try again.")
-                    }
-                }
                 if (canCode && catalogFailed) {
                     com.dossiermd.ui.design.WriteError(RecordCopy.CODING_ERROR)
                     TextButton(enabled = !locked, onClick = { OfflineState.retry(); catalogRetry += 1 }) { Text("Try again") }
@@ -1129,14 +1101,23 @@ private suspend fun <T> recordDialogRead(
     throw failure
 }
 
-/** The same deliberate-leave warning as AddMeasurementDialog; no draft survives teardown. */
+/** The one question before a form closes over a save whose answer never arrived.
+ * TWIN: web components/LeaveFormDialog.tsx / iOS UI/DialogSheet.swift `leaveFormPrompt`. */
 @Composable
 internal fun FormLeaveConfirmation(open: Boolean, onKeep: () -> Unit, onLeave: () -> Unit) {
-    if (open) AlertDialog(
-        onDismissRequest = onKeep,
-        title = { Text("This save hasn't been confirmed. Leave this form?") },
-        text = { Text("Check your saved history before starting a new entry.") },
-        confirmButton = { TextButton(onClick = onLeave) { Text("Leave form") } },
-        dismissButton = { TextButton(onClick = onKeep) { Text("Keep editing") } },
+    if (open) com.dossiermd.ui.design.ConfirmDialog(
+        title = "This save hasn't been confirmed. Leave this form?",
+        body = "Check your saved history before starting a new entry.",
+        confirmLabel = "Leave form", dismissLabel = "Keep editing",
+        onConfirm = onLeave, onDismiss = onKeep,
     )
+}
+
+/** What closes a form: nothing while its save is on the wire, and [FormLeaveConfirmation] first
+ * while [write] holds a save whose answer never arrived. */
+@Composable
+internal fun leaveGuard(write: FormWriteState?, busy: Boolean, onDismiss: () -> Unit): () -> Unit {
+    var confirmLeave by remember { mutableStateOf(false) }
+    FormLeaveConfirmation(confirmLeave, onKeep = { confirmLeave = false }, onLeave = { confirmLeave = false; onDismiss() })
+    return { if (!busy) { if (write?.snapshot != null) confirmLeave = true else onDismiss() } }
 }

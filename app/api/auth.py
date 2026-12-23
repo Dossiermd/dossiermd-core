@@ -38,11 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.api.browser_sessions import browser_logout, browser_refresh, patient_refresh_guard
 from app.api.erasure_errors import shared_choice_http_error
-from app.api.legacy_capabilities import (
-    RETIRED_RESPONSES,
-    legacy_link_retired_error,
-    reject_legacy_body_authority,
-)
+from app.api.legacy_capabilities import RETIRED_RESPONSES, legacy_link_retired_error
 from app.audit.log import audit_subject_key, record_audit
 from app.config import get_settings
 from app.db import get_session
@@ -62,7 +58,6 @@ from app.models.audit import ActorType, AuditAction
 from app.models.auth_session import (
     AuthSession,
     BrowserAuthContext,
-    LegacyRefreshExchange,
     RefreshCredential,
 )
 from app.models.device import UserDevice
@@ -178,7 +173,7 @@ from app.security.passwords import (
 )
 from app.security.principal import Principal
 from app.security.tokens import TokenBindings, create_token, decode_token
-from app.services import auth_links, legacy_sessions, passkeys, password_reset, security_alerts
+from app.services import auth_links, passkeys, password_reset, security_alerts
 from app.services import capabilities as caps
 from app.services import email_verification as ev
 from app.services import invitation_proof as ip
@@ -306,17 +301,13 @@ async def _send_signin_email(
         logger.warning("mail purpose=security outcome=failed")
 
 
-# Strong refs for fire-and-forget alert emails, so the tasks aren't GC'd mid-send.
-_BG_EMAIL_TASKS: set[asyncio.Task] = set()
-
-
 def _spawn_signin_email(
     user: User, request: Request, device: UserDevice | None, rescue_token: str
 ) -> None:
     """Send the new-device alert WITHOUT holding up the login response (SMTP can take
     seconds; the send is best-effort either way). Request-derived values are captured
     here, before the request context ends."""
-    task = asyncio.get_running_loop().create_task(
+    spawn_email(
         _send_signin_email(
             user.email,
             user_id=user.id,
@@ -326,8 +317,6 @@ def _spawn_signin_email(
             secure_url=rescue_url(rescue_token),
         )
     )
-    _BG_EMAIL_TASKS.add(task)
-    task.add_done_callback(_BG_EMAIL_TASKS.discard)
 
 
 async def _finalize_signin(
@@ -1773,8 +1762,7 @@ CapabilityHandle = Annotated[
 
 
 async def invitation_offer_input(redis: Any, *, handle: str | None) -> caps.OfferReference | None:
-    """The offer authority: an opened OFFER handle (the raw body token is retired, and
-    ``reject_legacy_body_authority`` refuses it before this runs). An unavailable handle is None."""
+    """The offer authority: an opened OFFER handle. An unavailable handle is None."""
     if handle is None:
         raise HTTPException(422, _INVITATION_REQUIRED)
     try:
@@ -1882,8 +1870,7 @@ async def _start_invite_registration(
     response_model=InvitationProofSentOut,
     status_code=202,
     response_description=_INVITE_SENT,
-    responses={**_INVITE_PASSWORD_RESPONSES, **RETIRED_RESPONSES},
-    dependencies=[Depends(reject_legacy_body_authority)],
+    responses=_INVITE_PASSWORD_RESPONSES,
 )
 async def register_and_accept(
     req: RegisterAndAcceptRequest,
@@ -1902,8 +1889,7 @@ async def register_and_accept(
     response_model=InvitationProofSentOut,
     status_code=202,
     response_description=_INVITE_SENT,
-    responses={**_INVITE_PASSWORD_RESPONSES, **RETIRED_RESPONSES},
-    dependencies=[Depends(reject_legacy_body_authority)],
+    responses=_INVITE_PASSWORD_RESPONSES,
 )
 async def register_and_graduate(
     req: RegisterAndGraduateRequest,
@@ -1921,7 +1907,7 @@ async def register_and_graduate(
 @dataclass(frozen=True)
 class InviteProofInput:
     """One inbox proof: a body code, or the link hash of an internally resolved proof handle.
-    Never a caller-supplied hash (the raw body link proof is retired)."""
+    Never a caller-supplied hash."""
 
     challenge_id: uuid.UUID
     code: str | None = field(default=None, repr=False)
@@ -1952,8 +1938,7 @@ async def invitation_proof_inputs(
 ) -> tuple[caps.OfferReference, InviteProofInput | None]:
     """Completion inputs. An offer handle keeps the body's challenge and its emailed code; a
     proof handle supplies both, so the body must not add a code and a ``challenge_id`` hint
-    must match. None means no proof was sent (a 409). The raw body offer
-    and link proof are retired (refused by ``reject_legacy_body_authority``)."""
+    must match. None means no proof was sent (a 409)."""
     if handle is None:
         raise HTTPException(422, _INVITATION_REQUIRED)
     try:
@@ -2227,9 +2212,8 @@ async def _invitation_kdf[T](
             code: {**SESSION_ERROR_RESPONSES.get(code, SESSION_ERROR_RESPONSES[400]), **declaration}
             for code, declaration in _INVITE_PASSWORD_RESPONSES.items()
         },
-        **RETIRED_RESPONSES,
     },
-    dependencies=[Depends(reject_legacy_body_authority), Depends(patient_issuer_guard)],
+    dependencies=[Depends(patient_issuer_guard)],
     response_description="Invitation completed after inbox proof",
 )
 async def verify_invitation(
@@ -2686,8 +2670,7 @@ async def signin_owner_context(
 @router.post(
     "/signin-link/exchange",
     response_model=AttemptGrantOut,
-    responses={400: {"description": "Sign-in proof unavailable."}, **RETIRED_RESPONSES},
-    dependencies=[Depends(reject_legacy_body_authority)],
+    responses={400: {"description": "Sign-in proof unavailable."}},
 )
 async def signin_link_exchange(
     req: SigninLinkExchangeRequest,
@@ -2936,40 +2919,28 @@ async def demo_session(
 
 
 async def _refresh_admission_subject(
-    session: AsyncSession, presented: str, opaque: bool, settings: Any, now: datetime
+    session: AsyncSession, presented: str
 ) -> tuple[str, str] | None:
     """Locate a presented refresh credential's account and session WITHOUT consuming or
     locking anything, for the account/session admission budgets. Only a credential the
-    server issued (a stored opaque hash, or a signature-valid historical JWT) names a
-    subject, so a random input cannot spend another account's budget."""
+    server issued (a stored hash) names a subject, so a random input cannot spend another
+    account's budget."""
     try:
-        if opaque:
-            row = (
-                await session.execute(
-                    select(User.email, AuthSession.id)
-                    .join(AuthSession, AuthSession.user_id == User.id)
-                    .join(RefreshCredential, RefreshCredential.session_id == AuthSession.id)
-                    .where(RefreshCredential.secret_hash == core.hash_refresh(presented))
-                )
-            ).one_or_none()
-            subject = (row[0], f"session:{row[1]}") if row is not None else None
-        else:
-            try:
-                user_id, device_id, *_ = legacy_sessions._historical_claims(
-                    presented, settings, core.session_policy(settings, "user"), now
-                )
-            except core.SessionRefusal:
-                return None
-            email = await session.scalar(select(User.email).where(User.id == user_id))
-            scope = device_id or legacy_sessions._legacy_digest(presented)
-            subject = (email, f"legacy:{scope}") if email is not None else None
+        row = (
+            await session.execute(
+                select(User.email, AuthSession.id)
+                .join(AuthSession, AuthSession.user_id == User.id)
+                .join(RefreshCredential, RefreshCredential.session_id == AuthSession.id)
+                .where(RefreshCredential.secret_hash == core.hash_refresh(presented))
+            )
+        ).one_or_none()
         # The core requires a clean session; this read must not hold a snapshot.
         await session.rollback()
     except (OperationalError, InterfaceError, PoolTimeoutError, OSError, TimeoutError):
         with contextlib.suppress(Exception):
             await session.rollback()
         raise session_error(503, "session_unavailable", 5) from None
-    return subject
+    return (row[0], f"session:{row[1]}") if row is not None else None
 
 
 async def _native_refresh_response(
@@ -3040,31 +3011,23 @@ async def refresh(
     if get_settings().session_mode == "enforce":
         settings, now = get_settings(), datetime.now(UTC)
         presented = req.refresh_token
-        opaque = presented.startswith("dmr1.")
-        operation = req.request_id if isinstance(req, NativeRefreshRequest) else None
-        if operation is None:
+        if not isinstance(req, NativeRefreshRequest):
             body = await request.json()
             if isinstance(body, dict) and "request_id" in body:
-                # A malformed explicit ID never falls back to old-build compatibility.
                 raise session_error(422, "invalid_request_id")
-            if settings.legacy_refresh_until is None or now >= settings.legacy_refresh_until:
-                # The old-build window is closed: nothing is consumed or cleaned up. A
-                # historical JWT gets explicit sign-in; a configuration gap keeps the
-                # native vault and queue (refresh_expired).
-                if opaque:
-                    raise session_error(426, "client_upgrade_required")
-                gap = settings.legacy_refresh_until is None
-                raise session_error(401, "refresh_expired" if gap else "invalid")
-            # Old native builds: a fresh server ID per request coalesces concurrent retries
-            # inside the 30 s grace, and cannot claim durable same-operation recovery.
-            operation = secrets.token_urlsafe(32)
+        if not presented.startswith("dmr1."):
+            # Not a credential this mode issues: sign in again, keeping the native vault
+            # and queue.
+            raise session_error(401, "refresh_expired")
+        if not isinstance(req, NativeRefreshRequest):
+            raise session_error(426, "client_upgrade_required")
         # Refresh admission before any credential lock: network, then the located
         # account/session budgets. A refusal spends no credential.
         async with auth_store_transaction():
             reservation = require_auth_admission(
                 await auth_admit(redis, purpose="refresh", identity=client_identity(request))
             )
-            subject = await _refresh_admission_subject(session, presented, opaque, settings, now)
+            subject = await _refresh_admission_subject(session, presented)
             if subject is not None:
                 reservation = require_auth_admission(
                     await auth_account_admit(
@@ -3077,30 +3040,18 @@ async def refresh(
         if not await auth_finish(redis, reservation, outcome="passed"):
             raise security_store_unavailable()
         policy = core.session_policy(settings, "user")
-        if opaque:
-            outcome = await core.rotate(
-                session,
-                presented=presented,
-                request_id=operation,
-                realm="user",
-                transport="native",
-                browser=None,
-                policy=policy,
-                now=now,
-                write_reuse_notice=security_alerts.notify_refresh_reuse,
-                change_id=req.change_id if isinstance(req, NativeRefreshRequest) else None,
-            )
-        else:
-            outcome = await legacy_sessions.exchange_legacy(
-                session,
-                presented=presented,
-                request_id=operation,
-                realm="user",
-                transport="native",
-                browser=None,
-                policy=policy,
-                now=now,
-            )
+        outcome = await core.rotate(
+            session,
+            presented=presented,
+            request_id=req.request_id,
+            realm="user",
+            transport="native",
+            browser=None,
+            policy=policy,
+            now=now,
+            write_reuse_notice=security_alerts.notify_refresh_reuse,
+            change_id=req.change_id,
+        )
         return await _native_refresh_response(session, request, response, outcome, now)
     async with auth_store_transaction():
         reservation = require_auth_admission(
@@ -3296,6 +3247,7 @@ async def _enforced_factor_replacement(
     *,
     kind: Literal["twofa_enable", "twofa_disable", "twofa_recovery_reissue"],
     apply: Callable[[User], list[str] | None],
+    change_id: str | None,
 ) -> tuple[NativeSessionOut | BrowserSessionOut, list[str] | None, uuid.UUID | None]:
     """Enforce factor change: KMS/password/factor checks ran before any lock. Then this
     tab's context → the account; recheck the caller's session and spend the factor proof
@@ -3313,6 +3265,9 @@ async def _enforced_factor_replacement(
             session, current.user_id, token_version=current.token_version
         )
         await recheck_current_session(session, current)
+        await core.refuse_abandoned_change(
+            session, session_id=current.session_id, change_id=change_id
+        )
         link_epoch = auth_links.auth_credential_epoch(user)
         await recheck_owner_session(session, current, proof)
         now = datetime.now(UTC)
@@ -3343,7 +3298,14 @@ async def _enforced_factor_replacement(
             else None
         )
         out, _ = await _issue_session(
-            session, request, response, user=user, context=context, device=device
+            session,
+            request,
+            response,
+            user=user,
+            context=context,
+            device=device,
+            replaces=current.session_id,
+            change_id=change_id,
         )
     await auth_links.invalidate_auth_links(redis, email=email, credential_epoch=link_epoch)
     await _deliver_factor_notice(session, redis, notice_id)
@@ -3415,6 +3377,7 @@ async def twofa_enable(
             proof,
             kind="twofa_enable" if initial else "twofa_recovery_reissue",
             apply=apply,
+            change_id=req.change_id,
         )
         return _session_json(
             response,
@@ -3559,7 +3522,15 @@ async def twofa_disable(
 
     if _enforced():
         out, _, _ = await _enforced_factor_replacement(
-            session, redis, request, response, current, proof, kind="twofa_disable", apply=apply
+            session,
+            redis,
+            request,
+            response,
+            current,
+            proof,
+            kind="twofa_disable",
+            apply=apply,
+            change_id=req.change_id,
         )
         return _session_json(
             response, TwoFADisableResponse(session=out), status_code=status.HTTP_200_OK
@@ -4861,7 +4832,6 @@ async def _native_refresh_logout(session: AsyncSession, request: Request, presen
     """Revoke the install a native refresh credential names; 204 whatever it was."""
     now = datetime.now(UTC)
     policy = core.session_policy(get_settings(), "user")
-    opaque = presented.startswith("dmr1.")
     try:
         if request.headers.get("authorization") is not None:
             # Mixed identities: the bearer must name the refresh credential's own session.
@@ -4870,36 +4840,23 @@ async def _native_refresh_logout(session: AsyncSession, request: Request, presen
                 claims = decode_token(token, expected_type="access", verify_exp=False)
             except jwt.PyJWTError:
                 claims = {}
-            if opaque:
-                located = await session.scalar(
-                    select(RefreshCredential.session_id).where(
-                        RefreshCredential.secret_hash == core.hash_refresh(presented)
-                    )
+            located = await session.scalar(
+                select(RefreshCredential.session_id).where(
+                    RefreshCredential.secret_hash == core.hash_refresh(presented)
                 )
-            else:
-                located = await session.scalar(
-                    select(LegacyRefreshExchange.session_id).where(
-                        LegacyRefreshExchange.secret_hash
-                        == legacy_sessions._legacy_digest(presented)
-                    )
-                )
+            )
             await session.rollback()
             if scheme.lower() != "bearer" or located is None or claims.get("sid") != str(located):
                 raise session_error(400, "ambiguous_credentials")
-        if opaque:
-            await core.logout_from_refresh(
-                session,
-                presented=presented,
-                realm="user",
-                transport="native",
-                browser=None,
-                policy=policy,
-                now=now,
-            )
-        else:
-            await legacy_sessions.logout_legacy(
-                session, presented=presented, policy=policy, now=now
-            )
+        await core.logout_from_refresh(
+            session,
+            presented=presented,
+            realm="user",
+            transport="native",
+            browser=None,
+            policy=policy,
+            now=now,
+        )
     except (OperationalError, InterfaceError, PoolTimeoutError, OSError, TimeoutError):
         with contextlib.suppress(Exception):
             await session.rollback()

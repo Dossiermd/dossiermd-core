@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.ApiService
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.TokenStore
@@ -63,7 +64,7 @@ class MeasurementsReadUnreachableTest {
         vault.write(USER, FAMILY_ID, VaultDatasets.MEASUREMENTS, saved)
         val service = Retrofit.Builder()
             .baseUrl(server.url("/"))
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(GsonConverterFactory.create(AppGson))
             .build()
             .create(ApiService::class.java)
         val ctx = RuntimeEnvironment.getApplication()
@@ -99,6 +100,19 @@ class MeasurementsReadUnreachableTest {
         answerEverything(403, "text/html", "<html><body>Sign in to Hotel Guest Wi-Fi</body></html>")
 
         assertAnsweredFromTheSavedCopy(readMeasurements(repo, query))
+    }
+
+    @Test fun aServerErrorOverADamagedSavedCopyKeepsItsRequestId() = runBlocking {
+        val id = "0f8fad5b-d9cb-469f-a165-70867728950e"
+        temp.root.walk().single { it.name == "${VaultDatasets.MEASUREMENTS}.bin" }.writeBytes(byteArrayOf(2, 0))
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(500)
+                .setHeader("Content-Type", "application/json").setHeader("X-Request-ID", id).setBody("{}")
+        }
+        assertEquals(ReadFailure(ReadFailureKind.SERVER, id), readFailure(runCatching { readMeasurements(repo, query) }.exceptionOrNull()))
+
+        answerEverything(502, "text/html", "proxy")
+        assertEquals(ReadFailure(ReadFailureKind.SAVED_COPY), readFailure(runCatching { readMeasurements(repo, query) }.exceptionOrNull()))
     }
 
     @Test fun theApisOwnAnswersStillSurface() = runBlocking {

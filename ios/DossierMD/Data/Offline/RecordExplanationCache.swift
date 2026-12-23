@@ -45,7 +45,7 @@ final class RecordExplanationCache {
     }
     func withRevision<T>(_ stamp: OfflineVault.ScopeStamp, _ revision: Int64, _ action: () throws -> T) throws -> T {
         try vault.withScope(stamp) {
-            guard (load(stamp).revision ?? 0) == revision else { throw CancellationError() }
+            guard (load(stamp).revision ?? 0) == revision else { throw ExplanationFenceMoved() }
             return try action()
         }
     }

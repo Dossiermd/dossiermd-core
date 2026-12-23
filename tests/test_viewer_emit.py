@@ -268,7 +268,7 @@ def test_account_format_styles_are_excluded_from_archive_datasets():
 
 
 @pytest.mark.asyncio
-async def test_account_styles_do_not_expand_v1_archive_context_or_viewer_shards(client):
+async def test_account_styles_ride_the_viewer_context_and_no_dataset(client):
     token, unit_id, _ = await _ctx(client, "format-viewer@example.com")
     response = await client.patch(
         "/me", json={"date_style": "long", "time_style": "h12"}, headers=_auth(token)
@@ -280,11 +280,13 @@ async def test_account_styles_do_not_expand_v1_archive_context_or_viewer_shards(
     assert response.status_code == 200, response.text
     with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
         manifest = json.loads(archive.read("manifest.json"))
-        assert manifest["viewer_context"]["version"] == 1
+        assert manifest["viewer_context"]["version"] == 2
         boot = shard_payload(archive.read("viewer/data/boot.js").decode(), "boot")
         assert boot["viewer_context"] == manifest["viewer_context"]
+        assert boot["viewer_context"]["user"]["date_style"] == "long"
+        assert boot["viewer_context"]["user"]["time_style"] == "h12"
         for name in archive.namelist():
-            if name == "manifest.json" or name.startswith(("data/", "viewer/data/")):
+            if name != "viewer/data/boot.js" and name.startswith(("data/", "viewer/data/")):
                 payload = archive.read(name)
                 assert b'"date_style"' not in payload
                 assert b'"time_style"' not in payload
@@ -390,10 +392,7 @@ async def test_shards_parse_and_carry_every_row(client):
     assert boot["viewer_context"] == boot["manifest"].get("viewer_context")
     context = boot["viewer_context"]
     if context is not None:
-        assert context["version"] == 1
-        assert "format_preferences" not in context
-        assert "date_style" not in context["user"]
-        assert "time_style" not in context["user"]
+        assert context["version"] == 2
     # File safety rejects the seed's PDF bytes wearing a DICOM name before rendering.
     # The unsupported original still rides the archive; real/corrupt DICOM preview
     # outcomes are covered in tests/test_viewer_previews.py.
@@ -570,7 +569,7 @@ def test_daily_buckets_are_exact():
     rows = [
         {
             "member_id": "m",
-            "metric_type": "glucose",
+            "metric_type": "blood_glucose",
             "custom_metric": None,
             "unit": "mmol/L",
             "measured_at": "2026-03-01T23:30:00+00:00",
@@ -578,7 +577,7 @@ def test_daily_buckets_are_exact():
         },
         {
             "member_id": "m",
-            "metric_type": "glucose",
+            "metric_type": "blood_glucose",
             "custom_metric": None,
             "unit": "mmol/L",
             "measured_at": "2026-03-01T06:00:00+00:00",
@@ -586,7 +585,7 @@ def test_daily_buckets_are_exact():
         },
         {
             "member_id": "m",
-            "metric_type": "glucose",
+            "metric_type": "blood_glucose",
             "custom_metric": None,
             "unit": "mmol/L",
             "measured_at": "2026-03-01T12:00:00+00:00",
@@ -595,7 +594,7 @@ def test_daily_buckets_are_exact():
         # 00:30 in +02:00 is still 22:30 UTC the day BEFORE — the bucket is a UTC day.
         {
             "member_id": "m",
-            "metric_type": "glucose",
+            "metric_type": "blood_glucose",
             "custom_metric": None,
             "unit": "mmol/L",
             "measured_at": "2026-03-02T00:30:00+02:00",
@@ -604,7 +603,7 @@ def test_daily_buckets_are_exact():
         # Same series, different unit: never folded into one bucket.
         {
             "member_id": "m",
-            "metric_type": "glucose",
+            "metric_type": "blood_glucose",
             "custom_metric": None,
             "unit": "mg/dL",
             "measured_at": "2026-03-01T09:00:00+00:00",
@@ -649,8 +648,6 @@ def _rebuilt(z: zipfile.ZipFile, *, drop_viewer: bool, extra: dict[str, bytes]) 
                 continue
             if name == "manifest.json":
                 manifest = json.loads(z.read(name))
-                manifest["schema_version"] = 2 if drop_viewer else 3
-                manifest.pop("measurement_units", None)
                 if drop_viewer:
                     manifest.pop("viewer", None)
                 dst.writestr(name, json.dumps(manifest, indent=2))
@@ -662,10 +659,10 @@ def _rebuilt(z: zipfile.ZipFile, *, drop_viewer: bool, extra: dict[str, bytes]) 
 
 
 @pytest.mark.asyncio
-async def test_v3_and_v2_shaped_archives_both_import(client):
+async def test_archive_imports_with_and_without_its_viewer(client):
     z, *_ = await _archive(client, "viewer-import-src@example.com")
-    v3 = _rebuilt(z, drop_viewer=False, extra={"viewer/evil.html": b"<script>alert(1)</script>"})
-    v2 = _rebuilt(z, drop_viewer=True, extra={})
+    full = _rebuilt(z, drop_viewer=False, extra={"viewer/evil.html": b"<script>alert(1)</script>"})
+    bare = _rebuilt(z, drop_viewer=True, extra={})
 
     async def _import(email: str, blob: bytes) -> dict:
         token, unit, _ = await _ctx(client, email)
@@ -678,8 +675,8 @@ async def test_v3_and_v2_shaped_archives_both_import(client):
         docs = (await client.get(f"/families/{unit}/documents", headers=_auth(token))).json()
         return {"counts": resp.json()["counts"], "documents": docs}
 
-    new = await _import("viewer-import-v3@example.com", v3)
-    old = await _import("viewer-import-v2@example.com", v2)
+    new = await _import("viewer-import-full@example.com", full)
+    old = await _import("viewer-import-bare@example.com", bare)
 
     # Nothing under viewer/ is data: only documents.json decides what a document is.
     assert not [d for d in new["documents"] if d["filename"] == "evil.html"]
@@ -920,7 +917,7 @@ async def test_connection_codes_never_enter_portable_or_viewer_payloads(client, 
 
 
 @pytest.mark.asyncio
-async def test_prepackage_archive_roundtrip_keeps_permitted_originals_without_authority(
+async def test_archive_roundtrip_keeps_permitted_originals_without_authority(
     client, frozen_app_clock
 ):
     from pathlib import Path
@@ -940,16 +937,13 @@ async def test_prepackage_archive_roundtrip_keeps_permitted_originals_without_au
     from app.security.principal import Principal
     from app.tasks import InlineDispatcher
 
-    fixture = json.loads(
-        (Path(__file__).parent / "fixtures/legacy_prepackage_archive.json").read_text()
-    )
-    assert fixture["manifest"]["schema_version"] == 3
+    fixture = json.loads((Path(__file__).parent / "fixtures/archive_originals.json").read_text())
     zipped = io.BytesIO()
     with zipfile.ZipFile(zipped, "w") as z:
         z.writestr("manifest.json", json.dumps(fixture["manifest"]))
         for key, rows in fixture["datasets"].items():
             z.writestr(f"data/{key}.json", json.dumps(rows))
-    token, fid, _ = await _ctx(client, "prepackage-archive@example.com")
+    token, fid, _ = await _ctx(client, "originals-archive@example.com")
     uid = uuid.UUID((await client.get("/me", headers=_auth(token))).json()["id"])
     async with db.SessionLocal() as session:
         result = await import_portable_archive(
@@ -1245,7 +1239,7 @@ async def test_every_archive_freezes_the_public_nutrient_reference(client):
 async def test_cli_archive_carries_the_owner_date_format(client):
     """Regression: a CLI archive (no signed-in user) showed US dates for a UK account.
 
-    It now carries the family owner's country and zone, which the viewer formats with when
+    It now carries the family owner's country, zone and styles, which the viewer formats with when
     there is no ``viewer_context``. A signed-in export keeps using its own snapshot."""
     from app.export.portable import build_portable_archive
     from app.security.principal import Principal
@@ -1253,7 +1247,14 @@ async def test_cli_archive_carries_the_owner_date_format(client):
 
     token, unit_id, self_id = await _ctx(client, "cli-archive-format@example.com")
     patched = await client.patch(
-        "/me", json={"country": "GB", "timezone": "Europe/London"}, headers=_auth(token)
+        "/me",
+        json={
+            "country": "GB",
+            "timezone": "Europe/London",
+            "date_style": "ymd",
+            "time_style": "h12",
+        },
+        headers=_auth(token),
     )
     assert patched.status_code == 200, patched.text
     async with db.SessionLocal() as session:
@@ -1269,7 +1270,12 @@ async def test_cli_archive_carries_the_owner_date_format(client):
         finally:
             spool.close()
     assert manifest.get("viewer_context") is None
-    assert manifest["display_format"] == {"country": "GB", "timezone": "Europe/London"}
+    assert manifest["display_format"] == {
+        "country": "GB",
+        "timezone": "Europe/London",
+        "date_style": "ymd",
+        "time_style": "h12",
+    }
     assert boot["manifest"]["display_format"] == manifest["display_format"]
 
     # A move-out transport has no viewer_context either, but carries none of the owner's prefs.
@@ -1297,4 +1303,5 @@ async def test_cli_archive_carries_the_owner_date_format(client):
     with zipfile.ZipFile(io.BytesIO(resp.content)) as archive:
         manifest, _ = _reference_of(archive)
     assert manifest["viewer_context"]["user"]["country"] == "GB"
+    assert manifest["viewer_context"]["user"]["date_style"] == "ymd"
     assert "display_format" not in manifest

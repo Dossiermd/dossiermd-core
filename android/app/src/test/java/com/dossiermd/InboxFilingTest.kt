@@ -1,7 +1,11 @@
 package com.dossiermd
 
+import com.dossiermd.data.AppGson
+import com.dossiermd.ui.performClick
+import com.dossiermd.ui.performScrollTo
 import com.dossiermd.data.ApiService
 import com.dossiermd.ui.clickRegimenAdd
+import com.dossiermd.ui.settleFakeApi
 import com.dossiermd.data.EventCreate
 import com.dossiermd.data.InboxFileAppointment
 import com.dossiermd.data.InboxFileNewAppointment
@@ -179,7 +183,7 @@ class InboxFilingTest {
         )
         assertEquals("m1", req.member_id)
         assertTrue(req.keep_email)
-        assertFalse(req.`private`)
+        assertEquals(false, req.`private`)
         assertEquals(listOf(InboxFilePart("1", true, "letter"), InboxFilePart("2", false, "letter")), req.parts)
         assertEquals(
             listOf(
@@ -292,13 +296,13 @@ class InboxFilingTest {
         emptyList(), emptyMap(), records = records)
 
     /** The request through `ApiService.fileInboxItem`'s DECLARED @Body type and the app's converter
-     *  (Network.kt: `GsonConverterFactory.create()`), as QuickDoseRowsTest does for the PATCH: the
+     *  (Network.kt: `GsonConverterFactory.create(AppGson)`), as QuickDoseRowsTest does for the PATCH: the
      *  tree in memory proves nothing, because a default writer drops a JsonNull member. */
     private fun sent(req: InboxFileRequest): String {
         val bodyType = ApiService::class.java.methods.first { it.name == "fileInboxItem" }.genericParameterTypes[2]
         val retrofit = Retrofit.Builder()
             .baseUrl("http://localhost/")
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(GsonConverterFactory.create(AppGson))
             .build()
         val body = retrofit.requestBodyConverter<Any>(bodyType, emptyArray(), emptyArray()).convert(req)!!
         return Buffer().also { body.writeTo(it) }.readUtf8()
@@ -891,6 +895,18 @@ class InboxScreenTest {
         assertEquals("fake-password", req["parts"].asJsonArray.single().asJsonObject["password"].asString)
     }
 
+    @Test fun `a refusal shows the family's setting when it was turned on meanwhile`() {
+        setupDetail()
+        api.onMethod("$path/file", "POST", """{"detail":"A private item can't add or change appointments."}""", statusCode = 422)
+        render(done = {})
+        compose.awaitText("File")
+        api.on("$base/usage", """{"default_private":true}""")
+        compose.onNodeWithText("File", substring = false).performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasContentDescription("Keep private") and isOn()).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     private fun filingFailure(status: Int, body: String, expected: String) {
         setupDetail()
         api.onMethod("$path/file", "POST", body, statusCode = status)
@@ -1055,7 +1071,7 @@ class InboxScreenTest {
 
     @Test fun `held items accept explicitly without reading the body`() {
         setupDetail(detail(status = "held"))
-        api.onMethod("$path/accept", "POST", "{}")
+        api.onMethod("$path/accept", "POST", detail(status = "processing"))
         render()
         compose.awaitText("From an unknown sender. We haven't opened it.")
         compose.onNodeWithText("Fixture body").assertDoesNotExist()
@@ -1069,7 +1085,7 @@ class InboxScreenTest {
     @Test fun `accepted mail adopts the final processing suggestion before filing`() {
         setupDetail(detail(status = "held"))
         api.on("$base/members", """[{"id":"mem-1","display_name":"Owner fixture","user_id":"user-1"},{"id":"mem-2","display_name":"Suggested fixture","user_id":"user-2"}]""")
-            .onMethod("$path/accept", "POST", "{}")
+            .onMethod("$path/accept", "POST", detail(status = "processing"))
             .onMethod("$path/file", "POST", """{"document_ids":[],"event_ids":[]}""")
         var done = false
         render(done = { done = true })
@@ -1273,6 +1289,8 @@ class InboxScreenTest {
         compose.renderScreen { com.dossiermd.ui.DocumentsScreen(vm, session(), {}) }
         compose.awaitText("Nothing filed yet")
         compose.awaitText("Couldn't load — pull again later.")
+        // A read still on its way would answer after the page is put offline, and bring it back online.
+        compose.settleFakeApi()
         // Whatever latched known-offline meanwhile (the connectivity monitor, a session restore), the
         // user's own Try again must reach the network rather than be answered by the short-circuit.
         // The dwell clock is frozen, so the recovery loop alone can never end the episode and stand in
@@ -1960,6 +1978,7 @@ class InboxScreenTest {
         compose.onNodeWithText("$LINKED_FILE_LABEL: $KEEP_FILE_LABEL").assertExists()
         compose.onNodeWithText("File", substring = false).performScrollTo().performClick()
         compose.waitUntil(5_000) { done }
+        assertFalse("an \"off\" nobody chose is left to the server", filedBody().has("private"))
         val claims = filedBody()["claims"].asJsonArray.map { it.asJsonObject }
         assertEquals("part-1", claims[0]["file"].asString)
         assertEquals("c1", claims[1]["claim_id"].asString)

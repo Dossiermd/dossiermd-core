@@ -8,7 +8,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import com.dossiermd.ui.theme.DossierMDTheme
 import com.dossiermd.ui.theme.ThemeMode
@@ -82,6 +82,7 @@ class ApiKeysCreateTest {
 
     @Test fun managementRemainsReachableFromSettingsWhenPolicyIsOff() {
         api.on("families/$FAMILY_ID/usage", "{}")
+            .on("auth/account-policy", """{"signup_enabled":false}""")
         val repo = api.repository()
         val session = testSession().copy(featureFlags = mapOf("public_api" to false))
         val model = compose.loggedInTestViewModel(repo, session).also { vm = it }

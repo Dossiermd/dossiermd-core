@@ -24,16 +24,11 @@ from app.deps import (
     get_redis,
     require_family_access,
     require_family_member,
-    require_locked_family_admin,
-    require_locked_family_member,
 )
 from app.models.audit import ActorType, AuditAction
 from app.models.record import MedicalRecord
 from app.realtime import publish_change
 from app.schemas import (
-    CatalogRepairConflictOut,
-    CatalogRepairNotFoundOut,
-    CatalogRepairStatusOut,
     ConditionCatalogOut,
     ConditionExistsOut,
     FamilyBusyOut,
@@ -50,10 +45,7 @@ from app.services import search_index
 from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.measurement import require_keys_to_replace
 from app.services.members import get_member
-from app.services.ratelimit import catalog_repair_limit
-from app.services.records import decrypt_concept as _decrypt_concept
-from app.services.records import decrypt_details as _decrypt_details
-from app.services.records import record_out as _to_out
+from app.services.records import decrypted_record_out
 from app.tasks import TaskDispatcher, commit_and_run_followups, take_refreshed_share_families
 
 router = APIRouter(prefix="/families/{family_id}", tags=["records"])
@@ -101,18 +93,7 @@ async def _read_record(
     async with open_family_cipher(
         session, family_id, principal, reason="read record", for_write=False
     ) as cipher:
-        title = cipher.decrypt_str(
-            record.title_ciphertext, context=record.aad_context("title_ciphertext")
-        )
-        body = (
-            cipher.decrypt_str(
-                record.body_ciphertext, context=record.aad_context("body_ciphertext")
-            )
-            if record.body_ciphertext
-            else None
-        )
-        code, code_display = _decrypt_concept(cipher, record)
-        details = _decrypt_details(cipher, record)
+        out = decrypted_record_out(cipher, record)
 
     await record_audit(
         session,
@@ -122,15 +103,7 @@ async def _read_record(
         family_id=family_id,
         resource=str(record.id),
     )
-    return _to_out(
-        record,
-        title=title,
-        body=body,
-        code=code,
-        code_display=code_display,
-        details=details,
-        include_catalog_repair_status=True,
-    )
+    return out
 
 
 @router.post(
@@ -303,33 +276,11 @@ async def list_records(
                 decoded: list[RecordOut] = []
                 for r in records:
                     try:
-                        title = cipher.decrypt_str(
-                            r.title_ciphertext, context=r.aad_context("title_ciphertext")
-                        )
-                        body = (
-                            cipher.decrypt_str(
-                                r.body_ciphertext, context=r.aad_context("body_ciphertext")
-                            )
-                            if r.body_ciphertext
-                            else None
-                        )
-                        code, code_display = _decrypt_concept(cipher, r)
-                        details = _decrypt_details(cipher, r)
+                        decoded.append(decrypted_record_out(cipher, r))
                     except PrivateSlotUnavailableError:
                         if cipher._dk_private is None:
                             continue
                         raise
-                    decoded.append(
-                        _to_out(
-                            r,
-                            title=title,
-                            body=body,
-                            code=code,
-                            code_display=code_display,
-                            details=details,
-                            include_catalog_repair_status=True,
-                        )
-                    )
                 return decoded
 
             out = await asyncio.to_thread(_decrypt_all)
@@ -406,61 +357,6 @@ async def update_record(
     for refreshed in sorted(take_refreshed_share_families(session) - written.affected_families):
         await publish_change(redis, refreshed, "shares")
     return written.out
-
-
-@router.get(
-    "/catalog-repair",
-    response_model=CatalogRepairStatusOut,
-    response_description="Current or last catalogue repair pass; counts may be incomplete",
-)
-async def catalog_repair_status(
-    family_id: uuid.UUID,
-    current: CurrentUser = Depends(require_locked_family_admin),
-    session: AsyncSession = Depends(get_session),
-    redis: Any = Depends(get_redis),
-) -> CatalogRepairStatusOut:
-    from app.services.condition_catalog_repair import catalog_repair_counts
-
-    await catalog_repair_limit(redis, current.user.id)
-    return await catalog_repair_counts(session, family_id)
-
-
-@router.post(
-    "/records/{record_id}/repair-catalog",
-    response_model=RecordOut,
-    response_description="Updated or unchanged saved record",
-    responses={
-        404: {"model": CatalogRepairNotFoundOut, "description": "Record is unavailable"},
-        409: {
-            "model": CatalogRepairConflictOut,
-            "description": "Saved coding needs deliberate review",
-        },
-    },
-)
-async def repair_catalog_record(
-    family_id: uuid.UUID,
-    record_id: uuid.UUID,
-    current: CurrentUser = Depends(require_locked_family_member),
-    session: AsyncSession = Depends(get_session),
-    redis: Any = Depends(get_redis),
-) -> RecordOut:
-    from app.services.condition_catalog_repair import CatalogRepairAmbiguousError
-    from app.services.condition_catalog_repair import repair_catalog_record as repair
-
-    await catalog_repair_limit(redis, current.user.id)
-    try:
-        changed = await repair(session, family_id, record_id, current.principal)
-    except LookupError:
-        raise HTTPException(404, "record not found") from None
-    except CatalogRepairAmbiguousError:
-        raise HTTPException(409, {"code": "catalog_repair_ambiguous"}) from None
-    # Serialize while still holding the lock; a rotation/cut cannot change this response.
-    out = await _read_record(session, family_id, record_id, current.user.id, current.principal)
-    await session.commit()
-    if changed:
-        await publish_change(redis, family_id, "records")
-        await publish_change(redis, family_id, "hubs")
-    return out
 
 
 @router.delete("/records/{record_id}", status_code=status.HTTP_204_NO_CONTENT)

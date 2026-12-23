@@ -1,5 +1,6 @@
 package com.dossiermd
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.ConditionPackCatalog
 import com.dossiermd.data.ConditionPackDef
 import com.dossiermd.data.offline.VaultRefreshGuard
@@ -70,7 +71,7 @@ class HubDataLayerTest {
 
     private fun api(server: MockWebServer): ApiService = Retrofit.Builder().baseUrl(server.url("/"))
         .client(OkHttpClient.Builder().retryOnConnectionFailure(false).callTimeout(1, TimeUnit.SECONDS).build())
-        .addConverterFactory(GsonConverterFactory.create()).build().create(ApiService::class.java)
+        .addConverterFactory(GsonConverterFactory.create(AppGson)).build().create(ApiService::class.java)
 
     private fun json(value: Any) = MockResponse().setBody(gson.toJson(value)).addHeader("Content-Type", "application/json")
 
@@ -377,7 +378,7 @@ class HubDataLayerTest {
                     else -> MockResponse().setResponseCode(404)
                 }
         }
-        val session = Session(me = Me(id = "u1", email = "a@example.com", display_name = "A"), activeFamilyId = "f1", selfMemberId = "m1", featureFlags = mapOf("condition_hubs" to true), flagResolution = com.dossiermd.data.FlagResolution.RESOLVED)
+        val session = Session(me = Me(id = "u1", email = "a@example.com", display_name = "A", units = emptyList()), activeFamilyId = "f1", selfMemberId = "m1", featureFlags = mapOf("condition_hubs" to true), flagResolution = com.dossiermd.data.FlagResolution.RESOLVED)
         VaultSync.refresh(api(server), v, session)
         assertNotNull(v.read("u1", "f1", VaultDatasets.hubList("m1")))
         assertNotNull(v.read("u1", "f1", VaultDatasets.hubLayout(virtualId)))

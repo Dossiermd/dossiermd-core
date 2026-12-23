@@ -15,6 +15,18 @@ struct HubAccessState: Codable {
     var authorized: Set<String>
 }
 
+/// What `OfflineVault.open` found. TWIN: Android `SavedFile`.
+enum SavedFile: Equatable {
+    case absent
+    case opened(String)
+    /// `damaged`: no later read can succeed, so the person may be offered to discard it.
+    case cannotOpen(damaged: Bool)
+}
+
+/// "Sign in again" could not keep a workout; the session is still open, with it in place.
+/// TWIN: Android `UnsentWorkNotKeptException`.
+struct UnsentWorkNotKeptError: Error {}
+
 /// Dataset names the vault snapshots — one encrypted file each.
 /// Shared by the refresher ([VaultSync]) and the read fallback ([OfflineFallbackApi]); the
 /// name is part of each blob's AAD, so renaming one orphans (safely) its old file.
@@ -30,6 +42,7 @@ enum VaultDatasets {
     static let DOSES = "doses"
     static let SLEEP_ENTRIES = "sleep_entries"
     static let NOTIFICATIONS = "notifications"
+    static let FOOD_ENTRIES = "food_entries"
     static let RECORD_EXPLANATIONS = "record_explanations"
     static let CONDITION_PACK_CATALOG = "condition_pack_catalog"
 
@@ -41,6 +54,10 @@ enum VaultDatasets {
     static func hubData(_ hubId: String, _ windowKey: String) -> String { "hub_data_" + safeSegment(hubId) + "_" + safeSegment(windowKey) }
     // TWIN: Android VaultDatasets.hubAccess — encrypted, per-reader/family/person quarantine.
     static func hubAccess(_ memberId: String) -> String { "hub_access_" + safeSegment(memberId) }
+
+    // Unsaved journal words for one person and day; the login is the vault's directory. Written only
+    // on this device, never fetched. TWIN: Android VaultDatasets.journalDraft ↔ web `draftKey`.
+    static func journalDraft(_ memberId: String, _ day: String) -> String { "journal_draft_" + safeSegment(memberId) + "_" + safeSegment(day) }
 }
 
 /// Ids are server-issued UUIDs, but never trust them as path segments — anything outside
@@ -160,6 +177,18 @@ final class OfflineVault: @unchecked Sendable {
     func write(_ userId: String, _ familyId: String, _ dataset: String, _ json: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
+        guard dataset == VaultDatasets.FOOD_ENTRIES else { return store(userId, familyId, dataset, json) }
+        guard let scope = activeScope(), scope.user == userId, scope.family == familyId else { return false }
+        // The later copy already stored is the better answer, so this one counts as written.
+        guard let merged = foodToStore(userId, familyId, json) else { return true }
+        return store(userId, familyId, dataset, merged)
+    }
+
+    @discardableResult
+    private func store(_ userId: String, _ familyId: String, _ dataset: String, _ json: String,
+                       syncedAt: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
         guard let scope = activeScope(), scope.user == userId, scope.family == familyId,
               let key = key() else { return false }
         let blob = VaultCodec.seal(key, Data(json.utf8), VaultCodec.aad(userId, familyId, dataset))
@@ -168,9 +197,36 @@ final class OfflineVault: @unchecked Sendable {
         let manifestFile = dir.appendingPathComponent(Self.MANIFEST)
         var manifest = (try? Data(contentsOf: manifestFile))
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
-        manifest[dataset] = Int64(Date().timeIntervalSince1970 * 1000)
+        manifest[dataset] = syncedAt
         guard let data = try? JSONSerialization.data(withJSONObject: manifest) else { return false }
         return atomicWrite(manifestFile, data)
+    }
+
+    /// What a food answer becomes beside the stored copy. A sweep and a top-up can be on the wire
+    /// together and the older answer can land last: nil, the later copy stays. An answer sent before an
+    /// edit was confirmed takes the edit. A stored time ahead of the clock (the clock was moved back)
+    /// proves nothing. TWIN: Android OfflineVault.foodToStore.
+    private func foodToStore(_ userId: String, _ familyId: String, _ json: String) -> String? {
+        guard let mine = foodSnapshot(json),
+              let saved = read(userId, familyId, VaultDatasets.FOOD_ENTRIES)?.json,
+              let stored = foodSnapshot(saved) else { return json }
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        if stored.fetched_at > mine.fetched_at && stored.fetched_at <= now { return nil }
+        let since = (stored.edits ?? []).filter { $0.at > mine.fetched_at && $0.at <= now }
+        guard !since.isEmpty, let merged = try? JSONEncoder().encode(since.reduce(mine) { $0.with($1) }) else { return json }
+        return String(decoding: merged, as: UTF8.self)
+    }
+
+    /// Applies a change DossierMD has confirmed to the stored food diary, so it holds even if the
+    /// next refresh never lands. TWIN: Android OfflineVault.editFood.
+    func editFood(_ userId: String, _ familyId: String, _ edit: FoodEdit) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let scope = activeScope(), scope.user == userId, scope.family == familyId,
+              let saved = read(userId, familyId, VaultDatasets.FOOD_ENTRIES), let stored = foodSnapshot(saved.json),
+              let next = try? JSONEncoder().encode(stored.with(edit)) else { return }
+        // Nothing was read again, so the copy keeps the time it was last synced.
+        store(userId, familyId, VaultDatasets.FOOD_ENTRIES, String(decoding: next, as: UTF8.self), syncedAt: saved.syncedAt)
     }
 
     /// The datasets of one (user, family) whose name starts with [prefix], with their `synced_at`
@@ -187,6 +243,27 @@ final class OfflineVault: @unchecked Sendable {
                   FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(name).bin").path) else { return nil }
             return (name, (stamp as? NSNumber)?.int64Value ?? 0)
         }.sorted { $0.syncedAt != $1.syncedAt ? $0.syncedAt < $1.syncedAt : $0.name < $1.name }
+    }
+
+    /// The dataset files on disk whose name starts with `prefix`. Read from the directory, not the
+    /// manifest: a file whose stamp was lost is still there. TWIN: Android OfflineVault.datasetFiles.
+    func datasetFiles(withPrefix prefix: String, _ userId: String, _ familyId: String) -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: familyDir(userId, familyId).path)) ?? [])
+            .filter { $0.hasPrefix(prefix) && $0.hasSuffix(".bin") }.map { String($0.dropLast(4)) }
+    }
+
+    /// What opening one dataset found, for data that exists only on this device: a file that cannot be
+    /// opened is never "nothing there" (`read` says nil for both). Damaged only when it fails its check
+    /// under the vault key; a locked phone, or a Keychain that did not answer, is not damage.
+    /// TWIN: Android OfflineVault.open.
+    func open(_ userId: String, _ familyId: String, _ dataset: String) -> SavedFile {
+        guard hasSnapshot(userId, familyId, dataset) else { return .absent }
+        let file = familyDir(userId, familyId).appendingPathComponent("\(dataset).bin")
+        guard let blob = try? Data(contentsOf: file), let key = key() else { return .cannotOpen(damaged: false) }
+        guard let plain = VaultCodec.open(key, blob, VaultCodec.aad(userId, familyId, dataset)) else {
+            return .cannotOpen(damaged: !VaultCodec.isNewer(blob))
+        }
+        return .opened(String(decoding: plain, as: UTF8.self))
     }
 
     // One counter per (user, family), moved whenever that family's saved summaries are
@@ -232,7 +309,13 @@ final class OfflineVault: @unchecked Sendable {
     // TWIN: Android OfflineVault.hasActiveSnapshot; unreadable authorization state fails closed.
     func hasActiveSnapshot(_ dataset: String) -> Bool {
         guard let scope = activeScope() else { return false }
-        return FileManager.default.fileExists(atPath: familyDir(scope.user, scope.family).appendingPathComponent("\(dataset).bin").path)
+        return hasSnapshot(scope.user, scope.family, dataset)
+    }
+
+    /// Whether a [dataset] file is on disk for exactly this (user, family). When it is and [read]
+    /// answers nil, the saved copy cannot be opened (`SavedCopyUnreadableError`), never "nothing saved".
+    func hasSnapshot(_ userId: String, _ familyId: String, _ dataset: String) -> Bool {
+        FileManager.default.fileExists(atPath: familyDir(userId, familyId).appendingPathComponent("\(dataset).bin").path)
     }
 
     /// The stored JSON + its `synced_at` (epoch ms), or nil when absent/unopenable —
@@ -347,6 +430,41 @@ final class OfflineVault: @unchecked Sendable {
     // marker, so nothing serves a read from it, replays it or sweeps it until [release].
     // TWIN: android data/offline/OfflineVault.kt `hold`/`heldUser`/`release` — same names, same rules.
 
+    /// Told where to keep what this phone holds unsaved outside the vault. The sign-out that follows a
+    /// hold wipes it, so it is kept here with the unsent queue. Called under [lock]: it must take no
+    /// lock of the repository's or the token store's. TWIN: Android OfflineVault.unsentWork.
+    /// False when there was a draft and it could not be kept.
+    var keepUnsentWork: ((URL) -> Bool)?
+    /// Whether there is any, for a hold with no person to keep it for.
+    var hasUnsentWork: (() -> Bool)?
+    /// Puts it back when the session stays open after all.
+    var returnUnsentWork: ((URL) -> Void)?
+    /// Something unsaved could not be kept by the last hold: the sign-in form must not say it was.
+    private(set) var unsentWorkLost = false
+
+    /// The person's, whichever family they open next: beside their queue.
+    private func unsentWorkFile(_ userId: String) -> URL {
+        userDir(userId).appendingPathComponent("workout-draft.json")
+    }
+
+    /// ``keepUnsentWork``, then `end`. When either fails the session stays open with its work where it
+    /// was. `leaveUnkept` goes on without a draft that cannot be kept: the person was told.
+    /// TWIN: Android `keepingUnsentWork`.
+    private func keepingUnsentWork(_ userId: String, _ leaveUnkept: Bool, _ end: () throws -> Void) throws {
+        let kept = unsentWorkFile(userId)
+        guard keepUnsentWork?(kept) ?? true || leaveUnkept else { throw UnsentWorkNotKeptError() }
+        unsentWorkLost = false
+        do { try end() } catch {
+            returnUnsentWork?(kept)
+            throw error
+        }
+    }
+
+    /// Where this user's unsaved work is kept, or nil when the active vault is not theirs.
+    func unsentWork(of userId: String) -> URL? {
+        activeScope().flatMap { $0.user == userId ? unsentWorkFile($0.user) : nil }
+    }
+
     /// Hold the active user's snapshot + queue for their next sign-in. With no active scope there is
     /// nothing to hold: an existing hold is kept, and anything else is wiped as before; so is a hold
     /// whose marker cannot be written. The Keychain key ([VaultKey]) is kept, or the held files could
@@ -355,7 +473,10 @@ final class OfflineVault: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         guard let scope = activeScope() else {
-            if heldUser() == nil { wipeAll() }
+            // Held already, by a hold cut short before the sign-out: work typed since is kept too.
+            if let held = held() {
+                unsentWorkLost = !(keepUnsentWork?(unsentWorkFile(held.user)) ?? true)
+            } else { wipeAll() }
             return
         }
         // A held vault serves nothing. Saved explanations are a server cache, not the entries being
@@ -375,6 +496,7 @@ final class OfflineVault: @unchecked Sendable {
             wipeAll()
             return
         }
+        unsentWorkLost = !(keepUnsentWork?(unsentWorkFile(scope.user)) ?? true)
         try? FileManager.default.removeItem(at: baseDir.appendingPathComponent(Self.ACTIVE))
         queuesLock.lock()
         scopeCache = nil
@@ -385,7 +507,7 @@ final class OfflineVault: @unchecked Sendable {
     var beforeRetentionActiveRemoval: () throws -> Void = {}
 
     // TWIN: Android retainForReauthentication. hold() retains its existing destructive policy.
-    func retainForReauthentication(expected: ScopeStamp) throws -> Bool {
+    func retainForReauthentication(expected: ScopeStamp, leaveUnkept: Bool = false) throws -> Bool {
         lock.lock(); defer { lock.unlock() }
         guard expected == scopeStamp() else { return false }
         func marker(_ name: String) throws -> [String: String]? {
@@ -402,7 +524,10 @@ final class OfflineVault: @unchecked Sendable {
         let active = try marker(Self.ACTIVE), held = try marker(Self.HELD)
         guard active?["user"] == expected.user, active?["family"] == expected.family else { return false }
         guard let active else {
-            if held != nil { return true }
+            if let user = held?["user"] {
+                try keepingUnsentWork(user, leaveUnkept) {}
+                return true
+            }
             let children: [URL]
             do { children = try FileManager.default.contentsOfDirectory(at: baseDir, includingPropertiesForKeys: [.isDirectoryKey]) }
             catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError { children = [] }
@@ -410,16 +535,21 @@ final class OfflineVault: @unchecked Sendable {
             if try children.contains(where: { try $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true }) {
                 throw CredentialStorageError()
             }
+            // No person to keep it for: said first, like work that cannot be kept.
+            if !leaveUnkept, hasUnsentWork?() ?? false { throw UnsentWorkNotKeptError() }
             return true
         }
         if let held, held != active { return false }
         try beforeRetentionMarkerWrite()
         let bytes = try JSONSerialization.data(withJSONObject: active)
         guard atomicWrite(baseDir.appendingPathComponent(Self.HELD), bytes) else { throw CredentialStorageError() }
-        try beforeRetentionActiveRemoval()
-        do { try FileManager.default.removeItem(at: baseDir.appendingPathComponent(Self.ACTIVE)) }
-        catch { throw CredentialStorageError() }
-        guard try marker(Self.ACTIVE) == nil else { throw CredentialStorageError() }
+        guard let user = active["user"] else { throw CredentialStorageError() }
+        try keepingUnsentWork(user, leaveUnkept) {
+            try beforeRetentionActiveRemoval()
+            do { try FileManager.default.removeItem(at: baseDir.appendingPathComponent(Self.ACTIVE)) }
+            catch { throw CredentialStorageError() }
+            guard try marker(Self.ACTIVE) == nil else { throw CredentialStorageError() }
+        }
         retireExplanations()
         queuesLock.lock()
         queues.values.forEach { $0.invalidate() }

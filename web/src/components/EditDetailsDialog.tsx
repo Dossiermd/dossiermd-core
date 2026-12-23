@@ -17,7 +17,7 @@ import { Input, Select } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { ApiError, api } from "@/lib/api";
-import { lifeDatesProblem } from "@/lib/lifeDates";
+import { deceasedMinFor, lifeDatesProblem } from "@/lib/lifeDates";
 import type { BiologicalSex, Member } from "@/lib/types";
 import { today } from "@/lib/utils";
 
@@ -64,9 +64,16 @@ export function EditDetailsDialog({
   // own row, and they know when they were born. A managed person with no birth on record opens
   // on Unknown, so saving never has to invent one. (BirthDateField remounts on every open.)
   const allowUnknownBirth = !member.user_id;
-  // Say what's impossible before Save — the server refuses the same dates (a 422); this is the
-  // assist, not the guard.
-  const problem = lifeDatesProblem({
+  const lifeDates = {
+    // Edit can set/refine a full DOB too (year-only clears it) — the shared BirthDateField keeps
+    // birth_date and birth_year from drifting.
+    birth_date: birthDate || null,
+    birth_year: birthYear ? Number(birthYear) : null,
+    is_deceased: deceased,
+    deceased_on: deceased && deceasedOn ? deceasedOn : null,
+    deceased_on_approximate: deceased && !!deceasedOn && deceasedApprox,
+  };
+  const datesProblem = lifeDatesProblem({
     birthDate,
     birthYear,
     deceased,
@@ -74,9 +81,19 @@ export function EditDetailsDialog({
     deceasedApproximate: deceasedApprox,
     today: today(),
   });
-  // An approximate date of passing is only its year, so it may fall earlier in the birth year.
-  const birthFloor = birthDate || (birthYear ? `${birthYear}-01-01` : undefined);
-  const deceasedMin = deceasedApprox && birthFloor ? `${birthFloor.slice(0, 4)}-01-01` : birthFloor;
+  // Impossible dates stored before the server refused them are left alone (and left out of the
+  // save) until someone edits them, so they never block a rename.
+  const leaveDates =
+    !!datesProblem &&
+    lifeDates.birth_date === (member.birth_date || null) &&
+    lifeDates.birth_year === (member.birth_year || null) &&
+    lifeDates.is_deceased === !!member.is_deceased &&
+    lifeDates.deceased_on === (member.deceased_on || null) &&
+    lifeDates.deceased_on_approximate === !!member.deceased_on_approximate;
+  // Say what's impossible before Save — the server refuses the same dates (a 422); this is the
+  // assist, not the guard.
+  const problem = leaveDates ? null : datesProblem;
+  const deceasedMin = deceasedMinFor({ birthDate, birthYear, deceasedApproximate: deceasedApprox });
 
   function reset() {
     setName(member.display_name);
@@ -96,13 +113,7 @@ export function EditDetailsDialog({
       api.updateMember(familyId, member.id, {
         display_name: name.trim(),
         sex: sex || null,
-        // Edit can now set/refine a full DOB too (year-only clears it) — the shared
-        // BirthDateField keeps birth_date and birth_year from drifting.
-        birth_date: birthDate || null,
-        birth_year: birthYear ? Number(birthYear) : null,
-        is_deceased: deceased,
-        deceased_on: deceased && deceasedOn ? deceasedOn : null,
-        deceased_on_approximate: deceased && !!deceasedOn && deceasedApprox,
+        ...(leaveDates ? {} : lifeDates),
         blood_type: bloodType || null,
         // Record the cause of death (as a condition) only on the transition to deceased.
         ...(marksNewlyDeceased && cause.trim()
@@ -116,6 +127,8 @@ export function EditDetailsDialog({
       qc.setQueryData(["member", familyId, member.id], updated);
       qc.invalidateQueries({ queryKey: ["members", familyId] });
       qc.invalidateQueries({ queryKey: ["tree", familyId] });
+      // The summary withholds the adult blood pressure category by age.
+      qc.invalidateQueries({ queryKey: ["measurements", familyId] });
       // Name/sex/birth/deceased/blood-type also show on the cross-family merged tree.
       qc.invalidateQueries({ queryKey: ["connected-tree", familyId] });
       // A cause-of-death condition record may have been created — refresh records views.
@@ -151,6 +164,8 @@ export function EditDetailsDialog({
       )}
       <DialogContent>
         <form
+          // The pickers' own min/max would also refuse the dates left alone.
+          noValidate={leaveDates}
           onSubmit={(e) => {
             e.preventDefault();
             mutation.mutate();
@@ -270,7 +285,7 @@ export function EditDetailsDialog({
             <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={mutation.isPending || !!problem}>
+            <Button type="submit" disabled={mutation.isPending || !!problem || !name.trim()}>
               Save
             </Button>
           </div>

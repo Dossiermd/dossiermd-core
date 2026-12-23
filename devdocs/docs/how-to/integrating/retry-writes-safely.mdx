@@ -218,8 +218,8 @@ same database transaction it records the key in `idempotency_keys` and saves the
 land or neither does. Then it stores the new reading's id under the key in Redis for 24 hours.
 Neither store keeps the reading's value: only its id.
 
-The code is [`_idempotent`](gh:app/api/v1/measurements.py#L74-L119) for the Redis layer and
-[`reserve_idempotent`](gh:app/services/idempotency.py#L308-L325) for the database layer.
+The code is [`_idempotent`](gh:app/api/v1/measurements.py#_idempotent) for the Redis layer and
+[`reserve_idempotent`](gh:app/services/idempotency.py#reserve_idempotent) for the database layer.
 
 </Note>
 

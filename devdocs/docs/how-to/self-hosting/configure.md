@@ -54,13 +54,13 @@ containers whose configuration changed.
 `DM_ENVIRONMENT` is `development` (the default), `staging` or `production`. In `staging` and
 `production`, the API and the worker check the configuration at start-up and refuse to run with
 an insecure default. The check is `validate_for_production` in
-[`app/config.py`](gh:app/config.py#L1245). It lists every problem at once, under
+[`app/config.py`](gh:app/config.py#Settings.validate_for_production). It lists every problem at once, under
 `Insecure production configuration:`.
 
 In every environment, development included, they also refuse the published `DM_JWT_SECRET`
 (`dev-only-change-me`), an empty one or one with less than 32 bytes of entropy, and a degenerate master key (fewer than 8 different byte
 values, such as all zeros). The `kms` container refuses the degenerate key too. The check is
-[`validate_startup_secrets`](gh:app/config.py#L1213-L1243).
+[`validate_startup_secrets`](gh:app/config.py#validate_startup_secrets).
 
 Use `production` for any installation that holds real data. The settings in
 [Install DossierMD on a server](install-on-a-server.md#2-write-the-production-settings) pass the
@@ -159,6 +159,10 @@ as `10.0.0.0/8` are refused. Make the API's port reachable only by the proxy.
 | `DM_SMTP_USE_TLS` | Keep `true`. |
 | `DM_EMAIL_VERIFICATION` | `true` (the default) confirms an email address with a six-digit code before the account exists. |
 
+SMTP mail needs Redis as well as your mail account, because Redis holds the sending limits. While
+Redis is down no mail goes out, and signing up, resetting a password and sending or checking an
+email code answer `503`. They work again as soon as Redis is back.
+
 With `DM_EMAIL_VERIFICATION=true`, production requires SMTP. If your server cannot send mail, set
 it to `false` together with `DM_SIGNUP_MODE=invite`: production refuses verification off while
 sign-up is open, because anyone could then sign up with any address without proving it. Sign-up
@@ -169,7 +173,7 @@ address already has an account.
 
 Every new login confirms that the person is 18 or over, accepts your terms and privacy policy, and
 consents to processing of health data. The controller defaults to DossierMD and the two links are
-empty, so the form shows no link until you set them. Point them at your own:
+empty, so the sign-up form and Settings show no link until you set them. Point them at your own:
 
 | Setting | Notes |
 | --- | --- |
@@ -215,6 +219,12 @@ ciphertext goes:
 | `db` (default) | In PostgreSQL, so a database dump includes it. | Nothing. |
 | `fs` | Files under a directory. | `DM_BLOB_FS_ROOT`. Under Compose it must be a volume mounted into both `api` and `worker` and writable by the container user (uid 10001), because their root filesystems are read-only. |
 | `s3` | An S3-compatible bucket. | `DM_BLOB_S3_BUCKET`, `DM_BLOB_S3_ENDPOINT_URL`, `DM_BLOB_S3_REGION`, `DM_BLOB_S3_ACCESS_KEY`, `DM_BLOB_S3_SECRET_KEY`. |
+
+A change applies to new files. Existing files stay where they were written, so keep the earlier
+store available and its settings in place. The erasure ledger does move with the setting: stop
+`api` and `worker`, copy the `erasure-ledger/` and `erasure-ledger-index/` folders from the earlier
+store (with `db`, from `DM_ERASURE_LEDGER_DIR`) to the new one, then change the setting. Without
+them the API refuses to start.
 
 `DM_MAX_UPLOAD_MB` (default 25) caps an upload. The parser runner reads at most 25 MB of one
 document whatever this says.

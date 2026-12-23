@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 
 from app.config import Settings
-from app.route_policy import OPERATION_POLICIES, OperationKey, missing_budget_controls
-from app.services.ratelimit import limiter_registry
-from scripts.generate_route_policy import load_baseline, load_debt, load_review
+from scripts.generate_route_policy import load_baseline, load_debt, load_review, reviewed_policies
+from scripts.limiter_policy import limiter_registry
+from scripts.route_policy import OperationKey, missing_budget_controls
 
 pytestmark = pytest.mark.security_foundation
 
@@ -19,7 +19,6 @@ OWNED_OPERATIONS = frozenset(
         ("GET", "/auth/2fa/status"),
         ("GET", "/auth/country-availability"),
         ("GET", "/auth/passkeys"),
-        ("GET", "/invitations/lookup"),
         *(
             ("POST", path)
             for path in (
@@ -34,7 +33,6 @@ OWNED_OPERATIONS = frozenset(
                 "/auth/email/confirm",
                 "/auth/email/resend",
                 "/auth/email/verify",
-                "/auth/email/verify-link",
                 "/auth/login",
                 "/auth/logout",
                 "/auth/passkeys/login/begin",
@@ -60,7 +58,7 @@ OWNED_OPERATIONS = frozenset(
 
 
 # Terminal refusals of retired token routes among the sealed account-admission operations.
-RETIRED = frozenset(
+REMOVED = frozenset(
     {OperationKey("GET", "/invitations/lookup"), OperationKey("POST", "/auth/email/verify-link")}
 )
 
@@ -68,32 +66,27 @@ RETIRED = frozenset(
 def test_live_cost_debt_is_retired():
     owned = [
         p
-        for p in OPERATION_POLICIES.values()
+        for p in reviewed_policies().values()
         if p.legacy_cost_debt is not None
         and p.legacy_cost_debt.owner_package == "account-admission"
     ]
     assert owned == []
 
 
-def test_all_35_sealed_owned_operations_remain_with_fulfilled_controls():
+def test_every_sealed_owned_operation_is_controlled_or_removed():
     debt = load_debt(DIRECTORY / "route-policy-legacy-debt.json")
     baseline = load_baseline(DIRECTORY / "route-policy-baseline.json")
-    assert len(OWNED_OPERATIONS) == 35
-    assert OWNED_OPERATIONS == {
+    assert len(OWNED_OPERATIONS) == 33
+    assert not REMOVED & reviewed_policies().keys()
+    assert OWNED_OPERATIONS | REMOVED == {
         k for k, d in debt.items() if d.owner_package == "account-admission"
     }
     review, _ = load_review(DIRECTORY / "route-policy-review.json")
     budgets = limiter_registry(Settings())
     for key in OWNED_OPERATIONS:
-        assert key in OPERATION_POLICIES, key
+        assert key in reviewed_policies(), key
         policy = review[key]
         assert policy.legacy_cost_debt is None, key
-        if key in RETIRED:
-            # A retired format is a terminal refusal; its sealed cost stays on the
-            # row and the proven constant refusal (no work at all) discharges it.
-            assert policy.terminal_refusal is not None, key
-            assert policy.cost == baseline[key].cost, key
-            continue
         # The sealed baseline moves invitation KDF/copy work from the two
         # starters to inbox-proof completion; the retired debt stays historical.
         expected_cost = baseline[key].cost
@@ -118,10 +111,6 @@ def test_all_35_sealed_owned_operations_remain_with_fulfilled_controls():
 @pytest.mark.parametrize("key", sorted(k for k in OWNED_OPERATIONS if k.method != "GET"))
 def test_every_owned_write_has_a_64_kib_received_body_bound(key):
     review, _ = load_review(DIRECTORY / "route-policy-review.json")
-    if key in RETIRED:
-        # The terminal refusal reads no body at all.
-        assert review[key].terminal_refusal is not None and not review[key].payload_bounds
-        return
     assert any(
         b.requirement == "body-limit"
         and b.maximum == 65536
@@ -142,8 +131,8 @@ def test_generator_cannot_retire_debt_by_deleting_an_owned_route():
 
 
 def test_reviewed_owned_operations_have_exact_bounded_bindings():
-    from app.route_policy import validate_policies
     from scripts.generate_route_policy import load_baseline
+    from scripts.route_policy import validate_policies
     from tests.shared_inventory import registered_inventory
 
     review, _ = load_review(DIRECTORY / "route-policy-review.json")
@@ -225,7 +214,7 @@ def test_passkey_decoded_field_evidence_binds_http_denial(ceremony, route):
 
 @pytest.mark.parametrize("handler", ["verify_signup"])
 def test_signup_preparation_has_both_current_kdf_bindings(handler):
-    from app.route_policy import enforcement_matches
+    from scripts.route_policy import enforcement_matches
     from tests.shared_inventory import registered_inventory
 
     endpoint = f"app.api.auth_email.{handler}"

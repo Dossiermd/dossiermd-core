@@ -155,7 +155,7 @@ use the same locks.
 
    The tests pass.
 
-To run the API itself you also need PostgreSQL 16 with the pgvector extension available (the baseline migration enables it, although nothing has used it since vectors were encrypted in an earlier migration), Redis, and the settings in `.env`
+To run the API itself you also need PostgreSQL 16, Redis, and the settings in `.env`
 (at least `DM_MASTER_KEY`, `DM_JWT_SECRET`, `DM_DATABASE_URL` and `DM_REDIS_URL`; see the
 [configuration reference](../../reference/configuration.md)). Then run the API and the worker in
 two terminals:
@@ -254,7 +254,7 @@ emulator. For a physical device, set `mm.apiBaseUrl` in the git-ignored
 `android/local.properties`, for example `mm.apiBaseUrl=http://192.168.1.20:7400/`, and rebuild.
 The `-Pmm.apiBaseUrl=…` Gradle property and the `DM_ANDROID_API_BASE_URL` environment variable
 also work; the order of precedence is in
-[android/app/build.gradle.kts](gh:android/app/build.gradle.kts#L38-L49).
+[android/app/build.gradle.kts](gh:android/app/build.gradle.kts#apiBaseUrl).
 
 ## Set up iOS
 

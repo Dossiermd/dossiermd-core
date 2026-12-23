@@ -1,6 +1,5 @@
 package com.dossiermd.data
 
-import com.google.gson.Gson
 import kotlinx.coroutines.CancellationException
 import retrofit2.HttpException
 import retrofit2.Response
@@ -95,7 +94,7 @@ suspend fun <T> collectHistoryWindow(
     }
 }
 
-private val pageGson = Gson()
+private val pageGson = AppGson
 
 /**
  * A Retrofit page answer as a [HistoryPage]. A non-2xx answer throws [HttpException] exactly as a
@@ -169,7 +168,7 @@ suspend fun ApiService.medicalExpenseHistory(
 }
 
 suspend fun ApiService.foodEntryHistory(
-    familyId: String, memberId: String, start: String? = null, end: String? = null, cursor: String? = null,
+    familyId: String, memberId: String?, start: String? = null, end: String? = null, cursor: String? = null,
 ): CollectedHistory<FoodEntryOut> = collectHistoryWindow({ it.id }, cursor) { c ->
     foodEntries(familyId, memberId, start, end, HISTORY_PAGE_LIMIT, c).historyPage()
 }

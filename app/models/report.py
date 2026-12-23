@@ -132,10 +132,6 @@ class ReportSchedule(UUIDPrimaryKey, Timestamps, Base):
         ForeignKey("report_templates.id", ondelete="CASCADE"), index=True
     )
     recipient_email: Mapped[str] = mapped_column(String(320))
-    # Validated device hints captured once, only for missing creator account fields.
-    display_fallback: Mapped[dict[str, Any] | None] = mapped_column(
-        JSON(none_as_null=True), default=None
-    )
     # One Argon2id password per schedule; legacy rows pause until the owner sets one.
     password_hash: Mapped[str | None] = mapped_column(String(255), default=None)
     cadence: Mapped[str] = mapped_column(String(16))  # weekly | fortnightly | monthly

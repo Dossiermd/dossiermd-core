@@ -9,6 +9,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.geometry.Offset
+import com.dossiermd.data.AppGson
+import com.dossiermd.ui.design.AlertDialog
+import com.dossiermd.ui.design.DropdownMenu
 import com.dossiermd.ui.theme.CardShape
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneColor
@@ -31,9 +34,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -298,7 +299,7 @@ private fun ScopedSleepScreen(
         .filter { !it.id.startsWith("pending:") || (it.night_of >= fetchStart && (fetchEnd == null || it.night_of <= fetchEnd)) }
     val refusedSleep = pendingWrites.filter { write ->
         write.familyId == fid && write.kind == "sleep" && write.failureStatus != null &&
-            runCatching { com.google.gson.Gson().fromJson(write.bodyJson, SleepEntryCreate::class.java).member_id == memberId }.getOrDefault(false)
+            runCatching { AppGson.fromJson(write.bodyJson, SleepEntryCreate::class.java).member_id == memberId }.getOrDefault(false)
     }
     val selectedNight = allEntries.firstOrNull { it.id == selectedNightId }
     LaunchedEffect(entriesState, selectedNightId) {
@@ -430,7 +431,7 @@ private fun ScopedSleepScreen(
         ScreenColumn("Sleep", eyebrow = "Track · Sleep") {
         
             refusedSleep.forEach { write ->
-                    val night = runCatching { com.google.gson.Gson().fromJson(write.bodyJson, SleepEntryCreate::class.java).night_of }.getOrDefault("")
+                    val night = runCatching { AppGson.fromJson(write.bodyJson, SleepEntryCreate::class.java).night_of }.getOrDefault("")
                     val existingId = write.failureBody?.let(::sleepConflictEntryId)
                     RefusedCaptureReceipt(repo, write, "Sleep refused: ${fmtDate(night)}", "night",
                         reviewLabel = if (existingId != null) "Review existing night" else null,
@@ -1889,7 +1890,7 @@ private fun nextMatchingDate(weekdays: Set<Int>): String {
 
 /** Human-readable schedule line for an existing sleep reminder. */
 private fun sleepReminderLine(e: EventOut): String {
-    val time = e.scheduled_time?.takeIf { it.isNotEmpty() }?.let { fmtTime(it) }
+    val time = eventTimeLabel(e)
     val days = e.recurrence_weekdays
         ?.split(",")
         ?.mapNotNull { it.trim().toIntOrNull() }
@@ -1929,8 +1930,12 @@ private fun SleepReminderCard(
     // Clear: it may have removed the very reminder a lost create filed under this key, and a
     // replay of a deleted reminder's receipt answers 404 for good.
 
+    // A refusal the person can correct unlocks the schedule: "Set reminder" then sends what it shows.
+    val pendingCreate = (pendingAction as? SleepReminderAction.Create)?.takeIf { write.editsLocked }
+    val locked = pendingCreate != null || pendingAction is SleepReminderAction.Clear
+
     fun perform(action: SleepReminderAction) {
-        val captured = pendingAction ?: action.also { pendingAction = it }
+        val captured = pendingAction?.takeIf { locked } ?: action.also { pendingAction = it }
         if (captured is SleepReminderAction.Create) {
             write.runKeyed(repo, familyId, memberId, "events", captured.body,
                 write = onCreate, onSuccess = {
@@ -1942,7 +1947,6 @@ private fun SleepReminderCard(
         }
     }
 
-    val locked = pendingAction != null
     if (open) SectionCard(title = "Remind me to log sleep") {
         existing.forEach { e ->
             val action = SleepReminderAction.Clear(e)
@@ -2005,7 +2009,6 @@ private fun SleepReminderCard(
         FormActionMessage(write.error, onRetry = if (write.canRetry) ({ write.retry() }) else null, failureRevision = write.failureRevision, onStartNewAfterReview = if (write.phase == WritePhase.PARKED) ({ write.startNewAfterReview(); pendingAction = null }) else null)
         Spacer(Modifier.height(12.dp))
         val canCreate = time.isNotBlank() && (!specificDays || selectedDays.isNotEmpty())
-        val pendingCreate = pendingAction as? SleepReminderAction.Create
         Button(
             onClick = {
                 if (pendingCreate != null) {
@@ -2019,6 +2022,7 @@ private fun SleepReminderCard(
                                 event_type = "sleep",
                                 scheduled_for = nextMatchingDate(days),
                                 scheduled_time = time.trim(),
+                                timezone = eventTimezone(time),
                                 title = "Log your sleep",
                                 recurrence_interval = 1,
                                 // Every day → daily recurrence; specific days → weekly + CSV weekdays.
@@ -2045,7 +2049,7 @@ private fun SleepReminderCard(
                 },
             )
         }
-        pendingAction?.let { pending ->
+        pendingAction?.takeIf { locked }?.let { pending ->
             TextButton(
                 enabled = !write.editsLocked,
                 onClick = { if (!write.editsLocked) { pendingAction = null; write.clear() } },
@@ -2106,24 +2110,24 @@ internal fun SleepEntryDialog(
     createWrite: FormWriteState? = null,
     memory: CreateFormMemory? = null,
 ) {
-    var nightOf by remember(memory, existing) { memory?.state("nightOf") { existing?.night_of ?: today() } ?: mutableStateOf(existing?.night_of ?: today()) }
-    var bedtime by remember(memory, existing) { memory?.state("bedtime") { clockOf(existing?.sleep_start) ?: "23:00" } ?: mutableStateOf(clockOf(existing?.sleep_start) ?: "23:00") }
-    var wakeTime by remember(memory, existing) { memory?.state("wakeTime") { clockOf(existing?.sleep_end) ?: "07:00" } ?: mutableStateOf(clockOf(existing?.sleep_end) ?: "07:00") }
+    var nightOf by rememberField(memory, "nightOf", existing) { existing?.night_of ?: today() }
+    var bedtime by rememberField(memory, "bedtime", existing) { clockOf(existing?.sleep_start) ?: "23:00" }
+    var wakeTime by rememberField(memory, "wakeTime", existing) { clockOf(existing?.sleep_end) ?: "07:00" }
     // "I slept about seven hours." The API has always taken a bare duration_min, and no client
     // could send one — so an untimed night meant inventing clock times nobody remembers, which
     // then corrupted the schedule and consistency stats. A night already stored without a
     // bedtime opens in duration mode. Twin: web `AddSleepDialog`'s Mode.
     var changed by remember(existing?.id) { mutableStateOf(emptySet<String>()) }
     var modeChanged by remember(existing?.id) { mutableStateOf(false) }
-    var mode by remember(memory, existing) { memory?.state("mode") { if (existing != null && existing.sleep_start == null) "duration" else "times" } ?: mutableStateOf(if (existing != null && existing.sleep_start == null) "duration" else "times") }
+    var mode by rememberField(memory, "mode", existing) { if (existing != null && existing.sleep_start == null) "duration" else "times" }
     val roundedDuration = existing?.duration_min?.let { Math.round(it).toDouble() }
-    var durHours by remember(memory, existing) { memory?.state("durHours") { roundedDuration?.let { formatDecimalInput(kotlin.math.floor(it / 60)) } ?: "7" } ?: mutableStateOf(roundedDuration?.let { formatDecimalInput(kotlin.math.floor(it / 60)) } ?: "7") }
-    var durMins by remember(memory, existing) { memory?.state("durMins") { roundedDuration?.let { formatDecimalInput(it % 60) } ?: "30" } ?: mutableStateOf(roundedDuration?.let { formatDecimalInput(it % 60) } ?: "30") }
-    var quality by remember(memory, existing) { memory?.state("quality") { existing?.quality } ?: mutableStateOf(existing?.quality) }
-    var latency by remember(memory, existing) { memory?.state("latency") { existing?.latency_min?.let { formatDecimalInput(it) } ?: "" } ?: mutableStateOf(existing?.latency_min?.let { formatDecimalInput(it) } ?: "") }
-    var awakenings by remember(memory, existing) { memory?.state("awakenings") { existing?.awakenings?.toString() ?: "0" } ?: mutableStateOf(existing?.awakenings?.toString() ?: "0") }
-    var nocturia by remember(memory, existing) { memory?.state("nocturia") { existing?.nocturia?.toString() ?: "0" } ?: mutableStateOf(existing?.nocturia?.toString() ?: "0") }
-    var journal by remember(memory, existing) { memory?.state("journal") { existing?.journal ?: "" } ?: mutableStateOf(existing?.journal ?: "") }
+    var durHours by rememberField(memory, "durHours", existing) { roundedDuration?.let { formatDecimalInput(kotlin.math.floor(it / 60)) } ?: "7" }
+    var durMins by rememberField(memory, "durMins", existing) { roundedDuration?.let { formatDecimalInput(it % 60) } ?: "30" }
+    var quality by rememberField(memory, "quality", existing) { existing?.quality }
+    var latency by rememberField(memory, "latency", existing) { existing?.latency_min?.let { formatDecimalInput(it) } ?: "" }
+    var awakenings by rememberField(memory, "awakenings", existing) { existing?.awakenings?.toString() ?: "0" }
+    var nocturia by rememberField(memory, "nocturia", existing) { existing?.nocturia?.toString() ?: "0" }
+    var journal by rememberField(memory, "journal", existing) { existing?.journal ?: "" }
 
     // TWIN: web AddSleepDialog.tsx / iOS SleepScreen.swift AddSleepDialog.
     // Bound each component before summing: a negative minute must not subtract from valid hours.
@@ -2157,14 +2161,7 @@ internal fun SleepEntryDialog(
     val validNumbers = latencyProblem == null && (mode == "times" || totalMin != null)
 
     val locked = createWrite?.editsLocked ?: busy
-    var confirmLeave by remember { mutableStateOf(false) }
-    val close = { if (!busy) { if (createWrite?.snapshot != null) confirmLeave = true else onDismiss() } }
-    if (confirmLeave) com.dossiermd.ui.design.ConfirmDialog(
-        title = "This save hasn't been confirmed. Leave this form?",
-        body = "Your details stay here while this page is open. Check your saved history before starting a new entry.",
-        confirmLabel = "Leave form", dismissLabel = "Keep editing",
-        onConfirm = { confirmLeave = false; onDismiss() }, onDismiss = { confirmLeave = false },
-    )
+    val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
     com.dossiermd.ui.design.FullPageForm(
         onDismissRequest = close,
         busy = busy,

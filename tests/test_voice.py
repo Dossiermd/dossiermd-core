@@ -1002,7 +1002,7 @@ async def test_voice_reserves_the_batch_key_before_creating_any_action(client, m
 
     monkeypatch.setattr(voice, "_now", capture)
 
-    async def apply_with_reservation(session, family_id, req, current, now):
+    async def apply_with_reservation(session, family_id, req, current, now, journal_days):
         applied_at.append(now)
         receipt = (
             await session.execute(
@@ -1010,7 +1010,7 @@ async def test_voice_reserves_the_batch_key_before_creating_any_action(client, m
             )
         ).scalar_one()
         assert receipt.endpoint == form_endpoint("voice_apply_batch", family_id)
-        return await original(session, family_id, req, current, now)
+        return await original(session, family_id, req, current, now, journal_days)
 
     monkeypatch.setattr(voice, "_apply_one", apply_with_reservation)
     response = await client.post(
@@ -1525,7 +1525,9 @@ async def test_voice_llm_runs_after_discovery_commit(client, monkeypatch, model_
     def observe(execution):
         if not egress_state or execution.session is not request_session.sync_session:
             return
-        entities = {entry.get("entity") for entry in execution.statement.column_descriptions}
+        entities = {
+            entry.get("entity") for entry in getattr(execution.statement, "column_descriptions", ())
+        }
         if FeatureFlag in entities:
             policy_locks.append(
                 uuid.UUID(fid) in execution.session.info.get("family_crypto_locks", {})
@@ -1714,7 +1716,9 @@ async def test_transcribe_hints_lock_only_target_and_never_read_other_families(c
         return await original_policy(session, *args, **kwargs)
 
     def observe(execution):
-        entities = {entry.get("entity") for entry in execution.statement.column_descriptions}
+        entities = {
+            entry.get("entity") for entry in getattr(execution.statement, "column_descriptions", ())
+        }
         if Supplement in entities:
             reads.append(list(execution.session.info.get("family_crypto_locks", {})))
 

@@ -7,7 +7,6 @@ tests/test_session_enforcement_pg.py; nothing here stands in for them.
 from __future__ import annotations
 
 import time
-import uuid
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import UUID
@@ -665,70 +664,42 @@ async def test_explicit_malformed_request_id_never_enters_compatibility(client, 
     assert (await _refresh(client, first["refresh_token"], request_id(1))).status_code == 200
 
 
-@pytest.mark.parametrize("window", ["open", "closed", "unconfigured"])
-async def test_old_native_builds_without_request_ids(client, enforced_mode, monkeypatch, window):
-    settings = enforced_mode.settings
-    now = datetime.now(UTC)
-    deadline = {
-        "open": now + timedelta(days=1),
-        "closed": now - timedelta(seconds=1),
-        "unconfigured": None,
-    }[window]
-    monkeypatch.setattr(settings, "legacy_refresh_until", deadline)
-    first = await _register(client, f"old-build-{window}@example.com", "old-build-device-a")
+async def test_a_native_refresh_without_a_request_id_asks_for_an_upgrade(client, enforced_mode):
+    first = await _register(client, "old-build@example.com", "old-build-device-a")
     reply = await _refresh(client, first["refresh_token"], None)
-    if window == "open":
-        assert reply.status_code == 200, reply.text
-        # Concurrent no-ID retries coalesce inside grace only; afterwards they are reuse.
-        again = await _refresh(client, first["refresh_token"], None)
-        assert again.json()["refresh_token"] == reply.json()["refresh_token"]
-        await _expire_grace(first["session_id"])
-        late = await _refresh(client, first["refresh_token"], None)
-        assert late.status_code == 401 and late.json()["detail"]["code"] == "revoked"
-        return
     assert reply.status_code == 426, reply.text
     assert reply.json()["detail"]["code"] == "client_upgrade_required"
     # Nonterminal and nothing consumed: an upgraded client continues the same chain.
     assert (await _refresh(client, first["refresh_token"], request_id(1))).status_code == 200
-    legacy = pyjwt.encode(
-        {"sub": str(uuid.uuid4()), "type": "refresh", "tv": 0, "iat": 1, "exp": 2},
-        settings.jwt_secret.get_secret_value(),
-        algorithm=settings.jwt_algorithm,
-    )
-    refused = await _refresh(client, legacy, None)
-    # A configuration gap keeps native offline data.
-    expected = "refresh_expired" if window == "unconfigured" else "invalid"
-    assert refused.status_code == 401 and refused.json()["detail"]["code"] == expected
 
 
-async def test_native_refresh_migrates_a_prepare_jwt_exactly_once(
-    client, enforced_mode, monkeypatch
+@pytest.mark.parametrize("operation", [None, request_id(73)], ids=["no_request_id", "request_id"])
+async def test_a_prepare_jwt_at_enforce_answers_refresh_expired_and_changes_nothing(
+    client, enforced_mode, monkeypatch, operation
 ):
+    """It means sign in again and keep native data, never a wipe; no session comes from it."""
     settings = enforced_mode.settings
-    now = datetime.now(UTC)
-    monkeypatch.setattr(settings, "legacy_issuance_cutoff", now + timedelta(minutes=1))
-    monkeypatch.setattr(settings, "legacy_refresh_until", now + timedelta(days=30))
-    monkeypatch.setattr(settings, "legacy_regional_keys_attested", True)
-    # A historical pair, minted while the installation was still in prepare.
     monkeypatch.setattr(settings, "session_mode", "prepare")
-    pair = await _register(client, "migrate@example.com", "migrate-device-a")
+    pair = await _register(client, "prepare-jwt@example.com", "prepare-jwt-a")
     monkeypatch.setattr(settings, "session_mode", "enforce")
-    assert pair["refresh_token"].count(".") == 2  # a historical JWT
-    first = await _refresh(client, pair["refresh_token"], request_id(21))
-    assert first.status_code == 200, first.text
-    _native(first.json())
-    retry = await _refresh(client, pair["refresh_token"], request_id(21))
-    assert retry.status_code == 200, retry.text
-    assert retry.json()["session_id"] == first.json()["session_id"]
-    assert retry.json()["refresh_token"] == first.json()["refresh_token"]
-    user = await _user("migrate@example.com")
-    assert len(await _rows(AuthSession, AuthSession.user_id == user.id)) == 1
+    assert pair["refresh_token"].count(".") == 2  # a JWT, not an opaque credential
+    reply = await _refresh(client, pair["refresh_token"], operation)
+    assert reply.status_code == 401
+    # Exactly what Android SessionEnd.kt / iOS SessionEnd.swift read: detail.code.
+    assert reply.json() == {
+        "detail": {"code": "refresh_expired", "message": "Sign in again to continue."}
+    }
+    signed_out = await client.post("/auth/logout", json={"refresh_token": pair["refresh_token"]})
+    assert signed_out.status_code == 204
+    user = await _user("prepare-jwt@example.com")
+    assert user.token_version == 0
+    assert await _rows(AuthSession, AuthSession.user_id == user.id) == []
     [device] = await _rows(UserDevice, UserDevice.user_id == user.id)
-    assert device.legacy_refresh_allowed is False
-    # The migrated opaque credential then rotates like any other.
-    assert (
-        await _refresh(client, first.json()["refresh_token"], request_id(22))
-    ).status_code == 200
+    assert device.revoked_at is None and device.auth_epoch == 0
+
+
+async def test_the_sign_in_handover_route_is_gone(client, enforced_mode):
+    assert (await client.post("/auth/legacy-exchange", json={})).status_code == 404
 
 
 async def test_refresh_store_outage_and_corrupt_retry_are_retryable_503s(
@@ -762,75 +733,6 @@ async def test_refresh_store_outage_and_corrupt_retry_are_retryable_503s(
     assert down.json()["detail"]["code"] == "session_unavailable"
     assert down.headers["Retry-After"] == "5"
     assert "refresh_token" not in down.text
-
-
-async def test_resigned_in_device_migrates_its_current_epoch_jwt(
-    client, enforced_mode, monkeypatch
-):
-    """After "sign out everywhere" and a fresh prepare sign-in on
-    the same install, the device keeps a false legacy flag but its new JWT (current epoch)
-    migrates instead of answering device_revoked, which would wipe the native vault."""
-    settings = enforced_mode.settings
-    now = datetime.now(UTC)
-    monkeypatch.setattr(settings, "legacy_issuance_cutoff", now + timedelta(minutes=1))
-    monkeypatch.setattr(settings, "legacy_refresh_until", now + timedelta(days=30))
-    monkeypatch.setattr(settings, "legacy_regional_keys_attested", True)
-    monkeypatch.setattr(settings, "session_mode", "prepare")
-    first = await _register(client, "resigned@example.com", "resigned-device-a")
-    cut = await client.post("/me/devices/revoke-all", headers=_auth(first["access_token"]))
-    assert cut.status_code in (200, 204), cut.text
-    again = await _login(client, "resigned@example.com", "resigned-device-a")
-    assert again.status_code == 200, again.text
-    user = await _user("resigned@example.com")
-    [device] = await _rows(UserDevice, UserDevice.user_id == user.id)
-    assert device.legacy_refresh_allowed is False and device.revoked_at is None
-    monkeypatch.setattr(settings, "session_mode", "enforce")
-    migrated = await _refresh(client, again.json()["refresh_token"], request_id(61))
-    assert migrated.status_code == 200, migrated.text
-    _native(migrated.json())
-    # The pre-cut token's version and epoch are stale: it never migrates.
-    stale = await _refresh(client, first["refresh_token"], request_id(62))
-    assert stale.status_code == 401
-    assert stale.json()["detail"]["code"] in ("revoked", "device_revoked")
-
-
-async def test_unattested_legacy_config_answers_refresh_expired(client, enforced_mode, monkeypatch):
-    settings = enforced_mode.settings
-    now = datetime.now(UTC)
-    monkeypatch.setattr(settings, "legacy_issuance_cutoff", now + timedelta(minutes=1))
-    monkeypatch.setattr(settings, "legacy_refresh_until", now + timedelta(days=30))
-    monkeypatch.setattr(settings, "session_mode", "prepare")
-    pair = await _register(client, "unattested@example.com", "unattested-device-a")
-    monkeypatch.setattr(settings, "session_mode", "enforce")
-    reply = await _refresh(client, pair["refresh_token"], request_id(71))
-    assert reply.status_code == 401
-    assert reply.headers["content-type"] == "application/json"
-    # Exactly what Android SessionEnd.kt / iOS SessionEnd.swift read: detail.code.
-    assert reply.json() == {
-        "detail": {"code": "refresh_expired", "message": "Sign in again to continue."}
-    }
-
-
-async def test_a_post_cutoff_legacy_jwt_answers_refresh_expired(client, enforced_mode, monkeypatch):
-    """Prepare keeps minting after DM_LEGACY_ISSUANCE_CUTOFF; such
-    a token at enforce means sign in again and keep native data, never a wipe."""
-    settings = enforced_mode.settings
-    now = datetime.now(UTC)
-    monkeypatch.setattr(settings, "legacy_issuance_cutoff", now - timedelta(hours=1))
-    monkeypatch.setattr(settings, "legacy_refresh_until", now + timedelta(days=29))
-    monkeypatch.setattr(settings, "legacy_regional_keys_attested", True)
-    monkeypatch.setattr(settings, "session_mode", "prepare")
-    pair = await _register(client, "post-cutoff@example.com", "post-cutoff-a")
-    monkeypatch.setattr(settings, "session_mode", "enforce")
-    reply = await _refresh(client, pair["refresh_token"], request_id(73))
-    assert reply.status_code == 401
-    assert reply.json() == {
-        "detail": {"code": "refresh_expired", "message": "Sign in again to continue."}
-    }
-    user = await _user("post-cutoff@example.com")
-    assert await _rows(AuthSession, AuthSession.user_id == user.id) == []
-    [device] = await _rows(UserDevice, UserDevice.user_id == user.id)
-    assert device.revoked_at is None and device.legacy_refresh_allowed is True
 
 
 async def test_a_session_that_ends_before_rendering_answers_refresh_expired(
@@ -917,7 +819,6 @@ async def test_native_logout_by_refresh_revokes_only_the_install(
     assert len(await _rows(RefreshCredential, RefreshCredential.session_id == chain.id)) == 2
     [after] = await _rows(UserDevice, UserDevice.id == device.id)
     assert after.revoked_at is not None and after.auth_epoch == device.auth_epoch + 1
-    assert after.legacy_refresh_allowed is False
     for row in await _rows(RefreshCredential, RefreshCredential.session_id == chain.id):
         assert row.retry_envelope is None
     assert (await client.get("/me", headers=_auth(successor["access_token"]))).status_code == 401
@@ -950,7 +851,7 @@ async def test_logout_inputs_never_disclose_and_mixed_identities_refuse_first(
     assert await _rows(AuditLog, AuditLog.action == AuditAction.logout) == []
 
 
-@pytest.mark.parametrize("credential", ["opaque", "legacy_epoch", "legacy_no_epoch"])
+@pytest.mark.parametrize("credential", ["opaque", "prepare_jwt"])
 @pytest.mark.parametrize("after", ["relogin", "revoke_all"])
 async def test_a_dead_refresh_cannot_sign_out_a_newer_session(
     client, enforced_mode, monkeypatch, after, credential
@@ -958,21 +859,11 @@ async def test_a_dead_refresh_cannot_sign_out_a_newer_session(
     settings = enforced_mode.settings
     email = f"logout-dead-{after}-{credential}@example.com".replace("_", "-")
     if credential != "opaque":
-        # A historical JWT minted while the installation was still in prepare.
-        _legacy_config(settings, monkeypatch)
+        # A JWT minted while the installation was still in prepare.
         monkeypatch.setattr(settings, "session_mode", "prepare")
     first = await _register(client, email, "logout-dead-a")
     monkeypatch.setattr(settings, "session_mode", "enforce")
     stale = first["refresh_token"]
-    if credential == "legacy_no_epoch":
-        # A older shape bound to the same install: no device epoch, so only the legacy
-        # flag (burnt by the newer sign-in) could make it eligible.
-        claims = _claims(stale)
-        stale = pyjwt.encode(
-            {k: claims[k] for k in ("sub", "type", "tv", "iat", "exp", "did")},
-            settings.jwt_secret.get_secret_value(),
-            algorithm=settings.jwt_algorithm,
-        )
     if after == "relogin":
         newer = (await _login(client, email, "logout-dead-a")).json()
     else:
@@ -999,140 +890,6 @@ async def test_access_only_logout_still_signs_out_the_install(client, enforced_m
     assert (await client.get("/me", headers=_auth(pair["access_token"]))).status_code == 401
     refused = await _refresh(client, pair["refresh_token"], request_id(1))
     assert refused.status_code == 401 and refused.json()["detail"]["code"] == "device_revoked"
-
-
-def _legacy_config(settings, monkeypatch):
-    now = datetime.now(UTC)
-    monkeypatch.setattr(settings, "legacy_issuance_cutoff", now + timedelta(minutes=1))
-    monkeypatch.setattr(settings, "legacy_refresh_until", now + timedelta(days=30))
-    monkeypatch.setattr(settings, "legacy_regional_keys_attested", True)
-
-
-def _device_less_jwt(settings, user_id, *, days_ago=1) -> str:
-    now = datetime.now(UTC)
-    return pyjwt.encode(
-        {
-            "sub": str(user_id),
-            "type": "refresh",
-            "tv": 0,
-            "iat": int((now - timedelta(days=days_ago)).timestamp()),
-            "exp": int((now + timedelta(days=3)).timestamp()),
-        },
-        settings.jwt_secret.get_secret_value(),
-        algorithm=settings.jwt_algorithm,
-    )
-
-
-async def test_device_less_legacy_logout_cuts_unidentified_history(
-    client, enforced_mode, monkeypatch
-):
-    settings = enforced_mode.settings
-    _legacy_config(settings, monkeypatch)
-    signup = await _register(client, "legacy-logout@example.com", "legacy-logout-a")
-    user = await _user("legacy-logout@example.com")
-    unrecorded = _device_less_jwt(settings, user.id)
-    sibling = _device_less_jwt(settings, user.id, days_ago=2)
-    reply = await client.post("/auth/logout", json={"refresh_token": unrecorded})
-    assert reply.status_code == 204
-    # No identifiable digest: the account version cut burns every unidentified credential.
-    assert (await _user("legacy-logout@example.com")).token_version == 1
-    for token in (unrecorded, sibling):
-        refused = await _refresh(client, token, request_id(5))
-        assert refused.status_code == 401
-    assert (await client.get("/me", headers=_auth(signup["access_token"]))).status_code == 401
-
-
-@pytest.mark.parametrize("bound", [True, False], ids=["current_epoch", "legacy_flag"])
-async def test_an_eligible_legacy_token_signs_out_its_install(
-    client, enforced_mode, monkeypatch, bound
-):
-    settings = enforced_mode.settings
-    _legacy_config(settings, monkeypatch)
-    monkeypatch.setattr(settings, "session_mode", "prepare")
-    email = f"legacy-eligible-{'bound' if bound else 'flag'}@example.com"
-    pair = await _register(client, email, "legacy-eligible-a")
-    sibling = await _register(client, f"other-{email}", "legacy-eligible-b")
-    monkeypatch.setattr(settings, "session_mode", "enforce")
-    token = pair["refresh_token"]
-    if not bound:
-        claims = _claims(token)
-        token = pyjwt.encode(
-            {k: claims[k] for k in ("sub", "type", "tv", "iat", "exp", "did")},
-            settings.jwt_secret.get_secret_value(),
-            algorithm=settings.jwt_algorithm,
-        )
-    user = await _user(email)
-    [device] = await _rows(UserDevice, UserDevice.user_id == user.id)
-    reply = await client.post("/auth/logout", json={"refresh_token": token})
-    assert reply.status_code == 204
-    [after] = await _rows(UserDevice, UserDevice.id == device.id)
-    assert after.revoked_at is not None and after.auth_epoch == device.auth_epoch + 1
-    assert (await _user(email)).token_version == user.token_version  # targeted, no cut
-    refused = await _refresh(client, pair["refresh_token"], request_id(91))
-    assert refused.status_code == 401 and refused.json()["detail"]["code"] == "device_revoked"
-    assert (await _refresh(client, sibling["refresh_token"], request_id(92))).status_code == 200
-
-
-@pytest.mark.parametrize("bound", [False, True], ids=["device_less", "device"])
-@pytest.mark.parametrize("shape", ["expired", "past_window"])
-async def test_an_unexchangeable_legacy_token_signs_nothing_out(
-    client, enforced_mode, monkeypatch, shape, bound
-):
-    """Logout by an unrecorded historical JWT acts only while exchange would still take
-    it: an expired token, or one presented after the exchange window, changes nothing."""
-    settings = enforced_mode.settings
-    now = datetime.now(UTC)
-    if shape == "expired":
-        _legacy_config(settings, monkeypatch)
-        issued, expires = now - timedelta(days=2), now - timedelta(hours=1)
-    else:
-        monkeypatch.setattr(settings, "legacy_issuance_cutoff", now - timedelta(days=10))
-        monkeypatch.setattr(settings, "legacy_refresh_until", now - timedelta(minutes=1))
-        monkeypatch.setattr(settings, "legacy_regional_keys_attested", True)
-        issued, expires = now - timedelta(days=11), now + timedelta(days=3)
-    email = f"legacy-dead-{shape}-{'device' if bound else 'none'}@example.com".replace("_", "-")
-    monkeypatch.setattr(settings, "session_mode", "prepare")
-    historical = await _register(client, email, "legacy-dead-a")
-    monkeypatch.setattr(settings, "session_mode", "enforce")
-    claims = _claims(historical["refresh_token"])
-    kept = ("sub", "type", "tv", "did", "de") if bound else ("sub", "type", "tv")
-    token = pyjwt.encode(
-        {
-            **{k: claims[k] for k in kept},
-            "iat": int(issued.timestamp()),
-            "exp": int(expires.timestamp()),
-        },
-        settings.jwt_secret.get_secret_value(),
-        algorithm=settings.jwt_algorithm,
-    )
-    newer = (await _login(client, email, "legacy-dead-b")).json()
-    user = await _user(email)
-    [device] = await _rows(
-        UserDevice, UserDevice.user_id == user.id, UserDevice.client_device_id == "legacy-dead-a"
-    )
-    reply = await client.post("/auth/logout", json={"refresh_token": token})
-    assert reply.status_code == 204
-    assert (await _user(email)).token_version == user.token_version
-    assert (await client.get("/me", headers=_auth(newer["access_token"]))).status_code == 200
-    [after] = await _rows(UserDevice, UserDevice.id == device.id)
-    assert after.revoked_at is None and after.auth_epoch == device.auth_epoch
-    assert await _rows(AuditLog, AuditLog.action == AuditAction.logout) == []
-
-
-async def test_recorded_legacy_digest_logout_signs_out_its_migrated_chain(
-    client, enforced_mode, monkeypatch
-):
-    settings = enforced_mode.settings
-    _legacy_config(settings, monkeypatch)
-    monkeypatch.setattr(settings, "session_mode", "prepare")
-    pair = await _register(client, "legacy-recorded@example.com", "legacy-recorded-a")
-    monkeypatch.setattr(settings, "session_mode", "enforce")
-    migrated = (await _refresh(client, pair["refresh_token"], request_id(81))).json()
-    reply = await client.post("/auth/logout", json={"refresh_token": pair["refresh_token"]})
-    assert reply.status_code == 204
-    refused = await _refresh(client, migrated["refresh_token"], request_id(82))
-    assert refused.status_code == 401 and refused.json()["detail"]["code"] == "device_revoked"
-    assert (await _user("legacy-recorded@example.com")).token_version == 0
 
 
 # --- Email change retires sessions; wrong step-up is a form error ----------------

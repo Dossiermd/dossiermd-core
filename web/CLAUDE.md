@@ -4,8 +4,8 @@ The API's first client: React + TypeScript + Vite. The root CLAUDE.md's binding 
 (cross-platform parity, the twins list, contract codegen, the a11y / axis-label /
 date-input conventions, security invariants) apply here. Domain feature architecture —
 which models/endpoints power each page, and each feature's client components on all
-three clients — lives in `app/CLAUDE.md`: read the relevant "Architecture:" section
-there before feature work. `src/components/ui/*` + `src/help/*` are thin re-export
+three clients — lives in the guides in `app/guide/` (index in `app/CLAUDE.md`): read the
+subject's guide before feature work. `src/components/ui/*` + `src/help/*` are thin re-export
 shims onto `@dossiermd/shared`; build `shared` before this app and never hoist the
 workspaces — see `shared/CLAUDE.md`.
 
@@ -143,7 +143,7 @@ ship backend slices: `npm run build` typechecks (strict) before bundling.
     which the offline viewer's Insurance section reuses. Claim/expense editors seed a policy/claim
     id missing from their list as none, so both hosts open an edit only once its lists are known
     (policies; an expense also claims) through the one `ListsWaitDialog` in
-    `components/insurance/InsuranceDialogShell.tsx` — the Inbox's editors and the Insurance page's.
+    `components/insurance/InsuranceDialogParts.tsx` — the Inbox's editors and the Insurance page's.
   - Attachments preview through `DocumentPreview`'s `load` prop. Private `.ics` parts are fileable
     attachments with no preview; non-private `.ics` parts remain proposals only. Password-needed
     parts reuse the upload password field and wrong-password copy at filing. Proposal times keep
@@ -262,9 +262,11 @@ ship backend slices: `npm run build` typechecks (strict) before bundling.
 Document collections and single DICOM rows render through two viewers (the
 Collections model is in `app/CLAUDE.md` → "Architecture: documents"):
 - `DicomSeriesViewer` — the lightweight default **scrollable series stack** that
-  renders slices on demand (current ± neighbours) via `lib/dicom.ts` (uncompressed
-  + browser-native JPEG, auto window/level) with slider/arrows/wheel; other
-  compressed/multi-frame slices fall back to download.
+  loads slices a few at a time ahead of the scroll direction, cancels the ones scrolled
+  past and keeps a bounded number of images. `lib/dicom.ts` draws them (uncompressed
+  + browser-native JPEG, auto window/level); other compressed/multi-frame slices fall
+  back to download. Pages call it through `lib/dicomRender.ts` `renderDicom`, which runs
+  it in `workers/dicomWorker.ts` (in the page when the browser can't).
 - `CornerstoneViewer` — the **advanced viewer** (`Microscope` button on a
   collection card and on single DICOM rows): embeds **Cornerstone3D** (OHIF's
   engine), **lazy-imported** so its ~3 MB of JS + WASM codecs (OpenJPEG/CharLS/
@@ -287,6 +289,10 @@ Collections model is in `app/CLAUDE.md` → "Architecture: documents"):
   custom `trigger`/`onCreated` — `MemberAvatar`, `ConfirmDialog`); shared
   label/badge/format logic lives in `web/src/lib/` (`eventStatusBadge`,
   `eventTypeLabel`, `initials`). Consolidate duplication when you find it.
+- **An add-or-edit dialog for one kind of record is `components/RecordDialog.tsx`**
+  (`useRecordDialog` + `RecordDialog`): it owns opening, the keyed create, the edit, closing and
+  clearing. The dialog keeps only its fields and builds the body. Every form that asks before it
+  closes over an unconfirmed save uses `components/LeaveFormDialog.tsx`.
 - **The logo is `@dossiermd/shared/brand/BrandMark`** — never a hand-built letter tile or a pasted
   SVG. Every header passes `boxed` (the D in its rounded box, at the old letter box's size); default
   `variant="auto"` follows `.dark`/`.high-contrast` via `--dm-mark-box*`; never below 24 px (it

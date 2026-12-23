@@ -33,6 +33,7 @@ from tests.capability_client import (
 )
 from tests.event_helpers import resolve_body
 from tests.integration.helpers import add_member, register
+from tests.record_share_helpers import read_share, share_with
 from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fixture
     enforced_mode,
     mint_report_link,
@@ -199,15 +200,11 @@ async def test_share_record_over_connection(client):
     await accept_connection(client, a, b)
     record_id = await hereditary_record(client, a, a.self_member_id)
 
-    shared = await client.post(
-        f"/families/{a.family_id}/records/{record_id}/shares",
-        json={"recipient_family_id": b.family_id},
-        headers=a.h,
-    )
+    shared = await share_with(record_id, b.family_id)
     assert shared.status_code == 201, shared.text
     shared_id = shared.json()["id"]
 
-    content = await client.get(f"/families/{b.family_id}/shares/incoming/{shared_id}", headers=b.h)
+    content = await read_share(b.family_id, shared_id)
     assert content.status_code == 200, content.text
     data = content.json()
     assert data["title"] == "Huntington's disease"

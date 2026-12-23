@@ -67,7 +67,7 @@ def test_server_supplied_links_open_only_through_the_https_guard():
     """A server-supplied address is opened only after `safeAuthorizeUrl` (https with a host)."""
     android_breakglass = (ANDROID_UI / "BreakGlassPanel.kt").read_text(encoding="utf-8")
     assert "openInBrowser(context, req.url" not in android_breakglass
-    assert "safeAuthorizeUrl(req.url" in android_breakglass
+    assert "req.url?.let(::safeAuthorizeUrl)" in android_breakglass
     android_email_in = (ANDROID_UI / "EmailInSettings.kt").read_text(encoding="utf-8")
     assert "privacy_url?.let(::safeAuthorizeUrl)" in android_email_in
     assert "safeAuthorizeUrl(crisis.fallback_url)" in (

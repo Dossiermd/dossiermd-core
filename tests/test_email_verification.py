@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from tests.account_acceptance import valid_acceptance
 from tests.capability_client import invite_accept
 from tests.invitation_helpers import complete_invite_accept, complete_invite_signup
+from tests.window_counter import CountsInWindow
 
 
 async def _verify_link(client, token, body=None, headers=None):  # type: ignore[no-untyped-def]
@@ -1133,7 +1134,7 @@ async def test_change_rate_limit_precedes_password_check_in_both_modes(
     tok = await _signed_in(client, mail, "throttled@example.com")
     monkeypatch.setattr(get_settings(), "email_verification", enabled)
 
-    class Redis:
+    class Redis(CountsInWindow):
         def __init__(self):
             self.counts = {}
             self.expiries = {}
@@ -1289,9 +1290,6 @@ async def test_there_is_no_get_route_that_consumes(client, mail) -> None:
     await client.post("/auth/register", json=_body("get@example.com"))
     await mail.flush()
     token = mail.last_link_token("get@example.com")
-    # The retired URL answers the fixed 410 for every method, consuming nothing.
-    r = await client.get(f"/auth/email/verify-link?token={token}")
-    assert r.status_code == 410
     r = await client.get("/capabilities/verify_email/confirm")
     assert r.status_code == 405
     r = await _verify_link(client, token, {"password": PASSWORD})
@@ -1442,7 +1440,7 @@ async def test_reset_without_email_claim_does_not_mark_the_address_verified(clie
                 "pwf": _pw_fingerprint(user.password_hash),
             },
             settings.jwt_secret.get_secret_value(),
-            algorithm=settings.jwt_algorithm,
+            algorithm="HS256",
         )
     r = await client.post(
         "/auth/reset-password", json={"token": token, "new_password": "a brand new password"}

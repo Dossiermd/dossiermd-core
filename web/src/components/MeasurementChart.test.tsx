@@ -2,6 +2,7 @@
 // x-axis to the data extent: one reading 32 days old drew as a dot in a ±12-hour void. With the
 // caller's FETCHED window as `domain` it now spans that window instead. Callers that pass no
 // domain (Sleep, Labs, Nutrition, the report, …) must render exactly as before.
+import type { Measurement } from "@/lib/types";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { MeasurementChart } from "./MeasurementChart";
@@ -881,6 +882,30 @@ it("keeps cumulative readings on their account day before collapsing", () => {
   expect(container.textContent).not.toContain("No readings in this range");
   expect(container.querySelector("svg title")?.textContent).toContain("250");
   expect(container.textContent).not.toContain("999");
+});
+
+it("draws one source per day when a phone and a cloud wearable both report it", () => {
+  const win = measurementFetchBounds({preset: "custom", start: "2026-10-16", end: "2026-10-16"}, "Asia/Kathmandu");
+  const at = win.startMs + 3_600_000;
+  const phone = {...mood(at, 9000), id: "phone", source: "health_app"} as Measurement;
+  const ring = {...mood(at + 60_000, 8000), id: "ring", source: "device", source_app: "Oura"} as Measurement;
+  const {container} = render(<MeasurementChart data={[phone, ring]} cumulative measurementWindow={win} range={{preset: "custom", start: "2026-10-16", end: "2026-10-16"}} showControls={false} />);
+  expect(container.querySelector("svg title")?.textContent).toContain("8000");
+  expect(container.textContent).not.toContain("17000");
+});
+
+it("draws a cloud day total on its own day in New Zealand, beside the phone's next day", () => {
+  const range = {preset: "custom", start: "2026-10-08", end: "2026-10-09"};
+  const win = measurementFetchBounds(range, "Pacific/Auckland");
+  const ring = {...mood(Date.parse("2026-10-08T10:00:00Z"), 8000), id: "ring", source: "device", source_app: "Oura"} as Measurement;
+  const phone = {...mood(Date.parse("2026-10-08T23:00:00Z"), 9000), id: "phone", source: "health_app"} as Measurement;
+  setUserTimeZone("Pacific/Auckland");
+  try {
+    const {container} = render(<MeasurementChart data={[ring, phone]} cumulative measurementWindow={win} range={range} showControls={false} />);
+    const titles = [...container.querySelectorAll("svg title")].map(t => t.textContent ?? "");
+    expect(titles.find(t => t.includes("8000"))).toContain(formatDate("2026-10-08"));
+    expect(titles.find(t => t.includes("9000"))).toContain(formatDate("2026-10-09"));
+  } finally {setUserTimeZone(undefined);}
 });
 
 // The legend's band and target print like a reading — whole numbers as is,

@@ -1,10 +1,8 @@
 package com.dossiermd.ui
 
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import com.dossiermd.ui.theme.ThemeMode
 import org.junit.*
 import org.junit.runner.RunWith
@@ -45,12 +43,8 @@ class ConnectionCodeScreenshotTest {
         compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Create code").assertIsEnabled(); true }.getOrDefault(false) }
         compose.onNodeWithText("Create code").performScrollTo().performClick()
         compose.awaitText("DC1-0123-4567-89AB-CDEF-GHJK")
-        // The taps on "Connect with a relative" and "Create code" leave ripples that fade on wall time,
-        // so without this the capture's phase followed how long the code request took (a CI flake).
-        compose.settlePlatformRipples()
         compose.capture("screen-connection-code-issued-dark-large")
         compose.onNodeWithText("Stop sharing this code").performScrollTo().performClick()
-        compose.settlePlatformRipples()
         compose.captureDialog("dialog-connection-code-stop-dark-large")
     }
     @Test fun memberHasNoDiscoveryTools() {

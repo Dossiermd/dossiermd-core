@@ -43,15 +43,16 @@ import { Field } from "@/components/ui/label";
 import { IconTile, type Tone } from "@/components/ui/section";
 import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
 import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
-import { canRescheduleEvent, rescheduledEventCreate } from "@/lib/eventActions";
-import { newIdempotencyKey } from "@/lib/idempotency";
+import { canRescheduleEvent, eventTimeLabel, rescheduledEventCreate } from "@/lib/eventActions";
+import { createOutcomeUnknown, newIdempotencyKey } from "@/lib/idempotency";
 import { useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useAuth } from "@/providers/AuthProvider";
 import type { Schemas } from "@/lib/schema";
-import { eventStatusBadge, eventTypeLabel, isOverdue, recurrenceLabel, relativeDay } from "@/lib/schedule";
+import { eventStatusBadge, eventTypeLabel, isEventOverdue, recurrenceLabel, relativeDay } from "@/lib/schedule";
 import type { CalendarEvent, EventType } from "@/lib/types";
-import { cn, formatClock, formatDate, today } from "@/lib/utils";
+import { useMinuteClock } from "@/lib/useMinuteClock";
+import { cn, formatDate, today } from "@/lib/utils";
 
 /** Per-event-type tinted tile tone + glyph for the detail header (mirrors the
  *  category colour-coding used across list rows). */
@@ -104,19 +105,9 @@ type Outcome = "completed" | "cancelled" | "missed";
 // day it was made `on`, so an open tab that lives for days cannot let a lost response nobody
 // retried answer the NEXT occurrence's resolve as a replay (nothing logged, "Marked attended").
 //   event id → the key of a resolve not yet confirmed, and the occurrence its first attempt was
-//   made on;
-const pendingResolveKeys = new Map<string, { key: string; day: string; on: string; capturedAt: number; status: Outcome }>();
-//   `event id|occurrence` → the key that a confirmed resolve of that occurrence used.
-const resolvedOccurrenceKeys = new Map<string, string>();
-window.addEventListener(LOCAL_PHI_CLEARED_EVENT, () => { pendingResolveKeys.clear(); resolvedOccurrenceKeys.clear(); });
-
-/** An edit PATCHes the date its form holds, which can put the event back on an occurrence that
- *  was already resolved — resolving it again is a new resolve, not a replay of the old one. */
-function forgetResolvedOccurrences(familyId: string, eventId: string) {
-  for (const k of resolvedOccurrenceKeys.keys()) {
-    if (k.startsWith(`${sessionEpoch()}|${familyId}|${eventId}|`)) resolvedOccurrenceKeys.delete(k);
-  }
-}
+//   made on.
+const pendingResolveKeys = new Map<string, { key: string; day: string; on: string; capturedAt: number; status: Outcome; uncertain?: boolean }>();
+window.addEventListener(LOCAL_PHI_CLEARED_EVENT, () => { pendingResolveKeys.clear(); });
 
 /**
  * Resolve an event under an Idempotency-Key, so a retry after a lost response is answered from
@@ -133,9 +124,9 @@ function forgetResolvedOccurrences(familyId: string, eventId: string) {
  *
  * The key follows the OCCURRENCE, not the calendar day: an unconfirmed key is kept past midnight
  * while the row still shows the occurrence it was made for, and is replaced only on a later day
- * AND a different occurrence. A confirmed key is remembered for the occurrence it resolved, on
- * any day, so a tap on a row that has not refreshed yet replays rather than resolving the next
- * occurrence; the next occurrence gets a fresh key.
+ * AND a different occurrence. A confirmed resolve retires its key. The server tells a repeat from
+ * a new resolve by the occurrence date it is sent, so a tap on a row that has not refreshed yet
+ * logs nothing twice, while an event another device moved back to a resolved date is resolved anew.
  */
 export async function resolveEventKeyed(
   familyId: string,
@@ -144,36 +135,36 @@ export async function resolveEventKeyed(
   createKey?: string,
 ): Promise<CalendarEvent> {
   const scope = `${sessionEpoch()}|${familyId}|${event.id}`;
-  let key = resolvedOccurrenceKeys.get(`${scope}|${event.scheduled_for}`);
-  let frozenStatus = status;
-  let day = event.scheduled_for;
-  if (!key) {
-    let pending = pendingResolveKeys.get(scope);
-    if (pending) {
-      const age = Date.now() - pending.capturedAt;
-      if (age < 0 || age >= 6 * 86400000) {
-        pendingResolveKeys.delete(scope);
-        throw new ApiError(409, "Check saved history before starting a new attempt.", undefined, true);
-      }
-      const ownsAttempt = createKey === pending.key;
-      const sameOccurrence = event.scheduled_for === pending.day;
-      if (!ownsAttempt && !sameOccurrence && today() > pending.on) pending = undefined;
-      else if (!ownsAttempt && (!sameOccurrence || status !== pending.status)) {
-        throw new ApiError(409, "Check saved history before starting a different resolve.", undefined, true);
-      }
+  let pending = pendingResolveKeys.get(scope);
+  if (pending) {
+    const age = Date.now() - pending.capturedAt;
+    if (age < 0 || age >= 6 * 86400000) {
+      pendingResolveKeys.delete(scope);
+      throw new ApiError(409, "Check saved history before starting a new attempt.", undefined, true);
     }
-    if (!pending) {
-      pending = { key: createKey ?? newIdempotencyKey(), day: event.scheduled_for, on: today(), capturedAt: Date.now(), status };
-      pendingResolveKeys.set(scope, pending);
+    const ownsAttempt = createKey === pending.key;
+    const sameOccurrence = event.scheduled_for === pending.day;
+    if (!ownsAttempt && !sameOccurrence && today() > pending.on) pending = undefined;
+    else if ((!ownsAttempt && !sameOccurrence) || status !== pending.status) {
+      throw new ApiError(409, "Check saved history before starting a different resolve.", undefined, true);
     }
-    key = pending.key; frozenStatus = pending.status; day = pending.day;
   }
-  const next = await api.resolveEvent(familyId, event.id, frozenStatus, day, { idempotencyKey: key });
-  const pending = pendingResolveKeys.get(scope);
-  if (pending?.key === key) {
-    pendingResolveKeys.delete(scope);
-    resolvedOccurrenceKeys.set(`${scope}|${pending.day}`, key);
+  if (!pending) {
+    pending = { key: createKey ?? newIdempotencyKey(), day: event.scheduled_for, on: today(), capturedAt: Date.now(), status };
+    pendingResolveKeys.set(scope, pending);
   }
+  let next: CalendarEvent;
+  try {
+    next = await api.resolveEvent(familyId, event.id, pending.status, pending.day, { idempotencyKey: pending.key });
+  } catch (error) {
+    // A refusal the person can correct stored nothing, so the next tap may choose another outcome.
+    // After an answer that was lost, the first outcome stays: it may have been recorded.
+    if (createOutcomeUnknown(error)) pending.uncertain = true;
+    else if (!pending.uncertain && error instanceof ApiError && (error.status === 422 || error.status === 428)
+      && pendingResolveKeys.get(scope) === pending) pendingResolveKeys.delete(scope);
+    throw error;
+  }
+  if (pendingResolveKeys.get(scope)?.key === pending.key) pendingResolveKeys.delete(scope);
   return next;
 }
 
@@ -290,7 +281,7 @@ function EventDetailContent({
   const recurring = event.recurrence_interval != null;
   // Cancel: recurring → ask occurrence vs series; one-off → cancel straight away.
   const startCancel = () => (recurring ? setCancelChoice(true) : resolveStatus("cancelled"));
-  const overdue = event.status === "scheduled" && isOverdue(event.scheduled_for);
+  const overdue = isEventOverdue(event, useMinuteClock());
   const busy = resolve.editsLocked || reschedule.editsLocked;
   const statusBadge = eventStatusBadge(event.status);
 
@@ -326,7 +317,7 @@ function EventDetailContent({
         </Row>
         <Row label="When">
           {formatDate(event.scheduled_for)}
-          {event.scheduled_time ? ` · ${formatClock(event.scheduled_time)}` : ""}
+          {event.scheduled_time ? ` · ${eventTimeLabel(event)}` : ""}
           {event.completed_on ? ` · attended ${formatDate(event.completed_on)}` : ""}
         </Row>
         {recur && (
@@ -414,10 +405,7 @@ function EventDetailContent({
           <AddEventDialog
             familyId={familyId}
             event={event}
-            onSaved={() => {
-              forgetResolvedOccurrences(familyId, event.id);
-              onDone();
-            }}
+            onSaved={onDone}
             trigger={
               <Button variant="outline">
                 <Pencil /> Edit

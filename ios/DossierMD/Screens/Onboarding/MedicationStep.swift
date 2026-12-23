@@ -7,16 +7,24 @@ import SwiftUI
 /// Quick-add of one REAL medication (`kind: "medication"`) for the signed-in person, inline in the
 /// wizard: a name from the same catalogue typeahead as the Medications page, and a schedule from the
 /// dose-schedule presets. It makes the same keyed `addSupplement` call as `AddSupplementDialog`;
-/// everything the quick-add does not ask for takes the dialog's default.
+/// everything the quick-add does not ask for takes the dialog's default. The wizard's record step shows
+/// it for its Medication type, over the name typed there (`name`).
 struct MedicationStep: View {
     let scope: FollowUpScope
 
-    init(scope: FollowUpScope) {
+    init(scope: FollowUpScope, name: Binding<String>? = nil) {
         self.scope = scope
+        hostName = name
         _write = ObservedObject(wrappedValue: scope.write ?? FollowUpWrite())
     }
 
-    @State private var name = ""
+    private let hostName: Binding<String>?
+    @State private var ownName = ""
+    private var nameBinding: Binding<String> { hostName ?? $ownName }
+    private var name: String {
+        get { nameBinding.wrappedValue }
+        nonmutating set { nameBinding.wrappedValue = newValue }
+    }
     @State private var preset = SCHEDULE_PRESETS[0].key
     @State private var search = CatalogueSearch<SupplementCatalogItemOut>()
     // ONE retained keyed attempt: a lost answer locks the form as sent and Retry resends it.
@@ -44,7 +52,7 @@ struct MedicationStep: View {
                 retryEnabled: !submit.saving, failureRevision: submit.failureRevision,
                 onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil)
             Group {
-                Field("Medication", text: $name, placeholder: "e.g. Metformin")
+                Field("Medication", text: nameBinding, placeholder: "e.g. Metformin")
                 MutedText("Pick from the list, or type your own.")
                 CatalogueSearchNotice(search: $search)
                 if typed.count >= CATALOGUE_MIN_QUERY {
@@ -84,8 +92,7 @@ struct MedicationStep: View {
         guard !typed.isEmpty, !submit.saving, !submit.editsLocked else { return }
         let body = medicationCreateBody(
             memberId: scope.selfId, typed: typed, picked: pickedCatalogueItem(search.items, typed: typed),
-            presetKey: preset, tz: resolvedTimeZone(), startedOn: today(),
-            keepPrivate: scope.session.usage?.default_private)
+            presetKey: preset, tz: resolvedTimeZone(), startedOn: today())
         sendFrozen(body)
     }
 

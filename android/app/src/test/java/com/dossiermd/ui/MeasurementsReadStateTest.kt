@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.ui.design.DossierShell
 import com.dossiermd.ui.theme.ThemeMode
 import kotlinx.coroutines.runBlocking
@@ -148,6 +148,8 @@ class MeasurementsReadStateTest {
         compose.onNodeWithText("No readings in this range").assertDoesNotExist()
         compose.onNodeWithText("1 reading so far · log another to start a trend").assertDoesNotExist()
         compose.onNodeWithContentDescription("Time range, 90 days. Change").assertExists()
+        // A read still on its way would land after the retry and be taken for its answer.
+        compose.settleFakeApi()
         compose.runOnIdle { corrupt.set(false) }
         compose.onNodeWithText("Try again").performClick()
         compose.awaitText("1 reading so far · log another to start a trend")
@@ -219,6 +221,8 @@ class MeasurementsReadStateTest {
     /** A window whose read fails keeps the window control, and says which window failed. */
     @Test fun aFailedWindowCanBeChangedBack() {
         render(); loaded()
+        // A read that lands later moves the range picker under the tap.
+        compose.settleFakeApi()
         api.on(path("measurements"),"{}",503)
         compose.onNodeWithContentDescription("Time range, 90 days. Change").performClick()
         compose.onNodeWithText("14 days",substring=false).performClick()
@@ -281,6 +285,7 @@ class MeasurementsReadStateTest {
         compose.awaitText("128/82")
         compose.onNodeWithText("UTC summaries do not cover", substring=true).assertDoesNotExist()
         compose.onNodeWithText("Show anyway").assertDoesNotExist()
+        compose.settleFakeApi() // every read of the window, in whatever order they went out
         val urls = zoned().map { it.toHttpUrl() }
         val daily = urls.first { it.encodedPath.endsWith("/measurements/daily") }
         Assert.assertEquals(listOf("2026-06-10", "2026-09-08", "hour"),

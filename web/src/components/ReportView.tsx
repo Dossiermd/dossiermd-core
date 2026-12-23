@@ -110,7 +110,7 @@ export function ReportView({
       <header className="mb-6 flex flex-wrap items-start justify-between gap-4 border-b pb-5">
         <div className="flex min-w-0 items-center gap-3.5">
           {/* Name-seeded generated avatar — works on the public no-token page too. */}
-          <GeneratedAvatar name={r.member_name} className="size-12" />
+          <GeneratedAvatar name={r.member_name} className="size-12" decorative />
           <div className="min-w-0">
             <h1 className="font-serif text-[28px] font-semibold leading-tight tracking-tight">
               {r.member_name}
@@ -600,7 +600,9 @@ function ReportMeasurementBlock({ readings, summaries, sex, ageYears, adultBmiBa
   forPrint?: boolean;
 }) {
   if (!readings.length) return null;
-  const series = readings.flatMap((m,i) => measurementForComputation(reportReading(m,i)) ?? [])
+  const checked = readings.map((m, i) => ({ m, reading: measurementForComputation(reportReading(m, i)) }));
+  const excluded = checked.filter(({ reading }) => !reading).length;
+  const series = checked.flatMap(({ m, reading }) => reading && m.counted_in_day_total !== false ? [reading] : [])
     .sort((a,b) => a.measured_at.localeCompare(b.measured_at));
   const first = readings[0];
   const unit = series[0]?.unit ?? "";
@@ -620,7 +622,7 @@ function ReportMeasurementBlock({ readings, summaries, sex, ageYears, adultBmiBa
       yLabel={`${label}${unit ? ` (${unit})` : ""}`} cumulative={cumulative} />}
     <MetricAnalyticsPanel summaryState={state} displayUnit={null} metric={first.metric_type} unit={unit}
       cumulative={cumulative} sex={sex} ageYears={ageYears} adultBmiBands={adultBmiBands} forPrint={forPrint} sparseHint={false} />
-    {readings.length > series.length && <p>{readings.length - series.length} excluded from calculations in the displayed readings — Unit needs review.</p>}
+    {excluded > 0 && <p>{excluded} excluded from calculations in the displayed readings — Unit needs review.</p>}
     {readings.map((m,i) => <VitalRow key={i} m={m} policy={state} />)}
   </div>;
 }
@@ -657,7 +659,7 @@ function RecordRow({ rec }: { rec: ReportRecord }) {
           </Badge>
         )}
       </div>
-      <p className={cn("text-xs", isAllergy ? "text-destructive/80" : "text-muted-foreground")}>
+      <p className={cn("text-xs", isAllergy ? "text-destructive" : "text-muted-foreground")}>
         {titleCase(rec.record_type)}
         {date ? ` · ${date}` : ""}
       </p>
@@ -678,7 +680,7 @@ function AllergyRow({ rec }: { rec: ReportRecord }) {
           </Badge>
         )}
       </div>
-      <p className="text-xs text-destructive/80">
+      <p className="text-xs text-destructive">
         {titleCase(rec.record_type)}
         {det.reaction ? ` · ${det.reaction}` : ""}
       </p>
@@ -750,6 +752,7 @@ function VitalRow({ m, policy }: { m: ReportMeasurement; policy: SummaryState })
     <span>{value}{m.unit ? ` ${m.unit}` : ""}</span>
     {checked && <span>{checked.value}{checked.value2 != null ? `/${checked.value2}` : ""}{checked.unit ? ` ${checked.unit}` : ""}</span>}
     {!checked && <span>{measurementReviewLabel("unconvertible")}</span>}
+    {m.counted_in_day_total === false && <span className="text-xs text-muted-foreground">Not added: another source gives this day's total</span>}
     {status && <Badge variant={status === "normal" ? "secondary" : "warning"}>{rangeVerdictLabel(status)}</Badge>}
   </div>;
 }

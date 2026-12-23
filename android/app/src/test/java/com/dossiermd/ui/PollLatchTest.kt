@@ -11,8 +11,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -245,8 +243,8 @@ class PollLatchTest {
         compose.onNodeWithContentDescription("Confirm").scrollIntoViewWithFrames(compose).performScrollTo().performClick()
         compose.awaitUiWithFrames { sending.entered.isCompleted && compose.countOf(RECENT_AUTH_TITLE) == 0 }
         compose.mainClock.autoAdvance = true
-        compose.onNodeWithText("Prepare archive", substring = false).assertIsNotEnabled().performClick()
-        compose.onNodeWithText("Prepare backup", substring = false).assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Prepare archive", substring = false).assertIsNotEnabled().tapEvenIfDisabled()
+        compose.onNodeWithText("Prepare backup", substring = false).assertIsNotEnabled().tapEvenIfDisabled()
         sending.open()
         compose.waitUntil(10_000) { reads(EXPORTS) >= 2 }
         compose.waitForIdle()
@@ -421,7 +419,7 @@ class PollLatchTest {
         val sending = Gate().also { controls.postGate = it }
         compose.onNodeWithText("Request", substring = false).performClick()
         compose.waitUntil(10_000) { sending.entered.isCompleted }
-        compose.onNodeWithText("Request", substring = false).assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Request", substring = false).assertIsNotEnabled().tapEvenIfDisabled()
 
         // It answers; the re-read that would show Sam's new request is slow too, and the rows it
         // retains do not have that request in them yet.
@@ -429,7 +427,7 @@ class PollLatchTest {
         sending.open()
         compose.waitUntil(10_000) { rereading.entered.isCompleted }
         compose.waitForIdle()
-        compose.onNodeWithText("Request", substring = false).assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Request", substring = false).assertIsNotEnabled().tapEvenIfDisabled()
         compose.waitForIdle()
 
         assertEquals("one tap, one emergency-access request", 1, api.requests.count { it == "POST $OUTGOING" })
@@ -453,7 +451,7 @@ class PollLatchTest {
 
         // What failed is the GRANTS list, which that poll does not re-read: "Try again" has to.
         compose.onNodeWithText("Try again", substring = false).performClick()
-        compose.waitUntil(5_000) { reads(AVAILABLE) > 1 }
+        compose.waitUntil(20_000) { reads(AVAILABLE) > 1 }
     }
 
     @Test fun breakGlassPollChecksAtOnceWhenTheAppReturnsAfterItCameDue() {

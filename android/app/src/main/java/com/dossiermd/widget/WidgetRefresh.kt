@@ -13,6 +13,7 @@ import com.dossiermd.data.EventOut
 import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.Session
 import com.dossiermd.data.SupplementOut
+import com.dossiermd.ui.isReminderEvent
 import com.dossiermd.ui.measurementForAccount
 import com.dossiermd.ui.measurementComputationKey
 import com.dossiermd.ui.SummaryState
@@ -71,10 +72,6 @@ internal const val ROWS = 6
 private const val VITAL_SERIES = 4
 private const val SPARK_POINTS = 24
 
-// Self-log reminder types feed the Reminders widget; everything else (appointments, tests,
-// vaccinations, visits…) feeds the Calendar widget. The day-plan surface interleaves both.
-private val REMINDER_TYPES = setOf("measurement", "supplement", "sleep", "cycle")
-
 /** Category colour for an event, matching the app's own event-type tones. */
 private fun eventTone(type: String): String = when (type) {
     "supplement", "medication" -> "plum"
@@ -122,9 +119,8 @@ private data class MeasurementSlices(
  * because it is derived from the same `measurements` response we already have — free.
  */
 /** TWIN: iOS WidgetRefresh.waterSnap — assign instants to the captured account day. */
-internal fun widgetHydrationMl(readings: List<MeasurementOut>, window: com.dossiermd.ui.MeasurementWindow): Double = readings
-    .filter { it.metric_type == "other" && (it.custom_metric ?: "").trim().lowercase() == "hydration" && com.dossiermd.ui.measurementContains(it.measured_at, window) }
-    .mapNotNull { hydrationMl(it) }.sum()
+internal fun widgetHydrationMl(readings: List<MeasurementOut>, window: com.dossiermd.ui.MeasurementWindow): Double = com.dossiermd.ui.hydrationDailyMl(readings
+    .filter { it.metric_type == "other" && (it.custom_metric ?: "").trim().lowercase() == "hydration" && com.dossiermd.ui.measurementContains(it.measured_at, window) }) ?: 0.0
 
 private suspend fun loadMeasurementSlices(
     repo: DossierMDRepository,
@@ -500,7 +496,7 @@ suspend fun refreshWidget(context: Context, repo: DossierMDRepository, session: 
     fun toItems(list: List<EventOut>): List<WidgetItem> =
         list.take(ROWS).map { e ->
             val date = com.dossiermd.ui.fmtDate(e.scheduled_for, formatContext)
-            val sub = listOfNotNull(date, e.scheduled_time?.takeIf { it.isNotEmpty() }?.let { com.dossiermd.ui.fmtTime(it, formatContext) }, e.event_type.replace('_', ' '))
+            val sub = listOfNotNull(date, com.dossiermd.ui.eventTimeLabel(e, formatContext), e.event_type.replace('_', ' '))
                 .joinToString(" · ")
             WidgetItem(
                 title = widgetEventTitle(e),
@@ -510,14 +506,15 @@ suspend fun refreshWidget(context: Context, repo: DossierMDRepository, session: 
             )
         }
 
-    val reminderEvents = upcoming.filter { it.event_type in REMINDER_TYPES }
-    val calendarEvents = upcoming.filter { it.event_type !in REMINDER_TYPES }
+    // Reminders feed the Reminders widget; appointments, tests and visits feed the Calendar widget.
+    // The day-plan surface interleaves both.
+    val (reminderEvents, calendarEvents) = upcoming.partition(::isReminderEvent)
 
     // The day plan is TODAY only — an agenda that quietly includes next Tuesday is not a day plan.
     val agenda = upcoming.filter { it.scheduled_for == today }.take(ROWS).map { e ->
         WidgetItem(
             title = widgetEventTitle(e),
-            sub = e.event_type.replace('_', ' '),
+            sub = listOfNotNull(e.event_type.replace('_', ' '), com.dossiermd.ui.eventZoneNote(e, formatContext)).joinToString(" · "),
             time = e.scheduled_time?.let { com.dossiermd.ui.fmtTime(it, formatContext) }.orEmpty(),
             tone = eventTone(e.event_type),
         )
@@ -823,9 +820,11 @@ class WidgetDeadlineWorker(ctx: Context, params: WorkerParameters) : CoroutineWo
 
 /**
  * Re-render every placed widget from the CACHED snapshot — no refetch. For settings changes
- * (e.g. toggling lock-screen detail) that alter how existing data is displayed.
+ * (e.g. toggling lock-screen detail) that alter how existing data is displayed. [mayPush] is asked
+ * last, between reading the snapshot and sending it to the watch; an app lock's own push must go out
+ * even from a cancelled job, so only a caller that can be overtaken by a sign-out passes one.
  */
-suspend fun refreshWidgetsNow(context: Context) {
+suspend fun refreshWidgetsNow(context: Context, mayPush: () -> Boolean = { true }) {
     runCatching { scheduleDeadlineRender(context) }
     updateAllWidgets(context)
     // Re-push so a settings change reaches the wrist too — the widgets re-read their settings
@@ -835,7 +834,7 @@ suspend fun refreshWidgetsNow(context: Context) {
     runCatching {
         val repo = (context.applicationContext as com.dossiermd.DossierMDApp).repository
         val snap = WidgetSnapshot.parse(runCatching { repo.tokens.widgetSnapshot() }.getOrNull())
-        pushSnapshot(context, repo, snap)
+        if (mayPush()) pushSnapshot(context, repo, snap)
     }
 }
 

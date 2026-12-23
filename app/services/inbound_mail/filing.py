@@ -70,15 +70,16 @@ from app.services.insurance import (
 )
 from app.services.malware import get_email_in_scanner
 from app.services.members import get_member
+from app.services.private_egress import creation_private
 from app.services.processing_names import processing_name
 from app.services.quota import ensure_storage, get_family
 from app.services.schedule import (  # _encrypt_into: the one event-encryption helper, reused
-    SELF_LOG_REMINDER_TYPES,
     EventContent,
     _encrypt_into,
     canonical_event_content,
     create_event,
     decrypt_event,
+    is_reminder_event,
     public_event_filters,
     update_reminder_timing,
 )
@@ -421,7 +422,9 @@ async def file_item(
     if unknown_props:
         raise HTTPException(422, f"unknown appointment: {unknown_props[0]}")
     wanted = [(proposals[a.proposal_id], a) for a in req.appointments if a.action != "skip"]
-    private = req.private or msg.is_private
+    private = msg.is_private or await creation_private(
+        session, family_id=family_id, explicit=req.private
+    )
     if private and any(a.action in {"add", "update"} for _p, a in wanted):
         raise HTTPException(422, "A private item can't add or change appointments.")
     if private and req.has_records():
@@ -507,6 +510,8 @@ async def file_item(
         or (key.id, key.key_version) != generation
     ):
         raise HTTPException(409, "This email changed — try again")
+    if not private and await creation_private(session, family_id=family_id, explicit=req.private):
+        raise HTTPException(409, "Your family's privacy setting changed — try again")
     refreshed_member = await get_member(session, family_id, req.member_id, allow_missing=True)
     if refreshed_member is None:
         raise HTTPException(409, "family member not found")
@@ -554,8 +559,7 @@ async def file_item(
             if event.treatment_cycle_id is not None:
                 raise HTTPException(status.HTTP_409_CONFLICT, TREATMENT_APPOINTMENT)
             if event.supplement_id is not None or (
-                event.event_type in SELF_LOG_REMINDER_TYPES
-                and event.recurrence_interval is not None
+                is_reminder_event(event) and event.recurrence_interval is not None
             ):
                 raise HTTPException(status.HTTP_409_CONFLICT, REMINDER_APPOINTMENT)
     # Record targets: one table at a time — claims, expenses, medications — each the
@@ -763,6 +767,7 @@ async def file_item(
                 event_type=EventType.appointment,
                 scheduled_for=appt.date,
                 scheduled_time=appt.time,
+                timezone=current.user.timezone if appt.time else None,
                 content=EventContent(
                     title=appt.title.strip() or "Appointment", notes=None, location=appt.location
                 ),

@@ -85,6 +85,7 @@ async def _rollup_cells(session, seed, *, samples=None, source="device", family_
         stamp = subset[0].measured_at.isoformat()
         payload = {
             "sum": 70.0 * count,
+            "total": 70.0 * count,
             "min": 70.0,
             "max": 70.0,
             "first": 70.0,
@@ -94,7 +95,7 @@ async def _rollup_cells(session, seed, *, samples=None, source="device", family_
             "min_at": stamp,
             "max_at": stamp,
             "count": count,
-            "v": 3,
+            "v": 4,
             "n_total": count,
             "excluded_unconvertible": 0,
             "units": {"kg": count},
@@ -467,13 +468,6 @@ async def write_stage_import(session, seed):
             row.aad_context("staged_ciphertext"),
             json.dumps(expected).encode(),
         ),
-        writers.EncryptedCell(
-            ImportRun,
-            row.id,
-            "errors_ciphertext",
-            row.aad_context("errors_ciphertext"),
-            b'{"version": 2, "warnings": [], "errors": [], "rejected": [], "issues": []}',
-        ),
     ]
 
 
@@ -715,6 +709,8 @@ async def prepare_share(session, seed):
     cells = await writers.write_record(session, seed)
     seed.rows["share_record"] = cells[0].row_id
     seed.controls.extend(cells)
+    # Sharing refuses to start over a caller's unwritten rows; the worker shares a stored record.
+    await session.flush()
 
 
 async def write_share(session, seed):

@@ -5,10 +5,8 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import com.dossiermd.ui.theme.ThemeMode
 import org.junit.*
 import org.junit.runner.RunWith
@@ -80,7 +78,7 @@ class MeRedesignScreenshotTest {
         compose.capture("screen-me-large-taking")
     }
     @Test fun `Me at 840 runs through the real shell and keeps the Today rail selected`() {
-        val shellToday = LocalDate.now(displayZone())
+        val shellToday = LocalDate.of(2026, 9, 7)
         listOf("weight", "resting_heart_rate", "hrv").forEach { type ->
             val rows = (0..10).map { index ->
                 val date = shellToday.minusDays((10 - index).toLong())
@@ -102,6 +100,8 @@ class MeRedesignScreenshotTest {
                 AuthState.LoggedIn(testSession()),
                 foregroundServices = false,
                 initialDestination = Dest.Me.route,
+                homeToday = { shellToday },
+                nowMillis = { java.time.Instant.parse("2026-09-07T09:00:00Z").toEpochMilli() },
             )
         }
         compose.awaitText("Maya Ellison")

@@ -62,6 +62,7 @@ private struct ConnectionsContent: View {
     @State private var needsStatus = false
     @State private var busy = false
     @State private var error: String?
+    @State private var notKept: String?
     @State private var visible = false
     @State private var operation: Task<Void, Never>?
     @Environment(\.scenePhase) private var scenePhase
@@ -85,6 +86,7 @@ private struct ConnectionsContent: View {
 
         ScreenColumn("Connections") {
             if let error { Text(error).foregroundStyle(Color.brandDestructive).accessibilityAddTraits(.updatesFrequently) }
+            if let notKept { Text(notKept) }
             if manageable {
                 SectionCard("Your connection code") {
                     MutedText(CONNECTION_COPY["share"]!)
@@ -200,6 +202,9 @@ private struct ConnectionsContent: View {
                 IncomingBreakGlassCard(repo: repo, session: session)
             }
         }
+        .onChange(of: notKept) { _, message in
+            if let message { UIAccessibility.post(notification: .announcement, argument: message) }
+        }
         .onChange(of: error) { _, message in
             if let message { UIAccessibility.post(notification: .announcement, argument: message) }
         }
@@ -259,7 +264,8 @@ private struct ConnectionsContent: View {
                 connection: c,
                 onDismiss: { disconnectFor = nil },
                 onConfirm: { mode, revokeShares in
-                    act { _ = try await repo.api.revokeConnection(c.id, mode: mode, revokeShares: revokeShares) }
+                    act({ try await repo.api.revokeConnection(c.id, mode: mode, revokeShares: revokeShares) },
+                        saved: { notKept = linksNotKeptMessage($0.relationships_not_kept ?? 0) })
                     disconnectFor = nil
                 }
             )
@@ -316,19 +322,24 @@ private struct ConnectionsContent: View {
     }
     /// A sharing write waits for a person at the proof prompt, so it passes ``SHARING_WRITE_DEADLINE``;
     /// each send inside `runSharing` keeps the form deadline. Android `ConnectionsScreen.act` has no outer bound.
-    private func act(deadline: TimeInterval = OfflinePolicy.formWriteDeadline, _ block: @escaping @Sendable () async throws -> Void) {
+    private func act<Answer: Sendable>(
+        deadline: TimeInterval = OfflinePolicy.formWriteDeadline,
+        _ block: @escaping @Sendable () async throws -> Answer,
+        saved: @escaping (Answer) -> Void = { _ in }
+    ) {
         guard !busy, currentSession else { return }
         guard !OfflineState.shared.shortCircuit else { error = OFFLINE_WRITE_MESSAGE; return }
         let captured = owner
         let generation = issue.begin(owner: captured)
-        busy = true; error = nil
+        busy = true; error = nil; notKept = nil
         operation = Task { @MainActor in
             defer {
                 if currentSession, issue.isCurrent(owner: captured, generation: generation) { busy = false; operation = nil }
             }
             do {
-                try await boundedFormWrite(deadline: deadline, block)
+                let answer = try await boundedFormWrite(deadline: deadline, block)
                 guard currentSession, issue.isCurrent(owner: captured, generation: generation), !Task.isCancelled else { return }
+                saved(answer)
                 requestCode = ""; refresh += 1
             } catch {
                 guard currentSession, issue.isCurrent(owner: captured, generation: generation), !Task.isCancelled else { return }
@@ -669,6 +680,19 @@ private struct ConnHeader: View {
     }
 }
 
+// What keeping a disconnected family's people could not keep.
+// TWIN: web lib/disconnect.ts ↔ Android ui/ConnectionsScreen.kt. Change together.
+func keptNamesNote(_ family: String) -> String {
+    "A name we can't read becomes \"Relative from \(family)\" until you change it."
+}
+
+/// Nil when every family link came along.
+func linksNotKeptMessage(_ count: Int) -> String? {
+    count > 0
+        ? "\(count) family \(count == 1 ? "link" : "links") couldn't be kept. Check how the people in your tree are related."
+        : nil
+}
+
 /**
  * Disconnect from an accepted connection, with a choice — PRESERVE (copy their
  * people into your tree as managed members so the family history survives) or
@@ -701,7 +725,8 @@ struct DisconnectDialog: View {
                     selected: mode == "preserve",
                     title: "Keep their people in my tree",
                     body: "Copy \(connection.other_family_name)'s relatives into your tree as " +
-                        "managed people, so your family history survives.",
+                        "managed people, so your family history survives. " +
+                        keptNamesNote(connection.other_family_name),
                     onClick: { mode = "preserve" }
                 )
                 DisconnectOption(

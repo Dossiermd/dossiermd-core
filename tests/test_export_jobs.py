@@ -32,6 +32,7 @@ from app.services import export_jobs
 from app.services.archive_import import InvalidPeriodArchive, UnsupportedArchive
 from app.services.blobstore import BlobNotFound, FsBlobStore, S3BlobStore
 from tests.account_acceptance import valid_acceptance
+from tests.archive_helpers import archive_manifest
 from tests.recent_auth_cases import clock, egress_actor, proof_headers, receipt_store  # noqa: F401
 from tests.test_scaling_blobstore import _FakeS3Client
 
@@ -560,7 +561,7 @@ async def test_import_source_delete_failure_does_not_replay(client, monkeypatch,
                 )
             )
             assert receipt is not None
-            return job, counts, (receipt.id, receipt.fingerprint, receipt.last_imported_at)
+            return job, counts, (receipt.id, receipt.fingerprint)
 
     job, counts, receipt = await saved_state()
     ref = job.artifact_ref
@@ -752,7 +753,7 @@ async def test_archive_downloads_encode_producer_names_only(client):
         f"/families/{unit_id}/archive",
         headers={
             **await proof_headers(client, _auth(token), unit_id),
-            "X-Archive-Passphrase": "correct horse battery",
+            "X-Archive-Passphrase": "correct-horse-battery",
         },
     )
     assert check(wrapped, "archive") == archive_name + ".enc"
@@ -959,9 +960,7 @@ def _zip(files: dict[str, str]) -> bytes:
     return buf.getvalue()
 
 
-_V2_MANIFEST = json.dumps(
-    {"format": "dossiermd.archive.v2", "schema_version": 1, "family": {"id": str(uuid.uuid4())}}
-)
+_MANIFEST = json.dumps(archive_manifest())
 
 
 @pytest.mark.asyncio
@@ -970,17 +969,20 @@ _V2_MANIFEST = json.dumps(
     [
         (b"Alex's notes, not a zip", "archive_invalid"),
         (_zip({"data/members.json": "[]"}), "archive_invalid"),
-        (_zip({"manifest.json": _V2_MANIFEST, "data/members.json": "{Alex"}), "archive_invalid"),
+        (_zip({"manifest.json": _MANIFEST, "data/members.json": "{Alex"}), "archive_invalid"),
         (
             _zip({"manifest.json": '{"format": "someone.else.export", "schema_version": 1}'}),
             "archive_unsupported",
         ),
-        (
-            _zip({"manifest.json": '{"format": "dossiermd.archive.v2", "schema_version": 999}'}),
-            "archive_unsupported",
+        *(
+            (
+                _zip({"manifest.json": json.dumps(archive_manifest(schema_version=version))}),
+                "archive_unsupported",
+            )
+            for version in (5, 999)
         ),
     ],
-    ids=["not-a-zip", "no-manifest", "bad-json", "foreign-format", "newer-schema"],
+    ids=["not-a-zip", "no-manifest", "bad-json", "foreign-format", "older-schema", "newer-schema"],
 )
 async def test_a_bad_or_unsupported_archive_stores_its_own_code(client, source, code):
     # A user-correctable import failure is its own fixed code, never exception text.
@@ -1152,9 +1154,7 @@ def test_every_export_job_error_writer_is_reviewed():
     writers = []
     for path in sorted((_ROOT / "app").rglob("*.py")):
         text = path.read_text()
-        if path.name == "route_policy.py" or (
-            "export_jobs" not in text and "ExportJob" not in text
-        ):
+        if "export_jobs" not in text and "ExportJob" not in text:
             continue
         for line in text.splitlines():
             match = _ERROR_WRITER.search(line)
@@ -1171,6 +1171,7 @@ def test_every_export_job_error_writer_is_reviewed():
         ("app/services/export_jobs.py", "BUILD_BUSY_ERROR"),
         ("app/services/export_jobs.py", "("),  # export_authorization_changed / POLICY_DENIED
         ("app/services/recovery/registry.py", "RECOVERY_CANCELLED, expires_at=past),"),
+        ("app/services/recovery/registry.py", '"failed",'),  # a family_key_changes row, no job
     ]
 
 

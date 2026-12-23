@@ -131,7 +131,7 @@ Workflow: [backend-pg-security.yml](gh:.github/workflows/backend-pg-security.yml
 - **Scope:** runs whenever the backend runs its full suite; a pull request that selects only the
   client-reading test files skips it.
 
-- **Runs:** on a real PostgreSQL 16 (the pgvector image) and a real Redis, after `python -m app.cli migrate`:
+- **Runs:** on a real PostgreSQL 16 and a real Redis, after `python -m app.cli migrate`:
   the tests marked `pg_race`, `foundation_redis`, `security_foundation` and `parser_runtime`. They
   cover synchronised PostgreSQL race interleavings, Redis admission scripts, route-policy
   evidence, migration proofs and the isolated document parser runtime. The selection is split
@@ -153,17 +153,20 @@ Workflow: [android.yml](gh:.github/workflows/android.yml).
   `app/services/health_import.py`, `app/services/integration_registry.py`) or the Android
   workflows.
 - **Runs:** [scripts/check_kotlin_sources.py](gh:scripts/check_kotlin_sources.py) (package matches folder,
-  no binary bytes, no logcat in shipped code, no default lambda that uses another parameter),
+  no binary bytes, no logcat in shipped code, no default lambda that uses another parameter, no dialog,
+  sheet or menu the app lock cannot hide, no Gson but the app's own),
   [scripts/check_android_dtos.py](gh:scripts/check_android_dtos.py) (no hand-written DTO field the
-  contract dropped), then parallel Gradle jobs on JDK 21: `lintDebug`, `assembleDebug` (the
-  debug build of the phone and watch apps), and the JVM unit tests (including `TwinLogicTest`)
+  contract dropped), [scripts/check_android_routes.py](gh:scripts/check_android_routes.py) (no
+  endpoint the contract lacks), then parallel Gradle jobs on JDK 21: `lintDebug`, `assembleDebug
+  assembleRelease` (the phone and watch apps, the release ones shrunk by R8; their R8 mapping
+  files are kept as an artifact), and the JVM unit tests (including `TwinLogicTest`)
   with the screenshot tests against the committed goldens (`verifyRoborazziDebug`), split by test
   class into six jobs with `-Pdm.testShard=N/6`. A last job merges the shards' coverage data into
   one JaCoCo report. Every Gradle run but the tests' uses the build cache, which `cache-warm.yml` keeps filled
   from the default branch. Every run checks the libraries it downloads against the SHA-256 in
   [android/gradle/verification-metadata.xml](gh:android/gradle/verification-metadata.xml).
-- **Run locally:** `./gradlew lintDebug createDebugUnitTestCoverageReport assembleDebug verifyRoborazziDebug`
-  in `android/` (without `-Pdm.testShard` every test class runs), and the two Python scripts from
+- **Run locally:** `./gradlew lintDebug createDebugUnitTestCoverageReport assembleDebug assembleRelease verifyRoborazziDebug`
+  in `android/` (without `-Pdm.testShard` every test class runs), and the three Python scripts from
   the repository root.
 
 ### iOS
@@ -189,7 +192,9 @@ both called from `ci.yml`, on macOS runners.
     ([ios_test_report.py](gh:scripts/ios_test_report.py)) gives the test counts, names any failure
     that is not in [known-test-failures.txt](gh:ios/known-test-failures.txt) apart from the known
     ones, lists listed tests that now pass, and shows per-target coverage. Any failing test fails
-    the job, and so does a listed test that passes.
+    the job, and so does a listed test that passes. After a crash or a timeout Xcode can drop test
+    classes it had queued, so the job compares the results with the tests in the bundle and runs
+    those once more. A test that still has no result is named and fails the job.
   - **iOS (build)** blocks a merge through **CI passed**. The unit-test lane does not yet: it joins
     **CI passed** when the known-failures list is empty.
   - The UI tests (`DossierMDUITests`) are compiled but not run: they need a live server and a

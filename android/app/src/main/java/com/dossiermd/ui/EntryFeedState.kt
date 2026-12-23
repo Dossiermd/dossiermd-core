@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.dossiermd.data.*
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.ui.theme.Tone
 import com.google.gson.Gson
@@ -205,7 +206,7 @@ private val QUEUED_KINDS: Map<String, QueuedKind> = listOf(
 internal fun projectQueuedEntries(
     pending: List<OfflineQueue.PendingWrite>, session: Session, regimens: Map<String, SupplementOut>,
 ): PendingFeedProjection {
-    val gson = Gson()
+    val gson = AppGson
     var undisplayed = 0
     val stranded = mutableListOf<UndisplayedRefusal>()
 
@@ -296,6 +297,8 @@ internal data class QueuedWrite<T>(
     /** Copy [OfflineQueue.PendingWrite.willReplay]; never infer it from refusal status.
      *  TWIN: iOS Data/Offline/PendingProjection.swift keeps PendingWrite itself. */
     val willReplay: Boolean,
+    /** The entry a sealed journal body is bound to ([OfflineQueue.PendingWrite.sealedEntryId]). */
+    val sealedEntryId: String? = null,
 ) {
     val id: String get() = "queued:$idempotencyKey"
     val statusLabel: String get() = if (failureStatus != null) "Needs review" else "Queued"
@@ -305,14 +308,14 @@ internal data class QueuedWrite<T>(
 private inline fun <reified T> queuedWrites(
     pending: List<OfflineQueue.PendingWrite>, kind: String, familyId: String,
 ): List<QueuedWrite<T>> {
-    val gson = Gson()
+    val gson = AppGson
     return pending.filter { it.kind == kind && it.familyId == familyId }.mapNotNull { w ->
         // Gson answers a literal `null` body — or an unparseable one — with null, and every caller
         // then reads a field off it. A body we cannot decode stays in the durable queue for its
         // normal replay policy rather than crashing the list that is merging it.
         val body = runCatching { gson.fromJson(w.bodyJson, T::class.java) }.getOrNull()
             ?: return@mapNotNull null
-        QueuedWrite(w.idempotencyKey, w.capturedAtEpochMs, w.failureStatus, body, willReplay = w.willReplay)
+        QueuedWrite(w.idempotencyKey, w.capturedAtEpochMs, w.failureStatus, body, willReplay = w.willReplay, sealedEntryId = w.sealedEntryId)
     }
 }
 

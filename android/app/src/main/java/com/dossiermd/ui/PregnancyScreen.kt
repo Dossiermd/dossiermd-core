@@ -25,6 +25,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.key
+import com.dossiermd.data.AppGson
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ListReadError
 import com.dossiermd.ui.design.SectionReadError
@@ -627,7 +628,7 @@ private fun KickCounterCard(nowMillis: () -> Long, write: FormWriteState, onSave
     var startedAt by remember { mutableStateOf<Long?>(null) }
     var count by remember { mutableStateOf(0) }
     // The frozen session while its save is in flight or unresolved; the timer stops on it.
-    val pending = write.snapshot?.decoded<PregnancyLogCreate>()
+    val pending = write.snapshot?.decoded<PregnancyLogCreate>()?.takeIf { it.started_at == startedAt?.let(::isoOf) }
     val locked = write.editsLocked
     val now = rememberTicker(startedAt != null && pending == null, nowMillis)
 
@@ -647,12 +648,12 @@ private fun KickCounterCard(nowMillis: () -> Long, write: FormWriteState, onSave
                 MutedText("kicks · ${clock(elapsed)}")
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = !locked, onClick = { count += 1 }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Record a kick") }
+                Button(enabled = !locked && pending == null, onClick = { count += 1 }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Record a kick") }
                 OutlinedButton(
                     enabled = !locked,
                     onClick = {
                         onSave(
-                            PregnancyLogCreate(
+                            pending ?: PregnancyLogCreate(
                                 pregnancy_id = "", // filled by caller
                                 kind = "kick_session",
                                 started_at = isoOf(start),
@@ -665,11 +666,18 @@ private fun KickCounterCard(nowMillis: () -> Long, write: FormWriteState, onSave
                     shape = RoundedCornerShape(12.dp),
                 ) { Text(if (write.busy) "Saving…" else "Finish & save") }
             }
-            FormActionMessage(write.error, onRetry = write.retryAction,
-                failureRevision = write.failureRevision, onStartNewAfterReview = write.startNewAction)
             // An unresolved session cannot be dropped and re-timed; only a review starts a new one.
-            if (write.snapshot == null) TextButton(onClick = { startedAt = null; count = 0 }) { Text("Cancel") }
+            // One that was refused is saved nowhere, so it can be.
+            if (!locked) TextButton(onClick = {
+                // A refused session from before this count is not this one, and keeps its Retry.
+                if (pending != null) write.clear()
+                startedAt = null; count = 0
+            }) {
+                Text(if (pending == null) "Cancel" else "Discard session")
+            }
         }
+        FormActionMessage(write.error, onRetry = write.replayAction,
+            failureRevision = write.failureRevision, onStartNewAfterReview = write.startNewAction)
     }
 }
 
@@ -677,7 +685,8 @@ private fun KickCounterCard(nowMillis: () -> Long, write: FormWriteState, onSave
 private fun ContractionTimerCard(logs: List<PregnancyLogOut>, nowMillis: () -> Long, write: FormWriteState,
     onSave: (PregnancyLogCreate, onSaved: () -> Unit) -> Unit) {
     var startedAt by remember { mutableStateOf<Long?>(null) }
-    val pending = write.snapshot?.decoded<PregnancyLogCreate>()
+    // The stopped contraction, frozen the same way.
+    val pending = write.snapshot?.decoded<PregnancyLogCreate>()?.takeIf { it.started_at == startedAt?.let(::isoOf) }
     val locked = write.editsLocked
     val now = rememberTicker(startedAt != null && pending == null, nowMillis)
     val stats = remember(logs) { contractionStats(logs) }
@@ -694,7 +703,7 @@ private fun ContractionTimerCard(logs: List<PregnancyLogOut>, nowMillis: () -> L
                 Text(clock(elapsed), style = MaterialTheme.typography.headlineMedium.tabular(), fontWeight = FontWeight.Bold)
                 OutlinedButton(enabled = !locked, shape = RoundedCornerShape(12.dp), onClick = {
                     onSave(
-                        PregnancyLogCreate(
+                        pending ?: PregnancyLogCreate(
                             pregnancy_id = "", // filled by caller
                             kind = "contraction",
                             started_at = isoOf(start),
@@ -703,8 +712,9 @@ private fun ContractionTimerCard(logs: List<PregnancyLogOut>, nowMillis: () -> L
                     ) { startedAt = null }
                 }) { Text(if (write.busy) "Saving…" else "Stop") }
             }
+            if (pending != null && !locked) TextButton(onClick = { write.clear(); startedAt = null }) { Text("Discard") }
         }
-        FormActionMessage(write.error, onRetry = write.retryAction,
+        FormActionMessage(write.error, onRetry = write.replayAction,
             failureRevision = write.failureRevision, onStartNewAfterReview = write.startNewAction)
         if (stats.count > 0) {
             Column(
@@ -902,7 +912,7 @@ private fun ReviewPregnancySession(repo: DossierMDRepository, fid: String,
     refused: com.dossiermd.data.offline.OfflineQueue.PendingWrite,
     onDismiss: () -> Unit, onSaved: (CaptureReceipt) -> Unit,
 ) {
-    val original = remember(refused.idempotencyKey) { com.google.gson.Gson().fromJson(refused.bodyJson, PregnancyLogCreate::class.java) }
+    val original = remember(refused.idempotencyKey) { AppGson.fromJson(refused.bodyJson, PregnancyLogCreate::class.java) }
     fun local(iso: String) = java.time.Instant.ofEpochMilli(measuredMillis(iso)).atZone(displayZone())
     val start = local(original.started_at)
     val end = local(original.ended_at ?: original.started_at)
@@ -919,9 +929,7 @@ private fun ReviewPregnancySession(repo: DossierMDRepository, fid: String,
     val started = if (startTime.isBlank() || (startDate == start.toLocalDate().toString() && startTime == start.toLocalTime().toString().take(5))) original.started_at else episodeWindow(startDate, startTime, null).first
     val ended = if (endTime.isBlank() || (endDate == end.toLocalDate().toString() && endTime == end.toLocalTime().toString().take(5))) original.ended_at else episodeWindow(endDate, endTime, null).first
     val valid = timesPresent && measuredMillis(ended ?: started) >= measuredMillis(started) && (original.kind != "kick_session" || (count.toIntOrNull() ?: 0) > 0)
-    var confirmLeave by remember { mutableStateOf(false) }
-    FormLeaveConfirmation(confirmLeave, onKeep = { confirmLeave = false }, onLeave = { confirmLeave = false; onDismiss() })
-    val close = { if (!write.busy) { if (write.snapshot != null) confirmLeave = true else onDismiss() } }
+    val close = leaveGuard(write, busy = write.busy, onDismiss = onDismiss)
     com.dossiermd.ui.design.FormDialog(onDismissRequest = close, title = { Text("Review session") },
         confirmButton = { Button(enabled = !locked && valid, onClick = {
             if (!valid || locked) return@Button

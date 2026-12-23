@@ -7,7 +7,7 @@ export function browserCredentials(setting: unknown): "same-origin" | "include" 
   if (setting === "include") return "include";
   throw new Error("VITE_BROWSER_CREDENTIALS must be same-origin or include");
 }
-export type BrowserState = "checking" | "signed_out" | "unverified" | "active" | "recovery_pending" | "capability_blocked" | "logout_pending" | "migration_unavailable" | "cookies_blocked";
+export type BrowserState = "checking" | "signed_out" | "unverified" | "active" | "recovery_pending" | "capability_blocked" | "logout_pending" | "cookies_blocked";
 export interface BrowserAccess {
   transport: "browser"; token_type: "bearer"; access_token: string; session_id: string;
   refresh_generation: number; session_expires_at: string; idle_expires_at: string;
@@ -27,7 +27,7 @@ export function isSigninNoSession(value: unknown): value is SigninNoSession {
 interface Context { context_id: string; epoch: number }
 interface SigninPending {
   realm: Realm; context_id: string; expected_epoch: number; operation_id: string;
-  reason: "signin" | "migration"; reserved_epoch: number | null; boundary_nonce: string | null;
+  reserved_epoch: number | null; boundary_nonce: string | null;
 }
 interface RefreshPending extends Context { realm: Realm; session_id: string | null; generation: number | null; request_id: string }
 interface RefreshCompleted extends Context { realm: Realm; session_id: string; generation: number; request_id: string }
@@ -52,11 +52,12 @@ export interface BrowserSessionCoordinator {
    *  the answer (a factor change nests it as ``.session``; a password change is the session). The
    *  original answer is returned only after that session published. */
   credentialChange<T>(send: (owner: BrowserOwner, signal: AbortSignal) => Promise<T>, session?: (result: T) => unknown): Promise<T>;
-  /** A password change. Its ID is stored before ``send`` runs, so when the answer is lost the next
-   *  refresh asks what became of it: the server hands this tab the session the change issued, or
-   *  rules the change out (`PasswordNotChangedError`). Still unreachable: the original error. */
-  passwordChange(send: (owner: BrowserOwner, signal: AbortSignal, changeId: string) => Promise<unknown>): Promise<void>;
-  /** A password change of this session has no known outcome yet. */
+  /** A credential change that survives a lost answer. Its ID is stored before ``send`` runs, so the
+   *  next refresh asks what became of it: the server hands this tab the session the change issued
+   *  (`undefined`: saved, but its answer is gone), or rules the change out (`ChangeNotSavedError`
+   *  with ``notSaved``). Still unreachable: the original error. */
+  recoverableChange<T>(send: (owner: BrowserOwner, signal: AbortSignal, changeId: string) => Promise<T>, notSaved: string, session?: (result: T) => unknown): Promise<T | undefined>;
+  /** Such a change of this session has no known outcome yet. */
   changePending(): boolean;
   reconcile(): Promise<void>; dispose(): void;
   acknowledgeRecovery(): void;
@@ -67,7 +68,6 @@ export const BROWSER_RECOVERY_COPY = {
   capability_blocked: "Update your browser or allow site storage to sign in securely.",
   cookies_blocked: "Allow cookies for this site to stay signed in.",
   logout_pending: "Signed out on this browser. We couldn't reach DossierMD to end the server session. We'll retry when you're connected.",
-  migration_unavailable: "Sign in again when you're connected. Your saved records are safe.",
 } as const;
 export function browserRecoveryMessage(state: BrowserState): string | null {
   return state in BROWSER_RECOVERY_COPY ? BROWSER_RECOVERY_COPY[state as keyof typeof BROWSER_RECOVERY_COPY] : null;
@@ -88,15 +88,9 @@ export function newBrowserOperationId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
-export function takeLegacyTokens(storage: Storage, realm: Realm): { refresh_token: string } | null {
-  if (realm === "admin") { storage.removeItem("mm_admin_access"); storage.removeItem("mm_admin_refresh"); return null; }
-  let raw: string | null = null;
-  try { raw = storage.getItem("mm-tokens"); } finally { storage.removeItem("mm-tokens"); }
-  try {
-    const value: unknown = raw === null ? null : JSON.parse(raw);
-    if (record(value) && typeof value.refresh_token === "string" && value.refresh_token.length > 0) return { refresh_token: value.refresh_token };
-  } catch { /* No rejected value is retained or logged. */ }
-  return null;
+/** The sign-in credentials older builds kept in web storage. Never read, only deleted. */
+export function clearStoredTokens(storage: Storage, realm: Realm): void {
+  for (const name of realm === "admin" ? ["mm_admin_access", "mm_admin_refresh"] : ["mm-tokens"]) storage.removeItem(name);
 }
 export type AuthMessage = { version: 1; realm: Realm; event_id: string; boundary_nonce: string | null } &
   ({ kind: "boundary" } | { kind: "sync"; context_id: string; epoch: number; session_id: string; generation: number } | { kind: "refresh"; context_id: string; epoch: number; session: BrowserAccess });
@@ -125,9 +119,8 @@ export class BrowserSessionError extends Error {
 /** TWIN: Android `ui/Screens.kt` `PASSWORD_NOT_CHANGED` ↔ iOS `Screens/AccountDialogs.swift`. */
 export const PASSWORD_NOT_CHANGED = "Your password wasn't changed. Check your connection and try again.";
 /** The server never saved the change, and now never will. */
-export class PasswordNotChangedError extends Error {
+export class ChangeNotSavedError extends Error {
   readonly nothingSent = true;
-  constructor() { super(PASSWORD_NOT_CHANGED); }
 }
 /** DossierMD's own refusal of a change: nothing was saved. A 401 is none, because the session a
  *  committed change replaced answers 401 too. */
@@ -146,8 +139,6 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
   let context: Context | null = null;
   let identity = 0;
   let boundary: string | null = null;
-  let capturedBoundary: string | null = null;
-  let legacy: { refresh_token: string } | null = null;
   let status: BrowserState = "checking";
   let recoveryPending = false;
   let disposed = false;
@@ -188,7 +179,7 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
     return v as T;
   }
   const signinPending = () => get<SigninPending>("signin", (v) => uuid(v.context_id) && integer(v.expected_epoch) && operation(v.operation_id) &&
-    (v.reason === "signin" || v.reason === "migration") && (v.reserved_epoch === null || integer(v.reserved_epoch)) && nonce(v.boundary_nonce));
+    (v.reserved_epoch === null || integer(v.reserved_epoch)) && nonce(v.boundary_nonce));
   const refreshPending = () => get<RefreshPending>("refresh", (v) => uuid(v.context_id) && integer(v.epoch) && operation(v.request_id) &&
     (v.session_id === null || uuid(v.session_id)) && (v.generation === null || integer(v.generation)));
   function refreshCompleted(): RefreshCompleted | null {
@@ -228,7 +219,7 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
         // A sibling signing out too would repeat a request aborted here. Let this one finish, but
         // briefly: a stalled request must leave the sibling time for its own attempt.
         for (const c of controllers) if (c.signal === signingOut) setTimeout(() => c.abort(), 1_000);
-        boundary = durable; legacy = null; clear(signingOut); retireCompleted(); setState("signed_out");
+        boundary = durable; clear(signingOut); retireCompleted(); setState("signed_out");
       }
       return true;
     } catch { blocked(); return false; }
@@ -239,7 +230,7 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
   }
   function end(preserve?: AbortSignal) {
     clear(preserve);
-    boundary = crypto.randomUUID(); legacy = null;
+    boundary = crypto.randomUUID();
     try { retireCompleted(); storage.setItem(config.boundaryKey, boundary); broadcast({ kind: "boundary" }); }
     catch { blocked(); }
     if (status !== "capability_blocked") setState("signed_out");
@@ -321,7 +312,7 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
     const next: BrowserOwner = { ...session, context_id: ctx.context_id, epoch: ctx.epoch, boundary_nonce: mine, identity: localIdentity };
     if (owner && !mayPublish(owner, next) && !(replacement && owner.context_id === next.context_id && owner.epoch === next.epoch && owner.session_id !== next.session_id)) throw new Error("Session superseded");
     retireCompleted(ctx, next);
-    retryFailure = null; owner = next; context = ctx; legacy = null; setState("active");
+    retryFailure = null; owner = next; context = ctx; setState("active");
     // Explicitly allowlist: recovery material from a registration never leaves its tab.
     broadcast({ kind: "refresh", context_id: ctx.context_id, epoch: ctx.epoch, session });
     return next;
@@ -348,8 +339,6 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
     put("refresh-completed", { realm: config.realm, context_id: ctx.context_id, epoch: ctx.epoch,
       session_id: published.session_id, generation: published.refresh_generation, request_id: pending.request_id } satisfies RefreshCompleted);
     remove("refresh", pending.request_id);
-    const signin = signinPending();
-    if (signin?.reason === "migration" && signin.context_id === ctx.context_id && (signin.reserved_epoch ?? signin.expected_epoch + 1) === ctx.epoch && signin.boundary_nonce === mine) remove("signin", signin.operation_id);
   }
   async function reserve(pending: SigninPending, signal: AbortSignal, mine: string | null, localIdentity: number): Promise<SigninReservation> {
     const result = await post("/browser-context", { action: "begin_signin", expected_epoch: pending.expected_epoch, operation_id: pending.operation_id }, pending.expected_epoch, signal);
@@ -381,21 +370,16 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
   }
   const dropSignin = (id: string) => { remove("signin", id); if (reservation?.operation_id === id) reservation = null; };
   /** `cookieOnly` asks only whether the cookie is signed in: a sign-in left half done is ignored, not removed. */
-  async function resumeMigrationLocked(signal: AbortSignal, mine: string | null, localIdentity: number, cookieOnly = false): Promise<void> {
+  async function resumeLocked(signal: AbortSignal, mine: string | null, localIdentity: number, cookieOnly = false): Promise<void> {
     await drainLogout(signal); check(mine, localIdentity);
     const ctx = await readContext(signal); check(mine, localIdentity); context = ctx;
     let intent = signinPending();
     // The server replaces a context it no longer knows (a reset or restored database). Work
     // reserved against the old one can never complete, so it must not hold up this one.
     if (intent && intent.context_id !== ctx.context_id) { dropSignin(intent.operation_id); intent = null; }
-    if (cookieOnly && intent?.reason === "signin") intent = null;
     const orphan = refreshPending();
     if (orphan && orphan.context_id !== ctx.context_id) remove("refresh", orphan.request_id);
-    if (intent && (intent.boundary_nonce !== mine || intent.reason !== "migration" ||
-      (intent.reserved_epoch !== null ? intent.reserved_epoch !== ctx.epoch : ctx.epoch !== intent.expected_epoch && ctx.epoch !== intent.expected_epoch + 1))) {
-      legacy = null; setState("unverified"); return;
-    }
-    const savedRefresh = refreshPending();
+    if (intent && !cookieOnly) { setState("unverified"); return; }
     try {
       await refreshLocked(ctx, signal, mine, localIdentity);
       return; // A verified cookie always wins; it cannot reserve a new epoch.
@@ -406,37 +390,14 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
           const verified = await readContext(signal); check(mine, localIdentity);
           if (verified.context_id !== ctx.context_id) { setState("cookies_blocked"); return; }
         }
-        setState(legacy ? "migration_unavailable" : "unverified"); return;
+        setState("unverified"); return;
       }
       if (owner) { end(); return; }
       // A rejected ownerless cookie probe is not a PHI boundary.
       const pending = refreshPending();
-      if ((!intent || !savedRefresh) && pending?.context_id === ctx.context_id) remove("refresh", pending.request_id);
+      if (pending?.context_id === ctx.context_id) remove("refresh", pending.request_id);
     }
-    if (!legacy || mine !== capturedBoundary || config.realm !== "user") {
-      setState(intent ? "migration_unavailable" : "signed_out"); return;
-    }
-    if (!intent) {
-      // Confirm that the freshly written context cookie is readable before issuance.
-      const verified = await readContext(signal); check(mine, localIdentity);
-      if (verified.context_id !== ctx.context_id || verified.epoch !== ctx.epoch) { setState("cookies_blocked"); return; }
-      intent = { realm: config.realm, context_id: ctx.context_id, expected_epoch: ctx.epoch, operation_id: newBrowserOperationId(),
-        reason: "migration", reserved_epoch: null, boundary_nonce: mine };
-      put("signin", intent);
-    }
-    try {
-      const reserved = intent.reserved_epoch === null ? await reserve(intent, signal, mine, localIdentity) :
-        { context_id: intent.context_id, epoch: intent.reserved_epoch, operation_id: intent.operation_id, boundary_nonce: mine };
-      check(mine, localIdentity);
-      let pending = refreshPending();
-      if (pending && (pending.context_id !== reserved.context_id || pending.epoch !== reserved.epoch)) throw new Error("Migration superseded");
-      if (!pending) { pending = { realm: config.realm, context_id: reserved.context_id, epoch: reserved.epoch, session_id: null, generation: null, request_id: newBrowserOperationId() }; put("refresh", pending); }
-      const result = await post("/legacy-exchange", { legacy_refresh_token: legacy.refresh_token, request_id: pending.request_id }, reserved.epoch, signal);
-      publish(result, reserved, mine, localIdentity); remove("refresh", pending.request_id); remove("signin", intent.operation_id);
-    } catch (e) {
-      if (terminal(e)) { legacy = null; remove("signin", intent.operation_id); }
-      if (identity === localIdentity) setState("migration_unavailable");
-    }
+    setState("signed_out");
   }
   function bootstrap(): Promise<void> {
     if (bootFlight) return bootFlight;
@@ -445,8 +406,8 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
     const mine = boundary; const localIdentity = identity;
     const flight = locked(async (signal) => {
       checkWithoutLogout();
-      await resumeMigrationLocked(signal, mine, localIdentity);
-    }).catch(() => { if (identity === localIdentity && status !== "capability_blocked") setState(logoutPending() ? "logout_pending" : legacy ? "migration_unavailable" : "unverified"); }).finally(() => { if (bootFlight === flight) bootFlight = null; });
+      await resumeLocked(signal, mine, localIdentity);
+    }).catch(() => { if (identity === localIdentity && status !== "capability_blocked") setState(logoutPending() ? "logout_pending" : "unverified"); }).finally(() => { if (bootFlight === flight) bootFlight = null; });
     function checkWithoutLogout() { if (disposed || !syncBoundary() || mine !== boundary || identity !== localIdentity) throw new Error("Session changed"); }
     bootFlight = flight; return flight;
   }
@@ -458,7 +419,7 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
       if (onlyWhenSignedOut) {
         if (!syncBoundary()) throw new Error(BROWSER_RECOVERY_COPY.capability_blocked);
         mine = boundary; localIdentity = identity;
-        if (!owner) await resumeMigrationLocked(signal, mine, localIdentity, true);
+        if (!owner) await resumeLocked(signal, mine, localIdentity, true);
         if (owner) {
           // The cookie proved signed in, so a sign-in left half done had landed: nothing is left to finish.
           const landed = signinPending(); if (landed) dropSignin(landed.operation_id);
@@ -474,7 +435,7 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
       if (ctx.context_id !== verified.context_id || ctx.epoch !== verified.epoch) { setState("cookies_blocked"); throw new Error(BROWSER_RECOVERY_COPY.cookies_blocked); }
       const previous = refreshPending(); if (previous) remove("refresh", previous.request_id);
       const intent: SigninPending = { realm: config.realm, context_id: ctx.context_id, expected_epoch: ctx.epoch,
-        operation_id: newBrowserOperationId(), reason: "signin", reserved_epoch: null, boundary_nonce: mine };
+        operation_id: newBrowserOperationId(), reserved_epoch: null, boundary_nonce: mine };
       put("signin", intent); reservation = await reserve(intent, signal, mine, localIdentity); return reservation;
     });
   }
@@ -593,41 +554,46 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
       return result;
     });
   }
-  async function passwordChange(send: (o: BrowserOwner, signal: AbortSignal, changeId: string) => Promise<unknown>) {
+  async function recoverableChange<T>(send: (o: BrowserOwner, signal: AbortSignal, changeId: string) => Promise<T>, notSaved: string, session?: (result: T) => unknown) {
     // An earlier change with no known outcome is settled first: this one replaces its ID.
     if (changePendingFor(coordinator.snapshot())) await refresh(owner);
     const captured = coordinator.snapshot(); if (!captured) throw new Error("No session");
     if (changePendingFor(captured)) throw new Error("Couldn't verify your session.");
     const change_id = newBrowserOperationId();
     try {
-      await credentialChange((o, signal) => {
+      const result = await credentialChange((o, signal) => {
         put("change", { realm: config.realm, context_id: o.context_id, epoch: o.epoch, change_id } satisfies ChangePending);
         return send(o, signal, change_id);
-      });
+      }, session);
       stored(() => storage.removeItem(key("change")));
+      return result;
     } catch (e) {
       if (identity !== captured.identity) throw e;
       if (refusedChange(e)) { stored(() => storage.removeItem(key("change"))); throw e; }
       const outcome = await refresh(owner);
-      if (identity !== captured.identity || changePendingFor(captured)) throw e;
+      if (identity !== captured.identity || changePendingFor(captured)) {
+        // Unsettled, a 401 must not read as a refusal of what the person typed.
+        throw (e as { status?: unknown } | null)?.status === 401 ? new Error("Couldn't verify your session.") : e;
+      }
       // Settled, by this tab or by another. The same session still running means no change.
       // An answer that names its own wait (a busy security store) keeps its copy.
       const waits = (e as { retryDeadlineEpochSeconds?: unknown } | null)?.retryDeadlineEpochSeconds !== undefined;
-      if (owner?.session_id === captured.session_id) throw outcome === "ok" && !waits ? new PasswordNotChangedError() : e;
+      if (owner?.session_id === captured.session_id) throw outcome === "ok" && !waits ? new ChangeNotSavedError(notSaved) : e;
+      return undefined;
     }
   }
   const reconcile = async () => { if (syncBoundary() && !owner && !disposed) await bootstrap(); };
   const onStorage = () => { syncBoundary(); };
-  const onWake = () => { if (syncBoundary() && (owner || status === "unverified" || status === "checking" || status === "migration_unavailable" || status === "logout_pending")) void reconcile(); };
+  const onWake = () => { if (syncBoundary() && (owner || status === "unverified" || status === "checking" || status === "logout_pending")) void reconcile(); };
   const onVisible = () => { if (document.visibilityState === "visible") onWake(); };
   const coordinator: BrowserSessionCoordinator = { identity: () => { syncBoundary(); return identity; }, snapshot: () => { syncBoundary(); return owner; }, state: () => status,
-    bootstrap, beginSignin, completeSignin, refresh, refreshFailure, logout, credentialChange, passwordChange, changePending: () => changePendingFor(owner) !== null, reconcile, end,
+    bootstrap, beginSignin, completeSignin, refresh, refreshFailure, logout, credentialChange, recoverableChange, changePending: () => changePendingFor(owner) !== null, reconcile, end,
     acknowledgeRecovery: () => { if (syncBoundary() && owner && recoveryPending) { recoveryPending = false; setState("active"); } },
     dispose: () => { disposed = true; abort(); channel?.close(); events.removeEventListener("storage", onStorage); events.removeEventListener("focus", onWake); events.removeEventListener("pageshow", onWake); events.removeEventListener("online", onWake); document.removeEventListener("visibilitychange", onVisible); } };
   try {
     storage = config.storage ?? localStorage;
-    boundary = storage.getItem(config.boundaryKey); capturedBoundary = boundary;
-    legacy = takeLegacyTokens(storage, config.realm); // synchronous deletion, before all async work
+    boundary = storage.getItem(config.boundaryKey);
+    clearStoredTokens(storage, config.realm);
     const probe = `${config.storagePrefix}-probe`; const value = newBrowserOperationId();
     storage.setItem(probe, value); if (storage.getItem(probe) !== value) throw new Error("Storage unavailable"); storage.removeItem(probe);
     locks = config.locks ?? navigator.locks;

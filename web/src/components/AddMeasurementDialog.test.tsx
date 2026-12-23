@@ -335,7 +335,7 @@ describe("AddMeasurementDialog retries", () => {
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     expect(screen.getByLabelText("Notes")).toHaveProperty("value", "Fictional note");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: /Log measurement/ }));
     expect(screen.getByLabelText("Measurement name")).toHaveProperty("value", "Fictional custom");
@@ -882,6 +882,76 @@ describe("keep-open single reading", () => {
     expect(onSaved).toHaveBeenCalledTimes(1);
   });
 
+  const SERVER_NOW = Date.parse("2026-10-14T09:30:00Z");
+  const future = async (loc = ["body", "measured_at"]) => {
+    const { ApiError: Err } = await import("@/lib/api");
+    const refusal = new Err(422, "Value error, measured_at cannot be in the future", [{ loc, msg: "Value error", type: "value_error" }], true);
+    return Object.assign(refusal, { serverTimeMs: SERVER_NOW });
+  };
+
+  it("a fast clock's reading taken now is saved with the server's time, under the same key", async () => {
+    state.createMeasurement.mockRejectedValueOnce(await future()).mockResolvedValueOnce({ id: "r1" });
+    const onOpenChange = vi.fn();
+    open({ defaultMetric: "heart_rate", onOpenChange });
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "70" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(calls()).toHaveLength(2);
+    expect(calls()[0][1].measured_at).toBeTruthy();
+    const { measured_at, ...rest } = calls()[1][1];
+    expect(rest).toEqual({ ...calls()[0][1], measured_at: undefined });
+    expect(Math.abs(Date.parse(measured_at as string) - SERVER_NOW)).toBeLessThan(5_000);
+    expect(keys()[1]).toBe(keys()[0]);
+  });
+
+  it("the reading after a corrected one starts from the server's time", async () => {
+    state.createMeasurement.mockRejectedValueOnce(await future()).mockResolvedValue({ id: "r1" });
+    open({ defaultMetric: "heart_rate" });
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "70" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save & add another" }));
+    await waitFor(() => expect(screen.getByLabelText("Date")).toHaveProperty("value", "2026-10-14"));
+    // The one after that too, though the server took this time as it was.
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "71" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save & add another" }));
+    await waitFor(() => expect(calls()).toHaveLength(3));
+    await waitFor(() => expect(screen.getByLabelText("Value")).toHaveProperty("value", ""));
+    expect(screen.getByLabelText("Date")).toHaveProperty("value", "2026-10-14");
+    // The clock was set right meanwhile: the server takes its time, and the next one follows it.
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-10-15" } });
+    fireEvent.change(screen.getByLabelText("Time"), { target: { value: "08:15" } });
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "72" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save & add another" }));
+    await waitFor(() => expect(screen.getByLabelText("Time")).toHaveProperty("value", "08:16"));
+    expect(screen.getByLabelText("Date")).toHaveProperty("value", "2026-10-15");
+  });
+
+  it("a corrected time whose answer was lost is sent again unchanged", async () => {
+    state.createMeasurement.mockRejectedValueOnce(await future()).mockRejectedValueOnce(new TypeError("lost")).mockResolvedValueOnce({ id: "r1" });
+    open({ defaultMetric: "heart_rate" });
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "70" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(calls()).toHaveLength(3));
+    expect(calls()[2]).toEqual(calls()[1]);
+  });
+
+  it.each([
+    ["a time typed in", ["body", "measured_at"], true],
+    ["another refused field", ["body", "value"], false],
+  ])("never restamps %s", async (_what, loc, typed) => {
+    state.createMeasurement.mockRejectedValueOnce(await future(loc));
+    open({ defaultMetric: "heart_rate" });
+    if (typed) {
+      fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-10-15" } });
+      fireEvent.change(screen.getByLabelText("Time"), { target: { value: "08:15" } });
+    }
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "70" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByRole("alert");
+    expect(screen.queryByText(/Check the date and time set on this device/) !== null).toBe(typed);
+    expect(calls()).toHaveLength(1);
+  });
+
   it("a 422 does not advance, and the correction keeps the key", async () => {
     const { ApiError: Err } = await import("@/lib/api");
     state.createMeasurement.mockRejectedValueOnce(new Err(422, "bad", { code: "x" })).mockResolvedValueOnce({ id: "r1" });
@@ -1139,7 +1209,7 @@ describe("day sheet", () => {
     await screen.findByRole("button", { name: "Retry" });
     expect(calls()).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: /Log measurement/ }));
     expect(within(screen.getByRole("group", { name: "Reading 2" })).getByLabelText("Value")).toHaveProperty("value", "71");
@@ -1196,7 +1266,7 @@ it("a member switch holds unconfirmed day rows for their person, then hands Bob 
   expect(calls()).toHaveLength(2);
   const lostCall = structuredClone(calls()[1]);
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   view.rerender(ui(bob));
   fireEvent.click(screen.getByRole("button", { name: /Log measurement/ }));

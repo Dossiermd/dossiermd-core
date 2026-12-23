@@ -101,15 +101,15 @@ class AuthSession(UUIDPrimaryKey, Base):
     browser_epoch: Mapped[int | None] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     absolute_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    last_refreshed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     idle_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     current_generation: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revocation_reason: Mapped[str | None] = mapped_column(String)
     reuse_alerted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # A password change whose answer may be lost (ADR-0074), on the chain that asked for it.
-    # The hash alone: the client gave that change up. With a replacement: it committed, and the
-    # envelope holds the replacement's first refresh credential, sealed under the change ID.
+    # A change that ends every session and whose answer may be lost (ADR-0074, ADR-0079), on the
+    # chain that asked for it. The hash alone: the client gave that change up. With a replacement:
+    # it committed, and the envelope holds the replacement's first refresh credential, sealed
+    # under the change ID.
     change_id_hash: Mapped[str | None] = mapped_column(String(64))
     replacement_session_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("auth_sessions.id", ondelete="SET NULL"), index=True
@@ -172,46 +172,6 @@ class RefreshCredential(UUIDPrimaryKey, Base):
             name="ck_refresh_credential_accepted_limit",
         ),
         UniqueConstraint("session_id", "generation", name="uq_refresh_credential_generation"),
-    )
-
-
-class LegacyRefreshExchange(UUIDPrimaryKey, Base):
-    __tablename__ = "legacy_refresh_exchanges"
-
-    secret_hash: Mapped[str] = mapped_column(String(64), unique=True)
-    realm: Mapped[str] = mapped_column(String)
-    issuer: Mapped[str] = mapped_column(String)
-    source_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    session_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("auth_sessions.id", ondelete="SET NULL")
-    )
-    exchanged_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    device_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("user_devices.id", ondelete="SET NULL")
-    )
-    device_epoch: Mapped[int | None] = mapped_column(BigInteger)
-    token_version: Mapped[int] = mapped_column(Integer)
-    transport: Mapped[str] = mapped_column(String)
-    browser_context_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("browser_auth_contexts.id", ondelete="SET NULL")
-    )
-    browser_epoch: Mapped[int | None] = mapped_column(BigInteger)
-    admin_install_hash: Mapped[str | None] = mapped_column(String(64))
-    accepted_request_id_hashes: Mapped[list[str]] = mapped_column(
-        JSON().with_variant(JSONB(), "postgresql"), default=list, server_default="[]"
-    )
-    grace_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    retry_envelope: Mapped[bytes | None] = mapped_column(LargeBinary)
-
-    __table_args__ = (
-        CheckConstraint("realm IN ('user', 'admin')", name="ck_legacy_exchange_realm"),
-        CheckConstraint("transport IN ('native', 'browser')", name="ck_legacy_exchange_transport"),
-        CheckConstraint("device_epoch >= 0", name="ck_legacy_exchange_device_epoch"),
-        CheckConstraint("browser_epoch >= 0", name="ck_legacy_exchange_browser_epoch"),
-        CheckConstraint(
-            _AcceptedHashesValid(column("accepted_request_id_hashes")),
-            name="ck_legacy_exchange_accepted_limit",
-        ),
     )
 
 

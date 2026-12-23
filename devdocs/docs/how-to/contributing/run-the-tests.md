@@ -83,7 +83,7 @@ pytest -n 4 -m "timing and not network"
 
 ### The PostgreSQL lane
 
-The `pg` tests need a real PostgreSQL, migrated to head, and a Redis. Use the pgvector image: the baseline migration enables the `vector` extension, though nothing uses it any more.
+The `pg` tests need a real PostgreSQL, migrated to head, and a Redis.
 
 1. Start a throwaway PostgreSQL and Redis on localhost. Use the images pinned in
    `docker-compose.yml`:
@@ -91,7 +91,7 @@ The `pg` tests need a real PostgreSQL, migrated to head, and a Redis. Use the pg
    ```bash
    docker run -d --rm --name dm-test-pg -p 127.0.0.1:5432:5432 \
      -e POSTGRES_USER=dossiermd -e POSTGRES_PASSWORD=dossiermd -e POSTGRES_DB=dossiermd \
-     pgvector/pgvector:pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+     postgres:16-bookworm@sha256:13549a9e842d6c688c77087e518976f54fa998fb961eeb642e9f86ff0af27caa
    docker run -d --rm --name dm-test-redis -p 127.0.0.1:6379:6379 \
      redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
    ```
@@ -231,11 +231,12 @@ purpose, re-record and read every image in the diff before you commit it:
 
 A golden that moved without a change to that screen is a regression.
 
-The gate also runs two stdlib Python checks you can run from the repository root:
+The gate also runs three stdlib Python checks you can run from the repository root:
 
 ```bash
-python3 scripts/check_kotlin_sources.py   # package matches folder, no binary bytes, no logcat or unsafe default lambda in shipped code
+python3 scripts/check_kotlin_sources.py   # package matches folder, no binary bytes, no logcat, unsafe default lambda, dialog outside the app lock or bare Gson in shipped code
 python3 scripts/check_android_dtos.py     # hand-written DTOs still match the API contract
+python3 scripts/check_android_routes.py   # every endpoint the app calls is in the API contract
 ```
 
 ## iOS

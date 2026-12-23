@@ -13,10 +13,9 @@ import hmac
 import logging
 import re
 from dataclasses import dataclass
-from datetime import datetime, timedelta
 from email.utils import parseaddr
 from functools import lru_cache
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -196,8 +195,9 @@ class Settings(BaseSettings):
     # The off-database erasure ledger mirror, used when DM_BLOB_BACKEND=db (fs/s3 use the
     # blob store's `erasure-ledger/` prefix). Mount it as its OWN volume, apart from Postgres.
     erasure_ledger_dir: str = "/var/lib/dossiermd/erasure-ledger"
-    # Every operator backup must expire within this many days.
-    backup_max_days: int = 35  # Documentation-only contract; the infra pipeline enforces expiry.
+    # Every operator backup must expire within this many days. The nightly regional backup
+    # (app/backup/regional.py) deletes its own sets; any other backup needs its own expiry.
+    backup_max_days: int = 35
     audit_retention_days_security: int = 730
     # Off-database audit copy (app/services/audit_sink.py). A bucket turns it on; it stays
     # optional at boot. The bucket must have Object Lock enabled. Requires boto3.
@@ -207,10 +207,6 @@ class Settings(BaseSettings):
     audit_sink_s3_access_key: str | None = None
     audit_sink_s3_secret_key: SecretStr | None = None
     audit_sink_object_lock_days: int = 400
-    # Operator alerts (app/services/security_detection.py): a Slack-compatible webhook and/or
-    # one mailbox. Either, both or neither; every alert is also a security_alert audit row.
-    security_alert_webhook_url: SecretStr | None = None
-    security_alert_email: str = ""
 
     @property
     def audit_sink_enabled(self) -> bool:
@@ -284,7 +280,6 @@ class Settings(BaseSettings):
     # SecretStr so the value can't leak via a Settings repr / traceback / error reporter.
     # The published default is refused at startup in every environment (validate_startup_secrets).
     jwt_secret: SecretStr = SecretStr(PUBLISHED_JWT_SECRET)
-    jwt_algorithm: str = "HS256"
     access_token_ttl_seconds: int = 15 * 60
     refresh_token_ttl_seconds: int = 30 * 24 * 60 * 60
     # Trusted installation configuration, never request Host or database state.
@@ -314,9 +309,6 @@ class Settings(BaseSettings):
     auth_admin_issuer: str = "http://localhost:7402"
     auth_user_audience: str = "dossiermd:development:user"
     auth_admin_audience: str = "dossiermd:development:admin"
-    legacy_refresh_until: datetime | None = None
-    legacy_issuance_cutoff: datetime | None = None
-    legacy_regional_keys_attested: bool = False
     browser_user_origins: list[str] = ["http://localhost:7401", "http://127.0.0.1:7401"]
     # ONE origin: the operator console's passkey RP. It must equal
     # admin_console_origin, so a custom console origin also needs this set explicitly.
@@ -345,18 +337,6 @@ class Settings(BaseSettings):
         value = value.strip()
         if value and not re.fullmatch(r"[vV]?[0-9]{1,6}(\.[0-9]{1,6}){0,3}", value, re.ASCII):
             raise ValueError("must be blank or a version such as 1.4.0")
-        return value
-
-    @field_validator("legacy_refresh_until", "legacy_issuance_cutoff", mode="before")
-    @classmethod
-    def _empty_legacy_deadline(cls, value: Any) -> Any:
-        return None if value == "" else value
-
-    @field_validator("legacy_refresh_until", "legacy_issuance_cutoff")
-    @classmethod
-    def _aware_legacy_deadline(cls, value: datetime | None) -> datetime | None:
-        if value is not None and (value.tzinfo is None or value.utcoffset() is None):
-            raise ValueError("DM_LEGACY_REFRESH_UNTIL must include a timezone.")
         return value
 
     @field_validator("browser_user_origins", "browser_admin_origins")
@@ -407,15 +387,6 @@ class Settings(BaseSettings):
             or not all(loopback(o) for o in self.browser_user_origins + self.browser_admin_origins)
         ):
             raise ValueError("Loopback cookies require development and loopback origins.")
-        if self.legacy_refresh_until and not self.legacy_issuance_cutoff:
-            raise ValueError("DM_LEGACY_REFRESH_UNTIL requires DM_LEGACY_ISSUANCE_CUTOFF.")
-        if self.legacy_issuance_cutoff and self.legacy_refresh_until:
-            if (
-                not self.legacy_issuance_cutoff
-                < self.legacy_refresh_until
-                <= self.legacy_issuance_cutoff + timedelta(days=30)
-            ):
-                raise ValueError("Legacy deadline must follow cutoff by at most 30 days.")
         return self
 
     # --- WebAuthn / passkeys ------------------------------------------------
@@ -775,15 +746,10 @@ class Settings(BaseSettings):
         "http://localhost:7402",
         "http://127.0.0.1:7402",
     ]
-    # Deprecated migration input only; the explicit profile and peers control identity.
-    trust_proxy_headers: bool = False
     # direct = the TCP peer; caddy = the single X-Forwarded-For value from a trusted peer;
     # app_platform = the same, behind a trusted edge that also sets a client-IP header of its
-    # own (DM_CLIENT_IP_HEADER), which must then agree; unverified_proxy = none. One more value
-    # is reserved (refused).
-    client_ip_mode: (
-        Literal["direct", "caddy", "app_platform", "tailnet", "unverified_proxy"] | None
-    ) = None
+    # own (DM_CLIENT_IP_HEADER), which must then agree; unverified_proxy = none.
+    client_ip_mode: Literal["direct", "caddy", "app_platform", "unverified_proxy"] | None = None
     trusted_proxy_peers: Annotated[list[str], NoDecode] = []
     # app_platform only: the name of the edge's own client-IP header. When a request carries
     # it, it must hold exactly one value naming the X-Forwarded-For address. Empty: no check.
@@ -813,8 +779,6 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_client_ip_profile(self) -> Settings:
-        if self.client_ip_mode == "tailnet":
-            raise ValueError("Verified tailnet ingress is deferred; select unverified_proxy.")
         if self.client_ip_header and self.client_ip_mode != "app_platform":
             raise ValueError("DM_CLIENT_IP_HEADER requires app_platform mode.")
         if self.client_ip_mode in ("caddy", "app_platform"):
@@ -827,13 +791,11 @@ class Settings(BaseSettings):
     @property
     def effective_client_ip_mode(
         self,
-    ) -> Literal["direct", "caddy", "app_platform", "tailnet", "unverified_proxy"]:
-        return self.client_ip_mode or ("unverified_proxy" if self.trust_proxy_headers else "direct")
+    ) -> Literal["direct", "caddy", "app_platform", "unverified_proxy"]:
+        return self.client_ip_mode or "direct"
 
     # Public base URL for share links handed to outsiders (e.g. a physician).
     public_base_url: str = ""
-    # Default lifetime for a document share link.
-    share_link_default_days: int = 14
     # Base URL of the web app (SPA), for user-facing links in emails (e.g. invite
     # links). Falls back to public_base_url, then a localhost dev default.
     web_base_url: str = ""
@@ -1321,22 +1283,7 @@ class Settings(BaseSettings):
             "    DM_CLIENT_IP_MODE=unverified_proxy"
         )
         if self.client_ip_mode is None:
-            if self.trust_proxy_headers:
-                problems.append(
-                    "DM_TRUST_PROXY_HEADERS=true requires DM_CLIENT_IP_MODE and "
-                    "DM_TRUSTED_PROXY_PEERS; use unverified_proxy for an unverified relay. "
-                    + profile_guidance
-                )
-            else:
-                problems.append(
-                    "DM_CLIENT_IP_MODE must be selected explicitly. " + profile_guidance
-                )
-        elif self.trust_proxy_headers and self.client_ip_mode == "direct":
-            problems.append(
-                "DM_TRUST_PROXY_HEADERS=true contradicts DM_CLIENT_IP_MODE=direct; "
-                "remove the deprecated flag after selecting the installation profile. "
-                + profile_guidance
-            )
+            problems.append("DM_CLIENT_IP_MODE must be selected explicitly. " + profile_guidance)
         for realm in ("user", "admin"):
             name = f"browser_{realm}_origins"
             origins = getattr(self, name)

@@ -557,7 +557,7 @@ function UpcomingAppointmentsCard({
   // "No upcoming appointments." only from a calendar read that landed — a failed one is not "none".
   const read = readState(events, (rows) =>
     rows
-      .filter((e) => !isReminderEvent(e.event_type) && e.scheduled_for >= td)
+      .filter((e) => !isReminderEvent(e) && e.scheduled_for >= td)
       .sort((a, b) => a.scheduled_for.localeCompare(b.scheduled_for))
       .slice(0, 5),
   );
@@ -684,6 +684,7 @@ function KickCounter({
             <Button
               variant="ghost"
               onClick={() => {
+                save.clear();
                 setStartedAt(null);
                 setCount(0);
               }}
@@ -694,7 +695,7 @@ function KickCounter({
         </div>
       )}
       </fieldset>
-      <FormWriteError id={saveErrorId} write={save} onRetry={save.retry} onStartNewAfterReview={save.startNewAfterReview} />
+      <FormWriteError id={saveErrorId} nothingToCorrect write={save} onRetry={save.retry} onStartNewAfterReview={save.startNewAfterReview} />
     </SectionCard>
   );
 }
@@ -760,7 +761,7 @@ function ContractionTimer({
         </div>
       )}
       </fieldset>
-      <FormWriteError id={saveErrorId} write={save} onRetry={save.retry} onStartNewAfterReview={save.startNewAfterReview} />
+      <FormWriteError id={saveErrorId} nothingToCorrect write={save} onRetry={save.retry} onStartNewAfterReview={save.startNewAfterReview} />
       {stats.count > 0 && (
         <div className="rounded-md border bg-muted/40 p-2 text-sm">
           <p>

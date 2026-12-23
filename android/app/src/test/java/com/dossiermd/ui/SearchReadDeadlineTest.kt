@@ -2,7 +2,6 @@ package com.dossiermd.ui
 
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.dossiermd.data.offline.OfflinePolicy
 import org.junit.After

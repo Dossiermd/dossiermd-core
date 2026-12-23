@@ -189,7 +189,7 @@ fun episodeTriggerCorrelations(
     episodes: List<EpisodeOut>,
     factors: List<Pair<String, Map<String, Double>>>,
 ): List<TriggerCorrelation> {
-    val episodeDays = episodes.map { it.started_at.take(10) }.toSet()
+    val episodeDays = episodes.map(::episodeDay).toSet()
     fun nextDay(day: String): String =
         java.time.LocalDate.parse(day).plusDays(1).toString()
     val out = mutableListOf<TriggerCorrelation>()
@@ -612,9 +612,7 @@ private fun AddEpisodeDialog(
 ) {
     // Every control locks once an attempt is in flight or unresolved; the sheet still scrolls.
     val locked = createWrite?.editsLocked ?: busy
-    var confirmLeave by remember { mutableStateOf(false) }
-    val close = { if (!busy) { if (createWrite?.snapshot != null) confirmLeave = true else onDismiss() } }
-    FormLeaveConfirmation(confirmLeave, onKeep = { confirmLeave = false }, onLeave = { confirmLeave = false; onDismiss() })
+    val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
     val started = initial?.let { java.time.Instant.ofEpochMilli(measuredMillis(it.started_at)).atZone(displayZone()) }
     var kind by remember { mutableStateOf(initial?.kind?.takeIf { k -> EPISODE_KINDS.any { it.first == k } } ?: if (initial == null) "migraine" else "custom") }
     var customKind by remember { mutableStateOf(initial?.kind.orEmpty()) }

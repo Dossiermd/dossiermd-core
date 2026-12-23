@@ -1765,11 +1765,11 @@ private val remindersCalendar = listOf(
             Block.Para(
                 "A reminder is a repeating event that nudges you to log something regularly — a blood-pressure " +
                     "reading, a daily supplement, or last night's sleep. The Reminders tab collects all of yours in " +
-                    "one agenda.",
+                    "one agenda, with your coming appointments.",
             ),
             Block.Steps(
                 listOf(
-                    "Open Reminders (or add an event from the calendar) and choose what you want to be reminded about and for whom.",
+                    "Open Reminders, press Add reminder and choose for whom and what it is for: a medication, an appointment, a measurement or something custom. A medication opens its own schedule, where you set its dose times.",
                     "Set the repeat: every N days, weeks, months or years. For weekly reminders you can also pick specific weekdays — for example Monday, Wednesday and Friday.",
                     "Choose an end condition if you want one: never, stop on a date, or stop after a set number of occurrences.",
                 ),
@@ -1779,7 +1779,7 @@ private val remindersCalendar = listOf(
                     "Logging the thing it's about — a reading, a supplement dose — never resolves or advances the " +
                     "reminder itself: that day's reminder clears on its own once the day's reading (or all of the " +
                     "day's doses) is logged, and the reminder moves on to its next due day by itself, so you rarely " +
-                    "have to dismiss anything by hand.",
+                    "have to dismiss anything by hand. A custom reminder has nothing to log, so mark it done yourself.",
             ),
             Block.Callout(
                 CalloutKind.NOTE,
@@ -2375,6 +2375,53 @@ private val sharing = listOf(
             Block.Action("Open condition hubs", HelpRoutes.HUBS),
         ),
     ),
+    HelpArticle(
+        slug = "break-glass",
+        category = "sharing",
+        title = "Break-glass emergency access",
+        summary = "Let a connected family request an emergency copy of your profile — with a veto window you control.",
+        keywords = listOf("break glass", "emergency", "break-glass", "incapacitated", "next of kin", "veto", "emergency access"),
+        body = listOf(
+            Block.Para(
+                "Break-glass provides delayed emergency access through your connections. You pre-authorise a " +
+                    "connected family to request an emergency copy of a person's profile if you can't respond — and you " +
+                    "choose the family, the sections they can receive, and a veto window before anything is released.",
+            ),
+            Block.Steps(
+                listOf(
+                    "On an accepted connection, under Emergency access, press Grant.",
+                    "Pick whose profile, which sections, a veto window (how long you have to decline a request), and how " +
+                        "long the released link stays valid.",
+                    "Optionally turn on Include private items — otherwise records and documents you marked private stay " +
+                        "out of the emergency report.",
+                ),
+            ),
+            Block.Para(
+                "When the other family requests access, you're notified and can decline during the window. If you " +
+                    "don't, an emergency report link is created and shared with them, and the whole exchange — request, " +
+                    "veto, release — is recorded in your activity log. You can revoke a grant, or the released link, at " +
+                    "any time.",
+            ),
+            Block.Para(
+                "Only an owner or admin of the requesting family can ask for emergency access or receive the released " +
+                    "link. If that link gets lost, they can get a new one while your grant is active and you haven't " +
+                    "revoked or narrowed it — the old link stops working and the expiry doesn't change. Disconnecting the " +
+                    "two families ends emergency access in both directions: released links stop working.",
+            ),
+            Block.Para(
+                "Changing a grant after a link was released: taking out a section, or turning off Include private " +
+                    "items, also ends a released link that included them — you're asked first. Adding sections or " +
+                    "changing the veto window leaves the link as it is. The other family's request history keeps showing " +
+                    "what was actually released.",
+            ),
+            Block.Callout(
+                CalloutKind.NOTE,
+                "Access requires a grant you created in advance, and genetic data is never included in an emergency " +
+                    "report, even with \"include private\" on.",
+            ),
+            Block.Action("Open Connections", HelpRoutes.CONNECTIONS),
+        ),
+    ),
 )
 
 // --- Privacy & security ------------------------------------------------------
@@ -2770,7 +2817,7 @@ private val backupExport = listOf(
                     "people can reach.",
             ),
             Block.Para("An optional archive passphrase protects the downloaded archive; it is separate from your recovery phrase. A forgotten archive passphrase cannot be recovered."),
-            Block.Para("Keep an unprotected ZIP in a secure location for direct offline viewing; the protected download cannot be opened directly in the offline viewer."),
+            Block.Para("The protected download is an encrypted .enc file. To open it, use the unlock page on a computer: it gives you back the ZIP, with no internet and no DossierMD server. Save the page from Your data and keep it with the file."),
             Block.Para("Your server's operator may enable archive upload after the required security checks. It appears only when available to your account."),
             Block.Para("Archive merge is additive and is not encrypted-backup restore."),
             Block.Action("Open Your data", HelpRoutes.YOUR_DATA),

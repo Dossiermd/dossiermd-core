@@ -206,28 +206,43 @@ def _known_zone(tz: str | None) -> bool:
     return True
 
 
-def _local_day(tz: str | None, today: datetime.date, now: datetime.datetime) -> datetime.date:
+def event_local_day(tz: str | None, today: datetime.date, now: datetime.datetime) -> datetime.date:
     """The "today" a reminder event lives by: its zone's date at ``now`` when it carries a
     known timezone (a timed schedule), else the caller's UTC ``today`` (legacy events)."""
     return local_today(tz, now) if _known_zone(tz) else today
 
 
+def reminder_due(
+    event: CalendarEvent, fallback_zone: str | None
+) -> tuple[datetime.datetime | None, datetime.date | None]:
+    """When ``event``'s reminder is due, as an instant and its civil day: its clock time on the
+    day itself, else local midnight (an untimed reminder, or one given days before). Read in the
+    event's own zone, else ``fallback_zone``, else UTC. A malformed stored time counts as none.
+    A date at the very edge of the calendar, whose instant no clock can hold, is never due."""
+    zone = event.timezone or fallback_zone
+    clock = event.scheduled_time if event.reminder_days_before == 0 else None
+    try:
+        day = event.scheduled_for - datetime.timedelta(days=event.reminder_days_before)
+        try:
+            return due_at(day, clock or "00:00", zone), day
+        except ValueError:
+            return due_at(day, "00:00", zone), day
+    except OverflowError:
+        return None, None
+
+
 def _due_instant(event: CalendarEvent, zone: str | None) -> datetime.datetime | None:
     """When a reminder for ``event`` becomes visible: its slot's wall-clock time in its zone,
-    for a same-day timed reminder; None (visible from its day) otherwise. A malformed stored
-    time degrades to None rather than stopping the tick."""
+    for a same-day timed reminder; None (visible from its day) otherwise."""
     if zone is None or not event.scheduled_time or event.reminder_days_before != 0:
         return None
-    try:
-        return due_at(event.scheduled_for, event.scheduled_time, zone)
-    except ValueError:
-        return None
+    return reminder_due(event, zone)[0]
 
 
 def reminder_local_day_sql(
     zone_column: Any, today: datetime.date, now: datetime.datetime
 ) -> ColumnElement[datetime.date]:
-    """SQL for each event's own "today" (``_local_day``) WITHOUT a database timezone call or
+    """SQL for each event's own "today" (``event_local_day``) WITHOUT a database timezone call or
     a DISTINCT scan of stored zones: every pinned IANA zone's local date at ``now``
     is computed here, grouped by date (at most three groups at one instant) and emitted as a
     bounded CASE. NULL zones use ``today`` (legacy UTC day); a stored name outside the pinned
@@ -261,16 +276,6 @@ def _overdue_roll_predicate(today: datetime.date, now: datetime.datetime) -> Col
     )
 
 
-async def _overdue_roll_sql(
-    session: AsyncSession,
-    today: datetime.date,
-    now: datetime.datetime,
-    *scope: ColumnElement[bool],
-) -> ColumnElement[bool]:
-    """Compatibility wrapper: the predicate no longer reads the stored zones."""
-    return _overdue_roll_predicate(today, now)
-
-
 def _living_member_sql() -> ColumnElement[bool]:
     """Privacy of grief, in SQL before LIMIT/locks: no reminder work for a deceased person.
     The row is skipped, not consumed, so un-marking deceased restores it on the next pass."""
@@ -283,7 +288,6 @@ async def advance_due_reminders(
     session: AsyncSession,
     family_id: uuid.UUID,
     today: datetime.date,
-    event_types: tuple[EventType, ...],
     *,
     now: datetime.datetime | None = None,
 ) -> bool:
@@ -297,7 +301,6 @@ async def advance_due_reminders(
         Principal.worker("reminders"),
         now=now or datetime.datetime.now(tz=datetime.UTC),
         phase="roll",
-        event_types=event_types,
     )
     return batch.advanced
 
@@ -402,8 +405,8 @@ async def generate_teen_handover_nudges(
 async def silence_member_reminders(
     session: AsyncSession, family_id: uuid.UUID, member_id: uuid.UUID
 ) -> int:
-    """Cancel a member's scheduled recurring self-log reminders (measurement /
-    supplement / sleep / cycle nudges). Called when a member is marked deceased —
+    """Cancel a member's scheduled recurring reminders (measurement / supplement /
+    sleep / cycle nudges, custom ones). Called when a member is marked deceased —
     the supplement-deactivate pattern: reminders stop (calendar + notifications),
     while history and one-off appointments stay untouched. Returns how many
     events were cancelled."""
@@ -413,7 +416,7 @@ async def silence_member_reminders(
                 select(CalendarEvent).where(
                     CalendarEvent.family_id == family_id,
                     CalendarEvent.member_id == member_id,
-                    CalendarEvent.event_type.in_(SELF_LOG_REMINDER_TYPES),
+                    reminder_event_sql(),
                     CalendarEvent.status == EventStatus.scheduled,
                     CalendarEvent.recurrence_interval.isnot(None),
                 )
@@ -437,6 +440,28 @@ SELF_LOG_REMINDER_TYPES: tuple[EventType, ...] = (
     EventType.checkin,
     EventType.journal,
 )
+
+
+def is_reminder_event(event: CalendarEvent) -> bool:
+    """A reminder rather than an appointment: a self-logging type, or an ``other`` event the
+    person made as a custom reminder. When it repeats it is a living schedule."""
+    return event.event_type in SELF_LOG_REMINDER_TYPES or event.is_reminder
+
+
+def reminder_event_sql() -> ColumnElement[bool]:
+    """``is_reminder_event`` in SQL."""
+    return or_(
+        CalendarEvent.event_type.in_(SELF_LOG_REMINDER_TYPES), CalendarEvent.is_reminder.is_(True)
+    )
+
+
+def lapsing_reminder_sql() -> ColumnElement[bool]:
+    """Reminders whose unanswered day is over once it passes. A one-off custom reminder has no
+    next day to move to, so it stays open until someone answers it."""
+    return or_(
+        CalendarEvent.event_type.in_(SELF_LOG_REMINDER_TYPES),
+        and_(CalendarEvent.is_reminder.is_(True), CalendarEvent.recurrence_interval.isnot(None)),
+    )
 
 
 @dataclass
@@ -497,6 +522,7 @@ async def create_event(
     event_type: EventType,
     scheduled_for: datetime.date,
     scheduled_time: str | None,
+    timezone: str | None = None,
     content: EventContent,
     recurrence_interval: int | None,
     recurrence_unit: RecurrenceUnit | None,
@@ -509,6 +535,7 @@ async def create_event(
     recurrence_weekdays: str | None = None,
     recurrence_until: datetime.date | None = None,
     recurrence_count: int | None = None,
+    is_reminder: bool = False,
     principal: Principal,
     cipher: FamilyCipher | None = None,
 ) -> CalendarEvent:
@@ -527,8 +554,10 @@ async def create_event(
         member_id=member_id,
         record_id=record_id,
         event_type=event_type,
+        is_reminder=is_reminder and event_type == EventType.other,
         scheduled_for=scheduled_for,
         scheduled_time=scheduled_time,
+        timezone=timezone,
         status=EventStatus.scheduled,
         recurrence_interval=recurrence_interval,
         recurrence_unit=recurrence_unit,
@@ -789,6 +818,7 @@ def _next_occurrence(event: CalendarEvent, next_date: datetime.date) -> Calendar
         treatment_cycle_id=event.treatment_cycle_id,
         exclude_from_processing=event.exclude_from_processing,
         event_type=event.event_type,
+        is_reminder=event.is_reminder,
         scheduled_for=next_date,
         scheduled_time=event.scheduled_time,
         timezone=event.timezone,
@@ -832,9 +862,11 @@ async def resolve_event(
     event = locked
     first_resolution = event.status == EventStatus.scheduled
 
-    event.status = status
-    # ``completed_on`` is the attended date; cancel/miss leave it null.
-    event.completed_on = today if status == EventStatus.completed else None
+    if event.status != status:
+        event.status = status
+        # ``completed_on`` is the attended date; cancel/miss leave it null. A repeat of the same
+        # outcome keeps it: a row still on screen the next day must not move the date.
+        event.completed_on = today if status == EventStatus.completed else None
 
     next_event: CalendarEvent | None = None
     # The series rolls forward unless an end condition is hit: count exhausted
@@ -935,18 +967,18 @@ def _stale_reminder_sql(today: datetime.date, ack_cutoff: datetime.datetime) -> 
     reminder. Deleting them preserves visibility. Shared by
     ``expire_stale_reminder_notifications`` and the tick's
     instance-wide pre-filter so the two always agree. Unread non-reminder notifications
-    (family_history, link_request, …) never match — they must not be auto-deleted. A timed
-    reminder (``due_at`` set) is judged by its zone's date, which can trail the UTC one by a
-    day, so it gets a one-day grace: a 21:00 Los Angeles dose survives UTC midnight."""
+    (family_history, link_request, …) never match — they must not be auto-deleted. A reminder
+    with a timezone is judged by its zone's date, which can trail the UTC one by a day, so it
+    gets a one-day grace: a 21:00 Los Angeles dose survives UTC midnight."""
     return (
         Notification.kind == "reminder",
         or_(
             and_(
-                CalendarEvent.event_type.in_(SELF_LOG_REMINDER_TYPES),
+                lapsing_reminder_sql(),
                 or_(
-                    and_(Notification.due_at.is_(None), Notification.due_on < today),
+                    and_(CalendarEvent.timezone.is_(None), Notification.due_on < today),
                     and_(
-                        Notification.due_at.isnot(None),
+                        CalendarEvent.timezone.isnot(None),
                         Notification.due_on < today - datetime.timedelta(days=1),
                     ),
                 ),
@@ -1073,6 +1105,7 @@ _REMINDER_METADATA = (
     CalendarEvent.family_id,
     CalendarEvent.member_id,
     CalendarEvent.event_type,
+    CalendarEvent.is_reminder,
     CalendarEvent.status,
     CalendarEvent.scheduled_for,
     CalendarEvent.scheduled_time,
@@ -1089,9 +1122,9 @@ _REMINDER_METADATA = (
 )
 
 
-def _roll_scope(event_types: tuple[EventType, ...]) -> tuple[ColumnElement[bool], ...]:
+def _roll_scope() -> tuple[ColumnElement[bool], ...]:
     return (
-        CalendarEvent.event_type.in_(event_types),
+        reminder_event_sql(),
         CalendarEvent.status == EventStatus.scheduled,
         CalendarEvent.recurrence_interval.isnot(None),
     )
@@ -1136,7 +1169,6 @@ async def process_reminder_batch(
     *,
     now: datetime.datetime,
     phase: Literal["roll", "generate"],
-    event_types: tuple[EventType, ...] = SELF_LOG_REMINDER_TYPES,
     created_out: list[Notification] | None = None,
 ) -> ReminderBatch:
     """One bounded reminder step for one family.
@@ -1153,7 +1185,7 @@ async def process_reminder_batch(
     cursor = await _lock_cursor(session, family_id, phase)
     scope: tuple[ColumnElement[bool], ...]
     if phase == "roll":
-        scope = (*_roll_scope(event_types), _overdue_roll_predicate(today, now))
+        scope = (*_roll_scope(), _overdue_roll_predicate(today, now))
     else:
         scope = _generate_scope(today)
     stmt = (
@@ -1174,8 +1206,8 @@ async def process_reminder_batch(
     advanced = False
     created: list[Notification] = []
     for event in events:
-        self_log = event.event_type in SELF_LOG_REMINDER_TYPES and bool(event.recurrence_interval)
-        local = _local_day(event.timezone, today, now)
+        self_log = is_reminder_event(event) and bool(event.recurrence_interval)
+        local = event_local_day(event.timezone, today, now)
         if (phase == "roll" or self_log) and roll_reminder_forward(event, local):
             advanced = True
         if phase == "roll" or event.reminder_generated:
@@ -1196,7 +1228,7 @@ async def process_reminder_batch(
             continue
         zone = event.timezone if _known_zone(event.timezone) else None
         window_start = event.scheduled_for - datetime.timedelta(days=event.reminder_days_before)
-        if window_start <= _local_day(zone, today, now):
+        if window_start <= event_local_day(zone, today, now):
             notification = Notification(
                 id=uuid.uuid4(),
                 family_id=family_id,
@@ -1243,7 +1275,7 @@ async def iter_reminder_family_batches(
     ack_cutoff = now - datetime.timedelta(hours=24)
     roll_bounds = (
         _living_member_sql(),
-        *_roll_scope(SELF_LOG_REMINDER_TYPES),
+        *_roll_scope(),
         _overdue_roll_predicate(today, now),
     )
     after: uuid.UUID | None = None

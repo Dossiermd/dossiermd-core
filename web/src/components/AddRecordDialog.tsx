@@ -19,7 +19,7 @@ import { api, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
 import { CLINICAL_TEXT_MESSAGE, clinicalTextFieldErrors, clinicalTextTooLarge } from "@/lib/clinicalText";
 import { useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { RecordDetailDialog } from "@/components/RecordDetailDialog";
 import {
   activeConditionMatch,
@@ -101,9 +101,11 @@ export function AddRecordDialog({
     queryFn: () => api.unitUsage(familyId),
     enabled: !!familyId,
   });
-  // Pre-fill "Keep private" from the unit's default when the dialog opens.
+  // Show "Keep private" on when the unit's default is private. Off is never filled in: left unset, the
+  // server applies the default as it is when the record is saved, so an out-of-date answer can't
+  // make the record shared.
   useEffect(() => {
-    if (open && !write.snapshot) setValue(v => v.priv !== undefined ? v : { ...v, priv: usage.data?.default_private });
+    if (open && !write.snapshot) setValue(v => v.priv === undefined && usage.data?.default_private ? { ...v, priv: true } : v);
   }, [open, usage.data?.default_private]);
   // Each fresh open starts on the caller's default type (e.g. "allergy" on the Allergies page)
   // and, when the caller seeded one, its title (e.g. enabling a hub from the gallery).
@@ -253,10 +255,7 @@ export function AddRecordDialog({
     </Dialog>
     <RecordDetailDialog familyId={familyId} record={viewExisting ? existing ?? null : null}
       onOpenChange={(o) => { if (!o) setViewExisting(false); }} />
-    <ConfirmDialog open={confirmLeave} onOpenChange={setConfirmLeave}
-      title="This save hasn't been confirmed. Leave this form?"
-      confirmLabel="Leave" cancelLabel="Keep editing"
-      onConfirm={() => { setConfirmLeave(false); setOpen(false); }} />
+    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => setOpen(false)} />
     </>
   );
 }

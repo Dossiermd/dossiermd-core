@@ -1,6 +1,7 @@
 import { measurementForComputation } from "./units";
 // Shared measurement analytics — generic statistics for any series, cumulative-aware.
 // Twin: Android `ui/Analytics.kt` (keep the stat definitions in sync).
+import { countedInDayTotal } from "@/lib/dayTotals";
 import { SPARSE_READINGS } from "@/lib/rollup";
 import { bpBandStatus, formatReadingValue, type ResolvedBand } from "@/lib/schedule";
 import type { Measurement, MetricType } from "@/lib/types";
@@ -39,14 +40,19 @@ function quantile(sorted: number[], q: number): number {
     : sorted[base];
 }
 
-/** Collapse a series to one total per local day (for cumulative metrics like steps). */
-function dailyTotals(series: Measurement[]): { date: string; total: number }[] {
+function localDay(m: Measurement): string {
+  const d = new Date(m.measured_at);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+    d.getDate(),
+  ).padStart(2, "0")}`;
+}
+
+/** Collapse a series to one total per local day (for cumulative metrics like steps), from one
+ *  source per day. */
+export function dailyTotals(series: Measurement[]): { date: string; total: number }[] {
   const byDay = new Map<string, number>();
-  for (const m of series) {
-    const d = new Date(m.measured_at);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-      d.getDate(),
-    ).padStart(2, "0")}`;
+  for (const m of countedInDayTotal(series.filter((m) => m.value != null), localDay)) {
+    const key = localDay(m);
     byDay.set(key, (byDay.get(key) ?? 0) + (m.value ?? 0));
   }
   return [...byDay.entries()].map(([date, total]) => ({ date, total })).sort((a, b) =>
@@ -65,6 +71,7 @@ export function analyzeSeries(
 
   if (cumulative) {
     const days = dailyTotals(sorted);
+    if (days.length === 0) return null;
     const totals = days.map((d) => d.total);
     const asc = [...totals].sort((a, b) => a - b);
     const mean = totals.reduce((s, v) => s + v, 0) / totals.length;
@@ -272,13 +279,7 @@ export function pctInRange(
 /** The values to analyse for a series — daily totals for cumulative metrics, else raw. */
 export function seriesValues(series: Measurement[], cumulative: boolean): number[] {
   if (!cumulative) return series.map((m) => m.value).filter((v): v is number => v != null);
-  const byDay = new Map<string, number>();
-  for (const m of series) {
-    const d = new Date(m.measured_at);
-    const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-    byDay.set(key, (byDay.get(key) ?? 0) + (m.value ?? 0));
-  }
-  return [...byDay.values()];
+  return dailyTotals(series).map((d) => d.total);
 }
 
 /** Frequency histogram over `buckets` equal-width bins. Returns [] for < 3 values. */
@@ -402,10 +403,10 @@ export function partOfDayAverages(series: Measurement[]): Bucket[] {
 export function dayOfWeekAverages(series: Measurement[], cumulative: boolean): Bucket[] {
   // Collapse to one number per day first (total for cumulative, mean for raw), then by weekday.
   const byDay = new Map<string, { sum: number; n: number; dow: number }>();
-  for (const m of series) {
-    if (m.value == null) continue;
+  const usable = series.filter((m) => m.value != null);
+  for (const m of cumulative ? countedInDayTotal(usable, localDay) : usable) {
     const d = new Date(m.measured_at);
-    const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+    const key = localDay(m);
     const dow = (d.getDay() + 6) % 7; // JS Sun=0 → Mon=0
     const e = byDay.get(key) ?? { sum: 0, n: 0, dow };
     e.sum += m.value;
@@ -427,10 +428,10 @@ export function dayOfWeekAverages(series: Measurement[], cumulative: boolean): B
 
 /** Blood-pressure category from a systolic/diastolic pair (ACC/AHA-style). */
 export function bpCategory(sys: number, dia: number): { label: string; tone: string } {
-  if (sys >= 180 || dia >= 120) return { label: "Hypertensive crisis", tone: "text-rose-600" };
-  if (sys >= 140 || dia >= 90) return { label: "Stage 2 hypertension", tone: "text-rose-600" };
-  if (sys >= 130 || dia >= 80) return { label: "Stage 1 hypertension", tone: "text-amber-600" };
-  if (sys >= 120) return { label: "Elevated", tone: "text-amber-600" };
+  if (sys >= 180 || dia >= 120) return { label: "Hypertensive crisis", tone: "text-destructive" };
+  if (sys >= 140 || dia >= 90) return { label: "Stage 2 hypertension", tone: "text-destructive" };
+  if (sys >= 130 || dia >= 80) return { label: "Stage 1 hypertension", tone: "text-ochre" };
+  if (sys >= 120) return { label: "Elevated", tone: "text-ochre" };
   return { label: "Normal", tone: "text-success" };
 }
 
@@ -578,10 +579,10 @@ export function bmiCategory(
   ageYears?: number | null,
 ): { label: string; tone: string } | null {
   if (ageYears != null && ageYears < ADULT_BMI_MIN_AGE) return null;
-  if (bmi < 18.5) return { label: "Underweight", tone: "text-amber-600" };
+  if (bmi < 18.5) return { label: "Underweight", tone: "text-ochre" };
   if (bmi < 25) return { label: "Healthy weight", tone: "text-success" };
-  if (bmi < 30) return { label: "Overweight", tone: "text-amber-600" };
-  return { label: "Obese", tone: "text-rose-600" };
+  if (bmi < 30) return { label: "Overweight", tone: "text-ochre" };
+  return { label: "Obese", tone: "text-destructive" };
 }
 
 // Category bands for the BMI-alternative shape indices. Twin: Android `ui/Analytics.kt`
@@ -590,10 +591,10 @@ export function bmiCategory(
 /** Waist-to-height ratio band — the widely-used "keep your waist under half your
  *  height" guidance (Ashwell). Sex-independent. */
 export function whtrCategory(whtr: number): { label: string; tone: string } {
-  if (whtr < 0.4) return { label: "Lean", tone: "text-amber-600" };
+  if (whtr < 0.4) return { label: "Lean", tone: "text-ochre" };
   if (whtr < 0.5) return { label: "Healthy", tone: "text-success" };
-  if (whtr < 0.6) return { label: "Increased risk", tone: "text-amber-600" };
-  return { label: "High risk", tone: "text-rose-600" };
+  if (whtr < 0.6) return { label: "Increased risk", tone: "text-ochre" };
+  return { label: "High risk", tone: "text-destructive" };
 }
 
 /** Waist-to-hip ratio band — WHO abdominal-obesity cutoffs (>0.90 men, >0.85 women). */
@@ -603,16 +604,16 @@ export function whrCategory(
 ): { label: string; tone: string } {
   const cutoff = sex === "female" ? 0.85 : 0.9;
   if (whr < cutoff) return { label: "Healthy", tone: "text-success" };
-  if (whr < cutoff + 0.1) return { label: "Abdominal obesity", tone: "text-amber-600" };
-  return { label: "High risk", tone: "text-rose-600" };
+  if (whr < cutoff + 0.1) return { label: "Abdominal obesity", tone: "text-ochre" };
+  return { label: "High risk", tone: "text-destructive" };
 }
 
 /** Body Roundness Index band — coarse visceral-adiposity quintiles (Thomas et al.). */
 export function briCategory(bri: number): { label: string; tone: string } {
-  if (bri < 3.41) return { label: "Very lean", tone: "text-amber-600" };
+  if (bri < 3.41) return { label: "Very lean", tone: "text-ochre" };
   if (bri < 5.46) return { label: "Healthy", tone: "text-success" };
-  if (bri < 6.91) return { label: "Elevated", tone: "text-amber-600" };
-  return { label: "High", tone: "text-rose-600" };
+  if (bri < 6.91) return { label: "Elevated", tone: "text-ochre" };
+  return { label: "High", tone: "text-destructive" };
 }
 
 /**
@@ -647,9 +648,10 @@ export function dailySeriesMap(series: Measurement[], cumulative = false): Map<s
   const checked = series.flatMap(m => measurementForComputation(m) ?? []);
   if (new Set(checked.map(m => m.unit ?? "")).size > 1) return new Map();
   const sums = new Map<string, { total: number; count: number }>();
-  for (const m of checked) {
-    if (m.value == null) continue;
-    const day = m.measured_at.slice(0, 10);
+  const utcDay = (m: Measurement) => m.measured_at.slice(0, 10);
+  const usable = checked.filter((m) => m.value != null);
+  for (const m of cumulative ? countedInDayTotal(usable, utcDay) : usable) {
+    const day = utcDay(m);
     const cur = sums.get(day) ?? { total: 0, count: 0 };
     cur.total += m.value;
     cur.count += 1;

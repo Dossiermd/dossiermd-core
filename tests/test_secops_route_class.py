@@ -4,9 +4,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.route_policy import OPERATION_POLICIES
 from app.services.secops.route_class import ROUTE_CLASS_PREFIXES, classify_probe, classify_route
 from app.services.secops.signals import ProbeClass, RouteClass
+from scripts.generate_route_policy import reviewed_policies
 
 
 def _allowed_classes(method, policy):
@@ -25,8 +25,8 @@ def _allowed_classes(method, policy):
 
 
 def test_every_registered_operation_has_a_class():
-    assert OPERATION_POLICIES
-    for key, policy in OPERATION_POLICIES.items():
+    assert reviewed_policies()
+    for key, policy in reviewed_policies().items():
         allowed = _allowed_classes(key.method, policy)
         assert classify_route(key.method, key.path) in allowed, key
 
@@ -52,7 +52,6 @@ def test_the_policy_gate_refuses_a_route_the_table_does_not_know(realm, family_s
         ("POST", "/invitations/lookup", RouteClass.auth),
         ("GET", "/shared/report/{token}", RouteClass.public_link),
         ("POST", "/capabilities/open", RouteClass.public_link),
-        ("POST", "/inbound/confirm-sender", RouteClass.public_link),
         ("GET", "/families/{family_id}/records", RouteClass.family_read),
         ("HEAD", "/families/{family_id}/records", RouteClass.family_read),
         ("OPTIONS", "/units/{family_id}/usage", RouteClass.family_read),
@@ -77,7 +76,6 @@ def test_prefixes_are_in_the_reviewed_order():
         "/invitations/",
         "/shared/",
         "/capabilities/",
-        "/inbound/confirm-sender",
         "/families/",
         "/units/",
     ]

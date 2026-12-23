@@ -141,7 +141,6 @@ async def create_block(
         level=level,
         network_hash=network_hash,
         alert_id=alert_id,
-        created_via=actor.via,
         created_by_admin_id=actor.admin_id,
         created_at=now,
         expires_at=now + timedelta(seconds=BLOCK_DURATIONS[duration]),
@@ -173,7 +172,6 @@ async def lift_block(
         raise HTTPException(HTTPStatus.NOT_FOUND, "block_not_found")
     vouched = is_enforced(row)
     row.lifted_at = now
-    row.lifted_by_admin_id = actor.admin_id
     if vouched:
         row.mac = pseudonym.mac(_lifted_payload(row, now))
     await record_audit(

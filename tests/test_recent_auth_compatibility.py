@@ -13,6 +13,7 @@ from app.deps import get_redis
 from app.main import app
 from app.observability.metrics import METRICS
 from tests.recent_auth_cases import clock, egress_actor, mint_receipt, receipt_store  # noqa: F401
+from tests.window_counter import CountsInWindow
 
 pytestmark = pytest.mark.asyncio
 CASES = [
@@ -79,7 +80,7 @@ def payload_bytes(response, case):
     from app.export.archive_crypto import unwrap_stream
 
     plain = io.BytesIO()
-    unwrap_stream(io.BytesIO(response.content), plain, "test wrap password")
+    unwrap_stream(io.BytesIO(response.content), plain, "test-wrap-password")
     return plain.getvalue()
 
 
@@ -155,7 +156,7 @@ async def exercise(client, actor, headers, case):
         root + route,
         headers={
             **headers,
-            **({"X-Archive-Passphrase": "test wrap password"} if case == "wrapped" else {}),
+            **({"X-Archive-Passphrase": "test-wrap-password"} if case == "wrapped" else {}),
         },
     )
     assert r.status_code == 200, r.text
@@ -186,7 +187,7 @@ async def target(client, actor, headers, case):
         if case == "wrapped"
         else "/" + case
     )
-    extra = {"X-Archive-Passphrase": "test wrap password"} if case == "wrapped" else {}
+    extra = {"X-Archive-Passphrase": "test-wrap-password"} if case == "wrapped" else {}
     return "GET", root + suffix, extra, None
 
 
@@ -234,7 +235,7 @@ async def test_saturated_counter_records_no_prepare_observation(
     observations = []
     charged = []
 
-    class SaturatedRedis:
+    class SaturatedRedis(CountsInWindow):
         async def incr(self, key):
             charged.append(key)
             return 7  # Every protected adapter has a six-per-hour bound counter.
@@ -297,7 +298,7 @@ async def test_enforcement_preserves_range_requests(
     for range_value in ["bytes=0-15", f"bytes={middle}-{middle + 15}", "bytes=-16"]:
         range_headers = {**headers, "Range": range_value}
         if case == "wrapped":
-            range_headers["X-Archive-Passphrase"] = "test wrap password"
+            range_headers["X-Archive-Passphrase"] = "test-wrap-password"
         actual = await client.get(responses[-1].request.url, headers=range_headers)
         if proof_client == "previous":
             assert actual.status_code == 428

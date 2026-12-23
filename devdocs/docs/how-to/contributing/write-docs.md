@@ -101,11 +101,13 @@ built.
    build turns it into a GitHub link:
 
    ```md
-   [open_family_cipher](gh:app/security/boundary.py#L1345)
+   [open_family_cipher](gh:app/security/boundary.py#open_family_cipher)
    [the migrations folder](gh:migrations/versions/)
    ```
 
-   Add a line anchor (`#L40` or `#L40-L58`) only for a specific function or block.
+   After the `#`, name the function, class, constant or setting you mean, with its class in front
+   when the name alone is not unique (`#FamilyCipher.encrypt`). The build looks up its line, so
+   the link stays right when the code above it moves. Do not write a line number.
 
 5. Link to other pages with relative paths that end in `.md`, for example
    `[encryption model](../security/encryption-model.md)`. Link to an ADR by its slug:
@@ -117,8 +119,8 @@ built.
    npm run check:links
    ```
 
-   The script checks that each path exists and that each line anchor is inside the file. It
-   prints `All N source links point at real files and lines.` when they all do.
+   The script checks that each path exists and that each name is defined in that file. It
+   prints `All N source links point at real files and definitions.` when they all do.
 
 7. Build the site:
 

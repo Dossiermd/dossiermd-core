@@ -99,10 +99,10 @@ uses its own HTTP client, never the one that attaches DossierMD credentials.
   and [`CgmCredentialStore.swift`](gh:ios/DossierMD/Data/CgmCredentialStore.swift): the iOS port
 - [`android/app/src/main/java/com/dossiermd/notify/Reminders.kt`](gh:android/app/src/main/java/com/dossiermd/notify/Reminders.kt):
   `CgmSyncWorker`
-- [`app/services/integration_registry.py`](gh:app/services/integration_registry.py#L224-L235):
+- [`app/services/integration_registry.py`](gh:app/services/integration_registry.py#INTEGRATIONS):
   LibreView listed for Android and iOS only
 - [`app/services/libreview.py`](gh:app/services/libreview.py) and
-  [`app/config.py`](gh:app/config.py#L479-L482): the server-side connector and its off-by-default
+  [`app/config.py`](gh:app/config.py#Settings.libreview_enabled): the server-side connector and its off-by-default
   switch
 - [`tests/test_libreview_client_policy.py`](gh:tests/test_libreview_client_policy.py) and
   [`tests/test_ondevice_cgm.py`](gh:tests/test_ondevice_cgm.py): no password screens, and the

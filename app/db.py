@@ -38,8 +38,6 @@ def application_name(role: str, *, main_module: str | None, argv: Sequence[str])
     """
     if main_module == "app.cli" or (argv and PurePath(argv[0]).name == "dossiermd"):
         return "dm-cli"
-    if "app.worker.main.AuthorityRepairWorkerSettings" in argv:
-        return "dm-repair"
     return f"dm-{role}"[:_APPLICATION_NAME_MAX]
 
 
@@ -210,21 +208,12 @@ async def get_session() -> AsyncIterator[AsyncSession]:
     """
     async with SessionLocal() as session:
         ordinary_session(session)
-        from app.services.blob_mutation import mark_settle_owner
-
-        mark_settle_owner(session)
         try:
             yield session
             from app.tasks import assert_followups_owned
 
             assert_followups_owned(session)
             await session.commit()
-            from app.services.blob_mutation import settle_blob_writes
-
-            await settle_blob_writes(session)
         except BaseException:
             await session.rollback()
-            from app.services.blob_mutation import settle_blob_writes
-
-            await settle_blob_writes(session)
             raise

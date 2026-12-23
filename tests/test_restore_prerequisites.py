@@ -80,20 +80,13 @@ def test_ci_environment_requires_actual_runtime_acceptance(monkeypatch):
     assert isinstance(result.value, pytest.fail.Exception)
 
 
-@pytest.mark.parametrize("version", ["v1", "v2", "largest"])
-def test_strict_pg_selection_does_not_require_absent_corpus(monkeypatch, tmp_path, version):
-    monkeypatch.setenv("DM_TEST_FROZEN_BACKUP_CORPUS", str(tmp_path))
+def test_strict_pg_selection_does_not_require_absent_corpus(monkeypatch, tmp_path):
     monkeypatch.setenv("DM_TEST_LARGEST_BACKUP_CORPUS", str(tmp_path))
-    for flag in (
-        "DM_TEST_REQUIRE_BACKUP_CORPUS",
-        "DM_TEST_REQUIRE_FROZEN_BACKUP_CORPUS",
-        "DM_TEST_REQUIRE_LARGEST_BACKUP_CORPUS",
-    ):
-        monkeypatch.delenv(flag, raising=False)
+    monkeypatch.delenv("DM_TEST_REQUIRE_BACKUP_CORPUS", raising=False)
     request = SimpleNamespace(
         config=SimpleNamespace(getoption=lambda _: True),
         node=SimpleNamespace(user_properties=[]),
     )
     with pytest.raises(pytest.skip.Exception, match="corpus input is absent"):
-        recovery_corpus.__wrapped__(version, request)
+        recovery_corpus.__wrapped__(request)
     assert OPTIONAL_PREREQUISITE in dict(request.node.user_properties)

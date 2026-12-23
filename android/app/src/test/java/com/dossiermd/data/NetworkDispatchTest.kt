@@ -147,7 +147,7 @@ class NetworkDispatchTest {
                 }
                 if (request.getHeader("Authorization") == "Bearer fresh-access") {
                     return okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/json")
-                        .setBody("""{"id":"user-1","email":"ada@example.com","units":[]}""")
+                        .setBody("""{"id":"user-1","email":"ada@example.com","display_name":"Ada","units":[]}""")
                 }
                 heldReads.countDown()
                 check(releaseReads.await(10, java.util.concurrent.TimeUnit.SECONDS))

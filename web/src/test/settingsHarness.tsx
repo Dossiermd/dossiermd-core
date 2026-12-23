@@ -11,6 +11,7 @@ import { UnitProvider, useUnit } from "@/providers/UnitProvider";
 import { ActiveMemberProvider, useActiveMember } from "@/providers/ActiveMemberProvider";
 import { ThemeProvider } from "@/providers/ThemeProvider";
 import { LeaveFamilyResultProvider } from "@/providers/LeaveFamilyResultProvider";
+import { accountPolicy } from "@/components/AccountAcceptanceFields.fixtures";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { SettingsDraftGuard } from "@/components/settings/SettingsDraftGuard";
 import { demoMe, demoMembers, demoTree } from "../../.storybook/withApp";
@@ -65,7 +66,7 @@ export async function renderSettings(profilePatch: Partial<Me>, options: Options
       processor_policy: {version: "test-policy-v1", fingerprint: "a".repeat(64), processor: "postmark",
         processing_region: "us", retention_days: 7, disclosure: "Email processing in the United States.", privacy_url: null},
     }, listTrustedSenders: [],
-    logout: undefined,
+    logout: undefined, accountPolicy: {...accountPolicy, terms_url: null, privacy_url: null},
     twofaStatus: {enabled: false}, securityActivity: [], getCloseAccountPreview: {erase: [], shared: []},
     // The Security and Devices screens read the server's mode and the login's key kind before
     // offering any password form: by default a password-era server and a password-hash account
@@ -228,7 +229,8 @@ export async function renderNavigationFixture(row: {hidden: string[]; profile?: 
     replies: {
       listRelationships: [], getMeasurementReference: {version: "fixture", metrics: []},
       listLabPanels: EMPTY_PAGE, listEpisodes: EMPTY_PAGE, listIntegrations: [], listHealthSources: [], listImportRuns: [],
-      listRecords: [], listMeasurements: [], listDocuments: [], listCollections: [],
+      listRecords: [], listMeasurements: [], getMeasurementIndex: {complete: true, readings: []},
+      listDocuments: [], listCollections: [],
       getMeasurementsDaily: {days: [], coverage: {complete: false, rebuilding: false}},
       auditLog: [],
       familyHistory: {entries: []},

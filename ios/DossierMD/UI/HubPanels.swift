@@ -42,10 +42,15 @@ struct CarbsPanel: View {
     let fid: String
     let memberId: String
 
-    @State private var entries: LoadState<[FoodEntryOut]> = .loading
+    @State private var entries: LoadState<FoodHistoryRead> = .loading
+    @StateObject private var captures = PendingCaptures()
+    @State private var refresh = 0
 
     var body: some View {
-        let list = entries.value ?? []
+        let list = entries.value?.rows ?? []
+        let end = LocalDate.now()
+        let start = end.minusDays(13)
+        let waiting = foodWaiting(captures.current(repo).writes, fid, memberId, start.description...end.description, entries.value)
         let points: [MeasurementOut] = {
             if list.isEmpty { return [] }
             var order: [String] = []
@@ -72,20 +77,23 @@ struct CarbsPanel: View {
             } else if entries.error != nil {
                 MutedText(tileStatusMessage("unavailable", nil, nil) ?? "")
             } else if points.isEmpty {
-                MutedText("Nothing logged in this window yet.")
+                MutedText(waiting ? FOOD_WAITING : "Nothing logged in this window yet.")
             } else {
                 SectionCard("Carbohydrates") {
                     MutedText("Daily carbs (g) · last 14 days")
+                    if waiting { MutedText(FOOD_WAITING) }
                     MeasurementChart(points: points, refLow: nil, refHigh: nil, yLabel: "Carbs (g)")
                 }
             }
         }
-        .loadTask(id: "\(memberId)-\(hubsRefresh.data)-hub-carbs", into: $entries) {
+        .observeCaptures(repo, captures, "\(fid)|\(memberId)")
+        .onFoodConfirmed(captures) { refresh += 1 }
+        .loadTask(id: "\(memberId)-\(hubsRefresh.data)-\(refresh)-hub-carbs", into: $entries) {
             let end = LocalDate.now()
             let start = end.minusDays(13)
-            return try await repo.api.foodEntryHistory(
+            return try await repo.foodHistory(
                 fid, memberId: memberId, start: start.description, end: end.description
-            ).completeOrThrow()
+            ).requireFrom(start.description)
         }
     }
 }
@@ -352,10 +360,7 @@ private struct StandTestDialog: View {
                 retryEnabled: !submit.saving, failureRevision: submit.failureRevision,
                 onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil)
         }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: onDismiss)
         .interactiveDismissDisabled(submit.editsLocked)
         .formPresentation(isPresented)
         // A person switch hides the attempt (CreateSubmitStore); the shown person's own attempt
@@ -455,7 +460,7 @@ struct TriggersPanel: View {
                     "to your own typical days."
             )
             FormActionMessage(error: episodeSubmit.error,
-                onRetry: episodeSubmit.canRetry ? { if let snapshot = episodeSubmit.snapshot { dispatchEpisode(snapshot) } } : nil,
+                onRetry: episodeSubmit.canReplay ? { if let snapshot = episodeSubmit.snapshot { dispatchEpisode(snapshot) } } : nil,
                 retryEnabled: !episodeSubmit.saving, failureRevision: episodeSubmit.failureRevision,
                 onStartNewAfterReview: episodeSubmit.phase == .PARKED ? { episodeSubmit.startNewAfterReview() } : nil)
             if canEdit(session), let pack {
@@ -609,6 +614,7 @@ struct TriggersPanel: View {
         }
         do {
             let create = EventCreate(member_id: memberId, event_type: "checkin", scheduled_for: today(), scheduled_time: "20:00",
+                timezone: eventTimezone("20:00"),
                 title: "Daily check-in", recurrence_interval: 1, recurrence_unit: "day", reminder_days_before: 0, record_id: recordId)
             let proposal = try formWriteSnapshot(create, owner: owner, submit: reminderWrite)
             dispatchReminder(proposal)
@@ -795,10 +801,7 @@ private struct CheckinDialog: View {
                 retryEnabled: !submit.saving, failureRevision: submit.failureRevision,
                 onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil)
         }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: onDismiss)
         .interactiveDismissDisabled(submit.editsLocked)
         .formPresentation(isPresented)
         // A person switch hides the attempt (CreateSubmitStore); the shown person's own attempt
@@ -870,7 +873,7 @@ struct HubGlucosePanel: View {
         let requestEnd: String? = ctx.resolvedWindow.map { measurementExclusiveEnd($0.end) } ?? window.end
         Group {
         if offlineState.offline {
-            MutedText("Individual glucose analytics need a connection.")
+            MutedText(GLUCOSE_NEEDS_CONNECTION)
         } else {
         ListState(
             state: points,
@@ -968,14 +971,14 @@ struct HubAppointmentsBody: View {
     let events: [EventOut]
 
     var body: some View {
-        let upcoming = events.filter { !REMINDER_EVENT_TYPES.contains($0.event_type) }.sorted { $0.scheduled_for < $1.scheduled_for }
+        let upcoming = events.filter { !isReminderEvent($0) }.sorted { $0.scheduled_for < $1.scheduled_for }
         if upcoming.isEmpty {
             MutedText("Nothing booked in this period.")
         } else {
             ForEach(upcoming) { e in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(e.title).font(.body).fontWeight(.medium)
-                    MutedText([fmtDate(e.scheduled_for), e.scheduled_time.map { fmtTime($0) }].compactMap { $0 }.joined(separator: " · "))
+                    MutedText([fmtDate(e.scheduled_for), eventTimeLabel(e)].compactMap { $0 }.joined(separator: " · "))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 4)

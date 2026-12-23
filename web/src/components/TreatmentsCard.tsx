@@ -54,7 +54,7 @@ export function TreatmentsCard({ familyId, member }: { familyId: string; member:
                 <Syringe className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
                 <span className="font-semibold text-ink-1">{c.regimen}</span>
                 {st.complete ? (
-                  <span className="text-xs text-green-600 dark:text-green-400">
+                  <span className="text-xs text-success">
                     Course complete
                   </span>
                 ) : st.notStarted ? (

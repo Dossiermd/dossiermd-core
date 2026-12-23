@@ -6,7 +6,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -16,8 +16,6 @@ import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import com.dossiermd.data.MetricRangeFavorite
 import com.dossiermd.ui.theme.DossierMDTheme
 import com.dossiermd.ui.theme.ThemeMode
@@ -140,7 +138,8 @@ class MeasurementsRedesignTest {
         Assert.assertEquals(0, compose.countOf("No reference range"))
     }
     @Test fun `an editor logs this metric and pins it to Trends`() {
-        api.onMethod("families/$FAMILY_ID/metric-ranges/favorite", "PUT", "{}")
+        api.onMethod("families/$FAMILY_ID/metric-ranges/favorite", "PUT",
+            """{"id":"range-1","member_id":"mem-1","metric_type":"blood_pressure","unit":"mmHg","favorite":true}""")
         render(null)
         compose.onNodeWithText("Log blood pressure", substring = false).performScrollTo().performClick()
         Assert.assertEquals(listOf("mem-1" to "blood_pressure"), logged)
@@ -153,7 +152,8 @@ class MeasurementsRedesignTest {
         Assert.assertEquals(MetricRangeFavorite("mem-1", "blood_pressure", null, true), body)
     }
     @Test fun `a pin follows the server and waits for the reload`() {
-        api.onMethod("families/$FAMILY_ID/metric-ranges/favorite", "PUT", "{}")
+        api.onMethod("families/$FAMILY_ID/metric-ranges/favorite", "PUT",
+            """{"id":"range-1","member_id":"mem-1","metric_type":"blood_pressure","unit":"mmHg","favorite":true}""")
         render(null)
         val rangesRead = "GET families/$FAMILY_ID/metric-ranges"
         val readsBefore = api.requests.count { it == rangesRead }

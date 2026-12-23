@@ -135,6 +135,8 @@ class MeasurementsRecentRowTest {
             )
         }
         compose.awaitText("128/82 mmHg")
+        // The failed send puts the page offline: a summary or probe still on its way would then fail.
+        compose.settleFakeApi()
         val outcome = runBlocking {
             repo.logMeasurement(
                 FAMILY_ID,
@@ -153,12 +155,13 @@ class MeasurementsRecentRowTest {
         compose.awaitText("readings so far")
         compose.onNodeWithText("No readings in this range").assertExists()
         compose.onNodeWithText("Measurement chart unavailable — retained readings need review.").assertDoesNotExist()
+        // The failed send latches known-offline on its own time; the page shows it, so capture after it.
+        compose.waitUntilShowing(20_000) { OfflineState.shortCircuit }
         compose.capture("measurements-recent-queued")
 
         // The 90-day fixture has no buckets. At raw resolution both saved pairs are eligible;
         // the local capture has no server canonical lane yet and must stay out of the chart.
         // Reconnect the reads after the failed sender set the offline latch; keep its queue.
-        compose.waitUntil(10_000) { OfflineState.shortCircuit }
         compose.runOnIdle { OfflineState.markOnline() }
         compose.onNodeWithContentDescription("Time range, 90 days. Change").performClick()
         compose.onNodeWithText("7 days", substring = false).performClick()

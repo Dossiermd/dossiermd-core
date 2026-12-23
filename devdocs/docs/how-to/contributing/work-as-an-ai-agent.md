@@ -16,9 +16,11 @@ bind human contributors too.
 
 | File | What it holds | Read it when |
 | --- | --- | --- |
-| [CLAUDE.md](gh:CLAUDE.md) (root) | Repository-wide binding rules: parity, the list of shared logic twins, the API contract chain, client conventions (axis labels, accessibility, dates), the security invariants, all commands | Always, first |
+| [CLAUDE.md](gh:CLAUDE.md) (root) | Repository-wide binding rules: parity, the rule for shared logic twins, the API contract chain, client conventions (axis labels, accessibility, dates), the security invariants, all commands | Always, first |
 | [AGENTS.md](gh:AGENTS.md) (root) | An older, shorter copy of the root rules, for tools that read that file name | Your tool reads `AGENTS.md`. Where it differs from `CLAUDE.md`, follow `CLAUDE.md` |
-| `app/CLAUDE.md` | The backend and every domain's architecture ("Architecture: …" sections), with each feature's models, endpoints and client components; migrations; the AI and key-service sidecars | Before feature work on any client, read the section for that domain |
+| `app/CLAUDE.md` | The backend conventions, migrations, the encryption flow and the index of the subject guides | You change the backend, or need to find a guide |
+| `app/guide/` | One file per subject, with each feature's models, endpoints and client components. Not loaded automatically | Before feature work on any client, read the guide for that subject |
+| [shared/TWINS.md](gh:shared/TWINS.md) | The rules of every shared logic twin. Not loaded automatically | Before you change client logic, search it for the file or function |
 | `web/`, `android/`, `ios/`, `admin/`, `shared/`, `viewer/`, `integrations/` `CLAUDE.md` | Folder-scoped conventions, loaded automatically by Claude Code when you work under the folder | You change files in that folder |
 | [Design principles](../../explanation/design/design-principles.md) | The two binding principles: progressive disclosure over one shared core, and "backup and export are first-class" | Before any design decision |
 | [SECURITY.md](gh:SECURITY.md) | The encryption model in detail | Before you change `app/security/`, `app/rag/`, `app/backup/` or `app/export/` |
@@ -42,15 +44,15 @@ operator console and the marketing site are exempt. See
 ### Shared logic twins
 
 Before you edit a calculation, formatter, label map or user-facing string on a client, search for
-its counterparts (`git grep "↔"` and the twin list in the root `CLAUDE.md`) and change all of
+its counterparts (`git grep "↔"` and the twin list in `shared/TWINS.md`) and change all of
 them. Copy numbers and strings exactly. When one agent edits the Android half and another the iOS
 half in parallel, the two halves drift; give both halves of a twin to one agent. See
 [Change shared client logic](change-shared-client-logic.md).
 
 ### The API contract chain
 
-After any change to an endpoint or a request or response model, regenerate `openapi.json`, the web
-types, the admin copy and the Android reference, and update the hand-written Android and iOS DTOs.
+After any change to an endpoint or a request or response model, regenerate `openapi.json` and the web
+types, and update the hand-written Android and iOS DTOs.
 The web and admin type check runs only after merge, so a skipped step is not caught in review.
 See [Change an API endpoint or model](change-the-api.md).
 
@@ -73,12 +75,12 @@ seems to need that, stop and ask the person you are working for.
 4. Public, unauthenticated responses send `cache-control: no-store`, serve inline only a
    safe list of types, and never trust an uploaded file's declared type for active content.
 5. Server-side fetches of a user's or operator's URL go through
-   [`validate_public_url`](gh:app/services/net_guard.py#L85) with redirects turned off.
+   [`validate_public_url`](gh:app/services/net_guard.py#validate_public_url) with redirects turned off.
 6. Changes to authentication state increment `User.token_version`.
 7. Never log secrets or health data.
 
 Plaintext of encrypted fields comes only from
-[`open_family_cipher`](gh:app/security/boundary.py#L1345). Never unwrap a family key directly. The
+[`open_family_cipher`](gh:app/security/boundary.py#open_family_cipher). Never unwrap a family key directly. The
 reasoning is in [Security and privacy design](../../explanation/security/index.md).
 
 ### Tests for every fix
@@ -131,7 +133,7 @@ An agent's report is only as good as the commands behind it. Before you say a ch
    git status --short
    ```
 
-   Look for an `openapi.json`, `api.gen.ts`, Android reference or viewer dist that should have
+   Look for an `openapi.json`, `api.gen.ts` or viewer dist that should have
    changed and did not, or changed and is not staged.
 3. Read the diff of every file you changed. Confirm that each changed line traces to the task.
 4. If you changed docs, run `npm run check:links` in `devdocs/`.

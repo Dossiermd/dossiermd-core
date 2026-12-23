@@ -17,7 +17,7 @@ func applyMainShellRealtimeResource(_ resource: String, notifications: () -> Voi
             inbox: { InboxRefresh.shared.bump() },
             exports: { ExportsRefresh.shared.bump() },
             imports: { ImportsRefresh.shared.bump() },
-            measurements: measurements,
+            measurements: { MeasurementsRefresh.shared.bump(); measurements() },
             recordExplanations: { RecordExplanationsRefresh.shared.bump() },
             sharing: { SharingRefresh.shared.bump() },
             hubs: { HubsRefresh.shared.request($0) })
@@ -302,9 +302,14 @@ struct MainShell: View {
                 } else {
                     OfflineBanner(onRetry: vm.retryOffline, writes: queuedWrites(writes))
                 }
-                // The queue file is there but cannot be opened: say so, never "nothing waiting".
-                if vm.repo.offlineQueue()?.cannotOpenNow() == true {
-                    FormActionMessage(error: QUEUE_CANNOT_OPEN_MESSAGE)
+                FamilyKeyBanners(repo: vm.repo, session: session, onSecurity: visibleRoute == Dest.Security.route) {
+                    navigate(Dest.Security.route)
+                }
+                // Entries that cannot be opened or read: say so, never "nothing waiting". Not behind
+                // "Update required": the update may be what reads them.
+                if !clientUpgrade.viewingOffline, let queue = vm.repo.offlineQueue() {
+                    UnreadableQueueNotice(queue: queue, state: queue.unreadableNow())
+                        .id("\(session.me.id)|\(session.activeFamilyId)")
                 }
                 StuckWidgetTapsNotice()
                 ParkedCaptureNotice(writes: writes, familyId: session.activeFamilyId)

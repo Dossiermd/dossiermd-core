@@ -169,11 +169,6 @@ struct BrowserLogoutRequest: Codable, Hashable {
     var target_epoch: Int64
 }
 
-struct BrowserLegacyExchangeRequest: Codable, Hashable {
-    var legacy_refresh_token: String
-    var request_id: String
-}
-
 struct SessionErrorDetail: Codable, Hashable {
     var code: String
     var message: String
@@ -346,6 +341,7 @@ struct TwoFACodeRequest: Codable, Hashable {
     var preauth_nonce: String? = nil
     var attempt_grant: String? = nil
     var current_password: String? = nil
+    var change_id: String? = nil
 }
 
 struct TwoFAEnableRequest: Codable, Hashable {
@@ -353,6 +349,7 @@ struct TwoFAEnableRequest: Codable, Hashable {
     var current_password: String
     var preauth_nonce: String? = nil
     var attempt_grant: String? = nil
+    var change_id: String? = nil
 }
 
 // TWIN: Android data/ApiModels.kt. Missing additive fields mean unknown on old servers.
@@ -1489,6 +1486,52 @@ struct VaultKeysOut: Codable, Hashable {
     var vault_epoch: [String: JSONValue]
 }
 
+/// `GET /units/{family_id}/member-keys/public`: who holds the family's keys, and their public keys.
+struct MemberPublicKeyOut: Codable, Hashable {
+    var user_id: String
+    var has_family_key: Bool? = nil
+    var pub_user_kem: String? = nil
+    var pub_user_sign: String? = nil
+}
+
+/// One member's sealed copy of the new keys; `sealed_to` is the SHA-256 of their public key.
+struct KeyChangeMemberCopy: Codable, Hashable {
+    var user_id: String
+    var sealed_to: String
+    var wrapped_vk: String
+    var signature: String
+}
+
+struct FamilyKeyChangeIn: Codable, Hashable, CustomStringConvertible {
+    var attempt_id: String
+    var new_keys: String
+    var new_pub_vault_sig: String
+    var new_pub_vault_private_sig: String
+    var member_copies: [KeyChangeMemberCopy]
+    var recovery_wrapped: String
+    var recovery_hsm_wrapped: String? = nil
+    /// Always empty: the OPAQUE proof stands for it.
+    var password: String = ""
+    var opaque_ceremony_id: String? = nil
+    var opaque_ke3: String? = nil
+    var totp_code: String? = nil
+    var passkey_handle: String? = nil
+    var passkey_assertion: [String: JSONValue]? = nil
+    var description: String { "FamilyKeyChangeIn([redacted])" }
+}
+
+struct FamilyKeyChangeAttempt: Codable, Hashable {
+    var attempt_id: String
+    var status: String
+    var status_at: String
+    var error: String? = nil
+}
+
+struct FamilyKeyChangeOut: Codable, Hashable {
+    var recommended: Bool
+    var attempt: FamilyKeyChangeAttempt? = nil
+}
+
 struct StrictTnoIn: Codable, Hashable {
     var family_id: String
     var strict_tno: Bool? = nil
@@ -1506,6 +1549,8 @@ struct StrictTnoIn: Codable, Hashable {
     var totp_code: String? = nil
     var passkey_handle: String? = nil
     var passkey_assertion: [String: JSONValue]? = nil
+    // Only with a rebuilt sign-in record, which replaces the session.
+    var change_id: String? = nil
 }
 
 struct StrictTnoOut: Codable, Hashable {

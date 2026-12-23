@@ -78,6 +78,24 @@ interface ApiService {
     @POST("auth/opaque/reauth/start")
     suspend fun opaqueReauthStart(@Body body: OpaqueProofStartIn): OpaqueProofStartOut
 
+    /** Settle a proof used only on this device: the start charged one attempt, this clears it. */
+    @POST("auth/opaque/reauth/finish")
+    suspend fun opaqueReauthFinish(@Body body: OpaqueLoginFinishIn): retrofit2.Response<Unit>
+
+    @GET("units/{familyId}/member-keys/public")
+    suspend fun memberPublicKeys(@Path("familyId") familyId: String): List<MemberPublicKeyOut>
+
+    @GET("families/{familyId}/key-change")
+    suspend fun familyKeyChange(@Path("familyId") familyId: String): FamilyKeyChangeOut
+
+    /** [grant] carries ALL of the family's current keys: a retry would find the proof spent. */
+    @POST("families/{familyId}/key-change")
+    suspend fun requestFamilyKeyChange(
+        @Path("familyId") familyId: String,
+        @Header("X-Vault-Grant") grant: String,
+        @Body body: FamilyKeyChangeIn,
+    ): FamilyKeyChangeOut
+
     @POST("auth/opaque/change-password/start")
     suspend fun opaqueChangePasswordStart(@Body body: OpaqueChangePasswordStartIn): OpaqueChangePasswordStartOut
 
@@ -989,6 +1007,14 @@ interface ApiService {
         @Query("tz") tz: String = com.dossiermd.ui.measurementRequestBounds().tz,
     ): List<MeasurementOut>
 
+    // One person's series over the last 90 days without reading a dense one in full: every reading
+    // when there are at most 1,000, else each series' first and newest ones.
+    @GET("families/{familyId}/measurements/index")
+    suspend fun measurementIndex(
+        @Path("familyId") familyId: String,
+        @Query("member_id") memberId: String,
+    ): MeasurementIndexOut
+
     // Per-BUCKET rollup aggregates + the coverage envelope — one point per bucket per series, no
     // raw-row decrypt (wide chart windows). `grain` is "day" or "hour" and is picked by the CALL
     // SITE from the visible span (ui/Rollup.kt `grainForSpan`), never by the endpoint. With no
@@ -1127,6 +1153,8 @@ interface ApiService {
         @Query("start") start: String? = null,
         @Query("end") end: String? = null,
         @Query("limit") limit: Int? = null,
+        // The zone a reminder's time is read in when neither it nor the account names one.
+        @Query("viewer_tz") viewerTz: String? = com.dossiermd.ui.displayZone().id,
     ): List<EventOut>
 
     @GET("families/{familyId}/notifications")
@@ -1269,7 +1297,7 @@ interface ApiService {
         // also drops the recipient's access to anything you shared with them.
         @Query("mode") mode: String = "remove",
         @Query("revoke_shares") revokeShares: Boolean = false,
-    ): ConnectionOut
+    ): ConnectionRevokeOut
 
     // Member-linking across an accepted connection.
     @GET("connections/{connectionId}/links")
@@ -1347,6 +1375,14 @@ interface ApiService {
     suspend fun requestBreakGlass(
         @Path("connectionId") connectionId: String,
         @Body body: BreakGlassRequestCreate,
+    ): BreakGlassRequestOut
+
+    /** Replace a lost one-time link: same scope and expiry, and the old link stops working. */
+    @POST("connections/{connectionId}/break-glass/{requestId}/reissue")
+    suspend fun reissueBreakGlass(
+        @Path("connectionId") connectionId: String,
+        @Path("requestId") requestId: String,
+        @Header("X-Step-Up-Token") stepUpToken: String? = null,
     ): BreakGlassRequestOut
 
     // --- device-sealed outward sharing (ADR-0061; app/api/outward.py) ---
@@ -1477,6 +1513,7 @@ interface ApiService {
     @POST("me/mcp/tokens")
     suspend fun createMcpToken(
         @Body body: McpTokenCreate,
+        @Header("Idempotency-Key") idempotencyKey: String? = null,
         @Header("X-Step-Up-Token") stepUpToken: String? = null,
     ): McpTokenCreatedOut
 
@@ -1662,7 +1699,8 @@ interface ApiService {
     suspend fun downloadArchive(
         @Path("familyId") familyId: String,
         // Optional: wrap the archive in an Argon2id + AES-256-GCM container (self-custody).
-        // Header, not query — a secret must not be logged with the request line.
+        // Header, not query — a secret must not be logged with the request line. Pass it through
+        // [archivePassphraseHeader], here and on the import.
         @Header("X-Archive-Passphrase") passphrase: String? = null,
         @Header("X-Step-Up-Token") stepUpToken:String?=null,
         @Query("member_id") memberIds:List<String> = emptyList(),
@@ -1816,15 +1854,6 @@ interface ApiService {
 
     // --- edit / delete (PATCH ignores extra fields like member_id) ---
 
-    @POST("families/{familyId}/records/{recordId}/repair-catalog")
-    suspend fun repairCatalogRecord(
-        @Path("familyId") familyId: String,
-        @Path("recordId") recordId: String,
-    ): RecordOut
-
-    @GET("families/{familyId}/catalog-repair")
-    suspend fun catalogRepairStatus(@Path("familyId") familyId: String): CatalogRepairStatusOut
-
     @PATCH("families/{familyId}/records/{recordId}")
     suspend fun updateRecord(
         @Path("familyId") familyId: String,
@@ -1838,11 +1867,12 @@ interface ApiService {
         @Path("recordId") recordId: String,
     )
 
+    // Built by ui/CalendarScreen.kt EventCreate.toUpdateBody, so a cleared field reaches the server.
     @PATCH("families/{familyId}/events/{eventId}")
     suspend fun updateEvent(
         @Path("familyId") familyId: String,
         @Path("eventId") eventId: String,
-        @Body body: EventCreate,
+        @Body body: RequestBody,
     ): EventOut
 
     @DELETE("families/{familyId}/events/{eventId}")
@@ -2084,7 +2114,7 @@ interface ApiService {
         @Path("familyId") familyId: String,
         @Header("Idempotency-Key") idempotencyKey: String? = null,
         @Body body: SleepEntryCreate,
-    ): SleepEntryOut
+    ): CreateReceipt
 
     // TWIN: iOS createSleep(bodyJson:); dispatch the frozen attempt.
     @POST("families/{familyId}/sleep-entries")
@@ -2123,6 +2153,8 @@ interface ApiService {
         @Query("since") since: String? = null,
         @Query("limit") limit: Int? = null,
         @Query("intimacy_only") intimacyOnly: Boolean? = null,
+        // The last day read; the same day as `since` reads that one day, however old.
+        @Query("until") until: String? = null,
     ): List<CycleLogOut>
 
     @POST("families/{familyId}/cycle-logs")
@@ -2130,7 +2162,7 @@ interface ApiService {
         @Path("familyId") familyId: String,
         @Header("Idempotency-Key") idempotencyKey: String? = null,
         @Body body: CycleLogCreate,
-    ): CycleLogOut
+    ): CreateReceipt
 
     // TWIN: iOS logCycle(bodyJson:); dispatch the frozen attempt.
     @POST("families/{familyId}/cycle-logs")
@@ -2294,7 +2326,8 @@ interface ApiService {
     @GET("families/{familyId}/food-entries")
     suspend fun foodEntries(
         @Path("familyId") familyId: String,
-        @Query("member_id") memberId: String,
+        // Null reads the whole family's diary (the offline copy).
+        @Query("member_id") memberId: String?,
         @Query("start") start: String? = null,
         @Query("end") end: String? = null,
         @Query("limit") limit: Int = HISTORY_PAGE_LIMIT,
@@ -2561,7 +2594,7 @@ interface ApiService {
         @Body body: WorkoutSessionCreate,
         // A health-sync workout carries its own per-request key.
         @Header("Idempotency-Key") idempotencyKey: String? = null,
-    ): WorkoutSessionOut
+    ): CreateReceipt
 
     // TWIN: iOS logWorkout(bodyJson:); dispatch the frozen attempt.
     @POST("families/{familyId}/workout-sessions")

@@ -9,7 +9,7 @@ import datetime
 import uuid
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 import app.db as _db
 from app.models.document import (
@@ -222,6 +222,44 @@ async def test_private_filing_sets_exclude_and_never_parses(client, monkeypatch)
     for doc in await _documents(resp.json()["document_ids"]):
         assert doc.exclude_from_processing is True
         assert doc.parse_status == ParseStatus.pending
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sent", [{}, {"private": False}], ids=["omitted", "chosen_off"])
+async def test_filing_follows_private_by_default_unless_the_person_chose(client, monkeypatch, sent):
+    ctx, msg = await _ready(client, monkeypatch, "file-family-private@example.com")
+    async with _db.SessionLocal() as session:
+        await session.execute(update(Family).values(default_private=True))
+        await session.commit()
+    resp = await _file(client, ctx, msg, **sent)
+    assert resp.status_code == 200, resp.text
+    documents = await _documents(resp.json()["document_ids"])
+    assert documents
+    assert {doc.exclude_from_processing for doc in documents} == {not sent}
+
+
+@pytest.mark.asyncio
+async def test_private_by_default_turned_on_during_the_scan_stops_the_filing(client, monkeypatch):
+    from app.services.inbound_mail import filing
+
+    ctx, msg = await _ready(client, monkeypatch, "file-private-meanwhile@example.com")
+    original_split = filing.split_isolated
+
+    async def turn_on_then_split(*args, **kwargs):
+        async with _db.SessionLocal() as session:
+            await session.execute(update(Family).values(default_private=True))
+            await session.commit()
+        return await original_split(*args, **kwargs)
+
+    monkeypatch.setattr(filing, "split_isolated", turn_on_then_split)
+    resp = await _file(client, ctx, msg)
+    assert resp.status_code == 409, resp.text
+    async with _db.SessionLocal() as session:
+        assert (await session.scalars(select(Document))).all() == []
+    retried = await _file(client, ctx, msg)
+    assert retried.status_code == 200, retried.text
+    for doc in await _documents(retried.json()["document_ids"]):
+        assert doc.exclude_from_processing is True
 
 
 @pytest.mark.asyncio
@@ -709,11 +747,14 @@ async def test_opaque_eml_fallback_can_be_filed(client, monkeypatch):
 @pytest.mark.asyncio
 async def test_filing_external_raw_blob_is_deleted_only_after_commit(client, monkeypatch, tmp_path):
     from app.models.inbound_mail import InboundMessage
+    from app.services import blob_mutation
     from app.services.blobstore import BlobNotFound, FsBlobStore
     from app.services.inbound_mail import storage
 
     store = FsBlobStore(str(tmp_path))
     monkeypatch.setattr(storage, "get_blob_store", lambda: store)
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: store)
+    monkeypatch.setattr(blob_mutation, "blob_store_for", lambda backend: store)
     ctx, msg = await _ready(client, monkeypatch, "file-blob@example.com")
     ref = msg.raw_storage_ref
     assert await store.get(ref)
@@ -727,6 +768,8 @@ async def test_filing_external_raw_blob_is_deleted_only_after_commit(client, mon
 
     monkeypatch.setattr(store, "delete", checked_delete)
     assert (await _file(client, ctx, msg, private=True)).status_code == 200
+    assert await store.get(ref)  # queued, not deleted in the request
+    await blob_mutation.run_due_blob_deletes()
     with pytest.raises(BlobNotFound):
         await store.get(ref)
 
@@ -743,6 +786,7 @@ async def test_failed_filing_commit_keeps_raw_blob_and_rolls_back_every_write(
 
     store = FsBlobStore(str(tmp_path))
     monkeypatch.setattr(storage, "get_blob_store", lambda: store)
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: store)
     ctx, msg = await _ready(
         client, monkeypatch, "file-rollback@example.com", ics_request(sender=SENDER, uid=UID)
     )

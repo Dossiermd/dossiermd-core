@@ -2,7 +2,7 @@ package com.dossiermd.ui
 
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.*
 import com.dossiermd.ui.theme.ThemeMode
 import com.google.gson.Gson
@@ -190,7 +190,7 @@ class CaptureRedesignTest {
         val repo = api.repository()
         compose.renderScreen { VoiceAssistant(repo, testSession(), {}) }
         compose.awaitText("Recording for Robert")
-        compose.onNodeWithText("Couldn't load who to record for.").assertIsDisplayed()
+        compose.awaitText("Couldn't load who to record for.")
         compose.onNodeWithText("Try again").assertIsDisplayed()
         compose.onNodeWithContentDescription("Start speaking").assertIsEnabled()
     }

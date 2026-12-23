@@ -151,7 +151,21 @@ struct RouteView: View {
                     .id("\(session.me.id)|\(session.activeFamilyId)") // Twin: Android TreeScreen account/unit key.
             }
         case "caregiver":
-            CaregiverScreen(vm: vm, session: session, onOpenPerson: { navigate("person/\($0)") })
+            CaregiverScreen(
+                vm: vm,
+                session: session,
+                onOpenCalendar: { memberId in
+                    goTop(memberScopedRoute(Dest.Calendar.route, memberId: memberId, queryKey: "member"))
+                },
+                onOpenMedications: session.flag("medications") ? { memberId in
+                    goTop(memberScopedRoute(Dest.Medications.route, memberId: memberId))
+                } : nil,
+                onAddPerson: {
+                    PendingAdd.shared.target = "person"
+                    goTop(Dest.People.route)
+                },
+                onOpenPerson: { navigate("person/\($0)") }
+            )
         case "person":
             let personId = args.first ?? ""
             PersonScreen(
@@ -200,8 +214,7 @@ struct RouteView: View {
                 onChanged: notifChanged, unlocked: !vm.locked
             )
         case "reminders":
-            RemindersScreen(repo: vm.repo, session: session, onChanged: notifChanged,
-                onOpenCalendar: { navigate(memberScopedRoute(Dest.Calendar.route, memberId: $0, queryKey: "member")) }, onOpenRegimen: { navigate("medications/\($0)") }, unlocked: !vm.locked)
+            RemindersScreen(repo: vm.repo, session: session, onChanged: notifChanged, unlocked: !vm.locked)
         case "assistant":
             AssistantScreen(
                 repo: vm.repo,

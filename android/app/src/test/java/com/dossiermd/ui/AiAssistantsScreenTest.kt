@@ -5,13 +5,12 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -19,6 +18,7 @@ import com.google.gson.JsonParser
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -117,6 +117,28 @@ class AiAssistantsScreenTest {
         compose.runOnIdle { shown = false }
         compose.waitForIdle()
         assertEquals(0, compose.countOf("dmc_secret123"))
+    }
+
+    @Test fun aRetryOfOneFormKeepsItsKeyAndTheNextFormHasANewOne() {
+        api.onMethod("me/mcp/tokens", "POST", minted, 201).loseResponses("me/mcp/tokens")
+        compose.renderScreen { AiAssistantsScreen(api.repository(), testSession(featureFlags = flags)) }
+        compose.awaitText("Laptop")
+        compose.onNodeWithText(CREATE_TOKEN).performScrollTo().performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("My laptop")
+        compose.onNodeWithText(CREATE_TOKEN_SUBMIT).performClick()
+        compose.waitUntil(5_000) { api.createKeys("me/mcp/tokens").size == 1 }
+        compose.waitForIdle()
+        OfflineState.markOnline()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(CREATE_TOKEN_SUBMIT) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(CREATE_TOKEN_SUBMIT).performClick()
+        compose.awaitText(TOKEN_ONCE_TITLE)
+        val first = api.assertOneCreateKey("me/mcp/tokens")
+        compose.onNodeWithText(TOKEN_DONE).performClick()
+        compose.onNodeWithText(CREATE_TOKEN).performScrollTo().performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("My laptop")
+        compose.onNodeWithText(CREATE_TOKEN_SUBMIT).performClick()
+        compose.waitUntil(5_000) { api.createKeys("me/mcp/tokens").size == 3 }
+        assertNotEquals(first, api.createKeys("me/mcp/tokens").last())
     }
 
     @Test fun aViewerCanOnlyMintReadOnlyAndIsToldWhy() {

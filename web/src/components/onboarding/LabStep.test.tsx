@@ -11,7 +11,6 @@ import { LabStep } from "./LabStep";
 const api = vi.hoisted(() => ({
   getLabCatalog: vi.fn(),
   createLabPanel: vi.fn(),
-  unitUsage: vi.fn(),
 }));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
@@ -42,7 +41,6 @@ beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset();
   api.getLabCatalog.mockResolvedValue(catalog);
   api.createLabPanel.mockResolvedValue({ id: "panel-1" });
-  api.unitUsage.mockResolvedValue({ default_private: false });
 });
 afterEach(() => {
   cleanup();
@@ -69,10 +67,6 @@ const nameInput = () => screen.getByLabelText("Test name") as HTMLInputElement;
 const valueInput = () => screen.getByLabelText("Result") as HTMLInputElement;
 const unitInput = () => screen.getByLabelText("Unit") as HTMLInputElement;
 const save = () => screen.getByRole("button", { name: /save result/i }) as HTMLButtonElement;
-const usageLoaded = async () => {
-  await waitFor(() => expect(api.unitUsage).toHaveBeenCalled());
-  await new Promise((r) => setTimeout(r, 0));
-};
 const type = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } });
 
 describe("LabStep", () => {
@@ -99,7 +93,6 @@ describe("LabStep", () => {
     const { onDone, recap, dirty } = renderStep();
     await waitFor(() => expect(api.getLabCatalog).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 0));
-    await usageLoaded();
     type(nameInput(), "HbA1c");
     expect(unitInput().value).toBe("%");
     type(valueInput(), "6,2");
@@ -116,27 +109,23 @@ describe("LabStep", () => {
       panel_name: "HbA1c",
       collected_on: "2026-11-04",
       fasting: false,
-      exclude_from_processing: false,
       results: [{ analyte: "hba1c", value: 6.2, unit: "%", ref_low: 4, ref_high: 5.6, ref_source: "suggested" }],
     });
     expect(recap).toHaveBeenCalledWith({ kind: "lab", id: "panel-1", label: "HbA1c 6,2 %", href: "/labs" });
     expect(dirty).toHaveBeenLastCalledWith(false);
   });
 
-  it("saves as hidden from processing when the space's default could not be read (fails closed)", async () => {
-    api.unitUsage.mockRejectedValue(new Error("offline"));
+  it("leaves 'Keep private' to the server, whatever the cached setting says", async () => {
     const { onDone } = renderStep();
-    await usageLoaded();
     type(nameInput(), "Anti-Xa level");
     type(valueInput(), "0.7");
     fireEvent.click(save());
     await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(api.createLabPanel.mock.calls[0][1].exclude_from_processing).toBe(true);
+    expect(api.createLabPanel.mock.calls[0][1]).not.toHaveProperty("exclude_from_processing");
   });
 
   it("saves an unlisted analyte under a slug with no reference range", async () => {
     const { onDone } = renderStep();
-    await usageLoaded();
     type(nameInput(), "Anti-Xa level");
     type(valueInput(), "0.7");
     type(unitInput(), "IU/mL");
@@ -148,7 +137,6 @@ describe("LabStep", () => {
       panel_name: "Anti-Xa level",
       collected_on: "2026-11-04",
       fasting: false,
-      exclude_from_processing: false,
       results: [{ analyte: "anti_xa_level", value: 0.7, unit: "IU/mL" }],
     });
   });

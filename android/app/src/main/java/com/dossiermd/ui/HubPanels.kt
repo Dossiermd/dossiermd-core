@@ -1,7 +1,7 @@
 package com.dossiermd.ui
 
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.episodeHistory
-import com.dossiermd.data.foodEntryHistory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -60,7 +60,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import com.dossiermd.data.EventOut
 import com.dossiermd.data.MoodPoint
@@ -113,14 +112,19 @@ data class HubTileContext(
 internal fun CarbsPanel(repo: DossierMDRepository, fid: String, memberId: String) {
     val end = todayDate()
     val start = end.minusDays(13)
-    val entries by load(listOf(fid, memberId, HubsRefresh.data, "hub-carbs")) {
-        repo.api.foodEntryHistory(fid, memberId, start.toString(), end.toString()).completeOrThrow()
+    var refresh by remember(memberId) { mutableStateOf(0) }
+    val captures = rememberPendingCaptures(repo, fid, repo.offlineScope()?.first.orEmpty()).writes
+    OnCaptureConfirmed(captures, fid, setOf("food_entry", "meal_preset_log")) { refresh++ }
+    val entries by load(listOf(fid, memberId, HubsRefresh.data, refresh, "hub-carbs")) {
+        repo.foodHistory(fid, memberId, start.toString(), end.toString()).requireFrom(start.toString())
     }
     // Read-safe: the pending and failed cases return just below.
-    val list = entries?.getOrNull().orEmpty()
+    val read = entries?.getOrNull()
+    val list = read?.rows.orEmpty()
+    val waiting = foodWaiting(captures, fid, memberId, start.toString()..end.toString(), read)
     if (entries == null) { CenteredLoader(); return }
     if (entries?.isFailure == true) { MutedText("This tile couldn't be loaded."); return }
-    if (list.isEmpty()) { MutedText("Nothing logged in this window yet."); return }
+    if (list.isEmpty()) { MutedText(if (waiting) FOOD_WAITING else "Nothing logged in this window yet."); return }
     val byDay = sortedMapOf<String, Double>()
     list.forEach { e -> byDay[e.logged_on] = (byDay[e.logged_on] ?: 0.0) + e.nutrients.carbs_g }
     val points = byDay.entries.map { (day, carbs) ->
@@ -135,6 +139,7 @@ internal fun CarbsPanel(repo: DossierMDRepository, fid: String, memberId: String
     }
     SectionCard("Carbohydrates") {
         MutedText("Daily carbs (g) · last 14 days")
+        if (waiting) MutedText(FOOD_WAITING)
         MeasurementChart(points, refLow = null, refHigh = null, yLabel = "Carbs (g)")
     }
 }
@@ -189,7 +194,7 @@ internal fun StandTestPanel(
         }
         receipt?.text(captures)?.let { MutedText(it) }
         captures.filter { it.familyId == fid && it.kind == "stand_test" && it.failureStatus != null &&
-            runCatching { com.google.gson.Gson().fromJson(it.bodyJson, com.dossiermd.data.StandTestCreate::class.java).member_id == memberId }.getOrDefault(false)
+            runCatching { AppGson.fromJson(it.bodyJson, com.dossiermd.data.StandTestCreate::class.java).member_id == memberId }.getOrDefault(false)
         }.forEach { RefusedCaptureReceipt(repo, it, "Stand test refused", "stand test") }
         queued.forEach { q ->
             HubQueuedRow(
@@ -325,22 +330,15 @@ private fun StandTestDialog(
     createWrite: FormWriteState? = null,
     memory: CreateFormMemory? = null,
 ) {
-    var supine by remember(memory) { memory?.state("supine") { "" } ?: mutableStateOf("") }
+    var supine by rememberField(memory, "supine") { "" }
     val hrs = remember(memory) { memory?.state("hrs") { mutableStateMapOf<Int, String>() }?.value ?: mutableStateMapOf<Int, String>() }
-    var salt by remember(memory) { memory?.state("salt") { false } ?: mutableStateOf(false) }
-    var fluids by remember(memory) { memory?.state("fluids") { false } ?: mutableStateOf(false) }
+    var salt by rememberField(memory, "salt") { false }
+    var fluids by rememberField(memory, "fluids") { false }
     val supineHr = supine.toIntOrNull() ?: 0
     val canSave = supineHr > 0 && STAND_MINUTES.any { (hrs[it]?.toIntOrNull() ?: 0) > 0 }
     val who = memberName.orEmpty()
     val locked = createWrite?.editsLocked ?: saving
-    var confirmLeave by remember { mutableStateOf(false) }
-    val close = { if (!saving) { if (createWrite?.snapshot != null) confirmLeave = true else onDismiss() } }
-    if (confirmLeave) com.dossiermd.ui.design.ConfirmDialog(
-        title = "This save hasn't been confirmed. Leave this form?",
-        body = "Your details stay here while this page is open. Check your saved history before starting a new entry.",
-        confirmLabel = "Leave form", dismissLabel = "Keep editing",
-        onConfirm = { confirmLeave = false; onDismiss() }, onDismiss = { confirmLeave = false },
-    )
+    val close = leaveGuard(createWrite, busy = saving, onDismiss = onDismiss)
     FullPageForm(
         onDismissRequest = close,
         busy = saving,
@@ -545,7 +543,7 @@ internal fun TriggersPanel(
             }
             // The one-tap button has no page to carry its outcome, so it is said here — never
             // silence, and never only a system toast.
-            FormActionMessage(episodeWrite.error, onRetry = if (episodeWrite.canRetry) ({ episodeWrite.retry() }) else null,
+            FormActionMessage(episodeWrite.error, onRetry = episodeWrite.replayAction,
                 failureRevision = episodeWrite.failureRevision,
                 onStartNewAfterReview = if (episodeWrite.phase == WritePhase.PARKED) ({ episodeWrite.startNewAfterReview() }) else null)
             episodeReceipt?.text(captures)?.let { MutedText(it) }
@@ -566,6 +564,7 @@ internal fun TriggersPanel(
                         if (on) reminderWrite.runKeyed(repo, fid, memberId, "events",
                             EventCreate(member_id = memberId, event_type = "checkin", title = "Daily check-in",
                                 record_id = recordId, scheduled_for = today(), scheduled_time = "20:00",
+                                timezone = eventTimezone("20:00"),
                                 recurrence_interval = 1, recurrence_unit = "day", reminder_days_before = 0),
                             write = { frozen -> repo.api.createEvent(frozen.owner.familyId, frozen.requestBody(), frozen.key) },
                             onSuccess = { refresh++ })
@@ -729,14 +728,7 @@ private fun CheckinDialog(
     val toggles = remember(memory) { memory?.state("toggles") { mutableStateMapOf<String, Boolean>() }?.value ?: mutableStateMapOf<String, Boolean>() }
     val who = memberName.orEmpty()
     val locked = createWrite?.editsLocked ?: saving
-    var confirmLeave by remember { mutableStateOf(false) }
-    val close = { if (!saving) { if (createWrite?.snapshot != null) confirmLeave = true else onDismiss() } }
-    if (confirmLeave) com.dossiermd.ui.design.ConfirmDialog(
-        title = "This save hasn't been confirmed. Leave this form?",
-        body = "Your details stay here while this page is open. Check your saved history before starting a new entry.",
-        confirmLabel = "Leave form", dismissLabel = "Keep editing",
-        onConfirm = { confirmLeave = false; onDismiss() }, onDismiss = { confirmLeave = false },
-    )
+    val close = leaveGuard(createWrite, busy = saving, onDismiss = onDismiss)
     FullPageForm(
         onDismissRequest = close,
         busy = saving,
@@ -852,7 +844,7 @@ private fun ScaleField(label: String, value: Int?, enabled: Boolean, onChange: (
 @Composable
 internal fun HubGlucosePanel(ctx: HubTileContext) {
     if (OfflineState.offline) {
-        MutedText("Individual glucose analytics need a connection.")
+        MutedText(GLUCOSE_NEEDS_CONNECTION)
         return
     }
     // The hub answer's own zone; without a usable one, the account/device zone — never UTC.
@@ -868,7 +860,7 @@ internal fun HubGlucosePanel(ctx: HubTileContext) {
     val state by load(listOf(ctx.familyId, ctx.memberId, requestStart, requestEnd, zone.id, HubsRefresh.data, "hub-glucose")) {
         ctx.repo.api.measurements(ctx.familyId, ctx.memberId, "blood_glucose", start = requestStart, end = requestEnd, tz = zone.id)
             .filter { com.dossiermd.data.offline.inMeasurementWindow(it.measured_at, requestStart, requestEnd) }
-            .also { if (OfflineState.offline) throw java.io.IOException("Individual glucose analytics need a connection.") }
+            .also { if (OfflineState.offline) throw java.io.IOException(GLUCOSE_NEEDS_CONNECTION) }
     }
 
     ListState(
@@ -926,7 +918,7 @@ internal fun HubMoodBody(points: List<MoodPoint>) {
 
 @Composable
 internal fun HubAppointmentsBody(events: List<EventOut>) {
-    val upcoming = events.filter { it.event_type !in REMINDER_EVENT_TYPES }.sortedBy { it.scheduled_for }
+    val upcoming = events.filterNot(::isReminderEvent).sortedBy { it.scheduled_for }
     if (upcoming.isEmpty()) {
         MutedText("Nothing booked in this period.")
         return
@@ -934,7 +926,7 @@ internal fun HubAppointmentsBody(events: List<EventOut>) {
     upcoming.forEach { e ->
         Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             Text(e.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-            MutedText(listOfNotNull(fmtDate(e.scheduled_for), e.scheduled_time?.let(::fmtHhmm)).joinToString(" · "))
+            MutedText(listOfNotNull(fmtDate(e.scheduled_for), eventTimeLabel(e)).joinToString(" · "))
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }

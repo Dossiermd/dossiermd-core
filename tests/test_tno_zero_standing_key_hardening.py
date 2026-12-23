@@ -14,7 +14,7 @@ Covers:
 6. ``PersonalAccessToken.write_only`` column drives write-only enforcement regardless of prefix.
 7. Plain-then-mask prevention: ``create_panel`` and ``store_documents`` never emit
    plaintext Tier-0 discriminators/filenames in SQL ``INSERT`` parameters on ``tno_v3`` families.
-8. ``create_backup`` refuses missing ``recovery_wrapped_dek``; ``store_artifact`` never falls
+8. A backup refuses missing ``recovery_wrapped_dek``; ``store_artifact`` never falls
    back to unencrypted bytes on ``tno_v3``; ``connector_ingest`` has no static fallback dedup key.
 """
 
@@ -35,7 +35,7 @@ from pydantic import SecretStr
 from sqlalchemy import event, select
 
 import app.db as _appdb
-from app.backup.archive import create_backup
+from app.backup.archive import create_backup_archive
 from app.config import Settings
 from app.deps import _resolve_api_identity
 from app.models.api_key import PersonalAccessToken
@@ -449,9 +449,9 @@ async def test_backup_refuses_missing_recovery_wrap_and_export_refuses_unencrypt
         fk.pub_vault_private = None
         await session.flush()
 
-        # create_backup refuses missing recovery_wrapped_dek
+        # A backup refuses a missing recovery_wrapped_dek
         with pytest.raises(ValueError, match="no recovery-wrapped key"):
-            await create_backup(session, fid, Principal.user(str(uid)))
+            await create_backup_archive(session, fid, Principal.user(str(uid)))
 
         # store_artifact on tno_v3 with no pub_vault and no unlocked bundle MUST refuse (never store plaintext)
         job = ExportJob(

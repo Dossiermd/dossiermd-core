@@ -20,6 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
@@ -215,7 +216,7 @@ class FamilyHistoryAdaptiveTest {
         conditionRow(FIRST_TITLE).assertIsSelected()
         compose.onNodeWithText(CURRENT_BODY, substring = false).assertExists()
         compose.shows(CURRENT_RELATIVE)
-        compose.onNodeWithText("2° relative", substring = true).assertExists()
+        compose.onNodeWithText("2nd degree", substring = true).assertExists()
         compose.onNodeWithText(FIRST_BODY, substring = false).assertDoesNotExist()
         compose.onNodeWithText(FIRST_SECOND_BODY, substring = false).assertDoesNotExist()
         compose.onNodeWithText(FIRST_RELATIVE, substring = false).assertDoesNotExist()
@@ -226,10 +227,7 @@ class FamilyHistoryAdaptiveTest {
             "Some family records could not be loaded. The summary may be incomplete.",
             substring = false,
         ).assertExists()
-        compose.onNodeWithText(
-            "1 hereditary condition in available history",
-            substring = true,
-        ).assertExists()
+        compose.awaitText("1 hereditary condition in available history")
         assertOnlyGets(api)
     }
 
@@ -496,6 +494,21 @@ class FamilyHistoryAdaptiveTest {
     @Test
     fun wrappedPhoto403HardCutsAllFamilyHistoryAndRetryIsFreshAndUnselected() {
         photoAuthorizationHardCut(wrapped = true)
+    }
+
+    /** A captive portal answers for DossierMD with its own page: one failed read, not a refusal. */
+    @Test
+    fun aCaptivePortalPageKeepsTheOpenHistory() {
+        val repo = newApi().repository()
+        val raw = repo.rawApi
+        repo.rebindApi(object : ApiService by raw {
+            override suspend fun familyHistory(familyId: String, rootMemberId: String?) =
+                throw authorizationError(403, "text/html")
+        })
+        compose.renderScreen(widthDp = 840, heightDp = 900) { FamilyHistoryScreen(repo, testSession()) }
+
+        compose.awaitText("2 hereditary conditions in available history")
+        compose.onNodeWithText(AUTH_ERROR_TITLE, substring = false).assertDoesNotExist()
     }
 
     private fun authorizationHardCut(wrapped: Boolean) {
@@ -802,10 +815,10 @@ class FamilyHistoryAdaptiveTest {
         return repo
     }
 
-    private fun authorizationError(code: Int) = HttpException(
+    private fun authorizationError(code: Int, contentType: String = "application/json") = HttpException(
         Response.error<String>(
             code,
-            """{"detail":"session rejected"}""".toResponseBody(),
+            """{"detail":"session rejected"}""".toResponseBody(contentType.toMediaType()),
         ),
     )
 

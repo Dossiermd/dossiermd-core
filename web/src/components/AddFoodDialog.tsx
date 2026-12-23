@@ -850,7 +850,7 @@ function BarcodeLookup({
         </video>
       )}
       {notFound && (
-        <p className="text-xs text-amber-600 dark:text-amber-400">
+        <p className="text-xs text-ochre">
           Not found in the catalog — try Search above, or add it as a custom food.
         </p>
       )}
@@ -1228,9 +1228,9 @@ function SaveMealForm({
 function NutrientSummary({ n }: { n: Nutrients }) {
   const macros: { label: string; v: number; cls: string }[] = [
     { label: "Cal", v: Math.round(n.calories), cls: "" },
-    { label: "P", v: Math.round(n.protein_g), cls: "text-sky-600 dark:text-sky-400" },
-    { label: "C", v: Math.round(n.carbs_g), cls: "text-amber-600 dark:text-amber-400" },
-    { label: "F", v: Math.round(n.fat_g), cls: "text-rose-600 dark:text-rose-400" },
+    { label: "P", v: Math.round(n.protein_g), cls: "text-steel" },
+    { label: "C", v: Math.round(n.carbs_g), cls: "text-ochre" },
+    { label: "F", v: Math.round(n.fat_g), cls: "text-clay" },
   ];
   return (
     <div className="flex items-center justify-around rounded-md border bg-muted py-2 text-center">
@@ -1475,7 +1475,7 @@ function EstimateTab({
         )}
       </div>
       {upload.snapshot && (
-        <FormWriteError id={photoErrorId} write={upload} onRetry={upload.retry} onStartNewAfterReview={upload.startNewAfterReview} />
+        <FormWriteError id={photoErrorId} nothingToCorrect write={upload} onRetry={upload.retry} onStartNewAfterReview={upload.startNewAfterReview} />
       )}
       {error && <p className="text-[12px] text-destructive">{error}</p>}
       <p className="text-[11px] text-muted-foreground">

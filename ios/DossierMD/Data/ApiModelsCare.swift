@@ -13,8 +13,16 @@ struct EventOut: Codable, Hashable, Identifiable {
     var treatment_cycle_id: String?
     @DefaultFalse var exclude_from_processing: Bool = false
     var event_type: String
+    // A custom reminder (type "other"); the other reminder kinds are known by their type.
+    @DefaultFalse var is_reminder: Bool = false
     var scheduled_for: String // YYYY-MM-DD
     var scheduled_time: String?
+    // IANA zone scheduled_time is a wall time in; nil on a row that never named one.
+    var timezone: String?
+    // When its reminder is due, resolved by the server: a UTC instant and its civil day; nil once
+    // the event is resolved.
+    var reminder_due_at: String?
+    var reminder_due_on: String?
     var status: String
     var completed_on: String?
     var recurrence_interval: Int?
@@ -80,8 +88,10 @@ struct NotificationOut: Codable, Hashable, Identifiable {
 struct EventCreate: Codable, Hashable {
     var member_id: String
     @DefaultEmptyString var event_type: String = "appointment"
+    var is_reminder: Bool? // true makes an "other" event a custom reminder
     var scheduled_for: String // YYYY-MM-DD
     var scheduled_time: String? // HH:MM
+    var timezone: String? // IANA zone of scheduled_time
     var title: String
     var notes: String?
     var location: String?
@@ -98,6 +108,28 @@ struct EventCreate: Codable, Hashable {
     var record_id: String? // event_type=="checkin": linked condition (for the deep-link)
 }
 
+/// An edit's PATCH body: a field in `clear` left empty is sent as null, or the server would keep
+/// the old value (a nil is not encoded). TWIN: Android ui/CalendarScreen.kt `toUpdateBody`.
+struct EventUpdateBody: Encodable {
+    enum Key: String, CodingKey, CaseIterable {
+        case scheduled_time, notes, location, metric_type, custom_metric
+        case recurrence_interval, recurrence_unit, recurrence_weekdays, recurrence_until, recurrence_count
+    }
+
+    /// The fields the event form owns, so leaving one empty in an edit clears it.
+    static let formClears = Key.allCases
+
+    let event: EventCreate
+    var clear: [Key] = []
+
+    func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: Key.self)
+        for key in clear { try fields.encodeNil(forKey: key) }
+        // Written second: a value the form holds replaces the null.
+        try event.encode(to: encoder)
+    }
+}
+
 struct EventResolve: Codable, Hashable {
     var status: String // completed | cancelled | missed
     var scheduled_for: String // the occurrence the person answered for; the row may have moved on
@@ -111,7 +143,10 @@ struct FamilyHistoryEntry: Codable, Hashable, Identifiable {
     var owner_family_name: String?
     var source_member_id: String?
     var source_member_name: String?
+    var linked_member_id: String? // the person here this is identity-linked to
     var degree: Int?
+    // With no degree: true = not a close blood relative, false or absent = relationship unknown.
+    var relatedness_known: Bool?
     var record_type: String
     var title: String
     var body: String?
@@ -192,6 +227,10 @@ struct CaregiverMemberRow: Codable, Hashable, Identifiable {
     // New servers emit counts; old server/cache payloads have unknown assessment coverage.
     var supplements_assessed: Int? = nil
     var supplements_unassessed: Int? = nil
+    // The days supplement_adherence covers; the overview's own window when nil.
+    var supplement_adherence_window_days: Int? = nil
+    var last_lab_on: String? = nil
+    var last_appointment_on: String? = nil
 
     var id: String { member_id }
 }

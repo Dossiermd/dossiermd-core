@@ -332,7 +332,7 @@ async def test_suffix_rebuild_cannot_certify_old_prefix(rclient):
         await svc.backfill_rollups(s, fid, ROLLUP_PRINCIPAL, window_days=1)
     async with db.SessionLocal() as s:
         cov = await svc.rollup_coverage(s, fid)
-        assert cov["version"] == 3 and cov["complete"] and not cov["rebuilding"]
+        assert cov["version"] == 4 and cov["complete"] and not cov["rebuilding"]
 
 
 async def test_failed_window_keeps_only_committed_prefix_and_access_audit(rclient, monkeypatch):
@@ -406,12 +406,12 @@ async def test_failed_window_keeps_only_committed_prefix_and_access_audit(rclien
         assert all(a.format_version == AUDIT_FORMAT_VERSION for a in audits)
         assert all(a.resource is None and a.evidence_ids == [] for a in audits)
     partial = await payloads(fid)
-    assert {day for (day, _, _), p in partial.items() if p["v"] == 3} == {datetime.date(2026, 1, 1)}
+    assert {day for (day, _, _), p in partial.items() if p["v"] == 4} == {datetime.date(2026, 1, 1)}
     monkeypatch.setattr(svc, "_refresh_rollups", original)
     async with db.SessionLocal() as s:
         await svc.backfill_rollups(s, fid, ROLLUP_PRINCIPAL, window_days=1)
     final = await payloads(fid)
-    assert len(final) == 6 and all(p["v"] == 3 for p in final.values())
+    assert len(final) == 6 and all(p["v"] == 4 for p in final.values())
 
 
 async def test_stale_marker_between_windows_restarts_the_prefix(rclient, monkeypatch):
@@ -504,7 +504,7 @@ async def test_stale_marker_clears_prefix_without_claiming_live_work(rclient):
         )
 
 
-@pytest.mark.parametrize("version", [2, 4])
+@pytest.mark.parametrize("version", [3, 5])
 async def test_discovery_and_coverage_require_exact_version(rclient, version):
     import uuid
 
@@ -709,7 +709,7 @@ async def test_no_window_finalization_discards_unproven_checkpoints(rclient, emp
     async with db.SessionLocal() as s:
         state = await svc.get_rollup_state(s, fid)
         assert state.built_through is None
-        assert state.version == (3 if empty else 0)
+        assert state.version == (4 if empty else 0)
 
 
 async def test_rollup_discovery_skips_families_the_worker_holds_no_key_for(rclient):
@@ -757,7 +757,6 @@ async def test_rollup_discovery_filters_paused_families_before_its_limit(rclient
                     family_id=fid,
                     repair_key=svc.ROLLUP_REPAIR_KEY,
                     phase="paused",
-                    registry_version=1,
                 )
             )
         await s.commit()

@@ -1,7 +1,7 @@
 package com.dossiermd.ui
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.*
 import com.google.gson.Gson
 import org.junit.*
@@ -103,7 +103,10 @@ class ExerciseCreationRetryTest {
         compose.retryUnknownWrite()
         compose.awaitText("Saving…")
         compose.onNodeWithText("Ready", substring = false).assertIsNotEnabled()
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("How do you feel?").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(20_000) {
+            api.requestBodies.count { it.first == "POST" && it.second == path } == 2 &&
+                compose.onAllNodesWithText("How do you feel?").fetchSemanticsNodes().isEmpty()
+        }
         val writes = api.requestBodies.filter { it.first == "POST" && it.second == path }
         Assert.assertEquals(2, writes.size)
         Assert.assertEquals(writes[0].third, writes[1].third)

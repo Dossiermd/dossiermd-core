@@ -1,7 +1,7 @@
 import Foundation
 
 // TWIN: Android data/offline/PendingProjection.kt. One capture key, one contribution.
-let VAULTED_CAPTURE_KINDS: Set<String> = ["measurement", "supplement_intake", "sleep", "dose", "journal_entry", "newborn_log", "episode", "checkin", "stand_test", "cycle_log", "pregnancy_log"]
+let VAULTED_CAPTURE_KINDS: Set<String> = ["measurement", "supplement_intake", "sleep", "dose", "journal_entry", "newborn_log", "episode", "checkin", "stand_test", "cycle_log", "pregnancy_log", "food_entry", "meal_preset_log"]
 
 final class PendingProjection<T> {
     private var saved: [T]?
@@ -25,13 +25,15 @@ final class PendingProjection<T> {
 
     // Keep PendingWrite's replay decision, including clock/age parks and acknowledgements.
     // TWIN: Android ui/EntryFeedState.kt copies PendingWrite.willReplay into QueuedWrite.
-    func update(_ writes: [OfflineQueue.PendingWrite], _ savedIds: Set<String>, scope: String? = nil,
+    // [answered]: captures already confirmed when the read behind [savedIds] was sent. When their
+    // row is not in that read, it was deleted since.
+    func update(_ writes: [OfflineQueue.PendingWrite], _ savedIds: Set<String>, scope: String? = nil, answered: Set<String> = [],
         matchesRead: (OfflineQueue.PendingWrite) -> Bool = { _ in true }) -> [OfflineQueue.PendingWrite] {
         setScope(scope)
         var next = held.filter { $0.value.confirmedId != nil }
         for write in writes { next[write.idempotencyKey] = write }
         for write in next.values {
-            if let id = write.confirmedId, savedIds.contains(id), matchesRead(write) { reconciled.insert(write.idempotencyKey) }
+            if let id = write.confirmedId, savedIds.contains(id) ? matchesRead(write) : answered.contains(write.idempotencyKey) { reconciled.insert(write.idempotencyKey) }
         }
         held = next.filter { !reconciled.contains($0.key) }
         return held.values.sorted { $0.capturedAtEpochMs < $1.capturedAtEpochMs }
@@ -147,6 +149,15 @@ func projectCapturedRows<T: Decodable & Identifiable>(_ saved: [T], _ writes: [O
     return saved + pending
 }
 
+/// Revisions are the server's UTC timestamps, whose fraction is left out when it is zero, so they
+/// compare as text without the zone. TWIN: Android data/offline/PendingProjection.kt.
+func isNewerRevision(_ revision: String?, _ than: String?) -> Bool {
+    func order(_ r: String) -> String { r.replacingOccurrences(of: "Z", with: "").replacingOccurrences(of: "+00:00", with: "") }
+    guard let revision else { return false }
+    guard let than else { return true }
+    return order(revision) > order(than)
+}
+
 // Journal PUT preserves the row ID. A read must contain the captured content (or a later
 // captured revision of the same day), rather than the old version of that ID.
 // TWIN: Android data/offline/PendingProjection.kt journalCaptureMatchesRead.
@@ -161,9 +172,12 @@ func journalCaptureMatchesRead(_ write: OfflineQueue.PendingWrite, _ saved: [Jou
     return sameDay.suffix(from: index).contains { candidate in
         guard let b = try? JSONDecoder().decode(JournalEntryUpsert.self, from: Data(candidate.bodyJson.utf8)) else { return false }
         return saved.contains { row in
-            row.id == candidate.confirmedId && row.member_id == b.member_id && row.entry_date == b.entry_date &&
-            (row.text == b.text || (!(b.encrypted_text ?? "").isEmpty && row.encrypted_text == b.encrypted_text)) &&
-            row.mood == b.mood && row.tags == b.tags && row.record_ids == b.record_ids
+            guard row.id == candidate.confirmedId, row.member_id == b.member_id, row.entry_date == b.entry_date else { return false }
+            // A saved entry newer than the one this save replaced is this save, or later. An older
+            // one is an offline copy from before it.
+            if isNewerRevision(row.updated_at, b.expected_updated_at) { return true }
+            return (row.text == b.text || (!(b.encrypted_text ?? "").isEmpty && row.encrypted_text == b.encrypted_text)) &&
+                row.mood == b.mood && row.tags == b.tags && row.record_ids == b.record_ids
         }
     }
 }
@@ -182,6 +196,12 @@ func projectJournal(_ saved: [JournalEntryOut], _ writes: [OfflineQueue.PendingW
             var row = item
             if !(row.encrypted_text ?? "").isEmpty && row.author_user_id == nil {
                 row.author_user_id = authorUserId
+            }
+            // Sealed for the entry it replaces, so it is opened from the capture itself.
+            if row.text.isEmpty, let author = authorUserId, let write = scoped.first(where: { "pending:\($0.idempotencyKey)" == row.id }) {
+                let synced = saved.first { $0.entry_date == row.entry_date }?.id
+                row.text = capturedJournalDraft(write, author, familyId, synced)?.text ?? ""
+                return row
             }
             return VaultCustody.decryptJournalEntry(row)
         }

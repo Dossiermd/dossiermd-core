@@ -45,7 +45,7 @@ second copy path. A fix to one of these reaches every persona at once.
 
 The same applies to family creation. A person who tracks only themselves and a six-person
 household run identical code: `create_unit` in
-[`app/services/units.py`](gh:app/services/units.py#L323) is the single path that makes any
+[`app/services/units.py`](gh:app/services/units.py#create_unit) is the single path that makes any
 family, and a solo account is a family of one. See
 [Families, people and logins](family-model.md).
 
@@ -85,7 +85,7 @@ The record of this decision is [ADR-0012](/adr/0012-progressive-disclosure-one-c
 ## 2. All medical content goes through one encryption boundary
 
 Every read or write of medical content passes through `open_family_cipher` in
-[`app/security/boundary.py`](gh:app/security/boundary.py#L1345). It is the only sanctioned way
+[`app/security/boundary.py`](gh:app/security/boundary.py#open_family_cipher). It is the only sanctioned way
 to turn ciphertext into plaintext. It is audited, it is scoped to one family, and it lasts for
 one unit of work. Code never unwraps a family's data key directly. For a zero-standing-key
 family the boundary opens only with a key that a member's request, token or job ticket supplied.

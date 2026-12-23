@@ -15,7 +15,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
@@ -33,7 +33,6 @@ import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.theme.DossierMDTheme
 import com.dossiermd.ui.theme.ThemeMode
 import com.dossiermd.ui.theme.Tone
-import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -75,11 +74,6 @@ class RedesignScreenshotTest {
     val compose = createComposeRule()
 
     private companion object {
-        /** Anti-aliasing and font hinting differ enough between machines to need a tolerance. */
-        val OPTIONS = RoborazziOptions(
-            compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0.01f),
-        )
-
         /** The drawings' frame: a 412x892 phone with an 812dp content region. */
         const val PHONE_W = 412
         const val PHONE_H = 812
@@ -125,7 +119,7 @@ class RedesignScreenshotTest {
                 }
             }
         }
-        compose.onRoot().captureRoboImage("src/test/snapshots/$name.png", OPTIONS)
+        compose.onRoot().captureRoboImage("src/test/snapshots/$name.png", SCREENSHOT_OPTIONS)
     }
 
     /**

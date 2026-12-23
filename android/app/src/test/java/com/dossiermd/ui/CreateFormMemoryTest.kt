@@ -2,7 +2,7 @@ package com.dossiermd.ui
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.*
 import com.dossiermd.ui.theme.DossierMDTheme
 import org.junit.*
@@ -264,7 +264,7 @@ class CreateFormMemoryTest {
     }
 
     /** The session boundary (sign-out, lock, account/family change) still erases a hidden attempt. */
-    @Test fun theSessionBoundaryErasesAHiddenAttempt() {
+    @Test fun theEndOfTheLoginErasesAHiddenAttempt() {
         val repo = api.repository()
         val owner = androidx.compose.runtime.mutableStateOf("person-a")
         lateinit var memory: CreateFormMemory
@@ -272,7 +272,9 @@ class CreateFormMemoryTest {
         val first = compose.runOnIdle { memory }
         loseOneAttempt(repo, first, "person-a", CopyOnWriteArrayList())
         compose.runOnIdle { owner.value = "person-b" }
-        compose.runOnIdle { Assert.assertFalse(first.retired); repo.tokens.clearMemory() }
+        compose.runOnIdle { repo.tokens.clearMemory() } // the app lock keeps it
+        compose.runOnIdle { Assert.assertFalse(first.retired) }
+        compose.runSessionIo { repo.tokens.save(TokenPair("next-login", "refresh")) }
         compose.waitUntil(5_000) { first.retired }
         compose.runOnIdle { Assert.assertNull(first.write("event").snapshot) }
     }
@@ -320,22 +322,24 @@ class CreateFormMemoryTest {
         }
     }
 
-    @Test fun sessionBoundaryErasesConfigurationRetainedDrafts() {
+    @Test fun theEndOfTheLoginErasesConfigurationRetainedDrafts() {
         val repo = api.repository()
         lateinit var memory: CreateFormMemory
         compose.renderScreen { memory = rememberCreateFormMemory(repo, FAMILY_ID, "boundary-fixture") }
         val old = memory
         val value = old.state("phi") { "" }
         compose.runOnIdle { value.value = "Fictional sensitive note"; repo.tokens.clearMemory() }
+        compose.runOnIdle { Assert.assertEquals("the app lock keeps it", "Fictional sensitive note", value.value) }
+        compose.runSessionIo { repo.tokens.save(TokenPair("next-login", "refresh")) }
         compose.waitUntil(5_000) { old.retired }
         compose.runOnIdle { Assert.assertEquals("", value.value) }
     }
 
     @Test fun frozenBirthDateDisablesBothPrecisionModesAndPickers() {
         compose.renderScreen { BirthDateField("", "1975", { _, _ -> error("locked field changed") }, enabled = false) }
-        compose.onNodeWithText("Exact date").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Exact date").assertIsNotEnabled().tapEvenIfDisabled()
         compose.onNodeWithText("Year only").assertIsNotEnabled()
-        compose.onNodeWithContentDescription("Year of birth picker").assertIsNotEnabled().performClick()
+        compose.onNodeWithContentDescription("Year of birth picker").assertIsNotEnabled().tapEvenIfDisabled()
         compose.onNodeWithText("1974", substring = false).assertDoesNotExist()
     }
 }

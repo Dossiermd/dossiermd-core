@@ -20,7 +20,6 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request, Re
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.responses import JSONResponse
 
 from app.api import auth as auth_api
 from app.api.auth import (
@@ -32,11 +31,6 @@ from app.api.auth import (
     reauth_passkey,
     recheck_owner_session,
     recheck_reauth,
-)
-from app.api.legacy_capabilities import (
-    RETIRED_RESPONSES,
-    legacy_link_retired,
-    reject_legacy_body_authority,
 )
 from app.audit.log import AuditDetails, record_audit
 from app.config import get_settings
@@ -100,6 +94,7 @@ from app.schemas import (
     UnitCreated,
     UnitOut,
     UnitUpdate,
+    UploadLimitsOut,
     UsageOut,
 )
 from app.schemas.quota import quota_responses
@@ -163,6 +158,7 @@ from app.services.moveout import (
     prepare_move_out,
     scope_graduation_bundle,
 )
+from app.services.parser_client import upload_limits
 from app.services.password_reset_hold import wrap_is_usable
 from app.services.plan_summary import usage_plan_summary
 from app.services.quota import (
@@ -583,6 +579,7 @@ async def unit_usage(
     family = await get_family(session, family_id)
     usage = await get_usage(session, family)
     plan = await entitlements().usage(session, family, current.user)
+    limits = upload_limits(get_settings())
     out = UsageOut(
         members_used=usage.members_used,
         member_seats=usage.member_seats,
@@ -590,6 +587,11 @@ async def unit_usage(
         user_seats=usage.user_seats,
         storage_used_bytes=usage.storage_used_bytes,
         storage_quota_bytes=usage.storage_quota_bytes,
+        upload_limits=UploadLimitsOut(
+            file_bytes=limits["input_file_bytes"],
+            total_bytes=limits["input_total_bytes"],
+            files=limits["max_files"],
+        ),
         preferred_taxonomy=TaxonomySystem(family.preferred_taxonomy),
         default_private=family.default_private,
         nutrition_units=NutritionUnits(family.nutrition_units or "metric"),
@@ -961,25 +963,6 @@ async def list_invitations(
     # token is None here — only its hash is stored and the raw can't be recovered; resend to
     # mint a fresh link.
     return [_invitation_out(inv) for inv in rows.scalars()]
-
-
-@router.get(
-    "/invitations/lookup",
-    status_code=410,
-    response_model=None,
-    responses=RETIRED_RESPONSES,
-    deprecated=True,
-)
-@router.get(
-    "/invitations/lookup/",
-    status_code=410,
-    response_model=None,
-    responses=RETIRED_RESPONSES,
-    deprecated=True,
-)
-async def lookup_invitation() -> JSONResponse:
-    """The retired query-token preview; use POST /capabilities/invite/preview."""
-    return legacy_link_retired()
 
 
 async def invitation_preview(session: AsyncSession, inv: Invitation | None) -> InvitationLookup:
@@ -1765,8 +1748,7 @@ INVITE_RESPONSES: dict[int | str, dict[str, Any]] = {
     response_model=InvitationProofSentOut,
     status_code=202,
     response_description="If the invitation is available, inbox proof has been requested",
-    responses={**INVITE_RESPONSES, **RETIRED_RESPONSES},
-    dependencies=[Depends(reject_legacy_body_authority)],
+    responses=INVITE_RESPONSES,
 )
 async def start_accept_invitation(
     req: InvitationAcceptStartRequest,
@@ -1781,7 +1763,7 @@ async def start_accept_invitation(
         await admit_request(
             redis, request, "email_verify", email=current.user.email, current=current
         )
-    # An opened offer handle with an empty body (the raw body token is retired).
+    # An opened offer handle with an empty body.
     offer = await invitation_offer_input(redis, handle=x_capability_handle)
     try:
         if offer is None:
@@ -1822,26 +1804,6 @@ async def start_accept_invitation(
         family_id=family_id,
     )
     return InvitationProofSentOut(challenge_id=issued.challenge.id)
-
-
-@router.post(
-    "/invitations/accept",
-    status_code=410,
-    response_model=None,
-    responses=RETIRED_RESPONSES,
-    deprecated=True,
-)
-@router.post(
-    "/invitations/accept/",
-    status_code=410,
-    response_model=None,
-    responses=RETIRED_RESPONSES,
-    deprecated=True,
-)
-async def accept_invitation() -> JSONResponse:
-    """The retired raw-token accept; use POST /capabilities/invite/accept. The body is
-    never read."""
-    return legacy_link_retired()
 
 
 async def accept_invitation_action(

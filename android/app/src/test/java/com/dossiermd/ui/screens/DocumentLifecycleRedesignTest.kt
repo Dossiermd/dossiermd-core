@@ -2,6 +2,8 @@ package com.dossiermd.ui.screens
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import com.dossiermd.ui.performClick
+import com.dossiermd.ui.performScrollTo
 import com.dossiermd.ui.*
 import com.dossiermd.ui.theme.ThemeMode
 import org.junit.*
@@ -38,7 +40,8 @@ class DocumentLifecycleRedesignTest {
             compose.awaitText("1 file across 1 person")
             compose.awaitText("Robert")
         }
-        compose.waitForIdle()
+        // A read that redraws the row in the middle of the long press cancels it.
+        compose.settleFakeApi()
         compose.onNodeWithText(if (libraryHost) libraryTitle else filename).performTouchInput { longClick() }
         compose.awaitText("Delete document")
         compose.onNodeWithText("Delete document").performScrollTo().performClick()

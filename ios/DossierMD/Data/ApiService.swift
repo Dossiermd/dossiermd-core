@@ -166,13 +166,15 @@ func stampClientSignal(_ request: inout URLRequest, version: String = CLIENT_VER
 /// this — Swift's stand-in for the Kotlin `ApiService by delegate` interface delegation.
 class ApiService: @unchecked Sendable {
     func explanationCapability(_ familyId: String) async throws -> CapabilityOut {
-        try await request("GET", "families/\(p(familyId))/record-explanations/capability")
+        // Waits for the AI provider. TWIN: Android Network.kt LongDownloadTimeoutInterceptor.
+        try await request("GET", "families/\(p(familyId))/record-explanations/capability", timeout: OfflinePolicy.readDeadline)
     }
     func explanationSource(_ familyId: String, _ kind: String, _ id: String) async throws -> SourcePreviewOut {
         try await request("GET", "families/\(p(familyId))/record-explanations/sources/\(p(kind))/\(p(id))")
     }
     func createExplanation(_ familyId: String, _ body: ExplanationCreate) async throws -> ExplanationOut {
-        try await request("POST", "families/\(p(familyId))/record-explanations", body: body)
+        // Waits for the AI provider, then for a busy family (see explanationCapability).
+        try await request("POST", "families/\(p(familyId))/record-explanations", body: body, timeout: OfflinePolicy.formWriteDeadline)
     }
     func explanation(_ familyId: String, _ id: String) async throws -> ExplanationOut {
         try await request("GET", "families/\(p(familyId))/record-explanations/\(p(id))")
@@ -425,7 +427,7 @@ class ApiService: @unchecked Sendable {
             }
         }
         if !isBackgroundWrite, let bearer = activeBearer, !nonReplayable,
-           let resent = try await resendWithVaultKeys(&request, data, response, bearer: bearer,
+           let resent = try await resendWithVaultKeys(&request, data, response, owner: owner, bearer: bearer,
                                                       rawPath: rawPath, origin: reqOriginUrl) {
             (data, response) = resent
         }
@@ -447,7 +449,7 @@ class ApiService: @unchecked Sendable {
     /// the caller then keeps the 428. TWIN: Android Network.kt AuthInterceptor's 428 branch.
     private func resendWithVaultKeys(
         _ request: inout URLRequest, _ data: Data, _ response: HTTPURLResponse,
-        bearer: String, rawPath: String, origin: URL
+        owner: TokenStore.RefreshOwner?, bearer: String, rawPath: String, origin: URL
     ) async throws -> (Data, HTTPURLResponse)? {
         guard response.statusCode == 428,
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -472,7 +474,10 @@ class ApiService: @unchecked Sendable {
             )
         }
         if code == VAULT_KEY_EPOCH_CODE {
-            guard await familyKeysRefreshed(detail, familyId: addressedFamilyId, origin: origin) else { return nil }
+            guard await familyKeysRefreshed(detail, familyId: addressedFamilyId, origin: origin) else {
+                askForPassword(owner, addressedFamilyId, detail["expected_key_epoch"] as? Int)
+                return nil
+            }
         }
         guard let retryGrant = VaultCustody.grantHeaderForRequest(
             rawPath: rawPath,
@@ -516,6 +521,17 @@ class ApiService: @unchecked Sendable {
             appLockEnabled: tokens.biometricEnabled() || tokens.pinLockEnabled(), baseURL: origin
         ) else { return false }
         return farEnough()
+    }
+
+    /// Only the password opens `familyId`'s new keys here (`VaultUnlockPrompt`). Not for a login or
+    /// an unlocked session that ended while the request ran. TWIN: Android data/Network.kt.
+    private func askForPassword(_ owner: TokenStore.RefreshOwner?, _ familyId: String, _ expected: Int?) {
+        guard let owner else { return }
+        let held = VaultCustody.heldKeyEpoch(familyId)
+        if let held, let expected, held >= expected { return }
+        try? tokens.withSessionGeneration(owner.generation) {
+            VaultUnlockPrompt.shared.raise(familyId, neededEpoch: expected ?? (held ?? 0) + 1)
+        }
     }
 
     private func dataResponse(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -618,7 +634,7 @@ class ApiService: @unchecked Sendable {
                     let refusal = RefreshRefusal.of(error)
                     // Sent while a password change was on the wire: the refusal may only mean that
                     // the change went through. The refresh that asks about it decides.
-                    if askedAbout == nil, tokens.pendingPasswordChange() != nil {
+                    if askedAbout == nil, tokens.pendingChange() != nil {
                         _ = tokens.holdRefreshRefusal(owner, refusal)
                         return .unreachable
                     }
@@ -696,9 +712,12 @@ class ApiService: @unchecked Sendable {
     // Typed helpers — bodyless / Encodable-body variants for each return shape.
 
     private func request<T: Decodable>(
-        _ method: String, _ path: String, query: [(String, String?)] = [], headers: [String: String] = [:]
+        _ method: String, _ path: String, query: [(String, String?)] = [], headers: [String: String] = [:],
+        timeout: TimeInterval? = nil
     ) async throws -> T {
-        let (data, _) = try await execute(makeRequest(method, path, query: query, bodyData: nil, contentType: nil, headers: headers))
+        var request = makeRequest(method, path, query: query, bodyData: nil, contentType: nil, headers: headers)
+        if let timeout { request.timeoutInterval = timeout }
+        let (data, _) = try await execute(request)
         return try path.contains("/record-explanations") ? ExplanationJSONCodec.decode(T.self, from: data) : decodeBody(data)
     }
 
@@ -914,6 +933,7 @@ class ApiService: @unchecked Sendable {
                     var keysReady = true
                     if code == VAULT_KEY_EPOCH_CODE {
                         keysReady = await familyKeysRefreshed(detail, familyId: addressedFamilyId, origin: reqOriginUrl)
+                        if !keysReady { askForPassword(owner, addressedFamilyId, detail["expected_key_epoch"] as? Int) }
                     }
                     if keysReady, let retryGrant = VaultCustody.grantHeaderForRequest(
                         rawPath: rawPath,
@@ -996,6 +1016,20 @@ class ApiService: @unchecked Sendable {
     /// The proof of the current password for one sensitive request (`OpaqueAccount`).
     func opaqueReauthStart(_ body: OpaqueProofStartIn) async throws -> OpaqueProofStartOut {
         try await request("POST", "auth/opaque/reauth/start", body: body)
+    }
+    /// Settles a proof no other request carries (`DossierMDRepository.unlockVaultInPlace`).
+    func opaqueReauthFinish(_ body: OpaqueLoginFinishIn) async throws {
+        try await requestVoid("POST", "auth/opaque/reauth/finish", body: body)
+    }
+    func memberPublicKeys(_ familyId: String) async throws -> [MemberPublicKeyOut] {
+        try await request("GET", "units/\(p(familyId))/member-keys/public")
+    }
+    func familyKeyChange(_ familyId: String) async throws -> FamilyKeyChangeOut {
+        try await request("GET", "families/\(p(familyId))/key-change")
+    }
+    /// `grant` carries ALL the current keys on the first try: a second try finds the proof spent.
+    func requestFamilyKeyChange(_ familyId: String, grant: String, _ body: FamilyKeyChangeIn) async throws -> FamilyKeyChangeOut {
+        try await request("POST", "families/\(p(familyId))/key-change", body: body, headers: ["X-Vault-Grant": grant])
     }
     func opaqueChangePasswordStart(_ body: OpaqueChangePasswordStartIn) async throws -> OpaqueChangePasswordStartOut {
         try await request("POST", "auth/opaque/change-password/start", body: body)
@@ -1192,7 +1226,7 @@ class ApiService: @unchecked Sendable {
             }
         }
         if let bearer = activeBearer,
-           let resent = try await resendWithVaultKeys(&request, data, response, bearer: bearer,
+           let resent = try await resendWithVaultKeys(&request, data, response, owner: owner, bearer: bearer,
                                                       rawPath: rawPath, origin: origin) {
             (data, response) = resent
         }
@@ -1251,8 +1285,8 @@ class ApiService: @unchecked Sendable {
     }
 
     /// Sharing step-up: callers wrap it in `runSharing` (twin: Android SharingCallSitesTest).
-    func createMcpToken(_ body: McpTokenCreate, stepUpToken: String? = nil) async throws -> McpTokenCreatedOut {
-        try await request("POST", "me/mcp/tokens", body: body, headers: stepUpHeaders(stepUpToken))
+    func createMcpToken(_ body: McpTokenCreate, idempotencyKey: String? = nil, stepUpToken: String? = nil) async throws -> McpTokenCreatedOut {
+        try await request("POST", "me/mcp/tokens", body: body, headers: keyedStepUp(idempotencyKey, stepUpToken))
     }
 
     func revokeMcpGrant(_ grantId: String) async throws {
@@ -1857,6 +1891,12 @@ class ApiService: @unchecked Sendable {
         ])
     }
 
+    /// One person's series over the last 90 days without reading a dense one in full: every reading
+    /// when there are at most 1,000, else each series' first and newest ones.
+    func measurementIndex(_ familyId: String, memberId: String) async throws -> MeasurementIndexOut {
+        try await request("GET", "families/\(p(familyId))/measurements/index", query: [("member_id", memberId)])
+    }
+
     /// Rollup aggregates — one point per bucket per series, no raw-row decrypt (wide chart
     /// windows). `grain` is "day" or "hour" (an hour grain lets a 90-day chart render at
     /// bucket resolution with the exact per-bucket extremes). Answers an ENVELOPE: the buckets
@@ -1983,6 +2023,8 @@ class ApiService: @unchecked Sendable {
     ) async throws -> [EventOut] {
         try await request("GET", "families/\(p(familyId))/events", query: [
             ("member_id", memberId), ("start", start), ("end", end), ("limit", q(limit)),
+            // The zone a reminder's time is read in when neither it nor the account names one.
+            ("viewer_tz", displayZone().identifier),
         ])
     }
 
@@ -2097,7 +2139,7 @@ class ApiService: @unchecked Sendable {
     /// 'preserve' copies the other unit's people into your tree as managed members
     /// before disconnecting; 'remove' severs cleanly. revoke_shares (remove only)
     /// also drops the recipient's access to anything you shared with them.
-    func revokeConnection(_ connectionId: String, mode: String = "remove", revokeShares: Bool = false) async throws -> ConnectionOut {
+    func revokeConnection(_ connectionId: String, mode: String = "remove", revokeShares: Bool = false) async throws -> ConnectionRevokeOut {
         try await request("POST", "connections/\(p(connectionId))/revoke",
                           query: [("mode", mode), ("revoke_shares", q(revokeShares))])
     }
@@ -2163,6 +2205,11 @@ class ApiService: @unchecked Sendable {
 
     func requestBreakGlass(_ connectionId: String, _ body: BreakGlassRequestCreate) async throws -> BreakGlassRequestOut {
         try await request("POST", "connections/\(p(connectionId))/break-glass", body: body)
+    }
+
+    /// Replace a lost one-time link: same scope and expiry, and the old link stops working.
+    func reissueBreakGlass(_ connectionId: String, _ requestId: String, stepUpToken: String? = nil) async throws -> BreakGlassRequestOut {
+        try await request("POST", "connections/\(p(connectionId))/break-glass/\(p(requestId))/reissue", headers: stepUpHeaders(stepUpToken))
     }
 
     // Account / password.
@@ -2438,7 +2485,7 @@ class ApiService: @unchecked Sendable {
     /// sizeable unit, and each such attempt still counted against the export budget.
     func downloadArchive(_ familyId: String, passphrase: String? = nil, stepUpToken:String?=nil, memberIds:[String]=[]) async throws -> Data {
         var headers: [String: String] = [:]
-        if let passphrase { headers["X-Archive-Passphrase"] = passphrase }
+        if let passphrase { headers["X-Archive-Passphrase"] = archivePassphraseHeader(passphrase) }
         headers.merge(stepUpHeaders(stepUpToken)){_,new in new}
         return try await requestData("GET", "families/\(p(familyId))/archive", query:memberIds.map{("member_id",Optional($0))}, headers: headers,
                                      timeout: OfflinePolicy.longRequestDeadline)
@@ -2471,7 +2518,7 @@ class ApiService: @unchecked Sendable {
     /// `LongDownloadTimeoutInterceptor` (its `archiveImport` match).
     func importArchive(_ familyId: String, _ file: MultipartPart, passphrase: String? = nil, force: Bool = false) async throws -> ArchiveImportResult {
         var headers: [String: String] = [:]
-        if let passphrase { headers["X-Archive-Passphrase"] = passphrase }
+        if let passphrase { headers["X-Archive-Passphrase"] = archivePassphraseHeader(passphrase) }
         return try await multipartRequest("POST", "families/\(p(familyId))/archive/import",
                                           fields: [], parts: [file],
                                           query: [("force", force ? "true" : nil)], headers: headers,
@@ -2557,14 +2604,6 @@ class ApiService: @unchecked Sendable {
 
     // --- edit / delete (PATCH ignores extra fields like member_id) ---
 
-    func repairCatalogRecord(_ familyId: String, _ recordId: String) async throws -> RecordOut {
-        try await request("POST", "families/\(p(familyId))/records/\(p(recordId))/repair-catalog")
-    }
-
-    func catalogRepairStatus(_ familyId: String) async throws -> CatalogRepairStatusOut {
-        try await request("GET", "families/\(p(familyId))/catalog-repair")
-    }
-
     func updateRecord(_ familyId: String, _ recordId: String, _ body: RecordCreate) async throws -> RecordOut {
         try await request("PATCH", "families/\(p(familyId))/records/\(p(recordId))", body: RecordUpdateBody(record: body))
     }
@@ -2573,8 +2612,11 @@ class ApiService: @unchecked Sendable {
         try await requestVoid("DELETE", "families/\(p(familyId))/records/\(p(recordId))")
     }
 
-    func updateEvent(_ familyId: String, _ eventId: String, _ body: EventCreate) async throws -> EventOut {
-        try await request("PATCH", "families/\(p(familyId))/events/\(p(eventId))", body: body)
+    func updateEvent(
+        _ familyId: String, _ eventId: String, _ body: EventCreate, clear: [EventUpdateBody.Key] = []
+    ) async throws -> EventOut {
+        try await request("PATCH", "families/\(p(familyId))/events/\(p(eventId))",
+                          body: EventUpdateBody(event: body, clear: clear))
     }
 
     func deleteEvent(_ familyId: String, _ eventId: String) async throws {
@@ -2778,14 +2820,15 @@ class ApiService: @unchecked Sendable {
     // --- cycle (menstrual tracking) ---
 
     /// [since] (YYYY-MM-DD) and [limit] bound the window the server decrypts — years of daily
-    /// logs are otherwise all fetched to draw one month.
+    /// logs are otherwise all fetched to draw one month. [until] is the last day read; the same
+    /// day as [since] reads that one day, however old.
     func cycleLogs(
-        _ familyId: String, memberId: String? = nil, since: String? = nil, limit: Int? = nil,
+        _ familyId: String, memberId: String? = nil, since: String? = nil, until: String? = nil, limit: Int? = nil,
         intimacyOnly: Bool = false
     ) async throws -> [CycleLogOut] {
         try await request(
             "GET", "families/\(p(familyId))/cycle-logs",
-            query: [("member_id", memberId), ("since", since), ("limit", limit.map(String.init)),
+            query: [("member_id", memberId), ("since", since), ("until", until), ("limit", limit.map(String.init)),
                     ("intimacy_only", intimacyOnly ? "true" : nil)]
         )
     }
@@ -2907,7 +2950,7 @@ class ApiService: @unchecked Sendable {
     // --- nutrition ---
 
     // History page — read through `foodEntryHistory` (Data/HistoryPage.swift).
-    func foodEntries(_ familyId: String, memberId: String, start: String? = nil, end: String? = nil,
+    func foodEntries(_ familyId: String, memberId: String?, start: String? = nil, end: String? = nil,
                      limit: Int = historyPageLimit, cursor: String? = nil) async throws -> HistoryPage<FoodEntryOut> {
         try await requestPage("families/\(p(familyId))/food-entries",
                               query: [("member_id", memberId), ("start", start), ("end", end), ("limit", q(limit)), ("cursor", cursor)])

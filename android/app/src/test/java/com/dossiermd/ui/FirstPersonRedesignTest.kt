@@ -21,7 +21,7 @@ class FirstPersonRedesignTest {
     @Before fun setup() {
         RuntimeEnvironment.getApplication().getSharedPreferences("dossiermd_ui", Context.MODE_PRIVATE)
             .edit().putBoolean("managed_person_ack", true).commit()
-        api = FakeApi().on("$base/members", "[]").on("$base/tree", """{"nodes":[],"edges":[]}""")
+        api = FakeApi().on("$base/members", "[]").on("$base/tree", """{"root_member_id":"mem-1","nodes":[],"edges":[]}""")
         PendingAdd.target = "person"
     }
     @After fun close() { api.stop(); PendingAdd.target = null }

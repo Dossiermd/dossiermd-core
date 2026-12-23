@@ -12,7 +12,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ChildCare
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -286,7 +285,8 @@ private fun NewbornContent(
                     val write = newbornWrite(action)
                     if (write.error == null || (bottleOpen && action == BOTTLE_ACTION)) return@forEach
                     Text(label, style = MaterialTheme.typography.labelMedium)
-                    FormActionMessage(write.error, onRetry = write.retryAction,
+                    // A quick log is the moment it was tapped: Retry sends that, not a later one.
+                    FormActionMessage(write.error, onRetry = if (action == BOTTLE_ACTION) write.retryAction else write.replayAction,
                         failureRevision = write.failureRevision, onStartNewAfterReview = write.startNewAction)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

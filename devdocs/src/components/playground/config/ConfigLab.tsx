@@ -491,7 +491,7 @@ function Checker({ generatedText, generatedRun, templateValues }: { generatedTex
         )}
         <Results report={report} parsed={parsed} empty={empty} />
         <p className={styles.note}>
-          The server's own start-up check is the authority: <a href={`${SOURCE}app/config.py#L1029`}>validate_for_production</a> and the
+          The server's own start-up check is the authority: <code>validate_for_production</code> and the
           settings loader in <a href={`${SOURCE}app/config.py`}>app/config.py</a>, the API's start-up in{" "}
           <a href={`${SOURCE}app/main.py`}>app/main.py</a> and the key service's checks in <a href={`${SOURCE}kms/main.py`}>kms/main.py</a>.
           This lab re-implements the checks listed on this page, and a test runs the same cases through that code.

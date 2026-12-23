@@ -155,10 +155,7 @@ struct VoiceAssistant: View {
         .onChange(of: rows) { _, _ in
             acknowledged = false
         }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Keep editing", role: .cancel) {}
-            Button("Leave form", role: .destructive, action: close)
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: close)
         .formPresentation(isPresented)
         .onChange(of: isPresented?.wrappedValue) { _, open in
             if open == true && autoStart && !autoStarted && !parsed && submit.snapshot == nil {
@@ -455,7 +452,14 @@ struct VoiceAssistant: View {
         guard let frozen = submit.begin(snapshot: proposal) else { return }
         Task { @MainActor in
             let result = await runFormWrite(snapshot: frozen) { snapshot in
-                let out = try await repo.api.voiceIntentApplyBatch(snapshot.owner.familyId, snapshot.key, bodyJson: snapshot.bodyJson)
+                let out: VoiceApplyBatchOut
+                do {
+                    out = try await repo.api.voiceIntentApplyBatch(snapshot.owner.familyId, snapshot.key, bodyJson: snapshot.bodyJson)
+                } catch where isJournalConflict(error) {
+                    // The whole batch was refused and no receipt was spent. Confirming again reads the day
+                    // and seals the note onto what is saved now.
+                    throw LocalWriteRefusal(message: VOICE_JOURNAL_DAY_CHANGED)
+                }
                 guard formWriteCurrent(snapshot, repo: repo) else { throw CancellationError() }
                 await MainActor.run {
                     guard submit.snapshot == snapshot, fid == snapshot.owner.familyId else { return }

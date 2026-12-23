@@ -88,8 +88,8 @@ CHANGE_ID_SENT = (
     "A refresh carrying it recovers the new session if this answer is lost."
 )
 CHANGE_ID_RECOVERS = (
-    "ID of a password change whose answer this client never got, once the client has given "
-    "that request up. Returns the session that change issued; if the change has not "
+    "ID of a session-replacing change whose answer this client never got, once the client has "
+    "given that request up. Returns the session that change issued; if the change has not "
     "committed, it never will."
 )
 
@@ -164,16 +164,6 @@ class NativeLogoutRequest(BaseModel):
         default=None,
         description="This install's current or earlier refresh credential.",
         repr=False,
-    )
-
-
-class BrowserLegacyExchangeRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    legacy_refresh_token: str = Field(
-        description="Historical signed patient refresh token.", repr=False
-    )
-    request_id: RequestId = Field(
-        description="Durable non-secret migration operation ID.", repr=False
     )
 
 
@@ -356,7 +346,6 @@ def register_session_schemas(schema: dict[str, Any]) -> None:
                 BrowserContextBegin,
                 BrowserContextOut,
                 BrowserLogoutRequest,
-                BrowserLegacyExchangeRequest,
                 SessionErrorOut,
                 TwofaChallengeOut,
                 BrowserRegisterResponse,

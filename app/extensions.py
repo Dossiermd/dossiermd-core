@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-EXTENSION_API_VERSION = 1
+EXTENSION_API_VERSION = 2
 
 Job = Callable[..., Awaitable[Any]]
 Instrument = Callable[[Job], Job]
@@ -225,12 +225,6 @@ class Extension:
     # ``AdminRole`` value (``app/services/admin_factors.py``). The stored CHECK constraint
     # (``app/models/admin_security.py``) must already admit the purpose.
     step_up_purposes: Mapping[str, str] = field(default_factory=dict)
-    # Retired capability-link operations whose tombstone routes the extension registers:
-    # (method, path template). Each answers the core's fixed 410 in every spelling
-    # (``app/api/legacy_capabilities.py``).
-    retired_links: tuple[tuple[str, str], ...] = ()
-    # Live paths of the extension that a retired template also matches once normalised.
-    retired_link_exceptions: tuple[str, ...] = ()
     # On-demand OCR capacity. The first extension that provides one is used.
     ocr_burst: OcrBurst | None = None
     # The Email-in processor disclosure this deployment shows, from the checked processor
@@ -241,11 +235,6 @@ class Extension:
     inbound_disclosure: Callable[[Settings, str, str, str, int, str], str | None] | None = None
     # Erasure of the extension's own tables.
     erasure: ErasureParticipant | None = None
-    # The reviewed route policy of the extension's own routes: ``OperationKey`` ->
-    # ``OperationPolicy``, generated into the extension's ``route_policy.py`` by
-    # ``scripts/generate_route_policy.py``. A callable, because the types live in
-    # ``app.route_policy``.
-    operation_policies: Callable[[], Mapping[Any, Any]] | None = None
     # Schema migrations for the extension's own tables, run after the core's.
     migrations: Migrations | None = None
     # Retention rules for the extension's tables: table name -> ``retention.Rule``. A callable,
@@ -285,10 +274,6 @@ class Extension:
     capability_openers: Mapping[str, Callable[[Any, str], Awaitable[Any]]] = field(
         default_factory=dict
     )
-    # Qualified names of the extension's handlers under /capabilities that resolve their
-    # handle through ``app.api.capabilities._reference``: the limiter registry binds each to
-    # the anonymous global gate, like the core's own adapters.
-    capability_adapters: tuple[str, ...] = ()
     # Whole-database restore (``app/services/recovery/registry.py``): table name ->
     # ``registry.Policy`` for the extension's tables. A callable, because ``Policy`` and its
     # handler builders live in that module.
@@ -304,9 +289,6 @@ class Extension:
     # attribute -> values (the ``provider`` of ``webhook.forged`` for its own webhooks).
     secops_attr_values: Mapping[str, Mapping[str, frozenset[str]]] = field(default_factory=dict)
     operator_agent: OperatorAgent | None = None
-    # Reviewed limiter definitions for the extension's routes: id ->
-    # ``ratelimit.LimiterDefinition``. Called with the settings the registry is built for.
-    limiters: Callable[[Settings], Mapping[str, Any]] | None = None
     # Fixed hosts the extension's own code reaches, added to the outbound allowlist
     # (``app/security/outbound_hosts.py``).
     outbound_hosts: frozenset[str] = frozenset()
@@ -354,16 +336,6 @@ def extension_audit_actions(core: set[str]) -> tuple[tuple[str, bool], ...]:
             seen.add(value)
             actions.append((value, security))
     return tuple(actions)
-
-
-def extension_retired_links() -> tuple[frozenset[tuple[str, str]], frozenset[str]]:
-    """Every extension's retired capability-link operations and the live paths they spare."""
-    operations: set[tuple[str, str]] = set()
-    live: set[str] = set()
-    for _, extension in loaded_extensions():
-        operations.update(extension.retired_links)
-        live.update(extension.retired_link_exceptions)
-    return frozenset(operations), frozenset(live)
 
 
 def extension_names(raw: str) -> tuple[str, ...]:
@@ -509,34 +481,6 @@ def _merged(
                 raise ExtensionError(f"extension {name!r} redefines the {what} for {key!r}")
             merged[key] = value
     return merged
-
-
-def extension_operation_policies(core: Mapping[Any, Any]) -> dict[Any, Any]:
-    """Every loaded extension's reviewed route policies. A route the core already has is
-    refused: an extension never replaces a core route's policy."""
-    return _merged(
-        core,
-        "route policy",
-        [
-            (name, extension.operation_policies())
-            for name, extension in loaded_extensions()
-            if extension.operation_policies is not None
-        ],
-    )
-
-
-def extension_operation_policy_modules() -> dict[str, str]:
-    """Loaded extension name -> the file its route policies are generated into."""
-    import importlib
-    from pathlib import Path
-
-    found = {}
-    for name, extension in loaded_extensions():
-        if extension.operation_policies is not None:
-            # nosemgrep: non-literal-import -- imports an extension that is already loaded
-            module = importlib.import_module(name)
-            found[name] = str(Path(module.__file__ or "").resolve().parent / "route_policy.py")
-    return found
 
 
 def extension_retention_rules(core: Mapping[str, Any]) -> dict[str, Any]:
@@ -695,21 +639,7 @@ def extension_recovery_policies(core: Mapping[str, Any]) -> dict[str, Any]:
     )
 
 
-def extension_limiters(core: Mapping[str, Any], settings: Settings) -> dict[str, Any]:
-    """Every extension's limiter definitions. An id the core already defines is refused."""
-    return _merged(
-        core,
-        "limiter",
-        [(n, e.limiters(settings)) for n, e in loaded_extensions() if e.limiters is not None],
-    )
-
-
-def extension_capability_adapters() -> tuple[str, ...]:
-    """Every loaded extension's /capabilities handle adapters, by qualified name."""
-    return tuple(a for _, e in loaded_extensions() for a in e.capability_adapters)
-
-
 def extension_module_prefixes() -> tuple[str, ...]:
     """``"name."`` for each loaded extension: the route inventory follows calls into these
-    modules as it does into the core's own (``app/route_policy.py``)."""
+    modules as it does into the core's own (``scripts/route_policy.py``)."""
     return tuple(f"{name}." for name, _ in loaded_extensions())

@@ -1,6 +1,6 @@
 import { suggestionBandText } from "@/lib/ranges";
 import { measurementForComputation, measurementForDisplay } from "@/lib/units";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useFormWrite } from "@/lib/useFormWrite";
 import { LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
@@ -49,7 +49,7 @@ import {
   type TimeRangeSel,
 } from "@/lib/timeRange";
 import { SPARSE_READINGS, sparseNudge } from "@/lib/rollup";
-import { listMeasurementIndex, useMeasurementSeries } from "@/lib/useMeasurementSeries";
+import { measurementIndexQuery, useMeasurementSeries } from "@/lib/useMeasurementSeries";
 import { SUMMARY_AGP_SLOTS, summaryScope, useMeasurementSummary, useReadingPolicies } from "@/lib/useMeasurementSummary";
 import { RegimenOverlayChips } from "@/components/RegimenOverlayChips";
 import { useRegimenOverlayControl } from "@/lib/useRegimenOverlay";
@@ -167,8 +167,7 @@ export function MeasurementsPage() {
   // metric, the sparklines snapshot and the "latest" headline — NOT the chart. Kept bounded
   // so the selector's options are stable regardless of the chart's chosen window.
   const measurements = useQuery({
-    queryKey: ["measurements", familyId, activeMember],
-    queryFn: () => listMeasurementIndex(familyId!, activeMember!),
+    ...measurementIndexQuery(familyId!, activeMember!),
     enabled: !!familyId && !!activeMember,
   });
   const ranges = useQuery({
@@ -223,7 +222,7 @@ export function MeasurementsPage() {
     onError: () => toast.error("Could not remove note."),
   });
 
-  const all = useMemo(() => measurements.data ?? [], [measurements.data]);
+  const all = useMemo(() => measurements.data?.readings ?? [], [measurements.data]);
 
   // Series present in this person's data (each custom metric is its own series).
   const present = useMemo(() => {
@@ -350,8 +349,14 @@ export function MeasurementsPage() {
   });
   // An empty bounded window cannot establish history when the all-time probe failed.
   // TWIN: Android/iOS MeasurementsScreen probe failure guards.
-  const historyFailed = measurements.isError || recentQuery.isError || !!chart.error;
-  const historyBudget = readBudgetErrorMessage(chart.error) ?? readBudgetErrorMessage(measurements.error)
+  // Until the index lands, only the series that was asked for is certain: "weight" is a fallback.
+  const seriesKnown = !!measurements.data || activeKey === (metricParam || metric);
+  // Counted, because the next try clears the error and an unread history must not look empty.
+  const indexMissing = !measurements.data && measurements.errorUpdateCount > 0;
+  // It hides nothing the asked-for series has read for itself.
+  const indexFailed = indexMissing && (!seriesKnown || (series.length === 0 && !recentQuery.data?.length));
+  const historyFailed = indexFailed || recentQuery.isError || !!chart.error;
+  const historyBudget = readBudgetErrorMessage(chart.error) ?? readBudgetErrorMessage(indexFailed ? measurements.error : null)
     ?? readBudgetErrorMessage(recentQuery.error);
   const recent = (recentQuery.data ?? [])
     .filter((m) => seriesKey(m) === activeKey)
@@ -400,11 +405,11 @@ export function MeasurementsPage() {
 
   // Auto-fit: on arrival and on each metric/person change, open on the narrowest window
   // holding the series' newest reading, rather than on "No readings in this range" over a history
-  // that exists. Once per series, and only once the index and the all-time probe have both
-  // answered — a reading logged while the page is open must not snap the window back to 14D.
+  // that exists. Once per series, and only once the series is known and the all-time probe has
+  // answered: a reading logged while the page is open must not snap the window back to 14D.
   const fittedFor = useRef<string | null>(null);
   const fitScope = `${activeMember}|${activeKey}`;
-  const fitReady = measurements.isSuccess && recentQuery.isSuccess && !historyFailed;
+  const fitReady = seriesKnown && recentQuery.isSuccess && !historyFailed;
   useEffect(() => {
     if (rangePicked || !fitReady || fittedFor.current === fitScope) return;
     fittedFor.current = fitScope;
@@ -673,7 +678,7 @@ export function MeasurementsPage() {
                   your range
                 </Badge>
               )}
-              {!(eff.low != null && eff.high != null) && member && pageSummary.state.status === "ready" && (
+              {!(eff.low != null && eff.high != null) && member && seriesKnown && pageSummary.state.status === "ready" && (
                 <ChooseRangeButton
                   familyId={activeUnit.id}
                   member={member}
@@ -686,7 +691,7 @@ export function MeasurementsPage() {
                 />
               )}
             </span>
-            {member && (
+            {member && seriesKnown && (
               <WriteGate block>
                 <div className="flex items-center gap-1">
                   <FavoriteMetricButton
@@ -711,7 +716,7 @@ export function MeasurementsPage() {
           </div>
           {/* Back-entry beside the chart, for an empty or sparse history too. Writers only;
               the importer link is offered only where the file importer is switched on. */}
-          {member && (
+          {member && seriesKnown && (
             <WriteGate>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
                 <AddMeasurementDialog
@@ -737,6 +742,14 @@ export function MeasurementsPage() {
             <BodyComposition measurements={all} member={member} growthHref={growthHref} />
           )}
 
+          {indexMissing && !historyFailed && (
+            <LoadError
+              variant="inline"
+              title="Other measurements could not be loaded."
+              onRetry={() => void measurements.refetch()}
+              retrying={measurements.isFetching}
+            />
+          )}
           {historyFailed && historyBudget ? (
             // A read-budget refusal is an answer for this window: say what to change, and keep
             // the window — a retry of the same window would only be refused again.
@@ -946,13 +959,15 @@ export function MeasurementsPage() {
         </div>
       )}
 
-      <div className="mt-4">
-        <ChartNotes
-          annotations={seriesAnnotations}
-          familyId={familyId!} memberId={activeMember} metric={activeMetric} customMetric={activeCustom}
-          onDelete={(id) => delNote.mutate(id)}
-        />
-      </div>
+      {seriesKnown && (
+        <div className="mt-4">
+          <ChartNotes
+            annotations={seriesAnnotations}
+            familyId={familyId!} memberId={activeMember} metric={activeMetric} customMetric={activeCustom}
+            onDelete={(id) => delNote.mutate(id)}
+          />
+        </div>
+      )}
 
       {recent.length > 0 && (
         <div className="mt-4">
@@ -1110,10 +1125,7 @@ function ChartNotes({
         </fieldset>
       )}
       <FormWriteError id={errorId} write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />
-    <ConfirmDialog open={confirmLeave} onOpenChange={setConfirmLeave}
-      title="This save hasn't been confirmed. Leave this form?"
-      description="Your details stay here while this page is open. Check your saved history before starting a new entry."
-      confirmLabel="Leave form" cancelLabel="Keep editing" onConfirm={() => { setConfirmLeave(false); setOpen(false); }} />
+    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => setOpen(false)} />
       {annotations.length > 8 && (
         <Input
           placeholder="Search notes…"
@@ -1197,7 +1209,7 @@ const write = useFormWrite<Parameters<typeof api.createMeasurement>[1], Awaited<
   const latestSubmit = useRef(submit); latestSubmit.current = submit;
   useEffect(() => { let current = true; queueMicrotask(() => { if (current) latestSubmit.current(); }); return () => { current = false; }; }, []);
   return <div aria-describedby={errorId}>
-    <FormWriteError id={errorId} write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />
+    <FormWriteError id={errorId} nothingToCorrect write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />
     {write.phase === "editing" && <WriteGate><Button onClick={submit}>Restore reading</Button></WriteGate>}
   </div>;
 }

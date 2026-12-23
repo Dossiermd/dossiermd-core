@@ -7,7 +7,7 @@ description: "Every DM_* setting read by the API, the worker and the sidecars, w
 
 # Configuration settings
 
-This page lists every setting a self-hoster can set: the `DM_*` settings of the API and worker (the `Settings` class in [`app/config.py`](gh:app/config.py#L112)), the settings read by the key service, AI sidecar, parser runner and restore runner, and the build-time variables of the web app and operator console. For how to choose values for a real installation, see [Configure your installation](../how-to/self-hosting/configure.md). The template with comments is [`.env.example`](gh:.env.example). The [Config lab](../playground/config-lab.mdx) builds a `.env` from a few questions and checks one against the start-up rules.
+This page lists every setting a self-hoster can set: the `DM_*` settings of the API and worker (the `Settings` class in [`app/config.py`](gh:app/config.py#Settings)), the settings read by the key service, AI sidecar, parser runner and restore runner, and the build-time variables of the web app and operator console. For how to choose values for a real installation, see [Configure your installation](../how-to/self-hosting/configure.md). The template with comments is [`.env.example`](gh:.env.example). The [Config lab](../playground/config-lab.mdx) builds a `.env` from a few questions and checks one against the start-up rules.
 
 ## How settings are read
 
@@ -19,9 +19,9 @@ This page lists every setting a self-hoster can set: the `DM_*` settings of the 
 
 ### Startup checks
 
-`DM_ENVIRONMENT` is `development`, `test`, `staging` or `production`; any other value refuses to start, so a typo such as `prod` cannot skip the checks. In `staging` and `production`, [`validate_for_production`](gh:app/config.py#L1245-L1650) runs at API and worker startup and refuses to start on any insecure value. Rows below that say **Startup check** describe what it requires. A few checks run only when `DM_ENVIRONMENT=production`; those rows say so.
+`DM_ENVIRONMENT` is `development`, `test`, `staging` or `production`; any other value refuses to start, so a typo such as `prod` cannot skip the checks. In `staging` and `production`, [`validate_for_production`](gh:app/config.py#validate_for_production) runs at API and worker startup and refuses to start on any insecure value. Rows below that say **Startup check** describe what it requires. A few checks run only when `DM_ENVIRONMENT=production`; those rows say so.
 
-Some checks run in every environment: [`validate_startup_secrets`](gh:app/config.py#L1213-L1243) refuses an empty `DM_JWT_SECRET`, the published default or one with less than 32 bytes of entropy, and a degenerate `DM_MASTER_KEY` (the `kms` container refuses that key too); browser origins must be exact `scheme://host[:port]` values, the patient and operator origin lists must not overlap, `DM_TRUSTED_PROXY_PEERS` must match `DM_CLIENT_IP_MODE`, and `DM_MEASUREMENT_COMPACT_AFTER_DAYS` must be at least 7. With `DM_KMS_BACKEND=service` the API also checks `DM_KMS_PROBE_TOKEN` at startup in every environment.
+Some checks run in every environment: [`validate_startup_secrets`](gh:app/config.py#validate_startup_secrets) refuses an empty `DM_JWT_SECRET`, the published default or one with less than 32 bytes of entropy, and a degenerate `DM_MASTER_KEY` (the `kms` container refuses that key too); browser origins must be exact `scheme://host[:port]` values, the patient and operator origin lists must not overlap, `DM_TRUSTED_PROXY_PEERS` must match `DM_CLIENT_IP_MODE`, and `DM_MEASUREMENT_COMPACT_AFTER_DAYS` must be at least 7. With `DM_KMS_BACKEND=service` the API also checks `DM_KMS_PROBE_TOKEN` at startup in every environment.
 
 ## Required secrets
 
@@ -58,7 +58,7 @@ Some checks run in every environment: [`validate_startup_secrets`](gh:app/config
 | `DM_DATABASE_URL` | string | `postgresql+asyncpg://dossiermd@localhost:5432/dossiermd` | SQLAlchemy URL of the PostgreSQL database (the default carries no password: set the whole URL when you run without Compose). Compose sets it to the `db` container, with the password from `DM_POSTGRES_PASSWORD` (a Compose-only setting; Compose refuses to start without it). Production refuses the development password. |
 | `DM_AUTO_CREATE_SCHEMA` | bool | `true` | Runs the migrations (core, then each extension) at startup. Development only; in production run migrations yourself. **Startup check:** must be `false`. |
 | `DM_DB_ROLE` | string | `api` | Labels the process (`api` or `worker`) for observability. Compose sets it per container. |
-| `DM_DB_POOL_SIZE` | int | `10` | Connections kept in this process's pool. The API and worker each have their own pool; keep the total under PostgreSQL's `max_connections`. |
+| `DM_DB_POOL_SIZE` | int | `10` | Connections kept in this process's pool. The API and worker each have their own pool, and one connection beside it for storing files; keep the total under PostgreSQL's `max_connections`. |
 | `DM_DB_MAX_OVERFLOW` | int | `10` | Extra connections allowed above the pool size. |
 | `DM_DB_POOL_TIMEOUT` | float | `30.0` | Seconds to wait for a free pooled connection. |
 | `DM_DB_LOCK_TIMEOUT_MS` | int | `10000` | Aborts a statement that waits longer than this for a lock. `0` waits forever. |
@@ -78,12 +78,10 @@ Some checks run in every environment: [`validate_startup_secrets`](gh:app/config
 | --- | --- | --- | --- |
 | `DM_WEB_BASE_URL` | string | empty | Base URL of the web app. Invitation, share, report, password-reset and intake links, and the health-provider OAuth redirect, are built from it. **Startup check:** this or `DM_PUBLIC_BASE_URL` must be set, and in `production` and `staging` each one that is set must be an `https://` address. In development an empty value falls back to `http://localhost:7401`. |
 | `DM_PUBLIC_BASE_URL` | string | empty | Fallback for `DM_WEB_BASE_URL`. |
-| `DM_SHARE_LINK_DEFAULT_DAYS` | int | `14` | Not currently read by the application. |
 | `DM_CORS_ORIGINS` | list | `["http://localhost:7401", "http://127.0.0.1:7401", "http://localhost:7402", "http://127.0.0.1:7402"]` | Browser origins allowed to call the API cross-origin. **Startup check:** `production` and `staging` refuse `*` and any origin that is not `https://`, because the API allows credentials cross-origin. |
-| `DM_CLIENT_IP_MODE` | string | unset | How the API learns a client's address, for rate limits and sign-in alerts. `direct`: the TCP peer, ignoring forwarding headers. `caddy`: the single `X-Forwarded-For` value, accepted only from a peer in `DM_TRUSTED_PROXY_PEERS`; the API port must then be reachable only through that proxy. `unverified_proxy`: no address is used, so there are no per-network rate-limit buckets. `app_platform`: like `caddy`, behind a trusted edge whose own ingress also sets a client-IP header, named in `DM_CLIENT_IP_HEADER`; when that header is present it must name the same address. One further value is reserved and refused. Unset means `direct` in development. **Startup check:** must be set explicitly in production and staging. Compose takes the API's value from `.env` only, with no default, and sets `unverified_proxy` on the worker. |
+| `DM_CLIENT_IP_MODE` | string | unset | How the API learns a client's address, for rate limits and sign-in alerts. `direct`: the TCP peer, ignoring forwarding headers. `caddy`: the single `X-Forwarded-For` value, accepted only from a peer in `DM_TRUSTED_PROXY_PEERS`; the API port must then be reachable only through that proxy. `unverified_proxy`: no address is used, so there are no per-network rate-limit buckets. `app_platform`: like `caddy`, behind a trusted edge whose own ingress also sets a client-IP header, named in `DM_CLIENT_IP_HEADER`; when that header is present it must name the same address. Unset means `direct` in development. **Startup check:** must be set explicitly in production and staging. Compose takes the API's value from `.env` only, with no default, and sets `unverified_proxy` on the worker. |
 | `DM_CLIENT_IP_HEADER` | string | empty | `app_platform` only: the name of the client-IP header the edge's ingress sets, such as `x-edge-client-ip`. A request that carries it must hold one value naming the `X-Forwarded-For` address, or no address is used. Empty: no second check. **Startup check:** one header name, and only with `app_platform`. |
 | `DM_TRUSTED_PROXY_PEERS` | comma-separated | empty | The reverse proxies trusted to forward addresses: IP addresses, canonical CIDRs, or `service:<name>` for a service name resolved through DNS (a single label, or a name ending in `.internal`). Required with `caddy`, refused with `direct` or `unverified_proxy`, checked in every environment. Ranges covering a whole private or default network are refused. |
-| `DM_TRUST_PROXY_HEADERS` | bool | `false` | Deprecated. **Startup check:** `true` conflicts with `direct` and needs an explicit `DM_CLIENT_IP_MODE`. Remove it. |
 | `DM_MIN_CLIENT_VERSION_WEB` | string | empty | The lowest web app version the API serves, such as `1.4.0`. A web app that states a lower version gets HTTP 426 `client_upgrade_required` on every request and shows "Update required" with a reload prompt. Empty means no minimum. **Startup check:** must be empty or a version of one to four numeric parts, in every environment. See [Set a minimum app version](../how-to/self-hosting/set-a-minimum-app-version.md). |
 | `DM_MIN_CLIENT_VERSION_ANDROID` | string | empty | The same for the Android app, which shows a link to Google Play. |
 | `DM_MIN_CLIENT_VERSION_IOS` | string | empty | The same for the iOS app. |
@@ -92,7 +90,6 @@ Some checks run in every environment: [`validate_startup_secrets`](gh:app/config
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `DM_JWT_ALGORITHM` | string | `HS256` | Signing algorithm for access tokens. |
 | `DM_ACCESS_TOKEN_TTL_SECONDS` | int | `900` | Patient access-token lifetime. **Startup check:** positive, at most 900. |
 | `DM_REFRESH_TOKEN_TTL_SECONDS` | int | `2592000` (30 days) | Patient refresh-token lifetime. **Startup check:** positive. |
 | `DM_SESSION_IDLE_TTL_SECONDS` | int | `2592000` (30 days) | A patient session ends after this long unused. **Startup check:** positive, not above the absolute lifetime. |
@@ -100,7 +97,7 @@ Some checks run in every environment: [`validate_startup_secrets`](gh:app/config
 | `DM_ADMIN_ACCESS_TOKEN_TTL_SECONDS` | int | `300` | Operator access-token lifetime. **Startup check:** positive, at most 300. |
 | `DM_ADMIN_SESSION_IDLE_TTL_SECONDS` | int | `1800` | Operator session idle limit. **Startup check:** positive, at most 1800, not above the absolute limit. |
 | `DM_ADMIN_SESSION_ABSOLUTE_TTL_SECONDS` | int | `28800` (8 hours) | Operator session absolute limit. **Startup check:** positive, at most 28800. |
-| `DM_SESSION_MODE` | `prepare` \| `enforce` | `prepare` | Whether sign-in uses server-side session records. The web app and the operator console always sign in through the browser cookie transport, which answers `503 session_not_enabled` unless this is `enforce`, so a browser cannot sign in under `prepare`. `.env.example` and the Compose fallback set `enforce`, and production and staging refuse to start with `prepare`. Under `enforce`, a browser that tries the native token transport to sign in gets `426 client_upgrade_required`. `enforce` is a one-way floor: once the database holds a server-side session, or `DM_LEGACY_ISSUANCE_CUTOFF` is set, the API refuses to start in `prepare`. See [Authentication, sessions and account recovery](../explanation/security/authentication-and-sessions.md). |
+| `DM_SESSION_MODE` | `prepare` \| `enforce` | `prepare` | Whether sign-in uses server-side session records. The web app and the operator console always sign in through the browser cookie transport, which answers `503 session_not_enabled` unless this is `enforce`, so a browser cannot sign in under `prepare`. `.env.example` and the Compose fallback set `enforce`, and production and staging refuse to start with `prepare`. Under `enforce`, a browser that tries the native token transport to sign in gets `426 client_upgrade_required`. `enforce` is a one-way floor: once the database holds a server-side session, the API refuses to start in `prepare`. See [Authentication, sessions and account recovery](../explanation/security/authentication-and-sessions.md). |
 | `DM_AUTH_DEPLOYMENT_EPOCH` | UUID | `00000000-0000-0000-0000-000000000001` | A stable identifier of this installation, bound into session tokens and other signed records. **Startup check:** set explicitly to a real UUID; keep it the same across upgrades. |
 | `DM_AUTH_REGION` | string | `development` | A namespace for this installation, bound into sessions. **Startup check:** set explicitly; lowercase letters, digits and hyphens, up to 32 characters, not `development`. |
 | `DM_AUTH_USER_ISSUER` | string | `http://localhost:7400` | Token issuer for the patient realm. **Startup check:** an exact HTTPS URL with no credentials, query, fragment or wildcard. |
@@ -119,16 +116,6 @@ Some checks run in every environment: [`validate_startup_secrets`](gh:app/config
 | `DM_WEBAUTHN_ORIGINS` | comma-separated | `http://localhost:7401,http://localhost:7400` | Origins allowed in patient passkey ceremonies. Android app origins use the form `android:apk-key-hash:<hash>`. **Startup check (production):** public HTTPS origins only. |
 | `DM_PASSWORD_HIBP_ENABLED` | bool | `false` | Also checks new passwords against the Have I Been Pwned range API. The built-in list of common and breached passwords is always checked. |
 | `DM_SUPERUSER_EMAILS` | comma-separated | empty | Legacy. A login with one of these emails gets the patient `is_superuser` flag once a code has verified its address, even with `DM_EMAIL_VERIFICATION=false`. The operator console does not use it. |
-
-### Upgrading sessions from older releases
-
-These three settings open a bounded window in which refresh tokens issued by a release before server-side sessions can be exchanged for a session. Leave them empty on a new installation.
-
-| Setting | Type | Default | Description |
-| --- | --- | --- | --- |
-| `DM_LEGACY_ISSUANCE_CUTOFF` | datetime with timezone | empty | Legacy refresh tokens issued at or after this time are refused. |
-| `DM_LEGACY_REFRESH_UNTIL` | datetime with timezone | empty | End of the exchange window. Requires the cutoff, and must fall after it by at most 30 days. |
-| `DM_LEGACY_REGIONAL_KEYS_ATTESTED` | bool | `false` | The operator's confirmation that the signing configuration is the one that issued the legacy tokens. The window opens only when this is `true`. |
 
 ## Key management
 
@@ -202,7 +189,7 @@ The cancel link opens the web app, which posts to `/recovery-hsm/public/…` on 
 
 ## New-account policy
 
-What every new login confirms before its account is created ([`app/services/account_acceptance.py`](gh:app/services/account_acceptance.py)). A self-hoster is the data controller of their own installation and sets their own. The two links are empty by default: the sign-up form then shows no link.
+What every new login confirms before its account is created ([`app/services/account_acceptance.py`](gh:app/services/account_acceptance.py)). A self-hoster is the data controller of their own installation and sets their own. The two links are empty by default: the sign-up form and Settings then show no link.
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -383,20 +370,18 @@ A nightly worker job can dump the whole database and copy every stored file into
 | `DM_AUDIT_SINK_S3_ENDPOINT_URL`, `DM_AUDIT_SINK_S3_REGION` | string | empty | Endpoint and region of that bucket. |
 | `DM_AUDIT_SINK_S3_ACCESS_KEY`, `DM_AUDIT_SINK_S3_SECRET_KEY` | string, secret | empty | Its credentials. |
 | `DM_AUDIT_SINK_OBJECT_LOCK_DAYS` | int | `400` | Object Lock retention of each copied entry. |
-| `DM_SECURITY_ALERT_WEBHOOK_URL` | secret | empty | A Slack-compatible webhook for operator security alerts. |
-| `DM_SECURITY_ALERT_EMAIL` | string | empty | One mailbox for operator security alerts. |
-
-Every alert is also written to the audit log.
 
 ## Security operations
 
 The security operations console collects privacy-preserving security signals and runs detection rules. It is off by default; when off, it collects nothing.
 
+Five account-takeover rules over the audit log always run. They use the webhook and the extra recipients below, and write every alert to the audit log.
+
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
 | `DM_SECOPS_ENABLED` | bool | `false` | Turns security operations on. |
 | `DM_SECOPS_FEEDS` | comma-separated | empty | Threat feeds to pull: `feodo`, `drop`, `tor`. `feodo` and `drop` require `tor` beside them, so a Tor exit is never tagged as a threat. Check each feed's licence first. |
-| `DM_SECOPS_ALERT_EMAILS` | comma-separated | empty | Extra alert recipients beyond operators with the `admin` role or higher. |
+| `DM_SECOPS_ALERT_EMAILS` | comma-separated | empty | Extra alert recipients beyond operators with the `admin` role or higher. The account-takeover rules mail only these. |
 | `DM_SECOPS_WEBHOOK_URL` | secret | empty | A signed off-host alert webhook. **Startup check:** `https://` with a host and no credentials. |
 | `DM_SECOPS_WEBHOOK_SECRET` | secret | empty | Signs each webhook alert. **Startup check:** at least 32 bytes when the URL is set. |
 | `DM_SECOPS_HEARTBEAT_URL` | secret | empty | A dead-man URL pinged after each detection run. **Startup check:** `https://`. |

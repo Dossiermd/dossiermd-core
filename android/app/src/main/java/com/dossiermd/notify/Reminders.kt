@@ -91,7 +91,7 @@ internal fun notificationChannelFor(n: NotificationOut): String = when (n.kind) 
     "security", "security_api_token", "session_reuse", "twofa_enable", "twofa_disable", "twofa_reissue",
     "security_reset_hold", "security_export", "share_used", "sharing_policy", "file_blocked", "support",
     "inbox", "inbox_held", "link_request", "link_confirmed", "connection_request", "connection_accepted",
-    "break_glass", "teen_handover", "moved_out" -> CHANNEL_ACCOUNT
+    "break_glass", "teen_handover", "moved_out", "key_change", "emergency_key_change" -> CHANNEL_ACCOUNT
     else -> CHANNEL_REMINDERS
 }
 
@@ -332,7 +332,7 @@ class HealthSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
         repo.tokens.setHealthGranted(true)
         // Devices without background-read support still sync on the next foreground resume.
         if (!runCatching { repo.health.canReadInBackground() }.getOrDefault(false)) return Result.success()
-        val session = runCatching { repo.loadSession(callDeadlineMs = OfflinePolicy.READ_DEADLINE_MS) }.getOrElse { return failedRun(it, runAttemptCount) }
+        val session = runCatching { repo.loadSession(callDeadlineMs = OfflinePolicy.READ_DEADLINE_MS, background = true) }.getOrElse { return failedRun(it, runAttemptCount) }
         if (session.selfMemberId == null) return Result.success()
         runCatching { repo.syncHealth(session) }.getOrElse { return failedRun(it, runAttemptCount) }
         // Same reasoning as the CGM worker: a wearable's readings should reach the widgets and the
@@ -369,7 +369,7 @@ class CgmSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
             nowMillis = System.currentTimeMillis(),
         )
         if (live) return Result.success()
-        val session = runCatching { repo.loadSession(callDeadlineMs = OfflinePolicy.READ_DEADLINE_MS) }.getOrElse { return failedRun(it, runAttemptCount) }
+        val session = runCatching { repo.loadSession(callDeadlineMs = OfflinePolicy.READ_DEADLINE_MS, background = true) }.getOrElse { return failedRun(it, runAttemptCount) }
         // syncCgm records provider/credential problems onto the stored status itself; a throw
         // here is infrastructure (e.g. our own API unreachable) → failedRun.
         val result = runCatching { repo.syncCgm(session) }.getOrElse { return failedRun(it, runAttemptCount) }
@@ -404,7 +404,7 @@ class ScreenTimeSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWo
     private suspend fun syncScreenTimeNow(repo: DossierMDRepository): Result {
         if (!repo.hasSession()) return Result.success()
         if (!repo.tokens.screenTimeEnabled()) return Result.success()
-        val session = runCatching { repo.loadSession(callDeadlineMs = OfflinePolicy.READ_DEADLINE_MS) }.getOrElse { return failedRun(it, runAttemptCount) }
+        val session = runCatching { repo.loadSession(callDeadlineMs = OfflinePolicy.READ_DEADLINE_MS, background = true) }.getOrElse { return failedRun(it, runAttemptCount) }
         runCatching { repo.syncScreenTime(session) }.getOrElse { return failedRun(it, runAttemptCount) }
         return Result.success()
     }
@@ -481,11 +481,8 @@ class ReminderWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
         try {
             lateinit var session: Session
             val run = publishFeed(applicationContext, repo, entry, wakeClock) {
-                // One at a time: two session reads at once cancel each other.
-                publication.sessionMutex.withLock {
-                    session = repo.loadSession(callDeadlineMs = OfflinePolicy.READ_DEADLINE_MS,
-                        preferredFamilyId = entry.lease?.scope?.familyId)
-                }
+                session = repo.loadSession(callDeadlineMs = OfflinePolicy.READ_DEADLINE_MS,
+                    preferredFamilyId = entry.lease?.scope?.familyId, background = true)
                 ReminderScope(session.me.id, session.activeFamilyId)
             }
             val lease = when (run) {
@@ -752,7 +749,7 @@ fun notificationDeliveryText(n: NotificationOut, format: FormatContext = DateFor
         "security_api_token" -> com.dossiermd.ui.API_TOKEN_ADDED_NOTICE
         // Account security notices: fixed copy, never a member name on the lock screen.
         "session_reuse", "twofa_enable", "twofa_disable", "twofa_reissue", "security_reset_hold",
-        "security_export" ->
+        "security_export", "key_change", "emergency_key_change" ->
             com.dossiermd.ui.securityNoticeCopy(n.kind)!!.second
         "share_used" -> com.dossiermd.ui.SHARE_USED_NOTICE
         "sharing_policy" -> com.dossiermd.ui.SHARING_POLICY_NOTICE
@@ -787,7 +784,7 @@ internal fun reminderDeliveryText(lockArmed: Boolean, kind: String?, title: Stri
     return when (kind) {
         "support", "security", "security_api_token", "file_blocked",
         "session_reuse", "twofa_enable", "twofa_disable", "twofa_reissue", "security_reset_hold",
-        "security_export", "share_used", "sharing_policy" -> title to body
+        "security_export", "share_used", "sharing_policy", "key_change", "emergency_key_change" -> title to body
         "family_history", "adherence_drop", "inbox", "inbox_held", "supply_low", "supply_out" -> title to "Open DossierMD to see it."
         else -> "DossierMD" to "1 reminder due"
     }

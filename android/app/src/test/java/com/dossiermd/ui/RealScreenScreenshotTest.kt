@@ -11,18 +11,17 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.ApiService
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.Me
@@ -32,7 +31,6 @@ import com.dossiermd.data.UnitDto
 import com.dossiermd.health.HealthConnectManager
 import com.dossiermd.ui.theme.DossierMDTheme
 import com.dossiermd.ui.theme.ThemeMode
-import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.time.LocalDate
 import okhttp3.mockwebserver.Dispatcher
@@ -88,10 +86,6 @@ class RealScreenScreenshotTest {
     val compose = createComposeRule()
 
     private companion object {
-        val OPTIONS = RoborazziOptions(
-            compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0.01f),
-        )
-
         const val PHONE_W = 412
         const val PHONE_H = 900
 
@@ -138,7 +132,7 @@ class RealScreenScreenshotTest {
         val ctx: Context = RuntimeEnvironment.getApplication()
         val api = Retrofit.Builder()
             .baseUrl(server.url("/"))
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(GsonConverterFactory.create(AppGson))
             .build()
             .create(ApiService::class.java)
         return DossierMDRepository(api, TokenStore(ctx), HealthConnectManager(ctx))
@@ -201,7 +195,7 @@ class RealScreenScreenshotTest {
     }
 
     private fun capture(name: String) {
-        compose.onRoot().captureRoboImage("src/test/snapshots/$name.png", OPTIONS)
+        compose.onRoot().captureRoboImage("src/test/snapshots/$name.png", SCREENSHOT_OPTIONS)
     }
 
     private fun matches(text: String) =
@@ -356,7 +350,7 @@ class RealScreenScreenshotTest {
             // The screen is one person's, so it opens on their trend section; answer its read so
             // the capture shows a settled state rather than whenever "Loading trend…" clears.
             "families/$FID/lab-results" to """
-                [{"panel_id":"lp-1","collected_on":"2026-02-14","value":5.4,"unit":"mmol/L"}]
+                [{"id":"lr-1","panel_id":"lp-1","collected_on":"2026-02-14","value":5.4,"unit":"mmol/L"}]
             """.trimIndent(),
             "families/$FID/lab-panels" to """
                 [

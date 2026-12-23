@@ -14,6 +14,35 @@ func captureReceipt(_ outcome: QuickLogOutcome?) -> String? {
     }
 }
 
+/// TWIN: Android PendingCaptures.kt `FOOD_WAITING`.
+let FOOD_WAITING = "Food waiting to sync isn't included here yet."
+
+/// Whether a food or saved-meal capture that DossierMD has not refused is for a day in `days`.
+func foodCaptured(_ writes: [OfflineQueue.PendingWrite], _ familyId: String, _ memberId: String,
+                  _ days: ClosedRange<String>, kinds: Set<String> = ["food_entry", "meal_preset_log"]) -> Bool {
+    writes.contains { write in
+        guard write.familyId == familyId, kinds.contains(write.kind), write.failureStatus == nil,
+              let body = try? JSONSerialization.jsonObject(with: Data(write.bodyJson.utf8)) as? [String: Any],
+              body["member_id"] as? String == memberId, let day = body["logged_on"] as? String else { return false }
+        return days.contains(day)
+    }
+}
+
+/// Whether `read` leaves out food or a saved meal captured for a day in `days`. TWIN: Android foodWaiting.
+func foodWaiting(_ writes: [OfflineQueue.PendingWrite], _ familyId: String, _ memberId: String, _ days: ClosedRange<String>,
+                 _ read: FoodHistoryRead?) -> Bool {
+    foodCaptured(writes.filter { ($0.willReplay || $0.confirmedId != nil) && $0.isMissing(from: read) }, familyId, memberId, days)
+}
+
+extension View {
+    /// Reads the food diary again once DossierMD has confirmed waiting food. TWIN: Android OnCaptureConfirmed.
+    func onFoodConfirmed(_ captures: PendingCaptures, _ reload: @escaping () -> Void) -> some View {
+        onChange(of: Set(captures.writes.filter { ["food_entry", "meal_preset_log"].contains($0.kind) }.compactMap(\.confirmedId))) { before, now in
+            if !now.isSubset(of: before) { reload() }
+        }
+    }
+}
+
 struct CaptureRefusalNotice: View {
     let writes: [OfflineQueue.PendingWrite]
     let familyId: String
@@ -109,7 +138,8 @@ struct RefusedCaptureReceipt: View {
             if let reviewLabel, let onReview { Button(reviewLabel, action: onReview) }
             HStack {
                 // TWIN: Android RefusedEntryActions. Measurement Retry lives in the shell.
-                if write.kind != "measurement" {
+                // A journal save refused for a changed day would be refused again: the journal asks which to keep.
+                if write.kind != "measurement" && !isJournalConflict(write) {
                     Button("Retry sync") { change { queue in
                         guard let current = await queue.snapshot().first(where: { $0.idempotencyKey == write.idempotencyKey }), current.retryBlockedReason == nil else { return }
                         try await queue.setFailure(write.idempotencyKey, nil)
@@ -292,7 +322,7 @@ struct RefusedIntakeReceipts: View {
 // TWIN: Android recaptureReviewed. Unchanged retry keeps its key; a corrected payload gets a
 // new capture before the refused copy is removed. An enqueue failure never loses the draft.
 func recaptureReviewed<B: Encodable>(_ repo: DossierMDRepository, _ previous: OfflineQueue.PendingWrite?,
-    _ body: B, sourceDocumentId: String? = nil, _ write: () async throws -> QuickLogOutcome) async throws -> CaptureReceipt {
+    _ body: B, sourceDocumentId: String? = nil, _ write: (_ idempotencyKey: String) async throws -> QuickLogOutcome) async throws -> CaptureReceipt {
     let queue = repo.offlineQueue()
     let old = previous.flatMap { try? JSONSerialization.jsonObject(with: Data($0.bodyJson.utf8)) as? NSDictionary }
     let new = try JSONSerialization.jsonObject(with: JSONEncoder().encode(body)) as? NSDictionary
@@ -306,7 +336,7 @@ func recaptureReviewed<B: Encodable>(_ repo: DossierMDRepository, _ previous: Of
     do {
         receipt = try await CaptureIdentity.$sourceDocumentId.withValue(sourceDocumentId ?? previous?.sourceDocumentId) {
             try await CaptureIdentity.$idempotencyKey.withValue(key) {
-                CaptureReceipt(key: key, outcome: try await write())
+                CaptureReceipt(key: key, outcome: try await write(key))
             }
         }
     } catch {

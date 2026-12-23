@@ -69,6 +69,10 @@ never need Node. That only stays trustworthy if the dist and its sources move to
 1. Edit the source — `viewer/`, **or `web/src/lib/*`, or `shared/src`**. The last two count:
    they are bundled by source, so editing them changes these bytes.
 2. `npm run build:viewer` (from the repo root — it builds `shared` first).
+   The same command builds `viewer/unlock/` into `shared/dossiermd-unlock.html`, the one-file page
+   the web, Android and iOS apps hand out to open a passphrase-protected archive. It is committed
+   and diffed the same way. Its reader is a twin of `app/export/archive_crypto.py`; both suites
+   read `tests/fixtures/archive_unlock_v1.json`.
 3. **Commit `app/export/viewer_assets/` (all five files, `viewer-manifest.json` and
    `THIRD-PARTY-LICENSES.txt` included)
    with the source change, in the same commit.** CI's `viewer` job rebuilds and diffs it.

@@ -14,10 +14,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.BackHandler
+import com.dossiermd.data.AppGson
 import com.dossiermd.data.MeasurementCreate
 import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.MeasurementUpdate
 import com.dossiermd.data.MemberDto
+import com.dossiermd.ui.design.DropdownMenu
 import com.dossiermd.ui.design.EntryPage
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ReadFact
@@ -102,7 +104,7 @@ fun AddMeasurementDialog(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
-    val owner = WriteOwner(repo?.tokens?.refreshOwner()?.generation, userId.orEmpty(), familyId.orEmpty(), memberId, "measurements")
+    val owner = WriteOwner(repo?.let { formEpoch(it) }, userId.orEmpty(), familyId.orEmpty(), memberId, "measurements")
     // Scope saved-instance slots too: restored rememberSaveable inputs are not compared.
     key(userId, owner.epoch, familyId, editing?.id) {
     val liveOwner by rememberUpdatedState(owner)
@@ -110,7 +112,7 @@ fun AddMeasurementDialog(
     val queue = repo?.offlineQueue()
     val clock = queue?.retryClock ?: com.dossiermd.data.offline.RetryClock.SYSTEM
     fun newWriteState() = FormWriteState(scope, retryClock = clock, isCurrent = { submitted ->
-            liveOwner == submitted && repo?.tokens?.refreshOwner()?.generation == submitted.epoch &&
+            liveOwner == submitted && repo?.tokens?.formEpoch?.value == submitted.epoch &&
                 repo?.offlineQueue() === queue &&
                 (repo?.offlineScope()?.let { it.first == submitted.userId && it.second == submitted.familyId } ?: true)
         })
@@ -195,7 +197,7 @@ fun AddMeasurementDialog(
     fun acknowledged(chosen: MeasurementSaveDisposition, attempt: WriteSnapshot): (com.dossiermd.data.QuickLogOutcome) -> Unit = { outcome ->
         if (chosen == MeasurementSaveDisposition.ANOTHER) {
             val savedAt = runCatching {
-                measuredMillis(com.google.gson.Gson().fromJson(attempt.bodyJson, MeasurementCreate::class.java).measured_at!!)
+                measuredMillis(AppGson.fromJson(attempt.bodyJson, MeasurementCreate::class.java).measured_at!!)
             }.getOrDefault(clock.wallMs())
             val next = nextMeasurementTime(savedAt, clock.wallMs(), displayZone())
             disposition = MeasurementSaveDisposition.CLOSE
@@ -225,7 +227,7 @@ fun AddMeasurementDialog(
                 frozenBodyJson = frozen.bodyJson, userId = frozen.owner.userId, familyId = frozen.owner.familyId, endpoint = frozen.owner.endpoint,
             )) {
                 repo!!.logMeasurement(frozen.owner.familyId,
-                    com.google.gson.Gson().fromJson(frozen.bodyJson, MeasurementCreate::class.java),
+                    AppGson.fromJson(frozen.bodyJson, MeasurementCreate::class.java),
                     confirmOffline = false, frozenBodyJson = frozen.bodyJson, idempotencyKey = frozen.key)
             }
         }, acknowledged(disposition, attempt))
@@ -243,7 +245,7 @@ fun AddMeasurementDialog(
                 val previous = keyed.snapshot
                 if (previous == null) disposition = chosen
                 savedNote = null
-                send(WriteSnapshot(owner, com.google.gson.Gson().toJson(body),
+                send(WriteSnapshot(owner, AppGson.toJson(body),
                     previous?.key ?: java.util.UUID.randomUUID().toString(), previous?.capturedAtEpochMs ?: clock.wallMs()))
             }
         }
@@ -382,13 +384,7 @@ fun AddMeasurementDialog(
     val saveAction: @Composable () -> Unit = {
         // Compose inside EntryPage's footer so this confirmation is its child. Keep editing
         // returns within the surviving page; it must not start a sibling replacement flow.
-        if (leaving) FormDialog(
-            onDismissRequest = { leaving = false },
-            title = { Text("This save hasn't been confirmed. Leave this form?") },
-            text = { Text("Check your saved history before starting a new entry.") },
-            confirmButton = { TextButton(onClick = { keyed.invalidate(); leaving = false; onDismiss() }) { Text("Leave form") } },
-            dismissButton = { TextButton(onClick = { leaving = false }) { Text("Keep editing") } },
-        )
+        FormLeaveConfirmation(leaving, onKeep = { leaving = false }, onLeave = { keyed.invalidate(); leaving = false; onDismiss() })
         FormActionMessage(if (creates) keyed.error else null,
             onRetry = if (creates && keyed.canRetry) { { keyed.snapshot?.let(send) } } else null,
             retryEnabled = !displaySaving, failureRevision = keyed.failureRevision)

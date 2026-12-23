@@ -35,7 +35,8 @@ item says what does not work or is simplified and, where there is one, the worka
   sharing link.
 - Seat counts include people without a login.
 - Each login can add at most 20 new people per UTC day, across all families. Deleting people does
-  not give the allowance back.
+  not give the allowance back. Disconnecting from a family and keeping more than 20 of its people
+  works only on a day you have added nobody, and uses the whole day.
 - A sole owner cannot claim an imported "suggested self" person alone; another confirmed owner or
   admin must grant permission first.
 - Claiming yourself works only on a fresh account. A login that joined through a named invitation is
@@ -671,8 +672,16 @@ item says what does not work or is simplified and, where there is one, the worka
 
 - Cloud connections read at most 90 days back, with a two-day overlap. One sync waits at most 60
   seconds in total for rate limits; after that it is partial and the next run retries. A reading
-  that conflicts with your own edit holds that connection's sync position until it ages out of the
-  90 days. There is no per-reading review of conflicts.
+  that conflicts with a stored one is left out and the stored one stays as it is. There is no
+  per-reading review of conflicts.
+- When a stored reading can't be decrypted, a cloud sync leaves out its own version of that reading
+  and does not ask for it again. A file import leaves out the file's readings from the same times,
+  because it can't tell whether they are already stored, and says how many.
+- A stored reading that can't be decrypted does not block other readings on its day, but it keeps
+  the family's prepared chart totals switched off. After you delete it, the server switches them
+  on again within about a week, or at once when an operator runs
+  `python -m app.cli backfill-rollups --family <id>`. For a zero-standing-key family the server
+  can't do that: its long charts keep showing single readings over a shorter period.
 - Switching an integration off in the operator console hides it and stops new connections. It
   does not stop existing ones, and phone sync and file import stay open.
 - Integration targeting by family or country uses the signed-in person's family and their
@@ -722,7 +731,10 @@ item says what does not work or is simplified and, where there is one, the worka
 - When a cloud connection covers a kind of reading, matching phone readings after the coverage
   start are skipped. Connecting never deletes earlier rows, and old readings from different
   sources are not de-duplicated. The connection card lists every kind it might cover. Daily totals
-  that mix sources, LibreLinkUp pulls on the phone and glucose broadcasts are never skipped. A
+  that mix sources, LibreLinkUp pulls on the phone and glucose broadcasts are never skipped. When the
+  phone and a cloud connection both report a day's steps or calories, the day's total counts the
+  cloud connection only ([ADR-0076](/adr/0076-one-source-per-day-for-totals)). A total you type in
+  yourself is still added on top. A
   connection revoked after a successful pull can keep phone readings of its kinds skipped for up to
   the 90-day window. When a pull skips a malformed row, phone copies of that kind are accepted until
   a pull that reads every row. Later pulls read only recent days, so phone copies from the rest of
@@ -749,6 +761,9 @@ item says what does not work or is simplified and, where there is one, the worka
   images or sparklines. Some older Wear OS devices do not offer third-party tiles. On iOS, widgets
   cover the lock screen and the watch; there is no separate watch app.
 - The biological-age estimate needs fasting glucose; a random glucose reading is not accepted.
+- In a zero-standing-key family, a cloud connection's steps and calories for a day appear once that
+  day is over everywhere, at 16:00 UTC the next day. The phone's own total, if there is one,
+  shows until then.
 - When a phone syncs in the background, or a cloud connection pulls without a member's device,
   new readings are added but a corrected value for a reading already stored is not applied. The
   correction lands at the next sync made while the app is open. A cloud correction that arrives
@@ -892,8 +907,8 @@ item says what does not work or is simplified and, where there is one, the worka
   mail.
 - The portable archive is decrypted by design. Its outer passphrase is optional, so an archive
   downloaded without one is readable by anyone who has the file. A forgotten passphrase cannot be
-  recovered. A passphrase-protected `.enc` archive cannot be opened in the viewer directly; keep a
-  plain ZIP somewhere safe for offline viewing.
+  recovered. A passphrase-protected `.enc` archive must be turned back into its ZIP on a computer
+  first, with the [unlock page](../how-to/self-hosting/open-a-protected-archive.md).
 - An archive holds one family's own data. Connections to other families, shared records, sharing
   policies and login details (devices, sessions) are left out. Import adds to a family, and never
   restores the "this is me" marker.
@@ -993,7 +1008,7 @@ item says what does not work or is simplified and, where there is one, the worka
 - Rotating a legacy family's key drops the assistant's document index for that family; run
   `reindex --family <id> --full` afterwards.
   Re-wrapping the master key must run with the old `DM_MASTER_KEY` still set; the CLI says so but
-  cannot check it. A zero-standing-key family's keys cannot be rotated yet, and the master key
+  cannot check it. Only an owner, in the app, can change a zero-standing-key family's keys, and the master key
   can be rotated on an installation that has such families only after `DM_KHS_SEED` is pinned. The operator commands that take
   no recovery phrase, such as `reindex`, `compact` and `import-archive`, cannot open such a family. See [Rotate a family key](../how-to/self-hosting/rotate-a-family-key.md) and
   [Rotate the master key](../how-to/self-hosting/rotate-the-master-key.md).

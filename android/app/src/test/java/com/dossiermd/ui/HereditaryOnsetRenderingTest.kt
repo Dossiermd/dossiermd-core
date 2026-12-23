@@ -5,7 +5,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import com.dossiermd.data.FamilyHistoryEntry
 import com.dossiermd.data.HereditaryRiskItem
@@ -55,7 +55,7 @@ class HereditaryOnsetRenderingTest {
                         """{"shared_id":"share-$i","owner_family_id":"other","source_member_id":"mem-shared","source_member_name":"Other relative","record_type":"condition","title":"Shared $i","degree":1${onset(age, precision)}}""",
                         FamilyHistoryEntry::class.java,
                     )
-                    HereditaryDetailBody(hereditaryRows("family", listOf(shared), listOf(record), listOf(member), tree))
+                    HereditaryDetailBody(hereditaryRows(listOf(shared), listOf(record), listOf(member), tree))
                 }
             }
         }

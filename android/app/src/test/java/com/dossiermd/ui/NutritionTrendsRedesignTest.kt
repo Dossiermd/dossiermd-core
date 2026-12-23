@@ -1,7 +1,7 @@
 package com.dossiermd.ui
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.ui.design.HubSubTabs
 import com.dossiermd.ui.design.SCREEN_HEADER_TAG
 import com.dossiermd.ui.design.SubTab

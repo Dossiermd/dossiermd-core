@@ -22,7 +22,9 @@ DRAFT_SKIP = "github.event_name != 'pull_request' || !github.event.pull_request.
 PG_SCOPE = "inputs.tests == ''"
 # ci.yml skips the backend lane only when scripts/ci_changes.py answers exactly 'false'.
 BACKEND_SCOPE = "needs.changes.outputs.backend != 'false'"
-PG_IMAGE = "pgvector/pgvector:pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f"
+PG_IMAGE = (
+    "postgres:16-bookworm@sha256:13549a9e842d6c688c77087e518976f54fa998fb961eeb642e9f86ff0af27caa"
+)
 REDIS_IMAGE = (
     "redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
 )
@@ -464,7 +466,7 @@ def test_gate_checks_reject_weakened_workflows(mutation):
     elif mutation == "continue":
         job["steps"][-1]["continue-on-error"] = True
     elif mutation == "pg_pin":
-        job["services"]["db"]["image"] = "pgvector/pgvector:pg16"
+        job["services"]["db"]["image"] = "postgres:16"
     elif mutation == "redis_pin":
         job["services"]["redis"]["image"] = "redis:7-alpine"
     elif mutation == "action_pin":
@@ -539,7 +541,8 @@ REVIEWED_PRIMITIVE_ADOPTERS = {
     "app/api/admin_secops.py": "Security console: operator read and response admission gates",
     "app/api/observability.py": "operator privileged admission on the Email-in health read",
     "app/api/documents.py": "record-document link admission",
-    "app/api/measurement.py": "Home tiles: closed per-family admission on /measurements/latest",
+    "app/api/measurement.py": "closed per-family admission on /measurements/latest and /measurements/index",
+    "app/services/measurement_index.py": "opens and decrypts readings off the event loop, cancellation-safe",
     "app/api/supplement.py": "Medication supply: closed per-family admission on the stock routes",
     "app/api/public.py": "capability_work, share-password KDF and cancellation-safe work",
     "app/api/capabilities.py": "capability content routes map FamilyBusy to the work lease's 503 (work_busy)",
@@ -614,11 +617,11 @@ def _adopts_primitives(tree: ast.AST) -> bool:
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module in (
             "app.services.cost_admission",
-            "app.route_policy",
+            "scripts.route_policy",
         ):
             return True
         if isinstance(node, ast.Import) and any(
-            alias.name == "app.route_policy" for alias in node.names
+            alias.name == "scripts.route_policy" for alias in node.names
         ):
             return True
         if isinstance(node, ast.Call):
@@ -854,7 +857,7 @@ def _mutate_sharded(workflow, mutation):
         index = next(i for i, s in enumerate(steps) if "app.cli migrate" in s.get("run", ""))
         steps.append(steps.pop(index))
     elif mutation == "merge_pg_pin":
-        merge["services"]["db"]["image"] = "pgvector/pgvector:pg16"
+        merge["services"]["db"]["image"] = "postgres:16"
     elif mutation == "merge_secrets":
         merge["env"].pop("DM_MASTER_KEY")
     else:  # pragma: no cover - a typo here must not pass silently

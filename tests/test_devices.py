@@ -12,7 +12,6 @@ Covers app/services/security_alerts.py + app/api/devices.py + the /auth wiring:
 
 from __future__ import annotations
 
-import asyncio
 import datetime
 import uuid
 
@@ -20,12 +19,12 @@ import jwt
 import pytest
 from sqlalchemy import event
 
-import app.api.auth as auth_api
 import app.db as db
 from app.config import get_settings
 from app.models.device import UserDevice
 from app.models.user import User
 from app.security.tokens import create_token, decode_token
+from app.services.email import drain_spawned_emails
 from app.services.proxy_peers import ProxyPeerSet
 from app.services.ratelimit import ClientIdentity
 from app.services.secops.actors import CLI_ACTOR
@@ -62,11 +61,8 @@ def sender(monkeypatch):
 
 
 async def _drain_email_tasks() -> None:
-    """The sign-in alert is fire-and-forget (asyncio.create_task) — let it run."""
-    for _ in range(3):
-        await asyncio.sleep(0)
-    if auth_api._BG_EMAIL_TASKS:
-        await asyncio.gather(*auth_api._BG_EMAIL_TASKS, return_exceptions=True)
+    """The sign-in alert is spawned: wait for it as a shutdown does."""
+    await drain_spawned_emails(timeout=5)
 
 
 async def _register(client, email: str, device: str | None = DEV_A) -> dict:
@@ -574,7 +570,6 @@ async def test_device_list_hides_unproven_historic_ip_and_is_owner_only(client, 
             ClientIdentity("::ffff:203.0.113.7", "app_platform", True),
             ("203.0.113.7", "app_platform"),
         ),
-        (ClientIdentity("100.101.102.103", "tailnet", True), ("100.101.102.103", "tailnet")),
         (ClientIdentity("203.0.113.7", "direct", False), (None, "unavailable")),
         (ClientIdentity("not-an-ip", "direct", True), (None, "unavailable")),
         (ClientIdentity(None, "direct", True), (None, "unavailable")),
@@ -584,7 +579,6 @@ async def test_device_list_hides_unproven_historic_ip_and_is_owner_only(client, 
 async def test_resolve_and_refresh_stamp_both_fields_on_new_and_existing_rows(
     client, sender, identity, expected
 ):
-    """Tailnet is a synthetic service vector, not a live private-ingress claim."""
     reg = await _register(client, "stamp@example.com", DEV_A)
     user_id = uuid.UUID(decode_token(reg["access_token"], expected_type="access")["sub"])
     async with db.SessionLocal() as session:
@@ -679,7 +673,7 @@ def test_device_provenance_schema_is_nullable_optional_and_additive():
     source = schema["properties"]["ip_source"]
     assert source["default"] is None
     assert source["anyOf"] == [
-        {"enum": ["direct", "caddy", "app_platform", "tailnet", "unavailable"], "type": "string"},
+        {"enum": ["direct", "caddy", "app_platform", "unavailable"], "type": "string"},
         {"type": "null"},
     ]
     old = {
@@ -726,7 +720,7 @@ async def test_prepare_device_epoch_burn_survives_relogin(
         ).scalar_one()
 
     device = await read()
-    assert device.auth_epoch == 0 and device.legacy_refresh_allowed is True
+    assert device.auth_epoch == 0
     url = {
         "revoke": f"/me/devices/{did}/revoke",
         "logout": "/auth/logout",
@@ -735,7 +729,7 @@ async def test_prepare_device_epoch_burn_survives_relogin(
     caller = other if operation == "logout" else reg
     assert (await client.post(url, headers=_auth(caller["access_token"]))).status_code == 204
     device = await read()
-    assert device.auth_epoch == 1 and device.legacy_refresh_allowed is False
+    assert device.auth_epoch == 1
     revoked_at = device.revoked_at
     if operation == "revoke":
         assert (await client.post(url, headers=_auth(reg["access_token"]))).status_code == 204
@@ -746,7 +740,7 @@ async def test_prepare_device_epoch_burn_survives_relogin(
     relogin = await _login(client, "epoch@example.com", DEV_B)
     device = await read()
     assert device.revoked_at is None and revoked_at is not None
-    assert device.auth_epoch == 1 and device.legacy_refresh_allowed is False
+    assert device.auth_epoch == 1
     for kind in ("access", "refresh"):
         assert decode_token(relogin[f"{kind}_token"], expected_type=kind)["de"] == 1
     # The re-sign-in cleared revoked_at, but the pair kept from before the sign-out is
@@ -809,7 +803,7 @@ async def test_bulk_burns_historical_devices_once_per_operation(client, sender, 
     ).status_code == 204
     registry_session.expire_all()
     after = await registry_session.get(UserDevice, did)
-    assert after.auth_epoch == 2 and after.legacy_refresh_allowed is False
+    assert after.auth_epoch == 2
     assert after.revoked_at == stamp
 
 
@@ -833,7 +827,7 @@ def _raw_device_token(claims, kind, did):
     return jwt.encode(
         claims | {"type": kind, "did": did},
         settings.jwt_secret.get_secret_value(),
-        algorithm=settings.jwt_algorithm,
+        algorithm="HS256",
     )
 
 

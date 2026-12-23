@@ -243,7 +243,8 @@ struct InboxFileRequest: Codable, Hashable {
     var member_id: String
     var keep_email: Bool = true
     // `private` is a Swift keyword — backticked here only; the JSON key stays "private".
-    var `private`: Bool = false
+    // Nil (left out) = the family's "Private by default" when the email is filed.
+    var `private`: Bool?
     var parts: [InboxFilePart] = []
     var appointments: [InboxFileAppointment] = []
     var new_appointments: [InboxFileNewAppointment] = []

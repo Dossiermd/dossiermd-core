@@ -25,10 +25,12 @@ from app.models.schedule import Notification
 from tests.account_acceptance import valid_acceptance
 from tests.capability_client import report_content
 from tests.capability_helpers import link_token
+from tests.record_share_helpers import read_share, share_with
 from tests.test_breakglass import _setup
+from tests.window_counter import CountsInWindow
 
 
-class _Bus:
+class _Bus(CountsInWindow):
     """Fake redis: records every realtime publish (and, via the fixture, every commit)."""
 
     def __init__(self):
@@ -121,19 +123,13 @@ async def _share(client, a_token, a_unit, a_self, b_unit) -> str:
         json={"member_id": a_self, "record_type": "condition", "title": "Coeliac disease"},
         headers=_auth(a_token),
     )
-    shared = await client.post(
-        f"/families/{a_unit}/records/{rec.json()['id']}/shares",
-        json={"recipient_family_id": b_unit},
-        headers=_auth(a_token),
-    )
+    shared = await share_with(rec.json()["id"], b_unit)
     assert shared.status_code == 201, shared.text
     return shared.json()["id"]
 
 
 async def _can_read(client, b_token, b_unit, shared_id) -> bool:
-    resp = await client.get(
-        f"/families/{b_unit}/shares/incoming/{shared_id}", headers=_auth(b_token)
-    )
+    resp = await read_share(b_unit, shared_id)
     return resp.status_code == 200
 
 
@@ -392,6 +388,16 @@ async def test_disconnect_publishes_cross_family_resources_to_both_families(clie
         published = {resource for family, resource in bus.events if family == fid}
         assert expected <= published, (fid, published)
     assert _commit_before_first_publish(bus.log), bus.log
+
+
+@pytest.mark.asyncio
+async def test_keeping_people_publishes_my_own_relationships(client, bus):
+    a_token, a_unit, _, _, b_unit, _, conn_id = await _linked_families(client, "pub-rel")
+    bus.events.clear()
+    r = await client.post(f"/connections/{conn_id}/revoke?mode=preserve", headers=_auth(a_token))
+    assert r.status_code == 200, r.text
+    assert (a_unit, "relationships") in bus.events
+    assert (b_unit, "relationships") not in bus.events
 
 
 @pytest.mark.asyncio

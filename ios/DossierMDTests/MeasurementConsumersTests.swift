@@ -146,6 +146,14 @@ final class MeasurementConsumersTests: XCTestCase {
         XCTAssertNil(holisticSleepQualityFromReadings(night,rejected,[]))
         XCTAssertEqual(rejected[0].value,999)
     }
+    func test_water_and_calories_burned_count_one_source_per_day() throws {
+        var burned=try row("calories_burned",2400,nil,"kcal",0,nil); burned.source="health_app"; burned.source_app=nil
+        var cloud=try row("calories_burned",2500,nil,"kcal",1,nil); cloud.source="device"; cloud.source_app="Fitbit"
+        XCTAssertEqual(expendedDailyKcal([burned,cloud]),2500)
+        var water=try row("other",900,nil,"ml",2,"hydration"); water.source="health_app"; water.source_app=nil
+        var typed=try row("other",250,nil,"ml",3,"hydration"); typed.source="manual"; typed.source_app=nil
+        XCTAssertEqual(hydrationDailyMl([water,typed]),1150)
+    }
     func test_hydration_history_preserves_unavailable_days_and_average_denominator() throws {
         let ml=try row("other",500,nil,"ml",0,"hydration"),cups=try row("other",999,nil,"cups",1,"hydration"),litres=try row("other",0.5,nil,"l",2,"hydration")
         let days=[hydrationDailyMl([ml]),hydrationDailyMl([cups]),hydrationDailyMl([litres])]

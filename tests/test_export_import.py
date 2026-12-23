@@ -380,7 +380,7 @@ def test_archive_readme_is_independent_of_destination_settings(
         "family": {"name": "Fictional family"},
         "created_at": "2026-10-20T12:00:00Z",
         "format": "dossiermd.archive.v2",
-        "schema_version": 3,
+        "schema_version": 6,
         "counts": dict.fromkeys(
             (
                 "members",
@@ -399,7 +399,7 @@ def test_archive_readme_is_independent_of_destination_settings(
     assert "This archive opens offline." in readme
     assert "Archive merge is additive and is not encrypted-backup restore." in readme
     assert "it is separate from your recovery phrase" in readme
-    assert "protected download cannot be opened directly in the offline viewer" in readme
+    assert "use the unlock page on a computer" in readme
     assert readme == _render_readme(manifest)
 
 

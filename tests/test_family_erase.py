@@ -13,6 +13,7 @@ from tests.capability_client import document_meta
 from tests.claim_helpers import authorize_claim
 from tests.erasure_helpers import _add_co_member, _add_member, _add_record, _auth, _ctx
 from tests.quota_cases import legacy_second_family
+from tests.window_counter import CountsInWindow
 
 
 # ---------------------------------------------------------------------------
@@ -1168,7 +1169,7 @@ async def test_close_account_sole_owner_erase_deletes_offloaded_blob_files(
 async def test_close_account_rate_limits_password_reverify(client):
     from app.main import app
 
-    class _FakeRedis:
+    class _FakeRedis(CountsInWindow):
         def __init__(self) -> None:
             self.counts: dict[str, int] = {}
             self.expiries: dict[str, int] = {}
@@ -1226,6 +1227,7 @@ async def test_family_erasure_deletes_offloaded_inbound_raw_after_commit(
     blob_root = tmp_path / "blobs"
     store = FsBlobStore(str(blob_root))
     monkeypatch.setattr("app.services.inbound_mail.storage.get_blob_store", lambda: store)
+    monkeypatch.setattr("app.services.inbound_mail.storage.blob_store_for", lambda backend: store)
     monkeypatch.setattr("app.services.erasure.outbox.blob_store_for", lambda backend: store)
     monkeypatch.setattr("app.tasks.InlineDispatcher.wake_erasure", AsyncMock())
     ctx = await setup_account(client, monkeypatch, "erase-inbound@example.com")
@@ -1303,6 +1305,7 @@ async def test_family_erasure_rollback_keeps_offloaded_inbound_readable(
 
     store = FsBlobStore(str(tmp_path))
     monkeypatch.setattr("app.services.inbound_mail.storage.get_blob_store", lambda: store)
+    monkeypatch.setattr("app.services.inbound_mail.storage.blob_store_for", lambda backend: store)
     monkeypatch.setattr("app.services.erasure.outbox.blob_store_for", lambda backend: store)
     ctx = await setup_account(client, monkeypatch, "erase-inbound-rollback@example.com")
     await deliver(plain_trusted_forward(sender="fake@mail.example"), ctx.address)
@@ -1747,57 +1750,6 @@ async def test_departure_routes_share_failure_only_reauthentication_throttle(
 
     assert memory_auth_policy.failures[auth_account_key(before["email"])]["count"] == 5
     assert (await client.get("/me", headers=_auth(token))).json() == before
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("scope", ["family", "login"])
-async def test_erased_identity_audit_evidence_can_still_be_repaired(client, scope):
-    import uuid
-
-    from app import db
-    from app.models.audit import ActorType, AuditAction, AuditLog
-    from app.models.family import Family
-    from app.models.user import User
-    from app.services.audit_repair import repair_audit_batch
-    from tests.test_audit_repair import LINK, NOW, RESOURCE, seed_legacy
-
-    token, unit = await _ctx(client, "audit-erasure@example.com")
-    actor = (await client.get("/me", headers=_auth(token))).json()["id"]
-    async with db.SessionLocal() as session:
-        row_id = await seed_legacy(session, uuid.UUID(int=5))
-        row = await session.get(AuditLog, row_id)
-        row.actor_id, row.family_id = actor, uuid.UUID(unit)
-        row.updated_at = NOW
-        await session.commit()
-    path, payload = (
-        (
-            f"/families/{unit}/erase",
-            {"confirm": "DELETE", "password": "correct horse battery staple"},
-        )
-        if scope == "family"
-        else ("/auth/close-account", {"confirm": True, "password": "correct horse battery staple"})
-    )
-    response = await client.post(path, json=payload, headers=_auth(token))
-    assert response.status_code == 202, response.text
-    async with db.SessionLocal() as session:
-        assert await session.get(Family, uuid.UUID(unit)) is None
-        if scope == "login":
-            assert await session.get(User, uuid.UUID(actor)) is None
-        await session.rollback()
-        result = await repair_audit_batch(session)
-        assert result.processed == 1
-    async with db.SessionLocal() as session:
-        row = await session.get(AuditLog, row_id)
-        assert row.id == row_id and row.actor_id == actor and row.actor_type == ActorType.user
-        assert row.family_id == uuid.UUID(unit) and row.action == AuditAction.report_link_access
-        assert (
-            row.retention_class == "security"
-            and row.created_at.replace(tzinfo=NOW.tzinfo)
-            == row.updated_at.replace(tzinfo=NOW.tzinfo)
-            == NOW
-        )
-        assert row.evidence_ids == [str(RESOURCE), str(LINK)]
-        assert row.reason == "Legacy audit detail removed." and row.format_version == 1
 
 
 @pytest.mark.asyncio

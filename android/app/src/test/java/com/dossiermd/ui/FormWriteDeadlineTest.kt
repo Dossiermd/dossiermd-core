@@ -184,7 +184,9 @@ class FormWriteDeadlineTest {
             assertEquals(original, restored.snapshot)
             assertEquals(state.phase, restored.phase)
             assertEquals(state.editsLocked, restored.editsLocked)
-            assertEquals(status == 422, restored.canRetry)
+            assertEquals(status == 422, restored.canReplay)
+            // The refusal unlocked the fields: their own button sends them, never a Retry of the old body.
+            assertFalse(restored.canRetry)
         }
     }
 
@@ -287,11 +289,15 @@ class FormWriteDeadlineTest {
         assertEquals(WritePhase.FAILED, state.phase)
         assertFalse(state.editsLocked)
         assertEquals(original, state.snapshot)
+        assertEquals("Could not save on this device. Your details are still here.", state.error)
+        state.runKeyed(original, write = { throw com.dossiermd.data.offline.CaptureStorageException(com.dossiermd.data.offline.VAULT_KEY_DAMAGED_MESSAGE) }) {}
+        runCurrent()
+        assertEquals("the form says what to do about a damaged key", com.dossiermd.data.offline.VAULT_KEY_DAMAGED_MESSAGE, state.error)
         state.runKeyed(original.copy(bodyJson = """{"value":73}"""), write = { awaitCancellation() }) {}
         advanceTimeBy(OfflinePolicy.FORM_WRITE_DEADLINE_MS + 1)
         assertEquals(WritePhase.UNKNOWN, state.phase)
         assertEquals(original.key, state.snapshot!!.key)
-        assertEquals(2, state.failureRevision)
+        assertEquals(3, state.failureRevision)
     }
 
     @Test fun keyedHttpPolicyRetainsIdentityAndNeverUnlocksAnEarlierUnknown() = runTest {
@@ -307,7 +313,8 @@ class FormWriteDeadlineTest {
             }) {}
             runCurrent()
             assertEquals(original, state.snapshot)
-            assertEquals(status !in listOf(404, 409), state.canRetry)
+            assertEquals(status !in listOf(404, 409, 422), state.canRetry)
+            assertEquals(status !in listOf(404, 409), state.canReplay)
             assertEquals(status == 422, !state.editsLocked)
             assertEquals(if (status >= 500) WritePhase.UNKNOWN else if (status in listOf(404, 409)) WritePhase.PARKED else WritePhase.FAILED, state.phase)
             if (status in listOf(404, 409)) { state.retry(); runCurrent(); assertEquals(1, calls) }

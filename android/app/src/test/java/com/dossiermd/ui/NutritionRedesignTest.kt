@@ -3,11 +3,9 @@ package com.dossiermd.ui
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import com.dossiermd.ui.theme.ThemeMode
 import com.dossiermd.ui.design.HubSubTabs
 import com.dossiermd.ui.design.SCREEN_HEADER_TAG
@@ -110,6 +108,8 @@ class NutritionRedesignTest {
         // The goal read is a separate request from the food entries above — wait for its own
         // failure text rather than assuming it has already landed.
         compose.awaitText("Couldn't load targets")
+        // A read that lands after the scroll can push the row off screen again.
+        compose.settleFakeApi()
         // It opens nothing either: an editor seeded from an unread goal would save over it.
         compose.onNodeWithText("Couldn't load targets")
             .performScrollTo().assertIsDisplayed().assertHasNoClickAction()

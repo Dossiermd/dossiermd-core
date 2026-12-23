@@ -661,6 +661,7 @@ _TNO_ADMISSION_OPERATIONS = (
     ("POST", "/units/{family_id}/member-keys"),
     ("POST", "/family-claims/start"),
     ("GET", "/units/{family_id}/recovery-phrase/wrap"),
+    ("GET", "/families/{family_id}/key-change"),
 )
 
 
@@ -756,6 +757,11 @@ async def _tno_admission_flow(
             f"/units/{fid}/recovery-phrase/wrap", headers={"Authorization": f"Bearer {access}"}
         )
         assert wrap.status_code == 200, wrap.text
+
+        change = await client.get(
+            f"/families/{fid}/key-change", headers={"Authorization": f"Bearer {access}"}
+        )
+        assert change.status_code == 200, change.text
 
         rcid, rke3 = await _opaque_rebind_proof_helper(
             client,
@@ -937,13 +943,14 @@ async def _tno_admission_flow(
 
     # Every limiter and payload bound the review claims for these routes was executed on the
     # route itself, by this node.
-    from app.route_policy import OPERATION_POLICIES, OperationKey
+    from scripts.generate_route_policy import reviewed_policies
+    from scripts.route_policy import OperationKey
 
     observed = evidence.observations[node]
     missing = []
     for method, path in _TNO_ADMISSION_OPERATIONS:
         key = OperationKey(method, path)
-        policy = OPERATION_POLICIES[key]
+        policy = reviewed_policies()[key]
         expected = set(policy.limiter_ids) - (set() if real_stores else _REAL_STORE_ONLY)
         expected |= {bound.requirement for bound in policy.payload_bounds}
         missing += sorted(

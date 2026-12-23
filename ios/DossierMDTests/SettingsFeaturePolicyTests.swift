@@ -17,11 +17,10 @@ import XCTest
         h.vm.onAppBackgrounded()
         let gate = RecoveryResponseGate()
         defer { gate.release() }
-        RecoveryURLProtocol.route("/me",
-            .init(body: try profile(["cycle", "journal", "future_key"])),
-            .init(body: try profile(["journal", "future_key"]), gate: gate),
-            .init(body: try profile(["journal", "future_key"])),
-            .init(body: try profile(["future_key"])))
+        // The app can read the profile in the background too, so each change follows its PATCH, not a
+        // count of reads.
+        RecoveryURLProtocol.route("/me", .init(body: try profile(["cycle", "journal", "future_key"])))
+        RecoveryURLProtocol.routeOncePatched("/me", .init(body: try profile(["journal", "future_key"]), gate: gate))
         RecoveryURLProtocol.route("/feature-flags", .init(body: #"{"cycle":true,"journal":true}"#))
         let first = Task { try await h.vm.setFeatureVisibility("cycle", visible: true) }
         try await waitUntil { gate.isPending }
@@ -29,6 +28,7 @@ import XCTest
         let second = Task { queued = true; return try await h.vm.setFeatureVisibility("journal", visible: true) }
         try await waitUntil { queued }
         XCTAssertEqual(h.requests.filter { $0.httpMethod == "PATCH" }.count, 1)
+        RecoveryURLProtocol.routeOncePatched("/me", .init(body: try profile(["future_key"])))
         gate.release()
         let firstSaved = try await first.value, secondSaved = try await second.value
         XCTAssertTrue(firstSaved); XCTAssertTrue(secondSaved)
@@ -74,8 +74,10 @@ import XCTest
         let h = try await SettingsShellHarness.open(usageCase: "family", hidden: ["cycle"])
         defer { h.close() }
         h.vm.onAppBackgrounded()
-        RecoveryURLProtocol.route("/me", .init(body: try profile(["cycle"])), .init(body: try profile([])))
-        RecoveryURLProtocol.route("/feature-flags", .init(body: #"{"cycle":true}"#), .init(status: 503, body: "{}"))
+        RecoveryURLProtocol.route("/me", .init(body: try profile(["cycle"])))
+        RecoveryURLProtocol.routeOncePatched("/me", .init(body: try profile([])))
+        RecoveryURLProtocol.route("/feature-flags", .init(body: #"{"cycle":true}"#))
+        RecoveryURLProtocol.routeOncePatched("/feature-flags", patching: "/me", .init(status: 503, body: "{}"))
         do { _ = try await h.vm.setFeatureVisibility("cycle", visible: true); XCTFail("Unconfirmed policy reported saved") }
         catch {}
         XCTAssertEqual(h.requests.filter { $0.httpMethod == "PATCH" }.count, 1)
@@ -120,25 +122,23 @@ import XCTest
         h.vm.onAppBackgrounded()
         let gate = RecoveryResponseGate()
         defer { gate.release() }
-        RecoveryURLProtocol.route("/me",
-            .init(body: try profile(["cycle", "journal", "future_key"])),
-            .init(body: try profile(["journal", "future_key"]), gate: gate))
+        RecoveryURLProtocol.route("/me", .init(body: try profile(["cycle", "journal", "future_key"])))
+        RecoveryURLProtocol.routeOncePatched("/me", .init(body: try profile(["journal", "future_key"]), gate: gate))
         RecoveryURLProtocol.route("/feature-flags", .init(body: #"{"cycle":true,"journal":true}"#))
         let first = Task { try await h.vm.setFeatureVisibility("cycle", visible: true) }
         try await waitUntil { gate.isPending && h.recordedMethods.contains("PATCH") }
         first.cancel()
         RecoveryURLProtocol.route("/me", .init(body: try profile(["cycle", "journal", "future_key"], family: "family-B")))
         try await h.vm.adoptErasedFamilySession()
-        let requestsBefore = h.requests.filter { $0.url?.path.hasSuffix("/me") == true }.count
-        RecoveryURLProtocol.route("/me",
-            .init(body: try profile(["journal", "future_key"], family: "family-B")),
-            .init(body: try profile(["future_key"], family: "family-B")))
         var queued = false
         let second = Task { queued = true; return try await h.vm.setFeatureVisibility("journal", visible: true) }
         try await waitUntil { queued }
-        for _ in 0..<10 { await Task.yield() }
-        XCTAssertEqual(h.requests.filter { $0.url?.path.hasSuffix("/me") == true }.count, requestsBefore)
+        try await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertEqual(h.requests.filter { $0.httpMethod == "PATCH" }.count, 1)
+        // The app can read the profile in the background too, so reads aren't counted. The saved list
+        // changes only now: a second change that read before this would send "cycle" back below.
+        RecoveryURLProtocol.route("/me", .init(body: try profile(["journal", "future_key"], family: "family-B")))
+        RecoveryURLProtocol.routeOncePatched("/me", .init(body: try profile(["future_key"], family: "family-B")))
         gate.release()
         do { _ = try await first.value; XCTFail("Retired family receipt accepted") } catch {}
         let saved = try await second.value

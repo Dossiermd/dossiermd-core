@@ -2,6 +2,8 @@ package com.dossiermd
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import com.dossiermd.ui.performClick
+import com.dossiermd.ui.performScrollTo
 import com.dossiermd.data.VoiceIntentOut
 import com.dossiermd.ui.*
 import com.google.gson.Gson

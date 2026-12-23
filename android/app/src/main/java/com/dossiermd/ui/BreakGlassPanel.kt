@@ -17,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -55,6 +54,7 @@ import com.dossiermd.data.errorDetailCode
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.security.OutwardSeal
 import com.dossiermd.security.TnoCrypto
+import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.WriteError
@@ -322,16 +322,78 @@ internal fun keepReleases(
     return reqs.map { r ->
         if (r.status != "released") return@map r
         val prev = kept[r.id]
-        // Gson (Unsafe) leaves an omitted `sections` null whatever its Kotlin default, and copy()
-        // refuses a null non-null argument: restate the default.
-        @Suppress("USELESS_ELVIS")
         val merged = r.copy(
-            sections = r.sections ?: emptyList(),
             url = r.url?.takeIf { it.isNotBlank() } ?: prev?.url, emergency = r.emergency ?: prev?.emergency,
         )
         if (merged.url != null || merged.emergency != null) kept[r.id] = merged
         merged
     }
+}
+
+/** What the grantee's row for one person says or offers. TWIN: iOS `BreakGlassRow`, web `GranteeRequests`. */
+internal enum class BreakGlassRow { UNKNOWN, OPEN, NO_COPY, LINK_LOST, PENDING, READY_FOR_ADMIN, REQUEST, ASK_ADMIN }
+
+/**
+ * The row for a person whose live (pending or released) request is [req]. [requestsKnown] is false
+ * until the requests have been read once: a Request there could start a new veto window over a
+ * report that is already released. A released request without a link this screen can open is
+ * [BreakGlassRow.LINK_LOST]; only an owner or admin may request, or replace a link. A viewer's
+ * read never releases, so a window that has passed waits for an admin. TWIN: iOS `breakGlassRow`.
+ */
+internal fun breakGlassRow(
+    req: BreakGlassRequestOut?,
+    requestsKnown: Boolean,
+    canManage: Boolean,
+    nowMs: Long = System.currentTimeMillis(),
+): BreakGlassRow = when {
+    !requestsKnown -> BreakGlassRow.UNKNOWN
+    req?.status == "released" -> when {
+        req.emergency != null ->
+            if (req.emergency.snapshot == null) BreakGlassRow.NO_COPY else BreakGlassRow.OPEN
+        // A server-supplied link opens only as https (the same guard as OAuth links).
+        req.url?.let(::safeAuthorizeUrl) != null -> BreakGlassRow.OPEN
+        else -> BreakGlassRow.LINK_LOST
+    }
+    req?.status == "pending" ->
+        if (!canManage && instantMillis(req.veto_deadline)?.let { it <= nowMs } == true) BreakGlassRow.READY_FOR_ADMIN
+        else BreakGlassRow.PENDING
+    canManage -> BreakGlassRow.REQUEST
+    else -> BreakGlassRow.ASK_ADMIN
+}
+
+// TWIN: iOS Screens/BreakGlassPanel.swift (same names, copy); all but the last also web BreakGlassPanel.tsx.
+internal const val BREAK_GLASS_READY_FOR_ADMIN = "Ready — an owner or admin can open it."
+internal const val BREAK_GLASS_ASK_ADMIN = "An owner or admin can request this."
+internal const val BREAK_GLASS_NEW_LINK = "Get a new link"
+internal const val BREAK_GLASS_REQUEST_AGAIN = "Request again"
+internal const val BREAK_GLASS_REQUEST_FAILED = "Couldn't send the request — try again."
+internal const val BREAK_GLASS_NEW_LINK_FAILED = "Could not get a new link."
+internal const val BREAK_GLASS_NEW_LINK_UNCONFIRMED =
+    "We couldn't confirm the new link. Press Get a new link again."
+internal fun breakGlassLinkIssued(releasedAt: String?): String =
+    "Released${releasedAt?.let { " ${fmtDateTime(it)}" } ?: ""} — the one-time link was already issued."
+
+/**
+ * What a failed "Get a new link" says. Only a lost answer or a server failure is "unconfirmed":
+ * the old link may already have stopped working, and asking again replaces it once more.
+ * TWIN: iOS `breakGlassNewLinkFailure`.
+ */
+internal fun breakGlassNewLinkFailure(e: Throwable): String =
+    breakGlassFailure(e, BREAK_GLASS_NEW_LINK_FAILED, BREAK_GLASS_NEW_LINK_UNCONFIRMED)
+
+/**
+ * What a failed emergency request says: the server's own reason when it refused, because a retry
+ * cannot get past a refusal. TWIN: iOS `breakGlassRequestFailure`.
+ */
+internal fun breakGlassRequestFailure(e: Throwable): String =
+    breakGlassFailure(e, BREAK_GLASS_REQUEST_FAILED, BREAK_GLASS_REQUEST_FAILED)
+
+private fun breakGlassFailure(e: Throwable, failed: String, unconfirmed: String): String = when {
+    breakGlassOff(e) -> BREAK_GLASS_OFF_MESSAGE
+    else -> reportRefusal(e)?.message
+        ?: authRetryMessage(e)
+        ?: if (passwordWriteOutcomeUnknown(e)) unconfirmed
+        else friendlyWriteError(e, failed)
 }
 
 /** A safety code with its label and hint. */
@@ -661,8 +723,11 @@ private fun GranteeRequests(repo: DossierMDRepository, session: Session, connect
     val context = LocalContext.current
     var refresh by remember { mutableStateOf(0) }
     var poll by remember { mutableStateOf(0) }
-    var requesting by remember { mutableStateOf(false) }
-    // Per person: a Request that failed, said under its row. Twin of iOS GranteeRequests.
+    val manage = canManage(session)
+    // One request or new link at a time on this connection.
+    var sending by remember { mutableStateOf(false) }
+    val sharing = rememberSharingAuth(repo, session.activeFamilyId)
+    // Per person: a Request or a new link that failed, said under its row. Twin of iOS GranteeRequests.
     val requestErrors = remember(connectionId) { mutableStateMapOf<String, String>() }
     // A released device-held copy this device could not open (no family keys unlocked here).
     var emergencyOpenError by remember(connectionId) { mutableStateOf<String?>(null) }
@@ -683,7 +748,9 @@ private fun GranteeRequests(repo: DossierMDRepository, session: Session, connect
     // Released links and sealed blocks are sent once; kept in memory for this screen's life so a
     // later poll cannot drop a copy nobody has opened yet (TWIN: web `keptUrls`, iOS `keptReleases`).
     val keptReleases = remember(connectionId) { mutableMapOf<String, BreakGlassRequestOut>() }
-    val reqs = remember(outgoingState.data) { keepReleases(keptReleases, outgoingState.data.orEmpty()) }
+    // Counts new links put straight into [keptReleases], so the rows show them.
+    var newLinks by remember { mutableStateOf(0) }
+    val reqs = remember(outgoingState.data, newLinks) { keepReleases(keptReleases, outgoingState.data.orEmpty()) }
     // From the last SETTLED reads, so the error line does not vanish while a poll is in flight.
     val availableFailure = lastSettledError(availableState, connectionId)
     val outgoingFailure = lastSettledError(outgoingState, connectionId)
@@ -715,12 +782,73 @@ private fun GranteeRequests(repo: DossierMDRepository, session: Session, connect
         )
     }
 
+    fun request(memberId: String) {
+        sending = true
+        requestErrors.remove(memberId)
+        // A failure is said under the row — `runCatching` left the button looking
+        // as if nothing had been tapped — and the list is re-read either way: an
+        // answer that was lost may still have created the request.
+        scope.launch {
+            try {
+                withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) {
+                    repo.api.requestBreakGlass(connectionId, BreakGlassRequestCreate(memberId))
+                } ?: throw InterruptedIOException("break-glass request timed out")
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                requestErrors[memberId] = breakGlassRequestFailure(e)
+            } finally {
+                sending = false
+            }
+            refresh++
+        }
+    }
+
+    // Replace a lost one-time link: same scope and expiry, and the old link stops working. The
+    // answer goes straight into the kept releases. Never through [keepReleases], which reads its
+    // list as every release that still stands and would drop the other people's links.
+    fun newLink(req: BreakGlassRequestOut) {
+        sending = true
+        requestErrors.remove(req.member_id)
+        scope.launch {
+            try {
+                val fresh = sharing.runSharing { stepUp -> repo.api.reissueBreakGlass(connectionId, req.id, stepUp) }
+                keptReleases[req.id] = fresh
+                newLinks++
+                if (breakGlassRow(fresh, requestsKnown = true, canManage = true) == BreakGlassRow.LINK_LOST) {
+                    requestErrors[req.member_id] = BREAK_GLASS_NEW_LINK_FAILED
+                }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                requestErrors[req.member_id] = breakGlassNewLinkFailure(e)
+            } finally {
+                sending = false
+            }
+        }
+    }
+
+    /** The one tap that opens a released copy. */
+    fun openReport(req: BreakGlassRequestOut) {
+        emergencyOpenError = null
+        // ADR-0061: a device-held family's copy opens with a key made HERE from the
+        // released shares, at the tap, straight into the browser's URL fragment. With the
+        // sealed block present, only that device-built URL is used, never the server's.
+        val url = if (req.emergency != null) runCatching {
+            OutwardShares.contactReleaseUrl(session.activeFamilyId, connection.other_family_id, req.grant_id, req.emergency)
+        }.getOrNull() else req.url?.let(::safeAuthorizeUrl)
+        if (url != null) openInBrowser(context, url)
+        else emergencyOpenError = req.id
+    }
+
     grants.forEach { g ->
         val req = reqs.firstOrNull {
             it.member_id == g.member_id && (it.status == "pending" || it.status == "released")
         }
-        // Never a second Request over a released one (the server reuses only a pending request).
-        val offersRequest = req?.status != "released" && req?.status != "pending" && outgoingState.data != null
+        val row = breakGlassRow(req, requestsKnown = outgoingState.data != null, canManage = manage)
+        // Not while something is being sent, nor while the list is re-read: the retained rows do
+        // not have a new request in them yet, and nothing said the first tap was still going.
+        val canRequest = !sending && !outgoingState.loading
         Row(
             Modifier.fillMaxWidth().padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -737,69 +865,43 @@ private fun GranteeRequests(repo: DossierMDRepository, session: Session, connect
                         "${g.delay_hours}h delay",
                 )
             }
-            when {
-                // ADR-0061: a device-held family's copy opens with a key made HERE from the
-                // released shares, at the tap, straight into the browser's URL fragment. With the
-                // sealed block present, only that device-built URL is used, never the server's.
-                req?.status == "released" && req.emergency != null -> {
-                    val release = req.emergency
-                    if (release.snapshot == null) {
-                        MutedText(OutwardSharingCopy.emergencyNoneContact(g.member_name ?: connection.other_family_name))
-                    } else TextButton(onClick = {
-                        emergencyOpenError = null
-                        val url = runCatching {
-                            OutwardShares.contactReleaseUrl(session.activeFamilyId, connection.other_family_id, req.grant_id, release)
-                        }.getOrNull()
-                        if (url != null) openInBrowser(context, url)
-                        else emergencyOpenError = req.id
-                    }) { Text("Open report") }
-                }
-                // A server-supplied link opens only as https (the same guard as OAuth links).
-                req?.status == "released" && req.url?.let(::safeAuthorizeUrl) != null ->
-                    TextButton(onClick = { openInBrowser(context, safeAuthorizeUrl(req.url!!)!!) }) { Text("Open report") }
-                // Released, but its link was never seen on this screen: no Request (a second one
-                // would open), and no reissue yet (tracked as an issue).
-                req?.status == "released" -> Unit
-                req?.status == "pending" ->
-                    MutedText("Pending until ${fmtDateTime(req.veto_deadline)}")
-                // No successful read of the requests yet (the first load, or it failed): whether
-                // this person already has one is unknown. The server reuses a PENDING request but
-                // not a released one, so a Request here could open a second.
-                outgoingState.data == null -> Unit
-                else ->
-                    OutlinedButton(
-                        // Not while a request is being sent, nor while the list is re-read: the
-                        // retained rows do not have the new request in them yet, and nothing said
-                        // the first tap was still going. The server's pending-request check has no
-                        // lock or unique index, so two requests in flight at once can both be made.
-                        enabled = !requesting && !outgoingState.loading,
-                        onClick = {
-                            requesting = true
-                            // A failure is said under the row — `runCatching` left the button looking
-                            // as if nothing had been tapped — and the list is re-read either way: an
-                            // answer that was lost may still have created the request.
-                            scope.launch {
-                                try {
-                                    withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) {
-                                        repo.api.requestBreakGlass(connectionId, BreakGlassRequestCreate(g.member_id))
-                                    } ?: throw InterruptedIOException("break-glass request timed out")
-                                    requestErrors.remove(g.member_id)
-                                } catch (c: CancellationException) {
-                                    throw c
-                                } catch (e: Exception) {
-                                    requestErrors[g.member_id] = if (breakGlassOff(e)) BREAK_GLASS_OFF_MESSAGE
-                                        else "Couldn't send the request — try again."
-                                } finally {
-                                    requesting = false
-                                }
-                                refresh++
-                            }
-                        },
-                    ) { Text("Request") }
+            if (row == BreakGlassRow.OPEN && req != null) {
+                TextButton(onClick = { openReport(req) }) { Text("Open report") }
+            } else if (row == BreakGlassRow.REQUEST) {
+                OutlinedButton(enabled = canRequest, onClick = { request(g.member_id) }) { Text("Request") }
             }
         }
-        if (offersRequest) requestErrors[g.member_id]?.let { WriteError(it) }
+        BreakGlassRowNote(row, req, connection)
+        if (row == BreakGlassRow.LINK_LOST && manage && req != null) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(enabled = !sending, onClick = { newLink(req) }) { Text(BREAK_GLASS_NEW_LINK) }
+                OutlinedButton(enabled = canRequest, onClick = { request(g.member_id) }) { Text(BREAK_GLASS_REQUEST_AGAIN) }
+            }
+        }
+        if (row == BreakGlassRow.LINK_LOST || row == BreakGlassRow.REQUEST) requestErrors[g.member_id]?.let { WriteError(it) }
         if (req != null && emergencyOpenError == req.id) WriteError(EMERGENCY_OPEN_FAILED)
+    }
+
+    // The rows above hang off the grants, so while those have never been read a released report
+    // has no row to sit in: show the live requests by name until they are.
+    if (availableState.data == null) reqs.forEach { r ->
+        val row = breakGlassRow(r, requestsKnown = true, canManage = manage)
+        if ((r.status != "released" && r.status != "pending") || row == BreakGlassRow.LINK_LOST) return@forEach
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                r.member_name ?: "Someone",
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+            )
+            if (row == BreakGlassRow.OPEN) TextButton(onClick = { openReport(r) }) { Text("Open report") }
+        }
+        BreakGlassRowNote(row, r, connection)
+        if (emergencyOpenError == r.id) WriteError(EMERGENCY_OPEN_FAILED)
     }
 
     reqs.filter { it.status == "vetoed" || it.status == "cancelled" }.forEach { r ->
@@ -808,6 +910,22 @@ private fun GranteeRequests(repo: DossierMDRepository, session: Session, connect
                 "${if (r.status == "vetoed") "declined" else "withdrawn"}.",
         )
     }
+}
+
+/** The line under a grantee's row: where its request stands, in web's words. */
+@Composable
+private fun BreakGlassRowNote(row: BreakGlassRow, req: BreakGlassRequestOut?, connection: ConnectionOut) {
+    val note = when (row) {
+        BreakGlassRow.OPEN -> req?.released_at?.takeIf { req.emergency != null }
+            ?.let { OutwardSharingCopy.emergencyReleasedNote(fmtDate(it)) }
+        BreakGlassRow.NO_COPY -> OutwardSharingCopy.emergencyNoneContact(connection.other_family_name)
+        BreakGlassRow.LINK_LOST -> breakGlassLinkIssued(req?.released_at)
+        BreakGlassRow.PENDING -> "Pending until ${fmtDateTime(req?.veto_deadline)}"
+        BreakGlassRow.READY_FOR_ADMIN -> BREAK_GLASS_READY_FOR_ADMIN
+        BreakGlassRow.ASK_ADMIN -> BREAK_GLASS_ASK_ADMIN
+        BreakGlassRow.UNKNOWN, BreakGlassRow.REQUEST -> null
+    }
+    note?.let { MutedText(it) }
 }
 
 /**

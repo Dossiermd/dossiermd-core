@@ -8,8 +8,7 @@ hand-rolled SQL or curl:
     python -m app.cli backup   --family <id> [--out backup.zip]
     python -m app.cli restore  --in backup.zip --recovery-code - < phrase.txt
 
-Backups are encrypted (v2 = a streamed .zip; restore also accepts the legacy v1
-JSON); restore requires the recovery code shown at signup.
+Backups are encrypted .zip files; restore requires the recovery code shown at signup.
 """
 
 from __future__ import annotations
@@ -26,7 +25,7 @@ import shutil
 import sys
 import uuid
 from collections.abc import Callable, Coroutine
-from functools import wraps
+from functools import partial, wraps
 from typing import IO, Any, NoReturn
 
 from sqlalchemy import select
@@ -43,7 +42,6 @@ from app.models.family import Family, FamilyMember, Membership, Role
 from app.models.user import User
 from app.observability.private_logging import install_private_logging
 from app.security.principal import Principal
-from app.services import audit_repair
 from app.services.email import drain_spawned_emails
 from app.services.erasure.guard import ErasedFamilyError, pending_login_erasure
 from app.services.feature_flags import PolicyActor
@@ -478,14 +476,43 @@ _REGIONAL_BEFORE_WRITE = frozenset(
 )
 
 
+async def _verify_restored_key(
+    family_id: uuid.UUID,
+    custody_mode: str,
+    key_epoch: int,
+    vaults: list[tuple[int, bytes | None, bytes | None]],
+) -> None:
+    from app.security.boundary import CUSTODY_TNO_V3, verify_pub_vault_mac
+    from app.security.envelope import SLOT_STANDARD
+
+    if custody_mode != CUSTODY_TNO_V3:
+        async with SessionLocal() as session:
+            await export_family(session, family_id, _OPERATOR, fmt="json")
+            await session.commit()
+        return
+    for slot, pub_vault, stored_sig in vaults:
+        if pub_vault is not None:
+            await verify_pub_vault_mac(
+                family_id,
+                key_epoch=key_epoch,
+                slot=slot,
+                pub_vault=pub_vault,
+                stored_sig=stored_sig,
+            )
+        elif slot == SLOT_STANDARD:
+            raise PermissionError("missing pub_vault")
+
+
 async def _verify_restored_families() -> tuple[int, int, list[str]]:
     """Every live family's DEK unwraps under the current master key and its readable export
     builds (``export_family`` opens the audited boundary), or on ``tno_v3`` its ``pub_vault``
     authenticity tags verify under the current seal key. Returns (verified, being erased,
-    failures as ``"<family id> (<error class>)"``) — ids and classes only."""
+    failures as ``"<family id> (<error class>)"``) — ids and classes only. A busy key service
+    is waited out, and past the pacer's deadline its families are listed as failed: the restore
+    is already complete and can't simply be run again."""
     from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3, verify_pub_vault_mac
     from app.security.envelope import SLOT_PRIVATE, SLOT_STANDARD
+    from app.security.kms_preparation import OperatorPacer
 
     async with SessionLocal() as session:
         rows = (
@@ -507,6 +534,7 @@ async def _verify_restored_families() -> tuple[int, int, list[str]]:
         ).all()
     verified = erasing_count = 0
     failures: list[str] = []
+    pacer = OperatorPacer()
     for (
         family_id,
         erasing,
@@ -525,31 +553,19 @@ async def _verify_restored_families() -> tuple[int, int, list[str]]:
             failures.append(f"{family_id} (family_key_missing)")
             continue
         try:
-            if custody_mode == CUSTODY_TNO_V3:
-                if pub_vault is None:
-                    raise PermissionError("missing pub_vault")
-                await verify_pub_vault_mac(
+            await pacer.call(
+                partial(
+                    _verify_restored_key,
                     family_id,
-                    key_epoch=int(key_epoch or 1),
-                    slot=SLOT_STANDARD,
-                    pub_vault=pub_vault,
-                    stored_sig=pub_vault_sig,
+                    custody_mode,
+                    int(key_epoch or 1),
+                    [
+                        (SLOT_STANDARD, pub_vault, pub_vault_sig),
+                        (SLOT_PRIVATE, pub_vault_private, pub_vault_private_sig),
+                    ],
                 )
-                if pub_vault_private is not None:
-                    await verify_pub_vault_mac(
-                        family_id,
-                        key_epoch=int(key_epoch or 1),
-                        slot=SLOT_PRIVATE,
-                        pub_vault=pub_vault_private,
-                        stored_sig=pub_vault_private_sig,
-                    )
-            else:
-                async with SessionLocal() as session:
-                    await export_family(session, family_id, _OPERATOR, fmt="json")
-                    await session.commit()
+            )
         except Exception as exc:
-            if type(exc).__name__ == "KMSBusy":
-                raise
             failures.append(f"{family_id} ({type(exc).__name__})")
             continue
         verified += 1
@@ -690,8 +706,6 @@ async def _regional_restore(args: argparse.Namespace) -> None:
         print(_RESTORE_GATE_BUSY, file=sys.stderr)
         raise SystemExit(1) from None
     except Exception as exc:  # noqa: BLE001 — driver text can quote rows or parameters
-        if type(exc).__name__ == "KMSBusy":
-            raise
         print(f"error: {type(exc).__name__}: regional restore failed", file=sys.stderr)
         print(_REGIONAL_DROP_AND_RERUN, file=sys.stderr)
         raise SystemExit(1) from None
@@ -1447,47 +1461,6 @@ async def _compact(args: argparse.Namespace) -> None:
     print(json.dumps({"mode": mode, "families": len(family_ids), "results": results}, indent=2))
 
 
-def _sleep_batch_size(value: str) -> int:
-    size = int(value)
-    if not 1 <= size <= 500:
-        raise argparse.ArgumentTypeError("batch size must be between 1 and 500")
-    return size
-
-
-async def _backfill_sleep_semantics(args: argparse.Namespace) -> None:
-    from app.services.sleep_semantics_repair import (
-        REPAIR_PRINCIPAL,
-        backfill_sleep_semantics,
-        sleep_repair_families,
-    )
-
-    after = None
-    while True:
-        if args.family is not None:
-            families = [args.family]
-        else:
-            async with SessionLocal() as discovery:
-                families = await sleep_repair_families(discovery, after=after)
-        if not families:
-            return
-        after = families[-1]
-        for fid in families:
-            try:
-                async with SessionLocal() as session:
-                    result = await backfill_sleep_semantics(
-                        session,
-                        fid,
-                        REPAIR_PRINCIPAL,
-                        batch_size=args.batch_size,
-                        resume_paused=args.family is not None,
-                    )
-                print(json.dumps(result))
-            except Exception:  # noqa: BLE001 — operational output contains ids only
-                print(json.dumps({"family": str(fid), "error": "sleep_semantics_repair_failed"}))
-        if args.family is not None:
-            return
-
-
 async def _backfill_rollups(args: argparse.Namespace) -> None:
     """Rebuild the per-bucket measurement rollup cache.
 
@@ -1525,7 +1498,7 @@ async def _backfill_rollups(args: argparse.Namespace) -> None:
                 Principal.worker("rollup-backfill"),
                 since=since,
                 pace_ms=pace,
-                resume_paused=bool(args.family),
+                resume_paused=True,
             )
             await session.commit()
             complete = (await rollup_coverage(session, fid))["complete"]
@@ -1533,78 +1506,6 @@ async def _backfill_rollups(args: argparse.Namespace) -> None:
     print(json.dumps({"families": len(family_ids), "results": results}, indent=2))
     if not all(r["complete"] for r in results):
         raise SystemExit(1)
-
-
-def _catalog_batch_size(value: str) -> int:
-    size = int(value)
-    if not 1 <= size <= 200:
-        raise argparse.ArgumentTypeError("batch size must be between 1 and 200")
-    return size
-
-
-async def _backfill_condition_catalog(args: argparse.Namespace) -> None:
-    from app.realtime import publish_change
-    from app.services.condition_catalog_repair import (
-        catalog_repair_candidates,
-        catalog_repair_counts,
-        catalog_repair_inventory,
-        repair_condition_catalog_batch,
-    )
-
-    failed = busy = 0
-    if not args.status_only:
-        after = None
-        while True:
-            if args.family is not None:
-                ids = [args.family]
-            else:
-                async with SessionLocal() as discovery:
-                    ids = await catalog_repair_candidates(discovery, after=after)
-            if not ids:
-                break
-            for fid in ids:
-                resume = args.family is not None
-                try:
-                    while True:
-                        async with SessionLocal() as session:
-                            batch = await repair_condition_catalog_batch(
-                                session,
-                                fid,
-                                _OPERATOR,
-                                batch_size=args.batch_size,
-                                resume_paused=resume,
-                                blocking=args.family is not None,
-                            )
-                        resume = False
-                        if batch.changed:
-                            for resource in ("records", "hubs"):
-                                try:
-                                    await publish_change(None, fid, resource)
-                                except Exception:  # noqa: BLE001 — notification is best effort
-                                    print(
-                                        "warning: condition catalog refresh unavailable",
-                                        file=sys.stderr,
-                                    )
-                        busy += batch.busy
-                        if batch.phase in ("complete", "paused") or batch.busy or batch.missing:
-                            break
-                except Exception:  # noqa: BLE001 — safe incomplete output, no exception text
-                    failed += 1
-            if args.family is not None:
-                break
-            after = ids[-1]
-    async with SessionLocal() as session:
-        if args.family is not None:
-            status = await catalog_repair_counts(session, args.family)
-            output: dict[str, Any] = {"family": str(args.family), **status.model_dump()}
-        else:
-            output = dict(await catalog_repair_inventory(session))
-    output.update(failed=failed, busy=bool(busy) if args.family is not None else busy)
-    print(json.dumps(output, indent=2))
-    if failed or busy or not output["counts_complete"]:
-        raise SystemExit(1)
-    if output["unresolved"]:
-        raise SystemExit(2)
 
 
 async def _ingest_mail(args: argparse.Namespace) -> None:
@@ -1681,8 +1582,6 @@ async def _rewrap_master(args: argparse.Namespace) -> None:
 
     Stop ingress and workers first. Run while DM_MASTER_KEY is still the OLD key, then
     swap to the NEW key and restart only after the entire command succeeds."""
-    from functools import partial
-
     from app.security.kms import LocalKMS, get_kms, master_key_from_string
     from app.security.rotation import SkippedCredentials, opens_wrap, rewrap_all
     from app.services.oauth_health import kms_credential_aad
@@ -1780,14 +1679,12 @@ async def _rotate_dek(args: argparse.Namespace) -> None:
                             flush=True,
                         )
                         print(
-                            "Deleting files under the old key. Leave the command running.",
+                            "Deleting files under the old key.",
                             file=sys.stderr,
                         )
                     finally:
-                        # Only now that the new DEK + swapped blob refs are durably committed
-                        # do we delete the superseded old-DEK blobs (fs backend). Before commit
-                        # this would risk data loss. Their refs are only in this session, so a
-                        # closed terminal must not skip it.
+                        # The rotation queued the files under the old key; delete them now, also
+                        # when the terminal is closed. The worker retries what is left.
                         await purge_rotation_blobs(session)
             if refused is None:
                 break
@@ -1874,41 +1771,6 @@ async def _rescan(args: argparse.Namespace) -> None:
         raise SystemExit(2)
 
 
-async def _repair_audit_log(args: argparse.Namespace) -> None:
-    total = 0
-    cursor = None
-    complete = busy = False
-    try:
-        if args.status:
-            async with SessionLocal() as session:
-                state = await audit_repair.audit_repair_status(session)
-            print(json.dumps(state))
-            return
-        for _ in range(args.max_batches):
-            async with SessionLocal() as session:
-                result = await audit_repair.repair_audit_batch(session, batch_size=args.batch_size)
-            total += result.processed
-            cursor, complete, busy = result.cursor, result.complete, result.busy
-            if busy or complete:
-                break
-    except Exception:
-        print(json.dumps({"status": "failed", "processed": total}))
-        raise SystemExit(1) from None
-    print(
-        json.dumps(
-            {
-                "status": "busy" if busy else "complete" if complete else "progress",
-                "processed": total,
-                "cursor": str(cursor) if cursor is not None else None,
-                "complete": complete,
-                "busy": busy,
-            }
-        )
-    )
-    if busy:
-        raise SystemExit(2)
-
-
 async def _create_canary(args: argparse.Namespace) -> None:
     """Create a canary unit: a tripwire for bulk key theft. Only the key service
     (DM_KMS_BACKEND=service) can watch for it, because with `local` an attacker holds the
@@ -1930,27 +1792,6 @@ def _gen_key(_args: argparse.Namespace) -> None:
     print(base64.b64encode(os.urandom(32)).decode())
 
 
-def _authority_batch_size(value: str) -> int:
-    size = int(value)
-    if not 1 <= size <= 500:
-        raise argparse.ArgumentTypeError("batch size must be between 1 and 500")
-    return size
-
-
-async def _repair_authority(args: argparse.Namespace) -> None:
-    from app.services.authority_repair import repair_authority
-
-    result = await repair_authority(phase=args.phase, batch_size=args.batch_size)
-    print(
-        json.dumps(
-            {key: result[key] for key in ("state", "stage", "scanned", "invalidated", "busy")},
-            sort_keys=True,
-        )
-    )
-    if result["state"] != "complete" or result["busy"]:
-        raise SystemExit(1)
-
-
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="dossiermd")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1960,11 +1801,6 @@ def build_parser() -> argparse.ArgumentParser:
         "migrate",
         help="bring the schema to head: the core's migrations, then each loaded extension's",
     )
-
-    repair = sub.add_parser("repair-audit-log", help="resume bounded legacy audit minimization")
-    repair.add_argument("--batch-size", type=int, choices=range(1, 501), default=500)
-    repair.add_argument("--max-batches", type=int, choices=range(1, 11), default=10)
-    repair.add_argument("--status", action="store_true", help="read checkpoint and pending status")
 
     p_export = sub.add_parser("export", help="readable, decrypted export")
     p_export.add_argument("--family", required=True)
@@ -1981,9 +1817,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_backup.add_argument("--family", required=True)
     p_backup.add_argument("--out", help="output .zip path (default: generated name)")
 
-    p_restore = sub.add_parser(
-        "restore", help="restore a backup .zip or legacy .json (needs recovery code)"
-    )
+    p_restore = sub.add_parser("restore", help="restore a backup .zip (needs recovery code)")
     p_restore.add_argument("--in", required=True)
     p_restore.add_argument(
         "--recovery-code",
@@ -2152,12 +1986,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--mode", choices=["shadow", "on"], help="override the configured compaction mode"
     )
 
-    p_sleep = sub.add_parser(
-        "backfill-sleep-semantics", help="repair legacy sleep provenance (resumable)"
-    )
-    p_sleep.add_argument("--family", type=uuid.UUID, help="one family, including a paused retry")
-    p_sleep.add_argument("--batch-size", type=_sleep_batch_size, default=500)
-
     p_rollups = sub.add_parser(
         "backfill-rollups",
         help="rebuild the measurement rollup cache (after a restore/import, or a payload "
@@ -2165,7 +1993,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_rollups.add_argument(
         "--family",
-        help="limit to one unit, including a paused rebuild (default: all needing a rebuild)",
+        help="limit to one unit, including one paused within the last week "
+        "(default: all needing a rebuild)",
     )
     p_rollups.add_argument("--since", help="resume from this date (YYYY-MM-DD)")
     p_rollups.add_argument(
@@ -2174,16 +2003,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_rollups.add_argument(
         "--max-families", type=int, dest="max_families", help="cap families per run"
     )
-
-    p_catalog = sub.add_parser(
-        "backfill-condition-catalog",
-        help="repair exact legacy record coding; retain unresolved records",
-    )
-    p_catalog.add_argument(
-        "--family", type=uuid.UUID, help="retry one unit, including paused repair"
-    )
-    p_catalog.add_argument("--batch-size", type=_catalog_batch_size, default=200)
-    p_catalog.add_argument("--status-only", action="store_true", help="show counts without repair")
 
     p_rewrap = sub.add_parser(
         "rewrap-master",
@@ -2253,11 +2072,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_invite_proofs.add_argument("--batch", type=_invite_proof_batch, default=500)
 
-    p_authority = sub.add_parser(
-        "repair-authority", help="repair legacy authority with ingress closed"
-    )
-    p_authority.add_argument("--phase", choices=["actors", "bridges", "assistant"], required=True)
-    p_authority.add_argument("--batch-size", type=_authority_batch_size, default=500)
     # Commands of the extensions named in DM_EXTENSIONS (app/extensions.py).
     parser.set_defaults(extension_commands=extension_cli_commands(sub))
     return parser
@@ -2325,8 +2139,6 @@ def _dispatch(args: argparse.Namespace) -> None:
         _gen_key(args)
     elif args.command == "migrate":
         _migrate()
-    elif args.command == "repair-authority":
-        asyncio.run(_repair_authority(args))
     elif args.command == "expire-invite-proofs":
         asyncio.run(_expire_invite_proofs(args))
     elif args.command == "create-canary":
@@ -2393,16 +2205,8 @@ def _dispatch(args: argparse.Namespace) -> None:
         asyncio.run(_reindex(args))
     elif args.command == "compact":
         asyncio.run(_compact(args))
-    elif args.command == "backfill-sleep-semantics":
-        asyncio.run(_backfill_sleep_semantics(args))
     elif args.command == "backfill-rollups":
         asyncio.run(_backfill_rollups(args))
-    elif args.command == "backfill-condition-catalog":
-        try:
-            asyncio.run(_backfill_condition_catalog(args))
-        except Exception:  # noqa: BLE001 — SQL/exception text may contain clinical data
-            print("error: condition catalog repair failed", file=sys.stderr)
-            raise SystemExit(1) from None
     elif args.command == "rewrap-master":
         asyncio.run(_rewrap_master(args))
     elif args.command == "rotate-dek":
@@ -2413,8 +2217,6 @@ def _dispatch(args: argparse.Namespace) -> None:
         asyncio.run(_ingest_mail(args))
     elif args.command == "rescan":
         asyncio.run(_rescan(args))
-    elif args.command == "repair-audit-log":
-        asyncio.run(_repair_audit_log(args))
 
 
 if __name__ == "__main__":

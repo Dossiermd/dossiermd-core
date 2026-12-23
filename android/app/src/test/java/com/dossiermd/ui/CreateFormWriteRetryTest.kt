@@ -517,8 +517,9 @@ class CreateFormWriteRetryTest {
         site.lossAfterCommit(); site.submit(); site.assertFieldsLocked()
         val first = site.wire().single()
         val body = com.google.gson.JsonParser.parseString(first.body).asJsonObject
-        if (privacy == null) Assert.assertFalse(body.has("exclude_from_processing"))
-        else Assert.assertEquals(privacy, body["exclude_from_processing"].asBoolean)
+        // An untouched "off" is left to the server, which applies the default as it is by then.
+        if (privacy != true) Assert.assertFalse(body.has("exclude_from_processing"))
+        else Assert.assertTrue(body["exclude_from_processing"].asBoolean)
         api.on("$base/usage", """{"default_private":${privacy != true}}""")
         site.changeLiveContext(); site.retry()
         Assert.assertEquals(listOf(first, first), site.wire())
@@ -581,7 +582,7 @@ class CreateFormWriteRetryTest {
         """{"id":"existing","name":"Existing clinic","record_ids":[]}""", "Add provider", "Edit Existing clinic", "Existing clinic")
     @Test fun clinicalVariantCreateSurvivesEdit() = clinicalCreateSurvivesEdit(
         source("GeneticsScreen", "GeneticsPersonReadContent", "createGeneticVariant"), "genetic-variants",
-        """{"id":"existing","member_id":"mem-1","gene":"EXISTING"}""", "Add variant", "Edit EXISTING", "EXISTING")
+        """{"id":"existing","member_id":"mem-1","gene":"EXISTING","exclude_from_processing":false}""", "Add variant", "Edit EXISTING", "EXISTING")
     @Test fun clinicalClaimCreateSurvivesEdit() = clinicalCreateSurvivesEdit(
         source("InsuranceScreen", "ClaimsTab", "createInsuranceClaim"), "insurance-claims",
         """{"id":"existing","provider":"Existing clinic","status":"submitted"}""", "Add claim", "Edit claim")
@@ -592,10 +593,15 @@ class CreateFormWriteRetryTest {
         source("TreatmentScreen", "TreatmentContent", "createTreatmentCycle"), "treatment-cycles",
         """{"id":"existing","member_id":"mem-1","regimen":"Existing regimen","started_on":"2026-10-16","cycle_length_days":21,"status":"active"}""", "Add treatment", "Edit Existing regimen")
 
+    /** A refusal the person can correct is on screen, without a Retry of the refused body. */
+    private fun awaitCorrectableRefusal() {
+        compose.awaitText("Check the fictional details")
+        compose.onNodeWithText("Retry", substring = false).assertDoesNotExist()
+    }
     private fun clinicalCorrectedSubjectSavesOnFirstTap(id: String) {
         val site = cases().single { it.id == id }
         site.mount(); site.fill(); clinicalRefusal.set(422); site.submitRaw()
-        compose.awaitText("Retry")
+        awaitCorrectableRefusal()
         val first = site.wire().single()
         tap("Fictional person")
         site.submitRaw()
@@ -613,20 +619,18 @@ class CreateFormWriteRetryTest {
         clinicalGolden = true
         val site = cases().single { it.id == source("InsuranceScreen", "ClaimsTab", "createInsuranceClaim") }
         site.mount(); site.fill(); clinicalRefusal.set(422); site.submitRaw()
-        compose.awaitText("Retry")
+        awaitCorrectableRefusal()
         compose.onNodeWithText("Fictional clinic").assertExists()
         compose.onNodeWithText("Provider (who billed)").assertIsEnabled()
         Assert.assertEquals(1, site.wire().size)
         Assert.assertEquals(0, site.savedCount())
         compose.captureDialog("w2b-insurance-validation-dark-150")
-        site.retry()
-        Assert.assertEquals(site.wire()[0], site.wire()[1])
     }
 
     private fun clinicalCorrection(id: String, label: String, value: String) {
         val site = cases().single { it.id == id }
         site.mount(); site.fill(); clinicalRefusal.set(422); site.submitRaw()
-        compose.awaitText("Retry")
+        awaitCorrectableRefusal()
         compose.onNode(hasText(label) and hasSetTextAction()).assertIsEnabled().performTextReplacement(value)
         val acknowledgement = acknowledgement(id)
         val before = acknowledgement.baseline()
@@ -660,7 +664,14 @@ class CreateFormWriteRetryTest {
             compose.awaitText(KEYED_WRITE_SPENT)
             tap("Start a new entry"); tap("Start new entry")
             Assert.assertEquals(1, site.wire().size)
+        } else if (status == 422 && !id.contains("TravelScreen")) {
+            // The form's own button sends it again, under the same key.
+            awaitCorrectableRefusal()
+            site.submitRaw()
+            compose.waitUntilShowing(20_000) { site.savedCount() == 1 }
+            Assert.assertEquals(site.wire()[0].key, site.wire()[1].key)
         } else {
+            // A travel vaccine is one tap with nothing to correct, so its Retry stays.
             compose.awaitText("Retry")
             if (status == 403 && id.contains("PersistedLabPanelDialog")) {
                 val first = site.wire().single()
@@ -856,7 +867,7 @@ class CreateFormWriteRetryTest {
         val site = cases().single { it.id == source("SleepScreen", "ScopedSleepScreen", "createEvent") }
         site.mount(); site.fill(); site.lossAfterCommit(); site.submit()
         val original = site.wire().single()
-        compose.onNodeWithText("Edit schedule").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Edit schedule").assertIsNotEnabled().tapEvenIfDisabled()
         compose.onNodeWithText("Retry reminder").assertIsNotEnabled()
         site.assertFieldsLocked(); site.retry()
         Assert.assertEquals(listOf(original, original), site.wire())
@@ -1162,19 +1173,18 @@ class CreateFormWriteRetryTest {
         api.assertNoUnmatchedRequests()
     }
 
-    @Test fun registryCoversEveryAdoptedSourceSite() {
+    @Test fun registryCoversEveryListedSender() {
         val manifest = generateSequence(java.io.File(".").absoluteFile) { it.parentFile }
             .map { java.io.File(it, "web/src/lib/formWriteSites.json") }.first { it.isFile }
         val document = com.google.gson.JsonParser.parseString(manifest.readText()).asJsonObject
-        val expected = document["sites"].asJsonArray
-            .map { it.asJsonObject }.filter { it["platform"].asString == "android" && it["mode"].asString in setOf("form", "queue", "batch") }
-            .map { it["testCaseId"].asString }.toSet()
-        val composed = document["composedCases"].asJsonArray.map { it.asJsonObject["id"].asString }
-            .filter { it.startsWith("android/") }.toSet()
+        // A sender's rendered case has the sender's own ID, unless the list names another.
+        val expected = document["senders"].asJsonObject.entrySet().filter { it.key.startsWith("android:") }
+            .map { (id, sender) -> sender.asJsonObject["case"]?.asString ?: id }.toSet()
+        val composed = document["composedCases"].asJsonArray.map { it.asString }.toSet()
         Assert.assertEquals(composed, composedHosts().map { it.id }.toSet())
         val ids = cases().map { it.id }
         Assert.assertEquals(ids.size, ids.toSet().size)
-        Assert.assertEquals("Missing real editor fixtures must stay visible until domain adoption", expected, ids.toSet())
+        Assert.assertEquals("Every listed sender needs a rendered retry case", expected, ids.toSet())
     }
 
     private fun insuranceReads() {
@@ -1201,7 +1211,7 @@ class CreateFormWriteRetryTest {
             fill = { tap("Add provider"); text("Name", "Fictional café clinic") }, save = { tap("Add provider") },
             locked = { locked("Name", "Fictional café clinic") }),
         formCase(source("GeneticsScreen", "GeneticsPersonReadContent", "createGeneticVariant"), "clinical", "genetic-variants",
-            """{"id":"saved-1","member_id":"mem-1","gene":"BRCA1"}""",
+            """{"id":"saved-1","member_id":"mem-1","gene":"BRCA1","exclude_from_processing":false}""",
             fixture = { api.on("$base/genetic-variants", "[]") }, host = { GeneticsScreen(repo, session) },
             fill = { tap("Add variant"); text("Gene", "BRCA1") }, save = { tap("Add variant") }, locked = { locked("Gene", "BRCA1") }),
         formCase(source("TreatmentScreen", "TreatmentContent", "createTreatmentCycle"), "clinical", "treatment-cycles",
@@ -1253,7 +1263,7 @@ class CreateFormWriteRetryTest {
             fill = { tap("Custom report"); tap("Save as template"); text("Template name", "Fictional report") },
             save = { tap("Save") }, locked = { locked("Template name", "Fictional report") }),
         formCase(source("ReportsScreen", "create", "createReportSchedule"), "clinical", "report-schedules",
-            """{"id":"saved-1","template_id":"template-1","template_name":"Fictional report","recipient_email":"reader@example.test","cadence":"monthly","active":true,"password_set":true,"next_run_at":"2026-11-16","created_at":"2026-10-16","password":null}""",
+            """{"id":"saved-1","member_id":"mem-1","template_id":"template-1","template_name":"Fictional report","recipient_email":"reader@example.test","cadence":"monthly","active":true,"password_set":true,"next_run_at":"2026-11-16","created_at":"2026-10-16","password":null}""",
             fixture = { reportReads(); api.on("$base/report-templates", """[{"id":"template-1","member_id":"mem-1","name":"Fictional report","sections":["profile"],"created_at":"2026-10-16","selection_policy_version":"doctor-v1"}]""")
                 // The schedule's canonical RecipientEmailField reads saved care-team contacts.
                 api.on("$base/care-providers", "[]") },

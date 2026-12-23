@@ -225,7 +225,10 @@ final class MainViewModel: ObservableObject {
     /// True while the app is locked behind the biometric gate (cold start with the lock
     /// armed, or after the idle timeout). When true, AppRoot shows the lock screen.
     @Published private(set) var locked = false {
-        didSet { reconcileRecovery() }
+        didSet {
+            if locked { LocalPHI.clearDocuments() }
+            reconcileRecovery()
+        }
     }
     @Published private(set) var biometricEnabled = false
     var appLockEnabled: Bool { repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled() }
@@ -238,6 +241,7 @@ final class MainViewModel: ObservableObject {
     /// open instead. Nothing has been signed out — the app shows this with a Retry.
     @Published private(set) var refreshSignInRequired = false
     private var reauthenticating = false
+    private var warnedOfUnkeptWork = false
 
     private func showRefreshSignIn() {
         // TWIN: Android showRefreshSignIn. Retire every earlier restore/unlock before recovery.
@@ -246,6 +250,7 @@ final class MainViewModel: ObservableObject {
         beginReminderTeardown()
         stopRecovery()
         refreshSignInRequired = true
+        warnedOfUnkeptWork = false
         restoreError = REFRESH_SUPERSEDED // twin: Android showRefreshSignIn; shared copy fixture
         auth = .Loading
         locked = false
@@ -259,11 +264,13 @@ final class MainViewModel: ObservableObject {
         Task {
             defer { reauthenticating = false }
             do {
-                if try await repo.beginReauthentication() {
+                if try await repo.beginReauthentication(leaveUnkept: warnedOfUnkeptWork) {
                     if await finishLoggedOutState(expectedEndedGeneration: generation + 1) { loginError = "Sign in again to continue." }
                 } else if repo.tokens.displayGeneration() == generation {
                     restoreError = "Couldn't keep your saved entries. Try again."
                 }
+            } catch is UnsentWorkNotKeptError {
+                if repo.tokens.displayGeneration() == generation { restoreError = UNSENT_WORK_NOT_KEPT; warnedOfUnkeptWork = true }
             } catch {
                 if repo.tokens.displayGeneration() == generation { restoreError = "Couldn't keep your saved entries. Try again." }
             }
@@ -453,8 +460,11 @@ final class MainViewModel: ObservableObject {
             // A minted AI-assistant token shown once on its screen. The screen also drops it on the
             // session boundary; this is the backstop. TWIN: Android LocalPhi.clearAll.
             McpTokenState.clearAll()
+            OpenShareSheets.closeAll()
             // A wearable connect begun by this login never finishes for the next one.
             PendingOAuth.shared.clear()
+            // The password this login was asked for.
+            VaultUnlockPrompt.shared.clear()
             self?.stopRecovery()
             self?.healthSyncTask?.cancel()
             self?.cgmSyncTask?.cancel()
@@ -518,6 +528,8 @@ final class MainViewModel: ObservableObject {
         highContrast = repo.tokens.highContrast()
         bgWifiOnly = repo.tokens.bgWifiOnly()
         bgJobHealth = repo.tokens.bgJobHealthEnabled()
+        // An app that iOS stopped with an original open left its file behind.
+        LocalPHI.clearDocuments()
         restoreTask = Task { await restore() }
     }
 
@@ -1481,6 +1493,7 @@ final class MainViewModel: ObservableObject {
                 }
                 var fresh: Session?
                 var signOut = false
+                var superseded = false
                 do {
                     fresh = try await self.readRecoverySession(callDeadline: budget, current: current, preferredFamilyId: owner.familyId)
                 } catch RecoveryFailure.rejected {
@@ -1491,8 +1504,9 @@ final class MainViewModel: ObservableObject {
                     Task { if current() { await self.expireToLogin() } }
                     return
                 } catch is CancellationError {
-                    overdue.cancel()
-                    return
+                    // Another session read ended this one. Unless this attempt was retired too,
+                    // the app still has no answer, so read again after the usual delay.
+                    superseded = true
                 } catch {
                     // A bare 401 may be ApiService's original access failure after an unreachable
                     // refresh. A direct 403 has no such retry ambiguity — but only when DossierMD
@@ -1536,7 +1550,7 @@ final class MainViewModel: ObservableObject {
                     }
                     return
                 }
-                guard OfflineState.shared.offline else { return }
+                guard superseded || OfflineState.shared.offline else { return }
                 if !self.recoveryRequested { await pause(retryDelay) }
                 self.recoveryRequested = false
                 retryDelay = min(retryDelay * 2, OfflinePolicy.recoveryRetryMax)
@@ -1724,6 +1738,10 @@ final class MainViewModel: ObservableObject {
                 clearLeaveRecovery()
                 sessionEnding = true
                 stopRecovery()
+                // As at a sign-out, or they would run on under whoever signs in next. A real unlock
+                // schedules them again.
+                Reminders.cancelHealthSync()
+                Reminders.cancelCgmSync()
                 // Empty state: show the logged-out app. The real refresh stays sealed on
                 // disk, so the real PIN still recovers the account (relaunch → PIN screen).
                 // Nothing signals a decoy — indistinguishable by design.
@@ -2105,15 +2123,10 @@ final class MainViewModel: ObservableObject {
     static let vaultUnlockFailedCopy = "Couldn't unlock your encryption keys on this device. Sign in again."
 
     /// The sign-in answered but the vault stayed locked (`DossierMDRepository.VaultUnlockError`).
-    /// The session it saved could open nothing, so it is given up exactly as a cancelled round's is
-    /// (``DossierMDRepository/abandonSignIn()``) and the form says why. Never silent, and nothing
-    /// about the keys is logged or shown.
+    /// The session it saved is given up already (`DossierMDRepository.unlockVault`), and the form says
+    /// why. Never silent, and nothing about the keys is logged or shown.
     private func vaultUnlockFailed(_ failure: DossierMDRepository.VaultUnlockError) {
         guard !Task.isCancelled else { return }
-        switch repo.tokens.credentialState() {
-        case .present, .refreshOnly: repo.abandonSignIn()
-        default: break
-        }
         VaultCustody.clearPendingTwofaMuk()
         twofaChallenge = nil
         passkeyChallenge = nil
@@ -2128,6 +2141,21 @@ final class MainViewModel: ObservableObject {
         if loggingIn { return }
         loginError = nil
         signupOpen = true
+    }
+
+    /// A sign-up's second half saves a session, so it and a sign-in round run one at a time.
+    /// TWIN: Android ui/MainViewModel.kt `finishSignup`.
+    private var signupFinishing = false
+
+    func finishSignup(_ step: DossierMDRepository.PendingSignup, emailCode: String?) async throws -> DossierMDRepository.OpaqueRegisterOutcome {
+        if signupFinishing || loggingIn { throw CancellationError() }
+        signupFinishing = true
+        defer { signupFinishing = false }
+        // As in ``startSignIn(_:)``: neither an abandoned round's clear nor a cold start may still be
+        // deciding what the device holds.
+        await signInCleanup?.value
+        await restoreTask?.value
+        return try await repo.finishSignup(step, emailCode: emailCode)
     }
 
     /// The same server-key check sign-in runs, before a sign-up sends anything. On a first-use
@@ -2233,6 +2261,8 @@ final class MainViewModel: ObservableObject {
     /// (``signInSaved(_:)``) rather than trusting whatever the token store happens to hold.
     /// Twin: Android `startSignIn`.
     private func startSignIn(_ round: @escaping @MainActor (_ heldBefore: String?) async -> Void) {
+        // Its answer saves a session too: one at a time.
+        if signupFinishing { return }
         clearLeaveRecovery()
         loggingIn = true
         loginError = nil
@@ -2301,6 +2331,12 @@ final class MainViewModel: ObservableObject {
         return access != heldBefore
     }
 
+    /// The second step was answered and its session given up: its code and key are gone, so the round
+    /// starts again from the password. TWIN: Android secondStepSpent.
+    private var secondStepSpent: Bool {
+        (twofaChallenge ?? passkeyChallenge).map { !VaultCustody.hasPendingTwofaMuk(challenge: $0) } ?? false
+    }
+
     /// A sign-in round failed. Before its POST answered, the sign-in failed: say why on the form —
     /// and say "can't reach" rather than the raw status when DossierMD never answered, so a captive
     /// portal's HTML 401 no longer reads as a wrong password and a dropped 2FA code is not called
@@ -2317,7 +2353,7 @@ final class MainViewModel: ObservableObject {
             passkeyChallenge = nil
             await openWithoutLiveSession(error)
         } else {
-            if restartTwofa { twofaChallenge = nil; passkeyChallenge = nil }
+            if restartTwofa || secondStepSpent { twofaChallenge = nil; passkeyChallenge = nil }
             loginError = authErrorMessage(error) ?? (OfflinePolicy.isUnreachable(error) ? Self.cannotReach : refused)
         }
     }
@@ -2331,6 +2367,7 @@ final class MainViewModel: ObservableObject {
     private func signInTimedOut(_ heldBefore: String?) async {
         guard !Task.isCancelled else { return }
         guard signInSaved(heldBefore) else {
+            if secondStepSpent { twofaChallenge = nil; passkeyChallenge = nil }
             loginError = Self.cannotReach
             return
         }
@@ -2416,6 +2453,8 @@ final class MainViewModel: ObservableObject {
     /// True while "Your own server" checks a typed address; `ownServerError` says why it failed.
     @Published private(set) var ownServerChecking = false
     @Published private(set) var ownServerError: String?
+    /// The check of a typed address; a test answers it from its own stub.
+    var probe: (String) async -> Bool = { await probeServer($0) }
 
     /// Pick a hosted region (or Dev in a DEBUG build).
     func switchEnvironment(_ env: ApiEnv) {
@@ -2437,8 +2476,8 @@ final class MainViewModel: ObservableObject {
             ownServerError = nil
             ownServerChecking = true
             Task { @MainActor [weak self] in
-                let answered = await probeServer(baseUrl)
                 guard let self else { return }
+                let answered = await self.probe(baseUrl)
                 if answered {
                     self.switchServer(.custom, customBaseUrl: baseUrl)
                     onConnected()
@@ -2472,22 +2511,14 @@ final class MainViewModel: ObservableObject {
         repo.tokens.setBiometricPromptShown()
     }
 
-    /// How many entries this device holds that have not reached DossierMD — EVERY queued row, a
-    /// refused one included, because signing out deletes them all (the queue lives under the vault).
-    /// For the sign-out confirmations: a voluntary sign-out used to delete
-    /// them without a count or a question. Nonisolated, so opening and decrypting the queue file
-    /// stays off the main thread. Twin: Android `rememberQueuedWriteCount` (`OfflineQueue.size`).
-    nonisolated func queuedEntryCount() async -> Int {
-        guard let queue = repo.offlineQueue() else { return 0 }
-        return await queue.size()
-    }
-
-    /// True when the queue file is on this device but cannot be opened right now ([QueueOpen]):
-    /// its count is unknown, never zero, so a sign-out still asks.
-    nonisolated func queuedEntriesCannotOpen() async -> Bool {
-        guard let queue = repo.offlineQueue() else { return false }
-        if case .cannotOpen = await queue.open() { return true }
-        return false
+    /// What a sign-out would delete, said in the words every sign-out confirm shows
+    /// (`signOutConfirmCopy`), or nil when nothing waits. EVERY queued row counts, a refused or
+    /// unreadable one included, because signing out deletes them all (the queue lives under the
+    /// vault). Nonisolated, so opening and decrypting the queue file stays off the main thread.
+    /// Twin: Android `rememberQueuedWriteCount`.
+    nonisolated func signOutQueueLine() async -> String? {
+        guard let queue = repo.offlineQueue() else { return nil }
+        return signOutConfirmCopy(await queue.open())
     }
 
     /// Optional one-shot copy on the existing login-message channel (TWIN: Android logout).
@@ -2927,12 +2958,11 @@ final class MainViewModel: ObservableObject {
         Task {
             guard await repo.health.hasAllPermissions() else { return }
             // Another sync, or a sign-out, may have come first while the permission was read.
-            if syncing || repo.tokens.loginGeneration() != login { return }
-            repo.tokens.setHealthGranted(true)
+            if syncing || (try? repo.tokens.withLogin(login) { repo.tokens.setHealthGranted(true) }) == nil { return }
             syncing = true
             healthSyncTask = Task {
                 defer { syncing = false }
-                if let r = try? await repo.syncHealth(session), healthSyncHasFigure(r), !Task.isCancelled {
+                if let r = try? await repo.syncHealth(session, login: login), healthSyncHasFigure(r), !Task.isCancelled {
                     syncMessage = "Synced \(healthSyncFigure(r))."
                 }
             }

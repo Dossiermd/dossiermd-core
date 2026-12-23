@@ -434,6 +434,8 @@ class IntegrationsReadStateTest {
         runBlocking { repo.tokens.clear() }
         assertEquals(null, runBlocking { repo.tokens.healthSourceId() })
         val vm = testViewModel(repo)
+        // The tokenless cold start ends in a session boundary, which would cancel the sync under test.
+        compose.waitForSessionCondition(20_000) { vm.auth == AuthState.LoggedOut }
         val oldOwner = owner(vm, oldSession)
         compose.renderScreen {
             androidx.compose.material3.Text("owner harness · ${vm.syncing} · ${vm.syncMessage}")
@@ -716,6 +718,8 @@ class IntegrationsReadStateTest {
         val repo = repository(api, controls)
         runBlocking { repo.tokens.clear() }
         val vm = testViewModel(repo)
+        // The tokenless cold start ends in a session boundary, which would clear the sync under test.
+        compose.waitForSessionCondition(20_000) { vm.auth == AuthState.LoggedOut }
         val actionOwner = owner(vm, session())
         val rejection = CompletableDeferred<Throwable>()
         compose.renderScreen {
@@ -791,7 +795,7 @@ class IntegrationsReadStateTest {
         val repo = newApi().repository()
         val uploads = java.util.concurrent.atomic.AtomicInteger()
         val vm = testViewModel(repo)
-        compose.waitUntil(20_000) { idleMainLooper(); vm.auth == AuthState.LoggedOut }
+        awaitSignedOut(vm)
         runBlocking {
             repo.tokens.setHealthSourceId("src-1")
             repo.tokens.setHealthFirstSyncStarted(false)
@@ -827,7 +831,7 @@ class IntegrationsReadStateTest {
     @Test fun aSignOutDuringASyncLeavesNoSpinnerOrMessage() {
         val repo = newApi().onMethod("auth/logout", "POST", "{}").repository()
         val vm = testViewModel(repo)
-        compose.waitUntil(20_000) { idleMainLooper(); vm.auth == AuthState.LoggedOut }
+        awaitSignedOut(vm)
         val asked = java.util.concurrent.CountDownLatch(1)
         val answer = java.util.concurrent.CountDownLatch(1)
         runBlocking {
@@ -874,7 +878,7 @@ class IntegrationsReadStateTest {
         // Settle the view model FIRST: with no session its restore() clears the whole token store,
         // Health Connect cursor and source id included, and would race the values set below.
         val vm = testViewModel(repo)
-        compose.waitUntil(20_000) { idleMainLooper(); vm.auth == AuthState.LoggedOut }
+        awaitSignedOut(vm)
         runBlocking {
             repo.tokens.setHealthSourceId("src-1")
             repo.tokens.setHealthFirstSyncStarted(false)
@@ -895,7 +899,7 @@ class IntegrationsReadStateTest {
                 override suspend fun sleepEntries(
                     familyId: String, memberId: String?, start: String?, end: String?, limit: Int?,
                 ): List<SleepEntryOut> = emptyList()
-                override suspend fun createSleep(familyId: String, idempotencyKey: String?, body: SleepEntryCreate): SleepEntryOut {
+                override suspend fun createSleep(familyId: String, idempotencyKey: String?, body: SleepEntryCreate): com.dossiermd.data.CreateReceipt {
                     uploads.incrementAndGet()
                     throw HttpException(Response.error<Any>(503, "<html>Bad gateway</html>".toResponseBody("text/html".toMediaType())))
                 }
@@ -910,6 +914,17 @@ class IntegrationsReadStateTest {
             return vm.syncMessage
         } finally {
             runBlocking { repo.tokens.clearLastSync(); repo.tokens.clear() }
+        }
+    }
+
+    /** The end of the cold start with no session. It once never came in a full run, so say what it was
+     *  waiting for. */
+    private fun awaitSignedOut(vm: MainViewModel) {
+        try {
+            compose.waitUntil(20_000) { idleMainLooper(); vm.auth == AuthState.LoggedOut }
+        } catch (error: ComposeTimeoutException) {
+            val cleared = vm.repo.tokens.reminderPublication.currentRetirement?.isFinished
+            throw AssertionError("the cold start never ended: auth=${vm.auth}, restoreError=${vm.restoreError}, remindersCleared=$cleared", error)
         }
     }
 

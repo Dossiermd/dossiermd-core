@@ -2,7 +2,7 @@ package com.dossiermd.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.ui.design.LocalScreenBack
 import java.time.Instant
 import java.time.LocalDate
@@ -64,7 +64,7 @@ class TrackerTemplateHeaderTest {
         val day = LocalDate.of(2026, 9, 6)
         api = FakeApi()
             .on("$base/members", """[{"id":"mem-1","display_name":"Maya Ellison"}]""")
-            .on("$base/questionnaire-catalog", """{"questionnaires":[],"crisis_resources":null}""")
+            .on("$base/questionnaire-catalog", """{"questionnaires":[],"crisis_resources":{"country":null,"lines":[],"fallback_url":"https://example.test/help","emergency_hint":"Synthetic emergency guidance."}}""")
             .on("$base/assessments", "[]")
             .on("$base/measurements", "[]")
             .on("$base/events", "[]")

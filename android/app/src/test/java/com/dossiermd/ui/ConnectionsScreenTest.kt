@@ -6,16 +6,14 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.runtime.*
 import androidx.compose.ui.unit.dp
 import org.junit.After
@@ -117,7 +115,10 @@ class ConnectionsScreenTest {
         // A refused second try does not say the first one failed.
         api.onMethod("connections/c1/accept", "POST", """{"detail":"This request is no longer pending."}""", 409)
         compose.onNodeWithText("Accept & connect").performClick()
-        compose.waitUntil(20_000) { compose.countOf(UNCONFIRMED_WRITE_MESSAGE) == 0 && compose.countOf("Accept & connect") > 0 }
+        // Wait for the answer itself: the old message goes as soon as the second try is sent, and
+        // Cancel does nothing while a try is on its way.
+        compose.awaitText("This request is no longer pending.")
+        Assert.assertEquals(0, compose.countOf(UNCONFIRMED_WRITE_MESSAGE))
         // Closing still reads the list again, because the first accept may have landed.
         val reads = api.requests.count { it == "GET $path" }
         compose.onNode(hasText("Cancel") and hasAnyAncestor(isDialog())).performClick()
@@ -473,5 +474,27 @@ class ConnectionsScreenTest {
             if (!stop) compose.awaitText(nextCode)
             compose.waitUntil(5_000) { runCatching { compose.onNodeWithText(if (stop) "Create code" else "Replace code").assertIsEnabled(); true }.getOrDefault(false) }
         } finally { release.countDown() }
+    }
+
+    // Same literals: web disconnect.test.ts ↔ iOS ConnectionScopeTests.swift.
+    @Test fun theCopyForAKeptFamilyMatchesTheOtherClients() {
+        Assert.assertNull(linksNotKeptMessage(0))
+        Assert.assertEquals("1 family link couldn't be kept. Check how the people in your tree are related.", linksNotKeptMessage(1))
+        Assert.assertEquals("3 family links couldn't be kept. Check how the people in your tree are related.", linksNotKeptMessage(3))
+        Assert.assertEquals(
+            "A name we can't read becomes \"Relative from Smith family\" until you change it.",
+            keptNamesNote("Smith family"),
+        )
+    }
+
+    @Test fun keepingPeopleSaysWhichFamilyLinksWereLost() {
+        api.on(path, """[{"id":"c3","status":"accepted","direction":"outgoing","other_family_id":"fam-4","other_family_name":"Smith family"}]""")
+        api.on("connections/c3/revoke", """{"id":"c3","status":"revoked","relationships_not_kept":1}""")
+        val repo = api.repository()
+        compose.renderScreen { ConnectionsScreen(repo, testSession()) }
+        compose.awaitText("Disconnect")
+        compose.onNodeWithText("Disconnect").performClick()
+        compose.onNodeWithText("Keep & disconnect").performClick()
+        compose.awaitText(linksNotKeptMessage(1)!!)
     }
 }

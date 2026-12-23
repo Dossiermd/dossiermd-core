@@ -1,7 +1,7 @@
 package com.dossiermd.ui
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.ui.theme.ThemeMode
 import org.junit.*
 import org.junit.runner.RunWith
@@ -90,7 +90,7 @@ class ReportsRedesignTest {
         compose.captureDialog("reports-save-large")
     }
     @Test fun failedScheduleUpdateKeepsItsCurrentState() {
-        api.on("families/$FAMILY_ID/report-schedules", """[{"id":"s1","template_id":"t1","template_name":"Monthly pack","recipient_email":"robert@example.test","cadence":"monthly","active":true,"password_set":true,"next_run_at":"2026-09-24","created_at":"2026-08-24"}]""")
+        api.on("families/$FAMILY_ID/report-schedules", """[{"id":"s1","member_id":"mem-1","template_id":"t1","template_name":"Monthly pack","recipient_email":"robert@example.test","cadence":"monthly","active":true,"password_set":true,"next_run_at":"2026-09-24","created_at":"2026-08-24"}]""")
         open()
         compose.onNodeWithText("Custom report").performClick()
         compose.awaitText("Robert · full history")

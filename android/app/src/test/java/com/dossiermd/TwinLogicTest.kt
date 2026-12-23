@@ -3,6 +3,8 @@ package com.dossiermd
 import androidx.compose.ui.test.*
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runCurrent
+import com.dossiermd.ui.performClick
+import com.dossiermd.ui.performScrollTo
 import com.dossiermd.ui.canonicalReadingFixture
 import com.dossiermd.ui.NightWindow
 import com.dossiermd.ui.metricValueOrNull
@@ -19,6 +21,7 @@ import com.dossiermd.ui.renderScreen
 import com.dossiermd.ui.openSettingsSection
 import com.dossiermd.data.CaregiverMemberRow
 import com.dossiermd.data.CycleLogOut
+import com.dossiermd.data.CyclePreferenceOut
 import com.dossiermd.data.EpisodeOut
 import com.dossiermd.data.HereditaryRiskItem
 import com.dossiermd.data.ReportOut
@@ -62,6 +65,7 @@ import com.dossiermd.ui.BUCKET_MAX_DAYS
 import com.dossiermd.ui.CATEGORY_LABELS
 import com.dossiermd.ui.ChartBand
 import com.dossiermd.ui.CycleOptions
+import com.dossiermd.ui.cycleOptionsFor
 import com.dossiermd.ui.DEFAULT_OFF_REPORT_SECTIONS
 import com.dossiermd.ui.OPTIONAL_REPORT_SECTIONS
 import com.dossiermd.ui.REPORT_SECTIONS
@@ -283,6 +287,7 @@ import com.dossiermd.ui.usualReadingsFit
 import com.dossiermd.ui.bandCaptions
 import com.dossiermd.ui.chartBand2
 import com.dossiermd.ui.episodeDay
+import com.dossiermd.ui.episodeTriggerCorrelations
 import com.dossiermd.ui.estimatedShare
 import com.dossiermd.ui.estimatedShareLine
 import com.dossiermd.ui.expenseCategoryLabel
@@ -675,7 +680,7 @@ class TwinLogicTest {
             value2 = PairedSummary(n = 4, mean = 80.0, min = 70.0, max = 90.0, first = 72.0, last = 88.0))
         val first = edgeBucket(summary, plan.edges.first(), Grain.DAY)
         assertEquals(listOf("2025-10-16", 4, 5, 1, 480.0, 80.0), listOf(first.day, first.count, first.n_total, first.excluded_unconvertible, first.total, first.value2_mean))
-        val steps = edgeBucket(summary.copy(metric_type = "steps", daily_totals = DailyTotalsSummaryOut(total = 1000.0)), plan.edges.first(), Grain.DAY)
+        val steps = edgeBucket(summary.copy(metric_type = "steps", daily_totals = DailyTotalsSummaryOut(total = 1000.0, mean = 1000.0, min = 1000.0, max = 1000.0, first = 1000.0, last = 1000.0)), plan.edges.first(), Grain.DAY)
         assertEquals(1000.0, steps.total)
         // Midday of the first UTC day precedes Kathmandu's 18:15Z midnight: the stamp moves inside.
         assertEquals(java.time.Instant.parse("2025-10-16T18:15:00Z"), java.time.Instant.parse(bucketToPoint(first, within = win)!!.measured_at))
@@ -1631,6 +1636,27 @@ class TwinLogicTest {
         // Periods are still predicted — the pill has a withdrawal bleed worth expecting.
         assertEquals("2026-02-26", s.nextPeriod)
         assertTrue(s.phase.name != "FERTILE")
+    }
+
+    // cycleOptionsFor: twin of cycleEngine.test.ts, same cases.
+    @Test
+    fun cycle_options_suppress_the_fertile_window_for_ovulation_suppressing_contraception() {
+        val opts = cycleOptionsFor(emptyList(), CyclePreferenceOut("m", 30, 4, suppresses_ovulation = true))
+        assertEquals(CycleOptions(expectedCycleLength = 30, expectedPeriodLength = 4, suppressesOvulation = true), opts)
+        assertNull(analyzeCycles(cyclePeriod("2026-01-01"), "2026-01-12", opts).fertileWindow)
+    }
+
+    @Test
+    fun cycle_options_pause_after_the_most_recent_birth_until_a_period_follows_it() {
+        fun birth(on: String) = PregnancyOut(on, "m", started_on = "2020-01-01", active = false, ended_on = on)
+        val opts = cycleOptionsFor(listOf(birth("2023-02-01"), birth("2026-10-01")), null)
+        assertTrue(opts.postpartum)
+        assertEquals("2026-10-01", opts.postpartumSince)
+        val before = cyclePeriod("2026-01-01")
+        assertEquals("POSTPARTUM", analyzeCycles(before, "2026-11-20", opts).phase.name)
+        assertTrue(analyzeCycles(before + cyclePeriod("2026-11-01"), "2026-11-20", opts).phase.name != "POSTPARTUM")
+        val again = PregnancyOut("now", "m", started_on = "2026-11-01", active = true)
+        assertTrue(cycleOptionsFor(listOf(birth("2026-10-01"), again), null).run { pregnant && !postpartum })
     }
 
     // --- pregnancy math (twin: web/src/lib/pregnancy.test.ts) ----------------------------
@@ -2731,9 +2757,9 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     @Test
     fun session_duration_prefill_preserves_known_zero() {
         // TWIN: web CatalogueTypeahead.test.tsx / iOS TwinLogicTests.swift.
-        assertEquals("0:00", sessionDurationInputW(0.0))
-        assertEquals("", sessionDurationInputW(null))
-        assertEquals("30:30", sessionDurationInputW(30.5))
+        assertEquals("0:00", sessionDurationInputW(null, null, 0.0, "manual"))
+        assertEquals("", sessionDurationInputW(null, null, null, "manual"))
+        assertEquals("30:30", sessionDurationInputW(null, null, 30.5, "manual"))
     }
 
     @Test
@@ -2833,7 +2859,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
       ["mixed",7,4,3,2,0,0,0,0,0,"attention","2 of 7 items behind; 3 not yet assessed"],
       ["unknown",7,0,7,0,0,0,0,0,0,"coverage","7 items tracked; none assessed yet"],
       ["clear",7,7,0,0,0,0,0,0,0,"clear","0 of 7 items behind; all assessed"],
-      ["none",0,0,0,0,0,0,0,0,0,"untracked","No regimen recorded"],
+      ["none",0,0,0,0,0,0,0,0,0,"untracked","No scheduled regimen to assess"],
       ["one-unknown",1,0,1,0,0,0,0,0,0,"coverage","1 item tracked; none assessed yet"],
       ["one-clear",1,1,0,0,0,0,0,0,0,"clear","0 of 1 item behind; all assessed"],
       ["partial",7,4,3,0,0,0,0,0,0,"coverage","0 of 7 items behind; 3 not yet assessed"],
@@ -2841,8 +2867,8 @@ WORKOUT_SECONDS_VECTORS_V1_END */
       ["results-first",7,0,7,0,3,0,1,0,0,"review","7 items tracked; none assessed yet"],
       ["critical-first",7,0,7,0,3,0,1,1,0,"attention","7 items tracked; none assessed yet"],
       ["overdue-first",7,0,7,0,0,1,0,0,1,"attention","7 items tracked; none assessed yet"],
-      ["lab-only",0,0,0,0,3,0,0,0,0,"clear","No regimen recorded"],
-      ["appointment-only",0,0,0,0,0,1,0,0,0,"clear","No regimen recorded"],
+      ["lab-only",0,0,0,0,3,0,0,0,0,"clear","No scheduled regimen to assess"],
+      ["appointment-only",0,0,0,0,0,1,0,0,0,"clear","No scheduled regimen to assess"],
       ["legacy",7,null,null,0,0,0,0,0,0,"coverage","7 items tracked; assessment coverage unavailable"]
     ]
     """
@@ -3952,7 +3978,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         flags: Map<String, Boolean> = emptyMap(),
         hidden: List<String> = emptyList(),
     ) = Session(
-        me = Me(id = "u1", email = "a@example.com", display_name = "A", hidden_features = hidden),
+        me = Me(id = "u1", email = "a@example.com", display_name = "A", hidden_features = hidden, units = emptyList()),
         activeFamilyId = "f1",
         selfMemberId = null,
         featureFlags = flags,
@@ -4159,6 +4185,25 @@ WORKOUT_SECONDS_VECTORS_V1_END */
             // …and it is the ACCOUNT timezone that decides, not the JVM default.
             DateFormatPrefs.timeZone = "Europe/Berlin"
             assertEquals("2026-02-02", episodeDay(late))
+        } finally {
+            DateFormatPrefs.timeZone = prev
+        }
+    }
+
+    @Test
+    fun trigger_correlations_count_an_evening_episode_on_the_account_day() {
+        val prev = DateFormatPrefs.timeZone
+        try {
+            DateFormatPrefs.timeZone = "America/New_York"
+            // 21:00 in New York on 4, 7, 10 and 13 June, each the evening after a short night.
+            val episodes = listOf("05", "08", "11", "14").map {
+                EpisodeOut(id = it, member_id = "m-1", started_at = "2026-06-${it}T01:00:00Z", kind = "migraine")
+            }
+            val sleep = (1..12).associate { "2026-06-%02d".format(it) to if (it % 3 == 0) 5.0 else 8.0 }
+            val out = episodeTriggerCorrelations(episodes, listOf("Sleep" to sleep))
+            assertEquals(1, out.size)
+            assertEquals(-1.0, out[0].r, 1e-9)
+            assertEquals(4, out[0].episodeDays)
         } finally {
             DateFormatPrefs.timeZone = prev
         }
@@ -4371,18 +4416,15 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     }
 
     @Test
-    fun an_older_trend_point_without_a_result_id_still_charts() {
-        // Gson (Unsafe) leaves an omitted `id` null whatever its Kotlin type — the Labs screen threw
-        // on it. Such a point falls back to its panel id and position, still unique in the trend.
-        val old = Gson().fromJson(
-            """[{"panel_id":"p1","collected_on":"2026-01-01","value":2,"unit":"mg/L","ref_low":1,"ref_high":3},
-                {"panel_id":"p1","collected_on":"2026-01-01","value":5,"unit":"mg/L","ref_low":4,"ref_high":6}]""",
-            Array<LabTrendPoint>::class.java,
-        ).toList()
-        val chart = labTrendChart("custom", "m", labTrendSeries("custom", old))
-        assertEquals(listOf("p1#0", "p1#1"), chart.points.map { it.id })
-        assertEquals(LabPointRange(1.0, 3.0, false), chart.pointRanges["p1#0"])
-        assertEquals(LabPointRange(4.0, 6.0, false), chart.pointRanges["p1#1"])
+    fun a_trend_point_without_a_result_id_is_refused_at_the_boundary() {
+        // The Labs screen used to throw on the null id; now it never gets one.
+        val refused = org.junit.Assert.assertThrows(com.google.gson.JsonParseException::class.java) {
+            com.dossiermd.data.AppGson.fromJson(
+                """[{"panel_id":"p1","collected_on":"2026-01-01","value":2,"unit":"mg/L","ref_low":1,"ref_high":3}]""",
+                Array<LabTrendPoint>::class.java,
+            )
+        }
+        assertEquals("LabTrendPoint.id is missing", refused.message)
     }
 
     @Test
@@ -5383,6 +5425,24 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals(0, week[1].count) // Tuesday's reading had no diastolic
     }
 
+    // The same people as tests/test_report_builder.py and viewer report.test.ts.
+    @Test
+    fun a_known_minor_is_under_18_by_either_birth_field() {
+        val today = LocalDate.of(2026, 7, 1)
+        fun minor(date: String?, year: Int?, died: Boolean = false, on: String? = null) =
+            com.dossiermd.ui.isKnownMinor(date, year, died, on, today)
+        assertFalse(minor("2008-07-01", 2008))
+        assertTrue(minor("2008-07-02", 2008))
+        assertTrue(minor(null, 2009))
+        assertFalse(minor(null, 2008))
+        assertTrue(minor("1988-07-02", 2016))
+        assertFalse(minor(null, null))
+        assertTrue(minor("1980-01-01", 1980, true, "1990-01-01"))
+        assertTrue(minor("2016-01-01", 2016, true, null))
+        // The people list hasn't loaded or failed to load.
+        assertTrue(com.dossiermd.ui.mayBeMinor(null))
+    }
+
     @Test
     fun bp_insight_tiles_round_the_average_and_label_the_stage_1_share() {
         val five = bpSeries(119.0 to 79.0, 120.0 to 79.0, 119.0 to 79.0, 120.0 to 79.0, 119.5 to 79.0)
@@ -5394,6 +5454,11 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         )
         // Fewer than five of each component: no mean category (bpMeanSufficient).
         val two = bpSeries(119.0 to 79.0, 120.0 to 79.0)
+        // The stages are adults' cut-points: a known child gets the average alone.
+        assertEquals(
+            listOf("Average BP" to "120/79"),
+            metricInsightTiles("blood_pressure", five, analyzeSeries(five, false)!!, "mmHg", 90.0, 120.0, false, 6, true),
+        )
         assertEquals(
             listOf("Average BP" to "120/79", "Below 130/80" to "100%"),
             metricInsightTiles("blood_pressure", two, analyzeSeries(two, false)!!, "mmHg", 90.0, 120.0, false),
@@ -9023,6 +9088,7 @@ class EmailInSettingsTest {
         api.on("me/trusted-senders", "[$sender]")
         compose.onNodeWithText("Add").performScrollTo().performClick()
         compose.awaitText("Confirmed")
+        compose.waitUntil(5_000) { org.robolectric.shadows.ShadowToast.getTextOfLatestToast() != null }
         assertEquals("Added fixture@example.test", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
     }
 
@@ -9052,9 +9118,10 @@ class EmailInSettingsTest {
         api.on("me/inbound-address", off)
         kotlinx.coroutines.runBlocking { repo.tokens.save(com.dossiermd.data.TokenPair("next-fake-access", "next-fake-refresh")) }
         compose.runOnIdle { answer.complete(Unit) }
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Add") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        // The next login's card replaces this one at once, before the account itself is published.
+        compose.awaitText(com.dossiermd.ui.EMAIL_IN_ENABLE_LABEL)
         assertNull(org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
-        compose.onNodeWithText("old@example.test").assertExists()
+        compose.onNodeWithText("old@example.test").assertDoesNotExist()
         compose.runOnIdle { session.value = session.value.copy(me = session.value.me.copy(id = "next-user")) }
         compose.awaitText(com.dossiermd.ui.EMAIL_IN_ENABLE_LABEL)
         compose.onNodeWithText("old@example.test").assertDoesNotExist()

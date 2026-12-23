@@ -1,7 +1,7 @@
 package com.dossiermd.ui
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.DailyTotalsSummaryOut
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.SeriesSummaryOut
@@ -169,14 +169,15 @@ class ColdVaultSummaryScreensTest {
         assertEquals(0, compose.countOf("Below your range"))
     }
 
-    /** The capture day's own scope, saved by a real online read of that draft's day (write-through). */
+    /** The capture day's own scope, saved by a real online read of that draft's day (write-through).
+     *  Midnight, because the dialog refuses a reading from later today. */
     private fun draftOn(day: LocalDate) =
-        CaptureDraft("mem-1", "blood_pressure", null, "mmHg", "${day}T00:30:00Z", 150.0, 95.0)
+        CaptureDraft("mem-1", "blood_pressure", null, "mmHg", "${day}T00:00:00Z", 150.0, 95.0)
 
     private fun renderCapture(day: LocalDate) {
         compose.renderScreen {
             AddMeasurementDialog("mem-1", {}, {}, lockedMetric = "blood_pressure", memberName = "Robert Ellison",
-                repo = repo, familyId = FAMILY_ID, initialCapturedAt = java.time.Instant.parse("${day}T00:30:00Z"))
+                repo = repo, familyId = FAMILY_ID, initialCapturedAt = java.time.Instant.parse("${day}T00:00:00Z"))
         }
         compose.onNodeWithContentDescription("Systolic value").performScrollTo().performTextInput("150")
         compose.onNodeWithContentDescription("Diastolic value").performScrollTo().performTextInput("95")

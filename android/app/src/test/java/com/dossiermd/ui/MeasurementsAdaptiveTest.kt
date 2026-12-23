@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.*
 import com.dossiermd.ui.design.DossierShell
 import com.dossiermd.ui.design.LocalScreenBack
@@ -64,6 +64,9 @@ class MeasurementsAdaptiveTest {
         compose.awaitText("Log weight")
         compose.onNodeWithTag("measurement-metric-weight").assertIsSelected()
         compose.onNodeWithTag("measurement-metric-blood_pressure").assertIsNotSelected()
+        // "Log weight" shows as soon as the metric is picked. Wait for the weight's own reads too:
+        // one that lands between a scroll and its tap below moves the button, and the tap misses.
+        compose.settleFakeApi()
         // The detail's Recent now holds weight only; the one "128/82 mmHg" left is the list pane's
         // preview of the blood-pressure row.
         compose.onAllNodesWithText("128/82 mmHg",substring=false).assertCountEquals(1)

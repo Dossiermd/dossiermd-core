@@ -5,8 +5,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import com.dossiermd.ui.performClick
+import com.dossiermd.ui.performScrollTo
 import com.dossiermd.ui.*
 import com.dossiermd.ui.theme.ThemeMode
 import org.junit.*
@@ -31,7 +31,6 @@ class InsuranceHubsScreenshotTest {
     @After fun teardown() { ActivePerson.memberId = null; api.stop() }
 
     private fun insuranceFixtures() {
-        val year = java.time.LocalDate.now().year
         api.on("families/$FAMILY_ID/insurance-policies", """[
             {"id":"p1","insurer":"Meridian Health","plan_name":"Family","policy_number":"MH-4471-093","renewal_date":"2027-01-01","deductible":2000,"out_of_pocket_max":5000,"currency":"GBP"},
             {"id":"p2","insurer":"Dental","plan_name":"Brightsmile","policy_number":"BS-2210","renewal_date":"2027-04-01","currency":"GBP"}
@@ -41,13 +40,13 @@ class InsuranceHubsScreenshotTest {
             {"id":"c2","description":"Endocrinology follow-up","provider":"Clinic","status":"paid","service_date":"2026-08-02","billed_amount":145,"currency":"GBP"},
             {"id":"c3","description":"Physiotherapy × 6","provider":"Physio","status":"denied","service_date":"2026-07-21","notes":"Out of network","currency":"GBP"}
         ]""")
-        api.on("families/$FAMILY_ID/medical-expenses", """[{"id":"e1","policy_id":"p1","expense_date":"$year-08-01","category":"deductible","amount":1400,"currency":"GBP","reimbursable":false}]""")
+        api.on("families/$FAMILY_ID/medical-expenses", """[{"id":"e1","policy_id":"p1","expense_date":"2026-08-01","category":"deductible","amount":1400,"currency":"GBP","reimbursable":false}]""")
     }
 
     @Test fun insuranceSummaryAndPolicyEditor() {
         insuranceFixtures()
         val repo = api.repository()
-        compose.renderScreen { InsuranceScreen(repo, testSession()) }
+        compose.renderScreen { InsuranceScreen(repo, testSession(), today = { java.time.LocalDate.of(2026, 9, 7) }) }
         compose.awaitText("Meridian Health — Family")
         compose.shows("70%")
         compose.shows("MRI lumbar spine")
@@ -61,7 +60,7 @@ class InsuranceHubsScreenshotTest {
     @Test fun insuranceDarkSummary() {
         insuranceFixtures()
         val repo = api.repository()
-        compose.renderScreen(theme = ThemeMode.DARK) { InsuranceScreen(repo, testSession()) }
+        compose.renderScreen(theme = ThemeMode.DARK) { InsuranceScreen(repo, testSession(), today = { java.time.LocalDate.of(2026, 9, 7) }) }
         compose.awaitText("Meridian Health — Family")
         compose.shows("Paid")
         compose.capture("insurance-redesign-dark")

@@ -130,7 +130,8 @@ async def post_webhook(payload: dict[str, Any]) -> bool:
     return False
 
 
-async def _try_webhook(payload: dict[str, Any]) -> bool | None:
+async def try_webhook(payload: dict[str, Any]) -> bool | None:
+    """None when no webhook is configured."""
     if not get_settings().secops_webhook_url.get_secret_value():
         return None
     return await post_webhook(payload)
@@ -201,8 +202,7 @@ def _settled_state(outcomes: Sequence[str], webhook_ok: bool | None, relayed: bo
     # Only these retry a mail that may have landed, and its event key covers that for 24 hours.
     if "suppressed" in outcomes or "failed" in outcomes:
         return "pending"
-    # Settled, or a retry past the event key could send the same digest twice. A console's
-    # event key also answers "uncertain", though nothing left the host.
+    # Settled, or a retry past the event key could send the same digest twice.
     if relayed and "uncertain" in outcomes:
         return "uncertain"
     return "pending" if webhook_ok is False else "undelivered"
@@ -212,7 +212,7 @@ async def _settle(
     session: AsyncSession, rows: Sequence[_PendingRow], value: str, now: datetime
 ) -> None:
     for severity in {row.severity for row in rows}:
-        delivered = {"notified_at": now, "notified_severity": severity} if value == "sent" else {}
+        delivered = {"notified_at": now} if value == "sent" else {}
         ids = [row.id for row in rows if row.severity == severity]
         for chunk in batched(ids, _IDS_PER_WRITE):
             # A row that rose while this went out was mailed at its old severity: it stays pending.
@@ -279,7 +279,7 @@ async def run_notify(*, now: datetime | None = None) -> NotifyResult:
         )
     )
     # Side by side, so a slow relay does not hold the webhook back, nor the reverse.
-    webhook_ok, outcomes = await asyncio.gather(_try_webhook(payload), mail)
+    webhook_ok, outcomes = await asyncio.gather(try_webhook(payload), mail)
 
     # A console "sent" reached no one.
     relayed = email_delivery_configured()

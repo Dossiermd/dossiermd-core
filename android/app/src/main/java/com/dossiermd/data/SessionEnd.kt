@@ -43,6 +43,6 @@ enum class RefreshRefusal(val code: String?) {
  *  OfflinePolicy reads those as "offline", and this is DossierMD answering. */
 class PasswordChangedWithoutTokens : Exception("password changed; server sent no tokens")
 
-/** The server never saved a password change whose answer was lost, and now never will.
- *  TWIN: web `PasswordNotChangedError` ↔ iOS `PasswordNotChanged`. */
-class PasswordNotChanged : Exception("password not changed")
+/** The server never saved a credential change whose answer was lost, and now never will. The message
+ *  is the copy to show. TWIN: web `ChangeNotSavedError` ↔ iOS `ChangeNotSaved`. */
+class ChangeNotSaved(message: String) : Exception(message)
