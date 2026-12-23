@@ -23,6 +23,10 @@ const siteModes = new Set(["form", "headless"]);
 /** The one submit helper and the one failure presenter of each client. */
 const primitives: Record<string, string> = {web: "useFormWrite", android: "runKeyed", ios: "runFormWrite"};
 const presenters: Record<string, string> = {web: "FormWriteError", android: "FormActionMessage", ios: "FormActionMessage"};
+/** The shared web add-or-edit dialog (components/RecordDialog.tsx): its hook hands `send` to
+ * useFormWrite, and its frame renders FormWriteError. RecordDialog.test.tsx proves both. */
+const webSubmits = new Set([primitives.web, "useRecordDialog"]);
+const webPresenters = new Set([presenters.web, "RecordDialog"]);
 // The client extension's web folder (vitest.config.ts passes its root), repository-relative. Its
 // formWriteSites.json names, under "transports", the files that call the extension's routes.
 const extensionRoot = process.env.DM_CLIENT_EXTENSION_ROOT;
@@ -194,7 +198,7 @@ function webRead(file: string, source: string) {
       let sender = false;
       for (let parent: ts.Node | undefined = node.parent; parent && parent.getStart(sf) >= scope.start; parent = parent.parent) {
         if (ts.isPropertyAssignment(parent) && parent.name.getText(sf) === "send") sender = true;
-        if (ts.isCallExpression(parent) && parent.expression.getText(sf) === "useFormWrite") { owned = sender; break; }
+        if (ts.isCallExpression(parent) && webSubmits.has(parent.expression.getText(sf))) { owned = sender; break; }
       }
       calls.push({name, start: node.getStart(sf), code: node.getText(sf), scope, method, path, keyed, owned, receiver: ts.isPropertyAccessExpression(node.expression) ? node.expression.expression.getText(sf) : undefined});
     }
@@ -470,7 +474,7 @@ export function auditCreateSites(sources: SourceFiles, manifest: unknown, known:
       c.name === "DialogSheet" && argumentsOf(tokens(c.code)).some(arg => ["error", "edit"].includes(arg[0]?.value) && arg[1]?.value === ":" && arg[2]?.value !== "nil"));
     const delegatedChrome = reportsFailure && chrome?.calls.some(c => c.name === presenter);
     const presenterFound = actual.platform === "web"
-      ? (presentationLinked ? presentation!.calls : editor?.calls)?.some(c => c.name === presenter) ?? found.scopeCalls.get(site.editor ?? site.id)?.includes(presenter)
+      ? (presentationLinked ? presentation!.calls : editor?.calls)?.some(c => webPresenters.has(c.name)) ?? found.scopeCalls.get(site.editor ?? site.id)?.some(name => webPresenters.has(name))
       : new RegExp(`\\b${presenter}\\s*[(]`).test(presenterTokens) || delegatedChrome;
     if (!presenterFound) errors.push(`canonical presenter missing: ${site.id}`);
     if (!evidence?.owned && !(ownedCaller || (editor ? forwardedSend || helperOwned : site.editor))) errors.push(`canonical sender edge missing: ${site.id}`);

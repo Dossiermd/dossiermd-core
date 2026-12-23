@@ -3,7 +3,7 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
 import { toast } from "sonner";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Printer, Save, Stethoscope, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { MemberChip } from "@/components/MemberChip";
 import { PageHeader } from "@/components/PageHeader";
@@ -21,6 +21,7 @@ import { FormWriteError } from "@/components/FormWriteError";
 import { Button } from "@/components/ui/button";
 import { CopyRow } from "@/components/ui/copy-row";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { LoadError, LoadingScreen, Spinner } from "@/components/ui/feedback";
@@ -939,10 +940,7 @@ function SaveTemplateDialog({
         </form>
       </DialogContent>
     </Dialog>
-    <ConfirmDialog open={confirmLeave} onOpenChange={setConfirmLeave}
-      title="This save hasn't been confirmed. Leave this form?"
-      confirmLabel="Leave" cancelLabel="Keep editing"
-      onConfirm={() => { setConfirmLeave(false); save.clear(); setName(""); onOpenChange(false); }} />
+    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => { save.clear(); setName(""); onOpenChange(false); }} />
     </>
   );
 }
@@ -980,9 +978,6 @@ function ScheduleDialog({
   const [recipientError, setRecipientError] = useState<string | null>(null);
   const recipientField = useRef<HTMLInputElement>(null);
   const [focusRecipient, setFocusRecipient] = useState(0);
-  // Escape closes the recipient's visible suggestions before it closes this dialog.
-  const suggestionsOpen = useRef(false);
-  const trackSuggestions = useCallback((open: boolean) => { suggestionsOpen.current = open; }, []);
   useEffect(() => {
     if (focusRecipient) recipientField.current?.focus();
   }, [focusRecipient]);
@@ -1158,7 +1153,7 @@ function ScheduleDialog({
     >
       <DialogContent
         aria-busy={busy}
-        onEscapeKeyDown={(event) => { if (submitting.current || busy || suggestionsOpen.current) event.preventDefault(); }}
+        onEscapeKeyDown={(event) => { if (submitting.current || busy) event.preventDefault(); }}
         onInteractOutside={(event) => { if (submitting.current || busy) event.preventDefault(); }}
       >
         <DialogHeader>
@@ -1190,7 +1185,6 @@ function ScheduleDialog({
                 id="schedule-email"
                 error={recipientError}
                 inputRef={recipientField}
-                onSuggestionsOpenChange={trackSuggestions}
               />
             </Field>
             <Field label="Cadence" htmlFor="schedule-cadence">

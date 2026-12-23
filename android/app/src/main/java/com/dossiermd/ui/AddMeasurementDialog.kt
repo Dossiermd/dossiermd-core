@@ -382,13 +382,7 @@ fun AddMeasurementDialog(
     val saveAction: @Composable () -> Unit = {
         // Compose inside EntryPage's footer so this confirmation is its child. Keep editing
         // returns within the surviving page; it must not start a sibling replacement flow.
-        if (leaving) FormDialog(
-            onDismissRequest = { leaving = false },
-            title = { Text("This save hasn't been confirmed. Leave this form?") },
-            text = { Text("Check your saved history before starting a new entry.") },
-            confirmButton = { TextButton(onClick = { keyed.invalidate(); leaving = false; onDismiss() }) { Text("Leave form") } },
-            dismissButton = { TextButton(onClick = { leaving = false }) { Text("Keep editing") } },
-        )
+        FormLeaveConfirmation(leaving, onKeep = { leaving = false }, onLeave = { keyed.invalidate(); leaving = false; onDismiss() })
         FormActionMessage(if (creates) keyed.error else null,
             onRetry = if (creates && keyed.canRetry) { { keyed.snapshot?.let(send) } } else null,
             retryEnabled = !displaySaving, failureRevision = keyed.failureRevision)

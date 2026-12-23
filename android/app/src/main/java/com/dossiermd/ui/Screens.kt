@@ -2330,9 +2330,7 @@ fun IntimacyDialog(
     // exact entry. TWIN: web LogIntimacyDialog / iOS AccountDialogs.swift IntimacyDialog.
     val write = rememberCreateFormWrite(repo, familyId, "intimacy/$memberId")
     val locked = write.editsLocked
-    var confirmLeave by remember { mutableStateOf(false) }
-    FormLeaveConfirmation(confirmLeave, onKeep = { confirmLeave = false }, onLeave = { confirmLeave = false; onDismiss() })
-    val close = { if (!write.busy) { if (write.snapshot != null) confirmLeave = true else onDismiss() } }
+    val close = leaveGuard(write, busy = write.busy, onDismiss = onDismiss)
     // The server rejects a future day (`IntimacyLogCreate._no_future`), so the picker does not
     // offer one — the same bound the web twin passes as `max={today()}`.
     val today = remember { java.time.LocalDate.now(displayZone()).toString() }

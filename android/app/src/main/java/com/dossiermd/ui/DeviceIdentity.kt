@@ -5,7 +5,6 @@ package com.dossiermd.ui
 fun deviceIpLine(ip: String?, source: String?): String {
     if (ip.isNullOrEmpty()) return "IP unavailable"
     return when (source) {
-        "tailnet" -> "Tailnet IP $ip"
         "direct", "caddy", "app_platform" -> "IP $ip"
         else -> "IP unavailable"
     }

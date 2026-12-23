@@ -116,15 +116,14 @@ export function CountBadge({
   tone: "clay" | "ochre";
 }) {
   if (n <= 0) return null;
-  const dot = tone === "ochre" ? "bg-ochre" : "bg-clay";
-  const pill = tone === "ochre" ? "bg-ochre/15 text-ochre" : "bg-clay/15 text-clay";
+  const fill = tone === "ochre" ? "bg-ochre" : "bg-clay";
   if (collapsed)
-    return <span className={cn("absolute right-1.5 top-1.5 size-2 rounded-full", dot)} aria-hidden />;
+    return <span className={cn("absolute right-1.5 top-1.5 size-2 rounded-full", fill)} aria-hidden />;
   return (
     <span
       className={cn(
-        "ml-auto min-w-5 rounded-full px-1.5 text-center text-[11px] font-semibold",
-        pill,
+        "ml-auto min-w-5 rounded-full px-1.5 text-center text-[11px] font-semibold text-background",
+        fill,
       )}
     >
       <span aria-hidden="true">{n > 99 ? "99+" : n}</span>
@@ -661,6 +660,7 @@ function UserMenu() {
                           hasPhoto={m.has_photo}
                           photoScanStatus={m.photo_scan_status}
                           className="size-5 text-[8px]"
+                          decorative
                         />
                       )}
                       <span className="min-w-0 flex-1 truncate">{m.display_name}</span>

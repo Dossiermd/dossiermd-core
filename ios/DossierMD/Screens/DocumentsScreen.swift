@@ -773,7 +773,7 @@ struct DocumentPreviewCard: View {
             case .unsupported(let url):
                 MutedText(UNSUPPORTED_PREVIEW_COPY)
                 if let url, gate == .OPEN {
-                    ShareLink(item: url) {
+                    ShareButton(item: url) {
                         Label("Save or share original", systemImage: "square.and.arrow.up")
                     }
                 }

@@ -187,9 +187,12 @@ class LocalPhiTest {
             Thread.sleep(10)
         }
         assertEquals(listOf(51.5074, 51.5174), stored()?.points?.map { it.lat })
-        val onDisk = File(app.filesDir, "datastore/mm_workout.preferences_pb").readBytes()
-        assertTrue("pending_track" in String(onDisk, Charsets.ISO_8859_1))
-        assertFalse("the route is readable on disk", "51.5" in String(onDisk, Charsets.ISO_8859_1))
+        // The store stays where the first test in this JVM that signed in or out opened it.
+        val onDisk = app.dataDir.parentFile!!.parentFile!!.listFiles().orEmpty()
+            .map { File(it, "${app.dataDir.name}/files/datastore/mm_workout.preferences_pb") }
+            .filter { it.exists() }.map { String(it.readBytes(), Charsets.ISO_8859_1) }
+        assertTrue(onDisk.any { "pending_track" in it })
+        assertFalse("the route is readable on disk", onDisk.any { "51.5" in it })
 
         runBlocking { tokens.clear() }
         assertEquals("the kept route survived sign-out", null, stored())

@@ -780,7 +780,7 @@ struct PersonHealthSections: View {
             if summary.anyKnown {
                 // Shareable as soon as ANY section landed — the payload names the ones that did
                 // not, so a partial card informs rather than misleads.
-                ShareLink(item: emergencyText(summary)) {
+                ShareButton(item: emergencyText(summary)) {
                     Text("Share as text").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
@@ -1886,10 +1886,7 @@ struct LogDoseDialog: View {
                     onStartNewAfterReview: write.phase == .PARKED ? onStartNewAfterReview : nil)
             }
         }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: onDismiss)
         .interactiveDismissDisabled(write?.editsLocked == true)
         .formPresentation(isPresented)
         .onChange(of: write?.key) { _, _ in

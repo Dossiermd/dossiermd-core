@@ -177,9 +177,10 @@ The cron list is long; these are the groups. Times are UTC.
 - **Hourly:** `rollup_backfill` (at :45) rebuilds missing or outdated chart buckets.
 - **Nightly, 02:00 to 05:45:** an optional encrypted backup to object storage (only when it is
   configured) at 02:00, `nightly_reindex` at 03:00, `compact_measurements` at 03:30,
-  catalogue updates, weather (when enabled), and the prune jobs that
-  expire old audit rows, finished exports, idempotency keys, import staging, unfiled mail, email
-  challenges and abandoned meal photos.
+  catalogue updates, weather (when enabled), the prune jobs that
+  expire old audit rows, finished exports, idempotency keys, unfiled mail and abandoned meal
+  photos, and `retention_sweep` (04:50), which applies the table of retention rules to the rest,
+  such as email codes, unsaved import previews and revoked devices.
 - **Daily nudges:** teen record-handover reminders, caregiver adherence-drop alerts and refill
   alerts, between 05:10 and 05:40.
 - **Digests and reports:** scheduled report emails at 06:30, the caregiver digest on Mondays and

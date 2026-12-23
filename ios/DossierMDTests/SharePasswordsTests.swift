@@ -124,12 +124,29 @@ final class SharePasswordsTests: XCTestCase {
         // An ending that is then aborted posts no session boundary, so the hook closes the sheet too.
         let model = try String(
             contentsOf: screens.deletingLastPathComponent().appendingPathComponent("App/MainViewModel.swift"), encoding: .utf8)
-        XCTAssertTrue(model.contains("McpTokenState.clearAll()\n            SensitiveShareSheet.closeAll()"))
+        XCTAssertTrue(model.contains("McpTokenState.clearAll()\n            OpenShareSheets.closeAll()"))
+    }
+
+    /// Nothing can close SwiftUI's `ShareLink` when the app locks, and a sheet opened past
+    /// `present(shareSheet:over:)` is not tracked.
+    func testEveryShareSheetIsOneTheAppCanClose() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("DossierMD")
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
+            .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
+        XCTAssertGreaterThan(files.count, 100)
+        for file in files {
+            let source = try String(contentsOf: file, encoding: .utf8)
+            XCTAssertNil(source.range(of: #"\bShareLink\("#, options: .regularExpression), file.lastPathComponent)
+            XCTAssertFalse(source.contains("UIActivityViewController("), file.lastPathComponent)
+            let sheets = source.components(separatedBy: " FileShareSheet(").count - 1
+            XCTAssertEqual(sheets, file.lastPathComponent == "DataExportScreen.swift" ? 2 : 0, file.lastPathComponent)
+        }
     }
 
 #if canImport(UIKit)
     @MainActor
-    func testASessionBoundaryClosesEveryOpenSecretShareSheet() {
+    func testASessionBoundaryClosesEveryOpenShareSheet() {
         final class Presenter: UIViewController {
             var dismissed = false
             override func dismiss(animated flag: Bool, completion: (() -> Void)? = nil) { dismissed = true }
@@ -143,7 +160,7 @@ final class SharePasswordsTests: XCTestCase {
         let presenters = [Presenter(), Presenter()]
         for (sheet, presenter) in zip(sheets, presenters) {
             sheet.presenter = presenter
-            SensitiveShareSheet.track(sheet, secret: "x")
+            OpenShareSheets.track(sheet)
         }
         XCTAssertEqual([false, false], presenters.map(\.dismissed))
         NotificationCenter.default.post(name: TokenStore.sessionBoundaryChanged, object: nil)
@@ -157,28 +174,35 @@ final class SharePasswordsTests: XCTestCase {
         let later = (0..<2).map { _ in Sheet(activityItems: ["x"], applicationActivities: nil) }
         let laterPresenters = [Presenter(), Presenter()]
         for (sheet, presenter) in zip(later, laterPresenters) { sheet.presenter = presenter }
-        SensitiveShareSheet.track(later[0], secret: "command --token dmc_x")
-        SensitiveShareSheet.track(later[1], secret: "https://app.example.test/share#token=y")
+        later[0].text = "command --token dmc_x"
+        later[1].text = "https://app.example.test/share#token=y"
+        later.forEach { OpenShareSheets.track($0) }
         token.clear()
         XCTAssertEqual([true, false], laterPresenters.map(\.dismissed))
         later.forEach { $0.presenter = nil }
     }
 
     @MainActor
-    func testALockClosesASecretShareSheetThatIsStillOpening() async throws {
+    func testALockClosesAShareSheetThatIsStillOpeningAndKeepsItsPagesFile() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = try XCTUnwrap(scene.keyWindow)
         let previous = window.rootViewController
         let root = UIViewController()
         window.rootViewController = root
         defer { window.rootViewController = previous }
-        let sheet = try XCTUnwrap(presentShareSheet(["x"], over: scene, excluding: [.copyToPasteboard]))
-        SensitiveShareSheet.track(sheet, secret: "x")
-        NotificationCenter.default.post(name: TokenStore.sessionBoundaryChanged, object: nil)
-        // UIKit ignores a dismissal while the sheet is on its way up, so give it time to arrive.
-        try await Task.sleep(nanoseconds: 1_500_000_000)
-        for _ in 0..<200 where root.presentedViewController != nil { try await Task.sleep(nanoseconds: 50_000_000) }
-        XCTAssertNil(root.presentedViewController)
+        // A text, then a document original: its page can share that one again, so the sheet never deletes it.
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).bin")
+        try Data("original".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        for item in ["Allergies: penicillin", file] as [Any] {
+            presentShareSheet(item, over: scene)
+            NotificationCenter.default.post(name: TokenStore.sessionBoundaryChanged, object: nil)
+            // UIKit ignores a dismissal while the sheet is on its way up, so give it time to arrive.
+            try await Task.sleep(nanoseconds: 1_500_000_000)
+            for _ in 0..<200 where root.presentedViewController != nil { try await Task.sleep(nanoseconds: 50_000_000) }
+            XCTAssertNil(root.presentedViewController)
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
     }
 
     @MainActor

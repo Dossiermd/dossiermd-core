@@ -196,8 +196,9 @@ class Settings(BaseSettings):
     # The off-database erasure ledger mirror, used when DM_BLOB_BACKEND=db (fs/s3 use the
     # blob store's `erasure-ledger/` prefix). Mount it as its OWN volume, apart from Postgres.
     erasure_ledger_dir: str = "/var/lib/dossiermd/erasure-ledger"
-    # Every operator backup must expire within this many days.
-    backup_max_days: int = 35  # Documentation-only contract; the infra pipeline enforces expiry.
+    # Every operator backup must expire within this many days. The nightly regional backup
+    # (app/backup/regional.py) deletes its own sets; any other backup needs its own expiry.
+    backup_max_days: int = 35
     audit_retention_days_security: int = 730
     # Off-database audit copy (app/services/audit_sink.py). A bucket turns it on; it stays
     # optional at boot. The bucket must have Object Lock enabled. Requires boto3.
@@ -284,7 +285,6 @@ class Settings(BaseSettings):
     # SecretStr so the value can't leak via a Settings repr / traceback / error reporter.
     # The published default is refused at startup in every environment (validate_startup_secrets).
     jwt_secret: SecretStr = SecretStr(PUBLISHED_JWT_SECRET)
-    jwt_algorithm: str = "HS256"
     access_token_ttl_seconds: int = 15 * 60
     refresh_token_ttl_seconds: int = 30 * 24 * 60 * 60
     # Trusted installation configuration, never request Host or database state.
@@ -775,15 +775,10 @@ class Settings(BaseSettings):
         "http://localhost:7402",
         "http://127.0.0.1:7402",
     ]
-    # Deprecated migration input only; the explicit profile and peers control identity.
-    trust_proxy_headers: bool = False
     # direct = the TCP peer; caddy = the single X-Forwarded-For value from a trusted peer;
     # app_platform = the same, behind a trusted edge that also sets a client-IP header of its
-    # own (DM_CLIENT_IP_HEADER), which must then agree; unverified_proxy = none. One more value
-    # is reserved (refused).
-    client_ip_mode: (
-        Literal["direct", "caddy", "app_platform", "tailnet", "unverified_proxy"] | None
-    ) = None
+    # own (DM_CLIENT_IP_HEADER), which must then agree; unverified_proxy = none.
+    client_ip_mode: Literal["direct", "caddy", "app_platform", "unverified_proxy"] | None = None
     trusted_proxy_peers: Annotated[list[str], NoDecode] = []
     # app_platform only: the name of the edge's own client-IP header. When a request carries
     # it, it must hold exactly one value naming the X-Forwarded-For address. Empty: no check.
@@ -813,8 +808,6 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_client_ip_profile(self) -> Settings:
-        if self.client_ip_mode == "tailnet":
-            raise ValueError("Verified tailnet ingress is deferred; select unverified_proxy.")
         if self.client_ip_header and self.client_ip_mode != "app_platform":
             raise ValueError("DM_CLIENT_IP_HEADER requires app_platform mode.")
         if self.client_ip_mode in ("caddy", "app_platform"):
@@ -827,8 +820,8 @@ class Settings(BaseSettings):
     @property
     def effective_client_ip_mode(
         self,
-    ) -> Literal["direct", "caddy", "app_platform", "tailnet", "unverified_proxy"]:
-        return self.client_ip_mode or ("unverified_proxy" if self.trust_proxy_headers else "direct")
+    ) -> Literal["direct", "caddy", "app_platform", "unverified_proxy"]:
+        return self.client_ip_mode or "direct"
 
     # Public base URL for share links handed to outsiders (e.g. a physician).
     public_base_url: str = ""
@@ -1321,22 +1314,7 @@ class Settings(BaseSettings):
             "    DM_CLIENT_IP_MODE=unverified_proxy"
         )
         if self.client_ip_mode is None:
-            if self.trust_proxy_headers:
-                problems.append(
-                    "DM_TRUST_PROXY_HEADERS=true requires DM_CLIENT_IP_MODE and "
-                    "DM_TRUSTED_PROXY_PEERS; use unverified_proxy for an unverified relay. "
-                    + profile_guidance
-                )
-            else:
-                problems.append(
-                    "DM_CLIENT_IP_MODE must be selected explicitly. " + profile_guidance
-                )
-        elif self.trust_proxy_headers and self.client_ip_mode == "direct":
-            problems.append(
-                "DM_TRUST_PROXY_HEADERS=true contradicts DM_CLIENT_IP_MODE=direct; "
-                "remove the deprecated flag after selecting the installation profile. "
-                + profile_guidance
-            )
+            problems.append("DM_CLIENT_IP_MODE must be selected explicitly. " + profile_guidance)
         for realm in ("user", "admin"):
             name = f"browser_{realm}_origins"
             origins = getattr(self, name)
