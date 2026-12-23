@@ -3538,9 +3538,17 @@ _SCHEDULE_LOSS_COUNTS = {
 }
 
 
+_RECURRENCE_DAYS = {
+    RecurrenceUnit.day: 1,
+    RecurrenceUnit.week: 7,
+    RecurrenceUnit.month: 31,
+    RecurrenceUnit.year: 366,
+}
+
+
 def _nudge(
     supp: Supplement,
-    name: str,
+    payload: dict[str, Any],
     today: datetime.date,
     event: CalendarEvent | ReminderEventSpec,
     until: datetime.date | None,
@@ -3573,7 +3581,9 @@ def _nudge(
         place = ((day.year * 12 + day.month) % months, day.day)
     return (
         supp.kind,
-        normalize_regimen_name(name),
+        normalize_regimen_name(payload["name"]),
+        payload.get("dose"),
+        payload.get("dose_unit"),
         bool(supp.exclude_from_processing),
         max(supp.started_on or today, today),
         (time, tz, until),
@@ -3597,7 +3607,9 @@ async def _existing_nudges(
     people: dict[uuid.UUID, list[str]] = {}
     for person in await session.scalars(
         select(FamilyMember).where(
-            FamilyMember.family_id == family_id, FamilyMember.erasure_requested_at.is_(None)
+            FamilyMember.family_id == family_id,
+            FamilyMember.erasure_requested_at.is_(None),
+            FamilyMember.is_deceased.is_(False),  # their reminders never fire
         )
     ):
         if person.id in created:
@@ -3631,14 +3643,18 @@ async def _existing_nudges(
             CalendarEvent.recurrence_count.is_(None),
         )
     ):
-        events.setdefault(supp, []).append(event)
+        # One moved further ahead than its own next turn leaves a gap the copy has to fill.
+        unit = event.recurrence_unit
+        turn = (event.recurrence_interval or 0) * _RECURRENCE_DAYS[unit] if unit else 0
+        if (event.scheduled_for - max(supp.started_on or today, today)).days <= turn:
+            events.setdefault(supp, []).append(event)
     out: dict[str, set[tuple[Any, ...]]] = {}
     for supp, armed in events.items():
         try:
-            name = decrypt_payload(cipher, supp).get("name", "")
+            payload = {"name": "", **decrypt_payload(cipher, supp)}
         except (PrivateSlotUnavailableError, LockedPrivateEpochError):
             continue  # a locked private item can't be compared, so both keep reminding
-        nudges = {_nudge(supp, name, today, e, e.recurrence_until, e.timezone) for e in armed}
+        nudges = {_nudge(supp, payload, today, e, e.recurrence_until, e.timezone) for e in armed}
         for archived_id in people[supp.member_id]:
             out.setdefault(archived_id, set()).update(nudges)
     return out
@@ -4541,11 +4557,13 @@ async def apply_portable_import(
             existing = reminded.get(sup["member_id"])
             if existing and supplement.active and schedule.remind:
                 until = supplement.ended_on if supplement.is_course else None
+                dosed = {"name": name, "dose": regimen_dose, "dose_unit": regimen_dose_unit}
                 nudges = {
-                    _nudge(supplement, name, today, spec, until, schedule.tz)
+                    _nudge(supplement, dosed, today, spec, until, schedule.tz)
                     for spec in reminder_event_specs(
                         schedule, _reminder_start(schedule, supplement.started_on, today)
                     )
+                    if until is None or spec.scheduled_for <= until
                 }
             else:
                 nudges = set()

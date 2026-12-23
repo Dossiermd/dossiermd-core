@@ -145,13 +145,21 @@ async def test_a_daily_reminder_added_on_another_day_is_still_the_same(client):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", ["being erased", "reminds days ahead", "moved"])
+@pytest.mark.parametrize(
+    "case", ["being erased", "reminds days ahead", "moved", "postponed", "deceased"]
+)
 async def test_a_reminder_that_will_not_come_does_not_silence_the_copy(client, case):
     token, unit, me, archive = await _exported(client, "gone@example.com")
     async with _appdb.SessionLocal() as s:
         if case == "being erased":
             person = await s.get(FamilyMember, uuid.UUID(me))
             person.erasure_requested_at = dt.datetime.now(dt.UTC)
+        elif case == "deceased":
+            person = await s.get(FamilyMember, uuid.UUID(me))
+            person.is_deceased = True
+        elif case == "postponed":
+            for event in await s.scalars(select(CalendarEvent)):
+                event.scheduled_for += dt.timedelta(weeks=5)
         elif case == "reminds days ahead":
             await s.execute(update(CalendarEvent).values(reminder_days_before=2))
         else:
@@ -173,7 +181,7 @@ async def test_a_reminder_that_will_not_come_does_not_silence_the_copy(client, c
         {"pattern": "daily"},
         {"pattern": "weekdays", "every": 2},
         {"pattern": "interval", "every": 3},
-        {"pattern": "monthly", "month_day": 5, "every": 2},
+        {"pattern": "monthly", "month_day": min(dt.date.today().day, 28), "every": 2},
         {"pattern": "cycle", "cycle_on": 2, "cycle_off": 3},
     ],
 )
@@ -184,10 +192,29 @@ async def test_every_pattern_matches_after_doses_moved_its_events_on(client, pat
     before = len((await _rows(unit))[1])
     async with _appdb.SessionLocal() as s:
         for event in await s.scalars(select(CalendarEvent)):
-            event.scheduled_for = next_occurrence_date(event)
+            if event.scheduled_for <= dt.datetime.now(dt.UTC).date():
+                event.scheduled_for = next_occurrence_date(event)
         await s.commit()
     counts = await _imported_counts(client, token, unit, archive)
     assert counts["duplicate_reminders_off"] == 1
+    assert len((await _rows(unit))[1]) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("days", "off"), [(1, 1), (-1, 0)])
+async def test_a_short_course_counts_only_the_reminders_before_its_end(client, days, off):
+    today = dt.datetime.now(dt.UTC).date()
+    token, unit, _, archive = await _exported(
+        client,
+        "course@example.com",
+        schedule=SCHEDULE | {"pattern": "cycle", "cycle_on": 10, "cycle_off": 7, "tz": "UTC"},
+        is_course=True,
+        started_on=(today - dt.timedelta(days=5)).isoformat(),
+        ended_on=(today + dt.timedelta(days=days)).isoformat(),
+    )
+    before = len((await _rows(unit))[1])
+    counts = await _imported_counts(client, token, unit, archive)
+    assert counts["duplicate_reminders_off"] == off
     assert len((await _rows(unit))[1]) == before
 
 
@@ -233,6 +260,7 @@ async def test_an_unknown_zone_becomes_the_importers_own(client):
     [
         lambda row: row["schedule"]["slots"][0].update(time="09:00"),
         lambda row: row.update(name="Ibandronate"),
+        lambda row: row.update(dose=75, dose_unit="mcg"),
         lambda row: row.update(exclude_from_processing=not row["exclude_from_processing"]),
         lambda row: row.update(started_on="2999-01-01"),
         lambda row: row["schedule"].update(tz="America/New_York"),
