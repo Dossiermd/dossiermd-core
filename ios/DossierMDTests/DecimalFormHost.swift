@@ -125,12 +125,16 @@ import UIKit
             keyboardShown = true
             try await settle()
         }
-        // Typed, not pasted: hundreds of trips through the system pasteboard starve a busy simulator.
-        // Ask the delegate first, as the keyboard does; a field with a custom binding listens there.
-        let all = NSRange(location: 0, length: (field.text ?? "").utf16.count)
-        if field.delegate?.textField?(field, shouldChangeCharactersIn: all, replacementString: text) ?? true {
-            field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
-            if text.isEmpty { field.deleteBackward() } else { field.insertText(text) }
+        field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
+        if text.isEmpty {
+            field.deleteBackward()
+        } else if text.unicodeScalars.contains(where: { $0.properties.isWhitespace && $0 != " " }) {
+            // UIKit turns a pasted no-break space into a plain space; type it instead, so the
+            // form sees the exact characters the vector names.
+            field.insertText(text)
+        } else {
+            UIPasteboard.general.string = text
+            field.paste(nil)
         }
         try await waitFor(file: file, line: line) { field.text == text }
         try await settle()
