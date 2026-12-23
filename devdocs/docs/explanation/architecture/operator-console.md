@@ -95,7 +95,7 @@ full steps.
 | Data sources | Food, medical-code and supplement catalogue imports; the AI assistant's provider and model |
 | Audit | The instance-wide audit log |
 | Admins | Operator accounts (`super_admin` only) |
-| Your account | The signed-in operator's own password and passkeys |
+| Your account | The signed-in operator's own password, passkeys and paired phones |
 
 Each page calls routes under `/admin` in the same API, defined mostly in
 [`app/api/admin.py`](gh:app/api/admin.py), with sign-in in

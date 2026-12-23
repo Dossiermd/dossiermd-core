@@ -1,0 +1,16 @@
+{
+  "valid": [
+    {
+      "origin": "https://admin.example.com:7402",
+      "email": "ops@example.com",
+      "code": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "value": "dossiermd-operator:pair?v=1&origin=https%3A%2F%2Fadmin.example.com%3A7402&email=ops%40example.com&code=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "origin": "https://console.example.net",
+      "email": "ops+phone@example.com",
+      "code": "abc-DEF_0123456789abc-DEF_0123456789abc-DEw",
+      "value": "dossiermd-operator:pair?v=1&origin=https%3A%2F%2Fconsole.example.net&email=ops%2Bphone%40example.com&code=abc-DEF_0123456789abc-DEF_0123456789abc-DEw"
+    }
+  ]
+}

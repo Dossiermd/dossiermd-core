@@ -239,7 +239,7 @@ docker compose exec worker python -m app.cli reset-admin-factor \
   --enrollment-file /tmp/operator/reset.txt
 ```
 
-The command removes every passkey they have, ends all of that operator's sessions and writes a new enrollment
+The command removes every passkey and paired phone they have, ends all of that operator's sessions and writes a new enrollment
 code. Read it and delete the file as before.
 
 If no operator can sign in at all, `create-admin --offline-recovery --reason-code
