@@ -316,7 +316,7 @@ struct MonthGrid: View {
     private func buildByDay(_ rangeStart: LocalDate, _ rangeEnd: LocalDate) -> [LocalDate: [EventOut]] {
         var map: [LocalDate: [EventOut]] = [:]
         for e in events {
-            if !showReminders && REMINDER_EVENT_TYPES.contains(e.event_type) { continue }
+            if !showReminders && isReminderEvent(e) { continue }
             // Only the *active* (scheduled) occurrence expands across future days. Resolved
             // occurrences are history — show each once on its own date, or they'd duplicate.
             var occ: [LocalDate]
@@ -330,7 +330,7 @@ struct MonthGrid: View {
             }
             // Hide past reminder occurrences when the setting is on — keeps the calendar
             // forward-looking and stops daily nudges painting every elapsed day.
-            if hidePast && REMINDER_EVENT_TYPES.contains(e.event_type) {
+            if hidePast && reminderLapses(e) {
                 occ = occ.filter { !$0.isBefore(today) }
             }
             for d in occ { map[d, default: []].append(e) }
@@ -460,7 +460,7 @@ struct MonthGrid: View {
                                             [
                                                 nameOf(e.member_id),
                                                 e.event_type.replaceFirstCharUppercase(),
-                                                e.scheduled_time.flatMap { $0.isEmpty ? nil : fmtTime($0) },
+                                                eventTimeLabel(e),
                                             ]
                                             .compactMap { $0 }
                                             .joined(separator: " · ")
@@ -507,8 +507,8 @@ struct DateGridDayNumber: View {
 
 /// A day's list in its cell's order: real events, then the collapsed routine nudges.
 private func dayListOrder(_ events: [EventOut]) -> [EventOut] {
-    events.filter { !REMINDER_EVENT_TYPES.contains($0.event_type) }
-        + events.filter { REMINDER_EVENT_TYPES.contains($0.event_type) }
+    events.filter { !isReminderEvent($0) }
+        + events.filter { isReminderEvent($0) }
 }
 
 private struct DayCell: View {
@@ -526,8 +526,8 @@ private struct DayCell: View {
         // Real events (appointments, tests, classes, vaccinations) render individually; the day's
         // routine dose/log nudges collapse into one chip below them, which takes one of the cell's
         // lines so the cell never grows.
-        let routine = dayEvents.filter { REMINDER_EVENT_TYPES.contains($0.event_type) }
-        let real = dayEvents.filter { !REMINDER_EVENT_TYPES.contains($0.event_type) }
+        let routine = dayEvents.filter { isReminderEvent($0) }
+        let real = dayEvents.filter { !isReminderEvent($0) }
         let shown = Array(real.prefix(routine.isEmpty ? CELL_ROWS : CELL_ROWS - 1))
         let extra = real.count - shown.count
         Button { onMore() } label: {

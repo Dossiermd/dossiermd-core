@@ -566,6 +566,7 @@ internal fun TriggersPanel(
                         if (on) reminderWrite.runKeyed(repo, fid, memberId, "events",
                             EventCreate(member_id = memberId, event_type = "checkin", title = "Daily check-in",
                                 record_id = recordId, scheduled_for = today(), scheduled_time = "20:00",
+                                timezone = eventTimezone("20:00"),
                                 recurrence_interval = 1, recurrence_unit = "day", reminder_days_before = 0),
                             write = { frozen -> repo.api.createEvent(frozen.owner.familyId, frozen.requestBody(), frozen.key) },
                             onSuccess = { refresh++ })
@@ -926,7 +927,7 @@ internal fun HubMoodBody(points: List<MoodPoint>) {
 
 @Composable
 internal fun HubAppointmentsBody(events: List<EventOut>) {
-    val upcoming = events.filter { it.event_type !in REMINDER_EVENT_TYPES }.sortedBy { it.scheduled_for }
+    val upcoming = events.filterNot(::isReminderEvent).sortedBy { it.scheduled_for }
     if (upcoming.isEmpty()) {
         MutedText("Nothing booked in this period.")
         return
@@ -934,7 +935,7 @@ internal fun HubAppointmentsBody(events: List<EventOut>) {
     upcoming.forEach { e ->
         Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             Text(e.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-            MutedText(listOfNotNull(fmtDate(e.scheduled_for), e.scheduled_time?.let(::fmtHhmm)).joinToString(" · "))
+            MutedText(listOfNotNull(fmtDate(e.scheduled_for), eventTimeLabel(e)).joinToString(" · "))
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }

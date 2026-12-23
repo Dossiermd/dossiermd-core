@@ -10,6 +10,7 @@ import com.google.gson.Gson
 import java.time.LocalDate
 import org.junit.After
 import org.junit.Before
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,6 +40,21 @@ class CalendarEventActionsUiTest {
         compose.onNodeWithText("Reschedule", substring = false).assertDoesNotExist()
         compose.onNodeWithText("New date").assertDoesNotExist()
         compose.onNodeWithText("Delete", substring = false).assertExists()
+    }
+
+    @Test fun onlyACustomReminderIsMarkedDoneOnItsDay() {
+        var event by mutableStateOf(EventOut(
+            id = "custom", member_id = "mem-1", event_type = "other", is_reminder = true,
+            scheduled_for = "2026-10-12", status = "scheduled", title = "Water filter",
+        ))
+        val answers = mutableListOf<String>()
+        compose.renderScreen {
+            EventDetailBody(event, today = "2026-10-12", onResolve = { answers += it }, onEdit = {},
+                onDelete = {}, onReschedule = {})
+        }
+        compose.onNodeWithText("Mark done", substring = false).performClick()
+        compose.runOnIdle { assertEquals(listOf("completed"), answers); event = event.copy(is_reminder = false) }
+        compose.onNodeWithText("Mark done", substring = false).assertDoesNotExist()
     }
 
     @Test fun aTypeEditedRegimenReminderHasNoRescheduleOpener() {

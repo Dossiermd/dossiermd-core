@@ -15,6 +15,7 @@ import time
 import uuid
 from collections.abc import Iterator
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import event, select
@@ -55,10 +56,12 @@ class Vault:
             priv_vault_private_seed=bytearray(self.reg["pvp_seed"]),
         )
 
-    def headers(self, method: str, path: str) -> dict[str, str]:
+    def headers(
+        self, method: str, path: str, bundle: VaultKeyBundle | None = None
+    ) -> dict[str, str]:
         grant = seal_vault_grant(
             epoch=self.epoch,
-            bundle=self.bundle(),
+            bundle=bundle or self.bundle(),
             bearer_token=self.access,
             method=method,
             path=path,
@@ -215,6 +218,39 @@ async def test_import_refuses_a_malformed_file_with_422(client):
     ):
         reply = await client.post(path, headers=v.headers("POST", path), json=body)
         assert reply.status_code == 422, (body, reply.text)
+
+
+async def test_json_export_carries_private_records_and_marks_them(client, monkeypatch):
+    from app.export.exporter import export_family
+
+    v = await _vault(client, "tno-export-private@example.com")
+    me = await _self_id(v)
+    for title, private in (("Shared note", False), ("Private note", True)):
+        await v.post(
+            f"/families/{v.fid}/records",
+            {
+                "member_id": str(me),
+                "record_type": "note",
+                "title": title,
+                "exclude_from_processing": private,
+            },
+        )
+    async with _appdb.SessionLocal() as db:
+        with with_vault_bundle(v.bundle()):
+            exported = await export_family(db, v.fid, Principal.user(str(v.uid)))
+    assert {r["title"]: r["excluded_from_processing"] for r in exported["records"]} == {
+        "Shared note": False,
+        "Private note": True,
+    }
+
+    # A download sent without the private key is asked for it, never served with the record missing.
+    monkeypatch.setattr("app.api.data.admit_bulk_egress", AsyncMock())
+    standard_only = v.bundle()
+    standard_only.dk_private = standard_only.priv_vault_private_seed = None
+    path = f"/families/{v.fid}/export"
+    refused = await client.get(path, headers=v.headers("GET", path, standard_only))
+    assert refused.status_code == 428, refused.text
+    assert refused.json()["detail"]["code"] == "vault_private_key_required"
 
 
 async def test_report_export_and_assistant_read_real_codes(client):

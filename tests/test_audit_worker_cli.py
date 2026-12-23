@@ -165,7 +165,6 @@ async def test_startup_cron_rediscover_completed_repairs_and_deduplicate(monkeyp
     monkeypatch.setattr("app.services.extension_guard.startup_guard", AsyncMock())
     monkeypatch.setattr(worker, "SessionLocal", no_database)
     monkeypatch.setattr(worker, "enqueue_private_reminder_title_backfill", AsyncMock())
-    monkeypatch.setattr(worker, "enqueue_measurement_canonical_backfill", AsyncMock())
     for other in (
         "enqueue_condition_catalog_repair",
         "enqueue_sleep_semantics_backfill",

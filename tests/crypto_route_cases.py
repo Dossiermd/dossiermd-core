@@ -376,11 +376,6 @@ async def _run_measurement_ingress(session, seed, *, spec, pat, batch):
     assert len(rows) == len(readings)
     cells = []
     for row, expected in zip(rows, readings, strict=True):
-        assert (row.canonical_status, row.canonical_unit, row.canonical_version) == (
-            "ready",
-            "kg",
-            1,
-        )
         cells.extend(
             [
                 EncryptedCell(
@@ -388,13 +383,6 @@ async def _run_measurement_ingress(session, seed, *, spec, pat, batch):
                     row.id,
                     "value_ciphertext",
                     row.aad_context("value_ciphertext"),
-                    json.dumps({"value": expected["value"], "value2": None}).encode(),
-                ),
-                EncryptedCell(
-                    Measurement,
-                    row.id,
-                    "canonical_value_ciphertext",
-                    row.canonical_aad_context("canonical_value_ciphertext"),
                     json.dumps({"value": expected["value"], "value2": None}).encode(),
                 ),
                 EncryptedCell(
@@ -415,6 +403,7 @@ async def _run_measurement_ingress(session, seed, *, spec, pat, batch):
     count = 2 if batch else 1
     payload = {
         "sum": 141.0 if batch else 70.0,
+        "total": 141.0 if batch else 70.0,
         "min": 70.0,
         "max": 71.0 if batch else 70.0,
         "first": 70.0,
@@ -424,7 +413,7 @@ async def _run_measurement_ingress(session, seed, *, spec, pat, batch):
         "min_at": "2026-01-15T12:00:00+00:00",
         "max_at": "2026-01-15T12:05:00+00:00" if batch else "2026-01-15T12:00:00+00:00",
         "count": count,
-        "v": 3,
+        "v": 4,
         "n_total": count,
         "excluded_unconvertible": 0,
         "units": {"kg": count},

@@ -24,7 +24,7 @@ Backup and erasure pull in opposite directions. A backup exists so data survives
 
 A family backup is a ZIP (format version 2, [ADR-0022](/adr/0022-zip-backup-format-v2)) with a `manifest.json` holding the family's rows and one member per stored file. The code is [`app/backup/archive.py`](gh:app/backup/archive.py).
 
-**Its medical content is ciphertext.** Every encrypted field and every stored file is copied out exactly as stored: AES-256-GCM under the family DEK. The plaintext Tier 0 columns are copied too (see below). Building a backup never opens the crypto boundary, so it decrypts nothing and writes no `key_unwrap` row.
+**Its medical content is ciphertext.** Every encrypted field and every stored file is copied out exactly as stored: AES-256-GCM under the family DEK. The plaintext Tier 0 columns are copied too (see below). Building a backup never opens the crypto boundary, so it decrypts nothing and writes no `key_unwrap` row. A legacy family's backup made as a background job is the exception once it is built: the finished file waits for download encrypted under the family key, so storing it and downloading it each open that key and write a row.
 
 **The DEK travels recovery-wrapped.** The manifest includes the family's recovery salt and the DEK as wrapped by the recovery key ([manifest key block](gh:app/backup/archive.py#L575-L578)). It does not include the master-key wrap. A family in the zero-standing-key custody mode (created under `DM_TNO_MODE=enforce`) writes format version 3 instead: the recovery wrap holds both its standard and private keys, and the manifest adds the family's public vault keys ([the v3 key block](gh:app/backup/archive.py#L594-L611)). A backup therefore does not depend on the server it came from: any DossierMD server can restore it, given the phrase. Without the phrase, the backup's encrypted content is inert.
 
@@ -106,7 +106,7 @@ Side effects that leave the database (deleting stored files, cancelling a subscr
 
 ### The worker sweep
 
-A worker job runs every minute, claims due requests and deletes the remaining rows and files in bounded batches with checkpoints. The life cycle of a request is shown below ([`run_due_erasures`](gh:app/services/erasure/engine.py#L112)).
+A worker job runs every minute, claims due requests and deletes the remaining rows and files table by table, committing its progress after each one. A request whose worker has stopped for ten minutes is given to another worker (a worker that still runs but finishes no table gets an hour more), and the first one can then no longer write to it. The life cycle of a request is shown below ([`run_due_erasures`](gh:app/services/erasure/engine.py#L296)).
 
 ```mermaid
 stateDiagram-v2
@@ -122,7 +122,7 @@ stateDiagram-v2
   completed --> [*]
 ```
 
-In words: a failed attempt waits with exponential backoff, starting at one minute and doubling to a cap of 60 minutes ([`backoff`](gh:app/services/erasure/outbox.py#L60-L61)). After 12 failures the request is `stuck` and visible to operators, who can retry it from the operator console after a step-up check. A claim whose heartbeat is more than 10 minutes old is taken over by another worker. Queued side effects follow the same backoff and stop after 12 failures. Errors are stored as the exception class and a fixed message, at most 200 characters, never with names, emails or health content.
+In words: a failed attempt waits with exponential backoff, starting at one minute and doubling to a cap of 60 minutes ([`backoff`](gh:app/services/erasure/outbox.py#L60-L61)). After 12 failures in a row that deleted nothing, the request is `stuck` and visible to operators, who can retry it from the operator console after a step-up check. A claim whose heartbeat is more than 10 minutes old is taken over by another worker. Queued side effects follow the same backoff and stop after 12 failures. Errors are stored as the exception class and a fixed message, at most 200 characters, never with names, emails or health content.
 
 ### The permanent record and the ledger
 

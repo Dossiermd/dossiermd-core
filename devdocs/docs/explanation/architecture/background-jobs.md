@@ -20,7 +20,7 @@ The worker is the same image as the API, started with a different command:
 arq app.worker.main.WorkerSettings
 ```
 
-[`WorkerSettings`](gh:app/worker/main.py#L2188) in `app/worker/main.py` lists two kinds of
+[`WorkerSettings`](gh:app/worker/main.py#L2151) in `app/worker/main.py` lists two kinds of
 function: **queued jobs**, which the API enqueues on demand, and **cron jobs**, which the worker
 runs on a schedule. Both come from one Redis-backed arq queue.
 
@@ -114,6 +114,7 @@ enqueues nothing. It ends a job whose process has stopped, and the person starts
 | Malware scanning | the file's `scan_status = pending` | `scan_file_job` | `scan_sweep`, every 2 minutes |
 | Exports, backups and archive imports | `export_jobs` row | `build_export_job` | `end_stale_exports_job`, every 5 minutes: a running job that has given no sign of life for 15 minutes fails, and an import's uploaded file is deleted |
 | Erasure | `erasure_requests` row | `erasure_wake` | `erasure_sweep`, every minute |
+| Deleting the stored file of a deleted or replaced row | `blob_deletes` row | none | `blob_delete_sweep`, every minute |
 
 The AI queue in [`app/services/ai_queue.py`](gh:app/services/ai_queue.py) claims rows with
 `FOR UPDATE SKIP LOCKED`, ordered by priority and age, so several workers can drain it without
@@ -168,9 +169,10 @@ The cron list is long; these are the groups. Times are UTC.
 - **Every few minutes:** `tick_reminders` (every 5 minutes) rolls recurring events forward and
   creates due notifications; `integrations_sync` (every 15 minutes) fans out one
   `sync_one_integration` per connection that is due; the AI queue and scan sweeps.
+- **Hourly:** `rollup_backfill` (at :45) rebuilds missing or outdated chart buckets.
 - **Nightly, 02:00 to 05:45:** an optional encrypted backup to object storage (only when it is
   configured) at 02:00, `nightly_reindex` at 03:00, `compact_measurements` at 03:30,
-  `rollup_backfill` at 03:45, catalogue updates, weather (when enabled), and the prune jobs that
+  catalogue updates, weather (when enabled), and the prune jobs that
   expire old audit rows, finished exports, idempotency keys, import staging, unfiled mail, email
   challenges and abandoned meal photos.
 - **Daily nudges:** teen record-handover reminders, caregiver adherence-drop alerts and refill

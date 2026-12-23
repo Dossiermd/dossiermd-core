@@ -199,7 +199,7 @@ fun MonthGrid(
     val byDay: Map<LocalDate, List<EventOut>> = remember(events, cells, hidePast, today, showReminders) {
         val map = HashMap<LocalDate, MutableList<EventOut>>()
         for (e in events) {
-            if (!showReminders && e.event_type in REMINDER_EVENT_TYPES) continue
+            if (!showReminders && isReminderEvent(e)) continue
             // Only the *active* (scheduled) occurrence expands across future days. Resolved
             // occurrences are history — show each once on its own date, or they'd duplicate.
             var occ = if (e.status == "scheduled") {
@@ -211,7 +211,7 @@ fun MonthGrid(
             }
             // Hide past reminder occurrences when the setting is on — keeps the calendar
             // forward-looking and stops daily nudges painting every elapsed day.
-            if (hidePast && e.event_type in REMINDER_EVENT_TYPES) {
+            if (hidePast && reminderLapses(e)) {
                 occ = occ.filter { !it.isBefore(today) }
             }
             for (d in occ) map.getOrPut(d) { mutableListOf() }.add(e)
@@ -350,7 +350,7 @@ fun MonthGrid(
                                 if (LocalRegimenEventDisplay.current(e).keptPrivate) "Kept private" else null,
                                 nameOf(e.member_id),
                                 e.event_type.replaceFirstChar { it.uppercase() },
-                                e.scheduled_time?.takeIf { it.isNotEmpty() }?.let { fmtTime(it) },
+                                eventTimeLabel(e),
                             ).joinToString(" · "),
                             onClick = { dayList = null; onEventClick(e) },
                             leading = { Dot(memberAccentColor(nameOf(e.member_id))) },
@@ -364,7 +364,7 @@ fun MonthGrid(
 
 /** A day's list in its cell's order: real events, then the collapsed routine nudges. */
 private fun dayListOrder(events: List<EventOut>): List<EventOut> =
-    events.filter { it.event_type !in REMINDER_EVENT_TYPES } + events.filter { it.event_type in REMINDER_EVENT_TYPES }
+    events.filterNot(::isReminderEvent) + events.filter(::isReminderEvent)
 
 @Composable
 private fun DayCell(
@@ -383,8 +383,8 @@ private fun DayCell(
     // Real events (appointments, tests, classes, vaccinations) render individually; the day's
     // routine dose/log nudges collapse into one chip below them, which takes one of the cell's
     // lines so the cell never grows.
-    val routine = dayEvents.filter { it.event_type in REMINDER_EVENT_TYPES }
-    val real = dayEvents.filter { it.event_type !in REMINDER_EVENT_TYPES }
+    val routine = dayEvents.filter(::isReminderEvent)
+    val real = dayEvents.filterNot(::isReminderEvent)
     val shown = real.take(if (routine.isNotEmpty()) CELL_ROWS - 1 else CELL_ROWS)
     val extra = real.size - shown.size
     BoxWithConstraints(

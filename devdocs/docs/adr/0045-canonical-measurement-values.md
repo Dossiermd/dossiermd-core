@@ -9,7 +9,7 @@ description: Why measurements store a canonical value beside the original, with 
 
 # ADR-0045: Canonical values are stored beside originals, with a versioned unit registry
 
-- **Status:** Accepted
+- **Status:** Accepted (the stored canonical value superseded by [ADR-0077](/adr/0077-canonical-values-are-derived-on-read))
 - **Date:** 2026-10-19
 - **Deciders:** Project maintainers
 
@@ -92,5 +92,5 @@ We store a canonical value beside every original, produced by one versioned regi
 - [`app/services/measurement_units.py`](gh:app/services/measurement_units.py): the registry, [`prepare_measurement_value`](gh:app/services/measurement_units.py#L510)
 - [`app/models/measurement.py`](gh:app/models/measurement.py): the canonical columns
 - [`migrations/versions/0001_core_baseline.py`](gh:migrations/versions/0001_core_baseline.py): the canonical columns (migration 0180 is squashed into the core baseline)
-- [`app/services/measurement_canonical_repair.py`](gh:app/services/measurement_canonical_repair.py): the backfill
+- `app/services/measurement_canonical_repair.py`: the backfill (removed by ADR-0077)
 - [`tests/test_measurement_canonical_storage.py`](gh:tests/test_measurement_canonical_storage.py), [`tests/test_measurement_canonical_writers.py`](gh:tests/test_measurement_canonical_writers.py), [`tests/test_measurement_canonical_readers.py`](gh:tests/test_measurement_canonical_readers.py)

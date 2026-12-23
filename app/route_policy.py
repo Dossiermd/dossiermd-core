@@ -5307,7 +5307,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                         phase="post-proof",
                         call_chain=(
                             "app.api.members.delete_member_photo",
-                            "app.services.file_scan.commit_and_purge",
                             "app.tasks.commit_and_run_followups",
                             "app.tasks.run_committed_followups",
                             "app.services.ai_queue.process_next_ai_job",
@@ -5335,7 +5334,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                         phase="post-proof",
                         call_chain=(
                             "app.api.members.delete_member_photo",
-                            "app.services.file_scan.commit_and_purge",
                             "app.tasks.commit_and_run_followups",
                             "app.tasks.run_committed_followups",
                             "app.services.ai_queue.process_next_ai_job",
@@ -61102,7 +61100,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                         phase="post-proof",
                         call_chain=(
                             "app.api.members.upload_member_photo",
-                            "app.services.file_scan.commit_and_purge",
                             "app.tasks.commit_and_run_followups",
                             "app.tasks.run_committed_followups",
                             "app.services.ai_queue.process_next_ai_job",
@@ -61130,7 +61127,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                         phase="post-proof",
                         call_chain=(
                             "app.api.members.upload_member_photo",
-                            "app.services.file_scan.commit_and_purge",
                             "app.tasks.commit_and_run_followups",
                             "app.tasks.run_committed_followups",
                             "app.services.ai_queue.process_next_ai_job",

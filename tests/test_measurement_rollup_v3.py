@@ -26,8 +26,8 @@ from app.services.measurement import (
     _RollupSample,
     rollup_stats,
 )
-from app.services.measurement_canonical_repair import REPAIR_PRINCIPAL
 from app.services.measurement_codec import ChunkSample
+from tests.measurement_helpers import ROLLUP_PRINCIPAL
 from tests.test_rollup_coverage import _auth, _ctx
 from tests.test_rollup_coverage import rclient as rclient
 
@@ -47,7 +47,7 @@ async def test_hub_partial_boundaries_match_canonical_interior(rclient, unit, va
     end = start + datetime.timedelta(days=30)
     times = [start + datetime.timedelta(minutes=15), start + datetime.timedelta(hours=1), end]
     async with db.SessionLocal() as s:
-        async with open_family_cipher(s, fid, REPAIR_PRINCIPAL, reason="hub fixture") as c:
+        async with open_family_cipher(s, fid, ROLLUP_PRINCIPAL, reason="hub fixture") as c:
             keys = set()
             for at in times:
                 if storage == "row":
@@ -81,14 +81,14 @@ async def test_hub_partial_boundaries_match_canonical_interior(rclient, unit, va
                 keys.add((mid, MetricType.blood_glucose, None, at.date()))
             await s.flush()
             await svc._refresh_rollups(
-                s, family_id=fid, cipher=c, keys=keys, principal=REPAIR_PRINCIPAL
+                s, family_id=fid, cipher=c, keys=keys, principal=ROLLUP_PRINCIPAL
             )
             context = ResolveContext(
                 session=s,
                 family_id=fid,
                 member_id=mid,
                 cipher=c,
-                principal=REPAIR_PRINCIPAL,
+                principal=ROLLUP_PRINCIPAL,
                 **hub_context_args(),
             )
             buckets, mixed = await window_buckets(
@@ -119,7 +119,7 @@ async def test_hub_boundary_cannot_hide_incompatible_samples(rclient, case):
     units = ["cups", "mmol/L"] if case == "unconvertible" else ["cups", "scoops"]
     async with db.SessionLocal() as s:
         async with open_family_cipher(
-            s, fid, REPAIR_PRINCIPAL, reason="mixed boundary fixture"
+            s, fid, ROLLUP_PRINCIPAL, reason="mixed boundary fixture"
         ) as c:
             for i, unit in enumerate(units):
                 at = start + datetime.timedelta(minutes=15, hours=i)
@@ -144,14 +144,14 @@ async def test_hub_boundary_cannot_hide_incompatible_samples(rclient, case):
                 family_id=fid,
                 cipher=c,
                 keys={(mid, metric, custom, AT.date())},
-                principal=REPAIR_PRINCIPAL,
+                principal=ROLLUP_PRINCIPAL,
             )
             context = ResolveContext(
                 session=s,
                 family_id=fid,
                 member_id=mid,
                 cipher=c,
-                principal=REPAIR_PRINCIPAL,
+                principal=ROLLUP_PRINCIPAL,
                 **hub_context_args(),
             )
             end = start + datetime.timedelta(days=30)
@@ -175,7 +175,7 @@ async def test_hub_checks_only_buckets_inside_window(rclient, hour, inside):
     _, family, member = await _ctx(rclient, f"hub-trim-{uuid.uuid4().hex}@example.com")
     fid, mid = uuid.UUID(family), uuid.UUID(member)
     async with db.SessionLocal() as s:
-        async with open_family_cipher(s, fid, REPAIR_PRINCIPAL, reason="hub trim fixture") as c:
+        async with open_family_cipher(s, fid, ROLLUP_PRINCIPAL, reason="hub trim fixture") as c:
             row = MeasurementDailyRollup(
                 id=uuid.uuid4(),
                 family_id=fid,
@@ -197,7 +197,7 @@ async def test_hub_checks_only_buckets_inside_window(rclient, hour, inside):
                 family_id=fid,
                 member_id=mid,
                 cipher=c,
-                principal=REPAIR_PRINCIPAL,
+                principal=ROLLUP_PRINCIPAL,
                 **hub_context_args(),
             )
             win = Win(
@@ -225,7 +225,7 @@ async def test_hub_rejects_a_corrupt_bucket_only_inside_the_window(rclient, hour
     _, family, member = await _ctx(rclient, f"hub-corrupt-{uuid.uuid4().hex}@example.com")
     fid, mid = uuid.UUID(family), uuid.UUID(member)
     async with db.SessionLocal() as s:
-        async with open_family_cipher(s, fid, REPAIR_PRINCIPAL, reason="hub corrupt fixture") as c:
+        async with open_family_cipher(s, fid, ROLLUP_PRINCIPAL, reason="hub corrupt fixture") as c:
             row = MeasurementDailyRollup(
                 id=uuid.uuid4(),
                 family_id=fid,
@@ -247,7 +247,7 @@ async def test_hub_rejects_a_corrupt_bucket_only_inside_the_window(rclient, hour
                 family_id=fid,
                 member_id=mid,
                 cipher=c,
-                principal=REPAIR_PRINCIPAL,
+                principal=ROLLUP_PRINCIPAL,
                 **hub_context_args(),
             )
             win = Win(
@@ -286,7 +286,7 @@ def test_v3_canonical_histogram_does_not_multiply_input_scales():
     ]
     samples.append(sample(None, None, i=6, entered="cups", status="unconvertible"))
     p = _aggregate(samples)
-    assert (p["v"], p["count"], p["n_total"], p["excluded_unconvertible"]) == (3, 5, 6, 1)
+    assert (p["v"], p["count"], p["n_total"], p["excluded_unconvertible"]) == (4, 5, 6, 1)
     assert p["units"] == {"mmol/L": 5}
     assert p["input_units"] == {"mmol/L": 3, "mg/dL": 2, "cups": 1}
     assert p["sum"] == pytest.approx(37.9)
@@ -399,7 +399,7 @@ async def payloads(fid):
                 select(MeasurementDailyRollup).where(MeasurementDailyRollup.family_id == fid)
             )
         )
-        async with open_family_cipher(s, fid, REPAIR_PRINCIPAL, reason="rollup test") as c:
+        async with open_family_cipher(s, fid, ROLLUP_PRINCIPAL, reason="rollup test") as c:
             return {
                 (r.day, r.grain, r.hour): json.loads(
                     c.decrypt_str(r.payload_ciphertext, context=r.aad_context("payload_ciphertext"))
@@ -408,9 +408,7 @@ async def payloads(fid):
             }
 
 
-@pytest.mark.parametrize(
-    "storage", ["current-rows", "pending-rows", "v1-chunks", "v2-chunks", "invalidated-chunks"]
-)
+@pytest.mark.parametrize("storage", ["rows", "v1-chunks", "v2-chunks"])
 async def test_clinical_fixture_matches_inband_and_full_rebuild(rclient, storage):
     _, family, member = await _ctx(rclient, f"rollup-{uuid.uuid4().hex}@example.com")
     fid, mid = uuid.UUID(family), uuid.UUID(member)
@@ -419,7 +417,7 @@ async def test_clinical_fixture_matches_inband_and_full_rebuild(rclient, storage
     )["readings"]
     keys = set()
     async with db.SessionLocal() as s:
-        async with open_family_cipher(s, fid, REPAIR_PRINCIPAL, reason="rollup fixture") as c:
+        async with open_family_cipher(s, fid, ROLLUP_PRINCIPAL, reason="rollup fixture") as c:
             for reading in readings:
                 at = datetime.datetime.fromisoformat(reading["measured_at"]).astimezone(
                     datetime.UTC
@@ -449,20 +447,6 @@ async def test_clinical_fixture_matches_inband_and_full_rebuild(rclient, storage
                             zstandard.ZstdCompressor().compress(json.dumps(doc).encode()),
                             context=row.aad_context("payload_ciphertext"),
                         )
-                        row.canonical_version = None
-                    elif storage == "invalidated-chunks":
-                        row.canonical_version = 0
-                        invalid = replace(
-                            svc.decode_chunk(c, row)[0],
-                            canonical_value=None,
-                            canonical_value2=None,
-                            canonical_unit=None,
-                            canonical_status="unconvertible",
-                        )
-                        row.payload_ciphertext = c.encrypt(
-                            svc.pack_samples([invalid]),
-                            context=row.aad_context("payload_ciphertext"),
-                        )
                 else:
                     row = Measurement(
                         id=uuid.uuid4(),
@@ -480,14 +464,11 @@ async def test_clinical_fixture_matches_inband_and_full_rebuild(rclient, storage
                         reading=MeasurementValue(reading["value"], None, None),
                         mode="archive",
                     )
-                    if storage == "pending-rows":
-                        row.canonical_status, row.canonical_version = "pending", None
-                        row.canonical_value_ciphertext, row.canonical_unit = None, None
                 s.add(row)
                 keys.add((mid, MetricType.blood_glucose, None, svc._rollup_day(at)))
             await s.flush()
             await svc._refresh_rollups(
-                s, family_id=fid, cipher=c, keys=keys, principal=REPAIR_PRINCIPAL
+                s, family_id=fid, cipher=c, keys=keys, principal=ROLLUP_PRINCIPAL
             )
         await s.commit()
     originals = await primary_snapshot(fid)
@@ -504,7 +485,7 @@ async def test_clinical_fixture_matches_inband_and_full_rebuild(rclient, storage
         p["m2"] + p["count"] * (rollup_stats(p)["mean"] - mean) ** 2 for p in hours
     ) == pytest.approx(day["m2"])
     async with db.SessionLocal() as s:
-        await svc.backfill_rollups(s, fid, REPAIR_PRINCIPAL)
+        await svc.backfill_rollups(s, fid, ROLLUP_PRINCIPAL)
     assert await payloads(fid) == before
     assert await primary_snapshot(fid) == originals
 
@@ -513,7 +494,7 @@ async def test_row_wins_before_canonical_inclusion_and_microseconds_remain_disti
     _, family, member = await _ctx(rclient, "v3-row-wins@example.com")
     fid, mid = uuid.UUID(family), uuid.UUID(member)
     async with db.SessionLocal() as s:
-        async with open_family_cipher(s, fid, REPAIR_PRINCIPAL, reason="rollup fixture") as c:
+        async with open_family_cipher(s, fid, ROLLUP_PRINCIPAL, reason="rollup fixture") as c:
             chunk = MeasurementChunk(
                 id=uuid.uuid4(),
                 family_id=fid,
@@ -527,21 +508,11 @@ async def test_row_wins_before_canonical_inclusion_and_microseconds_remain_disti
                 count=1,
                 payload_ciphertext=b"",
             )
-            # A terminal unconvertible winning row must suppress a ready chunk at the same identity.
+            # A winning row outside the hard bounds must suppress a ready chunk at the same identity.
             svc.write_measurement_value(
                 c,
                 chunk,
-                samples=[
-                    ChunkSample(
-                        AT,
-                        90.091,
-                        None,
-                        canonical_value=5,
-                        canonical_unit="mmol/L",
-                        canonical_status="ready",
-                        canonical_version=1,
-                    )
-                ],
+                samples=[ChunkSample(AT, 90.091, None)],
                 mode="archive",
             )
             row = Measurement(
@@ -555,10 +526,8 @@ async def test_row_wins_before_canonical_inclusion_and_microseconds_remain_disti
                 value_ciphertext=b"",
             )
             svc.write_measurement_value(
-                c, row, reading=MeasurementValue(90.091, None, None), mode="archive"
+                c, row, reading=MeasurementValue(99999, None, None), mode="archive"
             )
-            row.canonical_status = "unconvertible"
-            row.canonical_value_ciphertext = row.canonical_unit = None
             other = Measurement(
                 id=uuid.uuid4(),
                 family_id=fid,
@@ -577,7 +546,7 @@ async def test_row_wins_before_canonical_inclusion_and_microseconds_remain_disti
                 family_id=fid,
                 cipher=c,
                 keys={(mid, MetricType.blood_glucose, None, AT.date())},
-                principal=REPAIR_PRINCIPAL,
+                principal=ROLLUP_PRINCIPAL,
             )
         await s.commit()
     for p in (await payloads(fid)).values():
@@ -602,7 +571,7 @@ async def test_numeric_consumers_refuse_unrepresentable_buckets(rclient, kind):
         else {**valid, "v": 2}
     )
     async with db.SessionLocal() as s:
-        async with open_family_cipher(s, fid, REPAIR_PRINCIPAL, reason="guard fixture") as c:
+        async with open_family_cipher(s, fid, ROLLUP_PRINCIPAL, reason="guard fixture") as c:
             for i, p in enumerate([valid, bad]):
                 r = MeasurementDailyRollup(
                     id=uuid.uuid4(),
@@ -641,12 +610,12 @@ async def test_numeric_consumers_refuse_unrepresentable_buckets(rclient, kind):
             "no_convertible_values" if kind == "excluded" else "mixed_custom_units"
         )
     async with db.SessionLocal() as s:
-        async with open_family_cipher(s, fid, REPAIR_PRINCIPAL, reason="hub guard") as c:
+        async with open_family_cipher(s, fid, ROLLUP_PRINCIPAL, reason="hub guard") as c:
             ctx = ResolveContext(
                 session=s,
                 family_id=fid,
                 member_id=mid,
-                principal=REPAIR_PRINCIPAL,
+                principal=ROLLUP_PRINCIPAL,
                 cipher=c,
                 **hub_context_args(),
             )
@@ -706,7 +675,7 @@ async def test_exclusion_only_hours_are_rebuilt_and_coverage_is_processed(rclien
     token, family, member = await _ctx(rclient, "v3-all-excluded@example.com")
     fid, mid = uuid.UUID(family), uuid.UUID(member)
     async with db.SessionLocal() as s:
-        async with open_family_cipher(s, fid, REPAIR_PRINCIPAL, reason="excluded fixture") as c:
+        async with open_family_cipher(s, fid, ROLLUP_PRINCIPAL, reason="excluded fixture") as c:
             row = Measurement(
                 id=uuid.uuid4(),
                 family_id=fid,
@@ -724,7 +693,7 @@ async def test_exclusion_only_hours_are_rebuilt_and_coverage_is_processed(rclien
         await svc.mark_rollups_stale(s, fid)
         await s.commit()
     async with db.SessionLocal() as s:
-        await svc.backfill_rollups(s, fid, REPAIR_PRINCIPAL)
+        await svc.backfill_rollups(s, fid, ROLLUP_PRINCIPAL)
     got = await payloads(fid)
     assert len(got) == 2
     for p in got.values():

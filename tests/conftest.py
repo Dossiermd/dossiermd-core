@@ -266,6 +266,7 @@ _TABLES = [
     "idempotency_keys",
     "erasure_requests",
     "erasure_side_effects",
+    "blob_deletes",
     "erasure_ledger_entries",
     "erasure_ledger_checkpoints",
     "restore_replays",
@@ -373,6 +374,19 @@ def _enforce_sqlite_fks(engine) -> None:
         cursor.close()
 
 
+def _add_sqlite_translate(engine) -> None:  # noqa: ANN001
+    """PostgreSQL's ``translate``, which SQLite lacks: map characters one to one and delete
+    those with no counterpart. The exercise search folds names with it."""
+
+    def translate(value: str | None, chars: str, replacements: str) -> str | None:
+        n = len(replacements)
+        return value and value.translate(str.maketrans(chars[:n], replacements, chars[n:]))
+
+    @event.listens_for(engine.sync_engine, "connect")
+    def _translate(dbapi_conn, _record):  # pragma: no cover - trivial
+        dbapi_conn.create_function("translate", 3, translate, deterministic=True)
+
+
 _INVITATION_PATHS = frozenset(
     {
         "/invitations/lookup",
@@ -444,6 +458,7 @@ async def _sqlite_engine(db_file=None):
         poolclass=StaticPool,
     )
     _enforce_sqlite_fks(engine)
+    _add_sqlite_translate(engine)
     if db_file is not None:
         # create_all runs each CREATE as its own autocommit, so a file database fsyncs ~530
         # times per test (1.4 s idle, 4 s on a busy disk; 0.2 s in memory). These files are
@@ -681,7 +696,6 @@ def tick_reminders():
         from app.models.family import Family
         from app.security.principal import Principal
         from app.services.schedule import (
-            SELF_LOG_REMINDER_TYPES,
             advance_due_reminders,
             generate_due_reminders,
             generate_teen_handover_nudges,
@@ -693,7 +707,7 @@ def tick_reminders():
             family_ids = list((await session.execute(select(Family.id))).scalars())
         for fid in family_ids:
             async with _db.SessionLocal() as session:
-                await advance_due_reminders(session, fid, today, SELF_LOG_REMINDER_TYPES, now=now)
+                await advance_due_reminders(session, fid, today, now=now)
                 await generate_due_reminders(
                     session, fid, today, Principal.worker("reminders"), now=now
                 )

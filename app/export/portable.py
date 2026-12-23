@@ -165,7 +165,10 @@ from app.services.measurement import (
     explode_chunk,
     mark_rollups_stale,
 )
-from app.services.measurement_units import measurement_registry_descriptor
+from app.services.measurement_units import (
+    MEASUREMENT_REGISTRY_VERSION,
+    measurement_registry_descriptor,
+)
 from app.services.nutrient_interpretation import NUTRIENT_UPPER_LIMITS, UPPER_LIMIT_VERSION
 from app.services.nutrition import decrypt_food
 from app.services.output_encoding import ZipNames
@@ -1555,7 +1558,7 @@ async def _collect(
                 }
             )
 
-        from app.services.schedule import decrypt_event
+        from app.services.schedule import decrypt_event, is_reminder_event
 
         for ev in events:
             # Supplement reminders are a derived layer tied to a supplement; the
@@ -1579,6 +1582,7 @@ async def _collect(
                     ),
                     "exclude_from_processing": ev.exclude_from_processing,
                     "event_type": ev.event_type.value,
+                    "is_reminder": is_reminder_event(ev),
                     "metric_type": ev.metric_type.value if ev.metric_type else None,
                     "custom_metric": ev.custom_metric,
                     "scheduled_for": ev.scheduled_for.isoformat(),
@@ -3862,7 +3866,7 @@ async def apply_portable_import(
                         "canonical_value2": None,
                         "canonical_unit": None,
                         "canonical_status": "unconvertible",
-                        "canonical_version": measurement.canonical_version,
+                        "canonical_version": MEASUREMENT_REGISTRY_VERSION,
                     }
                 canonical_mismatches += any(
                     value != expected[key] for key, value in supplied.items()
@@ -4300,6 +4304,9 @@ async def apply_portable_import(
                 treatment_cycle_id=treatment_cycle_id,
                 exclude_from_processing=private,
                 event_type=EventType(ev["event_type"]),
+                is_reminder=(
+                    ev["event_type"] == EventType.other.value and bool(ev.get("is_reminder"))
+                ),
                 metric_type=_enum(MetricType, ev.get("metric_type")),
                 custom_metric=(
                     blind_if_strict(cipher, "custom_metric", raw_ev_cm) if raw_ev_cm else None

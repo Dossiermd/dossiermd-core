@@ -58,7 +58,6 @@ from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.services.instance_settings import get_demo_state
 from app.services.measurement import (
-    _chunk_samples,
     _chunks_available,
     _measurement_chunk_sample,
     _rollup_day,
@@ -324,7 +323,7 @@ async def _compact_group(
                     merged.append(sample)
                 taken_chunk_us: set[int] = set()
                 for sib in siblings:
-                    for sample in _chunk_samples(cipher, sib):
+                    for sample in decode_chunk(cipher, sib):
                         us = _utc_us(sample.measured_at)
                         if us in row_us or us in taken_chunk_us:
                             continue

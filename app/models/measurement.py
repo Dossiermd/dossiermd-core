@@ -19,7 +19,6 @@ import uuid
 
 from sqlalchemy import (
     Boolean,
-    CheckConstraint,
     Date,
     DateTime,
     Enum,
@@ -111,8 +110,10 @@ def promoted_metric_for(custom_metric: str | None) -> MetricType | None:
 class Measurement(UUIDPrimaryKey, Timestamps, Base):
     __tablename__ = "measurements"
 
-    # family_id, member_id and metric_type have no index of their own: see __table_args__.
-    family_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("families.id", ondelete="CASCADE"))
+    family_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("families.id", ondelete="CASCADE"), index=True
+    )
+    # member_id and metric_type have no index of their own: see __table_args__.
     member_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("family_members.id", ondelete="CASCADE")
     )
@@ -165,37 +166,16 @@ class Measurement(UUIDPrimaryKey, Timestamps, Base):
     # --- Tier 1: encrypted readings -----------------------------------------
     value_ciphertext: Mapped[bytes] = mapped_column(LargeBinary)  # JSON {value, value2}
     notes_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
-    canonical_value_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
-    canonical_unit: Mapped[str | None] = mapped_column(String(20), default=None)
-    canonical_version: Mapped[int | None] = mapped_column(Integer, default=None)
-    canonical_status: Mapped[str] = mapped_column(
-        String(20), default="pending", server_default="pending"
-    )
 
     __table_args__ = (
         # The series read path: WHERE member_id AND metric_type ORDER BY measured_at —
         # one composite serves filter + ordering, and its first column every read (and the
         # delete cascade) by person alone.
         Index("ix_measurements_member_metric_time", "member_id", "metric_type", "measured_at"),
-        # Its first column also serves every read (and the delete cascade) by family alone.
-        Index(
-            "ix_measurements_canonical_candidates",
-            "family_id",
-            "canonical_status",
-            "canonical_version",
-            "id",
-        ),
-        CheckConstraint(
-            "canonical_status IN ('pending','ready','unconvertible','custom')",
-            name="ck_measurements_canonical_status",
-        ),
     )
 
     def aad_context(self, column: str) -> bytes:
         return field_aad("measurement", self.id, column)
-
-    def canonical_aad_context(self, column: str) -> bytes:
-        return field_aad("measurement_canonical", self.id, column)
 
 
 class MeasurementDailyRollup(UUIDPrimaryKey, Timestamps, Base):
@@ -344,7 +324,6 @@ class MeasurementChunk(UUIDPrimaryKey, Timestamps, Base):
     start_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))  # first, incl.
     end_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))  # last, incl.
     count: Mapped[int] = mapped_column(Integer)
-    canonical_version: Mapped[int | None] = mapped_column(Integer, default=None)
 
     # --- Tier 1: the packed samples ------------------------------------------
     payload_ciphertext: Mapped[bytes] = deferred(mapped_column(LargeBinary))
@@ -354,7 +333,6 @@ class MeasurementChunk(UUIDPrimaryKey, Timestamps, Base):
         # minimal (plus the family_id FK index) — chunk rows are ~500x rarer than the
         # measurement rows they replace.
         Index("ix_measurement_chunks_member_metric_day", "member_id", "metric_type", "day"),
-        Index("ix_measurement_chunks_canonical_candidates", "family_id", "canonical_version", "id"),
     )
 
     def aad_context(self, column: str) -> bytes:

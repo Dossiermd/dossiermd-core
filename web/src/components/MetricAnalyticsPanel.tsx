@@ -607,7 +607,9 @@ function Insights({
     const dia = s.value2?.mean != null ? Math.round(s.value2.mean) : null;
     // The category needs a window-mean verdict from the server (enough paired readings).
     const meanReady = (s.verdicts ?? []).some((v) => v.basis === "window_mean");
-    const cat = dia != null ? bpCategory(sys, dia) : null;
+    // The stages are adults' cut-points: for someone under 18 the summary carries no share below
+    // them, and then there is no category either.
+    const cat = dia != null && s.bp_below_stage1 ? bpCategory(sys, dia) : null;
     const below = !sparse ? s.bp_below_stage1?.percentage ?? null : null;
     return (
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">

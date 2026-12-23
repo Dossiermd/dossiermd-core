@@ -37,6 +37,7 @@ from app.security.boundary import open_family_cipher
 from app.security.envelope import ENVELOPE_VERSION, FamilyCipher, generate_dek
 from app.security.principal import Principal
 from tests.account_acceptance import valid_acceptance
+from tests.measurement_helpers import derived_pair
 
 PW = "correct horse battery staple"
 
@@ -116,11 +117,6 @@ async def _make_measurement(fid: uuid.UUID, value: float) -> uuid.UUID:
                 json.dumps({"value": value, "value2": None}),
                 context=m.aad_context("value_ciphertext"),
             )
-            m.canonical_value_ciphertext = c.encrypt_str(
-                json.dumps({"value": value, "value2": None}),
-                context=m.canonical_aad_context("canonical_value_ciphertext"),
-            )
-            m.canonical_status, m.canonical_unit, m.canonical_version = "ready", "kg", 1
         await s.commit()
         return m.id
 
@@ -450,22 +446,11 @@ async def test_rotate_family_dek_reencrypts_all_fields(client):
             old_cipher.decrypt(rec.title_ciphertext, context=rec.aad_context("title_ciphertext"))
         m = await s.get(Measurement, meas_id)
         new_cipher = FamilyCipher(family_id=str(fid), _dek=new_dek)
-        assert json.loads(
-            new_cipher.decrypt_str(
-                m.canonical_value_ciphertext,
-                context=m.canonical_aad_context("canonical_value_ciphertext"),
-            )
-        ) == {"value": 72.5, "value2": None}
-        assert (m.canonical_status, m.canonical_unit, m.canonical_version) == ("ready", "kg", 1)
+        assert derived_pair(new_cipher, m) == {"value": 72.5, "value2": None}
         with pytest.raises(InvalidTag):
-            old_cipher.decrypt(
-                m.canonical_value_ciphertext,
-                context=m.canonical_aad_context("canonical_value_ciphertext"),
-            )
+            old_cipher.decrypt(m.value_ciphertext, context=m.aad_context("value_ciphertext"))
         with pytest.raises(InvalidTag):
-            new_cipher.decrypt(
-                m.canonical_value_ciphertext, context=m.aad_context("canonical_value_ciphertext")
-            )
+            new_cipher.decrypt(m.value_ciphertext, context=m.aad_context("notes_ciphertext"))
 
     # The NEW recovery phrase reconstructs the NEW DEK (recovery wrap is consistent).
     recovered = await recovery_mod.unwrap_dek_async(
@@ -483,6 +468,7 @@ async def test_rotate_family_dek_reencrypts_fs_offloaded_blob(client, tmp_path, 
     import datetime as _dt
 
     import app.db as _db
+    from app.models.blob_delete import BlobDelete
     from app.models.document import Document, DocumentType, ParseStatus
     from app.security.kms import get_kms
     from app.security.rotation import purge_rotation_blobs, rotate_family_dek
@@ -491,6 +477,7 @@ async def test_rotate_family_dek_reencrypts_fs_offloaded_blob(client, tmp_path, 
     store = FsBlobStore(str(tmp_path))
     # Route rotation's blob reads/writes/deletes to our tmp fs store (default harness is "db").
     monkeypatch.setattr("app.security.rotation.get_blob_store", lambda: store)
+    monkeypatch.setattr("app.services.blob_mutation.blob_store_for", lambda backend: store)
 
     body = await _register(client, "fsrotate@example.com")
     fid = await _unit_id(client, body["access_token"])
@@ -527,6 +514,10 @@ async def test_rotate_family_dek_reencrypts_fs_offloaded_blob(client, tmp_path, 
     async with _db.SessionLocal() as s:
         await rotate_family_dek(s, fid, Principal.worker("test"))
         await s.commit()
+        # A command stopped right here, or a store that refuses, loses nothing: the old file is
+        # queued by the rotation's own transaction and the worker deletes it.
+        queued = list(await s.scalars(select(BlobDelete)))
+        assert [(row.backend, row.ref) for row in queued] == [(BACKEND_FS, old_ref)]
         purged = await purge_rotation_blobs(s)
     assert purged == 1  # the superseded old ref was deleted post-commit
 
@@ -667,8 +658,8 @@ async def test_rotate_family_dek_reads_large_columns_one_row_at_a_time(client, m
             event.remove(engine, "before_cursor_execute", record)
         await s.commit()
     assert len(reads) == 5 and all("WHERE documents.id = ?" in sql for sql in reads)
-    # Five readings hold two encrypted fields each, and five documents one.
-    assert reasons[-1].startswith("family DEK rotated: 15 fields re-encrypted")
+    # Five readings and five documents hold one encrypted field each.
+    assert reasons[-1].startswith("family DEK rotated: 10 fields re-encrypted")
 
     for n, reading in enumerate(readings):
         assert await _read_measurement_value(fid, reading) == 60.0 + n
@@ -691,6 +682,18 @@ async def test_rotate_family_dek_missing_family_raises(client):
     async with _db.SessionLocal() as s:
         with pytest.raises(LookupError):
             await rotate_family_dek(s, uuid.uuid4(), Principal.worker("test"))
+
+
+@pytest.mark.asyncio
+async def test_rotate_family_dek_refuses_a_zero_standing_key_family(client):
+    import app.db as _db
+    from app.security.rotation import rotate_family_dek
+    from tests.test_tno_opaque_auth import _opaque_register_helper
+
+    reg = await _opaque_register_helper(client, email="rotate-v3@example.com", password=PW)
+    async with _db.SessionLocal() as s:
+        with pytest.raises(RuntimeError, match="not supported for Zero-Standing-Key"):
+            await rotate_family_dek(s, reg["family_id"], Principal.worker("test"))
 
 
 @pytest.mark.asyncio

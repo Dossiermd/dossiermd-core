@@ -722,7 +722,10 @@ item says what does not work or is simplified and, where there is one, the worka
 - When a cloud connection covers a kind of reading, matching phone readings after the coverage
   start are skipped. Connecting never deletes earlier rows, and old readings from different
   sources are not de-duplicated. The connection card lists every kind it might cover. Daily totals
-  that mix sources, LibreLinkUp pulls on the phone and glucose broadcasts are never skipped. A
+  that mix sources, LibreLinkUp pulls on the phone and glucose broadcasts are never skipped. When the
+  phone and a cloud connection both report a day's steps or calories, the day's total counts the
+  cloud connection only ([ADR-0076](/adr/0076-one-source-per-day-for-totals)). A total you type in
+  yourself is still added on top. A
   connection revoked after a successful pull can keep phone readings of its kinds skipped for up to
   the 90-day window. When a pull skips a malformed row, phone copies of that kind are accepted until
   a pull that reads every row. Later pulls read only recent days, so phone copies from the rest of
@@ -1010,7 +1013,7 @@ item says what does not work or is simplified and, where there is one, the worka
 - The vector indexes for the assistant's document index are created by the database migrations
   only. A database built another way lacks them until you create them.
 - The audit log table is not partitioned. Its size is bounded by retention.
-- The first nightly runs on a large existing installation rebuild chart summaries for many
+- The first hourly runs on a large existing installation rebuild chart summaries for many
   families, capped by `DM_ROLLUP_BACKFILL_MAX_FAMILIES`. Watch the first runs.
 - Outgoing email is sent from the process that needs it, with no durable outbox. A send whose
   outcome is unknown is never repeated.

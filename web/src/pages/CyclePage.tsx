@@ -34,6 +34,7 @@ import { TimeRangeChips } from "@/components/TimeRangeChips";
 import { FormError } from "@/components/ui/form-error";
 import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
 import { api, ApiError, sessionEpoch } from "@/lib/api";
+import { eventTimeLabel, eventTimezone } from "@/lib/eventActions";
 import { historyWindow } from "@/lib/historyPage";
 import { RequireFlag } from "@/lib/featureFlags";
 import { useDoIntent } from "@/lib/intent";
@@ -69,7 +70,7 @@ import {
 } from "@/lib/cycle";
 import type { CycleLog, Measurement } from "@/lib/types";
 import { metricValueOrNull, tidyNumber } from "@/lib/units";
-import { parseNumber, formatDecimalInput, cn, formatClock, formatDate, tempUnitLabel } from "@/lib/utils";
+import { parseNumber, formatDecimalInput, cn, formatDate, tempUnitLabel } from "@/lib/utils";
 import { useUnit } from "@/providers/UnitProvider";
 
 const MARK_STYLE: Record<Exclude<DayMark, null>, { dot: string; tint: string; label: string }> = {
@@ -1024,7 +1025,7 @@ function CycleInsights({ stats }: { stats: CycleStats }) {
  *  self-clears once you've logged that day (decoupled, like the sleep reminder). */
 function CycleReminderCard({ familyId, memberId }: { familyId: string; memberId: string }) {
   const errorId = `event-create-error-${useId()}`;
-  const formatContext = useFormatPreferences();
+  useFormatPreferences();
   const qc = useQueryClient();
   const [time, setTime] = useState("20:00");
   const events = useQuery({
@@ -1048,6 +1049,7 @@ function CycleReminderCard({ familyId, memberId }: { familyId: string; memberId:
           title: "Log your cycle",
           scheduled_for: todayIso(),
           scheduled_time: time,
+          timezone: eventTimezone(time),
           recurrence_interval: 1,
           recurrence_unit: "day",
         });
@@ -1085,7 +1087,7 @@ function CycleReminderCard({ familyId, memberId }: { familyId: string; memberId:
               className="flex items-center justify-between gap-3 rounded-md border bg-card px-3 py-2"
             >
               <span className="text-sm">
-                Daily{r.scheduled_time ? ` at ${formatClock(r.scheduled_time, formatContext)}` : ""} — “Log your cycle”
+                Daily{r.scheduled_time ? ` at ${eventTimeLabel(r)}` : ""} — “Log your cycle”
               </span>
               <Button variant="ghost" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(r.id)}>
                 {remove.isPending && remove.variables === r.id && <Spinner className="size-4" />}

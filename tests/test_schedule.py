@@ -490,6 +490,7 @@ def test_next_occurrence_column_inventory_and_living_roll(remaining):
         "treatment_cycle_id": uuid.uuid4(),
         "exclude_from_processing": True,
         "event_type": EventType.assessment,
+        "is_reminder": True,
         "metric_type": MetricType.other,
         "custom_metric": "synthetic-series",
         "questionnaire_key": "phq9",

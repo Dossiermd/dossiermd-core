@@ -18,6 +18,7 @@ import {
   dailyTotals,
   formatMass,
   formatWater,
+  hydrationDailyMl,
   hydrationMl,
   isHydration,
   NUTRIENT_LABELS,
@@ -121,11 +122,7 @@ export function NutritionTrendsPage() {
     () =>
       days.map((d) => {
         const rows = hydration.filter((m) => isoDateInZone(Date.parse(m.measured_at), waterWindow?.tz ?? effectiveTimeZone()) === d.day);
-        const values = rows.map(hydrationMl).filter((v): v is number => v != null);
-        return {
-          date: d.day,
-          ml: rows.length > 0 && values.length === 0 ? null : values.reduce((s, v) => s + v, 0),
-        };
+        return { date: d.day, ml: rows.length > 0 ? hydrationDailyMl(rows) : 0 };
       }),
     [days, hydration, waterWindow?.tz],
   );

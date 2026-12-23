@@ -527,7 +527,7 @@ async def test_csv_builder_preserves_callers_transaction(pg_client):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("surface", ["csv", "archive"])
-@pytest.mark.parametrize("corruption", ["chunk", "canonical"])
+@pytest.mark.parametrize("corruption", ["chunk", "row"])
 async def test_csv_refuses_corruption_before_streaming_and_closes_spool(
     client, monkeypatch, corruption, surface
 ):
@@ -547,7 +547,7 @@ async def test_csv_refuses_corruption_before_streaming_and_closes_spool(
         async with open_family_cipher(
             session, uuid.UUID(family), Principal.worker("test"), reason="corruption fixture"
         ) as cipher:
-            if corruption == "canonical":
+            if corruption == "row":
                 row = Measurement(
                     id=uuid.uuid4(),
                     family_id=uuid.UUID(family),
@@ -560,7 +560,7 @@ async def test_csv_refuses_corruption_before_streaming_and_closes_spool(
                 write_measurement_value(
                     cipher, row, reading=MeasurementValue(90.091, None, None), mode="archive"
                 )
-                row.canonical_value_ciphertext = b"corrupt"
+                row.value_ciphertext = b"corrupt"
                 session.add(row)
             for i in range(2):
                 moment = at + datetime.timedelta(minutes=i + 1)
