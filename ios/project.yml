@@ -67,6 +67,8 @@ targets:
           - webcredentials:us.dossiermd.com
           - webcredentials:app.eu.dossiermd.com
           - webcredentials:app.us.dossiermd.com
+          - applinks:app.eu.dossiermd.com
+          - applinks:app.us.dossiermd.com
         com.apple.developer.healthkit: true
         com.apple.developer.healthkit.access: []
         # "Background Delivery" in Xcode's HealthKit capability: HKObserverQuery +
@@ -187,6 +189,8 @@ targets:
       - path: ../tests/fixtures/lab_reference_ranges_v1.json
         buildPhase: resources
       - path: ../tests/fixtures/recovery_escrow_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/reset_links_v1.json
         buildPhase: resources
       - path: ../tests/fixtures/outward_sharing_v1.json
         buildPhase: resources

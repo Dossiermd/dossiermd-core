@@ -995,7 +995,9 @@ internal fun AppRootContent(vm: MainViewModel, foregroundServices: Boolean = tru
         val signedIn = (vm.auth as? AuthState.LoggedIn)?.takeIf { !vm.locked || vm.keepsShellBehindLock }
         // ONE call site, locked or not: the shell must stay the same composition for the person to
         // come back to the screen and the text they left.
-        if (signedIn != null) LockableShell(hidden = vm.locked) {
+        // An opened reset link covers the app, the lock included: it reads nothing kept here.
+        val reset = PendingReset.link
+        if (signedIn != null) LockableShell(hidden = vm.locked || reset != null) {
             MainShell(vm, signedIn, foregroundServices)
             // One-time "informational only, not medical advice" gate, over everything
             // until acknowledged (recorded server-side, so it never reappears).
@@ -1003,7 +1005,8 @@ internal fun AppRootContent(vm: MainViewModel, foregroundServices: Boolean = tru
                 DisclaimerGate(vm)
             }
         }
-        if (vm.locked) LockScreen(vm)
+        if (reset != null) ResetPasswordScreen(vm, reset, onClose = PendingReset::close)
+        else if (vm.locked) LockScreen(vm)
         else when (vm.auth) {
             // A cold start that couldn't reach the server AND has no offline snapshot to
             // open instead: say so and offer a retry. Nothing has been signed out.

@@ -157,6 +157,21 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="dossiermd" android:host="oauth-callback" />
             </intent-filter>
+
+            <!-- Password reset links, on DossierMD's own servers only. A verified https link, never a
+                 custom scheme: another app could claim that and read the link's token. Android opens
+                 the app only once the server's /.well-known/assetlinks.json names this app; until
+                 then, and on a self-hosted server, the link opens in the browser. The hosts are
+                 ApiEnv.REGIONS; resetLinkFromUrl checks the whole address again. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="app.eu.dossiermd.com" />
+                <data android:host="app.us.dossiermd.com" />
+                <data android:path="/reset" />
+            </intent-filter>
         </activity>
 
         <!-- Serves downloaded document bytes to the system viewer via content:// URIs.

@@ -98,12 +98,8 @@ fun securityNoticeCopy(kind: String): Pair<String, String>? = when (kind) {
     else -> null
 }
 
-// TWIN: web SecurityCards.tsx ↔ iOS UI/AuthMessages.swift. [formattedDate] is already in the
-// account's format; this never decides how a date reads.
-const val RESET_HOLD_CANCEL = "Cancel reset"
+// TWIN: web SecurityCards.tsx ↔ iOS UI/AuthMessages.swift.
 const val RESET_HOLD_CANCEL_FAILED = "Could not cancel the reset."
-fun resetHoldBanner(formattedDate: String): String =
-    "A password reset is waiting. It takes effect on $formattedDate. If this wasn't you, cancel it."
 
 /** `detail.message` of the 403 a new device gets on a sensitive change.
  *  Only DossierMD's own refusal counts, and the server's sentence is shown as it came.

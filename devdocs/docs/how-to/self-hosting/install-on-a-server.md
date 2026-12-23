@@ -417,7 +417,8 @@ Each optional service starts when its name is in `COMPOSE_PROFILES` in `.env`, f
   It runs in profile `recovery` and stays off until `DM_RECOVERY_HSM_TOKEN`,
   `DM_RECOVERY_HSM_SEED` and real email are set. The proxy already passes
   `/recovery-hsm/public/` to it. The web app and the Android and iOS apps
-  start and finish recoveries through it; the phone apps start one from a pasted reset link.
+  start and finish recoveries through it; each starts one from a password-reset link.
+  On your own server the phone apps take the link pasted on their sign-in screen.
   See the [recovery service settings](../../reference/configuration.md#72-hour-recovery-service).
 
 ## Before real data goes in
