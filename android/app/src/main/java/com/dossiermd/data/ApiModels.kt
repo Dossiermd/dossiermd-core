@@ -2200,6 +2200,10 @@ data class CaregiverMemberRow(
     // New servers emit counts; old server/cache payloads have unknown assessment coverage.
     val supplements_assessed: Int? = null,
     val supplements_unassessed: Int? = null,
+    // The days supplement_adherence covers; the overview's own window when null.
+    val supplement_adherence_window_days: Int? = null,
+    val last_lab_on: String? = null,
+    val last_appointment_on: String? = null,
 )
 
 data class CaregiverOverviewOut(

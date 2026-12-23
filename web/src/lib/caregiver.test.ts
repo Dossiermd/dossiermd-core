@@ -4,9 +4,14 @@ import {
   caregiverAdherenceValue,
   caregiverCanAddPerson,
   caregiverCoverageLine,
+  caregiverIsSolo,
+  caregiverLastRecorded,
   caregiverPercentCaption,
   caregiverScreens,
+  caregiverSoloNote,
   caregiverStatus,
+  caregiverUntrackedNote,
+  caregiverUntrackedTitle,
   caregiverWindowLabel,
 } from "@/lib/caregiver";
 import { soloMembers, soloUsers } from "@/lib/solo";
@@ -149,6 +154,25 @@ describe("caregiver coverage twins", () => {
     expect(caregiverAdherenceValue(1)).toBe("100%");
     expect(caregiverAdherenceValue(null)).toBe("—");
     expect(caregiverAdherenceValue(undefined)).toBe("—");
+  });
+});
+
+// ↔ Android CaregiverScreenTest.kt ↔ iOS CaregiverScreenTests.swift.
+describe("caregiver overview copy", () => {
+  it("is the same on every client", () => {
+    expect(caregiverUntrackedTitle).toBe("No tracking data yet");
+    expect(caregiverUntrackedNote).toBe("No appointments, recent lab results or regimen on record yet.");
+    expect(caregiverSoloNote).toBe("Caregiver overview brings together the people you help care for.");
+    expect(caregiverLastRecorded("3 May", "1 Apr")).toBe("Last lab result 3 May · Last appointment 1 Apr");
+    expect(caregiverLastRecorded("3 May", null)).toBe("Last lab result 3 May");
+    expect(caregiverLastRecorded(null, "1 Apr")).toBe("Last appointment 1 Apr");
+    expect(caregiverLastRecorded(null, null)).toBeNull();
+  });
+
+  it("is solo only when nobody else is in the overview", () => {
+    expect(caregiverIsSolo([])).toBe(true);
+    expect(caregiverIsSolo([{ is_self: true }])).toBe(true);
+    expect(caregiverIsSolo([{ is_self: true }, { is_self: false }])).toBe(false);
   });
 });
 

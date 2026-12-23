@@ -78,6 +78,16 @@ def overdue_events(today: datetime.date) -> ColumnElement[bool]:
     )
 
 
+def overdue_appointments(today: datetime.date) -> ColumnElement[bool]:
+    """The one definition of an overdue appointment: the caregiver overview, its weekly email
+    and the web Home signals all use it. TWIN: web/src/lib/signals.ts ``APPOINTMENT_TYPES``."""
+    return and_(
+        CalendarEvent.status == EventStatus.scheduled,
+        CalendarEvent.scheduled_for < today,
+        CalendarEvent.event_type.in_(APPOINTMENT_TYPES),
+    )
+
+
 def upcoming_events(today: datetime.date) -> ColumnElement[bool]:
     return and_(
         CalendarEvent.status == EventStatus.scheduled,

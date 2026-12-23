@@ -8,6 +8,7 @@ import {
   LAB_WINDOW_DAYS,
   MEASUREMENT_WINDOW_DAYS,
   MIN_SERIES_READINGS,
+  overdueEvents,
   signalCoverage,
   shiftDate,
   signalsSince,
@@ -824,8 +825,17 @@ describe("signalCoverage — what the sweep could actually check", () => {
     expect(MIN_SERIES_READINGS).toBe(3);
     expect(LAB_WINDOW_DAYS).toBe(120);
     expect(MEASUREMENT_WINDOW_DAYS).toBe(14);
-    // The existing list, deliberately unchanged here (the dead "procedure" type is E2, deferred).
-    expect([...APPOINTMENT_TYPES]).toEqual(["appointment", "test", "vaccination", "procedure"]);
+  });
+
+  // The server half is tests/test_caregiver_coverage.py `test_only_appointments_are_overdue`.
+  it("calls the same events overdue as the caregiver overview", () => {
+    const overdue = (event_type: string) =>
+      overdueEvents(base({ events: [event({ event_type, scheduled_for: day(3) } as never)] }), () => "Robin").length;
+    for (const type of ["appointment", "test", "screening", "vaccination", "treatment", "review"]) {
+      expect(overdue(type), type).toBe(1);
+    }
+    for (const type of ["class", "medication", "other", "measurement"]) expect(overdue(type), type).toBe(0);
+    expect(APPOINTMENT_TYPES).toHaveLength(6);
   });
 
   it("has no sources on an empty account", () => {

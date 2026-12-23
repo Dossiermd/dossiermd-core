@@ -203,9 +203,12 @@ export const LAB_WINDOW_DAYS = 120;
 export const MEASUREMENT_WINDOW_DAYS = 14;
 
 /** Event types that count as real appointments for the overdue/upcoming detectors. Daily
- *  self-log nudges (measurement/supplement/sleep/journal) roll themselves forward and are noise.
- *  ("procedure" is not an EventType — a known dead entry, left as-is.) */
-export const APPOINTMENT_TYPES: readonly string[] = ["appointment", "test", "vaccination", "procedure"];
+ *  self-log nudges (measurement/supplement/sleep/journal) roll themselves forward and are noise,
+ *  and a missed fitness class or an unspecified "other" event is not a missed visit.
+ *  TWIN: app/services/digest.py `APPOINTMENT_TYPES` (the caregiver overview and both digests). */
+export const APPOINTMENT_TYPES: readonly string[] = [
+  "appointment", "test", "screening", "vaccination", "treatment", "review",
+];
 
 // ── detectors ────────────────────────────────────────────────────────────────────────────────
 // Each returns Signals for one domain. Adding a domain = one function + a call in sweepSignals.
@@ -218,7 +221,7 @@ export function overdueEvents(input: SignalInput, name: (id: string) => string):
     if (e.status !== "scheduled" || e.scheduled_for >= now) continue;
     const late = dayDiff(now, e.scheduled_for);
     // Daily self-log nudges (measurement/supplement/sleep/journal) roll themselves forward and
-    // are noise here — only real appointments/tests/vaccinations count as overdue.
+    // are noise here — only APPOINTMENT_TYPES count as overdue.
     if (!APPOINTMENT_TYPES.includes(e.event_type)) continue;
     if (late < 1) continue;
     out.push({

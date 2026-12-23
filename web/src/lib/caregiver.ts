@@ -49,6 +49,23 @@ export const CAREGIVER_STATUS_LABEL: Readonly<Record<CaregiverStatus, string>> =
 
 export const caregiverPercentCaption = "Lowest assessed item";
 
+export const caregiverUntrackedTitle = "No tracking data yet";
+export const caregiverUntrackedNote = "No appointments, recent lab results or regimen on record yet.";
+export const caregiverSoloNote = "Caregiver overview brings together the people you help care for.";
+
+// Nobody but the signed-in person in the overview. Decided from the overview alone: the family's
+// plan and seats say who could be added, never who is there.
+export function caregiverIsSolo(rows: readonly Pick<CaregiverMemberRow, "is_self">[]): boolean {
+  return rows.every((m) => m.is_self);
+}
+
+// The newest lab result and attended appointment, from dates already formatted for the reader.
+// Null when there is neither: the server never says whether a private one exists.
+export function caregiverLastRecorded(lab: string | null, appointment: string | null): string | null {
+  const parts = [lab && `Last lab result ${lab}`, appointment && `Last appointment ${appointment}`].filter(Boolean);
+  return parts.length ? parts.join(" · ") : null;
+}
+
 export function caregiverCoverageLine(m: CaregiverCoverage): string {
   const tracked = m.supplements_tracked;
   const items = tracked === 1 ? "item" : "items";

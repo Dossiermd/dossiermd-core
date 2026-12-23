@@ -26,6 +26,20 @@ fun caregiverStatusLabel(status: String): String = when (status) {
 
 const val caregiverPercentCaption = "Lowest assessed item"
 
+const val caregiverUntrackedTitle = "No tracking data yet"
+const val caregiverUntrackedNote = "No appointments, recent lab results or regimen on record yet."
+const val caregiverSoloNote = "Caregiver overview brings together the people you help care for."
+
+// Nobody but the signed-in person in the overview. Decided from the overview alone: the family's
+// plan and seats say who could be added, never who is there.
+fun caregiverIsSolo(rows: List<CaregiverMemberRow>): Boolean = rows.all { it.is_self }
+
+// The newest lab result and attended appointment, from dates already formatted for the reader.
+// Null when there is neither: the server never says whether a private one exists.
+fun caregiverLastRecorded(lab: String?, appointment: String?): String? =
+    listOfNotNull(lab?.let { "Last lab result $it" }, appointment?.let { "Last appointment $it" })
+        .joinToString(" · ").ifEmpty { null }
+
 fun caregiverCoverageLine(m: CaregiverMemberRow): String {
     val tracked = m.supplements_tracked
     val items = if (tracked == 1) "item" else "items"

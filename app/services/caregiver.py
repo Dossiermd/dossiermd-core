@@ -20,7 +20,7 @@ from __future__ import annotations
 import datetime
 import uuid
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 from sqlalchemy.sql.elements import ColumnElement
@@ -34,11 +34,10 @@ from app.models.supplement import Supplement, SupplementIntake
 from app.schemas import CaregiverMemberRow, CaregiverOverviewOut, DoseSchedule
 from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
-from app.services.digest import overdue_events
+from app.services.digest import APPOINTMENT_TYPES, overdue_appointments
 from app.services.dose_schedule import effective_schedule
 from app.services.lab import decrypt_result, resolve_flag
 from app.services.private_egress import source_predicate
-from app.services.schedule import reminder_event_sql
 from app.services.supplement import (
     _active_days,
     compute_adherence,
@@ -67,11 +66,28 @@ _OVERVIEW_ADHERENCE_WINDOW = 14
 WIDEST_ADHERENCE_WINDOW = 28
 
 
+_STATUS_ORDER = ("attention", "review", "coverage", "clear", "untracked")
+
+
+def caregiver_status(row: CaregiverMemberRow) -> str:
+    """The status each client shows for a row, used here only to order the rows.
+    TWIN: web/src/lib/caregiver.ts ↔ Android ui/Caregiver.kt ↔ iOS UI/Caregiver.swift."""
+    if row.critical_labs_recent or row.overdue_reminders or row.supplements_behind:
+        return "attention"
+    if row.abnormal_labs_recent:
+        return "review"
+    if row.supplements_unassessed:
+        return "coverage"
+    if row.labs_recent or row.appointments_tracked or row.supplements_tracked:
+        return "clear"
+    return "untracked"
+
+
 def attention_events(family_id: uuid.UUID, today: datetime.date) -> ColumnElement[bool]:
     """The caregiver count and its dispatch guard discover the same overdue sources."""
     return and_(
         source_predicate("calendar_events", family_id=family_id),
-        overdue_events(today),
+        overdue_appointments(today),
         CalendarEvent.member_id.in_(
             select(FamilyMember.id).where(
                 FamilyMember.family_id == family_id, FamilyMember.is_deceased.is_(False)
@@ -200,17 +216,15 @@ async def caregiver_overview(
     member_ids = [m.id for m in members]
 
     # --- Tier-0 event counts (no key) ---
-    # Overdue = a scheduled, real appointment whose date has passed (self-log nudges self-roll
-    # and never legitimately sit "overdue", so they're excluded).
+    # Only appointments count (APPOINTMENT_TYPES): a logging nudge rolls itself forward, and a
+    # missed fitness class or an unspecified "other" event is not a missed visit.
     overdue_rows = (
         await session.execute(
             select(CalendarEvent.member_id, func.count())
             .where(
                 CalendarEvent.family_id == family_id,
                 CalendarEvent.member_id.in_(member_ids),
-                CalendarEvent.status == EventStatus.scheduled,
-                CalendarEvent.scheduled_for < today,
-                ~reminder_event_sql(),
+                overdue_appointments(today),
                 source_predicate("calendar_events", family_id=family_id),
             )
             .group_by(CalendarEvent.member_id)
@@ -227,7 +241,7 @@ async def caregiver_overview(
                 CalendarEvent.status == EventStatus.scheduled,
                 CalendarEvent.scheduled_for >= today,
                 CalendarEvent.scheduled_for <= today + datetime.timedelta(days=upcoming_days),
-                ~reminder_event_sql(),
+                CalendarEvent.event_type.in_(APPOINTMENT_TYPES),
                 source_predicate("calendar_events", family_id=family_id),
             )
             .group_by(CalendarEvent.member_id)
@@ -236,21 +250,32 @@ async def caregiver_overview(
     upcoming = {mid: n for mid, n in upcoming_rows}
 
     # Coverage: any real appointment on record (scheduled or completed, any date) — so a
-    # client can tell "nothing on record" from "nothing overdue".
+    # client can tell "nothing on record" from "nothing overdue". The last one attended rides
+    # along; a scheduled date that passed is overdue, not attended.
+    attended_on = case(
+        (
+            and_(
+                CalendarEvent.status == EventStatus.completed,
+                CalendarEvent.scheduled_for <= today,
+            ),
+            CalendarEvent.scheduled_for,
+        )
+    )
     tracked_rows = (
         await session.execute(
-            select(CalendarEvent.member_id, func.count())
+            select(CalendarEvent.member_id, func.count(), func.max(attended_on))
             .where(
                 CalendarEvent.family_id == family_id,
                 CalendarEvent.member_id.in_(member_ids),
                 CalendarEvent.status.in_((EventStatus.scheduled, EventStatus.completed)),
-                ~reminder_event_sql(),
+                CalendarEvent.event_type.in_(APPOINTMENT_TYPES),
                 source_predicate("calendar_events", family_id=family_id),
             )
             .group_by(CalendarEvent.member_id)
         )
     ).all()
-    appointments_tracked = {mid: n for mid, n in tracked_rows}
+    appointments_tracked = {mid: n for mid, n, _ in tracked_rows}
+    last_appointment = {mid: day for mid, _, day in tracked_rows}
 
     # --- Tier-0 supplement adherence (intake counts ÷ expected) ---
     supps = list(
@@ -314,6 +339,20 @@ async def caregiver_overview(
             )
         ).scalars()
     )
+    # The newest result at any age, so an old one is not mistaken for none. Same private filter.
+    last_lab_rows = (
+        await session.execute(
+            select(LabResult.member_id, func.max(LabResult.collected_on))
+            .join(LabPanel, LabPanel.id == LabResult.panel_id)
+            .where(
+                LabResult.family_id == family_id,
+                LabResult.member_id.in_(member_ids),
+                source_predicate("lab_results", family_id=family_id),
+            )
+            .group_by(LabResult.member_id)
+        )
+    ).all()
+    last_lab = {mid: day for mid, day in last_lab_rows}
     # Coverage denominator for the flag counts, from the SAME non-private rows: counting
     # LabResult directly would reveal that a "keep private" panel exists.
     labs_recent: dict[uuid.UUID, int] = {}
@@ -353,6 +392,8 @@ async def caregiver_overview(
             critical_labs_recent=critical.get(m.id, 0),
             labs_recent=labs_recent.get(m.id, 0),
             appointments_tracked=appointments_tracked.get(m.id, 0),
+            last_lab_on=last_lab.get(m.id),
+            last_appointment_on=last_appointment.get(m.id),
             supplements_tracked=tracked.get(m.id, 0),
             supplements_assessed=assessed.get(m.id, 0),
             supplements_unassessed=tracked.get(m.id, 0) - assessed.get(m.id, 0),
@@ -362,15 +403,17 @@ async def caregiver_overview(
         )
         for m in members
     ]
-    # Surface the people who need attention first (most overdue/critical), self last-ish.
+    # The order of the status each client shows, then the counts behind it. Clients never re-sort.
     rows_out.sort(
         key=lambda r: (
-            r.critical_labs_recent,
-            r.overdue_reminders,
-            r.abnormal_labs_recent,
-            r.supplements_behind,
-        ),
-        reverse=True,
+            _STATUS_ORDER.index(caregiver_status(r)),
+            -r.critical_labs_recent,
+            -r.overdue_reminders,
+            -r.supplements_behind,
+            -r.abnormal_labs_recent,
+            -r.supplements_unassessed,
+            r.member_id,
+        )
     )
     return CaregiverOverviewOut(
         members=rows_out, generated_on=today, adherence_window_days=adherence_window
