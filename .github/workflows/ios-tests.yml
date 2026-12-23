@@ -95,28 +95,6 @@ jobs:
             'OTHER_SWIFT_FLAGS=$(inherited) -continue-building-after-errors' \
             2>&1 | tee build.log | tail -40
 
-      # What the report below holds the run to: every test here must have a result.
-      - name: List the tests in the bundle
-        working-directory: ios
-        timeout-minutes: 15
-        env:
-          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
-        run: |
-          xcodebuild test-without-building \
-            -project DossierMD.xcodeproj \
-            -scheme DossierMD \
-            -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
-            -destination-timeout 120 \
-            -derivedDataPath DerivedData \
-            -only-testing:DossierMDTests/DocumentDownloadTests \
-            -only-testing:DossierMDTests/CalendarChronologyTests \
-            -only-testing:DossierMDTests/UnlockTests \
-            -only-testing:DossierMDTests/SharePasswordsTests \
-            -only-testing:DossierMDTests/DecimalMedicationFormsTests/testLabsBlankKeepsExistingMeaning \
-            -enumerate-tests -test-enumeration-style flat -test-enumeration-format json \
-            -test-enumeration-output-path "$PWD/bundle-tests.json" \
-            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER=
-
       - name: Unit tests + coverage
         working-directory: ios
         # A hung test must fail by itself, leaving time for the summary and the upload below.
@@ -143,6 +121,29 @@ jobs:
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
             2>&1 | tee unit-tests.log | tail -60
 
+      # What the report below holds the run to: every test here must have a result.
+      - name: List the tests in the bundle
+        if: ${{ !cancelled() }}
+        working-directory: ios
+        timeout-minutes: 15
+        env:
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          xcodebuild test-without-building \
+            -project DossierMD.xcodeproj \
+            -scheme DossierMD \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+            -destination-timeout 120 \
+            -derivedDataPath DerivedData \
+            -only-testing:DossierMDTests/DocumentDownloadTests \
+            -only-testing:DossierMDTests/CalendarChronologyTests \
+            -only-testing:DossierMDTests/UnlockTests \
+            -only-testing:DossierMDTests/SharePasswordsTests \
+            -only-testing:DossierMDTests/DecimalMedicationFormsTests/testLabsBlankKeepsExistingMeaning \
+            -enumerate-tests -test-enumeration-style flat -test-enumeration-format json \
+            -test-enumeration-output-path "$PWD/bundle-tests.json" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER=
+
       # When a test crashes or runs out of time, Xcode replaces that simulator's test process and can
       # drop the classes it had already queued there, without a word. Those get one run of their own,
       # merged into the results. A test that failed is not run again.
@@ -157,7 +158,7 @@ jobs:
           if [ ! -d UnitTests.xcresult ]; then exit 0; fi
           xcrun xcresulttool get test-results tests --path UnitTests.xcresult > unit-test-results.json
           python3 -I ../scripts/ios_test_report.py --left-out unit-test-results.json bundle-tests.json > left-out.txt
-          if [ ! -s left-out.txt ]; then echo "Every test ran."; exit 0; fi
+          if [ ! -s left-out.txt ]; then echo "Nothing to run again."; exit 0; fi
           echo "Left out:"; cat left-out.txt
           only=()
           while read -r test; do only+=("-only-testing:$test"); done < left-out.txt

@@ -32,8 +32,12 @@ def read_known(path: Path) -> list[str]:
     return known
 
 
+# A test whose process died can be in the tree without one of these: it has no result.
+VERDICTS = {"Passed", "Failed", "Skipped", "Expected Failure"}
+
+
 def test_results(tree: dict) -> dict[str, str]:
-    """Every test case in the tree, as "Suite/name()" -> result."""
+    """Every test case in the tree that has a result, as "Suite/name()" -> result."""
     results: dict[str, str] = {}
 
     def walk(node: dict, suite: str | None) -> None:
@@ -41,7 +45,8 @@ def test_results(tree: dict) -> dict[str, str]:
         if kind == "Test Suite":
             suite = node.get("name")
         if kind == "Test Case" and suite:
-            results[f"{suite}/{node.get('name')}"] = str(node.get("result"))
+            if node.get("result") in VERDICTS:
+                results[f"{suite}/{node.get('name')}"] = node["result"]
             return
         for child in node.get("children") or []:
             walk(child, suite)
@@ -51,18 +56,16 @@ def test_results(tree: dict) -> dict[str, str]:
     return results
 
 
-def bundle_tests(enumeration: dict) -> list[str]:
-    """Every test in the built bundle, as "Target/Suite/name()"."""
+def bundle_tests(path: Path) -> list[str]:
+    """Every test in the built bundle, as "Target/Suite/name()"; none if they couldn't be listed."""
+    enumeration = json.loads(path.read_text()) if path.is_file() else {"errors": ["no list"]}
     if enumeration.get("errors"):
-        raise SystemExit(f"The tests could not be listed: {enumeration['errors']}")
-    tests = {
+        return []
+    return sorted(
         f"{test['identifier'].removesuffix('()')}()"
         for value in enumeration["values"]
         for test in value["enabledTests"]
-    }
-    if not tests:
-        raise SystemExit("The test bundle lists no tests")
-    return sorted(tests)
+    )
 
 
 def left_out(tree: dict, bundle: list[str]) -> list[str]:
@@ -102,7 +105,9 @@ def report(
         f"- Known failures still failing: {len(remaining)} of {len(known_set)} listed",
         "- Listed tests that now pass (remove them from `ios/known-test-failures.txt`): "
         f"{len(now_pass)}",
-        f"- **Tests that never ran: {len(not_run)}** of {len(bundle)}",
+        f"- **Tests that never ran: {len(not_run)}** of {len(bundle)}"
+        if bundle
+        else "- **The tests in the bundle couldn't be listed, so some may not have run**",
     ]
     if duplicates:
         lines.append(f"- Listed twice: {', '.join(duplicates)}")
@@ -130,6 +135,7 @@ def report(
         passed > 0
         and failed == 0
         and total > skipped
+        and bundle != []
         and not not_run
         and not now_pass
         and not duplicates
@@ -139,8 +145,8 @@ def report(
 
 def main(argv: list[str]) -> int:
     if argv[0] == "--left-out":
-        tree, enumeration = (json.loads(Path(arg).read_text()) for arg in argv[1:])
-        for test in left_out(tree, bundle_tests(enumeration)):
+        tests_path, bundle_path = (Path(arg) for arg in argv[1:])
+        for test in left_out(json.loads(tests_path.read_text()), bundle_tests(bundle_path)):
             print(test.removesuffix("()"))
         return 0
     summary_path, tests_path, known_path, bundle_path = (Path(arg) for arg in argv)
@@ -148,7 +154,7 @@ def main(argv: list[str]) -> int:
         json.loads(summary_path.read_text()),
         json.loads(tests_path.read_text()),
         read_known(known_path),
-        bundle_tests(json.loads(bundle_path.read_text())),
+        bundle_tests(bundle_path),
     )
     print("\n".join(lines))
     return 0 if ok else 1

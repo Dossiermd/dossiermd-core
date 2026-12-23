@@ -6,8 +6,6 @@ import importlib.util
 import json
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location(
     "ios_test_report", ROOT / "scripts" / "ios_test_report.py"
@@ -113,10 +111,21 @@ def test_left_out_prints_what_only_testing_takes(tmp_path, capsys) -> None:
     assert capsys.readouterr().out == "AppTests/A/testPin\n"
 
 
-def test_a_bundle_that_cannot_be_listed_is_refused() -> None:
-    for broken in (_enumeration(), {"errors": ["no simulator"], "values": []}):
-        with pytest.raises(SystemExit):
-            ios_test_report.bundle_tests(broken)
+def test_a_test_without_a_verdict_never_ran() -> None:
+    text, ok = _run({"B/testFine()": "Passed", "A/testLost()": "unknown"}, [])
+    assert not ok
+    assert "- `A/testLost()`" in text
+
+
+def test_a_bundle_that_cannot_be_listed_fails_the_job(tmp_path) -> None:
+    broken = tmp_path / "bundle.json"
+    broken.write_text(json.dumps({"errors": ["no simulator"], "values": []}))
+    assert ios_test_report.bundle_tests(broken) == []
+    assert ios_test_report.bundle_tests(tmp_path / "missing.json") == []
+    results = {"B/testFine()": "Passed"}
+    lines, ok = ios_test_report.report(_summary(results), _tree(results), [], [])
+    assert not ok
+    assert "couldn't be listed" in "\n".join(lines)
 
 
 def test_a_clean_run_with_an_empty_list_passes_and_an_empty_run_does_not() -> None:
