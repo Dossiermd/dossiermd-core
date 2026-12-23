@@ -487,8 +487,8 @@ emails or health content**; errors use the exception class plus a fixed message,
 at most 200 characters. Audit actor UUIDs can outlive a deleted login until the
 audit window expires; the erasure record survives audit pruning.
 
-Both v2 and v1 backup restore check the record and mirror **before writing** and
-refuse an erased family, without an override. After **any database restore**, run
+Backup restore checks the record and mirror **before writing** and
+refuses an erased family, without an override. After **any database restore**, run
 `python -m app.cli reapply-erasures` before opening traffic. Production startup
 refuses unfinished reapply requests; missing or unverifiable history (the
 append-only, hash-chained `erasure-ledger-index/` checked by one bounded startup pass
@@ -544,7 +544,7 @@ primitives provide its separate fixed streaming profile; no in-process fallback
 exists. The parent independently validates row fields and blob references, reserves
 bounded ciphertext spool capacity, and applies only a complete admitted result.
 Backup emission uses the same limits and a refreshed coherent snapshot. Actual
-runtime isolation/resource proof and frozen pre-package/largest-family recovery
+runtime isolation/resource proof and largest-family recovery
 remain release gates; host tests alone do not establish them.
 
 `DM_BACKUP_MAX_DAYS=35` bounds every operator backup. The infrastructure pipeline

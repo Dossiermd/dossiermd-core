@@ -44,7 +44,6 @@ class RestoreTablePolicy:
     deferred_blobs: frozenset[str]
     nullable_fields: frozenset[str]
     foreign_keys: Mapping[str, str]
-    legacy_discard_fields: frozenset[str] = frozenset()
 
 
 # A suffix ? permits null; ! forbids supplied installation authority; * is a
@@ -346,17 +345,8 @@ _POLICY_FIELDS = {
     ),
 }
 
-_LEGACY_INTEGRATION_FIELDS = frozenset(
-    """
-connected_by_user_id sidecar_user_id health_source_id registration_state registered_at
-sync_state sync_generation sync_attempt_id sync_started_at sync_lease_expires_at
-sync_window_start sync_window_end last_extracted_at provider_coverage next_attempt_at
-consecutive_failures sync_error_code
-""".split()
-)
 
-
-def _policy(table: str, specification: str) -> RestoreTablePolicy:
+def _policy(specification: str) -> RestoreTablePolicy:
     allowed: set[str] = set()
     forbidden: set[str] = set()
     blobs: set[str] = set()
@@ -378,11 +368,10 @@ def _policy(table: str, specification: str) -> RestoreTablePolicy:
         frozenset(blobs),
         frozenset(nullable),
         MappingProxyType(foreign_keys),
-        _LEGACY_INTEGRATION_FIELDS if table == "integrations" else frozenset(),
     )
 
 
-RESTORE_POLICIES = {name: _policy(name, fields) for name, fields in _POLICY_FIELDS.items()}
+RESTORE_POLICIES = {name: _policy(fields) for name, fields in _POLICY_FIELDS.items()}
 
 # These are the only manifest-external references historical restore ever cleared.
 _REFERENCE_FIXUPS = frozenset(
@@ -561,7 +550,6 @@ def _validate_unique_rows(model: type[Any], rows: list[dict[str, Any]]) -> None:
 def _normalize(manifest: dict[str, Any], member_names: frozenset[str]) -> ValidatedBackup:
     # Local import avoids making the table inventory depend on its validator.
     from app.backup.archive import (
-        ARCHIVE_FORMAT,
         ARCHIVE_FORMAT_V2,
         ARCHIVE_FORMAT_V3,
         BACKUP_TABLES,
@@ -570,18 +558,18 @@ def _normalize(manifest: dict[str, Any], member_names: frozenset[str]) -> Valida
     if not isinstance(manifest, dict) or manifest.get("encrypted") is not True:
         raise BackupValidationError()
     version = manifest.get("format")
-    v1 = version == ARCHIVE_FORMAT
     v3 = version == ARCHIVE_FORMAT_V3
-    if version not in {ARCHIVE_FORMAT, ARCHIVE_FORMAT_V2, ARCHIVE_FORMAT_V3}:
+    if version not in {ARCHIVE_FORMAT_V2, ARCHIVE_FORMAT_V3}:
         raise BackupValidationError()
-    inline_v1_shape = v1 or (v3 and "tables" not in manifest)
-    envelope = {"format", "encrypted", "family", "key", "created_at", "counts"}
-    envelope |= (
-        {"members", "records", "documents", "record_document_links"}
-        if inline_v1_shape
-        else {"tables"}
-    )
-    if manifest.keys() - envelope:
+    if manifest.keys() - {
+        "format",
+        "encrypted",
+        "family",
+        "key",
+        "created_at",
+        "counts",
+        "tables",
+    }:
         raise BackupValidationError()
     family, key = manifest["family"], manifest["key"]
     if set(family) != {"id", "name"} or not isinstance(key, dict):
@@ -661,16 +649,7 @@ def _normalize(manifest: dict[str, Any], member_names: frozenset[str]) -> Valida
             raise BackupValidationError()
     if "created_at" in manifest:
         datetime.datetime.fromisoformat(manifest["created_at"])
-    raw_tables = (
-        {
-            "family_members": manifest["members"],
-            "medical_records": manifest["records"],
-            "documents": manifest.get("documents", []),
-            "record_document_links": manifest.get("record_document_links", []),
-        }
-        if inline_v1_shape
-        else manifest["tables"]
-    )
+    raw_tables = manifest["tables"]
     if not isinstance(raw_tables, dict) or raw_tables.keys() - RESTORE_POLICIES.keys():
         raise BackupValidationError()
     if "counts" in manifest:
@@ -701,20 +680,6 @@ def _normalize(manifest: dict[str, Any], member_names: frozenset[str]) -> Valida
             if name == "hubs":
                 # Legacy/invalid ancestry cannot become a public layout on restore.
                 raw["inherited_private"] = raw.get("inherited_private") is not False
-            if inline_v1_shape:
-                raw.setdefault("family_id", str(family_id))
-                if name == "record_document_links":
-                    raw.setdefault("id", str(uuid.uuid4()))
-            if name == "integrations":
-                # Legacy credentials are admitted solely to discard them. Never decrypt.
-                if "credentials_ciphertext" in raw:
-                    value = raw.pop("credentials_ciphertext")
-                    if not isinstance(value, str) or len(value) > ((1 << 20) * 4 // 3 + 4):
-                        raise BackupValidationError()
-                    if len(_binary(value)) > 1 << 20:
-                        raise BackupValidationError()
-                for field in policy.legacy_discard_fields:
-                    raw.pop(field, None)
             if name in ("measurements", "measurement_chunks") and "original_unit" in raw:
                 from app.models.measurement import MetricType
                 from app.services.measurement_units import measurement_original_unit
@@ -733,11 +698,7 @@ def _normalize(manifest: dict[str, Any], member_names: frozenset[str]) -> Valida
                 raise BackupValidationError()
             allowed = policy.allowed_fields | policy.deferred_blobs
             if name == "documents":
-                allowed = policy.allowed_fields | (
-                    {"content_ciphertext"}
-                    if inline_v1_shape
-                    else (policy.deferred_blobs - {"content_ciphertext"}) | {"content_path"}
-                )
+                allowed = (allowed - {"content_ciphertext"}) | {"content_path"}
             if raw.keys() - allowed:
                 raise BackupValidationError()
             row: dict[str, Any] = {}
@@ -755,7 +716,7 @@ def _normalize(manifest: dict[str, Any], member_names: frozenset[str]) -> Valida
             for field, column in columns.items():
                 if field in policy.forbidden_authority_fields:
                     continue
-                if field == "content_ciphertext" and name == "documents" and not inline_v1_shape:
+                if field == "content_ciphertext" and name == "documents":
                     continue
                 if field not in row and (
                     field == "id"
@@ -796,19 +757,13 @@ def _normalize(manifest: dict[str, Any], member_names: frozenset[str]) -> Valida
                 if path != f"documents/{row_id}.bin" or path not in member_names:
                     raise BackupValidationError()
                 paths[row_id] = path
-            # v1 omitted scan_status even for empty blocked tombstones. Older v2
-            # restores consequently re-emitted those as blob-less not_scanned rows.
+            # A document with no file member is a blocked tombstone.
             # A metadata-only import (file_available false) has no bytes by design and keeps
             # its source scan state (pending included); never rewrite or refuse it.
             if (
                 name == "documents"
                 and row.get("file_available", True) is not False
-                and (
-                    inline_v1_shape
-                    and row.get("content_ciphertext") == b""
-                    or not inline_v1_shape
-                    and row_id not in paths
-                )
+                and row_id not in paths
             ):
                 if row.get("scan_status", "not_scanned") not in {"blocked", "not_scanned"}:
                     raise BackupValidationError()
@@ -1040,6 +995,5 @@ def restore_descriptor() -> dict[str, Any]:
                 if field not in policy.forbidden_authority_fields
             },
             "fixups": sorted(field for table, field in _REFERENCE_FIXUPS if table == name),
-            "discard": sorted(policy.legacy_discard_fields),
         }
     return result

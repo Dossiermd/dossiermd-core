@@ -8,8 +8,7 @@ hand-rolled SQL or curl:
     python -m app.cli backup   --family <id> [--out backup.zip]
     python -m app.cli restore  --in backup.zip --recovery-code - < phrase.txt
 
-Backups are encrypted (v2 = a streamed .zip; restore also accepts the legacy v1
-JSON); restore requires the recovery code shown at signup.
+Backups are encrypted .zip files; restore requires the recovery code shown at signup.
 """
 
 from __future__ import annotations
@@ -1979,9 +1978,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_backup.add_argument("--family", required=True)
     p_backup.add_argument("--out", help="output .zip path (default: generated name)")
 
-    p_restore = sub.add_parser(
-        "restore", help="restore a backup .zip or legacy .json (needs recovery code)"
-    )
+    p_restore = sub.add_parser("restore", help="restore a backup .zip (needs recovery code)")
     p_restore.add_argument("--in", required=True)
     p_restore.add_argument(
         "--recovery-code",

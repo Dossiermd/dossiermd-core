@@ -519,7 +519,7 @@ def test_dedicated_adapters_have_executable_regressions():
         ),
         "encrypted_backup": (
             "test_scan_archive.py",
-            "test_legacy_backup_missing_scan_verdict_remains_unavailable",
+            "test_backup_missing_scan_verdict_remains_unavailable",
         ),
         "backup_artifact": (
             "test_file_egress.py",

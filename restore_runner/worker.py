@@ -9,7 +9,6 @@ import sys
 from app.backup.inventory import (
     inventory_zip,
     iter_decoded_member,
-    iter_legacy_json,
     read_bounded_json,
 )
 from app.backup.limits import BackupLimits, BackupValidationError, DecodeBudget
@@ -63,22 +62,11 @@ def run(receive, send):
     ):
         raise BackupValidationError()
     source = RangeSource(config["size"], receive, send)
-    head = source.read(2)
-    source.seek(0)
     budget = DecodeBudget(limits.max_decoded_bytes)
-    inventory = inventory_zip(source, limits) if head == b"PK" else None
-    names = {entry.name for entry in inventory.entries} - {"manifest.json"} if inventory else set()
-    if inventory:
-        entry = next(e for e in inventory.entries if e.name == "manifest.json")
-        chunks = iter_decoded_member(source, entry, budget)
-    else:
-
-        def legacy_chunks():
-            for raw in iter_legacy_json(source, limits):
-                budget.consume(len(raw))
-                yield raw
-
-        chunks = legacy_chunks()
+    inventory = inventory_zip(source, limits)
+    names = {entry.name for entry in inventory.entries} - {"manifest.json"}
+    entry = next(e for e in inventory.entries if e.name == "manifest.json")
+    chunks = iter_decoded_member(source, entry, budget)
     manifest = read_bounded_json(
         chunks, max_bytes=limits.max_manifest_bytes, max_depth=limits.max_json_depth
     )
@@ -93,18 +81,17 @@ def run(receive, send):
             digest.update(chunk)
             send(b"M", chunk)
     count = 0
-    if inventory:
-        for entry in inventory.entries:
-            if entry.name == "manifest.json":
-                continue
-            send(b"B", json.dumps({"name": entry.name, "size": entry.decoded_bytes}).encode())
-            member_hash = hashlib.sha256()
-            for raw in iter_decoded_member(source, entry, budget):
-                member_hash.update(raw)
-                digest.update(raw)
-                send(b"D", raw)
-            send(b"E", member_hash.digest())
-            count += 1
+    for entry in inventory.entries:
+        if entry.name == "manifest.json":
+            continue
+        send(b"B", json.dumps({"name": entry.name, "size": entry.decoded_bytes}).encode())
+        member_hash = hashlib.sha256()
+        for raw in iter_decoded_member(source, entry, budget):
+            member_hash.update(raw)
+            digest.update(raw)
+            send(b"D", raw)
+        send(b"E", member_hash.digest())
+        count += 1
     send(b"F", json.dumps({"sha256": digest.hexdigest(), "members": count}).encode())
     kind, data = receive()
     if kind != b"A" or data:

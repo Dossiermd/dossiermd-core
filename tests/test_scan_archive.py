@@ -28,7 +28,7 @@ from app.security.principal import Principal
 from app.tasks import InlineDispatcher
 from tests.quota_cases import family_owner
 from tests.recent_auth_cases import proof_headers
-from tests.restore_helpers import restore_in_scope
+from tests.restore_helpers import backup_bytes, pack_backup, restore_in_scope, unpack_backup
 from tests.source_roots import python_sources
 from tests.test_portable import PNG
 from tests.test_scaling_moveout import _claim_teen
@@ -642,18 +642,18 @@ async def test_import_photo_does_not_trust_source_mime_or_clean_verdict(client):
 
 
 @pytest.mark.security_foundation
-async def test_legacy_backup_missing_scan_verdict_remains_unavailable(
+async def test_backup_missing_scan_verdict_remains_unavailable(
     client, db_session, monkeypatch, host_restore_runner
 ):
     from fastapi import HTTPException
 
-    from app.backup.archive import create_backup, restore_backup
+    from app.backup.archive import restore_backup_archive
     from app.config import get_settings
     from app.services.scan_gate import require_servable
     from tests.file_safety_helpers import CORPUS, FIXTURE_NOW
     from tests.test_backup_restore import _seed
 
-    family, _, phrase = await _seed(client, "legacy-file-backup@example.com")
+    family, _, phrase = await _seed(client, "file-backup@example.com")
     async with _appdb.SessionLocal() as session:
         member = await session.scalar(select(FamilyMember).where(FamilyMember.family_id == family))
         from app.models.document import DocumentType
@@ -678,14 +678,22 @@ async def test_legacy_backup_missing_scan_verdict_remains_unavailable(
         )[0]
         doc.created_at = doc.updated_at = FIXTURE_NOW
         await session.commit()
-        backup = await create_backup(session, family, Principal.worker("fixture"))
+        manifest, blobs = unpack_backup(
+            await backup_bytes(session, family, Principal.worker("fixture"))
+        )
         await session.commit()
         doc_id = doc.id
-    for row in backup["documents"]:
+    for row in manifest["tables"]["documents"]:
         row.pop("scan_status", None)
     monkeypatch.setattr(get_settings(), "deployment_kind", "hosted")
     monkeypatch.setattr(get_settings(), "clamav_host", "synthetic-clamd")
-    await restore_in_scope(restore_backup, db_session, backup, phrase, Principal.worker("fixture"))
+    await restore_in_scope(
+        restore_backup_archive,
+        db_session,
+        pack_backup(manifest, blobs),
+        phrase,
+        Principal.worker("fixture"),
+    )
     await db_session.commit()
     restored = await db_session.get(Document, doc_id)
     with pytest.raises(HTTPException) as refusal:

@@ -136,7 +136,7 @@ export const EXITS: readonly Exit[] = [
     },
     cites: [
       { path: "app/export/portable.py", from: 405, to: 414, contains: "select(MedicalRecord)" },
-      { path: "app/export/portable.py", from: 1201, contains: '"excluded_from_processing": r.exclude_from_processing' },
+      { path: "app/export/portable.py", from: 1199, contains: '"excluded_from_processing": r.exclude_from_processing' },
       { path: "app/services/records.py", from: 705, to: 706, contains: '"excluded_from_processing", data.get("exclude_from_processing", False)' },
     ],
   },
@@ -345,7 +345,7 @@ export const OPERATOR: { cells: Record<StateKey, string>; cites: Cite[] } = {
     { path: "app/security/grant_context.py", from: 725, contains: "raise vault_locked_exception(family_id=family_id)" },
     { path: "app/security/worker_ticket.py", from: 54, contains: "VAULT_TICKET_TTL_SECONDS = 1800" },
     { path: "app/security/worker_ticket.py", from: 547, contains: "allow_private is restricted exclusively to export jobs" },
-    { path: "app/cli.py", from: 1967, contains: 'sub.add_parser("export"' },
+    { path: "app/cli.py", from: 1966, contains: 'sub.add_parser("export"' },
   ],
 };
 

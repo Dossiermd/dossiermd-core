@@ -7,7 +7,7 @@ description: "Every command of the operator CLI (python -m app.cli), with its fl
 
 # Operator command line
 
-The operator CLI is the self-hoster's tool for work the apps do not do: generating keys, backups and restores, rotating keys, creating operator accounts, erasing data, importing catalogues and running maintenance. It calls the same code the API uses. This page lists every command and flag, as defined in [`build_parser`](gh:app/cli.py#L1952), [`app/operator_cli.py`](gh:app/operator_cli.py), [`app/secops_cli.py`](gh:app/secops_cli.py) and [`app/selfhost_cli.py`](gh:app/selfhost_cli.py). For step-by-step procedures, follow the [self-hosting how-to guides](../how-to/self-hosting/configure.md).
+The operator CLI is the self-hoster's tool for work the apps do not do: generating keys, backups and restores, rotating keys, creating operator accounts, erasing data, importing catalogues and running maintenance. It calls the same code the API uses. This page lists every command and flag, as defined in [`build_parser`](gh:app/cli.py#L1951), [`app/operator_cli.py`](gh:app/operator_cli.py), [`app/secops_cli.py`](gh:app/secops_cli.py) and [`app/selfhost_cli.py`](gh:app/selfhost_cli.py). For step-by-step procedures, follow the [self-hosting how-to guides](../how-to/self-hosting/configure.md).
 
 ## Running the CLI
 
@@ -213,7 +213,7 @@ python -m app.cli restore --in <backup file> [--recovery-code -|@<file>|'<24-wor
 
 | Flag | Required | Meaning |
 | --- | --- | --- |
-| `--in` | yes | A `dossiermd.backup.v2` or `dossiermd.backup.v3` ZIP, or a legacy `dossiermd.backup.v1` JSON file |
+| `--in` | yes | A `dossiermd.backup.v2` or `dossiermd.backup.v3` ZIP |
 | `--recovery-code` | no | The family's recovery phrase. `-` reads it from standard input and `@<file>` from a file; left out, the command asks for it without echo. A phrase typed on the command line lands in shell history and the process list |
 
 Restores one family into this installation, with its original ids. A legacy family's data key is wrapped under this installation's master key; a version 3 backup is restored as a zero-standing-key family, with no master-key wrap. The family must not already exist here. After the rows are written, the command replays every recorded erasure and verifies the result; serving stays fenced until that completes.

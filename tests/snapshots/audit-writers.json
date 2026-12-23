@@ -1852,16 +1852,6 @@
     "classification": "D"
   },
   {
-    "path": "app/backup/archive.py",
-    "function": "create_backup",
-    "action": "AuditAction.backup_create",
-    "arguments": {
-      "reason": "\"legacy backup\""
-    },
-    "argument_class": "fixed",
-    "classification": "F"
-  },
-  {
     "path": "app/cli.py",
     "function": "_erase",
     "action": "AuditAction.admin_erasure",

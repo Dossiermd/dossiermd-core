@@ -260,7 +260,7 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
 
 - **`app/export/portable.py`** — *the* **portable archive** (`dossiermd.archive.v2`,
   a ZIP) for GDPR/longevity: decrypted, browsable, and re-importable. Currently
-  `SCHEMA_VERSION = 3`. Contains the **offline viewer app** (`index.html` at the zip root
+  `SCHEMA_VERSION = 6`, the only version an import accepts (ADR-0081). Contains the **offline viewer app** (`index.html` at the zip root
   + `viewer/` — see the next bullet; opens by double-click, no server, no network),
   structured `data/*.json` (one file per resource —
   members/relationships/records/measurements/metric_ranges/events/documents), the **raw
@@ -268,15 +268,13 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   `photos/`, a FHIR bundle, and a `manifest.json` (format + schema version +
   counts). Built through the crypto boundary (audited, includes Tier-2).
   `import_portable_archive` reconstructs everything into a unit, **re-encrypting
-  under that unit's key** — additive + id-remapped + version-tolerant (reads the
-  manifest, ignores unknown extras), so it survives crypto-scheme/schema changes
-  between versions. `GET /families/{id}/archive` (download) +
+  under that unit's key** — additive + id-remapped (ignores unknown extras), so it survives
+  crypto-scheme changes. `GET /families/{id}/archive` (download) +
   `POST /families/{id}/archive/import` (multipart). This is what the **Data → "Your
   data"** page (`DataExportPage` web / `DataExportScreen` Android) and the CLI
   `archive`/`import-archive` use. Member rows carry the exact `birth_date` (import
-  restores it; older archives import with it empty) — the readable exporter/importer
-  too. Event `treatment_cycle_id` remaps through exported treatment-cycle ids; older
-  archives omit the link safely. Events also carry internal Tier-0 `exclude_from_processing`:
+  restores it) — the readable exporter/importer
+  too. Event `treatment_cycle_id` remaps through exported treatment-cycle ids. Events also carry internal Tier-0 `exclude_from_processing`:
   canonical private-document or private-record deletion
   marks every linked event before its FK clears, in the same transaction. PAT/hub egress
   filters the marker in SQL; session calendars and the offline copy retain the events.

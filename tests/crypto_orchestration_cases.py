@@ -607,15 +607,11 @@ ORCHESTRATION_CASES = (
         ),
     ),
     OrchestrationCase(
-        (
-            "app.backup.archive.restore_backup",
-            "app.backup.archive.restore_backup_zip",
-            "app.backup.archive.restore_backup_archive",
-        ),
+        ("app.backup.archive.restore_backup_archive",),
         ("kdf", "row_lock", "restore"),
         "retain restore recovery preparation before key reconstruction; hostile-input runner policy belongs to Tasks 4–6",
         (
-            "tests/test_scaling_backup.py::test_backup_v1_json_still_restores",
+            "tests/test_scaling_backup.py::test_backup_restores_no_sign_in_state",
             "tests/test_scaling_backup.py::test_backup_v2_zip_round_trip",
         ),
     ),
