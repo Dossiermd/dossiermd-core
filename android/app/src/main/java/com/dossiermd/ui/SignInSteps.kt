@@ -31,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -84,7 +85,8 @@ internal fun AuthStep(
         Column(
             Modifier.fillMaxSize()
                 .imePadding()
-                .verticalScroll(rememberScrollState())
+                // Each step opens at its top, also where one caller draws several (sign-up's pages).
+                .verticalScroll(key(title) { rememberScrollState() })
                 .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {

@@ -180,6 +180,23 @@ class AuthRedesignTest {
         assertTrue(compose.onAllNodesWithText("Creating an account isn't available", substring = true).fetchSemanticsNodes().isEmpty())
     }
 
+    /** Scrolling down to Continue must not open the next page part-way down. */
+    @Test fun theSecondSignUpPageOpensAtItsTop() {
+        api.on("auth/account-policy", policy)
+        val vm = testViewModel(api.repository())
+        vm.openSignup()
+        compose.renderScreen(fontScale = 2f) { LoginScreen(vm) }
+        compose.awaitText("Your name")
+        compose.onNodeWithText("Your name").performTextInput("Maya")
+        compose.onNodeWithText("What should we call your space?").performScrollTo().performTextInput("The Ellisons")
+        compose.onNodeWithContentDescription("Country picker").performScrollTo().performClick()
+        compose.onNodeWithText("Search").performTextInput("Switz")
+        compose.onNodeWithText("Switzerland").performClick()
+        compose.onNodeWithTag("signup.next").performScrollTo().performClick()
+        compose.awaitText("How you'll sign in")
+        compose.onNodeWithContentDescription("Back").assertIsDisplayed()
+    }
+
     /** A server that takes invitations only says so, and asks for nothing. */
     @Test fun aClosedServerShowsItsMessageInsteadOfTheForm() {
         api.on("auth/account-policy", policy.dropLast(1) + ""","signup_closed_message":"This server takes invitations only."}""")
