@@ -144,19 +144,24 @@ class LogDoseAction : ActionCallback {
         val idempotencyKey = java.util.UUID.randomUUID().toString()
         try {
             val outcome = attemptWrite(context, login, DOSE_NOT_LOGGED) {
-                repo.logSupplementIntake(
-                    snap.familyId,
-                    supplementId,
-                    SupplementIntakeCreate(source = "manual"),
-                    // Headless, as above: the checklist tick happens on the home screen.
-                    confirmOffline = true,
-                    headless = true,
-                    idempotencyKey = idempotencyKey,
-                    awaitSync = true,
-                )
+                try {
+                    repo.logSupplementIntake(
+                        snap.familyId,
+                        supplementId,
+                        SupplementIntakeCreate(source = "manual"),
+                        // Headless, as above: the checklist tick happens on the home screen.
+                        confirmOffline = true,
+                        headless = true,
+                        idempotencyKey = idempotencyKey,
+                        awaitSync = true,
+                    )
+                } catch (e: RefusedForReviewException) {
+                    served = true // Kept for review: a double-tap must not keep the dose twice.
+                    throw e
+                }
             }
             // SAVED_OFFLINE is served: the dose is durable in the queue and will replay.
-            served = outcome != null
+            if (outcome != null) served = true
             refreshAfterWrite(context, login, outcome) { snap, answeredAt -> snap.withDoseLogged(supplementId, answeredAt) }
         } finally {
             WidgetDoseGuard.finish(supplementId, served)

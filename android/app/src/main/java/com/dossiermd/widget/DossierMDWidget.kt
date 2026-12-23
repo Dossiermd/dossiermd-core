@@ -160,10 +160,12 @@ private suspend fun ctx(context: Context, id: GlanceId): Ctx {
     val formatContext = runCatching { (context.applicationContext as? DossierMDApp)?.repository?.applyStoredDisplayPrefs() }.getOrNull()
         ?: com.dossiermd.ui.resolveFormatContext(com.dossiermd.ui.AccountFormatPreferences(), com.dossiermd.ui.deviceDisplayRuntime())
     val zone = displayZone(formatContext)
+    // Before the snapshot: a sign-out between the two reads must not show locked figures unlocked.
+    val mode = mode(context, id)
     val snap = snapshot(context)
     val now = System.currentTimeMillis()
     return Ctx(
-        mode(context, id),
+        mode,
         snap,
         resolveWidgetTheming(context),
         widgetFreshness(snap, now, zone),

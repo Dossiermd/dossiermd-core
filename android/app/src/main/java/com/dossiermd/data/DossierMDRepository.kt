@@ -2526,6 +2526,9 @@ class DossierMDRepository(
         val sendOutcome = kotlinx.coroutines.CompletableDeferred<Throwable?>()
         var refusal: Throwable? = null
         val synced = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun sayRefused(status: Int) = appContext?.let {
+            headlessToast(it, "Entry couldn't sync ($status). It is saved on this device and needs review.", ::current)
+        }
         withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
             // A keyed form's correction after a live refusal replaces the refused capture.
             try { enqueueCaptured(queue, entry, user, generation, publication, replaceRefused = explicitKey != null) }
@@ -2544,6 +2547,7 @@ class DossierMDRepository(
                     pending.failureStatus?.let { status ->
                         refusal = retrofit2.HttpException(retrofit2.Response.error<Any>(status,
                             (pending.failureBody ?: "").toResponseBody("application/json".toMediaType())))
+                        if (awaitSync) sayRefused(status)
                         return@launch
                     }
                     if (!pending.willReplay) return@launch
@@ -2583,11 +2587,9 @@ class DossierMDRepository(
                             } catch (_: Exception) {
                                 try { queue.setFailure(idempotencyKey, status, refusalBody) }
                                 catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                                catch (_: Exception) { return@launch }
+                                catch (_: Exception) { if (awaitSync) sayRefused(status); return@launch }
                             }
-                            if (kind != "measurement" || confirmOffline) appContext?.let {
-                                headlessToast(it, "Entry couldn't sync ($status). It is saved on this device and needs review.", ::current)
-                            }
+                            if (kind != "measurement" || confirmOffline) sayRefused(status)
                         }
                         return@launch
                     }

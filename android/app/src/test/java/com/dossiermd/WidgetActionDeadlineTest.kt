@@ -313,7 +313,7 @@ class WidgetActionDeadlineTest {
     @Test
     fun aDoseRefusedThroughTheOfflineQueueIsNotCounted() {
         api = FakeApi().onMethod(
-            "families/$FAMILY_ID/supplements/sup-gone/log",
+            "families/$FAMILY_ID/supplements/sup-refused/log",
             "POST",
             """{"detail":"Supplement not found"}""",
             statusCode = 404,
@@ -324,11 +324,11 @@ class WidgetActionDeadlineTest {
         val repo = DossierMDRepository(
             api.service(), TokenStore(appContext), HealthConnectManager(appContext), vault = vault, appContext = appContext,
         )
-        val due = oneDoseDue("sup-gone").toJson()
+        val due = oneDoseDue("sup-refused").toJson()
         runBlocking { repo.tokens.setWidgetSnapshot(due) }
         val ctx = contextWithApp(repo)
 
-        assertNotNull(tap(10_000) { LogDoseAction().onAction(ctx, glanceId, dose("sup-gone")) })
+        repeat(2) { assertNotNull(tap(10_000) { LogDoseAction().onAction(ctx, glanceId, dose("sup-refused")) }) }
 
         assertEquals("the dose is still due", due, runBlocking { repo.tokens.widgetSnapshot() })
         // The entry is kept, so "try again" would invite a second record of the same dose.
@@ -336,7 +336,7 @@ class WidgetActionDeadlineTest {
             "Entry couldn't sync (404). It is saved on this device and needs review.",
             ShadowToast.getTextOfLatestToast(),
         )
-        assertEquals(1, runBlocking { repo.offlineQueue()!!.snapshot() }.size)
+        assertEquals("a double-tap keeps one entry", 1, runBlocking { repo.offlineQueue()!!.snapshot() }.size)
     }
 
     /**
