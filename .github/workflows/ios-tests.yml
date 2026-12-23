@@ -140,9 +140,10 @@ jobs:
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER=
 
       # When a test crashes or runs out of time, Xcode replaces that simulator's test process and can
-      # drop the classes it had already queued there, without a word. Those get one run of their own;
-      # the next step merges its results. A test that failed is not run again.
-      - name: Run the tests that were left out
+      # drop the classes it had already queued there, without a word. Those get one run of their own.
+      # So do one or two tests stopped only by the time limit: the simulator can stall for minutes. A
+      # test that failed in any other way is not run again. The next step reads both runs.
+      - name: Run the tests that were left out or timed out
         if: ${{ !cancelled() }}
         working-directory: ios
         timeout-minutes: 45
@@ -152,9 +153,9 @@ jobs:
           set -o pipefail
           if [ ! -d UnitTests.xcresult ]; then exit 0; fi
           xcrun xcresulttool get test-results tests --path UnitTests.xcresult > unit-test-results.json
-          python3 -I ../scripts/ios_test_report.py --left-out unit-test-results.json bundle-tests.json > left-out.txt
+          python3 -I ../scripts/ios_test_report.py --run-again unit-test-results.json bundle-tests.json > left-out.txt
           if [ ! -s left-out.txt ]; then echo "Nothing to run again."; exit 0; fi
-          echo "Left out:"; cat left-out.txt
+          echo "Running again:"; cat left-out.txt
           only=()
           while read -r test; do only+=("-only-testing:$test"); done < left-out.txt
           # A failing test is reported by the next step.
@@ -182,13 +183,14 @@ jobs:
             echo "No test result bundle (the build or the test launch failed)."
             exit 1
           fi
-          # A second run stopped at its time limit may leave a bundle that can't be merged.
+          # A second run stopped at its time limit may leave a bundle that can't be read.
+          second=()
           if [ -s left-out.txt ]; then
-            if xcrun xcresulttool merge UnitTests.xcresult LeftOut.xcresult --output-path Merged.xcresult; then
-              rm -rf UnitTests.xcresult LeftOut.xcresult
-              mv Merged.xcresult UnitTests.xcresult
+            if xcrun xcresulttool get test-results summary --path LeftOut.xcresult > left-out-summary.json \
+              && xcrun xcresulttool get test-results tests --path LeftOut.xcresult > left-out-results.json; then
+              second=(left-out-summary.json left-out-results.json)
             else
-              echo "The second run's results couldn't be merged, so its tests are listed below as never ran. See left-out.log in the artifact." | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "The second run's results couldn't be read, so its tests count as they stood after the first run. See left-out.log in the artifact." | tee -a "$GITHUB_STEP_SUMMARY"
             fi
           fi
           xcrun xcresulttool get test-results summary --path UnitTests.xcresult > unit-test-summary.json
@@ -199,7 +201,7 @@ jobs:
           # must come off the list.
           status=0
           python3 -I ../scripts/ios_test_report.py unit-test-summary.json unit-test-results.json \
-            known-test-failures.txt bundle-tests.json > unit-test-report.md || status=$?
+            known-test-failures.txt bundle-tests.json ${second[@]+"${second[@]}"} > unit-test-report.md || status=$?
           {
             cat unit-test-report.md
             if [ -s coverage.txt ]; then printf '\n```\n'; cat coverage.txt; printf '```\n'; fi
@@ -232,6 +234,8 @@ jobs:
             ios/available-simulators.json
             ios/unit-test-summary.json
             ios/unit-test-results.json
+            ios/left-out-summary.json
+            ios/left-out-results.json
             ios/unit-test-report.md
             ios/coverage.txt
             ios/UnitTests.xcresult

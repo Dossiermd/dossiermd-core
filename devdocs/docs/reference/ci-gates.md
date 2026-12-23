@@ -194,7 +194,11 @@ both called from `ci.yml`, on macOS runners.
     ones, lists listed tests that now pass, and shows per-target coverage. Any failing test fails
     the job, and so does a listed test that passes. After a crash or a timeout Xcode can drop test
     classes it had queued, so the job compares the results with the tests in the bundle and runs
-    those once more. A test that still has no result is named and fails the job.
+    those once more. A test that still has no result is named and fails the job. The simulator can
+    also stall for minutes, so a test stopped only by its time limit runs once more too. If it then
+    passes, the summary names it as "timed out once, passed on re-run" and it does not fail the job.
+    When more than two tests hit the limit, none of them is run again, because that points to a
+    hang. A test that is named twice needs a look at whether the app itself hangs.
   - **iOS (build)** blocks a merge through **CI passed**. The unit-test lane does not yet: it joins
     **CI passed** when the known-failures list is empty.
   - The UI tests (`DossierMDUITests`) are compiled but not run: they need a live server and a
