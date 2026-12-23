@@ -43,7 +43,7 @@ internal fun CaptureFeedback(repo: DossierMDRepository, writes: List<OfflineQueu
             }.getOrNull() }
             val context = androidx.compose.ui.platform.LocalContext.current
             val scope = rememberCoroutineScope()
-            val generation = remember { repo.tokens.refreshOwner()?.generation }
+            val generation = remember { repo.tokens.formEpoch.value }
             var busy by remember { mutableStateOf(false) }
             var actionError by remember { mutableStateOf<String?>(null) }
             var reviewed by remember { mutableStateOf(false) }
@@ -55,18 +55,18 @@ internal fun CaptureFeedback(repo: DossierMDRepository, writes: List<OfflineQueu
                     scope.launch {
                         try {
                             withContext(Dispatchers.IO) {
-                                if (repo.offlineQueue() !== queue || repo.tokens.refreshOwner()?.generation != generation) return@withContext
+                                if (repo.offlineQueue() !== queue || repo.tokens.formEpoch.value != generation) return@withContext
                                 val live = queue.snapshot().firstOrNull { it.idempotencyKey == write.idempotencyKey } ?: return@withContext
                                 if (live.retryBlockedReason != null || live.failureStatus in listOf(401, 403, 404, 409)) return@withContext
                                 if (live.failureStatus != null) queue.setFailure(live.idempotencyKey, null)
                                 if (queue.prepareForSend(live.idempotencyKey, queue.retryClock.wallMs()) == null) return@withContext
-                                if (repo.offlineQueue() !== queue || repo.tokens.refreshOwner()?.generation != generation) return@withContext
+                                if (repo.offlineQueue() !== queue || repo.tokens.formEpoch.value != generation) return@withContext
                                 OfflineState.retry()
                                 com.dossiermd.data.offline.OfflineReplay.schedule(context, com.dossiermd.data.offline.ReplayTrigger.USER_RETRY)
                             }
                         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
                         } catch (_: Exception) {
-                            if (repo.offlineQueue() === queue && repo.tokens.refreshOwner()?.generation == generation)
+                            if (repo.offlineQueue() === queue && repo.tokens.formEpoch.value == generation)
                                 actionError = "Could not retry this reading. Please try again."
                         } finally { busy = false }
                     }
