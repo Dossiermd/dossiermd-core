@@ -74,6 +74,7 @@ The logo has two variables of its own, read only by `BrandMark`'s `auto` variant
 - **iOS** copies them into the `Brand` enum in `UI/Theme.swift`. Views use the adaptive
   `Color.brand*` tokens (`brandPrimary`, `brandBackground`, `brandCard`, `brandMutedFg`, …), which
   resolve light, dark, accent and high contrast themselves. Cards use an 18 pt corner radius.
+- `tests/test_phone_palette_twins.py` fails when either phone's value differs from the web's.
 - **The operator console** keeps its own cooler palette, Inter and a 0.75 rem radius
   (`admin/src/index.css`). It is operator-only, not a patient surface, but its logo follows the
   rules in section 6.
