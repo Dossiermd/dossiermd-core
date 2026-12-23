@@ -2187,6 +2187,7 @@ internal fun MeasurementsBody(
     if (lineDays?.isEmpty() == true) MutedText(LINE_UNAVAILABLE)
     else if (lineWindow != null && lineRead == null) MutedText("Loading chart…")
     else if (lineRead?.isFailure == true) ReadFactSection(lineRead.readFact(), "these readings", { lineRetry++ }) {}
+    else if (hours?.isEmpty() == true) MutedText("No readings in this range.")
     else if (points.isEmpty() && originals.isNotEmpty()) MutedText("Measurement chart unavailable — retained readings need review.") else MeasurementChart(
         points = points,
         refLow = eff.low,

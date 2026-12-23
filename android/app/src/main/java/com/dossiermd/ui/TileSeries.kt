@@ -81,13 +81,13 @@ private fun utcDates(window: MeasurementWindow): Pair<String, String> =
     window.startInstant.atOffset(ZoneOffset.UTC).toLocalDate().toString() to
         window.endExclusiveInstant.minusMillis(1).atOffset(ZoneOffset.UTC).toLocalDate().toString()
 
-/** One dense series' hour buckets over [window] ([cardHourWindow]); null when they cannot draw it. TWIN: iOS UI/TileSeries.swift. */
+/** One dense series' hour buckets over [window] ([cardHourWindow]); null when they cannot draw it, empty when it holds nothing. TWIN: iOS UI/TileSeries.swift. */
 internal suspend fun DossierMDRepository.hourBuckets(familyId: String, latest: MeasurementOut, window: MeasurementWindow): List<MeasurementDailyOut>? {
     val (start, end) = utcDates(window)
     val daily = measurementsDaily(
         familyId, latest.member_id, latest.metric_type, latest.custom_metric, grain = "hour", start = start, end = end)
     val key = measurementComputationKey(latest)
-    return daily.days.filter { tileSeriesKey(it) == key }.takeIf { it.isNotEmpty() && tileBucketsDraw(daily.coverage, it) }
+    return daily.days.filter { tileSeriesKey(it) == key }.takeIf { tileBucketsDraw(daily.coverage, it) }
 }
 
 /** A card's chart point for a bucket. A day's total stands on its own date, or two UTC days would be
@@ -109,7 +109,7 @@ internal fun cardHourWindow(shown: MeasurementWindow?, cumulative: Boolean): Mea
     if (cumulative) shown?.let { clampMeasurementWindow(it, HOUR_MAX_DAYS.toInt()) }
     else shown?.takeIf { (it.calendarDays ?: Int.MAX_VALUE) <= RAW_MAX_DAYS }
 
-/** How one bucketed series' chart is drawn over the shown window: its [readings], else its [hours], else
+/** How one bucketed series' chart is drawn over the shown window: its [readings], else its [hours] (empty: it holds nothing), else
  *  the day buckets the card already has (both null). TWIN: iOS UI/TileSeries.swift. */
 internal data class CardLine(val readings: List<MeasurementOut>? = null, val hours: List<MeasurementDailyOut>? = null)
 
@@ -142,7 +142,7 @@ internal suspend fun DossierMDRepository.cardLine(
     if (!few && hours != null && shouldPromoteToRaw(hours)) readings()?.let { return CardLine(readings = it) }
     // The card's own days say nothing about an older window.
     if (!held && hours == null) throw java.io.IOException("This range could not be read.")
-    return CardLine(hours = hours)
+    return CardLine(hours = hours?.takeUnless { held && it.isEmpty() })
 }
 
 /** Signed out, not allowed, or a reading that can't be opened: an answer, not a reason to draw something else. */

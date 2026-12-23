@@ -101,7 +101,7 @@ private func utcDates(_ window: MeasurementWindow) -> (start: String, end: Strin
     return (isoDate(window.startInstant, in: utc), isoDate(window.endExclusiveInstant.addingTimeInterval(-0.001), in: utc))
 }
 
-/// One dense series' hour buckets over `window` (`cardHourWindow`); nil when they cannot draw it. TWIN: Android ui/TileSeries.kt.
+/// One dense series' hour buckets over `window` (`cardHourWindow`); nil when they cannot draw it, empty when it holds nothing. TWIN: Android ui/TileSeries.kt.
 func hourBuckets(_ api: ApiService, _ familyId: String, _ latest: MeasurementOut, _ window: MeasurementWindow) async throws -> [MeasurementDailyOut]? {
     let dates = utcDates(window)
     let daily = try await api.measurementsDaily(
@@ -110,10 +110,10 @@ func hourBuckets(_ api: ApiService, _ familyId: String, _ latest: MeasurementOut
     )
     let key = measurementComputationKey(latest)
     let own = daily.days.filter { tileSeriesKey($0) == key }
-    return !own.isEmpty && tileBucketsDraw(daily.coverage, own) ? own : nil
+    return tileBucketsDraw(daily.coverage, own) ? own : nil
 }
 
-/// How one bucketed series' chart is drawn over the shown window: its `readings`, else its `hours`, else
+/// How one bucketed series' chart is drawn over the shown window: its `readings`, else its `hours` (empty: it holds nothing), else
 /// the day buckets the card already has (both nil). TWIN: Android ui/TileSeries.kt.
 struct CardLine {
     var readings: [MeasurementOut]? = nil
@@ -155,7 +155,7 @@ func cardLine(_ api: ApiService, _ familyId: String, _ latest: MeasurementOut, _
     if !few, let hours, shouldPromoteToRaw(hours), let rows = try await readings() { return CardLine(readings: rows) }
     // The card's own days say nothing about an older window.
     if !held && hours == nil { throw URLError(.cannotLoadFromNetwork) }
-    return CardLine(hours: hours)
+    return CardLine(hours: held && hours?.isEmpty == true ? nil : hours)
 }
 
 /// `work`'s answer, or nil when it failed for any reason but the server's refusal: signed out, not

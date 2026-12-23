@@ -62,6 +62,9 @@ class PersonDenseChartTest {
         val line = api.repository().cardLine(FAMILY_ID, latest, listOf(bucket(now.minus(89, ChronoUnit.DAYS), "day", 288)), old, false)
         org.junit.Assert.assertEquals(6, line.hours?.size)
         assertTrue(api.requests.none { it == "GET families/$FAMILY_ID/measurements" })
+        // Holding nothing is an answer.
+        api.on("families/$FAMILY_ID/measurements/daily", com.google.gson.Gson().toJson(MeasurementDailyResponse(coverage = RollupCoverage(complete = true), days = emptyList())))
+        org.junit.Assert.assertEquals(CardLine(hours = emptyList()), api.repository().cardLine(FAMILY_ID, latest, listOf(bucket(now, "day", 288)), old, false))
         // When it can't be read, the card's own days must not stand for it.
         api.on("families/$FAMILY_ID/measurements/daily", "{}", 500)
         assertTrue(runCatching { api.repository().cardLine(FAMILY_ID, latest, listOf(bucket(now, "day", 288)), old, false) }.isFailure)

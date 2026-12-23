@@ -1641,6 +1641,7 @@ private struct MeasurementsBody: View {
         if ownDays?.isEmpty == true { MutedText(LINE_UNAVAILABLE) }
         else if lineWindow != nil && lineRead.isLoading { MutedText("Loading chart…") }
         else if lineWindow != nil && lineRead.error != nil { ReadFactSection(lineRead, subject: "these readings", onRetry: { lineRetry += 1 }) { _ in EmptyView() } }
+        else if shownLine?.hours?.isEmpty == true { MutedText("No readings in this range.") }
         else if points.isEmpty && !originals.isEmpty { MutedText("Measurement chart unavailable — retained readings need review.") } else { MeasurementChart(
             points: points,
             range: ownDays?.isEmpty == false ? range : nil,
