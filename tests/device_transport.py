@@ -466,7 +466,7 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
         start = started.json()
         if start["verification_required"]:
             self.sign_ups[email.lower()] = (blind, start, password)
-            older = {"status": "verification_required", "email": email}
+            older = {"status": "verification_sent"}
             return httpx.Response(202, json=older, headers=_kept(started), request=request)
         return await self._create_account(request, email, password, blind, start)
 

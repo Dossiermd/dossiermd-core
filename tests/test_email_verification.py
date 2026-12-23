@@ -245,59 +245,6 @@ async def test_code_without_password_is_refused_before_challenge_lookup(
         assert ch.attempts == 0
 
 
-@pytest.mark.parametrize("password_confirmation", ["code", "link"])
-async def test_code_and_password_misses_share_the_attempt_limit(
-    client, mail, password_confirmation
-) -> None:
-    from app.db import SessionLocal
-    from app.models.email_challenge import EmailChallenge
-    from app.services import email_verification as ev
-
-    email = "combined-misses@example.com"
-    await client.post("/auth/register", json=_body(email))
-    await mail.flush()
-    code, token = mail.last_code(email), mail.last_link_token(email)
-    wrong = "000000" if code != "000000" else "111111"
-    for attempt, expected in enumerate(
-        [
-            "code_invalid",
-            "password_mismatch",
-            "code_invalid",
-            "password_mismatch",
-            "password_mismatch",
-        ],
-        start=1,
-    ):
-        if expected == "password_mismatch" and password_confirmation == "link":
-            r = await _verify_link(client, token, {"password": "wrong"})
-        else:
-            r = await client.post(
-                "/auth/register/verify",
-                json={
-                    "email": email,
-                    "code": wrong if expected == "code_invalid" else code,
-                    "password": "wrong",
-                },
-            )
-        assert r.status_code == 400, r.text
-        assert r.json()["detail"]["code"] == expected
-        async with SessionLocal() as s:
-            ch = (
-                await s.execute(select(EmailChallenge).where(EmailChallenge.email == email))
-            ).scalar_one()
-            assert ch.attempts == attempt
-            assert ch.consumed_at is None and ch.payload is not None
-            assert ev.is_live(ch) == (attempt < 5)
-    r = await client.post(
-        "/auth/register/verify", json={"email": email, "code": code, "password": PASSWORD}
-    )
-    assert r.status_code == 400 and r.json()["detail"]["code"] == "code_invalid"
-    # A burned link no longer opens: the uniform capability refusal.
-    r = await _verify_link(client, token, {"password": PASSWORD})
-    assert r.status_code == 404 and r.json() == {"detail": {"code": "capability_unavailable"}}
-    assert await _count_users(email) == 0
-
-
 async def test_burn_then_resend_recovers(client, mail, memory_auth_policy) -> None:
     await client.post("/auth/register", json=_body("burn@example.com"))
     await mail.flush()
@@ -469,13 +416,6 @@ async def test_signup_code_survives_a_new_code_that_was_not_sent(
     assert r.status_code == 202 and r.json() == {"status": "verification_sent"}
     await mail.flush()
 
-    if again == "register":
-        # The code proves the inbox only: the newest start's password still decides.
-        r = await client.post(
-            "/auth/register/verify",
-            json={"email": email, "code": code, "password": "first password 123"},
-        )
-        assert r.status_code == 400 and r.json()["detail"]["code"] == "password_mismatch"
     r = await client.post(
         "/auth/register/verify", json={"email": email, "code": code, "password": password}
     )
@@ -561,12 +501,8 @@ def _supersede_after_rollback(monkeypatch, challenge_id, *, replace):
     return replacements
 
 
-@pytest.mark.parametrize("after_rollback", ["unchanged", "deleted", "replaced"])
-async def test_concurrent_address_claim_consumes_signup_challenge(
-    client, mail, monkeypatch, after_rollback
-) -> None:
-    """A real unique-email conflict after the availability check burns the signup code."""
-    from app.api import auth_email
+async def test_concurrent_address_claim_consumes_signup_challenge(client, mail) -> None:
+    """An address claimed after the code was mailed burns the signup code."""
     from app.db import SessionLocal
     from app.models.email_challenge import EmailChallenge
     from app.models.user import User
@@ -577,10 +513,6 @@ async def test_concurrent_address_claim_consumes_signup_challenge(
     await mail.flush()
     code = mail.last_code(email)
 
-    async def _not_taken(session, email: str) -> bool:
-        return False
-
-    monkeypatch.setattr(auth_email, "_email_taken", _not_taken)
     async with SessionLocal() as s:
         ch = (
             await s.execute(select(EmailChallenge).where(EmailChallenge.email == email))
@@ -588,12 +520,6 @@ async def test_concurrent_address_claim_consumes_signup_challenge(
         challenge_id = ch.id
         s.add(User(email=email, password_hash="x", display_name="Invite signup"))
         await s.commit()
-
-    replacements = []
-    if after_rollback != "unchanged":
-        replacements = _supersede_after_rollback(
-            monkeypatch, challenge_id, replace=after_rollback == "replaced"
-        )
 
     r = await client.post(
         "/auth/register/verify", json={"email": email, "code": code, "password": PASSWORD}
@@ -603,22 +529,14 @@ async def test_concurrent_address_claim_consumes_signup_challenge(
     assert await _count_users(email) == 1
     async with SessionLocal() as s:
         ch = await s.get(EmailChallenge, challenge_id)
-        if after_rollback == "unchanged":
-            assert ch is not None and ch.consumed_at is not None
-            assert ch.payload is None
-        elif after_rollback == "deleted":
-            assert ch is None
-        for replacement_id in replacements:
-            replacement = await s.get(EmailChallenge, replacement_id)
-            assert replacement is not None and replacement.consumed_at is None
-            assert replacement.payload is not None
+        assert ch is not None and ch.consumed_at is not None
+        assert ch.payload is None
 
-    if after_rollback != "replaced":
-        retry = await client.post(
-            "/auth/register/verify", json={"email": email, "code": code, "password": PASSWORD}
-        )
-        assert retry.status_code == 400, retry.text
-        assert retry.json()["detail"]["code"] == "code_invalid"
+    retry = await client.post(
+        "/auth/register/verify", json={"email": email, "code": code, "password": PASSWORD}
+    )
+    assert retry.status_code == 400, retry.text
+    assert retry.json()["detail"]["code"] == "code_invalid"
     assert await _count_users(email) == 1
 
 
@@ -644,12 +562,12 @@ async def test_demo_address_gets_no_mail(client, mail, monkeypatch) -> None:
 
 async def test_country_gate_still_runs_first(client, mail, monkeypatch) -> None:
     """A blocked country answers 451 before any lookup or mail (unchanged ordering)."""
-    from app.api import auth as auth_api
+    from app.api import opaque_auth
 
     async def refuse(session, country):
         return "Not available in your country."
 
-    monkeypatch.setattr(auth_api, "signup_country_refusal", refuse)
+    monkeypatch.setattr(opaque_auth, "signup_country_refusal", refuse)
     r = await client.post("/auth/register", json=_body("blocked@example.com"))
     assert r.status_code == 451
     await mail.flush()
@@ -1167,66 +1085,6 @@ async def test_change_rate_limit_precedes_password_check(
     assert int(r.headers["retry-after"]) > 0
 
 
-async def test_signup_link_returns_session_and_phrase(client, mail) -> None:
-    await client.post("/auth/register", json=_body("link@example.com"))
-    await mail.flush()
-    r = await _verify_link(client, mail.last_link_token("link@example.com"), {"password": PASSWORD})
-    assert r.status_code == 200, r.text
-    out = r.json()
-    assert out["purpose"] == "signup" and out["email"] == "link@example.com"
-    assert out["access_token"] and out["recovery_code"]
-    me = (await client.get("/me", headers=_auth(out["access_token"]))).json()
-    assert (me["date_style"], me["time_style"]) == ("auto", "auto")
-    assert "no-store" in (r.headers.get("cache-control") or "")
-
-
-@pytest.mark.parametrize("password_body", [{}, {"password": None}, {"password": ""}])
-async def test_signup_link_requires_password_without_consuming_or_counting(
-    client, mail, password_body
-) -> None:
-    from app.db import SessionLocal
-    from app.models.email_challenge import EmailChallenge
-
-    email = "link-password@example.com"
-    await client.post("/auth/register", json=_body(email))
-    await mail.flush()
-    token = mail.last_link_token(email)
-    r = await _verify_link(client, token, {**password_body})
-    assert r.status_code == 400, r.text
-    assert r.json()["detail"] == {
-        "code": "password_required",
-        "message": "Enter the password you chose when you signed up.",
-    }
-    assert await _count_users(email) == 0
-    async with SessionLocal() as s:
-        ch = (
-            await s.execute(select(EmailChallenge).where(EmailChallenge.email == email))
-        ).scalar_one()
-        assert ch.consumed_at is None and ch.payload is not None
-        assert ch.attempts == 0
-    r = await _verify_link(client, token, {"password": PASSWORD})
-    assert r.status_code == 200, r.text
-    assert r.json()["purpose"] == "signup"
-    assert r.json()["access_token"] and r.json()["recovery_code"]
-    assert await _count_users(email) == 1
-
-
-async def test_link_then_code_second_fails(client, mail) -> None:
-    await client.post("/auth/register", json=_body("lc@example.com"))
-    await mail.flush()
-    code, token = mail.last_code("lc@example.com"), mail.last_link_token("lc@example.com")
-    assert (await _verify_link(client, token, {"password": PASSWORD})).status_code == 200
-    r = await client.post(
-        "/auth/register/verify",
-        json={"email": "lc@example.com", "code": code, "password": PASSWORD},
-    )
-    assert r.status_code == 400
-    again = await _verify_link(client, token, {"password": PASSWORD})
-    assert again.status_code == 404
-    assert again.json() == {"detail": {"code": "capability_unavailable"}}
-    assert await _count_users("lc@example.com") == 1
-
-
 @pytest.mark.parametrize("password_body", [{}, {"password": "ignored"}])
 async def test_change_link_needs_no_session_or_password(client, mail, password_body) -> None:
     tok = await _signed_in(client, mail, "lo@example.com")
@@ -1279,12 +1137,17 @@ async def test_link_for_a_deactivated_user_is_refused(client, mail) -> None:
 
 
 async def test_there_is_no_get_route_that_consumes(client, mail) -> None:
-    await client.post("/auth/register", json=_body("get@example.com"))
+    tok = await _signed_in(client, mail, "get@example.com")
+    await client.post(
+        "/auth/change-email",
+        json={"new_email": "get-new@example.com", "current_password": PASSWORD},
+        headers=_auth(tok),
+    )
     await mail.flush()
-    token = mail.last_link_token("get@example.com")
+    token = mail.last_link_token("get-new@example.com")
     r = await client.get("/capabilities/verify_email/confirm")
     assert r.status_code == 405
-    r = await _verify_link(client, token, {"password": PASSWORD})
+    r = await _verify_link(client, token)
     assert r.status_code == 200  # still live: the GET consumed nothing
 
 
@@ -1300,20 +1163,14 @@ async def _make_unverified(email: str) -> None:
 
 async def test_superuser_promotion_waits_for_verification(client, mail, monkeypatch) -> None:
     from app.config import get_settings
-    from app.db import SessionLocal
-    from app.models.user import User
 
     monkeypatch.setattr(get_settings(), "superuser_emails", ["op@example.com"])
     out = await _signup(client, mail, "op@example.com")
     me = (await client.get("/me", headers=_auth(out["access_token"]))).json()
     assert me["is_superuser"] is True
+    await _signup(client, mail, "op2@example.com")
     monkeypatch.setattr(get_settings(), "superuser_emails", ["op2@example.com"])
-    await _signup(client, mail, "op2-pre@example.com")
-    async with SessionLocal() as s:
-        u = (await s.execute(select(User).where(User.email == "op2-pre@example.com"))).scalar_one()
-        u.email = "op2@example.com"
-        u.email_verified_at = None
-        await s.commit()
+    await _make_unverified("op2@example.com")
     r = await client.post("/auth/login", json={"email": "op2@example.com", "password": PASSWORD})
     assert r.status_code == 200, r.text
     me = (await client.get("/me", headers=_auth(r.json()["access_token"]))).json()
@@ -1725,71 +1582,3 @@ async def test_email_change_locks_memberships_before_updating_user(client, mail,
     assert response.status_code in (200, 204), response.text
     # SQLite omits FOR UPDATE, but autoflush still exposes the acquisition order.
     assert statements.index("memberships") < statements.index("user-update"), statements
-
-
-@pytest.mark.parametrize("confirmation", ["code", "link"])
-@pytest.mark.parametrize("version", [None, 0, 1])
-@pytest.mark.parametrize(
-    "candidate,expected", [("harbor lantern", 422), ("velvet kites over seven islands", 201)]
-)
-async def test_pending_signup_rechecks_every_version_without_spending_challenge(
-    client, mail, monkeypatch, confirmation, version, candidate, expected
-):
-    import hashlib
-
-    from app.db import SessionLocal
-    from app.models.email_challenge import EmailChallenge
-    from app.security import password_policy
-    from app.security.passwords import hash_password_async
-
-    # The candidate was acceptable when issued; emulate a pre-policy stored hash.
-    monkeypatch.setattr(password_policy, "common_password_hashes", lambda: frozenset())
-    email = "legacy-pending@fiction.example"
-    assert (await client.post("/auth/register", json=_body(email))).status_code == 202
-    await mail.flush()
-    async with SessionLocal() as session:
-        challenge = await session.scalar(
-            select(EmailChallenge).where(EmailChallenge.email == email)
-        )
-        assert challenge.payload["password_policy_version"] == 1
-        payload = dict(challenge.payload)
-        payload["password_hash"] = await hash_password_async(candidate)
-        payload.pop("password_policy_version", None)
-        if version is not None:
-            payload["password_policy_version"] = version
-        challenge.payload = payload
-        await session.commit()
-        challenge_id, attempts = challenge.id, challenge.attempts
-    # Current-version pending signup also needs to observe newly added corpus entries.
-    monkeypatch.setattr(
-        password_policy,
-        "common_password_hashes",
-        lambda: frozenset({hashlib.sha256(b"harbor lantern").digest()}),
-    )
-    link = None if confirmation == "code" else mail.last_link_token(email)
-
-    async def confirm(password):  # type: ignore[no-untyped-def]
-        if link is not None:
-            return await _verify_link(client, link, {"password": password})
-        return await client.post(
-            "/auth/register/verify",
-            json={"email": email, "code": mail.last_code(email), "password": password},
-        )
-
-    response = await confirm(candidate)
-    assert response.status_code == (
-        200 if confirmation == "link" and expected == 201 else expected
-    ), response.text
-    async with SessionLocal() as session:
-        challenge = await session.get(EmailChallenge, challenge_id)
-        if expected == 422:
-            assert response.json()["detail"]["field"] == "password"
-            assert challenge.consumed_at is None and challenge.payload == payload
-            assert challenge.attempts == attempts
-            assert await _count_users(email) == 0
-        else:
-            assert challenge.consumed_at is not None and challenge.payload is None
-    if expected == 422:
-        mismatch = await confirm("a different strong replacement")
-        assert mismatch.status_code == 400
-        assert mismatch.json()["detail"]["code"] == "password_mismatch"

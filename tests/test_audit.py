@@ -219,13 +219,13 @@ async def test_recent_changes_read_does_not_write_or_publish(client, monkeypatch
     from app import db
     from app.main import app
     from app.models.audit import AuditLog
-    from tests.test_family_realtime import _Bus
+    from tests.recording_bus import RecordingBus
 
     token, family_id, _ = await _seed_recent_changes(client)
     async with db.SessionLocal() as session:
         before = (await session.execute(select(AuditLog).order_by(AuditLog.id))).scalars().all()
         before = [(r.id, r.created_at, r.action, r.resource, r.reason) for r in before]
-    bus = _Bus()
+    bus = RecordingBus()
     monkeypatch.setattr(app.state, "redis", bus, raising=False)
     for view in ("all", "recent_changes"):
         response = await client.get(
