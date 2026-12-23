@@ -7,11 +7,10 @@ import pytest
 from sqlalchemy import delete, event, select
 
 import app.db as db
-from app.api import auth as auth_api
 from app.models.user import User
 from app.security import password_policy
 from app.security.passwords import hash_password_async
-from app.security.tokens import create_token
+from tests.capability_client import issue_reset_token, reset_password
 
 pytestmark = pytest.mark.pg
 
@@ -29,13 +28,7 @@ async def test_reset_waits_for_current_credential_and_context(pg_client, monkeyp
         setup.add(user)
         await setup.commit()
         user_id = user.id
-    token = create_token(
-        str(user_id),
-        "reset",
-        token_version=0,
-        pwf=auth_api._pw_fingerprint(old_hash),
-        em=auth_api._email_fingerprint(email),
-    )
+    token = await issue_reset_token(user_id)
     task = None
     try:
         async with db.SessionLocal() as holder:
@@ -56,12 +49,7 @@ async def test_reset_waits_for_current_credential_and_context(pg_client, monkeyp
 
             event.listen(engine, "before_cursor_execute", before_execute)
             try:
-                task = asyncio.create_task(
-                    pg_client.post(
-                        "/auth/reset-password",
-                        json={"token": token, "new_password": "UpdatedName2026!!"},
-                    )
-                )
+                task = asyncio.create_task(reset_password(pg_client, token, "UpdatedName2026!!"))
                 await asyncio.wait_for(attempting.wait(), timeout=5)
                 with pytest.raises(TimeoutError):
                     await asyncio.wait_for(asyncio.shield(task), timeout=0.3)
@@ -79,10 +67,7 @@ async def test_reset_waits_for_current_credential_and_context(pg_client, monkeyp
             assert current.password_hash == new_hash and current.token_version == 0
             assert current.email_verified_at is None
         if not change_hash:
-            retry = await pg_client.post(
-                "/auth/reset-password",
-                json={"token": token, "new_password": "velvet kites over seven islands"},
-            )
+            retry = await reset_password(pg_client, token, "velvet kites over seven islands")
             assert retry.status_code == 204, retry.text
     finally:
         if task is not None and not task.done():

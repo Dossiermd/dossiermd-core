@@ -94,7 +94,7 @@ it("a viewer sees the review status but neither review action", async () => {
 it("a retained form submit cannot save against a replacement document", async () => {
   const editor = (documentId: string) => <AddLabPanelDialog familyId="family-a" member={memberFixture}
     catalog={{analytes: [], panels: []}} open onOpenChange={() => {}}
-    seed={{panelType: "custom", documentId, results: [{analyte: "synthetic", analyte_label: "Synthetic", value: 1, label: "", confidence: 1, context: "", range_unread: false, source: "regex"}]}} />;
+    seed={{panelType: "custom", documentId, collectedOn: "2026-08-14", results: [{analyte: "synthetic", analyte_label: "Synthetic", value: 1, label: "", confidence: 1, context: "", range_unread: false, source: "regex"}]}} />;
   const h = renderFlagHarness(editor("document-a"));
   await waitFor(() => expect(screen.getByRole("button", {name: "Save results"})).toHaveProperty("disabled", false));
   const form = screen.getByRole("button", {name: "Save results"}).closest("form")!;
@@ -230,7 +230,7 @@ it("manualLabNeedsNoExtraction and a retained save retires with labs", async () 
   const onSaved = vi.fn();
   const h = renderFlagHarness(<AddLabPanelDialog familyId="family-a" member={memberFixture}
     catalog={{analytes: [], panels: []}} open onOpenChange={() => {}} onSaved={onSaved}
-    seed={{panelType: "custom", documentId: "document-a", results: [{analyte: "synthetic", analyte_label: "Synthetic", value: 1, label: "", confidence: 1, context: "", range_unread: false, source: "regex"}]}} />);
+    seed={{panelType: "custom", documentId: "document-a", collectedOn: "2026-08-14", results: [{analyte: "synthetic", analyte_label: "Synthetic", value: 1, label: "", confidence: 1, context: "", range_unread: false, source: "regex"}]}} />);
   await waitFor(() => expect(api.featureFlags).toHaveBeenCalledTimes(1));
   await act(async () => {});
   const form = screen.getByRole("button", {name: "Save results"}).closest("form")!;
@@ -311,7 +311,7 @@ it("familyDocSwitchDropsRows: manual lab callback cannot write or publish the pr
   const onSaved = vi.fn();
   const editor = (documentId: string) => <AddLabPanelDialog familyId="family-a" member={memberFixture}
     catalog={{analytes: [], panels: []}} open onOpenChange={() => {}} onSaved={onSaved}
-    seed={{panelType: "custom", documentId, results: [{analyte: "synthetic", analyte_label: "Synthetic", value: 1, label: "", confidence: 1, context: "", range_unread: false, source: "regex"}]}} />;
+    seed={{panelType: "custom", documentId, collectedOn: "2026-08-14", results: [{analyte: "synthetic", analyte_label: "Synthetic", value: 1, label: "", confidence: 1, context: "", range_unread: false, source: "regex"}]}} />;
   const h = renderFlagHarness(editor("document-a"));
   await waitFor(() => expect(api.featureFlags).toHaveBeenCalledTimes(1));
   await act(async () => {});
@@ -439,7 +439,7 @@ it.each(["pending", "error"])("an in-flight lab save publishes success during fl
   const success = vi.spyOn(toast, "success");
   const h = renderFlagHarness(<AddLabPanelDialog familyId="family-a" member={memberFixture}
     catalog={{analytes: [], panels: []}} open onOpenChange={() => {}}
-    seed={{panelType: "custom", results: [{analyte: "synthetic", analyte_label: "Synthetic", value: 1, label: "", confidence: 1, context: "", range_unread: false, source: "regex"}]}} />);
+    seed={{panelType: "custom", collectedOn: "2026-08-14", results: [{analyte: "synthetic", analyte_label: "Synthetic", value: 1, label: "", confidence: 1, context: "", range_unread: false, source: "regex"}]}} />);
   await waitFor(() => expect(screen.getByRole("button", {name: "Save results"})).toHaveProperty("disabled", false));
   fireEvent.click(screen.getByRole("button", {name: "Save results"}));
   await waitFor(() => expect(api.createLabPanel).toHaveBeenCalledTimes(1));
@@ -526,7 +526,7 @@ it("a lost lab response survives revalidation error and hide/reopen with the exa
   vi.mocked(api.createLabPanel).mockRejectedValue(new NetworkError());
   const h = renderFlagHarness(<AddLabPanelDialog familyId="family-a" member={memberFixture}
     catalog={{analytes: [], panels: []}}
-    seed={{panelType: "custom", documentId: "document-a", results: [{analyte: "synthetic", analyte_label: "Synthetic", value: 6.2, label: "", confidence: 1, context: "", range_unread: false, source: "regex"}]}} />);
+    seed={{panelType: "custom", documentId: "document-a", collectedOn: "2026-08-14", results: [{analyte: "synthetic", analyte_label: "Synthetic", value: 6.2, label: "", confidence: 1, context: "", range_unread: false, source: "regex"}]}} />);
   await waitFor(() => expect(api.featureFlags).toHaveBeenCalledTimes(1));
   fireEvent.click(screen.getByRole("button", {name: "Add results"}));
   fireEvent.change(screen.getByLabelText("Notes"), {target: {value: "Retain exact draft"}});
@@ -552,7 +552,7 @@ it("a lost lab response survives revalidation error and hide/reopen with the exa
 it("a report's unconfirmed panel comes back with its key when the report is reopened", async () => {
   vi.mocked(api.createLabPanel).mockRejectedValueOnce(new NetworkError()).mockResolvedValue({id: "panel-1"} as never);
   const seeded = <AddLabPanelDialog familyId="family-a" member={memberFixture} catalog={{analytes: [], panels: []}}
-    seed={{panelType: "custom", documentId: "document-a", results: [{analyte: "synthetic", analyte_label: "Synthetic", value: 6.2, label: "", confidence: 1, context: "", range_unread: false, source: "regex"}]}} />;
+    seed={{panelType: "custom", documentId: "document-a", collectedOn: "2026-08-14", results: [{analyte: "synthetic", analyte_label: "Synthetic", value: 6.2, label: "", confidence: 1, context: "", range_unread: false, source: "regex"}]}} />;
   let view!: ReturnType<typeof renderFlagHarness>;
   const visit = async () => {
     view = renderFlagHarness(seeded, { seed: client => client.setQueryData(["usage", "family-a"], { default_private: true }) });

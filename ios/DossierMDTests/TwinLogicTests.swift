@@ -5706,6 +5706,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual(copy["report_flag_not_marked"], REPORT_FLAG_NOT_MARKED)
         XCTAssertEqual(copy["range_unread_note"], RANGE_UNREAD_NOTE)
         XCTAssertEqual(copy["lab_dialog_intro"], LAB_DIALOG_INTRO)
+        XCTAssertEqual(copy["collection_date_needed"], COLLECTION_DATE_NEEDED)
         XCTAssertEqual(copy["lab_disclaimer"], LAB_DISCLAIMER)
         XCTAssertEqual(fixture["report_flag_options"] as? [String], REPORT_FLAG_OPTIONS)
         // The options read as the FLAG_LABEL twin, after a leading "Not marked".
@@ -5882,6 +5883,34 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         ]))
         XCTAssertEqual(shared.ranges.band, LabRangeBounds(low: 1, high: 6))
         XCTAssertTrue(shared.pointRanges.isEmpty)
+    }
+
+    // TWIN: Android a_lab_trend_point_is_its_own_collection_day_in_every_zone ↔ web LabResultsCard.test.tsx.
+    func testALabTrendPointIsItsOwnCollectionDayInEveryZone() {
+        let previous = DateFormatPrefs.timeZone
+        defer { DateFormatPrefs.timeZone = previous }
+        for (zone, noon) in [("America/New_York", "2026-09-19T16:00:00Z"), ("Pacific/Auckland", "2026-09-19T00:00:00Z")] {
+            DateFormatPrefs.timeZone = zone
+            let chart = labTrendChart("custom", memberId: "m", labTrendSeries("custom", [
+                trendPoint("a", 2, "mg/L", nil, nil, date: "2026-09-19"),
+            ]))
+            let at = measuredMillis(chart.points[0].measured_at)
+            XCTAssertEqual(at, isoMillis(noon))
+            XCTAssertEqual(fmtDay(at), fmtDate("2026-09-19"))
+            // A custom range of that one day holds the point, whatever the offset.
+            let day = chartWindow(at, at, 1, TimeRangeSel(preset: "custom", start: "2026-09-19", end: "2026-09-19"),
+                nil, nil, dayZone: TimeZone(identifier: zone)!)
+            XCTAssertTrue(day.winMin <= at && at <= day.winMax)
+            XCTAssertEqual(fmtDay(day.winMin), fmtDay(day.winMax))
+        }
+        // Fourteen days back across the autumn clock change is still inside 14D.
+        DateFormatPrefs.timeZone = "America/New_York"
+        let first = measuredMillis(civilNoonIso("2026-10-25"))
+        let last = measuredMillis(civilNoonIso("2026-11-08"))
+        let preset = chartWindow(first, last, 9, TimeRangeSel(preset: "14d"), nil, nil,
+            dayZone: TimeZone(identifier: "America/New_York")!)
+        XCTAssertEqual(preset.winMin, first)
+        XCTAssertEqual(preset.winMax, last)
     }
 
     func testAValueFarOutsideItsOwnRangeIsHighNeverCriticalFromACatalogue() {

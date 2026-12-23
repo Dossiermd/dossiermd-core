@@ -39,12 +39,6 @@ describe("captureCapability: the ten landings", () => {
     });
   });
 
-  it("keeps the prepare-mode reset query link", () => {
-    expect(captureCapability(at("/reset?token=x-sentinel"))).toEqual({ purpose: "reset", token: "x-sentinel", cleanPath: "/reset", queryReset: true });
-    expect(live("/reset?token=")?.token).toBeNull();
-    expect(live("/reset?token=a&utm=b")?.token).toBeNull();
-  });
-
   it("reads the new proof-only invitation fragment with its hints, and without them", () => {
     const id = "11111111-1111-4111-8111-111111111111";
     expect(captureCapability(at(`/accept-invite#token=p-sentinel&challenge_id=${id}&mode=existing`))).toEqual({
@@ -139,6 +133,7 @@ describe("retired link formats", () => {
     ["/report?token=q-sentinel", "report", "/report"],
     ["/report?token=a-sentinel&token=b-sentinel", "report", "/report"],
     ["/report?pw=pw-sentinel", "report", "/report"],
+    ["/reset?token=q-sentinel", "reset", "/reset"],
     ["/reset?token=q-sentinel#token=f-sentinel", "reset", "/reset"],
     ["/login?token=old-sentinel#token=new-sentinel", "signin", "/signin-link"],
     ["/accept-invite#invite_token=o-sentinel", "invite", "/accept-invite"],
@@ -162,7 +157,6 @@ describe("retired link formats", () => {
     expect(post).not.toHaveBeenCalled();
     expect(owner.resendProof()).toBeNull();
     await expect(owner.withHandle(async () => "x")).rejects.toMatchObject({ status: 404 });
-    await expect(owner.withResetToken(async () => "x")).rejects.toMatchObject({ status: 404 });
     expect(JSON.stringify(owner.snapshot())).not.toMatch(/sentinel/);
     owner.clear();
     expect(owner.snapshot().status).toBe("retired");
@@ -277,57 +271,6 @@ describe("createCapabilityMemory", () => {
     expect(await owner.withHandle(async (handle) => handle)).toBe("held");
     vi.setSystemTime(new Date("2026-10-16T12:01:00Z"));
     await expect(owner.withHandle(async () => "x")).rejects.toMatchObject({ detail: { code: "capability_unavailable" } });
-  });
-
-  it("a query reset link is direct without any open: one explicit save, dropped after success", async () => {
-    const { CapabilityOpenError } = await import("@/bootstrap/capability");
-    const post = vi.fn<OpenPost>().mockRejectedValue(new CapabilityOpenError(409, { code: "reset_prepare_transport" }, undefined, 0));
-    const owner = createCapabilityMemory(captureCapability(at("/reset?token=prepare-proof"))!, post);
-    expect(owner.snapshot().status).toBe("direct");
-    await owner.open();
-    expect(owner.snapshot().status).toBe("direct");
-    expect(JSON.stringify(owner.snapshot())).not.toContain("prepare-proof");
-    await expect(owner.withHandle(async () => "x")).rejects.toMatchObject({ status: 404 });
-    // A password-policy refusal keeps the link for the next explicit save.
-    await expect(owner.withResetToken(async () => { throw { status: 422 }; })).rejects.toMatchObject({ status: 422 });
-    expect(await owner.withResetToken(async (token) => token)).toBe("prepare-proof");
-    await expect(owner.withResetToken(async (token) => token)).rejects.toMatchObject({ status: 404 });
-    // The query form never opens; prepare's route takes it, enforce's answers 410.
-    expect(post).not.toHaveBeenCalled();
-  });
-
-  it("an enforce 410 for a query reset link retires it, keeping no token", async () => {
-    const post = vi.fn<OpenPost>();
-    const owner = createCapabilityMemory(captureCapability(at("/reset?token=enforce-sentinel"))!, post);
-    await expect(owner.withResetToken(async () => { throw { status: 410, detail: { code: "legacy_link_retired" } }; }))
-      .rejects.toMatchObject({ status: 410 });
-    expect(owner.snapshot().status).toBe("retired");
-    await expect(owner.withResetToken(async (token) => token)).rejects.toMatchObject({ status: 404 });
-    expect(JSON.stringify(owner.snapshot())).not.toContain("enforce-sentinel");
-    expect(post).not.toHaveBeenCalled();
-  });
-
-  it("a fragment reset link in prepare still learns direct from the open's mode signal", async () => {
-    const { CapabilityOpenError } = await import("@/bootstrap/capability");
-    const post = vi.fn<OpenPost>().mockRejectedValue(new CapabilityOpenError(409, { code: "reset_prepare_transport" }, undefined, 0));
-    const owner = createCapabilityMemory(captureCapability(at("/reset#token=frag-proof"))!, post);
-    expect(owner.snapshot().status).toBe("captured");
-    await owner.open();
-    expect(owner.snapshot().status).toBe("direct");
-    expect(post).toHaveBeenCalledOnce();
-  });
-
-  it("a terminal reset refusal retires the direct link; other purposes never go direct", async () => {
-    const { CapabilityOpenError } = await import("@/bootstrap/capability");
-    const signal = () => Promise.reject(new CapabilityOpenError(409, { code: "reset_prepare_transport" }, undefined, 0));
-    const reset = createCapabilityMemory(captureCapability(at("/reset#token=r"))!, signal);
-    await reset.open();
-    await expect(reset.withResetToken(async () => { throw { status: 400 }; })).rejects.toMatchObject({ status: 400 });
-    expect(reset.snapshot().status).toBe("unavailable");
-    const report = createCapabilityMemory(captureCapability(at("/report#token=r"))!, signal);
-    await report.open();
-    expect(report.snapshot().status).toBe("unavailable");
-    await expect(report.withResetToken(async () => "x")).rejects.toMatchObject({ status: 404 });
   });
 
   it("keeps resend evidence only for reset and sign-in", async () => {

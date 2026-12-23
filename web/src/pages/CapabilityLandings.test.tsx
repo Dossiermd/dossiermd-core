@@ -11,6 +11,7 @@ import { CAPABILITY_LANDINGS, captureCapability, type CapturedCapability } from 
 import { AuthContext } from "@/providers/AuthProvider";
 import { dropCapability, landOn } from "@/test/capability";
 import { ConfirmSenderPage } from "./ConfirmSenderPage";
+import { ResetPasswordPage } from "./ResetPasswordPage";
 import { IntakeFillPage } from "./IntakeFillPage";
 import { ReportPage } from "./ReportPage";
 import { SharedDocumentPage } from "./SharedDocumentPage";
@@ -35,7 +36,7 @@ const HOSTED = ["/gift", "/contact/thread"];
 
 it.each([
   ...Object.values(CAPABILITY_LANDINGS).filter((path) => path !== "/signin-link" && !HOSTED.includes(path)).map((path) => `${path}#token=sentinel`),
-  "/login#token=sentinel", "/reset?token=sentinel",
+  "/login#token=sentinel",
 ])("%s lands on a registered tokenless route rendering its page", (url) => {
   const parsed = new URL(url, "https://app.test");
   const captured = captureCapability({ pathname: parsed.pathname, search: parsed.search, hash: parsed.hash }) as CapturedCapability;
@@ -52,6 +53,7 @@ it.each([
   ["/s/sentinel?pw=sentinel", SharedDocumentPage, "Ask the person who sent it to send you a new link."],
   ["/intake/sentinel", IntakeFillPage, "Ask the person who sent it to send you a new link."],
   ["/intake?token=sentinel", IntakeFillPage, "Ask the person who sent it to send you a new link."],
+  ["/reset?token=sentinel", ResetPasswordPage, "Request a fresh one from"],
   ["/confirm-sender?token=sentinel", ConfirmSenderPage, "Ask the person who sent it to send you a new link."],
 ] as const)("the retired link %s is refused on its landing and requests nothing", async (url, Page, recovery) => {
   const fetched = vi.spyOn(globalThis, "fetch");

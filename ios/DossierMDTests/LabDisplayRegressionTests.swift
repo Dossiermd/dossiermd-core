@@ -103,4 +103,40 @@ import UIKit
             XCTAssertEqual(values.contains { $0.hasPrefix("56") }, shown)
         }
     }
+
+    func testAReportsUnknownCollectionDateIsAskedForNotToday() async throws {
+        let candidate = try JSONDecoder().decode(ExtractedLabResult.self, from: Data(#"{"analyte":"alt","analyte_label":"ALT","value":52,"unit":"U/L"}"#.utf8))
+        for (date, asked) in [(nil, true), ("2026-08-14", false)] as [(String?, Bool)] {
+            let seed = LabPanelSeed(panelType: "custom", panelName: nil, collectedOn: date, documentId: "doc", results: [candidate])
+            let host = UIHostingController(rootView: AddLabPanelDialog(memberId: "mem-1", catalog: nil,
+                onDismiss: {}, onSave: { _, _ in }, seed: seed))
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 2000))
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            defer { window.isHidden = true }
+            try await Task.sleep(nanoseconds: 100_000_000)
+            host.view.layoutIfNeeded()
+            XCTAssertEqual(labels(host.view).contains(COLLECTION_DATE_NEEDED), asked)
+        }
+    }
+
+    // TWIN: web ParseDocumentPage `toRow`/`byNeedsAttention` ↔ Android ParseDocumentScreen.
+    func testReadingsOnlyTheSecondReaderSawStartExcludedAndDisagreementsComeFirst() throws {
+        func reading(_ label: String, _ extra: String) throws -> ExtractedMeasurement {
+            try JSONDecoder().decode(ExtractedMeasurement.self,
+                from: Data(#"{"metric_type":"weight","value":71,"label":"\#(label)"\#(extra)}"#.utf8))
+        }
+        let rows = byNeedsAttention(try [
+            reading("older server", ""),
+            reading("parser", #","source":"regex","confidence":1.0,"conflict":null"#),
+            reading("ai", #","source":"llm","confidence":0.6"#),
+            reading("agreed", #","source":"both","confidence":1.0"#),
+            reading("disputed", #","source":"regex","confidence":0.5,"conflict":"17 kg""#),
+            reading("average", #","source":"regex","qualifier":"mean""#),
+        ].map(ExtractRow.init(candidate:)))
+        XCTAssertEqual(rows.map { $0.label }, ["disputed", "ai", "older server", "parser", "agreed", "average"])
+        XCTAssertEqual(rows.map { $0.include }, [true, false, true, true, true, false])
+        XCTAssertEqual(rows[0].conflict, "17 kg")
+        XCTAssertEqual(rows[2].source, "regex")
+    }
 }

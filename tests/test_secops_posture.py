@@ -175,13 +175,6 @@ async def test_client_identity_forgets_an_old_report(db_session, settings, monke
     assert (await run(db_session))["client_identity"].status == "ok"
 
 
-@pytest.mark.parametrize(("mode", "status"), [("prepare", "warn"), ("enforce", "ok")])
-async def test_session_mode(db_session, settings, monkeypatch, mode, status):
-    monkeypatch.setattr(settings, "session_mode", mode)
-
-    assert (await run(db_session))["session_mode"].status == status
-
-
 async def test_mail_delivery_console_backend_fails(db_session, settings, monkeypatch):
     monkeypatch.setattr(settings, "email_backend", "console")
 

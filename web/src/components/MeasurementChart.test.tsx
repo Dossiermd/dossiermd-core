@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { MeasurementChart } from "./MeasurementChart";
 import type { BucketPoint } from "@/lib/rollup";
 import type { RegimenLane } from "@/lib/regimenOverlay";
-import { formatDate, formatDateTime, setUserTimeZone } from "@/lib/utils";
+import { civilNoonIso, formatDate, formatDateTime, setUserTimeZone } from "@/lib/utils";
 import { fmtDuration } from "@/lib/sleep";
 import { PER_POINT_RANGES_SPOKEN } from "@/lib/labs";
 
@@ -1006,4 +1006,15 @@ it("shows no readings, and does not crash, for a custom range with a mistyped ye
   render(<MeasurementChart data={series([Date.parse("2026-10-02T12:00:00Z"), Date.parse("2026-10-03T12:00:00Z")])}
     showControls={false} range={{preset: "custom", start: "2026-10-01", end: "20261-10-16"}} />);
   expect(screen.getByText(/No readings/)).toBeTruthy();
+});
+
+// TWIN: Android a_lab_trend_point_is_its_own_collection_day_in_every_zone ↔ iOS.
+it("keeps a whole-day point exactly fourteen days back when the clocks changed in between", () => {
+  setUserTimeZone("America/New_York");
+  try {
+    const days = ["2026-10-25", "2026-10-28", "2026-10-31", "2026-11-03", "2026-11-06", "2026-11-08"];
+    render(<MeasurementChart dateOnly showControls={false} range={{ preset: "14d" }}
+      data={series(days.map((day) => Date.parse(civilNoonIso(day))))} />);
+    expect(screen.getByRole("img").getAttribute("aria-label")).toContain("6 points");
+  } finally { setUserTimeZone(undefined); }
 });

@@ -407,8 +407,8 @@ export interface paths {
         post?: never;
         /**
          * Admin Passkey Remove
-         * @description Remove one of several own passkeys. The confirmation must come from another one, so
-         *     the last passkey can't be removed and the operator can still sign in.
+         * @description Remove a paired phone or one of several own passkeys. The confirmation must come from a
+         *     passkey that stays, so the last one can't be removed and the operator can still sign in.
          */
         delete: operations["admin_passkey_remove_admin_auth_passkeys__passkey_id__delete"];
         options?: never;
@@ -431,6 +431,81 @@ export interface paths {
          *     refused new password keeps the receipt; a wrong current password spends it.
          */
         post: operations["admin_change_password_admin_auth_password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/auth/phone/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin Phone Code */
+        post: operations["admin_phone_code_admin_auth_phone_code_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/auth/phone/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Phone Signin Options
+         * @description Start a paired phone's sign-in; ``/factor/complete`` finishes it.
+         */
+        post: operations["admin_phone_signin_options_admin_auth_phone_options_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/auth/phone/pair/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin Phone Pair Complete */
+        post: operations["admin_phone_pair_complete_admin_auth_phone_pair_complete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/auth/phone/pair/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Phone Pair Options
+         * @description Password plus the one-use code from the signed-in console. The code is consumed only
+         *     by a completed pairing.
+         */
+        post: operations["admin_phone_pair_options_admin_auth_phone_pair_options_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1340,8 +1415,8 @@ export interface paths {
         put?: never;
         /**
          * Twofa Disable
-         * @description Turn off 2FA with a current code (or a recovery code). Enforce also requires the
-         *     current password and answers 200 with the caller's replacement ``session``.
+         * @description Turn off 2FA with a current code (or a recovery code). Also needs the
+         *     current password; answers with the caller's replacement ``session``.
          */
         post: operations["twofa_disable_auth_2fa_disable_post"];
         delete?: never;
@@ -1364,10 +1439,8 @@ export interface paths {
          * @description Initial enable (pending secret + password) or, on an enabled account, the explicit
          *     "Get new recovery codes" reissue (password + current factor). Returns codes once.
          *
-         *     Enforce: one transaction spends the proof, retires every session with one version bump,
-         *     enqueues the notice and returns the caller's replacement ``session``. Prepare, initial
-         *     enable: the same retirement of every other session and the same notice, then a fresh token
-         *     pair for the calling device as ``session``; the reissue returns no session.
+         *     One transaction spends the proof, retires every session with one version bump, enqueues
+         *     the notice and returns the caller's replacement ``session``.
          */
         post: operations["twofa_enable_auth_2fa_enable_post"];
         delete?: never;
@@ -1410,7 +1483,6 @@ export interface paths {
          * @description Begin enrolment: mint a PENDING secret (ten minutes) + an otpauth URI to scan.
          *
          *     The enabled factor is never written here; ``/2fa/enable`` promotes the pending secret.
-         *     Enforce requires the current password; prepare still accepts an old client's empty body.
          */
         post: operations["twofa_setup_auth_2fa_setup_post"];
         delete?: never;
@@ -1631,8 +1703,8 @@ export interface paths {
          *     instance reveals nothing. Deliberately skips ``_notify_signin`` and the per-visitor
          *     login audit row: thousands of anonymous visitors must not spam the operator or the
          *     audit log. Token farming here is bounded and harmless — the tokens carry a
-         *     write-denied principal (see app/deps.py). Prepare has no refresh rotation; enforce
-         *     issues each visitor an isolated rotating session.
+         *     write-denied principal (see app/deps.py), and each visitor gets an isolated
+         *     rotating session.
          */
         post: operations["demo_session_auth_demo_session_post"];
         delete?: never;
@@ -1746,12 +1818,10 @@ export interface paths {
         /**
          * Logout
          * @description Server-side sign-out of the CALLING device: revokes its device row, so access,
-         *     refresh and SSE credentials stop working immediately. Tokens minted without a
-         *     device id (pre-registry or scripted) have nothing to revoke server-side — still 204;
-         *     the client discards its tokens either way. For "sign out everywhere" see
+         *     refresh and SSE credentials stop working immediately. For "sign out everywhere" see
          *     POST /me/devices/revoke-all.
          *
-         *     Enforce, native: the refresh credential alone suffices (even a consumed ancestor, even
+         *     Native: the refresh credential alone suffices (even a consumed ancestor, even
          *     after access expiry) and grants revocation only. A bearer sent with it must belong to
          *     the same session, or the request is refused before anything changes.
          */
@@ -2451,28 +2521,6 @@ export interface paths {
          *     before the reset was requested.
          */
         delete: operations["cancel_reset_hold_auth_reset_hold_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/reset-password": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Reset Password
-         * @description Prepare mode only (enforce answers 410 first): set a new password from a reset
-         *     token and revoke sessions; sign-in is a separate step. An inbox-only proof (a passkey
-         *     and no TOTP) spends the link and only places a hold.
-         */
-        post: operations["reset_password_auth_reset_password_post"];
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -9402,6 +9450,11 @@ export interface components {
             options: {
                 [key: string]: unknown;
             };
+            /**
+             * Password Required
+             * @default false
+             */
+            password_required: boolean;
         };
         /** AdminEnrollmentOptionsRequest */
         AdminEnrollmentOptionsRequest: {
@@ -9476,6 +9529,23 @@ export interface components {
             scope: "family" | "person" | "login";
             /** Status */
             status: string;
+        };
+        /**
+         * AdminFactorAnswerRequest
+         * @description An assertion. ``password`` goes only with a phone's answer, when its challenge asked.
+         */
+        AdminFactorAnswerRequest: {
+            /**
+             * Challenge Id
+             * Format: uuid
+             */
+            challenge_id: string;
+            /** Credential */
+            credential: {
+                [key: string]: unknown;
+            };
+            /** Password */
+            password?: string | null;
         };
         /** AdminFactorCompleteRequest */
         AdminFactorCompleteRequest: {
@@ -9583,7 +9653,7 @@ export interface components {
         };
         /**
          * AdminPasskeyOut
-         * @description One of the operator's own passkeys; never its credential ID or public key.
+         * @description One of the operator's own passkeys or phones; never its credential ID or public key.
          */
         AdminPasskeyOut: {
             /**
@@ -9596,6 +9666,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "passkey" | "phone";
             /** Label */
             label: string;
             /** Last Used At */
@@ -9610,6 +9685,40 @@ export interface components {
             current_password: string;
             /** New Password */
             new_password: string;
+        };
+        /**
+         * AdminPhoneCodeOut
+         * @description A one-use pairing code for the operator app, returned once. The console shows it as a QR
+         *     code; it works only together with the operator's password.
+         */
+        AdminPhoneCodeOut: {
+            /** Code */
+            code: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+        };
+        /** AdminPhonePairOptionsRequest */
+        AdminPhonePairOptionsRequest: {
+            /** Code */
+            code: string;
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /** Password */
+            password: string;
+        };
+        /**
+         * AdminPhoneSigninRequest
+         * @description The paired phone names its own key: 32 random bytes, unpadded base64url.
+         */
+        AdminPhoneSigninRequest: {
+            /** Credential Id */
+            credential_id: string;
         };
         /**
          * AdminRole
@@ -9636,7 +9745,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "signin" | "refresh_reuse" | "factor_reset" | "role_change" | "password_change" | "passkey_added" | "passkey_removed";
+            kind: "signin" | "refresh_reuse" | "factor_reset" | "role_change" | "password_change" | "passkey_added" | "passkey_removed" | "phone_added";
         };
         /** AdminStats */
         AdminStats: {
@@ -11059,7 +11168,7 @@ export interface components {
         };
         /**
          * CapabilityResetConfirmRequest
-         * @description ``ResetPasswordRequest`` without its token: the handle names the reset authority.
+         * @description The new password; the handle names the reset authority.
          */
         CapabilityResetConfirmRequest: {
             /**
@@ -11067,23 +11176,6 @@ export interface components {
              * @description 12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.
              */
             new_password: string;
-        };
-        /** CapabilityResetTransportDetail */
-        CapabilityResetTransportDetail: {
-            /**
-             * Code
-             * @constant
-             */
-            code: "reset_prepare_transport";
-        };
-        /**
-         * CapabilityResetTransportOut
-         * @description A reset open in prepare mode: reset links use their existing transport,
-         *     ``POST /auth/reset-password``. Says only the deployment's mode, never whether the token
-         *     is valid; no handle is minted and nothing is looked up.
-         */
-        CapabilityResetTransportOut: {
-            detail: components["schemas"]["CapabilityResetTransportDetail"];
         };
         /**
          * CapabilitySealedDocumentRequest
@@ -13008,33 +13100,6 @@ export interface components {
             tile_id: string;
             /** Tile Title */
             tile_title?: string | null;
-        };
-        /**
-         * EmailLinkResult
-         * @description What a /verify-email link confirmed. `signup` carries the new session + the one-time
-         *     recovery phrase exactly like RegisterResponse; `change`/`verify` carry only the address.
-         */
-        EmailLinkResult: {
-            /** Access Token */
-            access_token?: string | null;
-            /**
-             * Email
-             * Format: email
-             */
-            email: string;
-            /**
-             * Purpose
-             * @enum {string}
-             */
-            purpose: "signup" | "change" | "verify";
-            /** Recovery Code */
-            recovery_code?: string | null;
-            /** Recovery Message */
-            recovery_message?: string | null;
-            /** Refresh Token */
-            refresh_token?: string | null;
-            /** Token Type */
-            token_type?: string | null;
         };
         /** EmailNonIssuingOut */
         EmailNonIssuingOut: {
@@ -17270,23 +17335,6 @@ export interface components {
          * @description Empty: the X-Capability-Handle header carries the opened invitation offer.
          */
         InvitationAcceptStartRequest: Record<string, never>;
-        /** InvitationAcceptedOut */
-        InvitationAcceptedOut: {
-            /** Access Token */
-            access_token: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "accepted";
-            /** Refresh Token */
-            refresh_token: string;
-            /**
-             * Token Type
-             * @default bearer
-             */
-            token_type: string;
-        };
         /** InvitationCreate */
         InvitationCreate: {
             /**
@@ -17306,30 +17354,6 @@ export interface components {
             name?: string | null;
             /** @default member */
             role: components["schemas"]["Role"];
-        };
-        /** InvitationGraduatedOut */
-        InvitationGraduatedOut: {
-            /** Access Token */
-            access_token: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "graduated";
-            /** Recovery Code */
-            recovery_code: string;
-            /**
-             * Recovery Message
-             * @default Save this recovery phrase somewhere safe. It is your last-resort key: it restores your family's data from a backup or onto a new server, and unlocks your account if you ever lose access to BOTH your password and your email. (A forgotten password alone is recovered by email reset — no data lost.) We cannot show this phrase again or recover it for you.
-             */
-            recovery_message: string;
-            /** Refresh Token */
-            refresh_token: string;
-            /**
-             * Token Type
-             * @default bearer
-             */
-            token_type: string;
         };
         /**
          * InvitationLookup
@@ -17418,8 +17442,6 @@ export interface components {
          * @enum {string}
          */
         InvitationStatus: "pending" | "accepted" | "revoked";
-        /** InvitationVerifiedOut */
-        InvitationVerifiedOut: components["schemas"]["InvitationAcceptedOut"] | components["schemas"]["InvitationGraduatedOut"];
         /**
          * InvitationVerifyRequest
          * @description The X-Capability-Handle header names the offer. An offer handle needs the body's
@@ -17877,26 +17899,6 @@ export interface components {
             /** Totp Code */
             totp_code?: string | null;
         };
-        /** LegacyLinkRetiredDetail */
-        LegacyLinkRetiredDetail: {
-            /**
-             * Code
-             * @constant
-             */
-            code: "legacy_link_retired";
-            /**
-             * Message
-             * @constant
-             */
-            message: "This link format has expired. Ask for a new link.";
-        };
-        /**
-         * LegacyLinkRetiredResponse
-         * @description A retired link format: ask the sender for a new link. Nothing was looked up.
-         */
-        LegacyLinkRetiredResponse: {
-            detail: components["schemas"]["LegacyLinkRetiredDetail"];
-        };
         /**
          * LegacySessionErrorOut
          * @description Prepare's fixed string refusals remain a valid compatibility branch.
@@ -18026,28 +18028,6 @@ export interface components {
             password: string;
             /** Preauth Nonce */
             preauth_nonce?: string | null;
-        };
-        /**
-         * LoginResult
-         * @description Login outcome: tokens when no 2FA, else a short-lived `challenge` for the OTP step.
-         */
-        LoginResult: {
-            /** Access Token */
-            access_token?: string | null;
-            /** Challenge */
-            challenge?: string | null;
-            /** Refresh Token */
-            refresh_token?: string | null;
-            /**
-             * Token Type
-             * @default bearer
-             */
-            token_type: string;
-            /**
-             * Totp Required
-             * @default false
-             */
-            totp_required: boolean;
         };
         /** McpAuthorizeDecision */
         McpAuthorizeDecision: {
@@ -22354,29 +22334,6 @@ export interface components {
             password: string;
         };
         /**
-         * RegisterResponse
-         * @description Returned once at registration. The recovery code is shown a single time
-         *     and never returned again — the user must save it now.
-         */
-        RegisterResponse: {
-            /** Access Token */
-            access_token: string;
-            /** Recovery Code */
-            recovery_code: string;
-            /**
-             * Recovery Message
-             * @default Save this recovery phrase somewhere safe. It is your last-resort key: it restores your family's data from a backup or onto a new server, and unlocks your account if you ever lose access to BOTH your password and your email. (A forgotten password alone is recovered by email reset — no data lost.) We cannot show this phrase again or recover it for you.
-             */
-            recovery_message: string;
-            /** Refresh Token */
-            refresh_token: string;
-            /**
-             * Token Type
-             * @default bearer
-             */
-            token_type: string;
-        };
-        /**
          * RelationType
          * @enum {string}
          */
@@ -23616,16 +23573,6 @@ export interface components {
             /** Preauth Nonce */
             preauth_nonce?: string | null;
         };
-        /** ResetPasswordRequest */
-        ResetPasswordRequest: {
-            /**
-             * New Password
-             * @description 12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.
-             */
-            new_password: string;
-            /** Token */
-            token: string;
-        };
         /** ResolvedRangeOut */
         ResolvedRangeOut: {
             /**
@@ -24768,7 +24715,7 @@ export interface components {
              * Id
              * @enum {string}
              */
-            id: "client_identity" | "session_mode" | "mail_delivery" | "recipients" | "webhook" | "heartbeat" | "redis" | "tick_fresh" | "feeds" | "decoy" | "db_role_visibility" | "operator_passkeys" | "table_size" | "key_custody" | "key_tripwires";
+            id: "client_identity" | "mail_delivery" | "recipients" | "webhook" | "heartbeat" | "redis" | "tick_fresh" | "feeds" | "decoy" | "db_role_visibility" | "operator_passkeys" | "table_size" | "key_custody" | "key_tripwires";
             /** Label */
             label: string;
             /**
@@ -24872,8 +24819,6 @@ export interface components {
              * @default []
              */
             mutes: components["schemas"]["SecopsMuteOut"][];
-            /** Reported Off */
-            reported_off: boolean;
             /** Runbook */
             runbook: string;
             /**
@@ -26348,7 +26293,7 @@ export interface components {
             /** Strict Tno */
             strict_tno: boolean;
             /** Tokens */
-            tokens?: components["schemas"]["TokenPair"] | components["schemas"]["NativeSessionOut"] | components["schemas"]["BrowserSessionOut"] | null;
+            tokens?: components["schemas"]["NativeSessionOut"] | components["schemas"]["BrowserSessionOut"] | null;
         };
         /** SummaryTrendOut */
         SummaryTrendOut: {
@@ -27034,18 +26979,6 @@ export interface components {
             trigger_analysis?: components["schemas"]["TriggerAnalysisOut"] | null;
             window: components["schemas"]["ResolvedWindow"];
         };
-        /** TokenPair */
-        TokenPair: {
-            /** Access Token */
-            access_token: string;
-            /** Refresh Token */
-            refresh_token: string;
-            /**
-             * Token Type
-             * @default bearer
-             */
-            token_type: string;
-        };
         /**
          * TreatmentCycleCreate
          * @description A cycle-based treatment regimen (chemo/biologics). The schedule is Tier-0 (so the
@@ -27432,9 +27365,9 @@ export interface components {
             recovery_generation: string;
             /**
              * Session
-             * @description The caller's replacement session; publish it before showing the codes. Enforce: always, after the change retired every earlier session. Prepare: a fresh token pair on the initial enable, which ended every other session; absent on a recovery-code reissue.
+             * @description The caller's replacement session; publish it before showing the codes. Always sent: the change retired every earlier session.
              */
-            session?: (components["schemas"]["NativeSessionOut"] | components["schemas"]["BrowserSessionOut"]) | components["schemas"]["TokenPair"] | null;
+            session?: (components["schemas"]["NativeSessionOut"] | components["schemas"]["BrowserSessionOut"]) | null;
         };
         /** TwoFARecoveryAcknowledgeRequest */
         TwoFARecoveryAcknowledgeRequest: {
@@ -27451,8 +27384,7 @@ export interface components {
         };
         /**
          * TwoFASetupRequest
-         * @description Enforce requires the current password; an old client sending no body still works
-         *     in prepare. A setup writes only a pending secret, valid for ten minutes.
+         * @description Needs the current password. A setup writes only a pending secret, valid for ten minutes.
          */
         TwoFASetupRequest: {
             /** Attempt Grant */
@@ -29465,7 +29397,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AdminFactorCompleteRequest"];
+                "application/json": components["schemas"]["AdminFactorAnswerRequest"];
             };
         };
         responses: {
@@ -29780,7 +29712,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The signed-in operator's own passkeys, oldest first. */
+            /** @description The signed-in operator's own passkeys and phones, oldest first. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -30251,6 +30183,384 @@ export interface operations {
             };
         };
     };
+    admin_phone_code_admin_auth_phone_code_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description One-use operator step-up receipt for exactly this action and target. */
+                "X-Operator-Step-Up"?: string | null;
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A one-use pairing code for the operator app, returned once. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPhoneCodeOut"];
+                };
+            };
+            /** @description Invalid browser transport, credentials or CSRF barrier. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Refresh authority invalid, revoked, device revoked or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Fresh operator step-up required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditErrorOut"];
+                };
+            };
+            /** @description Context or acknowledged refresh operation superseded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Request validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionValidationOut"];
+                };
+            };
+            /** @description Reload the browser to use the supported session transport. */
+            426: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Admission limit reached; retry after the indicated interval. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Session or admission service unavailable; retry after the indicated interval. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+        };
+    };
+    admin_phone_signin_options_admin_auth_phone_options_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminPhoneSigninRequest"];
+            };
+        };
+        responses: {
+            /** @description A single-use challenge that only the named phone can answer. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminChallengeOut"];
+                };
+            };
+            /** @description Invalid browser transport, credentials or CSRF barrier. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Invalid email or password. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Existing authentication or demo write policy refused the request. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Context or acknowledged refresh operation superseded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Request validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionValidationOut"];
+                };
+            };
+            /** @description Reload the browser to use the supported session transport. */
+            426: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Admission limit reached; retry after the indicated interval. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Session or admission service unavailable; retry after the indicated interval. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+        };
+    };
+    admin_phone_pair_complete_admin_auth_phone_pair_complete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminPasskeyCompleteRequest"];
+            };
+        };
+        responses: {
+            /** @description The paired phone. No session: it signs in with its key. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPasskeyOut"];
+                };
+            };
+            /** @description Invalid browser transport, credentials or CSRF barrier. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Invalid email or password. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Existing authentication or demo write policy refused the request. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Context or acknowledged refresh operation superseded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Request validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionValidationOut"];
+                };
+            };
+            /** @description Reload the browser to use the supported session transport. */
+            426: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Admission limit reached; retry after the indicated interval. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Session or admission service unavailable; retry after the indicated interval. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+        };
+    };
+    admin_phone_pair_options_admin_auth_phone_pair_options_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminPhonePairOptionsRequest"];
+            };
+        };
+        responses: {
+            /** @description A single-use registration challenge for the phone being paired. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminChallengeOut"];
+                };
+            };
+            /** @description Invalid browser transport, credentials or CSRF barrier. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Invalid email or password. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Existing authentication or demo write policy refused the request. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Context or acknowledged refresh operation superseded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Request validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionValidationOut"];
+                };
+            };
+            /** @description Reload the browser to use the supported session transport. */
+            426: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Admission limit reached; retry after the indicated interval. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Session or admission service unavailable; retry after the indicated interval. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+        };
+    };
     admin_refresh_admin_auth_refresh_post: {
         parameters: {
             query?: never;
@@ -30392,7 +30702,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AdminFactorCompleteRequest"];
+                "application/json": components["schemas"]["AdminFactorAnswerRequest"];
             };
         };
         responses: {
@@ -32353,7 +32663,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Enforce: two-factor is off; the caller's replacement session. */
+            /** @description Two-factor is off; the caller's replacement session. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -32361,13 +32671,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TwoFADisableResponse"];
                 };
-            };
-            /** @description Prepare: two-factor is off. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Invalid browser transport, credentials or CSRF barrier. */
             400: {
@@ -32467,7 +32770,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Two-factor on, or recovery codes replaced: ten codes, their generation and the caller's replacement session: in enforce always, in prepare a fresh token pair on the initial enable. */
+            /** @description Two-factor on, or recovery codes replaced: ten codes, their generation and the caller's replacement session. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -32797,7 +33100,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokenPair"] | (components["schemas"]["NativeSessionOut"] | components["schemas"]["BrowserSessionOut"]);
+                    "application/json": components["schemas"]["NativeSessionOut"] | components["schemas"]["BrowserSessionOut"];
                 };
             };
             /** @description Invalid browser transport, credentials or CSRF barrier. */
@@ -33139,7 +33442,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokenPair"] | (components["schemas"]["NativeSessionOut"] | components["schemas"]["BrowserSessionOut"]);
+                    "application/json": components["schemas"]["NativeSessionOut"] | components["schemas"]["BrowserSessionOut"];
                 };
             };
             /** @description Invalid browser transport, credentials or CSRF barrier. */
@@ -33460,7 +33763,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokenPair"] | (components["schemas"]["NativeSessionOut"] | components["schemas"]["BrowserSessionOut"]);
+                    "application/json": components["schemas"]["NativeSessionOut"] | components["schemas"]["BrowserSessionOut"];
                 };
             };
             /** @description Invalid browser transport, credentials or CSRF barrier. */
@@ -33765,7 +34068,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InvitationVerifiedOut"] | components["schemas"]["SessionInvitationVerifiedOut"];
+                    "application/json": components["schemas"]["SessionInvitationVerifiedOut"];
                 };
             };
             /** @description Invalid or expired invitation proof */
@@ -33870,7 +34173,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["LoginResult"] | (components["schemas"]["NativeSessionOut"] | components["schemas"]["BrowserSessionOut"]) | components["schemas"]["TwofaChallengeOut"] | components["schemas"]["PasskeyFactorChallengeOut"];
+                    "application/json": (components["schemas"]["NativeSessionOut"] | components["schemas"]["BrowserSessionOut"]) | components["schemas"]["TwofaChallengeOut"] | components["schemas"]["PasskeyFactorChallengeOut"];
                 };
             };
             /** @description Invalid browser transport, credentials or CSRF barrier. */
@@ -34080,7 +34383,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokenPair"] | (components["schemas"]["NativeSessionOut"] | components["schemas"]["BrowserSessionOut"]);
+                    "application/json": components["schemas"]["NativeSessionOut"] | components["schemas"]["BrowserSessionOut"];
                 };
             };
             /** @description Invalid browser transport, credentials or CSRF barrier. */
@@ -34257,7 +34560,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InvitationVerifiedOut"] | components["schemas"]["SessionInvitationVerifiedOut"];
+                    "application/json": components["schemas"]["SessionInvitationVerifiedOut"];
                 };
             };
             /** @description Invalid browser transport, credentials or CSRF barrier. */
@@ -34432,7 +34735,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["LoginResult"] | (components["schemas"]["NativeSessionOut"] | components["schemas"]["BrowserSessionOut"]) | components["schemas"]["TwofaChallengeOut"] | components["schemas"]["PasskeyFactorChallengeOut"];
+                    "application/json": (components["schemas"]["NativeSessionOut"] | components["schemas"]["BrowserSessionOut"]) | components["schemas"]["TwofaChallengeOut"] | components["schemas"]["PasskeyFactorChallengeOut"];
                 };
             };
             /** @description Invalid browser transport, credentials or CSRF barrier. */
@@ -34740,7 +35043,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokenPair"] | (components["schemas"]["NativeSessionOut"] | components["schemas"]["BrowserSessionOut"]);
+                    "application/json": components["schemas"]["NativeSessionOut"] | components["schemas"]["BrowserSessionOut"];
                 };
             };
             /** @description Invalid browser transport, credentials or CSRF barrier. */
@@ -35113,7 +35416,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokenPair"] | (components["schemas"]["NativeSessionOut"] | components["schemas"]["BrowserSessionOut"]);
+                    "application/json": components["schemas"]["NativeSessionOut"] | components["schemas"]["BrowserSessionOut"];
                 };
             };
             /** @description Invalid browser transport, credentials or CSRF barrier. */
@@ -35350,7 +35653,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["LoginResult"] | (components["schemas"]["NativeSessionOut"] | components["schemas"]["BrowserSessionOut"]) | components["schemas"]["TwofaChallengeOut"];
+                    "application/json": (components["schemas"]["NativeSessionOut"] | components["schemas"]["BrowserSessionOut"]) | components["schemas"]["TwofaChallengeOut"];
                 };
             };
             /** @description Invalid browser transport, credentials or CSRF barrier. */
@@ -35881,7 +36184,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokenPair"] | (components["schemas"]["NativeSessionOut"] | components["schemas"]["BrowserSessionOut"]);
+                    "application/json": components["schemas"]["NativeSessionOut"] | components["schemas"]["BrowserSessionOut"];
                 };
             };
             /** @description Invalid browser transport, credentials or CSRF barrier. */
@@ -35986,7 +36289,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RegisterResponse"] | (components["schemas"]["NativeRegisterResponse"] | components["schemas"]["BrowserRegisterResponse"]);
+                    "application/json": components["schemas"]["NativeRegisterResponse"] | components["schemas"]["BrowserRegisterResponse"];
                 };
             };
             /** @description Verification on: a code was sent if the address can register; identical either way. */
@@ -36309,7 +36612,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RegisterResponse"] | (components["schemas"]["NativeRegisterResponse"] | components["schemas"]["BrowserRegisterResponse"]);
+                    "application/json": components["schemas"]["NativeRegisterResponse"] | components["schemas"]["BrowserRegisterResponse"];
                 };
             };
             /** @description Invalid browser transport, credentials or CSRF barrier. */
@@ -36579,89 +36882,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description Wait for Retry-After before retrying. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RateLimitError"];
-                };
-            };
-            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SecurityStoreError"];
-                };
-            };
-        };
-    };
-    reset_password_auth_reset_password_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ResetPasswordRequest"];
-            };
-        };
-        responses: {
-            /** @description Held: nothing has changed yet (a passkey and no authenticator app). */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PasswordResetHeldOut"];
-                };
-            };
-            /** @description Password replaced. No session is issued; sign in again. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The credential or ceremony could not be verified. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-            /** @description The request or decoded credential exceeds its size limit. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PayloadError"];
-                };
-            };
-            /** @description Refused: password policy, account policy or request validation */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PasswordPolicyErrorOut"];
                 };
             };
             /** @description Wait for Retry-After before retrying. */
@@ -37812,15 +38032,6 @@ export interface operations {
                     "application/json": components["schemas"]["CapabilityUnavailableOut"];
                 };
             };
-            /** @description Prepare mode: a reset link keeps its existing transport (POST /auth/reset-password). */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CapabilityResetTransportOut"];
-                };
-            };
             /** @description The request or decoded credential exceeds its size limit. */
             413: {
                 headers: {
@@ -38318,7 +38529,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EmailLinkResult"] | (components["schemas"]["NativeSignupLinkOut"] | components["schemas"]["BrowserSignupLinkOut"]) | components["schemas"]["EmailNonIssuingOut"];
+                    "application/json": (components["schemas"]["NativeSignupLinkOut"] | components["schemas"]["BrowserSignupLinkOut"]) | components["schemas"]["EmailNonIssuingOut"];
                 };
             };
             /** @description Invalid browser transport, credentials or CSRF barrier. */

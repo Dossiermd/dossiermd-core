@@ -89,6 +89,7 @@ _FIXED_REASON_TEMPLATES: dict[AuditAction, tuple[str, ...]] = {
         "own_password_change",
         "own_passkey_add",
         "own_passkey_remove",
+        "own_phone_add",
         # Invalidate-operator-auth --after-db-restore (app/operator_cli.py).
         "restored_operator_auth_invalidated",
     ),

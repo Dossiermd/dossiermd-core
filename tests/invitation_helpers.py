@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import ipaddress
+import json
 import re
 import uuid
 from collections.abc import AsyncIterator, Callable
@@ -594,8 +595,9 @@ async def run_invite_race(
                         prepared=prepared,
                         redis=case["redis"],
                         dispatcher=HeldDispatcher(),
+                        response=Response(),
                     )
-                    results.append(result.model_dump())
+                    results.append(json.loads(result.body))
                     statuses[name] = 201
                 except HTTPException as exc:
                     statuses[name] = exc.status_code
@@ -868,7 +870,8 @@ async def run_invite_admission_race(
                         HeldDispatcher(),
                         x_capability_handle=case["proof"]._handle,
                     )
-                    assert result.root.access_token and result.root.refresh_token
+                    body = json.loads(result.body)
+                    assert body["access_token"] and body["refresh_token"]
                     statuses[name] = 201
                 except HTTPException as exc:
                     statuses[name] = exc.status_code

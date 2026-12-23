@@ -17,7 +17,6 @@ command line, which writes a one-use passkey enrollment code to a private file.
 
 ## Before you start
 
-- `DM_SESSION_MODE=enforce` is set in `.env`. The console cannot sign anyone in without it.
 - You can open the console. On your own computer it is `http://localhost:7402`. On a server,
   follow [Open the console on a server](#open-the-console-on-a-server) first.
 - Your browser or device can create a passkey.
@@ -240,7 +239,7 @@ docker compose exec worker python -m app.cli reset-admin-factor \
   --enrollment-file /tmp/operator/reset.txt
 ```
 
-The command removes every passkey they have, ends all of that operator's sessions and writes a new enrollment
+The command removes every passkey and paired phone they have, ends all of that operator's sessions and writes a new enrollment
 code. Read it and delete the file as before.
 
 If no operator can sign in at all, `create-admin --offline-recovery --reason-code

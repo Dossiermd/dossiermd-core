@@ -354,6 +354,7 @@ fun SeriesChartTile(data: SeriesData, window: ResolvedWindow, memberId: String, 
         ref2High = data.band?.high2,
         readingCount = s.total_count,
         regimenLanes = lanes,
+        dateOnly = s.ref.domain == "lab",
     )
     }
     if (regimenContext != null && regimenState?.isFailure == true) MutedText("Medication history couldn't be loaded.")

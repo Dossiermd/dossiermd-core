@@ -43,46 +43,16 @@ final class FactorSessionTests: XCTestCase {
         XCTAssertEqual(1, RecoveryURLProtocol.count("/auth/2fa/enable"))
     }
 
-    func testAnOpaqueLoginNeverAcceptsASessionlessAnswer() async throws {
+    func testASessionlessAnswerIsNeverAccepted() async throws {
         try tokens.save(NativeRefreshFixtures.pair())
         let before = try XCTUnwrap(tokens.refreshOwner())
         RecoveryURLProtocol.route("/auth/2fa/enable", .init(body: #"{"recovery_codes":["rc-one"],"recovery_generation":"g2"}"#))
         do {
             _ = try await repository().twofaEnable(TwoFAEnableRequest(code: "123456", current_password: "pw"))
-            XCTFail("a session-less answer on an opaque login is outcome-unknown")
+            XCTFail("a session-less answer is outcome-unknown")
         } catch is URLError {}
         XCTAssertEqual(before.sessionId, tokens.refreshOwner()?.sessionId)
         XCTAssertEqual(before.refreshGeneration, tokens.refreshOwner()?.refreshGeneration)
-        XCTAssertEqual(1, RecoveryURLProtocol.count("/auth/2fa/enable"), "not retried")
-    }
-
-    func testALegacyLoginAcceptsAPrepareServersSessionlessAnswers() async throws {
-        try tokens.save(NativeRefreshFixtures.legacyPair())
-        RecoveryURLProtocol.route("/auth/2fa/enable", .init(body: #"{"recovery_codes":["rc-one"],"recovery_generation":"g2"}"#))
-        RecoveryURLProtocol.route("/auth/2fa/disable", .init(status: 204, body: ""))
-        let repo = repository()
-        let enabled = try await repo.twofaEnable(TwoFAEnableRequest(code: "123456", current_password: "pw"))
-        let out = try XCTUnwrap(enabled)
-        XCTAssertEqual("g2", out.recovery_generation)
-        try await repo.twofaDisable(TwoFACodeRequest(code: "123456", current_password: "pw"))
-        XCTAssertEqual(NativeRefreshFixtures.legacyPair().refresh_token, tokens.refreshToken())
-    }
-
-    /// A prepare server's first enable ends every session and answers a plain JWT pair as
-    /// `session`; a legacy login publishes it through the fence and goes on with it.
-    func testALegacyLoginPublishesAPrepareServersPlainPairOnEnable() async throws {
-        try tokens.save(NativeRefreshFixtures.legacyPair())
-        let signedIn = try XCTUnwrap(tokens.refreshOwner()).generation
-        RecoveryURLProtocol.route("/auth/2fa/enable", .init(
-            body: #"{"recovery_codes":["rc-one"],"recovery_generation":"g2","session":{"access_token":"prepare-access","refresh_token":"prepare.legacy.refresh","token_type":"bearer"}}"#))
-        let enabled = try await repository().twofaEnable(TwoFAEnableRequest(code: "123456", current_password: "pw"))
-        let out = try XCTUnwrap(enabled)
-        XCTAssertEqual("g2", out.recovery_generation)
-        let owner = try XCTUnwrap(tokens.refreshOwner())
-        XCTAssertEqual(signedIn, owner.generation, "the same login goes on")
-        XCTAssertNil(owner.sessionId)
-        XCTAssertEqual("prepare-access", tokens.accessToken())
-        XCTAssertEqual("prepare.legacy.refresh", tokens.refreshToken())
         XCTAssertEqual(1, RecoveryURLProtocol.count("/auth/2fa/enable"), "not retried")
     }
 

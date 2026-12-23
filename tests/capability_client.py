@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
 
 import httpx
 
@@ -228,17 +229,35 @@ def mailed_link_tokens(text: str, landing: str) -> list[str]:
     ]
 
 
-async def reset_password(client, token: str, new_password: str) -> httpx.Response:  # type: ignore[no-untyped-def]
-    """A reset link's completion in the deployment's session mode: prepare keeps the body
-    token (``POST /auth/reset-password``; its reset authority is not hash-indexed), enforce
-    opens the fragment token and confirms with the handle (the body token there is the
-    retired transport, 410)."""
-    from app.config import get_settings
+async def issue_reset_token(user_id: Any) -> str:
+    """The token of a live reset link for ``user_id``, without the mail: minted and recorded
+    as ``deliver_reset_mail`` does it."""
+    from app.db import SessionLocal
+    from app.models.user import User
+    from app.security.tokens import create_token, decode_token
+    from app.services.password_reset import record_reset_authority
+    from app.services.password_reset_hold import email_fingerprint, password_fingerprint
 
-    if get_settings().session_mode != "enforce":
-        return await client.post(
-            "/auth/reset-password", json={"token": token, "new_password": new_password}
+    async with SessionLocal() as session:
+        user = await session.get(User, user_id)
+        assert user is not None
+        token = create_token(
+            str(user.id),
+            "reset",
+            token_version=user.token_version,
+            jti=uuid4().hex,
+            pwf=password_fingerprint(user),
+            em=email_fingerprint(user.email),
         )
+        await record_reset_authority(
+            session, user=user, token=token, claims=decode_token(token, expected_type="reset")
+        )
+        await session.commit()
+    return token
+
+
+async def reset_password(client, token: str, new_password: str) -> httpx.Response:  # type: ignore[no-untyped-def]
+    """A reset link's completion: open the fragment token, then confirm with the handle."""
     return await _act(
         client, "reset", token, "/capabilities/reset/confirm", json={"new_password": new_password}
     )

@@ -26,7 +26,6 @@ def browser_settings(monkeypatch):
 
     settings = Settings(
         _env_file=None,
-        session_mode="enforce",
         auth_region="eu",
         auth_deployment_epoch=UUID(int=701),
         auth_user_issuer=ORIGINS["user"],
@@ -312,28 +311,6 @@ async def test_issuer_guard_precedes_body_and_work(browser_settings, path):
                 assert r.status_code == 422
 
 
-async def test_prepare_browser_refuses_before_cookie_and_resources_ignore_cookies(browser_settings):
-    from app.main import create_app
-
-    browser_settings.session_mode = "prepare"
-    async with AsyncClient(
-        transport=ASGITransport(app=create_app()), base_url=ORIGINS["user"]
-    ) as client:
-        for path in (
-            "/auth/refresh",
-            "/auth/browser-context",
-            "/auth/logout",
-            "/admin/auth/browser-context",
-        ):
-            realm = "admin" if path.startswith("/admin") else "user"
-            r = await client.post(path, json={}, headers=browser_headers(realm))
-            assert r.status_code == 503 and r.json()["detail"]["code"] == "session_not_enabled"
-            assert not r.headers.get_list("set-cookie")
-        client.cookies.set("__Host-dossier-refresh", "fictional-refresh")
-        for path in ("/me", "/admin/auth/me"):
-            assert (await client.get(path)).status_code == 401
-
-
 async def test_cors_exact_lists_and_session_preflight_cache(browser_settings):
     from app.main import create_app
 
@@ -548,10 +525,9 @@ async def test_cors_exposes_exact_response_headers_and_rejects_foreign_origins(b
 
 
 @pytest.mark.parametrize("path", ["/auth/refresh", "/admin/auth/refresh"])
-async def test_browser_body_cannot_fall_through_native_prepare_decoder(browser_settings, path):
+async def test_browser_body_cannot_fall_through_to_the_native_decoder(browser_settings, path):
     from app.main import create_app
 
-    browser_settings.session_mode = "prepare"
     async with AsyncClient(
         transport=ASGITransport(app=create_app(), raise_app_exceptions=False),
         base_url=ORIGINS["user"],

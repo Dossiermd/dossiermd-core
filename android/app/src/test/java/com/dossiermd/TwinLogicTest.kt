@@ -4246,6 +4246,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals(copy["report_flag_not_marked"].asString, REPORT_FLAG_NOT_MARKED)
         assertEquals(copy["range_unread_note"].asString, RANGE_UNREAD_NOTE)
         assertEquals(copy["lab_dialog_intro"].asString, LAB_DIALOG_INTRO)
+        assertEquals(copy["collection_date_needed"].asString, com.dossiermd.ui.COLLECTION_DATE_NEEDED)
         assertEquals(copy["lab_disclaimer"].asString, LAB_DISCLAIMER)
         assertEquals(fixture["report_flag_options"].asJsonArray.map { it.asString }, REPORT_FLAG_OPTIONS)
         // The options read as the FLAG_LABEL twin, after a leading "Not marked".
@@ -4413,6 +4414,37 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         )))
         assertEquals(1.0 to 6.0, shared.ranges.band)
         assertTrue(shared.pointRanges.isEmpty())
+    }
+
+    // TWIN: iOS testALabTrendPointIsItsOwnCollectionDayInEveryZone ↔ web LabResultsCard.test.tsx.
+    @Test
+    fun a_lab_trend_point_is_its_own_collection_day_in_every_zone() {
+        val previous = DateFormatPrefs.timeZone
+        try {
+            for ((zone, noon) in listOf("America/New_York" to "2026-09-19T16:00:00Z", "Pacific/Auckland" to "2026-09-19T00:00:00Z")) {
+                DateFormatPrefs.timeZone = zone
+                val chart = labTrendChart("custom", "m", labTrendSeries("custom", listOf(
+                    trendPoint("a", 2.0, "mg/L", null, null, date = "2026-09-19"))))
+                val at = com.dossiermd.ui.measuredMillis(chart.points.single().measured_at)
+                assertEquals(java.time.Instant.parse(noon).toEpochMilli(), at)
+                assertEquals(com.dossiermd.ui.fmtDate("2026-09-19"), com.dossiermd.ui.fmtDay(at))
+                // A custom range of that one day holds the point, whatever the offset.
+                val day = com.dossiermd.ui.chartWindow(at, at, 1, com.dossiermd.ui.TimeRangeSel("custom", "2026-09-19", "2026-09-19"),
+                    null, null, dayZone = java.time.ZoneId.of(zone))
+                assertTrue(at in day.min..day.max)
+                assertEquals(com.dossiermd.ui.fmtDay(day.min), com.dossiermd.ui.fmtDay(day.max))
+            }
+            // Fourteen days back across the autumn clock change is still inside 14D.
+            DateFormatPrefs.timeZone = "America/New_York"
+            val first = com.dossiermd.ui.measuredMillis(com.dossiermd.ui.civilNoonIso("2026-10-25"))
+            val last = com.dossiermd.ui.measuredMillis(com.dossiermd.ui.civilNoonIso("2026-11-08"))
+            val preset = com.dossiermd.ui.chartWindow(first, last, 9, com.dossiermd.ui.TimeRangeSel("14d"),
+                null, null, dayZone = java.time.ZoneId.of("America/New_York"))
+            assertEquals(first, preset.min)
+            assertEquals(last, preset.max)
+        } finally {
+            DateFormatPrefs.timeZone = previous
+        }
     }
 
     @Test

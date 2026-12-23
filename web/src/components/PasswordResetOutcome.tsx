@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { AuthLayout } from "@/components/AuthLayout";
 import { ApiError } from "@/lib/api";
-import { LEGACY_LINK_RETIRED, RESET_INVALID } from "@/lib/authMessages";
+import { RESET_INVALID } from "@/lib/authMessages";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { formatDateTime } from "@/lib/utils";
 import { outcomeUnknown } from "@/lib/writeOutcome";
@@ -10,8 +10,6 @@ export function passwordResetError(err: unknown, recovering = false): string {
   if (err instanceof ApiError && !outcomeUnknown(err)) {
     const code = (err.detail as { code?: unknown } | undefined)?.code;
     if (!recovering && err.status === 400 && code === "reset_invalid") return RESET_INVALID;
-    // An enforce deployment refuses the former `/reset?token=` transport.
-    if (!recovering && err.status === 410 && code === "legacy_link_retired") return LEGACY_LINK_RETIRED;
     // An opened reset link answers a gone or changed authority with the uniform 404.
     if (!recovering && err.status === 404 && code === "capability_unavailable") return RESET_INVALID;
     return !recovering && /already been used/i.test(err.message)

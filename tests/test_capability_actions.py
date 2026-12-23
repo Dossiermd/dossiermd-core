@@ -1228,7 +1228,7 @@ async def invite(client, mail):
 
 
 async def _existing_user(verified: bool) -> dict[str, str]:
-    from app.api.auth import _issue_tokens
+    from tests.session_cases import issue_access
     from tests.test_invitation_proof import _user
 
     async with db.SessionLocal() as session:
@@ -1236,7 +1236,7 @@ async def _existing_user(verified: bool) -> dict[str, str]:
         if verified:
             user.email_verified_at = dt.datetime.now(dt.UTC)
         await session.commit()
-        return {"Authorization": "Bearer " + _issue_tokens(user).access_token}
+        return {"Authorization": "Bearer " + await issue_access(user.id)}
 
 
 def _mail_fragment(mail, email: str) -> dict[str, list[str]]:

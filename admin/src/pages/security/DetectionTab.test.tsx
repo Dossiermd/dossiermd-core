@@ -47,7 +47,6 @@ const RULE: SecopsRuleOut = {
   attack_url: "https://attack.mitre.org/techniques/T1110/004/",
   unmutable: false,
   entity_unmutable: false,
-  reported_off: false,
   fires_30d: 12,
   last_failure_at: null,
   description: "",
@@ -100,11 +99,6 @@ it("a shadow rule and a custom rule read as what they are", async () => {
   const row = await show([{ ...RULE, mode: "shadow", shape: "custom", threshold: 20, window_seconds: 86400 }]);
   expect(within(row).getByText("Shadow")).toBeInTheDocument();
   expect(within(row).getByText("Custom: 20 in 24 h")).toBeInTheDocument();
-});
-
-it("labels a rule reported off", async () => {
-  const row = await show([{ ...RULE, reported_off: true }]);
-  expect(within(row).getByText(/Reported off/)).toBeInTheDocument();
 });
 
 it("shows when a rule last failed", async () => {

@@ -81,12 +81,6 @@ def _client_identity(*, mode: str, reported_blind: bool) -> _Verdict:
     return "ok", "Client addresses are verified."
 
 
-def _session_mode(mode: str) -> _Verdict:
-    if mode == "prepare":
-        return "warn", "Refresh tokens do not rotate in prepare mode, so replay cannot be seen."
-    return "ok", "Refresh tokens rotate, so replay is detected."
-
-
 def _mail_delivery(notified: Mapping[str, Any], now: datetime) -> _Verdict:
     reading = sensors._mail_state(notified, now)
     if reading == "off":
@@ -270,7 +264,6 @@ async def posture(session: AsyncSession, *, redis: Any, now: datetime) -> Secops
                     reported_blind=SignalKind.SENSOR_IDENTITY_BLIND.value in signals,
                 ),
             ),
-            _check("session_mode", "Session mode", _session_mode(settings.session_mode)),
             _check("mail_delivery", "Mail delivery", _mail_delivery(notified, now)),
             _check("recipients", "Alert recipients", _recipients(await notify.recipients(session))),
             _check(

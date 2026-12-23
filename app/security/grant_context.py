@@ -48,7 +48,6 @@ _MIN_KHS_SYNC_INTERVAL_S = 5.0
 class GrantRequestContext:
     bearer_token: str = ""
     grant_header: str = ""
-    graduation_key: str = ""
     method: str = ""
     path: str = ""
     raw_path: str = ""
@@ -135,12 +134,6 @@ def current_request_bearer() -> str:
     """The active HTTP request's bearer token, or ``""``."""
     ctx = _grant_ctx.get()
     return ctx.bearer_token if ctx is not None else ""
-
-
-def current_graduation_key() -> str:
-    """Return the ``X-Graduation-Key`` header supplied on a TNO Teen Graduation request."""
-    ctx = _grant_ctx.get()
-    return ctx.graduation_key if ctx is not None else ""
 
 
 def install_request_vault_bundle(bundle: VaultKeyBundle) -> None:
@@ -1013,7 +1006,6 @@ class VaultGrantMiddleware:
         ctx = GrantRequestContext(
             bearer_token=token_str,
             grant_header=grant_hdr,
-            graduation_key=req.headers.get("x-graduation-key", "").strip(),
             method=req.method,
             path=norm_path,
             raw_path=norm_raw_path,

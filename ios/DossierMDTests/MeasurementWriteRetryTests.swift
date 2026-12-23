@@ -320,7 +320,8 @@ final class MeasurementWriteRetryTests: XCTestCase {
         field.becomeFirstResponder(); UIPasteboard.general.string = "72.5"; field.paste(nil); field.resignFirstResponder()
         try await activate("Save", in: host.view)
         try await waitFor { self.accessible(host.view).contains { $0.accessibilityLabel == MEASUREMENT_CAPTURE_RECEIPT } && OfflineState.shared.offline }
-        XCTAssertNil(descendant(host.view, UITextField.self), "durable handoff closed the editor")
+        // The durable handoff closes the editor, a render or two after its receipt shows.
+        try await waitFor { self.descendant(host.view, UITextField.self) == nil }
         let originalRows = await vault.queue("user-1").snapshot()
         let original = try XCTUnwrap(originalRows.first)
         RepoStubURLProtocol.respond { request in .init(status: request.httpMethod == "POST" ? 201 : 503,

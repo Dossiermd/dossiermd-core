@@ -332,7 +332,6 @@ def boot(client, monkeypatch):
 
     monkeypatch.setattr(main, "get_settings", lambda: settings)
     monkeypatch.setattr(ledger, "startup_guard", AsyncMock())
-    monkeypatch.setattr("app.services.sessions.startup_guard", AsyncMock())
     monkeypatch.setattr(main, "engine", SimpleNamespace(dispose=AsyncMock()))
     monkeypatch.setattr(main, "open_redis", open_redis)
     return main

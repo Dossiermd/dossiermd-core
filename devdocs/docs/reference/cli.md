@@ -457,7 +457,7 @@ python -m app.cli reset-admin-factor --admin-id <operator id> --enrollment-file 
 | `--enrollment-file` | yes | See above |
 | `--reason-code` | yes | `lost_factor` |
 
-The audited offline factor reset, for an active operator: it deletes the operator's passkeys, ends every session, challenge and step-up receipt, records a notice and an audit entry, and writes a new enrollment code. There is no email, authenticator-app or password-only recovery for operators.
+The audited offline factor reset, for an active operator: it deletes the operator's passkeys and paired phones, ends every session, challenge and step-up receipt, records a notice and an audit entry, and writes a new enrollment code. There is no email, authenticator-app or password-only recovery for operators.
 
 ### `invalidate-operator-auth`
 
@@ -465,7 +465,7 @@ The audited offline factor reset, for an active operator: it deletes the operato
 python -m app.cli invalidate-operator-auth --after-db-restore
 ```
 
-After a whole-database restore only: revokes the restored operator sessions, step-up receipts, challenges and enrollment codes. Passkeys are kept. The flag is required. Run it before `reapply-erasures`. Idempotent; prints the number of operators affected on standard error.
+After a whole-database restore only: revokes the restored operator sessions, step-up receipts, challenges and enrollment codes, and unpairs every phone, because the dump can hold a phone that was removed since. Passkeys are kept. The flag is required. Run it before `reapply-erasures`. Idempotent; prints the number of operators affected on standard error.
 
 ### `grant-admin`
 

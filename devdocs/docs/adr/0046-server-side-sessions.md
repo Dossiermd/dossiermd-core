@@ -9,7 +9,7 @@ description: Why sign-in sessions are records on the server that can be checked 
 
 # ADR-0046: Sessions are server-side records
 
-- **Status:** Accepted
+- **Status:** Accepted (the `prepare` mode is gone since [ADR-0083](/adr/0083-server-side-sessions-only))
 - **Date:** 2026-10-19
 - **Deciders:** Project maintainers
 
@@ -104,4 +104,4 @@ Related: [ADR-0009](/adr/0009-capability-tokens-stored-hashed) (secrets stored o
 - [`app/models/auth_session.py`](gh:app/models/auth_session.py): `AuthSession`, `RefreshCredential`, `BrowserAuthContext`
 - [`app/services/browser_sessions.py`](gh:app/services/browser_sessions.py), [`app/security/browser_transport.py`](gh:app/security/browser_transport.py): the browser transport
 - [`app/deps.py`](gh:app/deps.py): per-request validation
-- [`tests/test_sessions_core.py`](gh:tests/test_sessions_core.py), [`tests/test_session_enforcement.py`](gh:tests/test_session_enforcement.py), [`tests/test_session_prepare.py`](gh:tests/test_session_prepare.py)
+- [`tests/test_sessions_core.py`](gh:tests/test_sessions_core.py), [`tests/test_session_enforcement.py`](gh:tests/test_session_enforcement.py)

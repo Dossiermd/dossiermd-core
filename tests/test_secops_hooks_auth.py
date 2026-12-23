@@ -1,5 +1,6 @@
 """Sign-in and credential hooks: real routes, real rows, and silence where a hook must not fire."""
 
+# ruff: noqa: F811 -- a fixture imported by name
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -59,13 +60,6 @@ OPERATOR_WRONG = "not the operator password"  # noqa: S105 - fixture value
 pytestmark = pytest.mark.usefixtures("secops_on")
 
 
-@pytest.fixture(params=["prepare", "enforce"])
-def session_mode(request):
-    if request.param == "enforce":
-        request.getfixturevalue("enforced_mode")
-    return request.param
-
-
 @pytest.fixture
 def memory_redis(client):
     cache = MemoryRedis()
@@ -120,7 +114,9 @@ def _break_commit_after(monkeypatch, module, action: AuditAction) -> list[bool]:
 
 async def _enable_totp(client, token: str) -> None:
     headers = {"Authorization": f"Bearer {token}"}
-    secret = (await client.post("/auth/2fa/setup", headers=headers)).json()["secret"]
+    secret = (
+        await client.post("/auth/2fa/setup", headers=headers, json={"current_password": PASSWORD})
+    ).json()["secret"]
     enabled = await client.post(
         "/auth/2fa/enable",
         json={"code": _code(secret), "current_password": PASSWORD},
@@ -178,7 +174,7 @@ async def test_demo_emits_nothing(client, mail):
     assert await _rows() == []
 
 
-async def test_success_marks_new_device(client, session_mode):
+async def test_success_marks_new_device(client, enforced_mode):
     email = "new-device@example.com"
     await _register(client, email, DEVICE)
     assert (await _login(client, email, device=DEVICE)).status_code == 200
@@ -208,16 +204,11 @@ async def _sign_out(client, pair: dict, form: str):
     )
 
 
-@pytest.mark.parametrize(
-    ("mode", "form"),
-    [("prepare", "bearer"), ("enforce", "bearer"), ("enforce", "refresh")],
-)
+@pytest.mark.parametrize("form", ["bearer", "refresh"])
 async def test_signing_in_again_after_signing_out_on_the_same_install_is_no_new_device(
-    client, request, mode, form
+    client, enforced_mode, form
 ):
-    if mode == "enforce":
-        request.getfixturevalue("enforced_mode")
-    email = f"back-again-{mode}-{form}@example.com"
+    email = f"back-again-{form}@example.com"
     pair = await _register(client, email, DEVICE)
     assert (await _sign_out(client, pair, form)).status_code == 204
 
@@ -227,8 +218,10 @@ async def test_signing_in_again_after_signing_out_on_the_same_install_is_no_new_
 
 
 @pytest.mark.parametrize("cut", ["device_revoke", "revoke_all"])
-async def test_an_install_signed_out_from_another_device_is_a_new_device(client, session_mode, cut):
-    email = f"signed-out-remotely-{session_mode}-{cut}@example.com"
+async def test_an_install_signed_out_from_another_device_is_a_new_device(
+    client, enforced_mode, cut
+):
+    email = f"signed-out-remotely-{cut}@example.com"
     pair = await _register(client, email, DEVICE)
     other = (await _login(client, email, device=OTHER_DEVICE)).json()
     url = {
@@ -243,21 +236,12 @@ async def test_an_install_signed_out_from_another_device_is_a_new_device(client,
     assert await _new_device_counts(email) == {0: 1, 1: 2}
 
 
-@pytest.mark.parametrize(
-    ("mode", "cut"),
-    [
-        *(("prepare", cut) for cut in ("device_revoke", "revoke_all", "secure")),
-        # Only enforce mode's reset ends devices; prepare's bumps the account version alone.
-        *(("enforce", cut) for cut in ("device_revoke", "revoke_all", "secure", "password_reset")),
-    ],
-)
+@pytest.mark.parametrize("cut", ["device_revoke", "revoke_all", "secure", "password_reset"])
 async def test_a_cut_after_the_installs_own_sign_out_makes_it_a_new_device(
-    client, request, mail, mode, cut
+    client, mail, enforced_mode, cut
 ):
     """An attacker who signs their own install out cannot keep it familiar past a containment."""
-    if mode == "enforce":
-        request.getfixturevalue("enforced_mode")
-    email = f"cut-after-sign-out-{mode}-{cut}@example.com"
+    email = f"cut-after-sign-out-{cut}@example.com"
     pair = await _register(client, email, DEVICE)
     other = (await _login(client, email, device=OTHER_DEVICE)).json()
     assert (await _sign_out(client, pair, "bearer")).status_code == 204
@@ -280,18 +264,18 @@ async def test_a_cut_after_the_installs_own_sign_out_makes_it_a_new_device(
     assert await _new_device_counts(email) == {0: 1, 1: 2}
 
 
-async def test_rolled_back_signin_emits_nothing(client, session_mode, monkeypatch):
+async def test_rolled_back_signin_emits_nothing(client, enforced_mode, monkeypatch):
     email = "rolled-back@example.com"
     await _register(client, email, DEVICE)
     collector.reset()
     broken = _break_commit_after(monkeypatch, auth_api, AuditAction.login)
     reply = await _login(client, email)
-    assert reply.status_code == (500 if session_mode == "prepare" else 503), reply.text
+    assert reply.status_code == (503), reply.text
     assert broken, "the sign-in never reached its commit"
     assert await _rows(K.LOGIN_SUCCESS) == []
 
 
-async def test_register_writes_the_first_session(client, session_mode):
+async def test_register_writes_the_first_session(client, enforced_mode):
     email = "first-session@example.com"
     await _register(client, email, DEVICE)
 
@@ -355,12 +339,13 @@ async def test_a_rolled_back_registration_writes_no_first_session(client, monkey
         },
     )
 
-    assert reply.status_code == 500, reply.text
+    assert reply.status_code == 503, reply.text
+    assert reply.json()["detail"]["code"] == "session_unavailable"
     assert await _rows(K.LOGIN_SUCCESS) == []
 
 
-async def test_a_first_session_fires_no_rule(client, session_mode):
-    await _register(client, f"quiet-start-{session_mode}@example.com", DEVICE)
+async def test_a_first_session_fires_no_rule(client, enforced_mode):
+    await _register(client, "quiet-start@example.com", DEVICE)
 
     assert (await tick_now()).failed_rules == ()
 
@@ -509,16 +494,15 @@ async def test_reset_request_answer_stays_uniform(client, mail):
     assert _total(await _rows(K.RESET_REQUESTED)) == 3
 
 
-async def test_reset_completed_in_prepare_and_in_enforce(client, mail, memory_redis, session_mode):
-    email = f"reset-done-{session_mode}@example.com"
+async def test_reset_completed_is_recorded_once(client, mail, memory_redis, enforced_mode):
+    email = "reset-done@example.com"
     await _register(client, email, DEVICE)
     token = await _request_reset(client, mail, email)
-    # In enforce a reset link is opened into a handle, so a dead link is the open's
-    # uniform 404 ``capability_unavailable``; prepare keeps the body-token route's 400.
-    dead = (400, None) if session_mode == "prepare" else (404, "capability_unavailable")
+    # A reset link is opened into a handle, so a dead link is the open's uniform 404.
+    dead = (404, "capability_unavailable")
 
     def refused(reply):  # type: ignore[no-untyped-def]
-        code = None if session_mode == "prepare" else reply.json()["detail"]["code"]
+        code = reply.json()["detail"]["code"]
         return (reply.status_code, code) == dead
 
     assert refused(await _reset(client, "not-a-reset-token"))
@@ -533,13 +517,13 @@ async def test_reset_completed_in_prepare_and_in_enforce(client, mail, memory_re
 
 
 async def test_rolled_back_reset_emits_nothing(
-    client, mail, memory_redis, session_mode, monkeypatch
+    client, mail, memory_redis, enforced_mode, monkeypatch
 ):
-    email = f"reset-rollback-{session_mode}@example.com"
+    email = "reset-rollback@example.com"
     await _register(client, email, DEVICE)
     token = await _request_reset(client, mail, email)
-    # Enforce mode writes the reset's password_change row in password_reset_hold.apply_reset_locked.
-    module = auth_api if session_mode == "prepare" else password_reset_hold
+    # The reset's password_change row is written in password_reset_hold.apply_reset_locked.
+    module = password_reset_hold
     broken = _break_commit_after(monkeypatch, module, AuditAction.password_change)
     assert (await _reset(client, token)).status_code == 500
     assert broken, "the reset never reached its commit"
@@ -549,8 +533,8 @@ async def test_rolled_back_reset_emits_nothing(
 # --- account recovery ----------------------------------------------------------------------
 
 
-async def test_recovery_used_after_commit(client, mail, session_mode, monkeypatch):
-    email = f"recovery-{session_mode}@example.com"
+async def test_recovery_used_after_commit(client, mail, enforced_mode, monkeypatch):
+    email = "recovery@example.com"
     phrase = (await _register(client, email, DEVICE))["recovery_code"]
     body = {"email": email, "recovery_code": phrase, "new_password": NEW_PASSWORD}
 

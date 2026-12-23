@@ -1,5 +1,4 @@
 x-auth-env: &auth-env
-  DM_SESSION_MODE: ${DM_SESSION_MODE:-enforce}
   # Zero-standing-key custody. This stack and .env.example both run `enforce`; the code's own
   # default (`compat`) is for the unit suite and for running the app without a key service.
   # The kms service below must carry the same value. An install that already holds families

@@ -20,6 +20,7 @@ from tests.capability_client import invite_post
 from tests.claim_helpers import authorize_claim
 from tests.erasure_helpers import _add_co_member, _add_member, _add_record, _auth, _ctx
 from tests.recent_auth_cases import proof_headers
+from tests.session_cases import forget_used_codes
 from tests.window_counter import CountsInWindow
 
 PW = "correct horse battery staple"
@@ -632,7 +633,11 @@ async def test_leave_totp_required_before_copy_or_cut(client, *, mail):
 
     owner, unit = await _ctx(client, "totp-owner@example.com")
     co = await _add_subject(client, owner, unit, "totp-co@example.com", mail=mail)
-    setup = await client.post("/auth/2fa/setup", headers=_auth(co))
+    setup = await client.post(
+        "/auth/2fa/setup",
+        headers=_auth(co),
+        json={"current_password": "correct horse battery staple"},
+    )
     assert setup.status_code == 200, setup.text
     secret = setup.json()["secret"]
     enabled = await client.post(
@@ -657,6 +662,7 @@ async def test_leave_totp_required_before_copy_or_cut(client, *, mail):
                 uuid.UUID(unit)
             ]
             assert list((await session.execute(select(ErasureRequest))).scalars()) == []
+    await forget_used_codes()
     accepted = await client.post(
         f"/families/{unit}/leave", json={**body, "totp_code": _code(secret)}, headers=_auth(co)
     )

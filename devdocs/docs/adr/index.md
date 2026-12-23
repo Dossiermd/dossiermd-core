@@ -138,13 +138,15 @@ or address.
 | 0029 | [A public /api/v1 with personal access tokens](/adr/0029-public-api-with-personal-access-tokens) | 2026-07-14 |
 | 0038 | [An email address is verified before the account exists](/adr/0038-verify-email-before-signup) | 2026-10-05 |
 | 0044 | [New passwords are screened against a pinned list of breached passwords](/adr/0044-breached-password-screening) | 2026-10-18 |
-| 0046 | [Sessions are server-side records](/adr/0046-server-side-sessions) | 2026-10-19 |
+| 0046 | [Sessions are server-side records](/adr/0046-server-side-sessions) (the `prepare` mode is gone since [ADR-0083](/adr/0083-server-side-sessions-only)) | 2026-10-19 |
 | 0049 | [Operators sign in with a password and a passkey, and confirm privileged actions with a fresh passkey](/adr/0049-operator-passkeys) | 2026-10-26 |
 | 0050 | [Live updates authenticate with one-use tickets](/adr/0050-one-use-live-update-tickets) | 2026-10-26 |
 | 0052 | [Account-takeover defences: rescue links, a passkey factor, a reset hold and a new-device hold](/adr/0052-account-takeover-defences) | 2026-11-07 |
 | 0055 | [MCP servers for AI assistants, in two separate realms, off by default](/adr/0055-mcp-servers-behind-flags) | 2026-11-14 |
 | 0074 | [A device can fetch the session its password change issued once more](/adr/0074-recover-a-lost-password-change) | 2026-12-22 |
 | 0079 | [Two-factor and Secret Key changes survive a lost answer too](/adr/0079-recover-every-lost-credential-change) | 2026-12-22 |
+| 0083 | [Server-side sessions are the only session mode](/adr/0083-server-side-sessions-only) | 2026-12-23 |
+| 0084 | [The operator app signs in with a key on the phone, paired from the console](/adr/0084-operator-app-phone-keys) | 2026-12-23 |
 
 ### Health data
 
@@ -246,7 +248,7 @@ or address.
 | 0043 | [Condition hubs are resolved on the server](/adr/0043-server-resolved-condition-hubs) | 2026-10-11 |
 | 0044 | [New passwords are screened against a pinned list of breached passwords](/adr/0044-breached-password-screening) | 2026-10-18 |
 | 0045 | [Canonical values are stored beside originals, with a versioned unit registry](/adr/0045-canonical-measurement-values) (the stored value superseded by [ADR-0077](/adr/0077-canonical-values-are-derived-on-read)) | 2026-10-19 |
-| 0046 | [Sessions are server-side records](/adr/0046-server-side-sessions) | 2026-10-19 |
+| 0046 | [Sessions are server-side records](/adr/0046-server-side-sessions) (the `prepare` mode is gone since [ADR-0083](/adr/0083-server-side-sessions-only)) | 2026-10-19 |
 | 0047 | [Documents are parsed in a restricted runner on a separate host](/adr/0047-restricted-parser-runner) (a one-machine install uses a sidecar since [ADR-0068](/adr/0068-single-machine-parser-sidecar)) | 2026-10-20 |
 | 0048 | [An enforced Content Security Policy, generated at build time, with one owner per header](/adr/0048-enforced-content-security-policy) | 2026-10-22 |
 | 0049 | [Operators sign in with a password and a passkey, and confirm privileged actions with a fresh passkey](/adr/0049-operator-passkeys) | 2026-10-26 |
@@ -283,3 +285,5 @@ or address.
 | 0080 | [Run the standard PostgreSQL image](/adr/0080-standard-postgres-image) | 2026-12-22 |
 | 0081 | [Restore and import read only the current file formats](/adr/0081-restore-reads-current-formats-only) | 2026-12-23 |
 | 0082 | [One operator alert channel, and audit rules that always run](/adr/0082-one-operator-alert-channel) | 2026-12-23 |
+| 0083 | [Server-side sessions are the only session mode](/adr/0083-server-side-sessions-only) | 2026-12-23 |
+| 0084 | [The operator app signs in with a key on the phone, paired from the console](/adr/0084-operator-app-phone-keys) | 2026-12-23 |

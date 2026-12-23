@@ -32,7 +32,7 @@ With Docker Compose, three things decide what a container sees:
 The Compose file fixes some values on purpose. It points the API and the worker at the `db`,
 `redis`, `kms` and parser-runner containers, sets the key-service backend, and blanks
 `DM_MASTER_KEY` on the API and the worker so that only the `kms` container holds it. On a server,
-it also fixes the production values (`DM_ENVIRONMENT`, `DM_SESSION_MODE`, the cookie and proxy
+it also fixes the production values (`DM_ENVIRONMENT`, the cookie and proxy
 rules) and builds every address from `DM_APP_HOST` and `DM_ADMIN_HOST`. Setting these in `.env`
 has no effect: `DM_DATABASE_URL`, `DM_REDIS_URL`, `DM_KMS_BACKEND`, `DM_KMS_SERVICE_URL`,
 `DM_PARSER_RUNNER_URL`, `DM_DB_POOL_SIZE` and `DM_DB_MAX_OVERFLOW`. To change one, override it
@@ -123,7 +123,6 @@ operator console's origin.
 
 | Setting | Notes |
 | --- | --- |
-| `DM_SESSION_MODE` | `enforce` serves server-side sessions, which the web app and the operator console need to sign in. Once any session exists, you cannot go back to `prepare`: the API refuses to start. |
 | `DM_AUTH_DEPLOYMENT_EPOCH` | A random UUID for this installation. Set it once and never change it. |
 | `DM_AUTH_REGION` | A short name for this installation, such as `home`. Not `development`. |
 | `DM_AUTH_USER_ISSUER`, `DM_AUTH_ADMIN_ISSUER` | Two different HTTPS addresses that identify who issued a token, such as your web app's and your console's. |

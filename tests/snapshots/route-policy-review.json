@@ -6553,6 +6553,369 @@
       "authentication": [
         {
           "arguments": [],
+          "call_chain": [
+            "app.api.admin_auth.admin_phone_signin_options",
+            "app.services.admin_phones.begin_phone_signin"
+          ],
+          "callable": "app.services.admin_phones.begin_phone_signin",
+          "kind": "service-call",
+          "phase": "handler",
+          "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[phone-options]"
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [],
+            "call_chain": [
+              "app.api.admin_auth.admin_phone_signin_options",
+              "app.services.admin_phones.begin_phone_signin"
+            ],
+            "callable": "app.services.admin_phones.begin_phone_signin",
+            "kind": "service-call",
+            "phase": "handler",
+            "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[phone-options]"
+          },
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.security.browser_transport.admin_issuer_guard",
+            "kind": "dependency",
+            "phase": "pre-lookup",
+            "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[phone-options]"
+          }
+        ],
+        "reason": "Names a paired phone's 32-random-byte credential ID and mints one 300 s sign-in challenge bound to the exact admin context that only that phone's key can answer. Says whether the password must come with the answer; an unknown, removed or deactivated phone gets one refusal. No session, token or cookie.",
+        "role": null,
+        "scope": null,
+        "subject_rule": "Names a paired phone's 32-random-byte credential ID and mints one 300 s sign-in challenge bound to the exact admin context that only that phone's key can answer. Says whether the password must come with the answer; an unknown, removed or deactivated phone gets one refusal. No session, token or cookie."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db"
+      ],
+      "endpoint": "app.api.admin_auth.admin_phone_signin_options",
+      "exposure": "operator",
+      "family_source": "none",
+      "feature_actions": [],
+      "key": {
+        "method": "POST",
+        "path": "/admin/auth/phone/options"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "admin.ceremony.account",
+        "admin.ceremony.network",
+        "anonymous.global",
+        "browser.admin.network"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "anonymous",
+      "session_adapter": {
+        "operation": "issue",
+        "realm": "admin"
+      }
+    },
+    {
+      "absence_reasons": [
+        [
+          "family",
+          "No patient family authority or medical family binding is granted by this operation. Operator query selectors, where present, are described in subject_rule; the enum lacks query source."
+        ],
+        [
+          "capability",
+          "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
+        ],
+        [
+          "feature",
+          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [
+            "app.api.admin_auth.admin_phone_pair_options",
+            "app.api.admin_auth._password",
+            "app.services.admin_factors.prove_operator_password",
+            "app.security.passwords.verify_password_async"
+          ],
+          "callable": "app.security.passwords.verify_password_async",
+          "kind": "service-call",
+          "phase": "handler",
+          "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[phone-pair-options]"
+        },
+        {
+          "arguments": [],
+          "call_chain": [
+            "app.api.admin_auth.admin_phone_pair_options",
+            "app.services.admin_phones.begin_phone_pairing"
+          ],
+          "callable": "app.services.admin_phones.begin_phone_pairing",
+          "kind": "service-call",
+          "phase": "handler",
+          "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[phone-pair-options]"
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [],
+            "call_chain": [
+              "app.api.admin_auth.admin_phone_pair_options",
+              "app.api.admin_auth._password",
+              "app.services.admin_factors.prove_operator_password",
+              "app.security.passwords.verify_password_async"
+            ],
+            "callable": "app.security.passwords.verify_password_async",
+            "kind": "service-call",
+            "phase": "handler",
+            "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[phone-pair-options]"
+          },
+          {
+            "arguments": [],
+            "call_chain": [
+              "app.api.admin_auth.admin_phone_pair_options",
+              "app.services.admin_phones.begin_phone_pairing"
+            ],
+            "callable": "app.services.admin_phones.begin_phone_pairing",
+            "kind": "service-call",
+            "phase": "handler",
+            "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[phone-pair-options]"
+          },
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.security.browser_transport.admin_issuer_guard",
+            "kind": "dependency",
+            "phase": "pre-lookup",
+            "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[phone-pair-options]"
+          }
+        ],
+        "reason": "Password plus the one-use pairing code from the signed-in console (stored hashed, 600 s) mint a UV registration challenge bound to the exact admin context. No session, token or cookie; the code is consumed only by a completed pairing.",
+        "role": null,
+        "scope": null,
+        "subject_rule": "Password plus the one-use pairing code from the signed-in console (stored hashed, 600 s) mint a UV registration challenge bound to the exact admin context. No session, token or cookie; the code is consumed only by a completed pairing."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db",
+        "kdf"
+      ],
+      "endpoint": "app.api.admin_auth.admin_phone_pair_options",
+      "exposure": "operator",
+      "family_source": "none",
+      "feature_actions": [],
+      "key": {
+        "method": "POST",
+        "path": "/admin/auth/phone/pair/options"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "admin.ceremony.account",
+        "admin.ceremony.network",
+        "anonymous.global",
+        "browser.admin.network",
+        "kdf.process"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "anonymous",
+      "session_adapter": {
+        "operation": "issue",
+        "realm": "admin"
+      }
+    },
+    {
+      "absence_reasons": [
+        [
+          "family",
+          "No patient family authority or medical family binding is granted by this operation. Operator query selectors, where present, are described in subject_rule; the enum lacks query source."
+        ],
+        [
+          "capability",
+          "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
+        ],
+        [
+          "feature",
+          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [
+            "app.api.admin_auth.admin_phone_pair_complete",
+            "app.services.admin_factors.verify_operator_factor"
+          ],
+          "callable": "app.services.admin_factors.verify_operator_factor",
+          "kind": "service-call",
+          "phase": "handler",
+          "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[phone-pair-complete]"
+        },
+        {
+          "arguments": [],
+          "call_chain": [
+            "app.api.admin_auth.admin_phone_pair_complete",
+            "app.services.admin_phones.complete_phone_pairing"
+          ],
+          "callable": "app.services.admin_phones.complete_phone_pairing",
+          "kind": "service-call",
+          "phase": "handler",
+          "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[phone-pair-complete]"
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [],
+            "call_chain": [
+              "app.api.admin_auth.admin_phone_pair_complete",
+              "app.services.admin_factors.verify_operator_factor"
+            ],
+            "callable": "app.services.admin_factors.verify_operator_factor",
+            "kind": "service-call",
+            "phase": "handler",
+            "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[phone-pair-complete]"
+          },
+          {
+            "arguments": [],
+            "call_chain": [
+              "app.api.admin_auth.admin_phone_pair_complete",
+              "app.services.admin_phones.complete_phone_pairing"
+            ],
+            "callable": "app.services.admin_phones.complete_phone_pairing",
+            "kind": "service-call",
+            "phase": "handler",
+            "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[phone-pair-complete]"
+          },
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.security.browser_transport.admin_issuer_guard",
+            "kind": "dependency",
+            "phase": "pre-lookup",
+            "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[phone-pair-complete]"
+          }
+        ],
+        "reason": "Verifies a UV registration against the pairing challenge, relocks context, operator, challenge and code, consumes both and stores the phone's public key (at most five phones) with a security notice and audit row in one commit; the email is spawned after. Never creates a session.",
+        "role": null,
+        "scope": null,
+        "subject_rule": "Verifies a UV registration against the pairing challenge, relocks context, operator, challenge and code, consumes both and stores the phone's public key (at most five phones) with a security notice and audit row in one commit; the email is spawned after. Never creates a session."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db",
+        "email"
+      ],
+      "endpoint": "app.api.admin_auth.admin_phone_pair_complete",
+      "exposure": "operator",
+      "family_source": "none",
+      "feature_actions": [],
+      "key": {
+        "method": "POST",
+        "path": "/admin/auth/phone/pair/complete"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "admin.ceremony.account",
+        "admin.ceremony.network",
+        "anonymous.global",
+        "browser.admin.network"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "anonymous",
+      "session_adapter": {
+        "operation": "issue",
+        "realm": "admin"
+      }
+    },
+    {
+      "absence_reasons": [
+        [
+          "family",
+          "No patient family authority or medical family binding is granted by this operation. Operator query selectors, where present, are described in subject_rule; the enum lacks query source."
+        ],
+        [
+          "capability",
+          "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
+        ],
+        [
+          "feature",
+          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "app.deps.get_current_admin",
+          "kind": "dependency",
+          "phase": "handler",
+          "regression_node": "tests/test_admin_issuer.py::test_security_notices_are_self_only"
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [],
+            "call_chain": [
+              "app.api.admin_auth.admin_phone_code",
+              "app.services.admin_phones.issue_phone_code",
+              "app.services.admin_factors.consume_operator_step_up_locked"
+            ],
+            "callable": "app.services.admin_factors.consume_operator_step_up_locked",
+            "kind": "service-call",
+            "phase": "handler",
+            "regression_node": "tests/test_admin_phones.py::test_a_code_needs_its_own_passkey_confirmation"
+          }
+        ],
+        "reason": "Own live UV-assured operator session only, any role. Closed per-operator budget; a fresh own_phone_add receipt, which only a passkey can confirm, for exactly the caller's account is consumed with one pairing code (stored hashed, 600 s) that replaces any earlier one. Returned once, no-store.",
+        "role": "support",
+        "scope": null,
+        "subject_rule": "Own live UV-assured operator session only, any role. Closed per-operator budget; a fresh own_phone_add receipt, which only a passkey can confirm, for exactly the caller's account is consumed with one pairing code (stored hashed, 600 s) that replaces any earlier one. Returned once, no-store."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db"
+      ],
+      "endpoint": "app.api.admin_auth.admin_phone_code",
+      "exposure": "operator",
+      "family_source": "none",
+      "feature_actions": [],
+      "key": {
+        "method": "POST",
+        "path": "/admin/auth/phone/code"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "admin.step_up.user"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "operator-session",
+      "session_adapter": null
+    },
+    {
+      "absence_reasons": [
+        [
+          "family",
+          "No patient family authority or medical family binding is granted by this operation. Operator query selectors, where present, are described in subject_rule; the enum lacks query source."
+        ],
+        [
+          "capability",
+          "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
+        ],
+        [
+          "feature",
+          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
           "call_chain": [],
           "callable": "app.deps.get_current_admin",
           "kind": "dependency",
@@ -26100,14 +26463,15 @@
             "regression_node": "tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup[factor]"
           }
         ],
-        "reason": "Sole operator session issuer. Explicit browser transport and the exact admin context precede work; a UV WebAuthn assertion against a one-use signin challenge bound to the context id/epoch, operator token_version, deployment epoch and password fingerprint is verified, then complete_operator_signin relocks context, operator, challenge and credential (sign-count CAS), consumes the challenge and creates the session with AdminSessionAssurance in one commit. Durable signin notice and audit precede commit; the sign-in email is spawned after.",
+        "reason": "Sole operator session issuer. Explicit browser transport and the exact admin context precede work; a UV WebAuthn assertion against a one-use signin challenge bound to the context id/epoch, operator token_version, deployment epoch and password fingerprint is verified, then complete_operator_signin relocks context, operator, challenge and credential (sign-count CAS), consumes the challenge and creates the session with AdminSessionAssurance in one commit. Durable signin notice and audit precede commit; the sign-in email is spawned after. A paired phone answers its own challenge the same way; its password is checked only after its signature, and is required 30 days after the last proof or after a password change.",
         "role": null,
         "scope": null,
-        "subject_rule": "Sole operator session issuer. Explicit browser transport and the exact admin context precede work; a UV WebAuthn assertion against a one-use signin challenge bound to the context id/epoch, operator token_version, deployment epoch and password fingerprint is verified, then complete_operator_signin relocks context, operator, challenge and credential (sign-count CAS), consumes the challenge and creates the session with AdminSessionAssurance in one commit. Durable signin notice and audit precede commit; the sign-in email is spawned after."
+        "subject_rule": "Sole operator session issuer. Explicit browser transport and the exact admin context precede work; a UV WebAuthn assertion against a one-use signin challenge bound to the context id/epoch, operator token_version, deployment epoch and password fingerprint is verified, then complete_operator_signin relocks context, operator, challenge and credential (sign-count CAS), consumes the challenge and creates the session with AdminSessionAssurance in one commit. Durable signin notice and audit precede commit; the sign-in email is spawned after. A paired phone answers its own challenge the same way; its password is checked only after its signature, and is required 30 days after the last proof or after a password change."
       },
       "capability": null,
       "cost": [
         "bounded-db",
+        "kdf",
         "email"
       ],
       "endpoint": "app.api.admin_auth.admin_factor_complete",
@@ -26122,8 +26486,10 @@
       "limiter_ids": [
         "admin.ceremony.account",
         "admin.ceremony.network",
+        "admin.phone_password.user",
         "anonymous.global",
-        "browser.admin.network"
+        "browser.admin.network",
+        "kdf.process"
       ],
       "overlap_reasons": [],
       "payload_bounds": [],
@@ -26411,14 +26777,15 @@
             "regression_node": "tests/test_admin_step_up.py::test_session_revoked_during_the_step_up_prompt_gets_no_receipt"
           }
         ],
-        "reason": "Own live UV-assured operator session only. A NEW user-verified assertion on the step-up challenge is verified outside locks; complete_operator_step_up relocks context, operator, chain, challenge and credential (sign-count CAS), rechecks session/context/purpose/target/version/role and mints ONE random receipt stored hashed, expiring at min(now+300 s, chain idle/absolute). Returned once, no-store.",
+        "reason": "Own live UV-assured operator session only. A NEW user-verified assertion on the step-up challenge is verified outside locks; complete_operator_step_up relocks context, operator, chain, challenge and credential (sign-count CAS), rechecks session/context/purpose/target/version/role and mints ONE random receipt stored hashed, expiring at min(now+300 s, chain idle/absolute). Returned once, no-store. A session a phone opened is confirmed by that phone's key alone, with the password for purposes outside a short list and never for adding or removing a way to sign in.",
         "role": "support",
         "scope": null,
-        "subject_rule": "Own live UV-assured operator session only. A NEW user-verified assertion on the step-up challenge is verified outside locks; complete_operator_step_up relocks context, operator, chain, challenge and credential (sign-count CAS), rechecks session/context/purpose/target/version/role and mints ONE random receipt stored hashed, expiring at min(now+300 s, chain idle/absolute). Returned once, no-store."
+        "subject_rule": "Own live UV-assured operator session only. A NEW user-verified assertion on the step-up challenge is verified outside locks; complete_operator_step_up relocks context, operator, chain, challenge and credential (sign-count CAS), rechecks session/context/purpose/target/version/role and mints ONE random receipt stored hashed, expiring at min(now+300 s, chain idle/absolute). Returned once, no-store. A session a phone opened is confirmed by that phone's key alone, with the password for purposes outside a short list and never for adding or removing a way to sign in."
       },
       "capability": null,
       "cost": [
-        "bounded-db"
+        "bounded-db",
+        "kdf"
       ],
       "endpoint": "app.api.admin_auth.admin_step_up_complete",
       "exposure": "operator",
@@ -26430,7 +26797,9 @@
       },
       "legacy_cost_debt": null,
       "limiter_ids": [
-        "admin.step_up.user"
+        "admin.phone_password.user",
+        "admin.step_up.user",
+        "kdf.process"
       ],
       "overlap_reasons": [],
       "payload_bounds": [],
@@ -28395,7 +28764,7 @@
         "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks.",
         "role": null,
         "scope": null,
-        "subject_rule": "Closed factor-change admission and factor preflight precede credential locking. The optional protected owner attempt requires current password plus enrolled factor, with the password KDF under process admission. Confirmed completion and a locked credential/device snapshot recheck precede clearing factor state. Enforce also requires the current password, spends the factor proof once (TOTP step in totp_used_steps, or the recovery hash) under the account lock, retires every session with one version bump, commits a twofa_disable notice and returns the caller's replacement session; prepare keeps its 204."
+        "subject_rule": "Closed factor-change admission and factor preflight precede credential locking. The optional protected owner attempt requires current password plus enrolled factor, with the password KDF under process admission. Confirmed completion and a locked credential/device snapshot recheck precede clearing factor state. It also requires the current password, spends the factor proof once (TOTP step in totp_used_steps, or the recovery hash) under the account lock, retires every session with one version bump, commits a twofa_disable notice and returns the caller's replacement session."
       },
       "capability": null,
       "cost": [
@@ -28480,10 +28849,10 @@
             "regression_node": "tests/test_browser_sessions.py::test_issuer_guard_precedes_body_and_work[/auth/2fa/enable]"
           }
         ],
-        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. Authenticated owner proves the current password and enrolled factor for enable or reissue. Shared factor-change admission and read-only proof precede the refreshed credential-user lock. Codes, hashes and a fresh generation are replaced atomically; acknowledgement clears without replacing the TOTP secret. Initial enable promotes only an unexpired pending setup proven by its own code; the factor proof is spent once under the account lock; enforce retires every session with one version bump, commits a twofa_enable or twofa_recovery_reissue notice and returns the caller's replacement session with the codes.",
+        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. Authenticated owner proves the current password and enrolled factor for enable or reissue. Shared factor-change admission and read-only proof precede the refreshed credential-user lock. Codes, hashes and a fresh generation are replaced atomically; acknowledgement clears without replacing the TOTP secret. Initial enable promotes only an unexpired pending setup proven by its own code; the factor proof is spent once under the account lock; every session is retired with one version bump, commits a twofa_enable or twofa_recovery_reissue notice and returns the caller's replacement session with the codes.",
         "role": null,
         "scope": null,
-        "subject_rule": "Closed factor-change admission and password/factor preflight precede the credential lock. Password KDF uses process admission; completion and locked snapshot recheck precede enabling TOTP and issuing recovery codes. Authenticated owner proves the current password and enrolled factor for enable or reissue. Shared factor-change admission and read-only proof precede the refreshed credential-user lock. Codes, hashes and a fresh generation are replaced atomically; acknowledgement clears without replacing the TOTP secret. Initial enable promotes only an unexpired pending setup proven by its own code; the factor proof is spent once under the account lock; enforce retires every session with one version bump, commits a twofa_enable or twofa_recovery_reissue notice and returns the caller's replacement session with the codes."
+        "subject_rule": "Closed factor-change admission and password/factor preflight precede the credential lock. Password KDF uses process admission; completion and locked snapshot recheck precede enabling TOTP and issuing recovery codes. Authenticated owner proves the current password and enrolled factor for enable or reissue. Shared factor-change admission and read-only proof precede the refreshed credential-user lock. Codes, hashes and a fresh generation are replaced atomically; acknowledgement clears without replacing the TOTP secret. Initial enable promotes only an unexpired pending setup proven by its own code; the factor proof is spent once under the account lock; every session is retired with one version bump, commits a twofa_enable or twofa_recovery_reissue notice and returns the caller's replacement session with the codes."
       },
       "capability": null,
       "cost": [
@@ -28644,7 +29013,7 @@
         "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks.",
         "role": null,
         "scope": null,
-        "subject_rule": "Closed factor-setup session/user/account admission and the shared five enrollment starts/hour complete before the credential lock, enabled check and user-AAD KMS wrapping of a new TOTP secret. Setup writes only a pending secret (ten minutes) and never the enabled factor; enforce requires the current password (process KDF) before the lock."
+        "subject_rule": "Closed factor-setup session/user/account admission and the shared five enrollment starts/hour complete before the credential lock, enabled check and user-AAD KMS wrapping of a new TOTP secret. Setup writes only a pending secret (ten minutes) and never the enabled factor; the current password (process KDF) is required before the lock."
       },
       "capability": null,
       "cost": [
@@ -28740,10 +29109,10 @@
             "regression_node": "tests/test_browser_sessions.py::test_issuer_guard_precedes_body_and_work[/auth/2fa/verify]"
           }
         ],
-        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. Patient enforce issuance is open; the session is created and committed once, after the credential or factor proof and under the context and account locks. The operator guard stays closed until operator step-up ships.",
+        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. The session is created and committed once, after the credential or factor proof and under the context and account locks. The operator guard stays closed until operator step-up ships.",
         "role": null,
         "scope": null,
-        "subject_rule": "Signed factor JWT/jti, live subject/version/enrollment and one-use factor proof precede credential mutation and session issuance. In enforce the matched TOTP step is spent in totp_used_steps with the session, so one step completes one sign-in (400 totp_used after). Invalid challenges are local 400 refusals."
+        "subject_rule": "Signed factor JWT/jti, live subject/version/enrollment and one-use factor proof precede credential mutation and session issuance. The matched TOTP step is spent in totp_used_steps with the session, so one step completes one sign-in (400 totp_used after). Invalid challenges are local 400 refusals."
       },
       "capability": null,
       "cost": [
@@ -28965,7 +29334,7 @@
             "regression_node": "tests/test_browser_sessions.py::test_issuer_guard_precedes_body_and_work[/auth/change-password]"
           }
         ],
-        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. Patient enforce issuance is open; the session is created and committed once, after the credential or factor proof and under the context and account locks. The operator guard stays closed until operator step-up ships.",
+        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. The session is created and committed once, after the credential or factor proof and under the context and account locks. The operator guard stays closed until operator step-up ships.",
         "role": null,
         "scope": null,
         "subject_rule": "Validated session/device, closed credential-change admission and bounded current-password proof precede new-password hashing outside credential locks. Confirmed completion and locked credential snapshot recheck precede version bump, PAT revocation, audit and replacement-session issuance. No family rewrap or email is performed."
@@ -29120,10 +29489,10 @@
             "regression_node": "tests/test_browser_sessions.py::test_issuer_guard_precedes_body_and_work[/auth/demo-session]"
           }
         ],
-        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. Patient enforce issuance is open; the session is created and committed once, after the credential or factor proof and under the context and account locks. The operator guard stays closed until operator step-up ships.",
+        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. The session is created and committed once, after the credential or factor proof and under the context and account locks. The operator guard stays closed until operator step-up ships.",
         "role": null,
         "scope": null,
-        "subject_rule": "Closed network/global admission precedes demo configuration and active seeded-user lookup. In enforce each visit creates an anonymous \"Demo visitor\" device row on the shared demo account and an isolated session; no sign-in audit, alert, client address or software is recorded on it (refresh never stamps the demo account's devices), and the demo tick deletes ended visitor devices in bounded batches."
+        "subject_rule": "Closed network/global admission precedes demo configuration and active seeded-user lookup. Each visit creates an anonymous \"Demo visitor\" device row on the shared demo account and an isolated session; no sign-in audit, alert, client address or software is recorded on it (refresh never stamps the demo account's devices), and the demo tick deletes ended visitor devices in bounded batches."
       },
       "capability": null,
       "cost": [
@@ -29433,7 +29802,7 @@
             "regression_node": "tests/test_browser_sessions.py::test_issuer_guard_precedes_body_and_work[/auth/invitations/verify]"
           }
         ],
-        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. Patient enforce issuance is open; the session is created and committed once, after the credential or factor proof and under the context and account locks. The operator guard stays closed until operator step-up ships. Existing delivered inbox proof/credential commitment and lock protocol remain binding. Graduation explicitly uses still-authorized inviter as old-family proposer for pending bridge; inbox proof never accepts connection or confirms person.",
+        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. The session is created and committed once, after the credential or factor proof and under the context and account locks. The operator guard stays closed until operator step-up ships. Existing delivered inbox proof/credential commitment and lock protocol remain binding. Graduation explicitly uses still-authorized inviter as old-family proposer for pending bridge; inbox proof never accepts connection or confirms person.",
         "role": null,
         "scope": null,
         "subject_rule": "Fresh inbox proof plus bound ceremony password; final locked offer/proof/policy revalidation and one durable consume before credentials or phrase."
@@ -29579,7 +29948,7 @@
             "regression_node": "tests/test_browser_sessions.py::test_issuer_guard_precedes_body_and_work[/auth/login]"
           }
         ],
-        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. Patient enforce issuance is open; the session is created and committed once, after the credential or factor proof and under the context and account locks. The operator guard stays closed until operator step-up ships.",
+        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. The session is created and committed once, after the credential or factor proof and under the context and account locks. The operator guard stays closed until operator step-up ships.",
         "role": null,
         "scope": null,
         "subject_rule": "Password proof (including bounded dummy verification for absent/inactive/demo accounts) and confirmed account admission precede device/session or factor challenge issuance."
@@ -29681,7 +30050,7 @@
             "regression_node": "tests/test_browser_route_policy.py::test_browser_admission[user-logout]"
           }
         ],
-        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. Patient enforce logout revokes by refresh credential or access token and issues no session; the operator guard stays closed until operator step-up ships.",
+        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. Patient sign-out revokes by refresh credential or access token and issues no session; the operator guard stays closed until operator step-up ships.",
         "role": null,
         "scope": null,
         "subject_rule": "Native access proof precedes authoritative current-device/session-chain revocation, epoch advancement and audit; neither Redis outage nor hash-work saturation blocks native logout. Historical device-less native tokens retain 204. Browser transport uses its realm/context/CSRF guard and closed network/global admission before context-locked revocation. A refresh credential alone (opaque, even a consumed ancestor, or a historical JWT) passes closed refresh admission and revokes only its own install; a bearer sent with it must name the same session (400 otherwise). A recorded historical JWT signs out its live migrated chain's install. An unrecorded one acts only while exchange would still take it (configured window open, token within its absolute lifetime, current account version): bound to a device, it revokes that install only if the device is live and its device epoch current (or, with none, the legacy flag is kept), so a stale token never signs out a newer session; device-less, it cuts the account version. The shared demo account's historical tokens revoke nothing. Unknown or dead credentials answer 204 with no change."
@@ -30826,7 +31195,7 @@
             "regression_node": "tests/test_browser_sessions.py::test_issuer_guard_precedes_body_and_work[/auth/passkey-factor/complete]"
           }
         ],
-        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. Patient enforce issuance is open; the session is created and committed once, after the credential or factor proof and under the context and account locks. The operator guard stays closed until operator step-up ships.",
+        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. The session is created and committed once, after the credential or factor proof and under the context and account locks. The operator guard stays closed until operator step-up ships.",
         "role": null,
         "scope": null,
         "subject_rule": "Twin of /auth/2fa/verify for an account whose factor is a passkey. Closed network/global admission precedes the signed challenge, live subject and version; factor account and jti ceremony admission precede verification, so failures count on the same ledger as a wrong TOTP code and a jti has five misses and one success. Decoded bounds and the process verifier slot precede WebAuthn verification. The credential must belong to this account; its row is locked and its counter rechecked under the account lock before the shared sign-in tail, which keeps device, audit and session issuing in one place."
@@ -31028,7 +31397,7 @@
             "regression_node": "tests/test_browser_sessions.py::test_issuer_guard_precedes_body_and_work[/auth/passkeys/login/complete]"
           }
         ],
-        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. Patient enforce issuance is open; the session is created and committed once, after the credential or factor proof and under the context and account locks. The operator guard stays closed until operator step-up ships.",
+        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. The session is created and committed once, after the credential or factor proof and under the context and account locks. The operator guard stays closed until operator step-up ships.",
         "role": null,
         "scope": null,
         "subject_rule": "Closed network/global admission precedes handle lookup and one-verifier ownership. Valid handle/credential proof permits account admission; decoded JSON/field bounds and process work admission precede WebAuthn verification. Confirmed completion and credential-counter locking precede sign-in, including enrolled TOTP and device-alert behavior."
@@ -31342,7 +31711,7 @@
         "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks.",
         "role": null,
         "scope": null,
-        "subject_rule": "Closed network/global/recipient admission precedes all proof work. Malformed/unknown/inactive/demo/no-wrap requests spend dummy recovery work; known owner candidates use process and known-family KDF admission for their real framing. Only an undisclosed holder proof permits new-password hashing and final locked credential/membership/holder/salt/wrap revalidation before revocation/version advancement. In enforce the account row is locked after the families and every session/device/refresh credential is retired with one version bump. Security mail follows commit."
+        "subject_rule": "Closed network/global/recipient admission precedes all proof work. Malformed/unknown/inactive/demo/no-wrap requests spend dummy recovery work; known owner candidates use process and known-family KDF admission for their real framing. Only an undisclosed holder proof permits new-password hashing and final locked credential/membership/holder/salt/wrap revalidation before revocation/version advancement. The account row is locked after the families and every session/device/refresh credential is retired with one version bump. Security mail follows commit."
       },
       "capability": null,
       "cost": [
@@ -31542,9 +31911,9 @@
           "arguments": [],
           "call_chain": [
             "app.api.auth.refresh",
-            "app.security.tokens.decode_token"
+            "app.services.sessions.rotate"
           ],
-          "callable": "app.security.tokens.decode_token",
+          "callable": "app.services.sessions.rotate",
           "kind": "service-call",
           "phase": "handler",
           "regression_node": "tests/test_devices.py::test_revoking_a_device_kills_its_refresh_token"
@@ -31556,9 +31925,9 @@
             "arguments": [],
             "call_chain": [
               "app.api.auth.refresh",
-              "app.security.tokens.decode_token"
+              "app.services.sessions.rotate"
             ],
-            "callable": "app.security.tokens.decode_token",
+            "callable": "app.services.sessions.rotate",
             "kind": "service-call",
             "phase": "handler",
             "regression_node": "tests/test_devices.py::test_revoking_a_device_kills_its_refresh_token"
@@ -31584,10 +31953,10 @@
             "regression_node": "tests/test_browser_route_policy.py::test_browser_admission[user-refresh]"
           }
         ],
-        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. Patient enforce issuance is open; the session is created and committed once, after the credential or factor proof and under the context and account locks. The operator guard stays closed until operator step-up ships.",
+        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. The session is created and committed once, after the credential or factor proof and under the context and account locks.",
         "role": null,
         "scope": null,
-        "subject_rule": "Browser transport retains realm/context/CSRF fencing and closed browser network/global admission. Native prepare refresh uses closed network/global admission, signed refresh-type proof, active user/version/device/expiry checks and validated account/user/session admission. Confirmed completion precedes device touch and token issuance. Located-subject admission, then the rotating core for an opaque credential or the single-use legacy exchange for a historical JWT, rendered from the committed outcome. A historical JWT issued at or after the issuance cutoff, a missing/unattested legacy configuration, or one of the shared demo account's answers 401 refresh_expired and changes nothing. The shared demo account's devices are never identity-stamped."
+        "subject_rule": "Browser transport retains realm/context/CSRF fencing and closed browser network/global admission. Native refresh uses closed network/global admission, then the located subject's account/session admission, before any credential lock; confirmed completion precedes the rotating core, whose committed outcome is rendered. A refresh body without a request id answers 426 and text that is not a refresh credential answers 401, each with nothing changed. The shared demo account's devices are never identity-stamped."
       },
       "capability": null,
       "cost": [
@@ -31666,7 +32035,7 @@
             "regression_node": "tests/test_browser_sessions.py::test_issuer_guard_precedes_body_and_work[/auth/register]"
           }
         ],
-        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. Patient enforce issuance is open; the session is created and committed once, after the credential or factor proof and under the context and account locks. The operator guard stays closed until operator step-up ships.",
+        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. The session is created and committed once, after the credential or factor proof and under the context and account locks. The operator guard stays closed until operator step-up ships.",
         "role": null,
         "scope": null,
         "subject_rule": "Country/consent/password validation and recipient admission precede signup challenge or account creation; new recovery material is prepared under process KDF admission."
@@ -32021,7 +32390,7 @@
             "regression_node": "tests/test_browser_sessions.py::test_issuer_guard_precedes_body_and_work[/auth/register/verify]"
           }
         ],
-        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. Patient enforce issuance is open; the session is created and committed once, after the credential or factor proof and under the context and account locks. The operator guard stays closed until operator step-up ships.",
+        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. The session is created and committed once, after the credential or factor proof and under the context and account locks. The operator guard stays closed until operator step-up ships.",
         "role": null,
         "scope": null,
         "subject_rule": "Verification configuration and closed signup-confirm network/global admission precede password-required and pending-signup lookup. Password verification and recovery preparation use process KDF admission before crypto/challenge locks; challenge revision, code and prepared proof are rechecked before account/family/device creation. Misses persist the shared challenge attempt count."
@@ -32096,7 +32465,7 @@
         "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks.",
         "role": null,
         "scope": null,
-        "subject_rule": "Ordinary requests use anonymous global/network admission and the access mail partition. Issued same-inbox reset/sign-in evidence is hash-resolved, checked against current credential/email epochs, then uses isolated protected admission and inbox_reset mail capacity. Both branches coalesce for 60 seconds and return uniform 204; fresh reset authority is fixed-lived and never revives the supplied proof. In enforce the spawned sender inserts the link's hash-indexed reset row under the account lock before mailing it."
+        "subject_rule": "Ordinary requests use anonymous global/network admission and the access mail partition. Issued same-inbox reset/sign-in evidence is hash-resolved, checked against current credential/email epochs, then uses isolated protected admission and inbox_reset mail capacity. Both branches coalesce for 60 seconds and return uniform 204; fresh reset authority is fixed-lived and never revives the supplied proof. The spawned sender inserts the link's hash-indexed reset row under the account lock before mailing it."
       },
       "capability": null,
       "cost": [
@@ -32205,94 +32574,6 @@
       "limiter_ids": [
         "anonymous.global",
         "auth.rescue.network",
-        "kdf.process"
-      ],
-      "overlap_reasons": [],
-      "payload_bounds": [
-        {
-          "enforcement": {
-            "arguments": [],
-            "call_chain": [
-              "app.main.PublicBodyCapMiddleware",
-              "app.main._upload_cap_bytes"
-            ],
-            "callable": "app.main.PublicBodyCapMiddleware",
-            "kind": "middleware",
-            "phase": "middleware",
-            "regression_node": "tests/test_auth_admission_routes.py::test_all_auth_received_body_caps"
-          },
-          "maximum": 65536,
-          "requirement": "body-limit",
-          "unit": "bytes"
-        }
-      ],
-      "realm": "anonymous",
-      "session_adapter": null
-    },
-    {
-      "absence_reasons": [
-        [
-          "family",
-          "No patient family authority or medical family binding is granted by this operation. Any user, ticket or challenge subject is described in subject_rule."
-        ],
-        [
-          "capability",
-          "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
-        ],
-        [
-          "feature",
-          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
-        ]
-      ],
-      "authentication": [
-        {
-          "arguments": [],
-          "call_chain": [
-            "app.api.auth.reset_password",
-            "app.security.tokens.decode_token"
-          ],
-          "callable": "app.security.tokens.decode_token",
-          "kind": "service-call",
-          "phase": "handler",
-          "regression_node": "tests/test_email_verification.py::test_reset_marks_the_address_verified"
-        }
-      ],
-      "authority": {
-        "enforcement": [
-          {
-            "arguments": [],
-            "call_chain": [
-              "app.api.auth.reset_password",
-              "app.security.tokens.decode_token"
-            ],
-            "callable": "app.security.tokens.decode_token",
-            "kind": "service-call",
-            "phase": "handler",
-            "regression_node": "tests/test_email_verification.py::test_reset_marks_the_address_verified"
-          }
-        ],
-        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks.",
-        "role": null,
-        "scope": null,
-        "subject_rule": "Closed global admission (once per HTTP action) precedes reset proof/user/password-fingerprint validation. Invalid probes also spend the ordinary reset network ceiling; no state is allocated per random token. A valid proof takes bounded new-password KDF work before locked proof recheck, credential revocation, optional email proof and commit; no session is issued. Enforce: the proof must also match its hash-indexed single-use reset row; after KDF the transaction locks account, devices, sessions, refresh credentials, legacy exchanges, the reset row, PATs and passkeys, rechecks every binding, cuts all sessions with one version bump and consumes the row in the same commit; stale authority answers 400 reset_invalid with nothing changed. An account with a passkey and no TOTP is an inbox-only proof: the link is spent and a 72-hour hold placed under the same locks, answering 202 with nothing else changed."
-      },
-      "capability": null,
-      "cost": [
-        "bounded-db",
-        "kdf"
-      ],
-      "endpoint": "app.api.auth.reset_password",
-      "exposure": "public",
-      "family_source": "none",
-      "feature_actions": [],
-      "key": {
-        "method": "POST",
-        "path": "/auth/reset-password"
-      },
-      "legacy_cost_debt": null,
-      "limiter_ids": [
-        "auth.reset_password.network",
-        "anonymous.global",
         "kdf.process"
       ],
       "overlap_reasons": [],
@@ -34334,10 +34615,10 @@
             "regression_node": "tests/test_capability_reset.py::test_open_consumes_nothing_and_two_handles_reset_once"
           }
         ],
-        "reason": "The fixed global gate runs before the handle store or any SQL; the handle names only a typed reference (ids and stored hashes), and the domain resolver rechecks the stored row's current hash, expiry, revocation, role, privacy and erasure state on every use. Exchange is not consumption; final actions consume the original authority once in their own transaction. Unavailable authority is one no-store 404. Reset consumes through the same confirm_reset_reference as the direct link.",
+        "reason": "The fixed global gate runs before the handle store or any SQL; the handle names only a typed reference (ids and stored hashes), and the domain resolver rechecks the stored row's current hash, expiry, revocation, role, privacy and erasure state on every use. Exchange is not consumption; final actions consume the original authority once in their own transaction. Unavailable authority is one no-store 404. Reset consumes through the same confirm_reset_reference.",
         "role": null,
         "scope": null,
-        "subject_rule": "Explicit click only; enforce only (prepare mints no reset handle). Global admission once per HTTP action precedes the handle store; the handle's reset row id AND stored token hash must still name a live, unconsumed row whose token version, address and password fingerprints match the CURRENT account. Screening and process KDF run outside locks; the shared the session-enforcement work transaction locks account, devices, sessions, refresh credentials, legacy exchanges, the reset row, PATs and passkeys, rechecks every binding, cuts all sessions with one version bump and consumes the row in the same commit. A reference gone stale before the preflight spends the ordinary reset network ceiling. No session is issued; stale authority rolls back and answers the uniform 404."
+        "subject_rule": "Explicit click only. Global admission once per HTTP action precedes the handle store; the handle's reset row id AND stored token hash must still name a live, unconsumed row whose token version, address and password fingerprints match the CURRENT account. Screening and process KDF run outside locks; the shared the session-enforcement work transaction locks account, devices, sessions, refresh credentials, the reset row, PATs and passkeys, rechecks every binding, cuts all sessions with one version bump and consumes the row in the same commit. A reference gone stale before the preflight spends the ordinary reset network ceiling. No session is issued; stale authority rolls back and answers the uniform 404."
       },
       "capability": null,
       "cost": [

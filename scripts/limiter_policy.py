@@ -426,7 +426,7 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
     bind(
         ("auth.change_email.user",),
         ("app.api.auth.change_email", "app.services.ratelimit.rate_limit"),
-        "tests/test_email_verification.py::test_change_rate_limit_precedes_password_check_in_both_modes",
+        "tests/test_email_verification.py::test_change_rate_limit_precedes_password_check",
         "handler",
     )
     bind(
@@ -553,16 +553,6 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         ("auth.reset.account",),
         ("app.api.auth.request_password_reset", "app.services.ratelimit.rate_limit"),
         "tests/test_auth_flow.py::test_register_creates_personal_unit_with_recovery_code",
-        "handler",
-    )
-    bind(
-        ("auth.reset_password.network",),
-        (
-            "app.api.auth.reset_password",
-            "app.services.ratelimit.network_rate_limit",
-            "app.services.ratelimit.rate_limit",
-        ),
-        "tests/test_email_verification.py::test_reset_marks_the_address_verified",
         "handler",
     )
     bind(
@@ -1578,7 +1568,7 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
     mutation_node = "tests/test_auth_admission_mutations.py::test_real_redis_mutation_enforcement"
     public_node = "tests/test_auth_admission_routes.py::test_real_redis_signup_reset_enforcement"
     authenticated: tuple[tuple[AuthPurpose, str, bool], ...] = (
-        ("factor_setup", "app.api.auth.twofa_setup", False),
+        ("factor_setup", "app.api.auth.twofa_setup", True),
         ("factor_change", "app.api.auth.twofa_enable", True),
         ("factor_change", "app.api.auth.twofa_disable", True),
         ("passkey_enroll", "app.api.passkeys.register_begin", True),
@@ -1844,20 +1834,6 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
                 "recovery_reissue",
             ):
                 bind_control("kdf.family", chain, mutation_node)
-        elif handler == "app.api.auth.twofa_setup":
-            # Enforce setup verifies the current password before minting.
-            bind_control(
-                "kdf.process",
-                (
-                    handler,
-                    "app.api.auth.prepare_reauth",
-                    "app.api.auth.verify_reauth",
-                    "app.security.passwords.verify_password_async",
-                    "app.services.cost_admission.run_kdf",
-                ),
-                "tests/test_factor_lifecycle.py::"
-                "test_enforced_setup_requires_the_password_and_writes_only_pending",
-            )
     # A route whose password is proved by its own OPAQUE ceremony proves the enrolled second
     # factor first, under its own credential-change admission.
     tno_node = "tests/test_tno_opaque_auth.py::test_tno_route_admission_enforcement"
@@ -1930,18 +1906,8 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         ),
         public_node,
     )
-    # Reset proof is checked under global pre-work admission; only unproven probes
-    # spend the ordinary network ceiling. No per-random-token state is allocated.
-    handler = "app.api.auth.reset_password"
-    bind_control(
-        "anonymous.global",
-        (
-            handler,
-            "app.services.ratelimit._admit_global",
-            "app.services.cost_admission.admit_anonymous",
-        ),
-        public_node,
-    )
+    # A reset proof is checked under global admission; only unproven probes spend the
+    # ordinary network ceiling. No state is kept per random token.
     reset_network = cast(tuple[int, int], AUTH_POLICIES["reset_password"].network)
     definitions["auth.reset_password.network"] = LimiterDefinition(
         "auth.reset_password.network",
@@ -1954,14 +1920,8 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         None,
         (),
     )
-    bind_control(
-        "auth.reset_password.network",
-        (handler, "app.services.ratelimit.network_guess_admit"),
-        public_node,
-    )
     for handler, wrapper in (
         ("app.api.auth.register", "hash_password_async"),
-        ("app.api.auth.reset_password", "hash_password_async"),
         ("app.api.auth.recover_account", "hash_password_async"),
     ):
         chain = (
@@ -1978,7 +1938,8 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
     for chain in (
         (
             "app.api.auth.twofa_setup",
-            "app.api.auth.admit_authenticated",
+            "app.api.auth.prepare_reauth",
+            "app.api.auth.verify_reauth",
             "app.services.ratelimit.auth_enrollment_start",
         ),
         (
@@ -3203,6 +3164,9 @@ _OPERATOR_CEREMONY = (
     ("factor", "app.api.admin_auth.admin_factor_complete"),
     ("enroll-options", "app.api.admin_auth.admin_enrollment_options"),
     ("enroll-complete", "app.api.admin_auth.admin_enrollment_complete"),
+    ("phone-options", "app.api.admin_auth.admin_phone_signin_options"),
+    ("phone-pair-options", "app.api.admin_auth.admin_phone_pair_options"),
+    ("phone-pair-complete", "app.api.admin_auth.admin_phone_pair_complete"),
 )
 
 
@@ -3279,9 +3243,52 @@ def _operator_ceremony_bindings(definitions: dict[str, LimiterDefinition]) -> No
             ref(login_kdf[-1], login_kdf, "handler", OPERATOR_CEREMONY_NODE.format("login")),
         ),
     )
-    kdf_chain = (
-        "app.api.admin_auth.admin_enrollment_options",
-        "app.api.admin_auth._password",
+    for case, endpoint in (
+        ("enroll-options", "admin_enrollment_options"),
+        ("phone-pair-options", "admin_phone_pair_options"),
+    ):
+        kdf_chain = (
+            f"app.api.admin_auth.{endpoint}",
+            "app.api.admin_auth._password",
+            "app.services.admin_factors.prove_operator_password",
+            "app.security.passwords.verify_password_async",
+            "app.services.cost_admission.run_kdf",
+        )
+        definitions["kdf.process"] = replace(
+            definitions["kdf.process"],
+            enforcement=(
+                *definitions["kdf.process"].enforcement,
+                ref(kdf_chain[-1], kdf_chain, "handler", OPERATOR_CEREMONY_NODE.format(case)),
+            ),
+        )
+    # The password beside a phone's verified signature, at sign-in and at step-up.
+    from app.services.cost_admission import (
+        OPERATOR_PHONE_PASSWORD_LIMIT,
+        OPERATOR_PHONE_PASSWORD_WINDOW_SECONDS,
+    )
+
+    phone_node = "tests/test_admin_phones.py::test_phone_password_budget_denies_before_the_kdf"
+    phone_chains = tuple(
+        (f"app.api.admin_auth.{endpoint}", "app.api.admin_auth._phone_password")
+        for endpoint in ("admin_factor_complete", "admin_step_up_complete")
+    )
+    admit_phone = "app.services.cost_admission.admit_operator_phone_password"
+    definitions["admin.phone_password.user"] = LimiterDefinition(
+        "admin.phone_password.user",
+        "user",
+        OPERATOR_PHONE_PASSWORD_LIMIT,
+        OPERATOR_PHONE_PASSWORD_WINDOW_SECONDS,
+        None,
+        1.0,
+        "closed",
+        None,
+        None,
+        tuple(
+            ref(admit_phone, (*chain, admit_phone), "handler", phone_node) for chain in phone_chains
+        ),
+    )
+    phone_kdf = (
+        "app.services.admin_factors.prove_phone_password",
         "app.services.admin_factors.prove_operator_password",
         "app.security.passwords.verify_password_async",
         "app.services.cost_admission.run_kdf",
@@ -3290,8 +3297,9 @@ def _operator_ceremony_bindings(definitions: dict[str, LimiterDefinition]) -> No
         definitions["kdf.process"],
         enforcement=(
             *definitions["kdf.process"].enforcement,
-            ref(
-                kdf_chain[-1], kdf_chain, "handler", OPERATOR_CEREMONY_NODE.format("enroll-options")
+            *(
+                ref(phone_kdf[-1], (*chain, *phone_kdf), "handler", phone_node)
+                for chain in phone_chains
             ),
         ),
     )
@@ -3324,6 +3332,7 @@ def _operator_ceremony_bindings(definitions: dict[str, LimiterDefinition]) -> No
             ("admin_passkey_options", ("app.api.admin_auth._step_up_start",)),
             ("admin_passkey_complete", ("app.api.admin_auth._step_up_start",)),
             ("admin_passkey_remove", ()),
+            ("admin_phone_code", ()),
         )
     )
     definitions["admin.step_up.user"] = LimiterDefinition(

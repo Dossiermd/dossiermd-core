@@ -18,8 +18,8 @@ from app.models.user import User
 from app.security.boundary import _may_fold_on_read
 from app.security.grant_context import EPOCH_STORE
 from app.security.principal import Principal
-from app.security.tokens import create_token
 from app.security.vault_grant import VaultKeyBundle, seal_vault_grant
+from tests.session_cases import issue_access
 from tests.test_tno_batch_cap_fold import _batches
 from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
 from tests.test_tno_one_way_measurements import MARKER, _reading
@@ -61,7 +61,7 @@ async def test_a_viewers_keyed_read_is_served_and_leaves_batches_pending(client)
     uid, fid, mid, tv, dk_std, _dkp, vault_kp, _ = await _seed_tno_family(
         email="read-fold-roles-owner@example.com"
     )
-    owner_token = create_token(str(uid), "access", token_version=tv)
+    owner_token = await issue_access(uid)
     for at in ("2026-06-01T10:00:00Z", "2026-06-01T11:00:00Z"):
         r = await client.post(
             f"/families/{fid}/measurements",
@@ -72,7 +72,7 @@ async def test_a_viewers_keyed_read_is_served_and_leaves_batches_pending(client)
     assert await _batches(fid) == 2
 
     vid, vtv = await _add_login(fid, "read-fold-roles-viewer@example.com", Role.viewer)
-    viewer_token = create_token(str(vid), "access", token_version=vtv)
+    viewer_token = await issue_access(vid)
     r = await _keyed_get(client, fid, viewer_token, dk_std, vault_kp)
     assert r.status_code == 200, r.text
     assert sorted(item["value"] for item in r.json()) == [68.0, 68.0]
@@ -80,7 +80,7 @@ async def test_a_viewers_keyed_read_is_served_and_leaves_batches_pending(client)
     assert await _batches(fid) == 2
 
     mem_id, mem_tv = await _add_login(fid, "read-fold-roles-member@example.com", Role.member)
-    member_token = create_token(str(mem_id), "access", token_version=mem_tv)
+    member_token = await issue_access(mem_id)
     r = await _keyed_get(client, fid, member_token, dk_std, vault_kp)
     assert r.status_code == 200, r.text
     assert sorted(item["value"] for item in r.json()) == [68.0, 68.0]

@@ -227,8 +227,7 @@ template review repeats the scope and `require_review` reassembles it at the rec
 instant against current rows/authority: missing/expired/foreign session → 409
 `report_review_required`, any changed scope/policy/data/format → 409 `report_changed`, both before
 any password, token, row or mail. Reviewed links store `selection_policy_version="doctor-v1"`, an
-optional `label` (management lists only) and the reviewed `format_preferences`. Prepare-mode
-sessions carry no sid, so reviews (and thus new sharing) need `DM_SESSION_MODE=enforce`. Templates:
+optional `label` (management lists only) and the reviewed `format_preferences`. Templates:
 only a receipt for exactly person/sections/window (no condition, no hub) makes one `doctor-v1`;
 every actual scope change pauses all its active schedules; manual create/resume need `doctor-v1`;
 the worker also sends an already-active `legacy-safe-v1` schedule while its list stays safe and

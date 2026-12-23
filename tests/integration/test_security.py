@@ -13,7 +13,7 @@ Coverage / notes:
   exercised because it needs Redis to stash the challenge, and the harness has none.)
 - Recovery phrase / recover-account ... register mints a phrase → reset the password with it.
 - Password reset by email ....... request (204) → token captured from the emailed link via a
-  monkeypatched sender → reset-password returns no session.
+  monkeypatched sender → the reset link returns no session.
 - Change email ................. switch address, old session dies, new address authenticates.
 - Member linking across a connection ... two connected units propose + confirm a MemberLink.
 - Account closure .............. close (keep shares) → 200 + session dead.
@@ -28,7 +28,9 @@ import pytest
 
 from app.security import totp
 from tests.account_acceptance import valid_acceptance
+from tests.capability_client import reset_password
 from tests.integration.helpers import PASSWORD, add_member, register
+from tests.session_cases import forget_used_codes
 
 
 def _code(secret: str) -> str:
@@ -41,7 +43,9 @@ async def test_totp_enrol_login_and_verify(client):
     """auth.py 2fa: setup → enable → login returns a challenge → verify issues tokens."""
     ctx = await register(client, "sec-2fa@example.com")
 
-    setup = (await client.post("/auth/2fa/setup", headers=ctx.h)).json()
+    setup = (
+        await client.post("/auth/2fa/setup", headers=ctx.h, json={"current_password": PASSWORD})
+    ).json()
     secret = setup["secret"]
     assert setup["uri"].startswith("otpauth://totp/")
 
@@ -62,9 +66,10 @@ async def test_totp_enrol_login_and_verify(client):
     )
     assert login.status_code == 200, login.text
     body = login.json()
-    assert body["totp_required"] is True and body["access_token"] is None
+    assert body["totp_required"] is True and "access_token" not in body
 
     # The current code clears the challenge and issues tokens.
+    await forget_used_codes()
     ok = await client.post(
         "/auth/2fa/verify", json={"challenge": body["challenge"], "code": _code(secret)}
     )
@@ -136,7 +141,7 @@ async def test_recover_account_with_recovery_phrase(client):
 
 @pytest.mark.asyncio
 async def test_password_reset_by_email(client, monkeypatch):
-    """auth.py request-reset + reset-password: 204 email → token from the link → reset returns
+    """auth.py request-reset + the reset link: 204 email → token from the link → reset returns
     no session. The reset token isn't returned by the API, so we capture the emailed link via a
     monkeypatched sender (the token rides ``{web}/reset?token=<jwt>``)."""
 
@@ -159,10 +164,7 @@ async def test_password_reset_by_email(client, monkeypatch):
     assert sent and sent[0]["to"] == "sec-reset@example.com"
     token = re.search(r"token=(\S+)", sent[0]["text"]).group(1)
 
-    reset = await client.post(
-        "/auth/reset-password",
-        json={"token": token, "new_password": "post reset strong password 1"},
-    )
+    reset = await reset_password(client, token, "post reset strong password 1")
     assert reset.status_code == 204, reset.text
     assert reset.content == b""
 

@@ -341,11 +341,16 @@ async def test_upload_size_gate_only_rejects_over_each_routes_own_cap(monkeypatc
     still uses the JSON cap."""
     from app import main
     from app.main import PublicBodyCapMiddleware
-    from app.security.tokens import create_token
+    from app.security.tokens import TokenBindings, create_token
 
     settings = get_settings().model_copy(update={"archive_import_enabled": True})
     monkeypatch.setattr(main, "get_settings", lambda: settings)
-    bearer = create_token(str(uuid.uuid4()), "access", token_version=0)
+    bearer = create_token(
+        str(uuid.uuid4()),
+        "access",
+        token_version=0,
+        bindings=TokenBindings(uuid.uuid4(), uuid.uuid4(), 0),
+    )
     auth = [(b"authorization", f"Bearer {bearer}".encode())]
 
     reached: list[str] = []
@@ -443,9 +448,6 @@ def boot(client, monkeypatch):
     settings = get_settings().model_copy(update={"auto_create_schema": False})
     monkeypatch.setattr(main, "get_settings", lambda: settings)
     monkeypatch.setattr(ledger, "startup_guard", AsyncMock())
-    # The lifespan also runs the session guard, which reads the database; these tests
-    # boot without one.
-    monkeypatch.setattr("app.services.sessions.startup_guard", AsyncMock())
     monkeypatch.setattr(main, "engine", SimpleNamespace(dispose=AsyncMock()))
     monkeypatch.setattr(main, "_REDIS_REARM_FIRST_DELAY_S", 0.01, raising=False)
     monkeypatch.setattr(main, "_REDIS_REARM_MAX_DELAY_S", 0.02, raising=False)
