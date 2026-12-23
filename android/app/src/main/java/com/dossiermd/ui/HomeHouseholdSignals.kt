@@ -28,21 +28,20 @@ internal data class HomePersonSignal(
     val name: String,
     val signal: HomeBloodPressureSignal?,
     val latest: Long,
-    val severity: Int,
     val band: Pair<Double?, Double?>?,
     val elevatedCount: Int,
-    /** The range read failed for this person: their urgent prompt still stands, but no range verdict was possible. */
+    /** The range read failed for this person, so no range verdict was possible. */
     val rangeUnresolved: Boolean = false,
 )
 internal data class HomeHouseholdSignals(val people: List<HomePersonSignal>, val unavailable: Set<String>) {
     val featured: HomePersonSignal? get() = people.filter { it.signal?.elevated == true }
-        .sortedWith(compareByDescending<HomePersonSignal> { it.severity }.thenByDescending { it.latest }.thenBy { it.memberId }).firstOrNull()
+        .sortedWith(compareByDescending<HomePersonSignal> { it.latest }.thenBy { it.memberId }).firstOrNull()
 }
 
 /** Accessible local living profiles only. Raw bounded history, never vault samples or daily means.
  * Selection across people over the range-based [homeBloodPressureSignal]: a person is only judged against
- * the range they set (or the urgent 180/120 prompt), never a fixed stage. */
-internal suspend fun loadHomeHouseholdSignals(repo: DossierMDRepository, fid: String, members: List<MemberDto>, today: LocalDate, nowMs: () -> Long = System::currentTimeMillis): HomeHouseholdSignals = supervisorScope {
+ * the range they set, never a fixed stage. */
+internal suspend fun loadHomeHouseholdSignals(repo: DossierMDRepository, fid: String, members: List<MemberDto>, today: LocalDate): HomeHouseholdSignals = supervisorScope {
     val permits = Semaphore(3)
     val results = members.filter { !it.is_deceased && it.linked_unit_name == null }.distinctBy { it.id }.map { member -> async {
         member.id to try {
@@ -76,7 +75,7 @@ internal suspend fun loadHomeHouseholdSignals(repo: DossierMDRepository, fid: St
                 rangeUnresolved = true
                 null
             }
-            val signal = homeBloodPressureSignal(raw, effective, nowMs())
+            val signal = homeBloodPressureSignal(raw, effective)
             val band = effective?.let { range ->
                 (range.low to range.high).takeIf { (low, high) -> low != null || high != null }
             }
@@ -87,13 +86,8 @@ internal suspend fun loadHomeHouseholdSignals(repo: DossierMDRepository, fid: St
                     reading.value2?.let { it > effective.value2High || it < effective.value2Low } == true
             }
             val last = latestMeasurementForComputation(raw)
-            val severity = when {
-                signal?.urgent == true -> 4
-                signal?.elevated == true -> 2
-                else -> 0
-            }
             Result.success(HomePersonSignal(member.id, member.display_name, signal,
-                last?.let { measuredMillis(it.measured_at) } ?: 0L, severity, band, elevatedCount, rangeUnresolved))
+                last?.let { measuredMillis(it.measured_at) } ?: 0L, band, elevatedCount, rangeUnresolved))
         } catch (error: kotlinx.coroutines.TimeoutCancellationException) {
             Result.failure(error)
         } catch (error: CancellationException) { throw error
@@ -156,9 +150,7 @@ internal fun HomeHouseholdCard(
                     signal.headline, featured.band), emptyList(), signal),
                 featured.name,
                 { onOpenPerson(featured.memberId) },
-                // An urgent prompt is not a range count; the card names the person and readings itself.
-                attribution = if (signal.urgent) null
-                else "${featured.name.substringBefore(" ")} · ${featured.elevatedCount} of ${signal.points.size} outside your range",
+                attribution = "${featured.name.substringBefore(" ")} · ${featured.elevatedCount} of ${signal.points.size} outside your range",
             )
         } else if (!flaggedOnly) selected?.getOrNull()?.let { HomeBloodPressureCard(it, selectedName, onOpenSelected) }
         // Home's line always sits under a card; on Today a line alone gets a card of its own, so it

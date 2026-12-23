@@ -23,7 +23,7 @@ import type {
   SeriesSummary,
   Supplement,
 } from "./types";
-import { formatDateTime } from "@/lib/utils";
+import { formatDateTime, setUserMeasurementPrefs } from "@/lib/utils";
 import { resolvedBand } from "@/test/measurementSummaryFixtures";
 
 // The signal sweep is what the home briefing and the weekly digest both read, so a regression
@@ -299,6 +299,27 @@ describe("measurement signals", () => {
     expect(run(1)).toHaveLength(1);
     expect(run(3)).toHaveLength(0);
     expect(run(12)).toHaveLength(0);
+  });
+
+  it("shows no urgent prompt for someone who has died", () => {
+    const urgency = { basis: "latest_reading", guidance_key: "urgent_result", guidance_version: 1, observation_id: "o1",
+      observed_at: iso(1), trigger: "bp_very_high", value: 184, value2: 122 } as SeriesSummary["urgency"];
+    const s = sweepSignals(base({
+      members: [{ ...MEMBERS[0], is_deceased: true } as Member, MEMBERS[1]],
+      measurementSummaries: [bp(150, 98, true, { resolved_range: null, urgency })],
+    }));
+    expect(s.filter((x) => x.severity === "urgent")).toEqual([]);
+  });
+
+  it("words the very-low glucose prompt in the account's glucose unit", () => {
+    setUserMeasurementPrefs(null, "US");
+    const urgency = { basis: "latest_reading", guidance_key: "urgent_result", guidance_version: 1, observation_id: "o2",
+      observed_at: iso(1), trigger: "glucose_very_low", value: 2.6, value2: null } as SeriesSummary["urgency"];
+    const [s] = sweepSignals(base({ measurementSummaries: [summary({ metric_type: "blood_glucose", unit: "mmol/L",
+      resolved_range: null, urgency })] }));
+    setUserMeasurementPrefs(null, null);
+    expect(s.headline).toBe("Very low reading (54 mg/dL or below). If you feel unwell, get medical help.");
+    expect(s.evidence).toBe(`latest 47 mg/dL · ${formatDateTime(iso(1))}`);
   });
 
   it("keeps the very-low glucose urgency with fixed wording", () => {

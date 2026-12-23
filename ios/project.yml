@@ -170,6 +170,8 @@ targets:
         buildPhase: resources
       - path: ../tests/fixtures/onboarding_goals_v1.json
         buildPhase: resources
+      - path: ../tests/fixtures/urgent_reading_v1.json
+        buildPhase: resources
       - path: ../tests/fixtures/server_address_v1.json
         buildPhase: resources
       - path: ../tests/fixtures/settings_navigation_v1.json
