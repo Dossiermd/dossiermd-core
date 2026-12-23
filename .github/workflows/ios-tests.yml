@@ -104,6 +104,10 @@ jobs:
           SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
         run: |
           set -o pipefail
+          mkdir -p samples
+          (while sleep 15; do for p in $(pgrep -x DossierMD); do sudo sample "$p" 1 -mayDie 2>/dev/null | head -700 > "samples/$(date -u +%H%M%S)-$p.txt"; done; done) &
+          sampler=$!
+          trap 'kill $sampler' EXIT
           xcodebuild test-without-building \
             -project DossierMD.xcodeproj \
             -scheme DossierMD \
@@ -231,6 +235,7 @@ jobs:
             ios/bundle-tests.json
             ios/available-simulators.json
             ios/unit-test-summary.json
+            ios/samples
             ios/unit-test-results.json
             ios/unit-test-report.md
             ios/coverage.txt
