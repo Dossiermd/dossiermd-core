@@ -2410,8 +2410,7 @@ that as "reconnect".
 fails its endpoint. A pulled reading whose stored one can't be corrected safely (another unit, two
 stored readings, a stored reading or packed day at that time that can't be read, a copy in another
 family that was edited, is unreadable or is read-only) is counted in
-`PulledCounts.conflicts`, stays as stored and never holds the cursor. When what can't be read does
-not say whether it holds the pulled reading, its kind is withheld from cloud coverage too. A batch is refused, and the
+`PulledCounts.conflicts`, stays as stored and never holds the cursor. A batch is refused, and the
 cursor held, only when a retry can help: an incomplete dedup read, or a copy's family that can't be
 opened now. A night or workout whose stored row can't be decrypted marks `<kind>:persist`. LibreView
 leaves out and counts malformed, future-dated and out-of-range points.

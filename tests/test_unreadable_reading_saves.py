@@ -9,7 +9,6 @@ stops claiming to be complete.
 from __future__ import annotations
 
 import datetime
-import json
 import uuid
 
 import pytest
@@ -17,7 +16,6 @@ from sqlalchemy import select
 
 import app.db as db
 from app.models.clinical_data_repair import ClinicalDataRepairState
-from app.models.integration import Integration
 from app.models.measurement import (
     Measurement,
     MeasurementChunk,
@@ -25,9 +23,7 @@ from app.models.measurement import (
     MetricType,
 )
 from app.security.principal import Principal
-from app.services import connector_ingest
 from app.services import measurement as svc
-from app.services import oauth_health as oh
 from app.services.connector_ingest import UNNAMED_SERIES
 from tests.connector_policy_support import configured_connectors  # noqa: F401
 from tests.quota_cases import legacy_create_unit
@@ -269,8 +265,6 @@ async def test_an_unreadable_packed_day_keeps_its_times_and_blocks_nothing_else(
     ]
     counts = await put(integration_id, pull)
     assert (counts.created, counts.conflicts, counts.refused) == (2, 2, 0)
-    # They may be stored nowhere, so the phone's copy has to be accepted.
-    assert counts.unsaved_kinds == {"heart_rate"}
     again = await put(integration_id, pull)
     assert (again.created, again.unchanged, again.conflicts) == (0, 2, 2)
     await _save(rclient, token, unit, _body(member, late + datetime.timedelta(minutes=1), 64))
@@ -310,7 +304,6 @@ async def test_an_unreadable_named_series_on_a_sealed_family(client, monkeypatch
     held = 2 if keyless_first else 1
     assert (counts.created, counts.updated, counts.conflicts) == (4 - held, 0, held)
     assert await _stored(row.id) == damaged
-    assert counts.unsaved_kinds == ({"other:recovery", "other:strain"} if keyless_first else set())
     # The held-back series is still new to a keyless pull; the damaged reading is not.
     assert await _ledger(integration_id) == 5 - held
     keyless = await _pull(integration_id, [_named("recovery", 85.0, T1), second])
@@ -330,31 +323,3 @@ async def test_a_readable_series_beside_an_unnamed_damaged_one_is_not_held_back(
     corrected = [_named("recovery", 81.0, T1), _named("strain", 41.0, T1)]
     counts = await _pull(integration_id, corrected, _bundle(reg))
     assert (counts.created, counts.updated, counts.conflicts) == (0, 1, 1)
-
-
-async def test_the_phones_copy_is_accepted_for_a_reading_that_may_be_stored_nowhere(
-    client, monkeypatch
-):
-    """The sync still completes, so no later pull asks for the reading again."""
-    _, unit, member = await _register(client, "possible-gap@example.com")
-    integration_id = await _make_integration(
-        unit,
-        member,
-        {"access_token": "AT", "expires_at": "2999-01-01T00:00:00+00:00"},
-        "withings",
-        connected_by_user_id=await _creator_user_id(unit),
-    )
-
-    async def fetch(_client, _provider, _token, _since, _until, *, scopes=None):
-        return oh.FetchResult([], [])
-
-    async def persist(session, **kwargs):
-        return connector_ingest.PulledCounts(conflicts=2, unsaved_kinds={"weight", "other:x"})
-
-    monkeypatch.setattr(oh, "fetch_readings", fetch)
-    monkeypatch.setattr(connector_ingest, "persist_pulled_samples", persist)
-    async with db.SessionLocal() as session:
-        integration = await session.get(Integration, integration_id)
-        await oh.sync_oauth_integration(session, integration, Principal.worker("test"))
-        assert integration.status == "active"
-        assert list(json.loads(integration.coverage_withheld)) == ["weight"]

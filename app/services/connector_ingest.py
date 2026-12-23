@@ -6,7 +6,7 @@ import datetime
 import logging
 import uuid
 from collections.abc import Iterable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from typing import Any, cast
 
 from sqlalchemy import and_, or_, select
@@ -29,7 +29,6 @@ from app.security.boundary import open_family_cipher, validate_family_cipher
 from app.security.envelope import FamilyCipher
 from app.security.principal import Principal
 from app.security.tno_metadata import candidate_index_tokens, is_blinded
-from app.services.device_precedence import measurement_kind
 from app.services.health_import import ImportedSample
 from app.services.integration_authority import lock_integration_actor
 from app.services.measurement import (
@@ -282,8 +281,8 @@ async def _strict_existing(
         # A raw row wins over an exact chunk atom only when the chunk has the same unit;
         # incompatible packed units are conflicts above because unit is part of read identity.
         values[key] = _StoredPulledSample(decrypted, row.unit)
-    # A sample whose own row was read, or is known to be damaged, is not in doubt.
-    possible -= raw_by_key.keys() | conflicts
+    # A sample whose own reading was read, or is known to be damaged, is not in doubt.
+    possible -= values.keys() | conflicts
     return values, raw_by_key, conflicts | possible, possible
 
 
@@ -383,9 +382,6 @@ class PulledCounts:
     # safely. The stored reading stays and the cursor moves on: holding it would re-read 90
     # days on every run for as long as the reading, or the access to its copy, stays that way.
     conflicts: int = 0
-    # The kinds of the conflicts whose reading may not be stored at all: the phone may be the only
-    # one to supply it, so its copy has to be accepted (``FetchResult.rejected``).
-    unsaved_kinds: set[str] = field(default_factory=set)
     # Samples in batches a dedup/correction guard refused. The caller reports a non-zero
     # value as a cursor-holding failure (declared additive contract deviation).
     refused: int = 0
@@ -586,9 +582,9 @@ async def _persist_batch(
     cipher: FamilyCipher,
     batch: list[ImportedSample],
     ledger_key: bytes | None = None,
-) -> tuple[int, int, int, int, set[str]]:
+) -> tuple[int, int, int, int]:
     """Write one bounded batch; the caller owns its savepoint. Returns
-    created/updated/unchanged/conflicts and the kinds of the conflicts that are only possible.
+    created/updated/unchanged/conflicts.
 
     ``ledger_key`` (a ``tno_v3`` family) keeps the dedup ledger in step: every sample identity
     of the batch is recorded (never its value) when the batch returns, created, corrected,
@@ -727,8 +723,7 @@ async def _persist_batch(
     if ledger_key is not None:
         stored = [sample for sample in batch if _key(source.id, sample) not in possible]
         await _record_ledger(session, integration, ledger_key, source.id, stored)
-    kinds = {measurement_kind(key[1], key[2]) for key in possible}
-    return created, updated, unchanged, len(conflicts), kinds
+    return created, updated, unchanged, len(conflicts)
 
 
 async def _persist_blind_tno_samples(
@@ -916,7 +911,7 @@ async def persist_pulled_samples(
             batch = ordered[offset : offset + PERSIST_BATCH]
             try:
                 async with session.begin_nested():
-                    created, updated, unchanged, conflicts, unsaved = await _persist_batch(
+                    created, updated, unchanged, conflicts = await _persist_batch(
                         session,
                         integration=integration,
                         principal=principal,
@@ -937,7 +932,6 @@ async def persist_pulled_samples(
             counts.updated += updated
             counts.unchanged += unchanged
             counts.conflicts += conflicts
-            counts.unsaved_kinds |= unsaved
     if counts.conflicts:
         logger.warning(
             "connector readings left as stored (%s, %s): %d",
