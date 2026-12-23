@@ -68,7 +68,7 @@ class SecretClipboardCallsitesTest {
         compose.onNodeWithText("Copy", substring = false).assertDoesNotExist()
     }
 
-    @Test fun intakePasswordCallsiteMarksSecretAndItsLinkStaysOrdinary() {
+    @Test fun intakePasswordAndItsLinkAreBothCopiedAsSensitive() {
         api.onMethod("$base/intake-links", "POST", """{"id":"link","member_id":"mem-1","url":"https://example.test/intake","password":"intake-secret","password_protected":true,"expires_at":"2026-12-01","created_at":"2026-10-11"}""")
         val repo = api.repository()
         compose.renderScreen { SendIntakeLinkDialog(repo, FAMILY_ID, "mem-1", "Robert", {}) }
@@ -78,7 +78,7 @@ class SecretClipboardCallsitesTest {
         compose.onNodeWithText("intake-secret").performScrollTo().performClick()
         assertClip("intake-secret", sensitive = true)
         compose.onNodeWithText("https://example.test/intake").performScrollTo().performClick()
-        assertClip("https://example.test/intake", sensitive = false)
+        assertClip("https://example.test/intake", sensitive = true)
     }
 
     // ADR-0061: a share link is the capability (a sealed one carries its key in the fragment), so

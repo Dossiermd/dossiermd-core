@@ -338,8 +338,8 @@ Beyond these bounds a family falls back to a slower, truncated per-query scan.
 | `DM_ROLLUP_DEFAULT_WINDOW_DAYS` | int | `1825` | Window of the daily and hourly rollup endpoint when no dates are given. |
 | `DM_ROLLUP_MAX_DAYS` | int | `3660` | Widest window one rollup request may ask for. |
 | `DM_ROLLUP_MAX_ROWS` | int | `20000` | Most rollup rows in one response. |
-| `DM_ROLLUP_BACKFILL` | `on` \| `off` | `on` | Nightly rebuild of missing or outdated rollups, for restored, imported or older families. Leave it on: until a family's rollups are complete, long chart windows fall back to 30 days of raw readings. |
-| `DM_ROLLUP_BACKFILL_MAX_FAMILIES` | int | `50` | Most families rebuilt per night. |
+| `DM_ROLLUP_BACKFILL` | `on` \| `off` | `on` | Hourly rebuild of missing or outdated rollups, for restored, imported or older families. Leave it on: until a family's rollups are complete, long chart windows fall back to 30 days of raw readings. |
+| `DM_ROLLUP_BACKFILL_MAX_FAMILIES` | int | `50` | Most families rebuilt per run. |
 | `DM_ROLLUP_BACKFILL_PACE_MS` | int | `50` | Pause between rebuild windows. |
 | `DM_HUB_DECRYPT_BUDGET` | int | `200000` | Most rows one condition-hub request may decrypt. A tile that needs more asks for a shorter window. |
 

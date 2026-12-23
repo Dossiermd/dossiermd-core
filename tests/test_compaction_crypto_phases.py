@@ -39,10 +39,6 @@ def _samples(day):
             start + datetime.timedelta(minutes=5 * index),
             70.0,
             None,
-            canonical_value=70.0,
-            canonical_unit="kg",
-            canonical_status="ready",
-            canonical_version=1,
             original_unit="kg",
         )
         for index in range(24)
