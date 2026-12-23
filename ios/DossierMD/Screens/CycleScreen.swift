@@ -1439,7 +1439,7 @@ private struct DayEditorCard: View {
     // Offline before any read: a new day saves private (the fallback) and the server refuses it
     // as create-only if the day was saved elsewhere.
     private var privacyReady: Bool {
-        chosenPrivacy != nil || dayShown != nil || draft != nil || defaultPrivate != nil ||
+        chosenPrivacy != nil || storedPrivacy != nil || defaultPrivate != nil ||
             (offlineState.offline && landed == nil)
     }
 

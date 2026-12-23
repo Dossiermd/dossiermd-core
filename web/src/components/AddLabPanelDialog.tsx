@@ -164,9 +164,9 @@ export function AddLabPanelDialog({
   const [labName, setLabName] = useState("");
   const [notes, setNotes] = useState("");
   const [keepPrivate, setKeepPrivate] = useState(false);
-  // A new panel's "Keep private" shows the unit's "Private by default"; until the person flips it,
-  // the create leaves the flag out and the server applies that same setting (also when this read
-  // hasn't answered). TWIN: Android PersistedLabPanelDialog / iOS AddLabPanelDialog.
+  // A new panel's "Keep private" shows the unit's "Private by default"; a shown
+  // "on" is sent, and an "off" nobody chose is left out so the server applies the setting (also
+  // when this read hasn't answered). TWIN: Android PersistedLabPanelDialog / iOS AddLabPanelDialog.
   const [privacyTouched, setPrivacyTouched] = useState(false);
   const usage = useQuery({
     queryKey: ["usage", familyId],
@@ -374,7 +374,7 @@ export function AddLabPanelDialog({
         fasting,
         lab_name: labName.trim() || undefined,
         notes: notes.trim() || undefined,
-        exclude_from_processing: panel || privacyTouched ? keepPrivate : null,
+        exclude_from_processing: panel || privacyTouched || keepPrivate ? keepPrivate : null,
         results,
       };
       return { member_id: member.id, document_id: seed?.documentId, ...body };
