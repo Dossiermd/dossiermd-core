@@ -285,7 +285,8 @@ final class InboxFilingScreenTests: XCTestCase {
         let form = try String(contentsOf: root.appendingPathComponent("DossierMD/Screens/WriteDialogs.swift"), encoding: .utf8)
         let afterTime = form.components(separatedBy: "TimeField(\"Time (optional)\"").last?
             .components(separatedBy: "Field(\"Location (optional)\"").first ?? ""
-        XCTAssertTrue(afterTime.contains("if draftMode, let draftTimeZoneNote { MutedText(draftTimeZoneNote) }"))
+        XCTAssertTrue(afterTime.contains("proposalZoneNote(existing?.timezone, displayZone().identifier) : draftTimeZoneNote {"))
+        XCTAssertTrue(afterTime.contains("MutedText(zoneNote)"))
         XCTAssertTrue(screen.contains("let attachments = fileableParts(d.parts, isPrivate: d.is_private)"))
         XCTAssertTrue(screen.contains("for p in fileableParts(d.parts, isPrivate: d.is_private)"))
     }

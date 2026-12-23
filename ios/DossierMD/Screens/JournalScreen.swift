@@ -184,12 +184,16 @@ func journalSealAuthor(_ member: MemberDto?, _ userId: String) -> String? {
     return userId
 }
 
+/// Shown while an earlier save of the day has landed but the day has not been read again.
+/// TWIN: Android ui/JournalScreen.kt `JOURNAL_DAY_LOADING`.
+let JOURNAL_DAY_LOADING =
+    "Save is paused until today's entry loads, so a blank page can't overwrite what you already wrote."
+
 /// Whether Save is offered — twin of Android `journalSaveEnabled` (ui/JournalScreen.kt).
 /// The save REPLACES the whole day, so it waits until the day's entry is KNOWN (a successful read)
 /// and there is something to save. An editor that opened blank because the read failed would
 /// otherwise replace an entry written on another device that day with the one new line typed here —
-/// and a save queued offline would do it later, out of sight. Android's other escape, a day this
-/// device already has a replayable capture queued for, is not used here. Displaying local captures
+/// and a save queued offline would do it later, out of sight. Displaying local captures
 /// (including clock/age parks or acknowledgements) never counts as a successful read of the day.
 func journalSaveEnabled(_ entriesState: LoadState<[JournalEntryOut]>, text: String, hasOtherContent: Bool) -> Bool {
     entriesState.value != nil
@@ -205,32 +209,21 @@ struct JournalScreen: View {
 
     // The active person comes from the top-bar switcher (ActivePerson); a deep-link arg wins.
     @ObservedObject private var activePerson = ActivePerson.shared
+    @ObservedObject private var offline = OfflineState.shared
     @StateObject private var captures = PendingCaptures()
     @State private var projection = PendingProjection<JournalEntryOut>()
     @State private var savedCapture: CaptureReceipt?
     @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var membersState: LoadState<[MemberDto]> = .loading
-    @State private var entriesState: LoadState<[JournalEntryOut]> = .loading
+    @State private var journalRead: LoadState<JournalRead> = .loading
+    /// The day the editor holds, when it is not today (JournalDayEditor).
+    @State private var editorDay: String?
     @State private var recordsState: LoadState<[RecordOut]> = .loading
     /// The same window of nights, for the derived short-night factor. Read-only: nothing
     /// about the journal leaves the device, and this adds no call beyond the sleep list.
     @State private var sleepState: LoadState<[SleepEntryOut]> = .loading
 
-    // Editor state; re-seeded on save (new id) or when the person changes (see `seedKey`).
-    @State private var text = ""
-    @State private var mood: Int? = nil
-    @State private var tagsInput = ""
-    @State private var conditions: Set<String> = []
-    @State private var condQuery = ""
-    // ONE retained keyed attempt for today's entry: a lost answer locks the editor on what was
-    // sent and Retry resends that exact whole-day PUT. TWIN: Android JournalScreen journalWrite.
-    // Held per person in the session's CreateSubmitStore: a person switch
-    // hides it, returning restores it with the same key and reseeds the editor from it.
-    @ObservedObject private var submitStore = CreateSubmitStore.shared
-    private var journalSubmit: CreateSubmit {
-        get { submitStore[journalOwner] } nonmutating set { submitStore[journalOwner] = newValue }
-    }
     @State private var error: String? = nil
     @State private var toDelete: JournalEntryOut? = nil
 
@@ -246,39 +239,48 @@ struct JournalScreen: View {
     private var memberId: String? {
         preselectMemberId ?? activePerson.memberId ?? session.selfMemberId ?? members.first?.id
     }
+    /// Who may write here: sharing a journal lets the family read it, never write it.
+    private var editable: Bool { mayShare }
     private var todayIso: String { LocalDate.now().description }
     private var since: String { LocalDate.now().minusDays(90).description }
-    private var entries: [JournalEntryOut] {
+    private var entriesState: LoadState<[JournalEntryOut]> { journalRead.map(\.entries) }
+    /// A draft or a refused save can be older than the listed window; its day is then read on its own.
+    private var olderDays: [String] {
         guard let memberId else { return [] }
-        let writes = captures.current(repo).writes.filter {
+        let refused = JournalCapture.of(captures.current(repo).writes.filter { isJournalConflict($0) }, fid, memberId).map(\.body.entry_date)
+        return Set(refused + [editorDay].compactMap { $0 }).filter { $0 < since }.sorted()
+    }
+    private func dayRead(_ iso: String) -> Bool { iso >= since || journalRead.value?.olderDays.contains(iso) == true }
+
+    /// The days as this device knows them: what was read, with this device's own unsent saves over it.
+    /// A save refused because its day changed is not the day's entry: it waits for the person to
+    /// choose, in its own card (RefusedJournalCapture).
+    private var feed: JournalFeed {
+        guard let memberId else { return JournalFeed() }
+        let read = captures.current(repo)
+        let writes = read.writes.filter {
             $0.familyId == fid && $0.kind == "journal_entry"
         }.sorted { $0.capturedAtEpochMs < $1.capturedAtEpochMs }
         let saved = entriesState.value ?? []
         let pending = projection.update(writes, Set(saved.map(\.id)), scope: "\(fid)|\(memberId)",
+            answered: journalRead.value?.answered ?? [],
             matchesRead: { journalCaptureMatchesRead($0, saved, writes) })
-        return projectJournal(saved, pending, fid, memberId, authorUserId: session.me.id)
+        let queued = pending.filter { !isJournalConflict($0) }
+        return JournalFeed(
+            synced: saved,
+            entries: projectJournal(saved, queued, fid, memberId, authorUserId: session.me.id),
+            queued: JournalCapture.of(queued, fid, memberId),
+            conflicts: JournalCapture.of(pending.filter { isJournalConflict($0) }, fid, memberId),
+            capturesReady: read.ready
+        )
     }
     private var records: [RecordOut] { recordsState.value ?? [] }
     private var nights: [SleepEntryOut] { sleepState.value ?? [] }
-    private var logged: Set<String> { Set(entries.map { $0.entry_date }) }
-    private var streak: Int { journalStreak(logged, todayIso) }
-    private var todayEntry: JournalEntryOut? { entries.first { $0.entry_date == todayIso } }
-    private var todayUndecrypted: Bool {
-        guard let e = todayEntry else { return false }
-        return !(e.encrypted_text ?? "").isEmpty && e.text.isEmpty
-    }
-    private var seedKey: String { "\(todayEntry?.id ?? "")|\(memberId ?? "")" }
 
     private func recordName(_ id: String) -> String { records.first { $0.id == id }?.title ?? "Linked condition" }
-    private func currentTags() -> [String] {
-        tagsInput.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-    }
-    private func addFactor(_ f: String) {
-        let tags = currentTags()
-        if !tags.contains(f) { tagsInput = (tags + [f]).joined(separator: ", ") }
-    }
 
     var body: some View {
+        let feed = feed
         ScreenColumn("Journal", eyebrow: "Private to you · never in reports or shares") {
             if mayRead, let text = savedCapture?.text(captures.current(repo).writes) { MutedText(text) }
             if memberId == nil {
@@ -306,8 +308,9 @@ struct JournalScreen: View {
                         }
                     }
                 }
-                if let memberId { CaptureFeedback(repo: repo, writes: captures.current(repo).writes, familyId: fid, memberId: memberId, kinds: ["journal_entry"]) }
-                content
+                if let memberId { CaptureFeedback(repo: repo, writes: captures.current(repo).writes.filter { !isJournalConflict($0) }, familyId: fid, memberId: memberId, kinds: ["journal_entry"]) }
+                if let error { Text(error).font(.subheadline).foregroundStyle(Color.brandDestructive) }
+                content(feed)
             }
         }
         .actionWriteErrors(actions)
@@ -317,11 +320,20 @@ struct JournalScreen: View {
                 refresh += 1
             }
         }
+        // A save was refused because its day changed: read the day again to choose against it.
+        .onChange(of: feed.conflicts.map(\.write.idempotencyKey)) { _, keys in if !keys.isEmpty { refresh += 1 } }
         .loadTask(id: fid, into: $membersState) { try await repo.api.members(fid) }
-        .loadTask(id: "\(fid)|\(memberId ?? "")|\(refresh)", into: $entriesState) {
-            guard let m = memberId else { return [] }
-            return try await repo.api.journalEntries(fid, memberId: m, start: since)
-                .map { VaultCustody.decryptJournalEntry($0, familyId: fid) }
+        .loadTask(id: "\(fid)|\(memberId ?? "")|\(refresh)|\(olderDays.joined(separator: ","))", into: $journalRead) {
+            guard let m = memberId else { return JournalRead() }
+            let older = olderDays
+            let known = await repo.offlineQueue()?.projectionSnapshot() ?? []
+            let answered = known.filter { $0.kind == "journal_entry" && ($0.confirmedId != nil || isJournalConflict($0)) }.map(\.idempotencyKey)
+            var rows = try await repo.api.journalEntries(fid, memberId: m, start: since)
+            for day in older { rows += try await repo.api.journalEntries(fid, memberId: m, start: day, end: day) }
+            let entries = rows.map { VaultCustody.decryptJournalEntry($0, familyId: fid) }
+            // The offline copy says nothing about what this device just sent, or about older days.
+            if OfflineState.shared.offline { return JournalRead(entries: entries) }
+            return JournalRead(entries: entries, answered: Set(answered), olderDays: Set(older))
         }
         .loadTask(id: "rec|\(fid)|\(memberId ?? "")|\(refresh)", session: session, flags: [], into: $recordsState) {
             guard let m = memberId else { return [] }
@@ -333,12 +345,6 @@ struct JournalScreen: View {
             guard let m = memberId else { return [] }
             return try await repo.api.sleepEntries(fid, memberId: m, start: since)
         }
-        // A refetch never reseeds over an unresolved attempt's frozen draft.
-        .onChange(of: seedKey) { if journalSubmit.snapshot == nil { reseed() } }
-        .retainsCreateSubmit(owner: journalOwner, onShow: { restored in
-            if let restored, reseed(from: restored) { return }
-            reseed()
-        }, onAppearRestored: { _ = reseed(from: $0) })
         .alert(
             "Delete entry?",
             isPresented: Binding(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } }),
@@ -355,109 +361,40 @@ struct JournalScreen: View {
         }
     }
 
-    @ViewBuilder private var content: some View {
-        let editable = canEdit(session)
+    @ViewBuilder private func content(_ feed: JournalFeed) -> some View {
+        let entries = feed.entries
+        let streak = journalStreak(Set(entries.map(\.entry_date)), todayIso)
 
         if streak > 0 {
             Text("🔥 \(streak) day\(streak == 1 ? "" : "s") in a row")
                 .fontWeight(.semibold)
         }
 
-        if editable {
-            SectionCard(todayEntry == nil ? "Today's entry" : "Edit today's entry") {
-                VStack(alignment: .leading, spacing: 8) {
-                if todayEntry == nil && text.isBlank {
-                    Text(promptForDate(todayIso))
-                        .font(.subheadline).italic()
-                        .foregroundStyle(Color.brandMutedFg)
-                }
-                MultilineField("How was your day?", text: $text, minLines: 4)
-                ClinicalTextError(value: text)
-                Text("Mood").font(.footnote).foregroundStyle(Color.brandMutedFg)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(MOODS, id: \.value) { m in
-                            Chip(label: "\(m.emoji) \(m.label)", selected: mood == m.value) {
-                                mood = (mood == m.value) ? nil : m.value
-                            }
-                        }
-                    }
-                }
-                Field("Tags (comma-separated)", text: $tagsInput)
-                // One-tap factor suggestions.
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(FACTOR_SUGGESTIONS.filter { !currentTags().contains($0) }.prefix(12), id: \.self) { f in
-                            Chip(label: "+ \(f)", selected: false) { addFactor(f) }
-                        }
-                    }
-                }
+        ForEach(feed.conflicts, id: \.write.idempotencyKey) { capture in
+            let saved = feed.synced.first { $0.entry_date == capture.body.entry_date }
+            RefusedJournalCapture(
+                repo: repo, familyId: fid, capture: capture,
+                mine: capturedJournalDraft(capture.write, session.me.id, fid, saved?.id),
+                saved: saved,
+                seen: journalRead.value?.answered.contains(capture.write.idempotencyKey) == true && dayRead(capture.body.entry_date) && !offline.offline,
+                editable: editable && !feed.queued.contains { $0.body.entry_date == capture.body.entry_date && $0.write.willReplay },
+                sealAuthor: journalSealAuthor(activeMemberDto, session.me.id),
+                recordName: recordName,
+                onReadAgain: { refresh += 1 }
+            )
+        }
 
-                // Condition linking — search the person's own records; selected shown as chips.
-                Text("Conditions").font(.footnote).foregroundStyle(Color.brandMutedFg)
-                if !conditions.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(Array(conditions), id: \.self) { id in
-                                SelectedConditionChip(name: recordName(id)) { conditions.remove(id) }
-                            }
-                        }
-                    }
-                }
-                if records.isEmpty {
-                    MutedText("No conditions recorded for this person yet.")
-                } else {
-                    Field("Link a condition…", text: $condQuery)
-                    let matches = condQuery.isBlank
-                        ? []
-                        : records.filter { !conditions.contains($0.id) && $0.title.range(of: condQuery.trimmed, options: .caseInsensitive) != nil }.prefix(6)
-                    if !matches.isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 6) {
-                                ForEach(Array(matches)) { r in
-                                    Chip(label: r.title, selected: false) {
-                                        conditions.insert(r.id)
-                                        condQuery = ""
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                }
-                .disabled(journalSubmit.editsLocked)
-
-                if let error {
-                    Text(error).font(.subheadline).foregroundStyle(Color.brandDestructive)
-                }
-                FormActionMessage(error: journalSubmit.error,
-                    onRetry: journalSubmit.canRetry ? { if let snapshot = journalSubmit.snapshot { sendJournal(snapshot) } } : nil,
-                    retryEnabled: !journalSubmit.saving, failureRevision: journalSubmit.failureRevision,
-                    onStartNewAfterReview: journalSubmit.phase == .PARKED ? { journalSubmit.startNewAfterReview() } : nil)
-                if todayUndecrypted {
-                    MutedText("Today's encrypted note is locked — sign in again before editing so it isn't overwritten.")
-                }
-                if entriesState.error != nil {
-                    MutedText(
-                        "Your journal couldn't be loaded, so saving is paused — a save now could " +
-                            "replace today's entry from another device."
-                    )
-                }
-                Button {
-                    save()
-                } label: {
-                    Text(journalSubmit.saving ? "Saving…" : "Save today's entry").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(
-                    journalSubmit.editsLocked || !journalSaveEnabled(
-                        entriesState,
-                        text: text,
-                        hasOtherContent: mood != nil || !currentTags().isEmpty || !conditions.isEmpty
-                    ) || todayUndecrypted
-                )
-            }
+        if editable, let memberId {
+            JournalDayEditor(
+                repo: repo, session: session, fid: fid, memberId: memberId, member: activeMemberDto,
+                todayIso: todayIso, entriesState: entriesState, feed: feed, records: records,
+                recordName: recordName, dayRead: dayRead,
+                onDay: { editorDay = $0 },
+                onSaved: { savedCapture = $0 },
+                onRefresh: { refresh += 1 }
+            )
+            // Everything the editor holds belongs to one login, family and person.
+            .id("\(session.me.id)|\(fid)|\(memberId)")
         }
 
         // On-device mood insights.
@@ -493,63 +430,336 @@ struct JournalScreen: View {
             }
         }
     }
+}
 
-    /// Re-seed the editor from today's entry (mirrors Kotlin `remember(todayEntry?.id, memberId)`).
-    private func reseed() {
-        let e = todayEntry
-        text = e?.text ?? ""
-        mood = e?.mood
-        tagsInput = e?.tags.joined(separator: ", ") ?? ""
-        conditions = Set(e?.record_ids ?? [])
-        condQuery = ""
+/// The journal's days: what was read (`synced`), the same with this device's captures over it
+/// (`entries`), those captures, and the saves refused because their day changed.
+struct JournalFeed {
+    var synced: [JournalEntryOut] = []
+    var entries: [JournalEntryOut] = []
+    var queued: [JournalCapture] = []
+    var conflicts: [JournalCapture] = []
+    var capturesReady = false
+}
+
+/// The day's editor. It never fills the form over typed words, keeps them in the encrypted offline
+/// vault until they are saved, and holds Save while the version it would replace is unknown.
+/// TWIN: Android ui/JournalScreen.kt ↔ web pages/JournalPage.tsx `EntryEditor`.
+private struct JournalDayEditor: View {
+    let repo: DossierMDRepository
+    let session: Session
+    let fid: String
+    let memberId: String
+    let member: MemberDto?
+    let todayIso: String
+    let entriesState: LoadState<[JournalEntryOut]>
+    let feed: JournalFeed
+    let records: [RecordOut]
+    let recordName: (String) -> String
+    let dayRead: (String) -> Bool
+    let onDay: (String) -> Void
+    let onSaved: (CaptureReceipt) -> Void
+    let onRefresh: () -> Void
+
+    @Environment(\.scenePhase) private var scenePhase
+    // ONE retained keyed attempt: a lost answer locks the editor on what was sent and Retry resends
+    // that exact whole-day PUT. Held per person in the session's CreateSubmitStore: a person switch
+    // hides it, returning restores it with the same key. TWIN: Android JournalScreen journalWrite.
+    @ObservedObject private var submitStore = CreateSubmitStore.shared
+    @State private var editor = JournalEditorState()
+    /// The day in the editor: today, but words being typed keep their own day past midnight, and an
+    /// unsaved draft of an earlier day is offered back under that day.
+    @State private var day: String
+    // Unsaved words from an earlier visit come back first; the editor waits for that read, so
+    // nothing typed can overwrite them. `draftUnopened`: they are sealed and the key is not here.
+    @State private var draftRound = 0
+    @State private var draftReady = false
+    @State private var draftUnopened = false
+    @State private var condQuery = ""
+    @State private var error: String? = nil
+
+    init(repo: DossierMDRepository, session: Session, fid: String, memberId: String, member: MemberDto?,
+         todayIso: String, entriesState: LoadState<[JournalEntryOut]>, feed: JournalFeed, records: [RecordOut],
+         recordName: @escaping (String) -> String, dayRead: @escaping (String) -> Bool, onDay: @escaping (String) -> Void,
+         onSaved: @escaping (CaptureReceipt) -> Void, onRefresh: @escaping () -> Void) {
+        self.repo = repo; self.session = session; self.fid = fid; self.memberId = memberId; self.member = member
+        self.todayIso = todayIso; self.entriesState = entriesState; self.feed = feed; self.records = records
+        self.recordName = recordName; self.dayRead = dayRead; self.onDay = onDay; self.onSaved = onSaved; self.onRefresh = onRefresh
+        _day = State(initialValue: todayIso)
     }
 
-    /// A restored attempt shows exactly the whole day it sent.
-    private func reseed(from snapshot: WriteSnapshot) -> Bool {
-        guard let sent = try? snapshot.decoded(JournalEntryUpsert.self) else { return false }
-        if sent.text.isEmpty, let enc = sent.encrypted_text, !enc.isEmpty {
-            let syncedId = (entriesState.value ?? []).first(where: { $0.entry_date == sent.entry_date })?.id
-            if let syncedId, !syncedId.isEmpty,
-               let v2 = VaultCustody.decryptJournalText(authorUserId: session.me.id, entryDateIso: sent.entry_date, encryptedTextB64: enc, familyId: fid, entryId: syncedId) {
-                text = v2
-            } else {
-                text = VaultCustody.decryptJournalText(authorUserId: session.me.id, entryDateIso: sent.entry_date, encryptedTextB64: enc) ?? ""
-            }
-        } else {
-            text = sent.text
+    private var journalOwner: WriteOwner { formWriteOwner(repo, fid, memberId, "journal-entries", userId: session.me.id) }
+    private var journalSubmit: CreateSubmit {
+        get { submitStore[journalOwner] } nonmutating set { submitStore[journalOwner] = newValue }
+    }
+    private var locked: Bool { journalSubmit.editsLocked }
+    private var sealAuthor: String? { journalSealAuthor(member, session.me.id) }
+
+    private var dayEntry: JournalEntryOut? { feed.entries.first { $0.entry_date == day } }
+    private var syncedId: String? { feed.synced.first { $0.entry_date == day }?.id }
+    private var dayCaptures: [JournalCapture] { feed.queued.filter { $0.body.entry_date == day } }
+    private var dayContent: JournalDraft { dayEntry?.draft ?? JournalDraft() }
+    private var dayRevision: String? {
+        if let capture = dayCaptures.last { return capture.body.expected_updated_at }
+        return seenRevision(dayEntry)
+    }
+    private var dayUndecrypted: Bool { dayEntry?.isLocked == true }
+    // An earlier save of this day is still on its way, so the version the next one replaces is not
+    // known yet: a second save is held, as on the cycle day editor.
+    private var sending: Bool { dayCaptures.contains { $0.write.willReplay } }
+    private var landing: Bool { dayCaptures.contains { $0.write.confirmedId != nil } }
+    private var dayKnown: Bool { draftReady && feed.capturesReady && ((entriesState.value != nil && dayRead(day)) || !dayCaptures.isEmpty) }
+    private var moved: Bool { dayKnown && !sending && !landing && !dayUndecrypted && editor.moved(dayRevision) }
+    /// Words that wait in a refused capture are shown there, not twice.
+    private var waiting: [JournalDraft] {
+        feed.conflicts.filter { $0.body.entry_date == day }.compactMap { capturedJournalDraft($0.write, session.me.id, fid, syncedId) }
+    }
+    private var canSave: Bool {
+        !locked && !dayUndecrypted && dayKnown && !sending && !landing && !moved && journalSaveEnabled(
+            entriesState,
+            text: editor.text,
+            hasOtherContent: editor.mood != nil || !editor.tags.isEmpty || !editor.conditions.isEmpty
+        )
+    }
+
+    private struct DayKey: Equatable {
+        let day: String
+        let settled: Bool
+        let content: JournalDraft
+        let revision: String?
+        let waiting: [JournalDraft]
+    }
+    private struct DraftKey: Equatable {
+        let day: String
+        let ready: Bool
+        let editor: JournalEditorState
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if draftReady { card } else { ProgressView().frame(maxWidth: .infinity) }
         }
-        mood = sent.mood; tagsInput = sent.tags.joined(separator: ", ")
-        conditions = Set(sent.record_ids); condQuery = ""
-        return true
+        .task(id: draftRound) { await loadDraft() }
+        .onChange(of: day, initial: true) { _, now in onDay(now) }
+        // What the day holds has landed or changed. An unresolved save pins the editor.
+        .onChange(of: DayKey(day: day, settled: dayKnown && journalSubmit.snapshot == nil, content: dayContent,
+                             revision: dayRevision, waiting: waiting), initial: true) { _, now in
+            guard now.settled else { return }
+            if now.waiting.contains(where: { editor.draft.sameAs($0) }) { editor.seed(now.content, now.revision) }
+            else { editor.follow(now.content, now.revision) }
+        }
+        .task(id: DraftKey(day: day, ready: draftReady, editor: editor)) {
+            guard draftReady else { return }
+            guard editor.dirty else { forgetDraft(); return }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            if !Task.isCancelled { flushDraft() }
+        }
+        .onChange(of: todayIso) {
+            if draftReady && day != todayIso && !editor.dirty && journalSubmit.snapshot == nil { finishDay() }
+        }
+        // Leaving the screen or the app inside that half second still keeps the last words.
+        .onChange(of: scenePhase) { _, phase in if phase != .active { flushDraft() } }
+        .onDisappear { flushDraft() }
+        .retainsCreateSubmit(owner: journalOwner)
     }
 
-    private var journalOwner: WriteOwner { formWriteOwner(repo, fid, memberId ?? "", "journal-entries", userId: session.me.id) }
+    @ViewBuilder private var card: some View {
+        let isToday = day == todayIso
+        SectionCard(!isToday ? "Entry for \(fmtDate(day))" : dayEntry == nil ? "Today's entry" : "Edit today's entry") {
+            fields.disabled(locked)
+            notices
+            if let error {
+                Text(error).font(.subheadline).foregroundStyle(Color.brandDestructive)
+            }
+            FormActionMessage(error: journalSubmit.error,
+                onRetry: journalSubmit.canRetry ? { if let snapshot = journalSubmit.snapshot { sendJournal(snapshot) } } : nil,
+                retryEnabled: !journalSubmit.saving, failureRevision: journalSubmit.failureRevision,
+                onStartNewAfterReview: journalSubmit.phase == .PARKED ? { journalSubmit.startNewAfterReview() } : nil)
+            Button {
+                save()
+            } label: {
+                Text(journalSubmit.saving ? "Saving…" : isToday ? "Save today's entry" : "Save this entry").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(!canSave)
+        }
+    }
+
+    /// Why Save waits, and the choice when the day holds something else.
+    @ViewBuilder private var notices: some View {
+        if sending {
+            MutedText(CYCLE_DAY_SENDING)
+        } else if landing || (entriesState.value != nil && !dayRead(day)) {
+            MutedText(JOURNAL_DAY_LOADING)
+        } else if entriesState.error != nil {
+            MutedText(
+                "Your journal couldn't be loaded, so saving is paused — a save now could " +
+                    "replace today's entry from another device."
+            )
+        }
+        if dayUndecrypted {
+            MutedText("This day's encrypted note is locked — sign in again before editing so it isn't overwritten.")
+        }
+        if moved {
+            JournalConflictNotice(
+                message: dayEntry == nil ? JournalConflictCopy.DELETED : JournalConflictCopy.CHANGED,
+                saved: dayEntry?.draft, recordName: recordName, enabled: !locked,
+                onKeepMine: { editor.keepMine(dayContent, dayRevision) },
+                onUseSaved: { editor.seed(dayContent, dayRevision); finishDay() }
+            )
+        } else if editor.restored && editor.dirty {
+            HStack(spacing: 8) {
+                MutedText(JournalConflictCopy.RESTORED)
+                Button(JournalConflictCopy.DISCARD_DRAFT) {
+                    if dayKnown { editor.seed(dayContent, dayRevision) } else { editor.seed(JournalDraft(), nil) }
+                    finishDay()
+                }
+                .disabled(locked)
+            }
+        }
+    }
+
+    @ViewBuilder private var fields: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if editor.text.isBlank {
+                Text(promptForDate(day))
+                    .font(.subheadline).italic()
+                    .foregroundStyle(Color.brandMutedFg)
+            }
+            MultilineField("How was your day?", text: $editor.text, minLines: 4)
+            ClinicalTextError(value: editor.text)
+            Text("Mood").font(.footnote).foregroundStyle(Color.brandMutedFg)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(MOODS, id: \.value) { m in
+                        Chip(label: "\(m.emoji) \(m.label)", selected: editor.mood == m.value) {
+                            editor.mood = (editor.mood == m.value) ? nil : m.value
+                        }
+                    }
+                }
+            }
+            Field("Tags (comma-separated)", text: $editor.tagsInput)
+            // One-tap factor suggestions.
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(FACTOR_SUGGESTIONS.filter { !editor.tags.contains($0) }.prefix(12), id: \.self) { f in
+                        Chip(label: "+ \(f)", selected: false) { addFactor(f) }
+                    }
+                }
+            }
+            conditionLinks
+        }
+    }
+
+    /// Condition linking: search the person's own records; selected shown as chips.
+    @ViewBuilder private var conditionLinks: some View {
+        Text("Conditions").font(.footnote).foregroundStyle(Color.brandMutedFg)
+        if !editor.conditions.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(editor.conditions.sorted(), id: \.self) { id in
+                        SelectedConditionChip(name: recordName(id)) { editor.conditions.remove(id) }
+                    }
+                }
+            }
+        }
+        if records.isEmpty {
+            MutedText("No conditions recorded for this person yet.")
+        } else {
+            Field("Link a condition…", text: $condQuery)
+            if !conditionMatches.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(conditionMatches) { r in
+                            Chip(label: r.title, selected: false) {
+                                editor.conditions.insert(r.id)
+                                condQuery = ""
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var conditionMatches: [RecordOut] {
+        if condQuery.isBlank { return [] }
+        return Array(records.filter {
+            !editor.conditions.contains($0.id) && $0.title.range(of: condQuery.trimmed, options: .caseInsensitive) != nil
+        }.prefix(6))
+    }
+
+    private func addFactor(_ f: String) {
+        if !editor.tags.contains(f) { editor.tagsInput = (editor.tags + [f]).joined(separator: ", ") }
+    }
+
+    // --- the unsaved draft ----------------------------------------------------------------
+
+    private func loadDraft() async {
+        guard !draftReady else { return }
+        let kept = await repo.journalDraft(session.me.id, fid, memberId)
+        guard !Task.isCancelled else { return }
+        let words = kept.flatMap { $0.draft.open(session.me.id, $0.day) }
+        if let sent = try? journalSubmit.snapshot?.decoded(JournalEntryUpsert.self) {
+            // An unresolved save shows exactly the whole day it sent.
+            day = sent.entry_date
+            let opened = sentJournalDraft(sent, session.me.id, fid, [syncedId]) ?? (kept?.day == day ? words : nil)
+            draftUnopened = opened == nil
+            editor.restore(opened ?? JournalDraft(mood: sent.mood, tags: sent.tags, conditions: sent.record_ids), sent.expected_updated_at)
+        } else {
+            draftUnopened = kept != nil && words == nil
+            if let kept, let words, !words.isEmpty {
+                day = kept.day
+                editor.restore(words, kept.draft.base)
+            } else if day != todayIso {
+                day = todayIso
+                editor.seed(JournalDraft(), nil)
+            }
+        }
+        draftReady = true
+    }
+
+    private func flushDraft() {
+        guard draftReady, !draftUnopened, editor.dirty,
+              let stored = StoredJournalDraft.of(editor.draft, base: editor.base, sealAuthor: sealAuthor, day: day) else { return }
+        repo.keepJournalDraft(session.me.id, fid, memberId, day, stored)
+    }
+
+    private func forgetDraft() {
+        if !draftUnopened { repo.keepJournalDraft(session.me.id, fid, memberId, day, nil) }
+    }
+
+    /// The words of `day` are saved, or given up: back to today, or to an older draft.
+    private func finishDay() {
+        forgetDraft()
+        if day != todayIso {
+            editor.seed(JournalDraft(), nil)
+            draftReady = false
+            draftRound += 1
+        }
+    }
+
+    // --- saving -----------------------------------------------------------------------------
 
     private func save() {
-        guard let m = memberId, !journalSubmit.editsLocked else { return }
-        if todayUndecrypted {
-            error = "Today's encrypted note is locked — sign in again before saving."
-            return
-        }
-        let tags = Array(currentTags().prefix(10))
-        let rawText = text.trimmed
-        let sealUid = journalSealAuthor(activeMemberDto, session.me.id)
-        let existingEntryId = (entriesState.value ?? []).first(where: { $0.entry_date == todayIso })?.id
-        let sealedText = (sealUid != nil && !rawText.isEmpty)
-            ? VaultCustody.encryptJournalText(authorUserId: sealUid!, entryDateIso: todayIso, plaintext: rawText, familyId: fid, entryId: existingEntryId)
+        guard canSave else { return }
+        let rawText = editor.text.trimmed
+        let sealedText = (sealAuthor != nil && !rawText.isEmpty)
+            ? VaultCustody.encryptJournalText(authorUserId: sealAuthor!, entryDateIso: day, plaintext: rawText, familyId: fid, entryId: syncedId)
             : nil
-        if sealUid != nil && !rawText.isEmpty && sealedText == nil {
+        if sealAuthor != nil && !rawText.isEmpty && sealedText == nil {
             error = JOURNAL_KEY_LOCKED
             return
         }
         let body = JournalEntryUpsert(
-            member_id: m,
-            entry_date: todayIso,
+            member_id: memberId,
+            entry_date: day,
             text: sealedText != nil ? "" : rawText,
             encrypted_text: sealedText,
-            mood: mood,
-            tags: tags,
-            record_ids: Array(conditions)
+            mood: editor.mood,
+            tags: Array(editor.tags.prefix(10)),
+            record_ids: editor.conditions.sorted(),
+            expected_updated_at: editor.base
         )
         error = nil
         do { sendJournal(try formWriteSnapshot(body, owner: journalOwner, submit: journalSubmit)) }
@@ -559,27 +769,120 @@ struct JournalScreen: View {
     /// The ONE sender for Save and Retry (a closure, so both resend this exact frozen day).
     /// A quick log: queued when DossierMD can't be reached and replayed
     /// as the same whole-day PUT — safe only behind `journalSaveEnabled`. A queued entry is not
-    /// re-read: offline that read fails and would reseed the editor blank.
+    /// re-read: offline that read fails and would leave the day unknown.
     private var sendJournal: (WriteSnapshot) -> Void { { proposal in
         var write = submitStore[proposal.owner]
         guard formWriteCurrent(proposal, repo: repo), let frozen = write.begin(snapshot: proposal) else { return }
         submitStore[proposal.owner] = write
         let attempt = write.attempt
+        // The same authenticated data as `save()`: the family and, once it exists, the day's entry id.
+        let sealUid = sealAuthor, sealEntryId = syncedId
+        // Captures that will never be sent, refused or too old: this save replaces them.
+        let replaced = dayCaptures.map(\.write).filter { !$0.willReplay && $0.confirmedId == nil }
+            .map(\.idempotencyKey).filter { $0 != frozen.key }
         Task { @MainActor in
-            let sealUid = journalSealAuthor(activeMemberDto, session.me.id)
-            // The same authenticated data as `save()`: the family and, once it exists, the day's entry id.
-            let sealEntryId = (entriesState.value ?? []).first(where: { $0.entry_date == todayIso })?.id
             let result = await runFormWrite(snapshot: frozen) { snapshot in
-                try await repo.saveJournalEntry(snapshot.owner.familyId, try snapshot.decoded(JournalEntryUpsert.self), idempotencyKey: snapshot.key, sealAuthorUserId: sealUid, sealEntryId: sealEntryId)
+                let outcome = try await repo.saveJournalEntry(snapshot.owner.familyId, try snapshot.decoded(JournalEntryUpsert.self), idempotencyKey: snapshot.key, sealAuthorUserId: sealUid, sealEntryId: sealEntryId)
+                if let queue = repo.offlineQueue() { for key in replaced { try? await queue.remove(key) } }
+                return outcome
             }
+            // Nothing was stored. The words stay here (a queued save's wait in its refused capture)
+            // and the day is read again to choose.
+            let changed = isJournalConflict(result.error)
             // A day hidden by a person switch became UNKNOWN: only its Retry's answer settles it.
-            guard formWriteCurrent(frozen, repo: repo), submitStore.settle(frozen, attempt: attempt, result) else { return }
-            if let outcome = result.outcome {
-                savedCapture = CaptureReceipt(key: frozen.key, outcome: outcome)
-                if outcome == .SYNCED { refresh += 1 }
-            }
+            guard formWriteCurrent(frozen, repo: repo),
+                  submitStore.settle(frozen, attempt: attempt, changed ? FormWriteResult(outcome: .SYNCED, error: nil) : result) else { return }
+            if changed { onRefresh(); return }
+            guard let outcome = result.outcome else { return }
+            onSaved(CaptureReceipt(key: frozen.key, outcome: outcome))
+            settleEditor(frozen, sealEntryId)
+            if outcome == .SYNCED { onRefresh() }
         }
     } }
+
+    /// `frozen` is saved. Words changed since it was sent (after a refusal that left the form open,
+    /// then Retry) stay as unsaved words on top of it.
+    private func settleEditor(_ frozen: WriteSnapshot, _ entryId: String?) {
+        let sent = (try? frozen.decoded(JournalEntryUpsert.self)).flatMap { sentJournalDraft($0, session.me.id, fid, [entryId]) }
+        var typed = editor.draft
+        typed.tags = Array(typed.tags.prefix(10))
+        if let sent, !typed.sameAs(sent) { editor.keepMine(sent, editor.base); return }
+        editor.seed(typed, editor.base)
+        finishDay()
+    }
+}
+
+/// A captured save the server refused because the day changed. It is held here for the person: never
+/// resent as it stands (the same revision would be refused for ever), never dropped. The saved entry
+/// is shown only from a live read (`seen`), so nobody chooses against a copy from before the change.
+/// TWIN: Android ui/JournalDraft.kt `RefusedJournalCapture`.
+private struct RefusedJournalCapture: View {
+    let repo: DossierMDRepository
+    let familyId: String
+    let capture: JournalCapture
+    /// The captured words in the clear, or nil while they cannot be opened.
+    let mine: JournalDraft?
+    let saved: JournalEntryOut?
+    let seen: Bool
+    let editable: Bool
+    let sealAuthor: String?
+    let recordName: (String) -> String
+    let onReadAgain: () -> Void
+
+    @State private var busy = false
+    @State private var error: String?
+
+    private var locked: Bool { mine == nil || saved?.isLocked == true }
+
+    var body: some View {
+        SectionCard("Journal · \(fmtDate(capture.body.entry_date))") {
+            if !seen || locked {
+                Text(JournalConflictCopy.REFUSED).accessibilityAddTraits(.updatesFrequently)
+                if let mine { JournalDraftSummary(heading: JournalConflictCopy.MINE_HEADING, content: mine, recordName: recordName) }
+                MutedText(locked ? JournalConflictCopy.LOCKED : JournalConflictCopy.UNREAD)
+                if !locked { Button("Try again", action: onReadAgain) }
+            } else {
+                JournalConflictNotice(
+                    message: saved == nil ? JournalConflictCopy.DELETED : JournalConflictCopy.REFUSED,
+                    saved: saved?.draft, recordName: recordName, enabled: editable && !busy, mine: mine,
+                    onKeepMine: keepMine,
+                    onUseSaved: { settle { try await repo.offlineQueue()?.remove(capture.write.idempotencyKey) } }
+                )
+            }
+            if let error { WriteErrorText(message: error) }
+        }
+    }
+
+    private func keepMine() {
+        guard let mine else { return }
+        // Sealed again for the entry it now replaces; the revision is the one on screen.
+        var corrected = capture.body
+        corrected.text = mine.text
+        corrected.encrypted_text = nil
+        corrected.expected_updated_at = saved?.updated_at
+        let entryId = saved?.id, author = sealAuthor, body = corrected
+        settle {
+            _ = try await recaptureReviewed(repo, capture.write, body) { idempotencyKey in
+                try await repo.saveJournalEntry(familyId, body, idempotencyKey: idempotencyKey, sealAuthorUserId: author, sealEntryId: entryId)
+            }
+        }
+    }
+
+    private func settle(_ action: @escaping () async throws -> Void) {
+        guard !busy else { return }
+        busy = true
+        error = nil
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                try await action()
+                onReadAgain()
+            } catch is CancellationError {
+            } catch {
+                self.error = friendlyWriteError(error, "Could not save your choice. Try again.")
+            }
+        }
+    }
 }
 
 private struct SelectedConditionChip: View {

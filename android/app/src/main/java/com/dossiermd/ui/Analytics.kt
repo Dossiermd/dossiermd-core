@@ -66,9 +66,10 @@ data class SeriesStats(
 
 private fun dailyTotals(series: List<MeasurementOut>): List<Pair<String, Double>> {
     val zone = ZoneId.systemDefault()
+    val dayOf = { m: MeasurementOut -> Instant.ofEpochMilli(measuredMillis(m.measured_at)).atZone(zone).toLocalDate().toString() }
     val byDay = LinkedHashMap<String, Double>()
-    series.forEach { m ->
-        val d = Instant.ofEpochMilli(measuredMillis(m.measured_at)).atZone(zone).toLocalDate().toString()
+    countedInDayTotal(series, dayOf).forEach { m ->
+        val d = dayOf(m)
         byDay[d] = (byDay[d] ?: 0.0) + m.value
     }
     return byDay.entries.map { it.key to it.value }.sortedBy { it.first }
@@ -410,9 +411,10 @@ fun partOfDayAverages(series: List<MeasurementOut>): List<Bucket> {
 fun dayOfWeekAverages(series: List<MeasurementOut>, cumulative: Boolean): List<Bucket> {
     val zone = ZoneId.systemDefault()
     data class Day(var sum: Double, var n: Int, val dow: Int)
+    val dayOf = { m: MeasurementOut -> Instant.ofEpochMilli(measuredMillis(m.measured_at)).atZone(zone).toLocalDate() }
     val byDay = LinkedHashMap<String, Day>()
-    series.forEach { m ->
-        val date = Instant.ofEpochMilli(measuredMillis(m.measured_at)).atZone(zone).toLocalDate()
+    (if (cumulative) countedInDayTotal(series, dayOf) else series).forEach { m ->
+        val date = dayOf(m)
         val dow = (date.dayOfWeek.value + 6) % 7 // Mon=0
         val e = byDay.getOrPut(date.toString()) { Day(0.0, 0, dow) }
         e.sum += m.value
@@ -579,6 +581,8 @@ fun MetricAnalyticsPanel(
     // Opens the person's Growth screen, when reachable: a known child's BMI note links there
     // instead of an adult category. TWIN: web `growthHref`, iOS `onOpenGrowth`.
     onOpenGrowth: (() -> Unit)? = null,
+    // `isKnownMinor`: no adult blood pressure category or "Below 130/80" share. TWIN: iOS.
+    minor: Boolean = false,
 ) {
     val stats = analyzeSeries(series, cumulative) ?: return
     // Bucketed series (rollup means) — the honesty gate below.
@@ -626,7 +630,7 @@ fun MetricAnalyticsPanel(
         // of these is a reading-level figure (% of readings in band, TTR interpolated between
         // readings, feverish reading counts) — hidden, never recomputed over bucket means. A
         // sparse window keeps the block but not its percentage shares.
-        if (!bucketed) MetricInsights(metric, series, stats, unit, low, high, sparse, ageYears, onOpenGrowth)
+        if (!bucketed) MetricInsights(metric, series, stats, unit, low, high, sparse, ageYears, minor, onOpenGrowth)
 
         // Key figures — a few, large; raw statistics live under "More statistics". A cumulative
         // metric keeps its own tiles even when bucketed: a bucket's SUM is the day's exact total,
@@ -914,7 +918,7 @@ fun pearson(xs: List<Double>, ys: List<Double>): Double? {
 fun dailySeriesMap(series: List<MeasurementOut>, cumulative: Boolean): Map<String, Double> {
     val grouped = series.groupBy { it.measured_at.take(10) }
     return grouped.mapValues { (_, rows) ->
-        if (cumulative) rows.sumOf { it.value } else rows.map { it.value }.average()
+        if (cumulative) countedInDayTotal(rows) { "" }.sumOf { it.value } else rows.map { it.value }.average()
     }
 }
 
@@ -993,9 +997,10 @@ private fun MetricInsights(
     high: Double?,
     sparse: Boolean,
     ageYears: Int?,
+    minor: Boolean,
     onOpenGrowth: (() -> Unit)?,
 ) {
-    val tiles = metricInsightTiles(metric, series, stats, unit, low, high, sparse, ageYears)
+    val tiles = metricInsightTiles(metric, series, stats, unit, low, high, sparse, ageYears, minor)
     if (tiles.isNotEmpty()) StatTiles(tiles)
     // A known child's BMI: the Growth note stands where the adult category would be.
     if (metric == "bmi" && stats.latest?.let { bmiCategory(it, ageYears) == null } == true) {
@@ -1025,6 +1030,8 @@ internal fun metricInsightTiles(
     sparse: Boolean,
     // Adult BMI bands only: a known child (< ADULT_BMI_MIN_AGE) gets no "Category" tile.
     ageYears: Int? = null,
+    // The blood pressure stages are adults' too: a minor gets no "Category" or "Below 130/80".
+    minor: Boolean = false,
 ): List<Pair<String, String>> {
     val u = unit?.let { " $it" } ?: ""
     return when (metric) {
@@ -1040,8 +1047,8 @@ internal fun metricInsightTiles(
             listOfNotNull(
                 "Average BP" to (if (f != null) "${f.meanSys}/${f.meanDia}" else "$avgSys/—"),
                 ("Category" to bpCategory(avgSys, f?.meanDia ?: 0))
-                    .takeIf { bpMeanSufficient(series.size, series.count { it.value2 != null }) },
-                below?.let { "Below 130/80" to "$it%" }?.takeUnless { sparse },
+                    .takeIf { !minor && bpMeanSufficient(series.size, series.count { it.value2 != null }) },
+                below?.let { "Below 130/80" to "$it%" }?.takeUnless { sparse || minor },
             )
         }
         "heart_rate" -> {

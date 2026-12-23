@@ -55,6 +55,7 @@ import {
 import { FormattedDateInput, Input, Select } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { measurementForComputation } from "@/lib/units";
+import { countedInDayTotal } from "@/lib/dayTotals";
 import { expendedEnergyKcal } from "@/lib/nutrition";
 import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
 import { ApiError, api, sessionEpoch } from "@/lib/api";
@@ -121,7 +122,7 @@ import {
 } from "@/lib/workouts";
 import type { WorkoutGoal, WorkoutPlan, WorkoutPlanCreate, WorkoutRoutine } from "@/lib/types";
 import { measurementFetchBounds, measurementContains, rangeDays, type TimeRangeSel } from "@/lib/timeRange";
-import { civilNoonIso, cn, effectiveTimeZone, formatDate, today as todayIso } from "@/lib/utils";
+import { civilNoonIso, cn, effectiveTimeZone, formatDate, isoDateInZone, today as todayIso } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
 
@@ -2265,9 +2266,12 @@ function WearablesCard({
   if (!synced.length) return null; // no wearable connected → nothing to show
 
   const checked = week.flatMap((m) => { const row = measurementForComputation(m); return row ? [row] : []; });
-  const stepsRows = checked.filter((m) => m.metric_type === "steps");
+  // One source per day: the phone and a cloud wearable both report the same steps.
+  const dayOf = (m: Measurement) => isoDateInZone(Date.parse(m.measured_at), weekWindow.tz) ?? "";
+  const stepsRows = countedInDayTotal(checked.filter((m) => m.metric_type === "steps"), dayOf);
   const steps = stepsRows.length ? stepsRows.reduce((s, m) => s + m.value, 0) : null;
-  const calorieValues = week.map(expendedEnergyKcal).filter((v): v is number => v != null);
+  const calorieValues = countedInDayTotal(week.filter((m) => expendedEnergyKcal(m) != null), dayOf)
+    .map((m) => expendedEnergyKcal(m) ?? 0);
   const calories = calorieValues.length ? calorieValues.reduce((s, v) => s + v, 0) : null;
   const hrRows = checked.filter((m) => m.metric_type === "heart_rate");
   const avgHr = hrRows.length ? Math.round(hrRows.reduce((s, m) => s + m.value, 0) / hrRows.length) : null;

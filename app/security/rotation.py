@@ -133,6 +133,7 @@ from app.security.principal import Principal
 from app.security.tno_metadata import BLIND_PREFIX, blind_if_strict, is_blinded
 from app.security.vault_grant import VaultKeyBundle
 from app.security.xwing import XWING_CT_LEN, xwing_keygen_derand
+from app.services.blob_mutation import defer_blob_delete, run_due_blob_deletes
 from app.services.blobstore import BACKEND_DB, get_blob_store, new_ref
 from app.services.inbound_mail.addresses import InvalidTokenFrame, token_from_frame
 
@@ -141,11 +142,7 @@ _REWRAP_BATCH = 200
 # so a smaller number would not lower the bound.
 _REENCRYPT_BATCH = 200
 
-# rotate_family_dek stashes the OLD blob-store refs it superseded here, on the session,
-# so the caller can delete them AFTER a successful commit (fs writes aren't transactional,
-# so deleting old ciphertext before commit would lose data on a rollback). Drain with
-# purge_rotation_blobs(session).
-_STALE_BLOB_REFS_KEY = "rotation_stale_blob_refs"
+# Files a key change in this session wrote, for its caller to delete if it does not commit.
 _NEW_BLOB_REFS_KEY = "rotation_new_blob_refs"
 
 
@@ -613,7 +610,6 @@ async def _reencrypt_model(
     old: FamilyCipher,
     new: FamilyCipher,
     *,
-    stale_refs: list[str],
     new_refs: list[str],
     tokens: _BlindTokens | None = None,
 ) -> int:
@@ -629,8 +625,8 @@ async def _reencrypt_model(
     real ciphertext lives in the blob store, not the DB column: it is read from the store,
     re-encrypted, and WRITTEN TO A NEW ref (never overwriting the old — fs writes aren't
     transactional, so a rollback must leave the old bytes intact). The row's ref column is
-    swapped to the new ref; the old ref is queued in ``stale_refs`` for deletion by the
-    caller AFTER commit, and the new ref in ``new_refs`` so a failed rotation can clean it up.
+    swapped to the new ref; the old file is queued for deletion in the same transaction
+    (``defer_blob_delete``), and the new ref in ``new_refs`` so a failed rotation can clean it up.
     """
     store = get_blob_store()
     # Build the select: id, then each field's ciphertext column, plus backend+ref columns
@@ -718,7 +714,7 @@ async def _reencrypt_model(
                         new.encrypt(plaintext, context=aad, private=_is_private_slot(raw_blob)),
                     )
                     new_refs.append(fresh_ref)
-                    stale_refs.append(old_ref)
+                    defer_blob_delete(session, backend=row[backend_idx], ref=old_ref)
                     values[f.ref_col] = fresh_ref
                     changed += 1
                 else:
@@ -745,7 +741,7 @@ async def _reencrypt_model(
     return changed
 
 
-async def _retire_export_artifacts(session: AsyncSession, family_id: uuid.UUID) -> list[str]:
+async def _retire_export_artifacts(session: AsyncSession, family_id: uuid.UUID) -> None:
     """Retire every stored export artifact of the family: they are sealed under the DEK being
     replaced, and a short-lived download is not worth re-encrypting.
 
@@ -754,7 +750,7 @@ async def _retire_export_artifacts(session: AsyncSession, family_id: uuid.UUID) 
     keeps its ref and is deleted by the export pruner, which retries: dropping the ref here
     and deleting best-effort after commit could strand the file with nothing pointing at it.
     A running import is left to its worker, which either read its source already or finds
-    that it is gone. Its file is returned for deletion after commit, with the ref kept on the
+    that it is gone. Its file is queued for deletion here, with the ref kept on the
     row: old-key ciphertext must not wait on a worker that may never finish."""
     from app.models.export_job import ExportJob
     from app.services.export_jobs import SOURCE_GONE_ERROR, defer_artifact_cleanup
@@ -768,7 +764,6 @@ async def _retire_export_artifacts(session: AsyncSession, family_id: uuid.UUID) 
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    running_refs: list[str] = []
     for job in jobs:
         if job.kind == "import" and job.status == "pending":
             job.status, job.error = "failed", SOURCE_GONE_ERROR
@@ -778,11 +773,10 @@ async def _retire_export_artifacts(session: AsyncSession, family_id: uuid.UUID) 
                 # Expired at once; purge_rotation_blobs runs the pruner right after commit.
                 defer_artifact_cleanup(job)
             elif job.status == "running":
-                running_refs.append(job.artifact_ref)
+                defer_blob_delete(session, backend=job.storage_backend, ref=job.artifact_ref)
             continue
         if job.kind != "import" and job.status == "ready":
             job.status, job.byte_size, job.expires_at = "expired", None, None
-    return running_refs
 
 
 async def _rewrap_shared_ceks(
@@ -848,9 +842,9 @@ async def rotate_family_dek(
 
     **Blob-backend (DM_BLOB_BACKEND=fs) note:** fs-offloaded documents/photos/routes are
     re-encrypted to NEW blob-store refs (the old bytes are left untouched until commit).
-    The superseded OLD refs — ciphertext under the now-retired DEK — are stashed on the
-    session; the caller MUST call :func:`purge_rotation_blobs` after a successful commit to
-    delete them (leaving them would let a leaked old DEK keep decrypting them). On a
+    The superseded OLD files — ciphertext under the now-retired DEK — are queued for deletion
+    in this transaction. The worker deletes them after the commit; a caller that wants them
+    gone at once calls :func:`purge_rotation_blobs` then. On a
     rollback the new refs are best-effort cleaned up here and the old blobs remain valid.
     """
     # Blocking acquisition uses the configured bounded DB lock timeout.
@@ -918,9 +912,6 @@ async def rotate_family_dek(
 
         try:
             fields_reencrypted = 0
-            stale_refs: list[
-                str
-            ] = []  # OLD blob refs superseded — deleted post-commit by the caller
             new_refs: list[str] = []  # NEW blob refs written — cleaned up here if rotation aborts
             try:
                 async with open_family_cipher(
@@ -938,7 +929,6 @@ async def rotate_family_dek(
                             family_id,
                             old_cipher,
                             new_cipher,
-                            stale_refs=stale_refs,
                             new_refs=new_refs,
                         )
                     fields_reencrypted += await _rewrap_shared_ceks(
@@ -946,16 +936,13 @@ async def rotate_family_dek(
                     )
                     chunks_dropped = await _drop_rag_chunks(session, family_id, existing)
                     if "export_jobs" in existing:
-                        stale_refs.extend(await _retire_export_artifacts(session, family_id))
+                        await _retire_export_artifacts(session, family_id)
             except BaseException:
                 # Rotation aborted → the DB will roll back to the old refs. Best-effort delete the
                 # new-DEK blobs we already wrote so they don't linger as orphans (they're
                 # undecryptable garbage once the new DEK is discarded).
                 await delete_blob_refs(new_refs)
                 raise
-
-            # Hand the superseded OLD refs to the caller for post-commit deletion (see docstring).
-            session.info.setdefault(_STALE_BLOB_REFS_KEY, []).extend(stale_refs)
 
             old_version = key_row.key_version or 0
             new_version = old_version + 1
@@ -996,27 +983,17 @@ async def rotate_family_dek(
             leases[:] = [cipher for cipher in leases if cipher is not new_cipher]
 
 
-async def delete_blob_refs(refs: list[str]) -> list[str]:
-    """Delete a list of blob-store refs and return the ones that could not be deleted. Never
-    raises: a lingering old blob is ciphertext under a retired key — no worse than the
-    pre-rotation state, and never a reason to fail the surrounding operation."""
+async def delete_blob_refs(refs: list[str]) -> None:
+    """Best-effort delete of the new files an aborted rotation wrote. Failures are swallowed:
+    their key is discarded, so nothing can read them."""
     if not refs:
-        return []
+        return
     store = get_blob_store()
-    kept = []
     for ref in refs:
         try:
             await store.delete(ref)
-        except Exception:  # noqa: BLE001 - best-effort cleanup, must not raise
-            kept.append(ref)
-    return kept
-
-
-def take_stale_blob_refs(session: AsyncSession) -> list[str]:
-    """The files a rotation in this session superseded, for the caller to delete once it has
-    committed."""
-    refs: list[str] = session.info.pop(_STALE_BLOB_REFS_KEY, [])
-    return refs
+        except Exception:  # noqa: BLE001, S110 - best-effort cleanup, must not raise
+            pass
 
 
 def take_new_blob_refs(session: AsyncSession) -> list[str]:
@@ -1027,12 +1004,9 @@ def take_new_blob_refs(session: AsyncSession) -> list[str]:
 
 
 async def purge_rotation_blobs(session: AsyncSession) -> int:
-    """Delete the OLD blob-store refs a :func:`rotate_family_dek` superseded, draining the
-    list stashed on the session. **Call this only AFTER the rotation transaction commits**
-    (fs writes aren't transactional, so deleting before commit would lose data on rollback).
-    Returns the number of refs purged. A no-op when no fs blobs were rotated."""
-    refs = take_stale_blob_refs(session)
-    await delete_blob_refs(refs)
+    """After the rotation's commit: delete the files it replaced now instead of leaving them to
+    the worker, which retries whatever fails or is interrupted here. Returns how many queued
+    files went."""
     # Export artifacts the rotation retired keep their refs (see _retire_export_artifacts):
     # the export pruner deletes them now, and its cron retries whatever fails here.
     import datetime
@@ -1040,16 +1014,17 @@ async def purge_rotation_blobs(session: AsyncSession) -> int:
 
     from app.services.export_jobs import prune_expired_exports
 
-    # Best effort, like the blob deletes above: the rotation has already committed, and the
-    # caller still has the new recovery phrase to show. The nightly prune retries.
+    # Best effort: the rotation has already committed. The worker's jobs retry both.
+    gone = 0
     try:
+        gone = await run_due_blob_deletes()
         await prune_expired_exports(session, now=datetime.datetime.now(datetime.UTC))
     except Exception:
         await session.rollback()
         logging.getLogger(__name__).warning(
-            "rotation: pruning retired exports failed; the nightly prune retries"
+            "rotation: deleting the replaced files failed; the worker retries"
         )
-    return len(refs)
+    return gone
 
 
 async def build_tno_family_key(
@@ -1423,9 +1398,9 @@ async def rotate_tno_family_keys(
     copy, without which the family has none.
 
     ``app/services/key_change.py`` is the one caller. It owns the transaction, checks that the
-    actor is an owner, and after the commit deletes the files left under the old keys
-    (:func:`take_stale_blob_refs`) and purges the family's recovery holds. If it does not commit,
-    it deletes the files written here (:func:`take_new_blob_refs`).
+    actor is an owner, and after the commit purges the family's recovery holds; the worker
+    deletes the files left under the old keys. If it does not commit, it deletes the files
+    written here (:func:`take_new_blob_refs`).
     """
     try:
         await acquire_family_crypto_lock(session, family_id, blocking=True)
@@ -1495,7 +1470,6 @@ async def rotate_tno_family_keys(
 
     try:
         fields_reencrypted = 0
-        stale_refs: list[str] = []
         new_refs: list[str] = []
         try:
             async with open_family_cipher(
@@ -1528,7 +1502,6 @@ async def rotate_tno_family_keys(
                         family_id,
                         old_cipher,
                         new_cipher,
-                        stale_refs=stale_refs,
                         new_refs=new_refs,
                         tokens=tokens,
                     )
@@ -1537,7 +1510,7 @@ async def rotate_tno_family_keys(
                     session, family_id, old_cipher, new_cipher
                 )
                 chunks_dropped = await _drop_rag_chunks(session, family_id, existing)
-                stale_refs.extend(await _retire_export_artifacts(session, family_id))
+                await _retire_export_artifacts(session, family_id)
                 await _pause_sealed_schedules(session, family_id)
                 await _renew_emergency_access(session, family_id, old_cipher, new_cipher)
 
@@ -1596,7 +1569,6 @@ async def rotate_tno_family_keys(
         except BaseException:
             await delete_blob_refs(new_refs)
             raise
-        session.info.setdefault(_STALE_BLOB_REFS_KEY, []).extend(stale_refs)
         session.info.setdefault(_NEW_BLOB_REFS_KEY, []).extend(new_refs)
         return new_epoch
     finally:

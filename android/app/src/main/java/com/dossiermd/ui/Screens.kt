@@ -535,9 +535,7 @@ internal fun EventDetailBody(
         )
         MutedText(
             "When: ${fmtDate(e.scheduled_for)}" +
-                (e.scheduled_time?.takeIf { it.isNotEmpty() }?.let { raw ->
-                    " " + fmtTime(raw)
-                } ?: ""),
+                (eventTimeLabel(e)?.let { " $it" } ?: ""),
         )
         e.location?.takeIf { it.isNotBlank() }?.let { MutedText("Where: $it") }
         e.notes?.takeIf { it.isNotBlank() }?.let { MutedText(it) }
@@ -553,6 +551,10 @@ internal fun EventDetailBody(
                 if (past) {
                     TextButton(enabled = !locked, onClick = { onResolve("completed") }) { Text("Attended") }
                     TextButton(enabled = !locked, onClick = { onResolve("missed") }) { Text("Missed") }
+                }
+                // Nothing is logged for a custom reminder, so the person says when it is done.
+                if (!past && e.event_type == "other" && e.is_reminder) {
+                    TextButton(enabled = !locked, onClick = { onResolve("completed") }) { Text("Mark done") }
                 }
                 TextButton(enabled = !locked, onClick = {
                     if (recurring) state.cancelChoice = true else onResolve("cancelled")
@@ -2812,6 +2814,11 @@ internal fun ZeroKnowledgeCustodyCard(
         previewSecretKey?.let { sk ->
             MutedText("Save this 31-character Secret Key offline before activating:")
             Text(sk, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+            // ↔ iOS SecurityScreen: the key is not selectable, so this protected Copy is its only copy path.
+            var copied by remember(sk) { mutableStateOf(false) }
+            TextButton(onClick = { copyShareText(appContext, "Secret Key", sk, sensitive = true); copied = true }) {
+                Text(if (copied) "Secret Key copied" else "Copy Secret Key")
+            }
             if (vk.has_secret_key) {
                 OutlinedTextField(
                     value = currentSecretKey,

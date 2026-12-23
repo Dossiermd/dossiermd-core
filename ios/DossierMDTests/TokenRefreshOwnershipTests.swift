@@ -334,7 +334,8 @@ final class TokenRefreshOwnershipTests: XCTestCase {
 
         tokens.clearBlocking()
 
-        XCTAssertEqual(probe.outcome, .readRejectedSession)
+        XCTAssertEqual(probe.outcome, .readEndingSession)
+        XCTAssertTrue(tokens.isCurrentRejection(), "the cleanup ran to completion before the session was marked rejected")
     }
 
     func testARejectedRefreshAnnouncesWithoutHoldingTheSessionLock() throws {
@@ -532,8 +533,10 @@ private final class SessionLockProbe: @unchecked Sendable {
         case notCalled
         /// Blocked on the session lock for the whole second.
         case blocked
-        /// Got in, but the session was still there: the cleanup ran before the clear.
+        /// Got in, but could still read the session's tokens.
         case readLiveSession
+        /// Got in while the ending was reserved: tokens withheld, not marked rejected until the cleanup is done.
+        case readEndingSession
         /// Got in and found the session already cleared and marked rejected.
         case readRejectedSession
     }
@@ -547,16 +550,17 @@ private final class SessionLockProbe: @unchecked Sendable {
 
     func readFromAnotherThread() {
         let done = DispatchSemaphore(value: 0)
-        let seen = Counter()
+        let withheld = Counter()
+        let rejected = Counter()
         DispatchQueue.global().async { [tokens] in
-            if tokens.refreshOwner() == nil, tokens.accessToken() == nil, tokens.isCurrentRejection() {
-                seen.increment()
-            }
+            if tokens.refreshOwner() == nil, tokens.accessToken() == nil { withheld.increment() }
+            if tokens.isCurrentRejection() { rejected.increment() }
             done.signal()
         }
         let got = done.wait(timeout: .now() + 1) == .success
         lock.lock()
-        result = !got ? .blocked : seen.value == 1 ? .readRejectedSession : .readLiveSession
+        result = !got ? .blocked : withheld.value == 0 ? .readLiveSession
+            : rejected.value == 1 ? .readRejectedSession : .readEndingSession
         lock.unlock()
     }
 }
@@ -716,6 +720,25 @@ final class TokenRefreshAcrossClientsTests: XCTestCase {
         XCTAssertEqual(1, RefreshStubURLProtocol.count(pathSuffix: "/notifications"))
         XCTAssertEqual("other-access", tokens.accessToken())
         XCTAssertEqual("other-refresh", tokens.refreshToken())
+        XCTAssertFalse(tokens.isCurrentRejection())
+    }
+
+    /// An app lock is not a sign-out: read as DossierMD's own 401, it would delete saved explanations.
+    func testAnAppLockBeforeThe401ReadsAsOffline() async throws {
+        let tokens = self.tokens
+        RefreshStubURLProtocol.respond { _ in
+            tokens.clearMemory()
+            return .init(status: 401, contentType: "application/json", body: #"{"detail":"token expired"}"#)
+        }
+
+        do {
+            _ = try await ApiService(tokens: tokens, session: session).notifications("family-1")
+            XCTFail("expected a transport failure")
+        } catch let error as URLError {
+            XCTAssertEqual(.notConnectedToInternet, error.code)
+        }
+
+        XCTAssertEqual(0, RefreshStubURLProtocol.count(pathSuffix: "/auth/refresh"))
         XCTAssertFalse(tokens.isCurrentRejection())
     }
 

@@ -106,7 +106,7 @@ struct EventDetailDialog: View {
                             [eventStatusLabel(e.status), e.event_type.replaceFirstCharUppercase()]
                                 .joined(separator: " · ")
                         )
-                        MutedText("When: \(fmtDate(e.scheduled_for))\(e.scheduled_time.flatMap { $0.isEmpty ? nil : " \(fmtTime($0))" } ?? "")")
+                        MutedText("When: \(fmtDate(e.scheduled_for))\(eventTimeLabel(e).map { " \($0)" } ?? "")")
                         if let location = e.location, !location.isEmpty {
                             MutedText("Where: \(location)")
                         }
@@ -130,6 +130,9 @@ struct EventDetailDialog: View {
                                     if past {
                                         Button("Attended") { onResolve("completed") }
                                         Button("Missed") { onResolve("missed") }
+                                    } else if e.event_type == "other" && e.is_reminder {
+                                        // Nothing is logged for a custom reminder, so the person says when it is done.
+                                        Button("Mark done") { onResolve("completed") }
                                     }
                                     Button {
                                         if recurring { draft.cancelChoice = true } else { onResolve("cancelled") }

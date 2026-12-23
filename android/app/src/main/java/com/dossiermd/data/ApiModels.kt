@@ -1915,8 +1915,16 @@ data class EventOut(
     val document_id: String? = null,
     val external_uid_hash: String? = null,
     val event_type: String,
+    // A custom reminder (event_type "other"), as opposed to a custom appointment.
+    val is_reminder: Boolean = false,
     val scheduled_for: String, // YYYY-MM-DD
     val scheduled_time: String? = null,
+    // IANA zone scheduled_time is a wall time in; null on a row that never named one.
+    val timezone: String? = null,
+    // When its reminder is due, resolved by the server: a UTC instant and its civil day; null once
+    // the event is resolved.
+    val reminder_due_at: String? = null,
+    val reminder_due_on: String? = null,
     val status: String,
     val completed_on: String? = null,
     val recurrence_interval: Int? = null,
@@ -2471,8 +2479,10 @@ data class DataQualityOut(
 data class EventCreate(
     val member_id: String,
     val event_type: String = "appointment",
+    val is_reminder: Boolean? = null,
     val scheduled_for: String, // YYYY-MM-DD
     val scheduled_time: String? = null, // HH:MM
+    val timezone: String? = null, // IANA zone of scheduled_time
     val title: String,
     val notes: String? = null,
     val location: String? = null,
@@ -4855,6 +4865,8 @@ data class JournalEntryOut(
     val record_ids: List<String> = emptyList(),
     val encrypted_text: String? = null,
     val author_user_id: String? = null,
+    // The entry's revision, sent back as [JournalEntryUpsert.expected_updated_at]. Opaque: never parsed.
+    val updated_at: String? = null,
 )
 
 // Author-only: open this person's journal to the family, or close it again. Sharing
@@ -4876,6 +4888,8 @@ data class JournalEntryUpsert(
     val tags: List<String> = emptyList(),
     val record_ids: List<String> = emptyList(),
     val encrypted_text: String? = null,
+    // The revision this save replaces; null = no entry was saved. A stale one is refused (409).
+    val expected_updated_at: String? = null,
 )
 
 // --- lifestyle: social history + weight goals -------------------------------------
@@ -5016,6 +5030,8 @@ data class ReportMeasurementItem(
     val measured_at: String,
     val value: Double? = null,
     val value2: Double? = null,
+    // False: another source supplies that day's total (ADR-0076). Null on an older server.
+    val counted_in_day_total: Boolean? = null,
 )
 
 data class ReportLabResultItem(
@@ -5436,6 +5452,8 @@ data class VoiceApplyRequest(
     // A sealed dictated note (the author's private journal): the `0x04` ciphertext a typed entry
     // carries, with `journal_text` left out. TWIN: web api.ts `sealVoiceJournalAction`.
     val encrypted_text: String? = null,
+    // The sealed text replaces the day's prose, so this names the entry it was built on.
+    val journal_expected_updated_at: String? = null,
     val symptom_kind: String? = null,
     val severity: Int? = null,
     val ongoing: Boolean? = null,

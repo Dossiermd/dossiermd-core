@@ -321,7 +321,7 @@ The ZIP has no encryption of its own. Anyone with the file can read every entry,
 - **Plaintext:** every entry.
 - **Ciphertext:** none.
 - **Key:** none in the file. The family DEK is used only while the archive is built.
-- **Code:** [`build_portable_archive`](gh:app/export/portable.py#L2310-L2507)
+- **Code:** [`build_portable_archive`](gh:app/export/portable.py#L2311-L2508)
 
 </Facts>
 
@@ -335,7 +335,7 @@ The archive's `index.html` is the page that starts the offline viewer: the commi
 - **Plaintext:** the page and the family name.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [`render_index_html`](gh:app/export/viewer.py#L169-L171), [where it is written](gh:app/export/portable.py#L2440)
+- **Code:** [`render_index_html`](gh:app/export/viewer.py#L171-L173), [where it is written](gh:app/export/portable.py#L2652)
 
 </Facts>
 
@@ -349,7 +349,7 @@ The archive's `README.md` is a plain-language guide: the family name and export 
 - **Plaintext:** all of it.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [`_render_readme`](gh:app/export/portable.py#L5196-L5254)
+- **Code:** [`_render_readme`](gh:app/export/portable.py#L5200-L5258)
 
 </Facts>
 
@@ -363,7 +363,7 @@ The archive's `manifest.json` describes the archive: `format` (`dossiermd.archiv
 - **Plaintext:** all of it.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [`_build_manifest`](gh:app/export/portable.py#L2727-L2784), [where it is written](gh:app/export/portable.py#L2438)
+- **Code:** [`_build_manifest`](gh:app/export/portable.py#L2728-L2785), [where it is written](gh:app/export/portable.py#L2439)
 
 </Facts>
 
@@ -377,7 +377,7 @@ The archive's `data/` folder is the canonical copy of the family's data: `family
 - **Plaintext:** every row.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [`_DATA_KEYS`](gh:app/export/portable.py#L2508), [where they are written](gh:app/export/portable.py#L2442-L2444)
+- **Code:** [`_DATA_KEYS`](gh:app/export/portable.py#L2509), [where they are written](gh:app/export/portable.py#L2443-L2445)
 
 </Facts>
 
@@ -419,7 +419,7 @@ The archive's `meal-photos/` folder holds the photographs of logged meals, decry
 - **Plaintext:** the photo.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [the meal photos](gh:app/export/portable.py#L1789-L1798)
+- **Code:** [the meal photos](gh:app/export/portable.py#L1790-L1799)
 
 </Facts>
 
@@ -433,7 +433,7 @@ The archive's `fhir/bundle.json` is an HL7 FHIR R4 `Bundle` of the family's peop
 - **Plaintext:** all of it.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [where it is written](gh:app/export/portable.py#L2445-L2457), [`to_bundle`](gh:app/export/fhir.py#L160)
+- **Code:** [where it is written](gh:app/export/portable.py#L2446-L2458), [`to_bundle`](gh:app/export/fhir.py#L160)
 
 </Facts>
 
@@ -447,7 +447,7 @@ The archive's viewer app is `viewer/app.js`, `viewer/app.css`, `viewer/viewer-ma
 - **Plaintext:** the code.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [the bundle files](gh:app/export/viewer.py#L643-L646), [`app/export/viewer_assets/`](gh:app/export/viewer_assets/)
+- **Code:** [the bundle files](gh:app/export/viewer.py#L658-L661), [`app/export/viewer_assets/`](gh:app/export/viewer_assets/)
 
 </Facts>
 
@@ -461,7 +461,7 @@ The archive's `viewer/data/<dataset>-NNN.js` files are a second copy of the data
 - **Plaintext:** every row.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [`_statement`](gh:app/export/viewer.py#L485-L498), [`_shard_rows`](gh:app/export/viewer.py#L500), [`iter_viewer_payload`](gh:app/export/viewer.py#L618-L708)
+- **Code:** [`_statement`](gh:app/export/viewer.py#L500-L513), [`_shard_rows`](gh:app/export/viewer.py#L515), [`iter_viewer_payload`](gh:app/export/viewer.py#L633-L723)
 
 </Facts>
 
@@ -475,7 +475,7 @@ The archive's `viewer/data/boot.js` carries the manifest, the requester's featur
 - **Plaintext:** all of it.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [the boot file](gh:app/export/viewer.py#L686-L708)
+- **Code:** [the boot file](gh:app/export/viewer.py#L701-L723)
 
 </Facts>
 

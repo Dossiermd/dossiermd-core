@@ -5,7 +5,7 @@ An owner's device makes the new keys and seals them for every member who holds t
 one transaction, holding both sets of keys only in memory. Until it commits nothing has changed,
 so whatever goes wrong leaves the family on its old keys and the owner starts again.
 
-    pending --claim--> running --one commit--> done --clean-up--> done, no stale_refs
+    pending --claim--> running --one commit--> done
        \\------------------\\--------------> failed (``error`` is one of ERRORS)
 
 Nothing is retried by itself except waiting for a backup capture to finish: the new recovery
@@ -39,7 +39,6 @@ from app.security.rotation import (
     delete_blob_refs,
     rotate_tno_family_keys,
     take_new_blob_refs,
-    take_stale_blob_refs,
 )
 from app.security.vault_grant import VaultKeyBundle
 from app.security.worker_ticket import (
@@ -171,7 +170,7 @@ async def run_key_change(
     redis: Any | None,
 ) -> None:
     """Claim a pending attempt and carry it out. Every failure but a running backup ends it."""
-    # A capture lists the files this deletes afterwards, so the lock covers the clean-up too.
+    # A capture that is running still lists the files this replaces.
     async with backup_capture_lock(db.SessionLocal.kw["bind"], shared=True) as held:
         if not held:
             raise KeyChangeBusy()
@@ -202,7 +201,7 @@ async def run_key_change(
         if error is None:
             if reindex_ticket is not None:
                 await _queue_reindex(redis, family_id, reindex_ticket)
-            await _clean_up(family_id, attempt_id)
+            await _purge_holds(family_id)
             for fid in (family_id, *other_families):
                 await publish_change(redis, fid, "notifications")
 
@@ -273,8 +272,8 @@ async def _change(
                     written = take_new_blob_refs(session)
                     others = await _notify(session, family_id, attempt_id)
                     row.status, row.status_at, row.payload = "done", _now(), None
-                    # With the change itself: a crash after this commit still leaves the list.
-                    row.stale_refs = take_stale_blob_refs(session)
+                    # A 72-hour hold started before the change carries the old keys.
+                    row.holds_to_purge = True
                     await session.commit()
                 except BaseException:
                     await session.rollback()
@@ -399,35 +398,23 @@ def _failed(which: Any, family_id: uuid.UUID, error: str) -> Any:
     )
 
 
-async def _clean_up(family_id: uuid.UUID, attempt_id: uuid.UUID) -> None:
-    """Delete what the old keys still open outside the database. Repeatable: the sweep runs it
-    again until it has worked. The caller holds the backup lock."""
+async def _purge_holds(family_id: uuid.UUID) -> None:
+    """Purge the recovery holds that carry the old keys. Repeatable: the sweep runs it again until
+    it has worked."""
     from app.services.recovery_hsm_client import get_recovery_hsm_client
 
-    async with db.SessionLocal() as session:
-        refs = await session.scalar(
-            select(FamilyKeyChange.stale_refs).where(
-                FamilyKeyChange.family_id == family_id,
-                FamilyKeyChange.attempt_id == attempt_id,
-                FamilyKeyChange.status == "done",
-            )
+    try:
+        await get_recovery_hsm_client().purge_family_holds(family_id)
+    except Exception as exc:  # noqa: BLE001 — the change itself stands; the sweep retries
+        logger.warning(
+            "key change hold purge deferred family=%s error=%s", family_id, type(exc).__name__
         )
-        if refs is None:
-            return
-        await session.commit()
-        try:
-            left = await delete_blob_refs(refs)
-            # A 72-hour hold started before the change carries the old keys.
-            await get_recovery_hsm_client().purge_family_holds(family_id)
-        except Exception as exc:  # noqa: BLE001 — the change itself stands; the sweep retries
-            logger.warning(
-                "key change clean-up deferred family=%s error=%s", family_id, type(exc).__name__
-            )
-            return
+        return
+    async with db.SessionLocal() as session:
         await session.execute(
             update(FamilyKeyChange)
-            .where(FamilyKeyChange.family_id == family_id, FamilyKeyChange.attempt_id == attempt_id)
-            .values(stale_refs=left or None)
+            .where(FamilyKeyChange.family_id == family_id)
+            .values(holds_to_purge=False)
         )
         await session.commit()
 
@@ -438,8 +425,8 @@ async def _clear_tickets(redis: Any | None, attempt_id: uuid.UUID) -> None:
 
 
 async def sweep_key_changes() -> int:
-    """End what a stopped process left behind, and finish clean-ups. Returns how many rows it
-    looked at."""
+    """End what a stopped process left behind, and purge recovery holds that are still there.
+    Returns how many attempts it looked at."""
     now = _now()
     expired = now - datetime.timedelta(seconds=VAULT_TICKET_TTL_SECONDS)
     async with db.SessionLocal() as session:
@@ -453,16 +440,17 @@ async def sweep_key_changes() -> int:
                         (FamilyKeyChange.status == "running")
                         & (FamilyKeyChange.status_at < now - _STARTED_GRACE)
                     )
-                    | ((FamilyKeyChange.status == "done") & FamilyKeyChange.stale_refs.is_not(None))
                 )
             )
         ).all()
+        holds = (
+            await session.scalars(
+                select(FamilyKeyChange.family_id).where(FamilyKeyChange.holds_to_purge.is_(True))
+            )
+        ).all()
+    for family_id in holds:
+        await _purge_holds(family_id)
     for family_id, attempt_id, status in rows:
-        if status == "done":
-            async with backup_capture_lock(db.SessionLocal.kw["bind"], shared=True) as held:
-                if held:
-                    await _clean_up(family_id, attempt_id)
-            continue
         async with db.SessionLocal() as session:
             # The job holds the family lock until its commit, so a free lock on a running
             # attempt means nobody is working on it.

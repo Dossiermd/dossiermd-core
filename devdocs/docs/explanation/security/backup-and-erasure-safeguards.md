@@ -106,7 +106,7 @@ Side effects that leave the database (deleting stored files, cancelling a subscr
 
 ### The worker sweep
 
-A worker job runs every minute, claims due requests and deletes the remaining rows and files in bounded batches with checkpoints. The life cycle of a request is shown below ([`run_due_erasures`](gh:app/services/erasure/engine.py#L112)).
+A worker job runs every minute, claims due requests and deletes the remaining rows and files table by table, committing its progress after each one. A request whose worker has stopped for ten minutes is given to another worker (a worker that still runs but finishes no table gets an hour more), and the first one can then no longer write to it. The life cycle of a request is shown below ([`run_due_erasures`](gh:app/services/erasure/engine.py#L296)).
 
 ```mermaid
 stateDiagram-v2
@@ -122,7 +122,7 @@ stateDiagram-v2
   completed --> [*]
 ```
 
-In words: a failed attempt waits with exponential backoff, starting at one minute and doubling to a cap of 60 minutes ([`backoff`](gh:app/services/erasure/outbox.py#L60-L61)). After 12 failures the request is `stuck` and visible to operators, who can retry it from the operator console after a step-up check. A claim whose heartbeat is more than 10 minutes old is taken over by another worker. Queued side effects follow the same backoff and stop after 12 failures. Errors are stored as the exception class and a fixed message, at most 200 characters, never with names, emails or health content.
+In words: a failed attempt waits with exponential backoff, starting at one minute and doubling to a cap of 60 minutes ([`backoff`](gh:app/services/erasure/outbox.py#L60-L61)). After 12 failures in a row that deleted nothing, the request is `stuck` and visible to operators, who can retry it from the operator console after a step-up check. A claim whose heartbeat is more than 10 minutes old is taken over by another worker. Queued side effects follow the same backoff and stop after 12 failures. Errors are stored as the exception class and a fixed message, at most 200 characters, never with names, emails or health content.
 
 ### The permanent record and the ledger
 

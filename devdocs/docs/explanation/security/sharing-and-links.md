@@ -37,7 +37,7 @@ owner's password in such a family (see [account recovery](authentication-and-ses
 
 In a zero-standing-key family the server refuses journal text for a person with a login unless
 the client has already encrypted it
-([`app/api/journal.py`](gh:app/api/journal.py#L158-L165)), and an OPAQUE account recovers as
+([`app/api/journal.py`](gh:app/api/journal.py#L173-L180)), and an OPAQUE account recovers as
 described in [recovery under OPAQUE](authentication-and-sessions.md#recovery-under-opaque). The
 mood and factors of an entry stay under the family's private-slot key, which a restore with the
 phrase can read.
@@ -226,7 +226,7 @@ The single exception is an emergency release. In a family with a server-held key
 password, and when its grant says `include_private` it carries the person's private records and
 documents; private lab results, medications and cycle data stay out
 ([`resolve_request`](gh:app/services/breakglass.py#L522-L532),
-[`report_share.py`](gh:app/services/report_share.py#L878-L888)). Each grant defaults to leaving
+[`report_share.py`](gh:app/services/report_share.py#L924-L934)). Each grant defaults to leaving
 private items out, and for a person with their own login only that person can opt them in. Every
 request puts a notice in the owner family's notifications, and nothing is released before the
 grant's veto window ends. The window is set per grant, from 0 to 168 hours (24 by default); a
