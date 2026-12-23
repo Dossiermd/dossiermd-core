@@ -59,7 +59,7 @@ struct RecoveryWaitingNotice: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .padding(12)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Color.brandMuted.opacity(0.5)))
+                .background(RoundedRectangle(cornerRadius: 10).fill(Cover.raised))
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("recovery.signin")
             }
@@ -164,8 +164,8 @@ struct RecoveryEscrowScreen: View {
                         MutedText(RECOVERY_ESCROW_COPY.start_unconfirmed)
                             .accessibilityIdentifier("recovery.unconfirmed")
                     }
-                    // A new reset link is requested from the sign-in screen (its "Email me a new
-                    // reset link"); web links to /forgot.
+                    // A new reset link is requested from the sign-in screen (its "Forgot
+                    // password?"); web links to /forgot.
                     Button(RESET_NEW_LINK) { onClose() }
                     Button(RECOVERY_ESCROW_COPY.help_link) { helpOpen = true }
                 }

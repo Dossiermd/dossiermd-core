@@ -20,16 +20,9 @@ struct SecureInput: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(Color.brandMutedFg)
+        FieldChrome(label: label) {
             SecureField(label, text: $text)
                 .keyboardType(keyboard)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(RoundedRectangle(cornerRadius: 12).fill(Color.brandCard))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.brandBorder, lineWidth: 1))
         }
     }
 }
@@ -78,6 +71,7 @@ struct ScreenColumn<Content: View>: View {
     var eyebrow: String? = nil
     var focusTitle = false
     @ViewBuilder let content: Content
+    @Environment(\.onCover) private var onCover
 
     init(_ title: String, eyebrow: String? = nil, focusTitle: Bool = false, @ViewBuilder content: () -> Content) {
         self.title = title
@@ -96,7 +90,7 @@ struct ScreenColumn<Content: View>: View {
                 .padding(16)
             }
         }
-        .background(Color.brandBackground)
+        .background(onCover ? Color.clear : Color.brandBackground)
     }
 }
 
@@ -634,17 +628,19 @@ struct ExpandSection<Content: View>: View {
 private struct FieldChrome<Input: View>: View {
     let label: String
     @ViewBuilder let input: Input
+    @Environment(\.onCover) private var onCover
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: onCover ? 6 : 4) {
             Text(label)
-                .font(.caption)
-                .foregroundStyle(Color.brandMutedFg)
+                .font(onCover ? .subheadline.weight(.semibold) : .caption)
+                .foregroundStyle(onCover ? Cover.paper : Color.brandMutedFg)
             input
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
-                .background(RoundedRectangle(cornerRadius: 12).fill(Color.brandCard))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.brandBorder, lineWidth: 1))
+                .frame(minHeight: onCover ? 56 : nil)
+                .background(RoundedRectangle(cornerRadius: 12).fill(onCover ? Cover.raised : Color.brandCard))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(onCover ? Cover.cream.opacity(0.46) : Color.brandBorder, lineWidth: 1))
         }
     }
 }

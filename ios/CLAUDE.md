@@ -185,6 +185,10 @@ neutral copy neutral. A dose still waiting for its time keeps its sound and bann
 
 Twin: Android `data/DossierMDRepository.kt` / `security/VaultCustody.kt`, web `lib/vaultCustody.ts`.
 
+- **Sign-in** is `LoginScreen` (`App/AppRoot.swift`): one form that fits a phone, and one short screen
+  per other step (`Screens/SignInSteps.swift`, all in the `AuthStep` frame). It, sign-up and the reset
+  screen are drawn on `signInCover()` (`UI/SignInCover.swift`), the homepage's deep green in both
+  themes. A new way in gets its own step, never another block on the form.
 - **Pin check on every sign-in round.** `MainViewModel.serverKeysVerified` runs before login,
   sign-up, the TOTP step and the passkey step send anything: an unpinned server asks for first-use
   confirmation (the alert in `App/AppRoot.swift`), a mismatch is a hard refusal with no way to

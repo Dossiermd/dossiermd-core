@@ -180,7 +180,7 @@ one. `web/src/index.css` and `admin/src/index.css` set them for `.dark` (and web
 | Operator console sign-in | `admin/src/pages/LoginPage.tsx` | Boxed D above "Operator console" | 40 px |
 | Archive viewer header | `viewer/src/shell/Shell.tsx` | Boxed D beside the family's name | 36 px |
 | Android sign-in | `ui/AuthScreens.kt` (`LoginScreen`) | Boxed D beside "DossierMD", on the deep green cover | 40 dp |
-| iOS sign-in | `App/AppRoot.swift` | Boxed D above "DossierMD" | 64 pt |
+| iOS sign-in | `App/AppRoot.swift` (`LoginScreen`) | Boxed D, reversed, beside "DossierMD" on the deep green cover | 40 pt |
 
 Icons are files, not components. `build_brand.py` writes all of them, so never hand-edit one:
 

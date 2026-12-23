@@ -41,13 +41,63 @@ import SwiftUI
         defer { host.close() }
         try await host.waitFor { !host.fields.isEmpty }
         try await host.paste("person@example.test", into: host.field("Email"))
-        try await host.activate("Email me a new reset link")
+        try await host.activate("Forgot password?")
+        // The step keeps the address typed on the form.
+        try await host.waitFor { host.fields.contains { $0.text == "person@example.test" } }
+        try await host.activate("Send reset link")
         try await host.waitFor {
             host.accessibleObjects.contains { $0.accessibilityLabel == "DossierMD didn't answer in time. Try again." }
         }
         XCTAssertEqual(try host.field("Email").text, "person@example.test")
         XCTAssertEqual(AuthStubURLProtocol.count(pathSuffix: "/auth/request-reset"), 1)
         XCTAssertFalse(host.accessibleObjects.contains { $0.accessibilityLabel?.hasPrefix("If that email has an account") == true })
+        XCTAssertFalse(tokens.hasSession())
+    }
+
+    // TWIN: Android LoginRecoveryParityTest + AuthRedesignTest: every way in is reachable, and Back returns.
+    func testEveryOtherWayInHasItsOwnStep() async throws {
+        let tokens = TokenStore(); tokens.clear()
+        defer { tokens.clear(); AuthStubURLProtocol.reset() }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [AuthStubURLProtocol.self]
+        let api = ApiService(tokens: tokens, session: URLSession(configuration: configuration),
+                             baseURL: { URL(string: "https://example.test/")! })
+        let vm = MainViewModel(repo: DossierMDRepository(api: api, tokens: tokens), startBackgroundWork: false)
+        AuthStubURLProtocol.reset()
+        AuthStubURLProtocol.respond { _ in .init(status: 202, contentType: "application/json", body: "") }
+        let host = DecimalFormHost(LoginScreen().environmentObject(vm))
+        defer { host.close() }
+        func shows(_ label: String) -> Bool { host.accessibleObjects.contains { $0.accessibilityLabel == label } }
+
+        try await host.waitFor { shows("Your health. In one record.") }
+        try await host.paste("person@example.test", into: host.field("Email"))
+        try await host.activate(OTHER_WAYS_TO_SIGN_IN)
+        try await host.activate(GET_SIGNIN_CODE)
+        try await host.activate("Send code")
+        try await host.waitFor { shows(SIGNIN_CODE_SENT) }
+        XCTAssertEqual(AuthStubURLProtocol.count(pathSuffix: "/auth/signin-link/request"), 1)
+        // Correcting the address keeps the typed code.
+        try await host.paste("ABCDE", into: host.field("Sign-in code"))
+        try await host.paste("person2@example.test", into: host.field("Email"))
+        XCTAssertEqual(try host.field("Sign-in code").text, "ABCDE")
+        try await host.activate("Back")
+
+        try await host.activate(OTHER_WAYS_TO_SIGN_IN)
+        try await host.activate(USE_RECOVERY_PHRASE)
+        try await host.waitFor { shows("Continue in browser") }
+        try await host.activate("Back")
+
+        try await host.activate(OTHER_WAYS_TO_SIGN_IN)
+        try await host.activate(USE_SECRET_KEY)
+        try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "Secret Key (strict mode)" || $0.placeholder == "Secret Key (strict mode)" } }
+
+        try await host.activate("Forgot password?")
+        try await host.activate(PASTE_RESET_LINK)
+        try await host.waitFor { shows(RESET_USE_LINK) }
+        try await host.activate("Back")
+        try await host.activate("Back")
+        try await host.waitFor { shows("Your health. In one record.") }
+        XCTAssertEqual(try host.field("Email").text, "person2@example.test")
         XCTAssertFalse(tokens.hasSession())
     }
 

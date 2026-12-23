@@ -293,9 +293,9 @@ def test_native_security_cards_explain_service_access(path: str):
     assert "check your recovery phrase" in source
 
 
-def test_ios_footer_has_truthful_visible_copy_and_accessible_explanation():
+def test_ios_server_step_has_truthful_visible_copy_and_accessible_explanation():
     source = normalise_source(
-        (ROOT / "ios/DossierMD/App/AppRoot.swift").read_text(encoding="utf-8")
+        (ROOT / "ios/DossierMD/Screens/OwnServerSheet.swift").read_text(encoding="utf-8")
     )
     assert 'text("encrypted with a key unique to your family")' in source
     assert f'.accessibilityhint("{SERVICE_EXPLANATION.casefold()}")' in source
