@@ -13,14 +13,15 @@ interface Job {
 
 // Far longer than any capped image takes, so one stuck file can't hold up every later one. It
 // counts only once the worker has loaded: a slow connection is not a stuck file.
-const DRAW_TIMEOUT_MS = 30_000;
+// Counted in one-second ticks, so time the device spends asleep isn't taken for drawing.
+const DRAW_LIMIT_SECONDS = 30;
 
 // undefined = not started yet, null = this browser can't run it.
 let worker: Worker | null | undefined;
 let ready = false;
 let drawing: Job | null = null;
 let queue: Job[] = [];
-let timer: ReturnType<typeof setTimeout> | undefined;
+let timer: ReturnType<typeof setInterval> | undefined;
 
 const renderInPage = async (file: Blob) => renderDicomToPng(await file.arrayBuffer());
 
@@ -38,14 +39,17 @@ function drawNext() {
 }
 
 function startTimer(job: Job) {
-  timer = setTimeout(() => {
+  let seconds = 0;
+  timer = setInterval(() => {
+    if (++seconds < DRAW_LIMIT_SECONDS) return;
+    clearInterval(timer);
     worker?.terminate();
     drawing = null;
     job.reject(new Error("Drawing the scan took too long"));
     worker = startWorker();
     if (worker) setTimeout(drawNext); // after the caller has dropped a second try of this file
     else drawRestInPage();
-  }, DRAW_TIMEOUT_MS);
+  }, 1000);
 }
 
 function drawRestInPage() {
@@ -67,14 +71,14 @@ function startWorker(): Worker | null {
         if (drawing) startTimer(drawing);
         return;
       }
-      clearTimeout(timer);
+      clearInterval(timer);
       drawing?.resolve(ev.data);
       drawing = null;
       drawNext();
     };
     // The worker answers null for a file it can't draw, so an error means it could not run at all.
     started.onerror = () => {
-      clearTimeout(timer);
+      clearInterval(timer);
       started.terminate();
       worker = null;
       drawRestInPage();

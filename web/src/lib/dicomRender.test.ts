@@ -81,6 +81,26 @@ it("gives up on a stuck file and draws the next in a new worker", async () => {
   }
 });
 
+it("does not take time asleep for a stuck drawing", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal("Worker", FakeWorker);
+    vi.stubGlobal("OffscreenCanvas", class {});
+    const { renderDicom } = await import("./dicomRender");
+    const image = new Blob(["a"]);
+    const drawn = renderDicom(image);
+    const [worker] = FakeWorker.made;
+    worker.onmessage({ data: "ready" });
+    vi.setSystemTime(Date.now() + 3_600_000);
+    await vi.advanceTimersToNextTimerAsync(); // the first timer to fire on waking
+    expect(worker.terminate).not.toHaveBeenCalled();
+    worker.onmessage({ data: image });
+    expect(await drawn).toBe(image);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("never draws a file whose second try is cancelled when the first gets stuck", async () => {
   vi.useFakeTimers();
   try {
