@@ -107,7 +107,11 @@ export function MeasurementSparklines({
   // heads the tiles, so it is kept up to date.
   const indexFallback = latestReadings.isError && !latestReadings.data
     && (!isBusy(latestReadings.error) || indexHeld());
-  const index = useQuery({ ...indexQuery, enabled: on && (source === "index" || indexFallback) });
+  const index = useQuery({
+    ...indexQuery,
+    enabled: on && (source === "index" || indexFallback),
+    refetchInterval: ({ state }) => !state.data && isBusy(state.error) ? busyRetryMs(state.error) : false,
+  });
   const bucketsDraw = !!drawn && tileBucketsDraw(drawn);
   const raw = useQuery({
     queryKey: tileRawKey(familyId, memberId),
@@ -137,12 +141,14 @@ export function MeasurementSparklines({
 
   // With neither the newest readings nor an index, the lines stay and each figure says it is
   // unavailable. Counted, because the next try clears the read's error.
-  const headlineRefused = source === "buckets" && !latestReadings.data && !index.data?.readings.length
-    && latestReadings.errorUpdateCount > 0;
+  const headlineRefused = !index.data?.readings.length && (source === "buckets"
+    ? !latestReadings.data && latestReadings.errorUpdateCount > 0
+    : bucketsDraw && !index.data && index.errorUpdateCount > 0);
   // The readings that head bucket lines. Null: the tiles are drawn from readings alone.
   const heads = source === "buckets" && latestReadings.data ? latestReadings.data
     : headlineRefused ? lastBucketPerSeries(drawn?.days ?? [])
-      : bucketsDraw && index.data?.complete === false ? index.data.readings : null;
+      // Without the buckets or the raw window, a dense series still has its latest figure.
+      : index.data?.complete === false && (bucketsDraw || (raw.isError && !raw.data)) ? index.data.readings : null;
   const all = heads ? [] : (index.data?.complete ? index.data.readings : raw.data) ?? [];
   const groups = new Map<string, Measurement[]>();
   for (const m of all) {
@@ -159,7 +165,7 @@ export function MeasurementSparklines({
     const checkedLatest = headlineRefused ? null
       : unit === null ? measurementForComputation(row) : measurementForDisplay(row, unit);
     const latest = checkedLatest ?? row;
-    const { values, count, excluded } = bucketTileLine(drawn?.days ?? [], row, { cutoffMs: cutoff, unit });
+    const { values, count, excluded } = bucketTileLine(bucketsDraw ? drawn.days : [], row, { cutoffMs: cutoff, unit });
     // A UTC bucket is not the person's day, so the headline waits for the account-day summary.
     const accountDayTotal = isCumulativeMetric(latest.metric_type, latest.custom_metric);
     return {

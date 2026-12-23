@@ -546,6 +546,37 @@ describe("MeasurementSparklines over rollup buckets", () => {
     expect(listRaw).toHaveBeenCalledTimes(1);
   });
 
+  it("still shows each latest figure when neither the buckets nor the raw window answer", async () => {
+    vi.spyOn(api, "listMeasurements").mockRejectedValue(new ApiError(422, "too large", { code: "raw_window_too_large" }));
+    renderBuckets({
+      days: [bucket("weight", "kg"), bucket("weight", "kg", { day: "2026-09-02" })], coverage: { ...covered, complete: false },
+      index: [reading("weight", "kg", 71.5, { id: "older", measured_at: new Date(Date.now() - 60_000).toISOString() }), reading("weight", "kg", 72.5)],
+      complete: false,
+    });
+
+    expect(await screen.findByText("72.5")).toBeTruthy();
+    // Buckets that cannot be trusted draw nothing.
+    expect(document.querySelector("svg polyline")).toBeNull();
+  });
+
+  it("keeps a sparse person's lines while a busy server refuses the index, and asks again", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(api, "getMeasurementIndex").mockRejectedValue(new ApiError(429, "refused"));
+      const { listRaw, readIndex } = renderBuckets({ days: [bucket("weight", "kg", { count: 3 })] });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(screen.getByText("Weight")).toBeTruthy();
+      expect(screen.getByText("Latest reading unavailable")).toBeTruthy();
+      expect(listRaw).not.toHaveBeenCalled();
+
+      readIndex.mockResolvedValue({ complete: true, readings: [reading("weight", "kg", 72.5)] });
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_100); });
+      expect(screen.getByText("72.5")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps its tiles when a refresh of the buckets fails", async () => {
     const { qc, listRaw, readIndex } = renderBuckets({ days: [bucket("weight", "kg")], latest: [reading("weight", "kg", 71.5)] });
     vi.spyOn(api, "getMeasurementsDaily").mockRejectedValue(new NetworkError("timed out"));

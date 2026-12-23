@@ -349,8 +349,10 @@ export function MeasurementsPage() {
   });
   // An empty bounded window cannot establish history when the all-time probe failed.
   // TWIN: Android/iOS MeasurementsScreen probe failure guards.
-  const historyFailed = measurements.isError || recentQuery.isError || !!chart.error;
-  const historyBudget = readBudgetErrorMessage(chart.error) ?? readBudgetErrorMessage(measurements.error)
+  // A failed refresh of the index keeps the one on screen.
+  const indexError = measurements.data ? null : measurements.error;
+  const historyFailed = !!indexError || recentQuery.isError || !!chart.error;
+  const historyBudget = readBudgetErrorMessage(chart.error) ?? readBudgetErrorMessage(indexError)
     ?? readBudgetErrorMessage(recentQuery.error);
   const recent = (recentQuery.data ?? [])
     .filter((m) => seriesKey(m) === activeKey)
@@ -403,7 +405,7 @@ export function MeasurementsPage() {
   // answered — a reading logged while the page is open must not snap the window back to 14D.
   const fittedFor = useRef<string | null>(null);
   const fitScope = `${activeMember}|${activeKey}`;
-  const fitReady = measurements.isSuccess && recentQuery.isSuccess && !historyFailed;
+  const fitReady = !!measurements.data && recentQuery.isSuccess && !historyFailed;
   useEffect(() => {
     if (rangePicked || !fitReady || fittedFor.current === fitScope) return;
     fittedFor.current = fitScope;

@@ -552,6 +552,18 @@ it("does not show no readings when the index failed but the selected series is e
   expect(await screen.findByText("Could not load measurement history")).toBeTruthy();
   expect(screen.queryByText("No readings for this metric")).toBeNull();
 });
+
+it("keeps the chart on screen when a refresh of the index is refused", async () => {
+  const rows = Array.from({ length: 6 }, (_, i) => reading(i, i + 1));
+  serve(rows, { failure: "index" });
+  const qc = renderSeries(rows);
+  await chartLabel();
+  await act(async () => { await qc.refetchQueries({ queryKey: ["measurements", "fam_demo", "mem_self"], exact: true }); });
+  expect(qc.getQueryState(["measurements", "fam_demo", "mem_self"])?.status).toBe("error");
+  expect(await chartLabel()).toBeTruthy();
+  expect(screen.queryByText("Could not load measurement history")).toBeNull();
+});
+
 const DISCLAIMER = /Categories and reference ranges/;
 
 describe("MeasurementsPage sparse series", () => {

@@ -48,7 +48,6 @@ from app.services.measurement import (
     _utc_us,
     decrypt_measurement,
     explode_chunk,
-    measurement_candidate_count,
     measurement_computation,
     read_series,
 )
@@ -80,15 +79,7 @@ async def measurement_index(
     *,
     start: datetime.datetime,
 ) -> MeasurementIndex:
-    count = await measurement_candidate_count(
-        session,
-        family_id=family_id,
-        member_id=member_id,
-        metric_type=None,
-        custom_metric=None,
-        start=start,
-        end=None,
-    )
+    count = await _count(session, family_id, member_id, start)
     if count == 0:
         return MeasurementIndex(complete=True, readings=[])
     complete = count <= COMPLETE_READINGS
@@ -111,6 +102,40 @@ async def measurement_index(
         reason=f"read the measurement index ({len(readings)} readings)",
     )
     return MeasurementIndex(complete=complete, readings=readings)
+
+
+async def _count(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    start: datetime.datetime,
+) -> int:
+    """At least the readings of the window. Every row is ranked below, so more rows than a raw
+    read takes are refused before that, and counted no further. Packed days are a row each."""
+    rows = (
+        select(Measurement.id)
+        .where(
+            Measurement.family_id == family_id,
+            Measurement.member_id == member_id,
+            Measurement.measured_at >= start,
+        )
+        .limit(RAW_READING_CAP + 1)
+        .subquery()
+    )
+    count = (await session.execute(select(func.count()).select_from(rows))).scalar_one()
+    if count > RAW_READING_CAP:
+        raise MeasurementReadTooLarge()
+    if await _chunks_available(session):
+        count += int(
+            (
+                await session.execute(
+                    _chunk_stmt(family_id, member_id, None, None, start, None).with_only_columns(
+                        func.coalesce(func.sum(MeasurementChunk.count), 0)
+                    )
+                )
+            ).scalar_one()
+        )
+    return count
 
 
 def _read_in_full(metric_type: MetricType, custom_metric: str | None) -> bool:

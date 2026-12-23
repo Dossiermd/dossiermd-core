@@ -11,6 +11,7 @@ import datetime
 import os
 import random
 import uuid
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import delete
@@ -310,6 +311,15 @@ async def test_the_short_read_keeps_the_raw_read_limit(client, monkeypatch):
         f"/families/{family}/measurements/index", params={"member_id": member}, headers=_auth(token)
     )
     assert refused.status_code == 422, refused.text
+
+    # Too many rows are refused before any is ranked, though a dense series opens only a few.
+    ranked = AsyncMock()
+    monkeypatch.setattr(index_service, "_read_part", ranked)
+    refused = await client.get(
+        f"/families/{family}/measurements/index", params={"member_id": member}, headers=_auth(token)
+    )
+    assert refused.status_code == 422, refused.text
+    ranked.assert_not_awaited()
     assert refused.json()["detail"]["code"] == "raw_window_too_large"
 
 
