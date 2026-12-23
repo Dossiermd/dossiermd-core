@@ -38,7 +38,8 @@ internal fun CloseAccountDialog(repo: DossierMDRepository, onDismiss: () -> Unit
     var password by rememberUntilLock { "" }
     var totpCode by rememberUntilLock { "" }
     // Memory only. An unknown result re-sends this exact payload, never rebuilt from a fresh preview.
-    var submitted by remember { mutableStateOf<CloseAccountRequest?>(null) }
+    // It holds the password, so after a lock the person confirms again.
+    var submitted by rememberUntilLock<CloseAccountRequest?> { null }
     var submittedMembership by remember { mutableStateOf<Any?>(null) }
     var reviewError by remember { mutableStateOf<String?>(null) }
     val loaded = preview?.getOrNull()

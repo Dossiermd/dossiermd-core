@@ -199,7 +199,7 @@ fun AllEntriesScreen(vm: MainViewModel, session: Session, onNavigate: (String) -
     val scope = listOf(vm.repo, memberId, session.activeFamilyId, session.me.id, session.selfMemberId, session.featureFlags, session.me.hidden_features, days, limit, today, displayZone())
     var feed by remember(scope) { mutableStateOf<EntryFeed?>(null) }
     var loading by remember(scope) { mutableStateOf(true) }
-    LaunchedEffect(scope, refresh, pending) {
+    LaunchedEffect(scope, refresh, pending, OfflineState.recoveryVersion) {
         loading = true
         try {
             HiddenShell.awaitShown()

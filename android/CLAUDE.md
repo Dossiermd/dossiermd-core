@@ -546,8 +546,10 @@ twins. Read `data/TokenStore.kt` before changing any of it.
   - A dialog, sheet or menu is a window above the lock screen: use the same-named wrappers in
     `ui/design/AppWindows.kt`, never the androidx originals (`check_kotlin_sources.py` refuses them).
   - Typed text, drafts and retry keys are keyed on `tokens.formEpoch`, which an app lock does not
-    move. A typed password or code and a shown-once secret use `rememberUntilLock`; sign-in codes and
-    step-up receipts are keyed on `sessionGeneration(repo)`. Neither waits behind the lock.
+    move. A typed password or code uses `rememberUntilLock`, and sign-in codes and step-up receipts are
+    keyed on `sessionGeneration(repo)`: neither waits behind the lock. A result that is shown once
+    (a recovery phrase, an API key, an invite link) does wait, because it may be the only copy.
+    A warm unlock re-reads the mounted screens (`OfflineState.refreshAfterUnlock`).
   - A request from behind the lock fails with `AppLockedException`: not an outage, no vault answer.
     `boundedRead` waits for the unlock. A toast uses `showUnlessLocked()`, and an effect that uses up
     a pending route skips while `LocalAppLocked` is true. A picker result that sends something goes

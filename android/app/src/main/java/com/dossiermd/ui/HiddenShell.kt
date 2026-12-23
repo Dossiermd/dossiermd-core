@@ -96,9 +96,8 @@ internal fun sessionGeneration(repo: DossierMDRepository): Long? {
     return remember(repo, boundary) { repo.tokens.refreshOwner()?.generation }
 }
 
-/** State for a typed password or code, or for a secret that is shown once. It empties when the app
- *  locks; everything else typed waits behind the lock. An answer that arrives during the lock is kept
- *  for the unlock: it may hold the only copy of a new recovery phrase. */
+/** State for a typed password or code: it empties when the app locks. Everything else waits for the
+ *  unlock, also a result that is shown once: it may be the only copy of a new recovery phrase. */
 @Composable
 internal fun <T> rememberUntilLock(vararg keys: Any?, initial: () -> T): MutableState<T> {
     val state = remember(*keys) { mutableStateOf(initial()) }

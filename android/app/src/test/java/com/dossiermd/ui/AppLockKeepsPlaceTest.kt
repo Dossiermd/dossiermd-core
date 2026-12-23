@@ -11,10 +11,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -185,11 +190,13 @@ class AppLockKeepsPlaceTest {
             }
         }
         val before = compose.runSessionIo { vm.repo.loadSession(refreshVault = false) }.sessionEpoch
+        val sweep = OfflineState.recoveryVersion
         lock(vm)
         compose.runOnIdle { vm.unlockWithPin(PIN) }
         compose.waitForSessionCondition(30_000) { !vm.locked && !vm.unlocking }
         compose.waitForIdle()
         assertEquals("the page was built again", 1, places.size)
+        assertEquals("the screens show what they read before the lock", sweep + 1, OfflineState.recoveryVersion)
         // Forms and feature reads are keyed on this: a reload after the unlock must not reset them.
         assertEquals(before, compose.runSessionIo { vm.repo.loadSession(refreshVault = false) }.sessionEpoch)
     }
@@ -308,12 +315,12 @@ class AppLockKeepsPlaceTest {
         compose.onNode(hasSetTextAction() and hasText(typed)).assertExists()
     }
 
-    @Test fun aTypedPasswordGoesAtTheLockAndALateSecretWaitsForTheUnlock() {
+    @Test fun aTypedPasswordGoesAtTheLockAndAShownOnceResultWaits() {
         lateinit var answer: (String) -> Unit
         compose.setContent {
             LockableShell(hidden) {
                 var password by rememberUntilLock { "" }
-                var phrase by rememberUntilLock<String?> { null }
+                var phrase by remember { mutableStateOf<String?>(null) }
                 var note by remember { mutableStateOf("") }
                 answer = { phrase = it }
                 Column {
@@ -325,18 +332,54 @@ class AppLockKeepsPlaceTest {
         }
         compose.onNode(hasText("Password") and hasSetTextAction()).performTextReplacement("correct horse")
         compose.onNode(hasText("Note") and hasSetTextAction()).performTextReplacement(typed)
-        compose.runOnIdle { answer("shown before the lock") }
-        compose.onNodeWithText("shown before the lock").assertExists()
 
         compose.runOnIdle { hidden = true }
         compose.waitForIdle()
-        for (gone in listOf("correct horse", "shown before the lock"))
-            assertEquals("$gone waited behind the lock", 0,
-                compose.onAllNodesWithText(gone, useUnmergedTree = true).fetchSemanticsNodes().size)
         compose.runOnIdle { answer("arrived during the lock") }
 
         compose.runOnIdle { hidden = false }
         compose.onNodeWithText("arrived during the lock").assertExists()
+        compose.onNode(hasText("Password") and hasSetTextAction()).assert(hasText("correct horse").not())
+        compose.onNode(hasSetTextAction() and hasText(typed)).assertExists()
+    }
+
+    @Test fun anExportStartedBeforeTheLockIsAskedForAgain() {
+        api.on("auth/2fa/status", """{"enabled":false}""")
+        val vm = compose.loggedInTestViewModel(repository())
+        compose.renderScreen { LockableShell(hidden) { DataExportScreen(vm, testSession()) } }
+        compose.awaitText("Download my archive")
+        val agreed = compose.onNodeWithContentDescription("I understand this exports", substring = true)
+        agreed.performScrollTo().performClick().assertIsOn()
+        compose.onNodeWithText("Protect with a passphrase (optional)").performScrollTo().performTextReplacement("archive-secret")
+        compose.onNodeWithText("Download my archive").performScrollTo().performClick()
+        compose.awaitText(RECENT_AUTH_TITLE)
+
+        compose.runOnIdle { hidden = true }
+        compose.waitForIdle()
+        compose.runOnIdle { hidden = false }
+        compose.waitForIdle()
+        assertEquals("a prompt for the locked session came back", 0,
+            compose.onAllNodesWithText(RECENT_AUTH_TITLE).fetchSemanticsNodes().size)
+        // The passphrase went at the lock, so one tap must not download an unprotected archive.
+        agreed.assertIsOff()
+        compose.onNodeWithText("Download my archive").assertIsNotEnabled()
+        assertFalse(api.requests.any { it == "GET $base/archive" })
+    }
+
+    @Test fun aTypedVoiceEntryIsThereAfterTheUnlock() {
+        val vm = compose.loggedInTestViewModel(repository())
+        vm.enablePinLock(PIN, DURESS)
+        compose.waitForSessionCondition(30_000) { vm.pinLockEnabled }
+        compose.renderScreen {
+            if (vm.locked) Text("DossierMD is locked")
+            LockableShell(vm.locked) { VoiceAssistant(vm.repo, testSession(), {}, initialMemberId = "mem-1") }
+        }
+        compose.awaitText("Type instead")
+        compose.onNodeWithText("Type instead").performClick()
+        compose.onNodeWithText("Type what to log").performScrollTo().performTextReplacement(typed)
+        lock(vm)
+        compose.runOnIdle { vm.unlockWithPin(PIN) }
+        compose.waitForSessionCondition(30_000) { !vm.locked && !vm.unlocking }
         compose.onNode(hasSetTextAction() and hasText(typed)).assertExists()
     }
 

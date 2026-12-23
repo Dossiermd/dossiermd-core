@@ -1415,8 +1415,9 @@ private fun DataPortabilityCard(
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     // Gate the export: the archive is the DECRYPTED health data of EVERYONE in this family
-    // (including relatives) leaving the encryption boundary.
-    var exportAck by remember { mutableStateOf(false) }
+    // (including relatives) leaving the encryption boundary. Asked again after a lock, which clears
+    // the passphrase: a protected export must not turn into a plain one.
+    var exportAck by rememberUntilLock { false }
     // Optional archive passphrase (Argon2id + AES-256-GCM outer wrapper). Blank = plain ZIP.
     var exportPassphrase by rememberUntilLock { "" }
     var importPassphrase by rememberUntilLock { "" }
@@ -2501,7 +2502,7 @@ internal fun TwoFactorSettings(repo: DossierMDRepository) {
     var password by rememberUntilLock { "" }
     // ↔ web lib/twoFactorRecovery.ts ↔ iOS UI/TwoFactorRecovery.swift: codes and generation live
     // only here, after the replacement session published.
-    var recovery by rememberUntilLock<RecoveryStep?> { null }
+    var recovery by remember { mutableStateOf<RecoveryStep?>(null) }
     var reissueCode by rememberUntilLock { "" }
     var acknowledging by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<String?>(null) }

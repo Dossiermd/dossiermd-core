@@ -68,7 +68,7 @@ fun ClaimGrantDialog(repo: DossierMDRepository, session: Session, familyId: Stri
         var login by remember { mutableStateOf("") }
         var password by rememberUntilLock { "" }
         var code by rememberUntilLock { "" }
-        var result by rememberUntilLock<ClaimGrantOut?> { null }
+        var result by remember { mutableStateOf<ClaimGrantOut?>(null) }
         var recipient by remember { mutableStateOf("") }
         var cancel by remember { mutableStateOf(false) }
         var message by remember { mutableStateOf<String?>(null) }

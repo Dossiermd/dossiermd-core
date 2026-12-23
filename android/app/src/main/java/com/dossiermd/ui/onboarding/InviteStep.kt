@@ -28,7 +28,6 @@ import com.dossiermd.ui.RecapItem
 import com.dossiermd.ui.SHARING_WRITE_DEADLINE_MS
 import com.dossiermd.ui.networkFormBlockReason
 import com.dossiermd.ui.rememberSharingAuth
-import com.dossiermd.ui.rememberUntilLock
 import com.dossiermd.ui.requestBody
 import com.dossiermd.ui.retryAction
 import com.dossiermd.ui.roleLabel
@@ -66,7 +65,7 @@ internal fun InviteStep(scope: FollowUpScope) {
     val write = requireNotNull(scope.write) { "InviteStep needs the wizard's write" }
     var email by remember { mutableStateOf("") }
     var role by remember { mutableStateOf(DEFAULT_INVITE_ROLE) }
-    var created by rememberUntilLock<InvitationOut?> { null }
+    var created by remember { mutableStateOf<InvitationOut?>(null) }
     SideEffect { scope.markDirty(created == null && inviteDirty(email, role)) }
     val locked = write.editsLocked
     // An invite hands records to someone else: the sharing step-up wraps it, as on the Users screen.

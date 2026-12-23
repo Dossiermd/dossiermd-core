@@ -3574,7 +3574,7 @@ private fun GiveLoginAccessDialog(
     val write = rememberCreateFormWrite(repo, familyId, "claim/$memberId")
     val sharing = rememberSharingAuth(repo, familyId)
     var email by remember { mutableStateOf("") }
-    var invite by rememberUntilLock<InvitationOut?> { null }
+    var invite by remember { mutableStateOf<InvitationOut?>(null) }
     // One Idempotency-Key for this dialog: a retry after a lost response replays the invite
     // rather than mailing (and seating) it twice.
 

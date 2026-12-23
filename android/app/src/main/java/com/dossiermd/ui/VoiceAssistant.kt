@@ -71,6 +71,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -154,10 +155,10 @@ fun VoiceAssistant(
     autoStart: Boolean = false,
     open: Boolean = true,
 ) {
-    val generation = sessionGeneration(repo)
-    var started by remember(repo, session.me.id, session.activeFamilyId, generation) { mutableStateOf(false) }
+    val login by repo.tokens.formEpoch.collectAsState()
+    var started by remember(repo, session.me.id, session.activeFamilyId, login) { mutableStateOf(false) }
     if (open) androidx.compose.runtime.SideEffect { started = true }
-    if (open || started) androidx.compose.runtime.key(repo, session.me.id, session.activeFamilyId, generation) {
+    if (open || started) androidx.compose.runtime.key(repo, session.me.id, session.activeFamilyId, login) {
         VoiceAssistantContent(repo, session, onDismiss, initialMemberId, today, autoStart, open)
     }
 }
@@ -366,21 +367,25 @@ private fun VoiceAssistantContent(
         level = 0f
     }
 
+    // The microphone never runs behind the app lock.
+    val locked = LocalAppLocked.current
+    LaunchedEffect(locked) { if (locked) cancelListening() }
+
     val audioLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        if (granted && open) startListening() else if (!granted) speechError = speechErrorMessage(ERR_INSUFFICIENT_PERMISSIONS, sdk)
+        if (granted && open && !HiddenShell.hidden) startListening() else if (!granted) speechError = speechErrorMessage(ERR_INSUFFICIENT_PERMISSIONS, sdk)
     }
 
     fun onMicTap() {
-        if (!open || OfflineState.offline || plan != RecognizerPlan.ON_DEVICE || parsing || applying || defaultMember == null) return
+        if (!open || HiddenShell.hidden || OfflineState.offline || plan != RecognizerPlan.ON_DEVICE || parsing || applying || defaultMember == null) return
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         if (granted) startListening() else audioLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
-    LaunchedEffect(open, plan, defaultMember) {
-        if (open && autoStart && !autoStarted && !parsed && saved == null && defaultMember != null && plan == RecognizerPlan.ON_DEVICE && !OfflineState.offline) {
+    LaunchedEffect(open, plan, defaultMember, locked) {
+        if (open && !locked && autoStart && !autoStarted && !parsed && saved == null && defaultMember != null && plan == RecognizerPlan.ON_DEVICE && !OfflineState.offline) {
             autoStarted = true
             onMicTap()
         }

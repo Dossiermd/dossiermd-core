@@ -72,8 +72,7 @@ fun MoveOutDialog(
     var keepConnected by remember { mutableStateOf(true) }
     var stays by remember { mutableStateOf("full_copy") }
     var bridgeMessage by remember { mutableStateOf<String?>(null) }
-    var phrase by rememberUntilLock<String?> { null }
-    var moved by remember { mutableStateOf(false) }
+    var phrase by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var password by rememberUntilLock { "" }
@@ -95,11 +94,6 @@ fun MoveOutDialog(
                 onDismiss()
             },
         )
-        return
-    }
-    // The app locked while the phrase was up: it is shown once, so all that is left is to finish.
-    if (moved) {
-        LaunchedEffect(Unit) { onMovedOut(); onDismiss() }
         return
     }
 
@@ -127,7 +121,6 @@ fun MoveOutDialog(
                         result.onSuccess {
                             bridgeMessage = bridgeRequestMessage(it.connection_id)
                             phrase = it.recovery_phrase
-                            moved = true
                         }
                             .onFailure { if (isActive) moveOutFailureMessage(it)?.let { message -> error = message } }
                     }

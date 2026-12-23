@@ -153,6 +153,9 @@ internal fun rememberSharingAuth(repo:DossierMDRepository,familyId:String,passke
 private fun RecentAuthHost(repo:DossierMDRepository,state:RecentAuthState,description:String,adapter:StepUpPasskeys) {
     val scope=rememberCoroutineScope();val now=authRetryNow()
     DisposableEffect(state){onDispose{state.dispose()}}
+    // A proof belongs to the unlocked session that asked for it, so a prompt does not outlive a lock.
+    val locked=LocalAppLocked.current
+    LaunchedEffect(state,locked){if(locked && state.pending!=null)state.cancel()}
     state.announcement?.let{Text(it,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})}
     if(state.pending!=null)RecentAuthDialog(state.factor,state.busy,state.retry.message("password",now) ?:state.retry.message("passkey",now) ?:state.error,
         !state.signinCode.busy && (state.signinCode.ready || state.retry.canRetry("password",now)),!state.signinCode.busy && (state.signinCode.ready || state.retry.canRetry("passkey",now)),

@@ -67,7 +67,7 @@ fun UsersScreen(
     val members by load(fid) { repo.api.members(fid) }
 
     var inviting by remember { mutableStateOf(false) }
-    var lastInvitation by rememberUntilLock<InvitationOut?>(fid) { null }
+    var lastInvitation by remember(fid) { mutableStateOf<InvitationOut?>(null) }
     var showToken by remember(fid) { mutableStateOf(false) }
     var rolesOpen by remember(fid) { mutableStateOf(false) }
     val sharing = rememberSharingAuth(repo, fid)

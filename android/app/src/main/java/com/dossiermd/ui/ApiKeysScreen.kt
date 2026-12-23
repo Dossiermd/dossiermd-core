@@ -538,8 +538,8 @@ class ApiKeyCreateWrites internal constructor(
         if (retired) { credentials.clear(); return }
         if (form.busy || owner?.busy == true || (owner?.ready != true && !retries.canRetry("create"))) return
         val generation = epoch
-        val sessionGeneration = repo.tokens.sessionOwnerGeneration()
-        fun current() = !retired && generation == epoch && sessionGeneration == repo.tokens.sessionOwnerGeneration()
+        val login = repo.tokens.formEpoch.value
+        fun current() = !retired && generation == epoch && login == repo.tokens.formEpoch.value
         // Snapshot one-use authority before launching. Composition teardown may clear its
         // entry state, but this ViewModel-owned write still owes the user its result.
         val proof = owner?.takeProof()

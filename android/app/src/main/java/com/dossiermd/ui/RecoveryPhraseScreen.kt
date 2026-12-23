@@ -79,7 +79,7 @@ internal fun ReissueRecoveryDialog(
     val retryNow = authRetryNow()
     val scope = rememberCoroutineScope()
     var password by rememberUntilLock { "" }
-    var phrase by rememberUntilLock<String?> { null }
+    var phrase by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 

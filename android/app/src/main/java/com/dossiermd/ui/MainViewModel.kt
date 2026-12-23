@@ -1804,6 +1804,7 @@ class MainViewModel(
         // The lock sealed the vault's read cache; the unlocked app may cache again.
         repo.unsealOfflineVaultPlaintext()
         locked = false
+        if (wasWarm) OfflineState.refreshAfterUnlock()
         updateWidgetLockDeadline(null)
         setError(null)
         unlocking = false
