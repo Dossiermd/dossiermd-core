@@ -1558,7 +1558,7 @@ async def _collect(
                 }
             )
 
-        from app.services.schedule import decrypt_event
+        from app.services.schedule import decrypt_event, is_reminder_event
 
         for ev in events:
             # Supplement reminders are a derived layer tied to a supplement; the
@@ -1582,6 +1582,7 @@ async def _collect(
                     ),
                     "exclude_from_processing": ev.exclude_from_processing,
                     "event_type": ev.event_type.value,
+                    "is_reminder": is_reminder_event(ev),
                     "metric_type": ev.metric_type.value if ev.metric_type else None,
                     "custom_metric": ev.custom_metric,
                     "scheduled_for": ev.scheduled_for.isoformat(),
@@ -4303,6 +4304,9 @@ async def apply_portable_import(
                 treatment_cycle_id=treatment_cycle_id,
                 exclude_from_processing=private,
                 event_type=EventType(ev["event_type"]),
+                is_reminder=(
+                    ev["event_type"] == EventType.other.value and bool(ev.get("is_reminder"))
+                ),
                 metric_type=_enum(MetricType, ev.get("metric_type")),
                 custom_metric=(
                     blind_if_strict(cipher, "custom_metric", raw_ev_cm) if raw_ev_cm else None

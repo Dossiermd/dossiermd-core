@@ -8,7 +8,9 @@ import com.google.gson.JsonParser
 import com.google.gson.JsonSyntaxException
 import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.*
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
@@ -32,7 +34,8 @@ class RecordExplanationTest {
         .addConverterFactory(GsonConverterFactory.create()).build().create(ApiService::class.java)
     private fun response(value: Any) = MockResponse().setBody(gson.toJson(value)).addHeader("Content-Type", "application/json")
     // DossierMD's own refusal is JSON (FastAPI); only that may evict a saved copy (OfflinePolicy.isApiRejection).
-    private fun denial(code: Int, detail: String = "denied") = MockResponse().setResponseCode(code).setBody("{\"detail\":\"$detail\"}").addHeader("Content-Type", "application/json")
+    // A 404 is an answer only with the explanation routes' own detail (explanationAnswered).
+    private fun denial(code: Int, detail: String = if (code == 404) "source_not_found" else "excluded_from_processing") = MockResponse().setResponseCode(code).setBody("{\"detail\":\"$detail\"}").addHeader("Content-Type", "application/json")
     // What a proxy, captive portal or reverse-proxy auth gate answers: "we could not ask DossierMD".
     private fun appliance(code: Int) = MockResponse().setResponseCode(code).setBody("<html>Sign in to continue</html>").addHeader("Content-Type", "text/html")
 
@@ -212,7 +215,7 @@ class RecordExplanationTest {
         val server = MockWebServer(); server.start(); val access = RecordExplanationAccess(api(server), v)
         for (code in listOf(401,403,404,422)) {
             cache.put(v.scopeStamp(), value)
-            server.enqueue(denial(code, "excluded_from_processing"))
+            server.enqueue(denial(code))
             assertTrue(runCatching { access.saveQuestions(source.family_id, value.id, emptyList()) }.exceptionOrNull() is HttpException)
             assertNull(cache.get(v.scopeStamp(), value.id))
         }
@@ -431,29 +434,32 @@ class RecordExplanationTest {
     @Test fun `the reader status line has one lifetime`() {
         val unreachable = EXPLANATION_UNREACHABLE
         val status = RecordExplanationStatus()
-        // A landed poll tick retires a failed read's line, never a write's outcome or a notice.
-        status.failedRead(unreachable, unreachable = true)
+        // A landed poll tick retires a failed poll read's line, never a write's outcome or a notice.
+        status.failedRead(unreachable, denied = false, poll = true)
         assertEquals(unreachable, status.line); assertTrue(status.readFailed)
         status.pollLanded()
         assertNull(status.line); assertFalse(status.readFailed)
-        status.failedRead("This explanation is unavailable. Try again.", unreachable = false)
+        status.failedRead("This explanation is unavailable. Try again.", denied = true, poll = true)
         assertFalse(status.readFailed)
         status.pollLanded()
         assertNull(status.line)
+        // Nor a failed discovery's: the record itself is still unchecked.
+        status.failedRead(unreachable, denied = false); status.pollLanded()
+        assertEquals(unreachable, status.line)
         status.say(UNCONFIRMED_WRITE_MESSAGE); status.pollLanded()
         assertEquals(UNCONFIRMED_WRITE_MESSAGE, status.line)
         status.say("A related record is no longer available."); status.pollLanded()
         assertEquals("A related record is no longer available.", status.line)
         // A discovery clears the line when it starts; the reason copy stays withheld until it lands,
         // and its landing retires the read failure said before it started.
-        status.failedRead(unreachable, unreachable = true)
+        status.failedRead(unreachable, denied = false)
         var mark = status.discoveryStarted()
         assertNull(status.line); assertTrue(status.readFailed)
         status.discoveryLanded(mark)
         assertFalse(status.readFailed)
         // What is said while it runs stands when it lands: a failed poll read ...
         mark = status.discoveryStarted()
-        status.failedRead(unreachable, unreachable = true)
+        status.failedRead(unreachable, denied = false)
         status.discoveryLanded(mark)
         assertEquals(unreachable, status.line); assertTrue(status.readFailed)
         // ... and a write's outcome.
@@ -492,7 +498,7 @@ class RecordExplanationTest {
         }
         val denied = MockWebServer(); denied.start()
         val deniedAccess = RecordExplanationAccess(api(denied), v)
-        denied.enqueue(MockResponse().setResponseCode(422).setBody("{\"detail\":\"excluded_from_processing\"}"))
+        denied.enqueue(denial(422))
         try { deniedAccess.open(family, primary); fail("privacy denial must surface") } catch (_: retrofit2.HttpException) { }
         denied.shutdown()
         try { deniedAccess.open(family, primary); fail("must not resurrect") } catch (_: java.io.IOException) { }
@@ -513,12 +519,12 @@ class RecordExplanationTest {
         for (status in listOf(401, 403, 404, 422)) {
             for (source in value.result.sources.map { it.source }) {
                 cache.put(v.scopeStamp(), value)
-                server.enqueue(denial(status, "excluded_from_processing"))
+                server.enqueue(denial(status))
                 assertTrue(runCatching { access.open(family, source) }.exceptionOrNull() is retrofit2.HttpException)
                 assertTrue(cache.allIds(v.scopeStamp()).isEmpty())
             }
             cache.put(v.scopeStamp(), value)
-            server.enqueue(denial(status, "excluded_from_processing"))
+            server.enqueue(denial(status))
             assertTrue(runCatching { access.read(family, value.id) }.exceptionOrNull() is retrofit2.HttpException)
             assertTrue(cache.allIds(v.scopeStamp()).isEmpty())
         }
@@ -662,19 +668,20 @@ class RecordExplanationTest {
             assertNull(cache.get(v.scopeStamp(), value.id))
         } finally { gate.countDown(); server.shutdown() }
     }
-    /** Only DossierMD's own "not found" — JSON, as its 401/403 is — revokes. A reverse proxy's or
-     *  a misrouted region's HTML 404 says nothing about the saved copies: on the sweep's status check
-     *  it emptied every saved explanation, and on a saved-question list every one of the person's.
-     *  Twin: iOS testOnlyDossierMDsJSONNotFoundRevokesASavedExplanation. */
-    @Test fun `only DossierMD's JSON not found revokes a saved explanation`() = runBlocking {
+    /** Only the explanation routes' own "source_not_found" revokes. A reverse proxy's HTML 404, or the
+     *  JSON "Not Found" of a server without the route (rolled back to an older version), says nothing
+     *  about the saved copies: on the sweep's status check it emptied every saved explanation, and on a
+     *  saved-question list every one of the person's.
+     *  Twin: iOS testOnlyDossierMDsOwnSourceNotFoundRevokesASavedExplanation. */
+    @Test fun `only DossierMD's own source not found revokes a saved explanation`() = runBlocking {
         val v = vault(); val value = questions().let { it.copy(result = it.result!!.copy(saved_question_indices = listOf(1))) }
         val source = value.result!!.sources.first(); val family = source.family_id
         val cache = RecordExplanationCache(v)
         val server = MockWebServer(); server.start(); val access = RecordExplanationAccess(api(server), v)
         try {
-            for (path in listOf("read", "open", "save", "saved list", "revalidate")) for (json in listOf(false, true)) {
+            for (path in listOf("read", "open", "save", "saved list", "revalidate")) for (answer in listOf("html", "Not Found", "source_not_found")) {
                 cache.put(v.scopeStamp(), value)
-                server.enqueue(if (json) denial(404, "Not found") else MockResponse().setResponseCode(404).setBody("<html>Not Found</html>").addHeader("Content-Type", "text/html"))
+                server.enqueue(if (answer != "html") denial(404, answer) else MockResponse().setResponseCode(404).setBody("<html>Not Found</html>").addHeader("Content-Type", "text/html"))
                 runCatching { when (path) {
                     "read" -> access.read(family, value.id)
                     "open" -> access.open(family, source.source)
@@ -682,9 +689,43 @@ class RecordExplanationTest {
                     "saved list" -> access.savedQuestions(family, source.member_id)
                     else -> access.revalidate()
                 } }
-                assertEquals("$path json=$json", if (json) emptyList() else listOf(value.id), cache.allIds(v.scopeStamp()))
+                assertEquals("$path $answer", if (answer == "source_not_found") emptyList() else listOf(value.id), cache.allIds(v.scopeStamp()))
             }
         } finally { server.shutdown() }
+    }
+    /** DossierMD answers a repeated delete as done, so a 404 is a refusal: it surfaces and the saved copy
+     *  stays, never "deleted". Twin: iOS testARefusedDeleteKeepsTheSavedCopy. */
+    @Test fun `a refused delete keeps the saved copy`() = runBlocking {
+        val v = vault(); val value = out(); val family = value.result!!.sources.first().family_id
+        val cache = RecordExplanationCache(v); cache.put(v.scopeStamp(), value)
+        val server = MockWebServer(); server.start(); val access = RecordExplanationAccess(api(server), v)
+        try {
+            for (refused in listOf(denial(404), denial(404, "Not Found"), appliance(404), denial(403))) {
+                server.enqueue(refused)
+                assertTrue(runCatching { access.delete(family, value.id) }.exceptionOrNull() is HttpException)
+                assertEquals(listOf(value.id), cache.allIds(v.scopeStamp()))
+            }
+            server.enqueue(MockResponse().setResponseCode(204))
+            access.delete(family, value.id)
+            assertTrue(cache.allIds(v.scopeStamp()).isEmpty())
+        } finally { server.shutdown() }
+    }
+    /** An answer that is not a denial (a rate limit, another 422) evicts nothing and says so plainly.
+     *  Twin: iOS testOnlyADenialReadsAsUnavailable. */
+    @Test fun `only a denial reads as unavailable`() {
+        fun failure(code: Int, detail: String) = HttpException(retrofit2.Response.error<Any>(code, "{\"detail\":\"$detail\"}".toResponseBody("application/json".toMediaType())))
+        for (denied in listOf(failure(401, "x"), failure(403, "x"), failure(404, "source_not_found"), failure(422, "excluded_from_processing"))) {
+            assertTrue(explanationDenied(denied))
+            assertEquals("Gone.", explanationReadFailure(denied, "Gone."))
+        }
+        for (answered in listOf(failure(429, "slow_down"), failure(422, "selection_required"))) {
+            assertFalse(explanationDenied(answered)); assertTrue(explanationAnswered(answered))
+            assertEquals(EXPLANATION_READ_FAILED, explanationReadFailure(answered, "Gone."))
+        }
+        for (unasked in listOf(failure(404, "Not Found"), failure(503, "down"), java.net.ConnectException("offline"))) {
+            assertFalse(explanationDenied(unasked)); assertFalse(explanationAnswered(unasked))
+            assertEquals(EXPLANATION_UNREACHABLE, explanationReadFailure(unasked, "Gone."))
+        }
     }
     @Test fun `cache revalidation batches all ids and preserves concurrent addition`() = runBlocking {
         val v = vault(); val value = out(); val cache = RecordExplanationCache(v); val stamp = v.scopeStamp()

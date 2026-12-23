@@ -768,3 +768,26 @@ async def test_appointments_are_upcoming_non_reminder_events(client):
         )
     )["a"]
     assert [e["title"] for e in a["events"]] == ["Diabetes clinic"]
+
+
+@pytest.mark.asyncio
+async def test_an_appointment_without_a_zone_is_due_on_the_viewers_clock(client):
+    token, fid, me = await ctx(client, "glance-appt-zone@example.com")
+    day = datetime.datetime.now(tz=datetime.UTC).date() + datetime.timedelta(days=10)
+    r = await client.post(
+        f"/families/{fid}/events",
+        json={
+            "member_id": str(me),
+            "title": "Clinic",
+            "event_type": "appointment",
+            "scheduled_for": day.isoformat(),
+            "scheduled_time": "20:00",
+            "reminder_days_before": 0,
+        },
+        headers=auth(token),
+    )
+    assert r.status_code == 201, r.text
+    tile = [{"id": "a", "kind": "appointments", "days_ahead": 90}]
+    a = (await hub_data(client, token, fid, me, tile, tz="Asia/Tokyo"))["a"]
+    due = datetime.datetime.fromisoformat(a["events"][0]["reminder_due_at"])
+    assert due == datetime.datetime.combine(day, datetime.time(11), tzinfo=datetime.UTC)

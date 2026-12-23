@@ -19,6 +19,7 @@ from app.models.inbound_mail import InboundMessage
 from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.blob_codec import decompress_blob
+from app.services.blob_mutation import defer_blob_delete, stage_blob
 from app.services.blobstore import BACKEND_DB, BlobNotFound, get_blob_store, new_ref
 from app.services.inbound_mail.constants import INBOUND_PRINCIPAL
 
@@ -46,6 +47,28 @@ async def put_raw(msg: InboundMessage, ciphertext: bytes) -> None:
         msg.raw_ciphertext = ciphertext
         msg.raw_storage_backend = store.backend
         msg.raw_storage_ref = None
+
+
+async def replace_raw(session: AsyncSession, msg: InboundMessage, ciphertext: bytes) -> None:
+    """Store a re-encrypted original in place of the old one. The row changes only once the new
+    file is written, and the old file is queued for deletion."""
+    store = get_blob_store()
+    old_backend, old_ref = msg.raw_storage_backend, msg.raw_storage_ref
+    if store.backend != BACKEND_DB:
+        msg.raw_storage_ref = await stage_blob(
+            session,
+            store=store,
+            ref=new_ref(msg.family_id),
+            data=ciphertext,
+            family_id=msg.family_id,
+            column=InboundMessage.raw_storage_ref,
+        )
+        msg.raw_ciphertext = None
+    else:
+        msg.raw_ciphertext = ciphertext
+        msg.raw_storage_ref = None
+    msg.raw_storage_backend = store.backend
+    defer_blob_delete(session, backend=old_backend, ref=old_ref)
 
 
 async def load_raw_ciphertext(session: AsyncSession, msg: InboundMessage) -> bytes | None:
@@ -124,11 +147,7 @@ async def decrypt_raw(
 
 
 async def delete_blob_ref(ref: str | None) -> None:
-    """Best-effort cleanup of a new rolled-back ref or an old ref AFTER commit.
-
-    Callers must capture old refs before delete_raw, commit the cleared DB pointers,
-    and only then delete those refs. Physical deletion cannot be rolled back.
-    """
+    """Best-effort cleanup of a new ref whose row never committed."""
     if not ref:
         return
     try:
@@ -138,7 +157,7 @@ async def delete_blob_ref(ref: str | None) -> None:
 
 
 async def delete_raw(msg: InboundMessage) -> None:
-    """Clear raw DB pointers only; caller deletes the captured old ref AFTER commit.
+    """Clear raw DB pointers only; the caller queues the old ref for deletion.
 
     On rollback the existing ciphertext remains readable. This helper never deletes
     blob-store bytes because it cannot know whether the caller will commit.

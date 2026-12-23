@@ -62,7 +62,9 @@ import {
   formatMass,
   formatWater,
   hydrationMeasuredAt,
+  hydrationDailyMl,
   hydrationMl,
+  expendedDailyKcal,
   expendedEnergyKcal,
   isHydration,
   mealLabel,
@@ -360,8 +362,7 @@ export function NutritionPage() {
         (m.metric_type === "calories_burned" || (m.metric_type === "other" && m.custom_metric === "calories_burned")) &&
         measurementContains(Date.parse(m.measured_at), calorieWindow),
     );
-    const values = rows.map(expendedEnergyKcal).filter((v): v is number => v != null);
-    return values.length ? values.reduce((s, v) => s + v, 0) : null;
+    return expendedDailyKcal(rows);
   }, [measurements.data, calorieWindow]);
 
   const excludedEnergy = (measurements.data ?? []).filter((m) => (m.metric_type === "calories_burned" || (m.metric_type === "other" && m.custom_metric === "calories_burned")) && measurementContains(Date.parse(m.measured_at), calorieWindow) && expendedEnergyKcal(m) == null).length;
@@ -795,7 +796,7 @@ export function WaterCard({
   });
   const hydration = (readings.data ?? []).filter(isHydration).filter((m) => measurementContains(Date.parse(m.measured_at), waterWindow));
   const mlValues = hydration.map(hydrationMl).filter((v): v is number => v != null);
-  const dayMl = mlValues.reduce((sum, ml) => sum + ml, 0);
+  const dayMl = hydrationDailyMl(hydration) ?? 0;
   const excluded = hydration.length - mlValues.length;
   const pendingReadings = hydration.filter((m) => (m.canonical_status == null || m.canonical_status === "pending")).length;
   const unavailable = hydration.length > 0 && mlValues.length === 0;
