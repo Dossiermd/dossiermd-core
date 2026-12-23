@@ -83,7 +83,7 @@ for (const status of [404, 409, 422]) {
       expect(screen.getByRole("group", { name: "Health history answers" })).toHaveProperty("disabled", true);
       expect(screen.getByText("Medications").closest("li")?.textContent).toBe("Medications1 added");
       fireEvent.click(screen.getByRole("button", { name: "Close" }));
-      fireEvent.click(screen.getByRole("button", { name: "Leave" }));
+      fireEvent.click(screen.getByRole("button", { name: "Leave form" }));
       fireEvent.click(screen.getByRole("button", { name: /Start health-history intake/ }));
       expect(await screen.findByRole("alert")).toBeTruthy();
       expect(screen.getByText("Medications").closest("li")?.textContent).toBe("Medications1 added");
