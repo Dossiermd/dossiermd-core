@@ -14,6 +14,19 @@ class PersonVitalStoriesTest {
         assertEquals(2,cards.single().points.size)
     }
 
+    @Test fun `a dense series draws its day buckets and keeps its newest reading as the figure`() {
+        val days = listOf("2026-02-15" to 118.0, "2026-02-16" to 122.0).map { (day, mean) ->
+            MeasurementDailyOut("person", "heart_rate", day = day, grain = "day", hour = -1, count = 200, n_total = 201, excluded_unconvertible = 1,
+                mean = mean, min = mean, max = mean, total = mean * 200, unit = "bpm")
+        }
+        val story = personVitalStories(listOf(reading("heart_rate", 142.0, "bpm")), emptyList(), emptyList(), days = days).single()
+        assertEquals("142", story.value)
+        assertEquals(listOf(118.0, 122.0), story.points)
+        assertTrue(story.note, story.note.contains("2 "))
+        // Nothing could be read for the line: the figure stays and no line is invented.
+        assertEquals(emptyList<Double>(), personVitalStories(listOf(reading("heart_rate", 142.0, "bpm")), emptyList(), emptyList(), days = emptyList()).single().points)
+    }
+
     @Test fun `an aliased HbA1c formats its range with the analyte its value uses`() {
         // Review r3: the value used the result's analyte while the range used "hba1c", so a
         // hemoglobin_a1c result read 6.24% against a rounded 4.1-6.2.

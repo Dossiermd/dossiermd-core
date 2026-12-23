@@ -4,15 +4,12 @@ import asyncio
 import io
 import json
 import uuid
-import zipfile
 
 import pytest
 from sqlalchemy import delete, event, select
 
 from app.backup.archive import (
     apply_validated_backup,
-    create_backup,
-    create_backup_archive,
     restore_backup_archive,
 )
 from app.backup.validation import BackupValidationError, normalize_backup
@@ -24,12 +21,12 @@ from app.models.record import MedicalRecord
 from app.security import recovery
 from app.security.boundary import open_family_cipher
 from tests.crypto_write_cases import PRINCIPAL, EncryptedCell, seed_crypto_family, write_record
-from tests.restore_helpers import restore_in_scope
+from tests.restore_helpers import backup_bytes, restore_in_scope, unpack_backup
 
 pytestmark = [pytest.mark.pg, pytest.mark.pg_race]
 
 
-async def prepare_case(harness, version, *, remove_source=True):
+async def prepare_case(harness, *, remove_source=True):
     async with harness.observer() as session:
         seed = await seed_crypto_family(session)
         cells = await write_record(session, seed)
@@ -89,27 +86,8 @@ async def prepare_case(harness, version, *, remove_source=True):
             )
         )
         await session.commit()
-        if version == "v1":
-            manifest = await create_backup(session, seed.family_id, PRINCIPAL)
-            encoded, blobs = json.dumps(manifest).encode(), {}
-            # The historical v1 writer carried only record title/body; concept
-            # and details first travelled in v2. Pin the actual legacy contract.
-            cells = [
-                cell
-                for cell in cells
-                if cell.model is Document or cell.column in {"title_ciphertext", "body_ciphertext"}
-            ]
-        else:
-            spool, _ = await create_backup_archive(session, seed.family_id, PRINCIPAL)
-            encoded = spool.read()
-            spool.close()
-            with zipfile.ZipFile(io.BytesIO(encoded)) as archive:
-                manifest = json.loads(archive.read("manifest.json"))
-                blobs = {
-                    name: archive.read(name)
-                    for name in archive.namelist()
-                    if name != "manifest.json"
-                }
+        encoded = await backup_bytes(session, seed.family_id, PRINCIPAL)
+        manifest, blobs = unpack_backup(encoded)
         await session.commit()
         if remove_source:
             await session.execute(delete(FamilyKey).where(FamilyKey.family_id == seed.family_id))
@@ -118,7 +96,7 @@ async def prepare_case(harness, version, *, remove_source=True):
     return seed, cells, normalize_backup(manifest, member_names=frozenset(blobs)), blobs, encoded
 
 
-async def assert_recovered(harness, seed, cells, backup, *, preserve_link_ids=True, restored=True):
+async def assert_recovered(harness, seed, cells, backup, *, restored=True):
     async with harness.observer() as observer:
         keys = list(
             await observer.scalars(select(FamilyKey).where(FamilyKey.family_id == seed.family_id))
@@ -161,17 +139,15 @@ async def assert_recovered(harness, seed, cells, backup, *, preserve_link_ids=Tr
                         )
                     )
                     assert link is not None
-                    if preserve_link_ids:
-                        assert link.id == admitted["id"]
+                    assert link.id == admitted["id"]
                     assert link.record_id == admitted["record_id"]
                     assert link.document_id == admitted.get("document_id")
                     assert link.collection_id == admitted.get("collection_id")
 
 
-@pytest.mark.parametrize("version", ["v1", "v2"])
 @pytest.mark.parametrize("outcome", ["commit", "rollback"])
-async def test_two_restores_serialize_atomically(pg_race, version, outcome):
-    seed, cells, backup, blobs, _ = await prepare_case(pg_race, version)
+async def test_two_restores_serialize_atomically(pg_race, outcome):
+    seed, cells, backup, blobs, _ = await prepare_case(pg_race)
     # All KDF work and holder traversal precede the unchanged rendezvous watchdog.
     with (
         await recovery.prepare_recovery_unwrap(
@@ -234,14 +210,13 @@ async def test_two_restores_serialize_atomically(pg_race, version, outcome):
 
             await pg_race.run(finish_holder, restore_waiter, witness)
             assert len({holder.pid, waiter.pid, *observed}) == 3
-    await assert_recovered(pg_race, seed, cells, backup, preserve_link_ids=version == "v2")
+    await assert_recovered(pg_race, seed, cells, backup)
 
 
-@pytest.mark.parametrize("version", ["v1", "v2"])
 async def test_late_restore_failure_preserves_caller_and_no_partial_graph(
-    pg_race, version, tmp_path, monkeypatch
+    pg_race, tmp_path, monkeypatch
 ):
-    seed, _, backup, blobs, _ = await prepare_case(pg_race, version)
+    seed, _, backup, blobs, _ = await prepare_case(pg_race)
     marker = uuid.uuid4()
     from app.config import get_settings
 
@@ -308,9 +283,8 @@ async def test_late_restore_failure_preserves_caller_and_no_partial_graph(
     assert set(tmp_path.rglob("*")) == before_blobs
 
 
-@pytest.mark.parametrize("version", ["v1", "v2"])
-async def test_existing_family_restore_refuses_before_reconstruction(pg_race, version, monkeypatch):
-    seed, cells, backup, _, encoded = await prepare_case(pg_race, version, remove_source=False)
+async def test_existing_family_restore_refuses_before_reconstruction(pg_race, monkeypatch):
+    seed, cells, backup, _, encoded = await prepare_case(pg_race, remove_source=False)
     from unittest.mock import Mock
 
     unwrap = Mock(side_effect=AssertionError("existing-family unwrap"))
@@ -322,12 +296,10 @@ async def test_existing_family_restore_refuses_before_reconstruction(pg_race, ve
             )
         await participant.session.commit()
     unwrap.assert_not_called()
-    await assert_recovered(
-        pg_race, seed, cells, backup, preserve_link_ids=version == "v2", restored=False
-    )
+    await assert_recovered(pg_race, seed, cells, backup, restored=False)
 
 
-async def run_parked_restore_kdf(harness, monkeypatch, operation, change):
+async def run_parked_restore_kdf(harness, monkeypatch, change):
     """The public restore wrapper performs its real KDF without family/target locks."""
     import datetime
 
@@ -343,7 +315,7 @@ async def run_parked_restore_kdf(harness, monkeypatch, operation, change):
     # stalled ~3 s during the control connect ("restore gate connect refused (TimeoutError,
     # 4.32s)"), so the bound answered busy before the case started.
     monkeypatch.setattr(restore_gate, "RESTORE_GATE_ADMISSION_SECONDS", 30.0)
-    seed, cells, backup, _, encoded = await prepare_case(harness, operation[-2:])
+    seed, cells, backup, _, encoded = await prepare_case(harness)
     observed = observations.get()
     checkpoint = KdfCheckpoint(monkeypatch, "recovery")
     async with harness.participant("restore-kdf") as participant:
@@ -402,9 +374,7 @@ async def run_parked_restore_kdf(harness, monkeypatch, operation, change):
                 await participant.session.rollback()
     checkpoint.assert_closed()
     if change == "unchanged":
-        await assert_recovered(
-            harness, seed, cells, backup, preserve_link_ids=operation.endswith("v2")
-        )
+        await assert_recovered(harness, seed, cells, backup)
         observed.readable_cells += len(cells)
     else:
         async with harness.observer() as observer:
@@ -424,12 +394,11 @@ async def run_parked_restore_kdf(harness, monkeypatch, operation, change):
     observed.authority_outcomes.append((change != "unchanged", change == "unchanged"))
 
 
-@pytest.mark.parametrize("version", ["v1", "v2"])
 @pytest.mark.parametrize("outcome", ["commit", "rollback"])
-async def test_staged_restore_serializes_with_dek_rotation(pg_race, version, outcome):
+async def test_staged_restore_serializes_with_dek_rotation(pg_race, outcome):
     from app.security.rotation import rotate_family_dek
 
-    seed, cells, backup, blobs, _ = await prepare_case(pg_race, version)
+    seed, cells, backup, blobs, _ = await prepare_case(pg_race)
     with (
         await recovery.prepare_recovery_unwrap(
             seed.family_id, seed.phrase, backup.recovery_salt, backup.recovery_wrapped_dek
@@ -480,7 +449,7 @@ async def test_staged_restore_serializes_with_dek_rotation(pg_race, version, out
             await pg_race.run(finish_restore, rotate, witness)
             assert len({holder.pid, waiter.pid, *observed}) == 3
     if outcome == "commit":
-        await assert_recovered(pg_race, seed, cells, backup, preserve_link_ids=version == "v2")
+        await assert_recovered(pg_race, seed, cells, backup)
         async with pg_race.observer() as observer:
             key = await observer.scalar(
                 select(FamilyKey).where(FamilyKey.family_id == seed.family_id)

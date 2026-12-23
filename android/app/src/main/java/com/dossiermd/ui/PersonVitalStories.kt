@@ -63,23 +63,26 @@ internal fun storyRangeText(
  * values. No policy → no status (values and dated originals stay). [ranges] only order favourites. */
 internal fun personVitalStories(
     readings: List<MeasurementOut>, panels: List<LabPanelOut>, ranges: List<MetricRangeOut>?, me: Me? = null,
+    // The lines of a dense history ([PersonReadings.days]); null when [readings] holds every reading.
+    days: List<MeasurementDailyOut>? = null,
     policyFor: (MeasurementOut) -> SummaryState = { SummaryState.Unavailable() },
 ): List<PersonVitalStory> {
     val measurementStories = readings.groupBy { measurementComputationKey(it) }.mapNotNull { (key, rows) ->
         val original = rows.maxBy { measuredMillis(it.measured_at) }
-        val latest = measurementForAccount(original, me) ?: return@mapNotNull PersonVitalStory(key, seriesLabel(seriesKeyOf(rows.first())), "—", rows.first().unit.orEmpty(), emptyList(), null to null, "Unit needs review — excluded from calculations", Tone.MUTED, "Latest reading unavailable · ${rows.count { measurementForComputation(it) == null }} excluded from calculations")
+        val line = lineDays(rows, days)?.let { bucketTileLine(it, original, accountDisplayUnit(original.metric_type, me)) }
+        val latest = measurementForAccount(original, me) ?: return@mapNotNull PersonVitalStory(key, seriesLabel(seriesKeyOf(rows.first())), "—", rows.first().unit.orEmpty(), emptyList(), null to null, "Unit needs review — excluded from calculations", Tone.MUTED, "Latest reading unavailable · ${line?.excluded?.takeIf { it > 0 } ?: rows.count { measurementForComputation(it) == null }} excluded from calculations")
         // Never total a decimated cumulative stream, and never plot incomparable units.
         if (isCumulativeMetric(latest.metric_type, latest.custom_metric)) return@mapNotNull null
         val policy = policyFor(original)
         val band = drawableBand(effectiveRange((policy as? SummaryState.Ready)?.summary?.resolved_range, latest.metric_type, latest.unit))
-        val points = rows.sortedBy { measuredMillis(it.measured_at) }.mapNotNull { measurementForAccount(it, me)?.value }
+        val points = line?.values ?: rows.sortedBy { measuredMillis(it.measured_at) }.mapNotNull { measurementForAccount(it, me)?.value }
         // BP is judged as the pair, so its word is the same one the
         // Trends and Recent rows use for a paired verdict (`measurementRowStatus`).
         val (status, tone) = sparkStatus(latest.metric_type, latest.custom_metric, latest.unit, latest.value, latest.value2, original, policy)
         PersonVitalStory(key, prettyMetric(latest.metric_type, latest.custom_metric),
             fmtReadingValue(latest.value) + (latest.value2?.let { "/${fmtReadingValue(it)}" } ?: ""), latest.unit.orEmpty(), points,
             band.low to band.high, measurementRowStatus(latest.metric_type, status), if (policy !is SummaryState.Ready) Tone.MUTED else sparkTone(tone),
-            "Latest · ${fmtDateTime(latest.measured_at)}" + (measurementExclusionNote(rows)?.let { " · $it" } ?: ""))
+            "Latest · ${fmtDateTime(latest.measured_at)}" + ((if (line == null) measurementExclusionNote(rows) else measurementExclusionNote(line.excluded))?.let { " · $it" } ?: ""))
     }.sortedWith(compareByDescending<PersonVitalStory> { story ->
         ranges.orEmpty().any { it.favorite && (if(it.metric_type == "other") "other:${it.custom_metric}" else it.metric_type) == story.key }
     }.thenBy { when(it.key) { "blood_pressure" -> 0; "blood_glucose" -> 1; else -> 2 } })
@@ -114,6 +117,7 @@ internal fun PersonVitalStories(
     familyId: String? = null,
     onRetryReadings: () -> Unit = {},
     onRetryPanels: () -> Unit = {},
+    days: List<MeasurementDailyOut>? = null,
 ) {
     // The stories are drawn as soon as the READINGS resolve; panels and ranges only decorate them
     // (an HbA1c card, a reference band and its status tag) and arrive on their own schedule. Waiting
@@ -129,7 +133,7 @@ internal fun PersonVitalStories(
     val latestRows = rows.groupBy { measurementComputationKey(it) }.values.mapNotNull { group -> group.maxByOrNull { measuredMillis(it.measured_at) } }
     val policyFor = rememberReadingPolicies(repo, familyId, latestRows)
     // Read-safe: the failure is shown in the Vitals card below.
-    val stories = personVitalStories(rows, panels?.getOrNull().orEmpty(), ranges?.getOrNull(), me, policyFor)
+    val stories = personVitalStories(rows, panels?.getOrNull().orEmpty(), ranges?.getOrNull(), me, days, policyFor)
     // Each read speaks for itself: a story from one never hides that the other failed, and "none
     // yet" needs both to have landed.
     val failed = readings.isFailure || panels?.isFailure == true

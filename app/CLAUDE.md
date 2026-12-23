@@ -260,7 +260,7 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
 
 - **`app/export/portable.py`** — *the* **portable archive** (`dossiermd.archive.v2`,
   a ZIP) for GDPR/longevity: decrypted, browsable, and re-importable. Currently
-  `SCHEMA_VERSION = 3`. Contains the **offline viewer app** (`index.html` at the zip root
+  `SCHEMA_VERSION = 6`, the only version an import accepts (ADR-0081). Contains the **offline viewer app** (`index.html` at the zip root
   + `viewer/` — see the next bullet; opens by double-click, no server, no network),
   structured `data/*.json` (one file per resource —
   members/relationships/records/measurements/metric_ranges/events/documents), the **raw
@@ -268,15 +268,13 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   `photos/`, a FHIR bundle, and a `manifest.json` (format + schema version +
   counts). Built through the crypto boundary (audited, includes Tier-2).
   `import_portable_archive` reconstructs everything into a unit, **re-encrypting
-  under that unit's key** — additive + id-remapped + version-tolerant (reads the
-  manifest, ignores unknown extras), so it survives crypto-scheme/schema changes
-  between versions. `GET /families/{id}/archive` (download) +
+  under that unit's key** — additive + id-remapped (ignores unknown extras), so it survives
+  crypto-scheme changes. `GET /families/{id}/archive` (download) +
   `POST /families/{id}/archive/import` (multipart). This is what the **Data → "Your
   data"** page (`DataExportPage` web / `DataExportScreen` Android) and the CLI
   `archive`/`import-archive` use. Member rows carry the exact `birth_date` (import
-  restores it; older archives import with it empty) — the readable exporter/importer
-  too. Event `treatment_cycle_id` remaps through exported treatment-cycle ids; older
-  archives omit the link safely. Events also carry internal Tier-0 `exclude_from_processing`:
+  restores it) — the readable exporter/importer
+  too. Event `treatment_cycle_id` remaps through exported treatment-cycle ids. Events also carry internal Tier-0 `exclude_from_processing`:
   canonical private-document or private-record deletion
   marks every linked event before its FK clears, in the same transaction. PAT/hub egress
   filters the marker in SQL; session calendars and the offline copy retain the events.
@@ -1558,7 +1556,9 @@ Device/health_app readings older than a watermark (`DM_MEASUREMENT_COMPACT_AFTER
 30 — beyond the connectors' 2-day incremental overlap; a full-lookback pull dedups against chunks
 too — LibreView via `open_chunk_reading_keys`, direct OAuth connectors via the source-scoped
 `connector_ingest.persist_pulled_samples`, `/measurements/batch` `overwrite` via
-`overwrite_chunk_readings` — so neither re-inserts a packed reading; a non-overwrite batch item
+`overwrite_chunk_readings` — so neither re-inserts a packed reading, unless the packed day can't be
+read: that day is never rewritten, and what a phone, LibreView or cloud sync brings is stored as rows
+beside it (if the day ever becomes readable, the row wins over a packed reading of the same source, unit and instant); a non-overwrite batch item
 still doesn't dedup, against rows or chunks) are packed by a nightly cron
 (`compact_measurements`, 03:30, gated in-body on `DM_MEASUREMENT_COMPACTION = off|shadow|on`,
 default off in code, `on` in the hosted deployment and `.env.example`) into one immutable **`MeasurementChunk`** per (member, metric, custom_metric, unit,
@@ -1593,7 +1593,7 @@ plugin's polling primitive; see `integrations/CLAUDE.md` — and its session twi
 `GET /families/{id}/measurements/latest`, the web tiles' headline read, which carries its own
 closed per-family budget `measurements.latest.family` rather than cost debt.)
 
-**The web's 90-day index names series without reading them in full** (`GET /families/{id}/measurements/index?member_id=`,
+**The 90-day index names series without reading them in full** (`GET /families/{id}/measurements/index?member_id=`,
 `app/services/measurement_index.py`; web `measurementIndexQuery`). The Measurements page, the person card and the
 tiles share it. A window of at most 1,000 readings comes back whole (`complete`). A larger one comes back as the
 first and newest nine readings of every series, the newest in each unit, and every weight, height, waist or hip
@@ -1601,7 +1601,10 @@ reading left out of calculations, so the picker, the latest figures, the person 
 composition come out as they would from the whole window. Every weight, height, waist and hip reading, and on
 `tno_v3` every custom one, is still opened, because only opening a reading tells whether it needs review or which
 name it carries. A new use of the index must be added to `_part_of` first: `tests/test_measurement_index.py`
-compares it with the full read. Android and iOS still read the 90 days (tracked as an issue).
+compares it with the full read. Both phones use it too: the Measurements screen for a window inside the 90 days,
+and the person page through `personReadings` (Android `ui/TileSeries.kt` ↔ iOS `UI/TileSeries.swift`), with day
+buckets for the lines of a dense series and the raw read only when the buckets cannot draw. Offline, the saved
+measurements answer as a complete index.
 
 **Window summaries are computed SERVER-SIDE (`GET .../measurements/summary`).** A client may
 not derive a statistic from the series it was handed to plot: `max_points` min/max-decimation
@@ -1697,7 +1700,9 @@ sum only when no summary answers. A window holding at most
 `RAW_PROMOTE_MAX_READINGS`, a custom series on two scales (which `/measurements/daily` splits into ordinary
 rows) and a failed read take the shared index, which holds a sparse window whole. Only a dense window whose
 buckets cannot draw (an unbuilt, rebuilding or truncated cache, or mixed units) keeps the raw 90-day read. A dense tile's line is therefore
-one daily mean per day. Android and iOS still read raw (tracked as an issue).
+one daily mean per day. On both phones the person page, and Android's Me page, draw the same way from `personReadings`;
+iOS's Measurements screen reads its tiles' lines apart from the chart, by the same rule. iOS's Me page still reads raw, because its readiness card needs every reading (tracked
+as an issue).
 
 **Per-metric analytics panel (built).** Below the chart on the Measurements page each metric shows an
 analytics panel: **blood_glucose** renders the richer `GlucoseAnalyticsCard` (Time-in-Range/eA1c); every
@@ -2412,12 +2417,18 @@ skip, because the phone may have it. Never put a skip in `unavailable`: the clie
 that as "reconnect".
 **One bad row costs only itself:** a mapper goes through `_map_rows`; only a wrong top-level shape
 fails its endpoint. A pulled reading whose stored one can't be corrected safely (another unit, two
-stored readings, a stored reading or packed day at that time that can't be read, a copy in another
+stored readings, a stored reading at that time that can't be read, a copy in another
 family that was edited, is unreadable or is read-only) is counted in
 `PulledCounts.conflicts`, stays as stored and never holds the cursor. A batch is refused, and the
 cursor held, only when a retry can help: an incomplete dedup read, or a copy's family that can't be
 opened now. A night or workout whose stored row can't be decrypted marks `<kind>:persist`. LibreView
 leaves out and counts malformed, future-dated and out-of-range points.
+**An unreadable stored row, by path:** an `overwrite` upload replaces the row it matches, readable or
+not. It names that very reading and never compares or keeps what it replaces, so nothing more is lost
+and the day can be read again. A sync leaves the row: a correction has to compare the old value and
+carry its note. On a `tno_v3` family a custom series' exact name is only in the ciphertext, so an
+unreadable one is never matched and the upload is stored beside it. A file import leaves out, and
+reports, every file reading that unreadable stored data may already hold (`UnreadableStored`).
 
 **Endpoints:** `POST` / `GET` / `PATCH` / `DELETE /families/{id}/sleep-entries`. `PATCH`
 (`SleepEntryUpdate`, all-optional, no `member_id` — a night can't change person) is a
@@ -2677,7 +2688,9 @@ row coverage counts next to its flags — `labs_recent` (lab results in the same
 from the same non-private rows, so a private panel stays uncountable) and
 `appointments_tracked` (real, non-self-log calendar events, scheduled or completed, any date)
 — so a client can tell "nothing on record" from "nothing flagged" (web `lib/caregiver.ts`
-`caregiverStatus`: attention / review / clear / untracked).
+`caregiverStatus` ↔ `caregiver_status` here: attention / review / coverage / clear / untracked).
+"Overdue" there means an appointment (`digest.appointment_sql`); a missed medication reminder is
+the regimen's to report.
 
 Endpoints: `POST/GET/PATCH/DELETE .../lab-panels`, `GET .../lab-results?analyte=` (a
 single analyte's trend). `PATCH` replaces results wholesale (a panel is edited as one
@@ -3401,13 +3414,15 @@ Two complementary mechanisms, each the right tool for its case:
   `BATCH_SECONDS` (80) of `LOCK_SECONDS` (120) are left, on the monotonic `_clock`. At-least-once; `_FIELDS` is the closed list of what leaves. `prune_audit_log` keeps pending rows up
   to `SINK_PENDING_GRACE_DAYS` (90) past their window. Metric `audit_sink_failed`. See
   `devdocs/docs/explanation/security/operator-access.md`.
-- **Detection** (`app/services/security_detection.py`): the minute `security_detect` cron runs five
-  rules (`_RULES`) over `ix_audit_logs_security_signal`, capped at `GROUP_CAP` (100). `_alert` writes
-  the `security_alert` row, then `_notify_operator` (`security_alert_webhook_url`,
-  `security_alert_email`) and, for two rules, `spawn_credential_alert`. `ip_stuffing` groups on
+- **Detection** (`app/services/secops/audit_rules.py`, ADR-0082): the minute `secops_audit_rules` cron
+  runs five rules (`_RULES`) over `ix_audit_logs_security_signal`, capped at `GROUP_CAP` (100),
+  whatever `DM_SECOPS_ENABLED` says. `_alert` writes the `security_alert` row and, for two rules,
+  calls `spawn_credential_alert`; `_notify_operator` then sends one message per rule through the secops
+  webhook (the fields of `notify._payload`, plus `rule` and `count` per alert) and to `secops_alert_emails` only. The module touches no `secops_*` table, so console
+  mutes, closures and caps never reach it: keep it so. `ip_stuffing` groups on
   `ratelimit.network_bucket` (IPv4 /32, IPv6 /64) in Python over at most `STUFFING_ROW_CAP` rows, so
-  its `Finding.key` is that opaque bucket; keys never leave the module and `label` is what an alert
-  shows (`masked_ip`). One alert per rule and key per hour in Redis, none suppressed without it; the
+  its `Finding.key` is that opaque bucket; keys never leave the module, and a message holds rule
+  names and counts. One alert per rule and key per hour in Redis, none suppressed without it; the
   owner's `account_failures` mail has its own day-long key (`OWNER_MAIL_COOL_DOWN_SECONDS`). Metric
   `security_alert_failed`.
 - **New-device hold** (`app/services/device_hold.py`): call `require_settled_device` straight after
@@ -4058,6 +4073,7 @@ Postgres catalogs ---- DB sensors ---------------------------------+  single fli
 tick --> off-host heartbeat        API _snapshot_loop --> dead-man if the tick stops
 kms GET /tripwires --> tick --> exfil.key_canary (an extension may add exfil.key_sweep)
 kms GET /tripwires --> worker kms_alarm --> webhook (no store, ignores the switch)
+audit_logs --> secops_audit_rules (own job, ignores the switch) --> owner mail, webhook, listed mailboxes
 ```
 
 **Layout** (`app/services/secops/`, one service layer under the console and the CLI):
@@ -4075,7 +4091,7 @@ kms GET /tripwires --> worker kms_alarm --> webhook (no store, ignores the switc
   `detectors/` (`threshold.py`, and `ato`, `exfil`, `database`, `insider`, `platform`),
   `engine.py`, `alerts.py`, `mutes.py`.
 - Delivery: `notify.py`, `deadman.py`, `kms_alarm.py`. Response: `blocks.py` (`NetworkBlockMiddleware`),
-  `response.py`, `entities.py`, `actors.py`. Reads: `queries.py`, `posture.py`, `views.py`.
+  `response.py`, `entities.py`, `actors.py`. Always on: `audit_rules.py`. Reads: `queries.py`, `posture.py`, `views.py`.
   Upkeep: `prune.py`, `erasure.py` (`scrub_login`, called from the login sweep), `jobs.py`.
   Numbers: `constants.py`.
 - Surfaces: `app/api/admin_secops.py` (`/admin/secops`, gates `secops_health_gate`,
@@ -4086,8 +4102,9 @@ kms GET /tripwires --> worker kms_alarm --> webhook (no store, ignores the switc
 
 **Jobs** (`jobs.py`, registered unconditionally in `app/worker/main.py`, so each stops at the flag):
 `secops_tick` and `secops_notify` every minute (`timeout=55`, `max_tries=1`), `secops_feeds` every
-6 hours, `secops_prune` nightly at 04:05. `secops_prune` is the exception: it runs with the switch
-off, and first runs `alerts.auto_resolve`, because the tick that normally does is stopped. The
+6 hours, `secops_prune` nightly at 04:05. Two are exceptions and run with the switch off:
+`secops_audit_rules` (every minute, see Detection under account-takeover defences), and
+`secops_prune`, which first runs `alerts.auto_resolve`, because the tick that normally does is stopped. The
 flusher loop runs per process (API lifespan, worker `on_startup`, a synchronous flush at CLI exit).
 The API's loop also refreshes blocks every 15 s, and every loop reloads feeds every 300 s.
 

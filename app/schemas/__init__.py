@@ -7110,9 +7110,12 @@ class CaregiverMemberRow(BaseModel):
     # Non-private lab RESULTS collected in the same lab window — the denominator for
     # abnormal_labs_recent (0 == no labs on record in the window, not "all normal").
     labs_recent: int = 0
-    # Real (non-self-log) calendar events for this person, scheduled or completed, any date —
-    # 0 == no appointments on record at all.
+    # This person's appointments, scheduled or completed, any date — 0 == none on record at all.
     appointments_tracked: int = 0
+    # The newest non-private lab result and attended appointment, whatever their age. Null says
+    # nothing to show, not that none exist: a private one is never hinted at.
+    last_lab_on: datetime.date | None = None
+    last_appointment_on: datetime.date | None = None
     supplements_tracked: int = 0  # active supplements/meds with a measurable schedule
     supplements_assessed: int = Field(default=0, ge=0)
     supplements_unassessed: int = Field(default=0, ge=0)

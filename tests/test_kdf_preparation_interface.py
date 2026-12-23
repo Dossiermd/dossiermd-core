@@ -7,7 +7,6 @@ import pytest
 from sqlalchemy import event, select
 
 from tests.crypto_kdf_cases import (
-    DEFERRED_KDF_PREPARATION_CASES,
     DEMO_KDF_OPERATIONS,
     KDF_PREPARATION_CASES,
     KdfObservations,
@@ -20,7 +19,7 @@ pytestmark = pytest.mark.security_foundation
 
 
 def test_kdf_preparation_matrix_is_exact_lifecycle_and_restore_product():
-    """The preparation table includes both restores."""
+    """The preparation table includes the restore."""
     from tests import crypto_write_cases
     from tests.crypto_kdf_cases import KdfPreparationResult
 
@@ -32,9 +31,7 @@ def test_kdf_preparation_matrix_is_exact_lifecycle_and_restore_product():
             ("provision", "unit_create", "demo_unit_create"), {"unchanged", "destination_created"}
         ),
         **dict.fromkeys(("reissue", "rotation"), {"unchanged", "rotation", "reissue"}),
-        **dict.fromkeys(
-            ("restore_v1", "restore_v2"), {"unchanged", "destination_created", "erasure_accepted"}
-        ),
+        "restore": {"unchanged", "destination_created", "erasure_accepted"},
         **dict.fromkeys(
             ("detach_reprovision", "erasure_reprovision", "move_out"),
             {"unchanged", "rotation", "membership_revoked"},
@@ -61,8 +58,7 @@ def test_kdf_preparation_matrix_is_exact_lifecycle_and_restore_product():
     assert set(KDF_PREPARATION_CASES) == {
         (operation, change) for operation, changes in expected.items() for change in changes
     }
-    assert len(KDF_PREPARATION_CASES) == len(set(KDF_PREPARATION_CASES)) == (53 if hosted() else 49)
-    assert DEFERRED_KDF_PREPARATION_CASES == ()
+    assert len(KDF_PREPARATION_CASES) == len(set(KDF_PREPARATION_CASES)) == (50 if hosted() else 46)
 
 
 def test_kdf_result_refuses_missing_worker_observations():

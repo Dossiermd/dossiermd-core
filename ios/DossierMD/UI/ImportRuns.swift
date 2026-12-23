@@ -59,7 +59,7 @@ func importPreviewHeadline(_ p: ImportPreviewOut) -> String {
 /// so it is observed rather than only discovered on a frightening run.
 func importDedupLine(_ duplicates: Int) -> String {
     duplicates == 0
-        ? "Nothing here duplicates what you already have."
+        ? "No duplicates found in this file."
         : "\(importCount(duplicates)) reading(s) are already in your record and will be skipped."
 }
 

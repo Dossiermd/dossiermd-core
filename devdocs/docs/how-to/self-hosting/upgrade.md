@@ -117,7 +117,13 @@ check below confirms that the code you checked out is that commit. It needs
    ```
 
    This rebuilds the `edge` image too, with the new web app and console: the old copies do not
-   match the new API.
+   match the new API. It does not rebuild the restore runner, which
+   [a restore](back-up-and-restore.md#restore-a-family-from-an-encrypted-backup) needs from the
+   same release. If you have built one before, rebuild it too:
+
+   ```bash
+   docker compose --profile restore build restore-runner
+   ```
 
 The images that `docker-compose.yml` names by digest, such as PostgreSQL and Redis, change only
 when the file changes. Compose pulls a new one when it needs it.

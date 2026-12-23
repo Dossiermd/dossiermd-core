@@ -1349,6 +1349,9 @@ export interface ReminderNotification {
     | "connection_accepted"
     | "connection_request"
     | "break_glass"
+    // This family's keys changed / a family with emergency access here has new keys.
+    | "key_change"
+    | "emergency_key_change"
     | "support"
     | "adherence_drop"
     | "security"

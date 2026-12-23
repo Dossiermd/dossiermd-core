@@ -599,6 +599,7 @@ class MainViewModel(
         val sessionOwner = java.lang.ref.WeakReference(this)
         repo.tokens.onSessionEnding = {
             ActivePerson.clear()
+            com.dossiermd.data.VaultUnlockPrompt.clear()
             sessionOwner.get()?.let {
                 it.unlockLifecycle.lock()
                 // The restore may itself be clearing an absent session. Let it finish that

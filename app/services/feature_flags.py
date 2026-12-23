@@ -98,8 +98,7 @@ KNOWN_FLAGS: list[tuple[str, str, bool]] = [
     # Patient MCP server (/mcp, /oauth/*, the OAuth well-knowns): default OFF on every install.
     # Off, those routes 404 and Settings → AI assistants is hidden.
     ("mcp_connector", "AI assistant connector (MCP) for patients", False),
-    # Off until the web app and both phone apps offer it and ask for the password afterwards.
-    ("family_key_change", "Change the family's keys (offered to owners)", False),
+    ("family_key_change", "Change the family's keys (offered to owners)", True),
     (
         "archive_import",
         "Archive import — seed/merge a unit from an uploaded portable archive",

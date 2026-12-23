@@ -1241,7 +1241,7 @@ struct AddRecordDialog: View {
                 catalog = result.concepts
                 catalogFailed = false
             } catch {
-                guard session.permitsCurrentRead(currentSession: currentSession), readScope == selectionScope, readQuery == query, title.trimmed == readQuery else { return }
+                guard !Task.isCancelled, session.permitsCurrentRead(currentSession: currentSession), readScope == selectionScope, readQuery == query, title.trimmed == readQuery else { return }
                 catalogFailed = true
             }
         }
