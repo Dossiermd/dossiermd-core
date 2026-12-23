@@ -38,6 +38,8 @@ def pending_erasure_predicate(
     Family existence is checked even for a person selector. Metadata only; SQL member
     expressions correlate the same rule into source queries before materialization.
     """
+    # The nested checks compare with Family.id: SQLAlchemy correlates only with the query right
+    # around them, so a caller's column there would read as every row of the caller's table.
     family_live = (
         select(Family.id)
         .where(
@@ -46,11 +48,11 @@ def pending_erasure_predicate(
             ~select(ErasureRequest.id)
             .where(
                 ErasureRequest.scope == "family",
-                ErasureRequest.target_family_id == family_id,
+                ErasureRequest.target_family_id == Family.id,
                 _open_request(),
             )
             .exists(),
-            ~replay_incomplete_predicate(family_id),
+            ~replay_incomplete_predicate(Family.id),
         )
         .exists()
     )

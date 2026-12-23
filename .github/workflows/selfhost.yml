@@ -1,8 +1,8 @@
 name: Production Compose sign-in
 
 # Starts compose.selfhost.yml (the full setup) and then compose.quickstart.yml the way the
-# install guides do, every image built from this checkout, and signs a person up and in through
-# the edge over HTTPS on each. The whole runner is
+# install guides do, every image built from this checkout, and takes a new person through their
+# first use over HTTPS on each: sign-up, setup, files, archive, sign-in. The whole runner is
 # .github/scripts/selfhost-gate.sh; its EXIT trap removes the project and its volumes.
 on:
   workflow_call: {}
@@ -23,15 +23,15 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
-      - name: Production stack and the sign-in journey
+      - name: Production stack and the first use
         run: bash .github/scripts/selfhost-gate.sh full
-      - name: Quick-start stack and the sign-in journey
+      - name: Quick-start stack and the first use
         run: bash .github/scripts/selfhost-gate.sh quickstart
       # Fictional data only: the run's own synthetic account. Never .env, tokens or logs.
-      - name: Playwright report (failure only)
-        if: failure()
+      - name: Pictures of each step
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: selfhost-signin-report
+          name: selfhost-first-use
           if-no-files-found: ignore
-          path: web/e2e/playwright-report/
+          path: web/e2e/screenshots/

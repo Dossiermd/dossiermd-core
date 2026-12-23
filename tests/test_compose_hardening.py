@@ -55,6 +55,12 @@ def test_app_containers_never_hold_the_master_key(name):
     assert SERVICES[name]["depends_on"]["kms"]["required"] is False
 
 
+def test_the_worker_starts_only_after_the_api_has_migrated_the_database():
+    # The api answers /readyz only once its start-up, migrations included, has finished.
+    assert "/readyz" in str(SERVICES["api"]["healthcheck"]["test"])
+    assert SERVICES["worker"]["depends_on"]["api"] == {"condition": "service_healthy"}
+
+
 @pytest.mark.parametrize("name", ["api", "worker"])
 def test_app_containers_hold_none_of_the_key_services_settings(name):
     """.env feeds every container, and an api RCE reads /proc/self/environ: without a blank here,

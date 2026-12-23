@@ -35,7 +35,7 @@ class AuthSecurityNotice(UUIDPrimaryKey, Base):
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
     session_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("auth_sessions.id", ondelete="SET NULL")
+        ForeignKey("auth_sessions.id", ondelete="SET NULL"), index=True
     )
     event_key: Mapped[str] = mapped_column(String(160), unique=True)
     kind: Mapped[str] = mapped_column(String(40))
