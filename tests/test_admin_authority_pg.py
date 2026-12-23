@@ -29,7 +29,7 @@ from app.models.admin_user import AdminRole, AdminUser
 from app.models.audit import AuditLog
 from app.models.instance_setting import InstanceSetting
 from app.operator_cli import reset_operator_factor_locked
-from app.services import admin_account, admin_factors
+from app.services import admin_account, admin_factors, admin_phones
 from app.services import sessions as core
 from app.services.admin_bootstrap import BOOTSTRAP_KEY, provision_admin_locked
 from app.services.admin_sessions import lock_operator, revoke_operator_sessions_locked
@@ -826,6 +826,110 @@ async def test_two_passkeys_never_remove_each_other(pg_race, first):
         async with pg_race.observer() as session:
             left = await admin_account.list_passkeys(session, admin_id)
             assert [row.credential_id for row in left] == [keys[first].credential_id]
+
+
+@pytest.mark.parametrize("first", ["unlock", "remove"])
+async def test_a_removed_phone_never_keeps_a_session(pg_race, first):
+    """A phone unlocks while its operator removes it: whichever commits first, no session of the
+    phone is left."""
+    async with enrolled_operator(pg_race) as (admin_id, passkey, contexts):
+        phone = VirtualOperatorAuthenticator(902)
+        async with pg_race.observer() as session:
+            row = AdminWebauthnCredential(
+                admin_user_id=admin_id,
+                kind="phone",
+                label="Test phone",
+                credential_id=phone.credential_id,
+                public_key=phone.cose_key,
+                sign_count=0,
+                password_fingerprint=admin_factors._fingerprint(password_hash()),
+                password_proved_at=NOW,
+            )
+            session.add(row)
+            await session.commit()
+            phone_id = row.id
+        session_id, binding = await signed_in_session(pg_race, passkey, contexts)
+        confirmed = await verified_step_up(
+            pg_race,
+            admin_id,
+            session_id,
+            binding,
+            passkey,
+            purpose="own_passkey_remove",
+            target=phone_id,
+            count=2,
+        )
+        async with pg_race.observer() as session:
+            raw, _ = await admin_factors.complete_operator_step_up(
+                session,
+                admin_id=admin_id,
+                session_id=session_id,
+                binding=binding,
+                proof=confirmed,
+                now=NOW,
+            )
+        async with pg_race.observer() as session:
+            reserved = await admin_context(session)
+            contexts.append(reserved.context_id)
+        rp = {"rp_id": HOSTED[0], "origin": HOSTED[1], "now": NOW}
+        async with pg_race.observer() as session:
+            challenge = await admin_phones.begin_phone_signin(
+                session, binding=reserved, credential_id=phone.credential_id, **rp
+            )
+        async with pg_race.observer() as session:
+            proof = await admin_factors.verify_operator_factor(
+                session,
+                challenge_id=challenge.challenge_id,
+                credential=phone.assertion(challenge.options, origin=HOSTED[1], count=0),
+                purpose="phone_signin",
+                **rp,
+            )
+            await session.commit()
+
+        def pausing(session, pause):
+            real_commit = session.commit
+
+            async def pause_then_commit():
+                await pause()
+                await real_commit()
+
+            session.commit = pause_then_commit
+
+        async def unlock(session, pause):
+            pausing(session, pause)
+            outcome = await admin_factors.complete_operator_signin(
+                session, binding=reserved, proof=proof, now=NOW
+            )
+            return "signed_in" if outcome.result is not None else outcome.failure.status
+
+        async def remove(session, pause):
+            pausing(session, pause)
+            await admin_account.remove_passkey(
+                session,
+                admin_id=admin_id,
+                session_id=session_id,
+                receipt=raw,
+                passkey_id=phone_id,
+                now=NOW,
+            )
+            return "removed"
+
+        results = await two_party_race(
+            pg_race,
+            first=first,
+            second="remove" if first == "unlock" else "unlock",
+            holder_name="phone-removal",
+            operations={"unlock": unlock, "remove": remove},
+        )
+        assert results["remove"] == "removed"
+        assert (results["unlock"] == "signed_in") is (first == "unlock")
+        async with pg_race.observer() as session:
+            left = await admin_account.list_passkeys(session, admin_id)
+            assert [row.credential_id for row in left] == [passkey.credential_id]
+            live = select(func.count()).select_from(AuthSession)
+            assert not await session.scalar(
+                live.where(AuthSession.admin_user_id == admin_id, AuthSession.revoked_at.is_(None))
+            )
 
 
 @pytest.mark.parametrize("first", ["a", "b"])

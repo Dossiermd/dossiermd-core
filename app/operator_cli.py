@@ -315,7 +315,8 @@ async def reset_admin_factor(args: argparse.Namespace) -> None:
 
 async def invalidate_operator_auth(args: argparse.Namespace) -> None:
     """After a whole-database restore only: revoke restored operator sessions, receipts,
-    challenges and capabilities (passkeys are kept). Idempotent; prints counts only."""
+    challenges and capabilities, and unpair phones (passkeys are kept). Idempotent;
+    prints counts only."""
     if not args.after_db_restore:
         raise _fail("this command runs only with --after-db-restore")
     from app.services.admin_sessions import invalidate_restored_operator_auth_locked

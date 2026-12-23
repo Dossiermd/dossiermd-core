@@ -376,14 +376,14 @@ TABLE_POLICIES: dict[str, Policy] = {
     ),
     "admin_webauthn_challenges": _P(
         "invalidate",
-        frozenset({"challenge", "password_fingerprint", "failed_attempts"}),
+        frozenset({"challenge", "credential_id", "password_fingerprint", "failed_attempts"}),
         "operator challenges deleted",
         _delete_all("admin_webauthn_challenges"),
     ),
     "admin_enrollment_capabilities": _P(
         "invalidate",
         frozenset({"secret_hash"}),
-        "operator enrollment capabilities revoked (B2 bootstrap marker untouched)",
+        "operator enrollment and phone pairing codes revoked (B2 bootstrap marker untouched)",
         _revoke_at("admin_enrollment_capabilities"),
     ),
     "auth_security_notices": _P(
@@ -627,7 +627,9 @@ TABLE_POLICIES: dict[str, Policy] = {
         "preserve", frozenset({"credential_id"}), "passkey public verifier (factor proof)"
     ),
     "admin_webauthn_credentials": _P(
-        "preserve", frozenset({"credential_id"}), "operator passkey public verifier"
+        "preserve",
+        frozenset({"credential_id", "password_fingerprint", "password_proved_at"}),
+        "operator passkey public verifier; invalidate-operator-auth has already deleted the phones",
     ),
     "inbound_addresses": _P(
         "preserve",

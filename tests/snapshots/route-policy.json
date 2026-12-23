@@ -12260,6 +12260,9 @@
       "operation": "POST /admin/auth/login"
     },
     {
+      "cost_evidence": [
+        "kdf: app.api.admin_auth.admin_factor_complete > app.api.admin_auth._phone_password > app.services.admin_factors.prove_phone_password > app.services.admin_factors.prove_operator_password > app.security.passwords.verify_password_async"
+      ],
       "credential_response": true,
       "dependencies": [
         "app.api.admin_auth.admin_factor_complete > app.security.browser_transport.admin_issuer_guard",
@@ -12269,17 +12272,76 @@
       "direct_calls": [
         "app.api.admin_auth._admit",
         "app.api.admin_auth._now",
+        "app.api.admin_auth._phone_password",
         "app.api.admin_auth._spawn_security_email",
         "app.api.browser_sessions._binding",
         "app.api.browser_sessions._session_response",
         "app.services.admin_factors.ceremony_config",
         "app.services.admin_factors.complete_operator_signin",
+        "app.services.admin_factors.is_phone_signin",
         "app.services.admin_factors.verify_operator_factor",
         "app.services.secops.collector.emit"
       ],
       "endpoint": "app.api.admin_auth.admin_factor_complete",
       "middleware": 0,
       "operation": "POST /admin/auth/factor/complete"
+    },
+    {
+      "dependencies": [
+        "app.api.admin_auth.admin_phone_signin_options > app.security.browser_transport.admin_issuer_guard",
+        "app.api.admin_auth.admin_phone_signin_options > app.db.get_session",
+        "app.api.admin_auth.admin_phone_signin_options > app.deps.get_redis"
+      ],
+      "direct_calls": [
+        "app.api.admin_auth._admit",
+        "app.api.admin_auth._now",
+        "app.api.browser_sessions._binding",
+        "app.services.admin_factors.ceremony_config",
+        "app.services.admin_phones.begin_phone_signin"
+      ],
+      "endpoint": "app.api.admin_auth.admin_phone_signin_options",
+      "middleware": 0,
+      "operation": "POST /admin/auth/phone/options"
+    },
+    {
+      "cost_evidence": [
+        "kdf: app.api.admin_auth.admin_phone_pair_options > app.api.admin_auth._password > app.services.admin_factors.prove_operator_password > app.security.passwords.verify_password_async"
+      ],
+      "dependencies": [
+        "app.api.admin_auth.admin_phone_pair_options > app.security.browser_transport.admin_issuer_guard",
+        "app.api.admin_auth.admin_phone_pair_options > app.db.get_session",
+        "app.api.admin_auth.admin_phone_pair_options > app.deps.get_redis"
+      ],
+      "direct_calls": [
+        "app.api.admin_auth._admit",
+        "app.api.admin_auth._now",
+        "app.api.admin_auth._password",
+        "app.api.browser_sessions._binding",
+        "app.services.admin_factors.ceremony_config",
+        "app.services.admin_phones.begin_phone_pairing"
+      ],
+      "endpoint": "app.api.admin_auth.admin_phone_pair_options",
+      "middleware": 0,
+      "operation": "POST /admin/auth/phone/pair/options"
+    },
+    {
+      "dependencies": [
+        "app.api.admin_auth.admin_phone_pair_complete > app.security.browser_transport.admin_issuer_guard",
+        "app.api.admin_auth.admin_phone_pair_complete > app.db.get_session",
+        "app.api.admin_auth.admin_phone_pair_complete > app.deps.get_redis"
+      ],
+      "direct_calls": [
+        "app.api.admin_auth._admit",
+        "app.api.admin_auth._now",
+        "app.api.admin_auth._spawn_security_email",
+        "app.api.browser_sessions._binding",
+        "app.services.admin_factors.ceremony_config",
+        "app.services.admin_factors.verify_operator_factor",
+        "app.services.admin_phones.complete_phone_pairing"
+      ],
+      "endpoint": "app.api.admin_auth.admin_phone_pair_complete",
+      "middleware": 0,
+      "operation": "POST /admin/auth/phone/pair/complete"
     },
     {
       "cost_evidence": [
@@ -12381,6 +12443,9 @@
       "operation": "POST /admin/auth/step-up/options"
     },
     {
+      "cost_evidence": [
+        "kdf: app.api.admin_auth.admin_step_up_complete > app.api.admin_auth._phone_password > app.services.admin_factors.prove_phone_password > app.services.admin_factors.prove_operator_password > app.security.passwords.verify_password_async"
+      ],
       "dependencies": [
         "app.api.admin_auth.admin_step_up_complete > app.deps.get_current_admin",
         "app.deps.get_current_admin > app.db.get_session",
@@ -12388,6 +12453,7 @@
         "app.api.admin_auth.admin_step_up_complete > app.deps.get_redis"
       ],
       "direct_calls": [
+        "app.api.admin_auth._phone_password",
         "app.api.admin_auth._step_up_start",
         "app.services.admin_factors.complete_operator_step_up",
         "app.services.admin_factors.verify_operator_factor"
@@ -12433,6 +12499,22 @@
       "endpoint": "app.api.admin_auth.admin_passkeys",
       "middleware": 0,
       "operation": "GET /admin/auth/passkeys"
+    },
+    {
+      "dependencies": [
+        "app.api.admin_auth.admin_phone_code > app.deps.get_current_admin",
+        "app.deps.get_current_admin > app.db.get_session",
+        "app.api.admin_auth.admin_phone_code > app.db.get_session",
+        "app.api.admin_auth.admin_phone_code > app.deps.get_redis"
+      ],
+      "direct_calls": [
+        "app.api.admin_auth._now",
+        "app.services.admin_phones.issue_phone_code",
+        "app.services.cost_admission.admit_operator_step_up"
+      ],
+      "endpoint": "app.api.admin_auth.admin_phone_code",
+      "middleware": 0,
+      "operation": "POST /admin/auth/phone/code"
     },
     {
       "dependencies": [
