@@ -1,7 +1,6 @@
 {
   "services": {
     "api": {
-      "DM_SESSION_MODE": "${DM_SESSION_MODE:-enforce}",
       "DM_TNO_MODE": "${DM_TNO_MODE:-enforce}",
       "DM_EXTENSIONS": "${DM_EXTENSIONS-}",
       "DM_AUTH_DEPLOYMENT_EPOCH": "${DM_AUTH_DEPLOYMENT_EPOCH:-00000000-0000-0000-0000-000000000001}",
@@ -49,7 +48,6 @@
       "DM_API_WORKERS": "2"
     },
     "worker": {
-      "DM_SESSION_MODE": "${DM_SESSION_MODE:-enforce}",
       "DM_TNO_MODE": "${DM_TNO_MODE:-enforce}",
       "DM_EXTENSIONS": "${DM_EXTENSIONS-}",
       "DM_AUTH_DEPLOYMENT_EPOCH": "${DM_AUTH_DEPLOYMENT_EPOCH:-00000000-0000-0000-0000-000000000001}",

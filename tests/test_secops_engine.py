@@ -372,22 +372,8 @@ async def test_statement_timeout_per_rule(pg_client, secops_pg_clean, monkeypatc
     result = await run_tick(now=datetime.now(UTC))
 
     assert result.ran and result.failed_rules == ()
-    assert len(timeouts) == sum(not rule.requires_enforce for rule in RULES)
+    assert len(timeouts) == len(RULES)
     assert set(timeouts) == {"10s"}
-
-
-async def test_rule_with_requires_enforce_skipped_in_prepare(client, monkeypatch):
-    seen = _detected(monkeypatch)
-    monkeypatch.setattr(get_settings(), "session_mode", "prepare")
-    await run_tick(now=NOW)
-    prepared = {rule.id for rule, _, _ in seen}
-    assert "ato.refresh_reuse" not in prepared
-    assert prepared == {rule.id for rule in RULES} - {"ato.refresh_reuse"}
-
-    seen.clear()
-    monkeypatch.setattr(get_settings(), "session_mode", "enforce")
-    await run_tick(now=NOW + _seconds(60))
-    assert {rule.id for rule, _, _ in seen} == {rule.id for rule in RULES}
 
 
 async def test_the_test_rule_is_never_run(client, monkeypatch):
@@ -984,20 +970,6 @@ async def test_a_held_window_stops_at_the_rediscovery_lookback(client, monkeypat
 
     windows = {rule.id: window for rule, window, _ in seen}
     assert windows[ONE_SHOT.id].start == back - _seconds(30 + REDISCOVERY_LOOKBACK_S)
-
-
-async def test_a_rule_skipped_in_prepare_gives_up_its_hold(client, monkeypatch):
-    rule_id = "ato.refresh_reuse"
-    monkeypatch.setattr(get_settings(), "session_mode", "enforce")
-    with monkeypatch.context() as patched:
-        _failing(patched, rule_id)
-        await run_tick(now=NOW)
-    assert rule_id in (await _tick_state())["rule_window_holds"]
-
-    monkeypatch.setattr(get_settings(), "session_mode", "prepare")
-    await run_tick(now=NOW + _seconds(60))
-
-    assert (await _tick_state())["rule_window_holds"] == {}
 
 
 # --- Erasure ------------------------------------------------------------------------------------

@@ -32,6 +32,7 @@ from app.security.opaque import b64u_decode, b64u_encode, oprf_blind, unwrap_use
 from app.security.xwing import xwing_decaps, xwing_keygen, xwing_keygen_derand
 from app.services import password_reset_hold as holds
 from app.services.password_reset_hold import unseal_recovery_grant
+from tests.capability_client import reset_password
 from tests.test_tno_account_support import (
     bearer,
     login,
@@ -409,10 +410,8 @@ async def test_reset_refusals_do_not_tell_accounts_apart(client, mail):
 async def test_the_password_era_reset_and_recovery_still_refuse(client, mail):
     account = await register(client, email="reset-legacy@example.com", password=PASSWORD)
     token = await _reset_token(client, mail, account["email"])
-    reset = await client.post(
-        "/auth/reset-password", json={"token": token, "new_password": NEW_PASSWORD}
-    )
-    assert reset.status_code in (409, 410)
+    reset = await reset_password(client, token, NEW_PASSWORD)
+    assert reset.status_code == 409, reset.text
     async with appdb.SessionLocal() as db:
         assert (await db.get(User, account["user_id"])).opaque_cred_version == 1
 

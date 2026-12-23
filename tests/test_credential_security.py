@@ -30,6 +30,7 @@ from app.security.tokens import create_token, decode_token
 from app.security.totp import hash_recovery_code
 from app.services import api_key, passkeys, ratelimit
 from app.services.email import drain_spawned_emails
+from tests.capability_client import reset_password
 from tests.test_api_keys import _add_co_member
 from tests.test_auth_step_up import MemoryRedis, _factor
 from tests.test_devices import PASSWORD, _auth, _register
@@ -185,7 +186,8 @@ async def test_startup_redis_outage_refuses_factors_until_rearmed(
             200,
         )
     elif endpoint == "disable":
-        path, body, expected = "/auth/2fa/disable", {"code": _code(secret)}, 204
+        path, expected = "/auth/2fa/disable", 200
+        body = {"code": _code(secret), "current_password": PASSWORD}
     elif endpoint == "passkey-add":
         path, expected = "/auth/passkeys/register/begin", 200
     elif endpoint == "passkey-delete":
@@ -400,11 +402,15 @@ async def test_twofa_disable_uses_user_budget(client, redis):
     reg, secret, _, _ = await _enrolled(client)
     for _ in range(5):
         response = await client.post(
-            "/auth/2fa/disable", json={"code": "wrong-code"}, headers=_auth(reg["access_token"])
+            "/auth/2fa/disable",
+            json={"code": "wrong-code", "current_password": PASSWORD},
+            headers=_auth(reg["access_token"]),
         )
         assert response.status_code == 400
     response = await client.post(
-        "/auth/2fa/disable", json={"code": _code(secret)}, headers=_auth(reg["access_token"])
+        "/auth/2fa/disable",
+        json={"code": _code(secret), "current_password": PASSWORD},
+        headers=_auth(reg["access_token"]),
     )
     assert response.status_code == 429
 
@@ -507,12 +513,16 @@ async def test_reset_revokes_all_passkeys_and_old_credential_cannot_login(client
     _, reset_token = await _factor(email, "passkey")
     if endpoint == "reset-password":
         await _factor(email, "totp")  # a passkey alone is held: test_password_reset_hold.py
-    body = {"new_password": "another strong password 1"}
-    if endpoint == "reset-password":
-        body["token"] = reset_token
+        response = await reset_password(client, reset_token, "another strong password 1")
     else:
-        body.update(email=email, recovery_code=reg["recovery_code"])
-    response = await client.post(f"/auth/{endpoint}", json=body)
+        response = await client.post(
+            "/auth/recover-account",
+            json={
+                "new_password": "another strong password 1",
+                "email": email,
+                "recovery_code": reg["recovery_code"],
+            },
+        )
     assert response.status_code == 204, response.text
     async with db.SessionLocal() as session:
         assert list((await session.execute(select(WebauthnCredential))).scalars()) == []
@@ -731,13 +741,18 @@ async def test_password_reset_and_account_recovery_revoke_all_pats(client, endpo
             await client.get("/api/v1/whoami", headers=_auth(tokens[-1]["token"]))
         ).status_code == 200
 
-    body = {"new_password": "another strong password 1"}
     if endpoint == "reset-password":
         _, reset_token = await _factor(email, "none")
-        body["token"] = reset_token
+        response = await reset_password(client, reset_token, "another strong password 1")
     else:
-        body.update(email=email, recovery_code=reg["recovery_code"])
-    response = await client.post(f"/auth/{endpoint}", json=body)
+        response = await client.post(
+            "/auth/recover-account",
+            json={
+                "new_password": "another strong password 1",
+                "email": email,
+                "recovery_code": reg["recovery_code"],
+            },
+        )
     assert response.status_code == 204, response.text
     for token in tokens:
         assert (
@@ -830,16 +845,6 @@ async def test_twofa_missing_jti_is_expired_before_any_factor_check(
     assert response.json()["detail"] == "challenge expired, sign in again"
     checked.assert_not_called()
     assert not any("2fa:failures:" in key for key in redis.values)
-
-
-async def test_concurrent_successful_challenge_claim_has_one_winner():
-    store = MemoryRedis()
-    results = await asyncio.gather(
-        *(auth_api._twofa_challenge_used(store, "2fa-used:one-jti", claim=True) for _ in range(5))
-    )
-    assert results.count(False) == 1
-    assert results.count(True) == 4
-    assert await auth_api._twofa_challenge_used(store, "2fa-used:one-jti")
 
 
 @pytest.mark.parametrize("failure", ["error", "stall"])

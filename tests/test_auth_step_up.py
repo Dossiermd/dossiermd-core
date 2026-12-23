@@ -27,6 +27,8 @@ from app.security.principal import Principal
 from app.security.tokens import create_token, decode_token
 from app.services import passkeys
 from scripts.limiter_policy import limiter_registry
+from tests.capability_client import issue_reset_token, reset_password
+from tests.session_cases import forget_used_codes, refresh
 from tests.test_devices import DEV_A, DEV_B, PASSWORD, _auth, _register
 from tests.test_twofa import _code
 
@@ -174,15 +176,15 @@ async def _factor(email, factor):
                     user_id=user.id, credential_id="dGVzdA", public_key=b"test", sign_count=0
                 )
             )
-        reset_token = create_token(
-            str(user.id), "reset", token_version=0, pwf=auth_api._pw_fingerprint(user.password_hash)
-        )
+        user_id = user.id
         await session.commit()
-    return secret, reset_token
+    return secret, await issue_reset_token(user_id)
 
 
 async def _pat_factor(client, headers):
-    setup = await client.post("/auth/2fa/setup", headers=headers)
+    setup = await client.post(
+        "/auth/2fa/setup", headers=headers, json={"current_password": PASSWORD}
+    )
     assert setup.status_code == 200, setup.text
     secret = setup.json()["secret"]
     enabled = await client.post(
@@ -191,6 +193,7 @@ async def _pat_factor(client, headers):
         json={"current_password": PASSWORD, "code": _code(secret)},
     )
     assert enabled.status_code == 200, enabled.text
+    await forget_used_codes()
     # The enable ended every session: the caller's headers move to the fresh pair.
     headers.update(_auth(enabled.json()["session"]["access_token"]))
     return secret, enabled.json()["recovery_codes"][0]
@@ -475,9 +478,7 @@ async def test_api_token_password_reset_revokes_tokens(client, redis):
     assert created.status_code == 201, created.text
     token_headers = _auth(created.json()["token"])
     assert (await client.get("/api/v1/whoami", headers=token_headers)).status_code == 200
-    reset = await client.post(
-        "/auth/reset-password", json={"token": reset_token, "new_password": NEW_PASSWORD}
-    )
+    reset = await reset_password(client, reset_token, NEW_PASSWORD)
     assert reset.status_code == 204, reset.text
     assert (await client.get("/api/v1/whoami", headers=token_headers)).status_code == 401
 
@@ -490,18 +491,22 @@ async def test_reset_never_signs_in(client, mail, factor, endpoint):
     secret, reset_token = await _factor(email, factor)
     if (factor, endpoint) == ("passkey", "reset-password"):
         await _factor(email, "totp")  # a passkey alone is held: test_password_reset_hold.py
-    body = {"new_password": NEW_PASSWORD}
     if endpoint == "reset-password":
-        body["token"] = reset_token
+        response = await reset_password(client, reset_token, NEW_PASSWORD)
     else:
-        body.update(email=email, recovery_code=reg["recovery_code"])
-    response = await client.post(f"/auth/{endpoint}", json=body, headers={"X-Device-Id": DEV_B})
+        response = await client.post(
+            "/auth/recover-account",
+            json={
+                "new_password": NEW_PASSWORD,
+                "email": email,
+                "recovery_code": reg["recovery_code"],
+            },
+            headers={"X-Device-Id": DEV_B},
+        )
     assert response.status_code == 204, response.text
     assert response.content == b""
     assert (await client.get("/me", headers=_auth(reg["access_token"]))).status_code == 401
-    assert (
-        await client.post("/auth/refresh", json={"refresh_token": reg["refresh_token"]})
-    ).status_code == 401
+    assert (await refresh(client, reg["refresh_token"])).status_code == 401
     async with db.SessionLocal() as session:
         devices = list((await session.execute(select(UserDevice))).scalars())
         assert len(devices) == 1 and devices[0].client_device_id == DEV_A
@@ -509,7 +514,7 @@ async def test_reset_never_signs_in(client, mail, factor, endpoint):
     assert login.status_code == 200, login.text
     if factor == "totp":
         assert login.json()["totp_required"] is True
-        assert not login.json()["access_token"] and not login.json()["refresh_token"]
+        assert not {"access_token", "refresh_token"} & login.json().keys()
         verified = await client.post(
             "/auth/2fa/verify",
             json={"challenge": login.json()["challenge"], "code": _code(secret)},
@@ -520,7 +525,7 @@ async def test_reset_never_signs_in(client, mail, factor, endpoint):
     else:
         assert login.json()["access_token"]
     if endpoint == "reset-password":
-        assert (await client.post(f"/auth/{endpoint}", json=body)).status_code == 400
+        assert (await reset_password(client, reset_token, NEW_PASSWORD)).status_code == 404
     else:
         await mail.flush()
         assert any("password was reset" in m["subject"] for m in mail.to(email))
@@ -529,7 +534,9 @@ async def test_reset_never_signs_in(client, mail, factor, endpoint):
 async def test_twofa_enable_requires_current_password(client, redis):
     reg = await _register(client, "enable-step-up@example.com")
     headers = _auth(reg["access_token"])
-    setup = (await client.post("/auth/2fa/setup", headers=headers)).json()
+    setup = (
+        await client.post("/auth/2fa/setup", headers=headers, json={"current_password": PASSWORD})
+    ).json()
     code = _code(setup["secret"])
     missing = await client.post("/auth/2fa/enable", headers=headers, json={"code": code})
     assert missing.status_code in (400, 422), missing.text
@@ -547,7 +554,9 @@ async def test_twofa_enable_requires_current_password(client, redis):
 async def test_twofa_enable_rejects_wrong_code_with_current_password(client, redis):
     reg = await _register(client, "enable-wrong-code@example.com")
     headers = _auth(reg["access_token"])
-    setup = (await client.post("/auth/2fa/setup", headers=headers)).json()
+    setup = (
+        await client.post("/auth/2fa/setup", headers=headers, json={"current_password": PASSWORD})
+    ).json()
     code = next(f"{n:06}" for n in range(10) if not totp.verify(setup["secret"], f"{n:06}"))
     response = await client.post(
         "/auth/2fa/enable", headers=headers, json={"code": code, "current_password": PASSWORD}
@@ -572,7 +581,9 @@ async def test_passkey_begin_rejects_out_of_bounds_factor_code(client, redis, co
 async def test_enrollment_password_guesses_are_rate_limited(client, redis, endpoint):
     reg = await _register(client, "rate-step-up@example.com")
     headers = _auth(reg["access_token"])
-    setup = (await client.post("/auth/2fa/setup", headers=headers)).json()
+    setup = (
+        await client.post("/auth/2fa/setup", headers=headers, json={"current_password": PASSWORD})
+    ).json()
     body = {"code": _code(setup["secret"]), "current_password": "wrong"}
     for _ in range(5):
         response = await client.post(endpoint, headers=headers, json=body)
@@ -700,7 +711,7 @@ async def test_passkey_login_obeys_totp(client, redis, monkeypatch):
     assert response.status_code == 200
     assert response.json()["totp_required"] is True
     assert decode_token(response.json()["challenge"], expected_type="twofa")["jti"]
-    assert not response.json()["access_token"] and not response.json()["refresh_token"]
+    assert not {"access_token", "refresh_token"} & response.json().keys()
     async with db.SessionLocal() as session:
         assert len(list((await session.execute(select(UserDevice))).scalars())) == 1
     verified = await client.post(
@@ -717,9 +728,12 @@ async def test_other_reauth_guesses_are_rate_limited(client, redis, endpoint):
     reg = await _register(client, email)
     secret, _ = await _factor(email, "totp")
     body = (
-        {"current_password": "wrong", "new_password": NEW_PASSWORD}
+        {"current_password": "wrong", "totp_code": _code(secret), "new_password": NEW_PASSWORD}
         if endpoint.endswith("change-password")
-        else {"code": next(f"{n:06}" for n in range(10) if not totp.verify(secret, f"{n:06}"))}
+        else {
+            "current_password": PASSWORD,
+            "code": next(f"{n:06}" for n in range(10) if not totp.verify(secret, f"{n:06}")),
+        }
     )
     for _ in range(5):
         response = await client.post(endpoint, headers=_auth(reg["access_token"]), json=body)
@@ -731,7 +745,9 @@ async def test_other_reauth_guesses_are_rate_limited(client, redis, endpoint):
 async def test_password_and_code_failures_share_one_reauth_bucket(client, redis):
     reg = await _register(client, "shared-reauth@example.com")
     headers = _auth(reg["access_token"])
-    setup = (await client.post("/auth/2fa/setup", headers=headers)).json()
+    setup = (
+        await client.post("/auth/2fa/setup", headers=headers, json={"current_password": PASSWORD})
+    ).json()
     bad = next(f"{n:06}" for n in range(10) if not totp.verify(setup["secret"], f"{n:06}"))
     for _ in range(2):
         assert (
@@ -787,7 +803,9 @@ async def test_successful_and_cancelled_enrollments_do_not_count(client, redis, 
     assert capped.status_code == 429
     # The independent enrollment call cap resets; successful checks did not spend failures.
     memory_auth_policy.advance(3601)
-    setup = (await client.post("/auth/2fa/setup", headers=headers)).json()
+    setup = (
+        await client.post("/auth/2fa/setup", headers=headers, json={"current_password": PASSWORD})
+    ).json()
     response = await client.post(
         "/auth/2fa/enable",
         headers=headers,
@@ -804,8 +822,14 @@ async def test_setup_has_a_per_account_call_limit(client, redis):
     reg = await _register(client, "setup-limit@example.com")
     headers = _auth(reg["access_token"])
     for _ in range(5):
-        assert (await client.post("/auth/2fa/setup", headers=headers)).status_code == 200
-    assert (await client.post("/auth/2fa/setup", headers=headers)).status_code == 429
+        assert (
+            await client.post(
+                "/auth/2fa/setup", headers=headers, json={"current_password": PASSWORD}
+            )
+        ).status_code == 200
+    assert (
+        await client.post("/auth/2fa/setup", headers=headers, json={"current_password": PASSWORD})
+    ).status_code == 429
 
 
 @pytest.mark.parametrize("endpoint", ["setup", "enable"])
@@ -813,11 +837,13 @@ async def test_enrollment_rereads_user_under_a_lock(client, redis, monkeypatch, 
     """get_current_user loaded a stale row; another enrolment commits before our handler."""
     from fastapi import HTTPException
 
-    from app.schemas import TwoFAEnableRequest
+    from app.schemas import TwoFAEnableRequest, TwoFASetupRequest
 
     reg = await _register(client, "stale-enrollment@example.com")
     headers = _auth(reg["access_token"])
-    setup = (await client.post("/auth/2fa/setup", headers=headers)).json()
+    setup = (
+        await client.post("/auth/2fa/setup", headers=headers, json={"current_password": PASSWORD})
+    ).json()
     newer_secret = totp.generate_secret()
     while totp.verify(newer_secret, _code(setup["secret"])):
         newer_secret = totp.generate_secret()
@@ -850,6 +876,8 @@ async def test_enrollment_rereads_user_under_a_lock(client, redis, monkeypatch, 
             if endpoint == "setup":
                 await auth_api.twofa_setup(
                     request=Request({"type": "http", "headers": [], "client": None}),
+                    req=TwoFASetupRequest(current_password=PASSWORD),
+                    redis_degraded=False,
                     current=CurrentUser(stale, Principal.user(str(stale.id))),
                     session=session,
                     redis=redis,
@@ -864,19 +892,17 @@ async def test_enrollment_rereads_user_under_a_lock(client, redis, monkeypatch, 
                     redis=redis,
                     redis_degraded=False,
                 )
-        assert refused.value.status_code == (400 if endpoint == "setup" else 409)
-        assert refused.value.detail == (
-            "two-factor auth is already enabled"
-            if endpoint == "setup"
-            else "Your sign-in settings changed. Please try again."
-        )
+        assert refused.value.status_code == 409
+        assert refused.value.detail == "Your sign-in settings changed. Please try again."
         assert (True, True) in locks
 
 
 async def test_enable_retry_after_a_lost_response_returns_fresh_recovery_codes(client, redis):
     reg = await _register(client, "duplicate-enable@example.com")
     headers = _auth(reg["access_token"])
-    setup = (await client.post("/auth/2fa/setup", headers=headers)).json()
+    setup = (
+        await client.post("/auth/2fa/setup", headers=headers, json={"current_password": PASSWORD})
+    ).json()
     body = {"code": _code(setup["secret"]), "current_password": PASSWORD}
     first = await client.post("/auth/2fa/enable", headers=headers, json=body)
     assert first.status_code == 200
@@ -885,6 +911,7 @@ async def test_enable_retry_after_a_lost_response_returns_fresh_recovery_codes(c
     lost = await client.post("/auth/2fa/enable", headers=headers, json=body)
     assert lost.status_code == 401, lost.text
     headers = _auth(first.json()["session"]["access_token"])
+    await forget_used_codes()
     second = await client.post("/auth/2fa/enable", headers=headers, json=body)
     assert second.status_code == 200
     assert second.json()["recovery_codes"] != first.json()["recovery_codes"]
@@ -1112,6 +1139,7 @@ async def test_successful_twofa_challenge_is_single_use(client, redis):
     # Two sign-ins in the same second must issue independent challenges.
     second = await _login_challenge(client, email)
     assert second != challenge
+    await forget_used_codes()
     assert (
         await client.post("/auth/2fa/verify", json={"challenge": second, "code": _code(secret)})
     ).status_code == 200
@@ -1147,7 +1175,11 @@ async def test_passkey_factor_guesses_are_failures_and_success_keeps_the_count(c
     # Continue after the independent five-check window without clearing failure counters.
     redis.values = {k: v for k, v in redis.values.items() if "rl:2fa:user:" not in k}
     assert (
-        await client.post("/auth/2fa/disable", headers=headers, json={"code": wrong})
+        await client.post(
+            "/auth/2fa/disable",
+            headers=headers,
+            json={"current_password": PASSWORD, "code": wrong},
+        )
     ).status_code == 400
     assert (
         await client.post(
@@ -1229,7 +1261,13 @@ async def test_concurrent_enrollment_waits_for_the_user_lock(pg_client, monkeypa
     redis = MemoryRedis()
     email = f"enrollment-lock-{uuid.uuid4().hex}@example.com"
     reg = await _register(pg_client, email)
-    setup = (await pg_client.post("/auth/2fa/setup", headers=_auth(reg["access_token"]))).json()
+    setup = (
+        await pg_client.post(
+            "/auth/2fa/setup",
+            headers=_auth(reg["access_token"]),
+            json={"current_password": PASSWORD},
+        )
+    ).json()
     secret = totp.generate_secret()
     while totp.verify(secret, _code(setup["secret"])):
         secret = totp.generate_secret()
@@ -1339,23 +1377,6 @@ async def test_passkey_storage_failure_does_not_consume_the_recovery_code(
         user = (await session.execute(select(User))).scalar_one()
         assert json.loads(user.totp_recovery) == [code_hash]
         assert len(list((await session.execute(select(WebauthnCredential))).scalars())) == 1
-
-
-async def test_twofa_replay_guard_noops_only_when_redis_is_unconfigured():
-    from unittest.mock import AsyncMock
-
-    from fastapi import HTTPException
-
-    assert not await auth_api._twofa_challenge_used(None, "used-key")
-    assert not await auth_api._twofa_challenge_used(None, "used-key", claim=True)
-    redis = AsyncMock(
-        get=AsyncMock(side_effect=ConnectionError), set=AsyncMock(side_effect=ConnectionError)
-    )
-    for claim in (False, True):
-        with pytest.raises(HTTPException) as refusal:
-            await auth_api._twofa_challenge_used(redis, "used-key", claim=claim)
-        assert refusal.value.status_code == 503
-        assert refusal.value.headers == {"Retry-After": "5"}
 
 
 @pytest.mark.pg

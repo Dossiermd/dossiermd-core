@@ -77,9 +77,7 @@ data class RegimenClassInvalidResponse(val detail: com.google.gson.JsonElement)
 
 data class LoginRequest(val email: String, val password: String, val preauth_nonce: String? = null, val attempt_grant: String? = null)
 
-data class RefreshRequest(val refresh_token: String)
-
-// TWIN: ios Data/ApiModelsCore.swift; optional native fields bridge prepare/enforce responses.
+// TWIN: ios Data/ApiModelsCore.swift.
 @com.google.gson.annotations.JsonAdapter(NativeCredentialResponseAdapter::class)
 data class TokenPair(
     val access_token: String,
@@ -94,7 +92,6 @@ data class TokenPair(
     override fun toString() = "TokenPair([redacted])"
 }
 
-// Future contracts only; prepare still uses TokenPair/RefreshRequest.
 // TWIN: ios/DossierMD/Data/ApiModelsCore.swift; app/schemas/sessions.py.
 data class NativeSessionOut(
     val access_token: String,
@@ -316,14 +313,11 @@ data class TwoFAEnableRequest(val code: String, val current_password: String, va
 data class TwoFAEnableResponse(
     val recovery_codes: List<String> = emptyList(),
     val recovery_generation: String? = null,
-    // The caller's replacement, published by the credential-change fence. In enforce: the
-    // native session envelope, read as a TokenPair. Prepare: a plain JWT pair on the
-    // initial enable only; absent on a prepare reissue and on old servers.
+    // The caller's replacement session, published by the credential-change fence.
     val session: TokenPair? = null,
 ) {
     override fun toString() = "TwoFAEnableResponse([redacted])"
 }
-// Enforce setup takes the current password; prepare accepts an empty body.
 data class TwoFASetupRequest(
     val current_password: String? = null,
     val totp_code: String? = null,
@@ -332,7 +326,7 @@ data class TwoFASetupRequest(
 ) {
     override fun toString() = "TwoFASetupRequest([redacted])"
 }
-// Enforce disable answers 200 with the caller's replacement session (prepare: 204).
+// The caller's replacement session.
 data class TwoFADisableResponse(val session: TokenPair? = null) {
     override fun toString() = "TwoFADisableResponse([redacted])"
 }

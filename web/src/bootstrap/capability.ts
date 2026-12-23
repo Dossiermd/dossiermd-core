@@ -12,11 +12,6 @@
  * Only CONCURRENT opens share one request; a settled failure never retries by itself (a
  * remount or StrictMode replay is not a Retry click). The handle never leaves memory.
  * Reset and sign-in keep the original token as same-inbox resend evidence only.
- *
- * Prepare mode has no reset handle: the open answers `reset_prepare_transport`,
- * the owner becomes "direct" and keeps the captured reset token (memory only, same 600 s
- * bound) for the existing `POST /auth/reset-password`, sent only by the explicit Save click
- * through `withResetToken` and dropped after success or a terminal refusal.
  */
 import { authResponseRetry, parseAuthRetry, type AuthRetry } from "@dossiermd/shared/authRetry";
 import { signalFetch } from "@/lib/clientUpgrade";
@@ -29,7 +24,7 @@ const OPEN_TIMEOUT_MS = 30_000;
 export type CapabilityHandle = string & { readonly __capabilityHandle: true };
 
 /** "retired": a former link format — cleared and never opened. */
-export type CapabilityStatus = "captured" | "opening" | "ready" | "retryable" | "unavailable" | "direct" | "retired";
+export type CapabilityStatus = "captured" | "opening" | "ready" | "retryable" | "unavailable" | "retired";
 
 /** Scrubbed: status, server detail and receipt-anchored retry metadata only. */
 export class CapabilityOpenError extends Error {
@@ -67,8 +62,6 @@ export interface CapabilityMemory {
   snapshot(): CapabilitySnapshot;
   subscribe(listener: () => void): () => void;
   withHandle<T>(work: (handle: CapabilityHandle) => Promise<T>): Promise<T>;
-  /** Prepare-mode reset only ("direct"): the captured token for the existing reset route. */
-  withResetToken<T>(work: (token: string) => Promise<T>): Promise<T>;
   /** Reset/sign-in only: the original token as resend evidence, never action authority. */
   resendProof(): string | null;
   /** Report/document/invite only: volatile client-side decryption or graduation key (`k`/`gk`). */
@@ -117,11 +110,8 @@ export function createCapabilityMemory(
   let inFlight: Promise<void> | null = null;
   let controller: AbortController | null = null;
   const listeners = new Set<() => void>();
-  // A prepare-mode query reset is never opened: its open could only answer the mode
-  // signal, and in enforce the query form is retired, which the reset route itself answers.
-  const queryReset = !retired && "queryReset" in captured && captured.queryReset === true;
   let snap: CapabilitySnapshot = {
-    status: retired ? "retired" : input ? (queryReset ? "direct" : "captured") : "unavailable",
+    status: retired ? "retired" : input ? "captured" : "unavailable",
     purpose,
     generation: randomId(),
     expiresAt: null,
@@ -177,10 +167,7 @@ export function createCapabilityMemory(
         if (own !== fence) return;
         const open = err instanceof CapabilityOpenError ? err : new CapabilityOpenError(null, undefined, undefined, number);
         open.attempt = number;
-        if (purpose === "reset" && open.status === 409 &&
-            (open.detail as { code?: unknown } | null)?.code === "reset_prepare_transport") {
-          publish({ status: "direct", error: null }); // keeps the input for one explicit save
-        } else if (retryable(open.status) && now() < captureDeadline) {
+        if (retryable(open.status) && now() < captureDeadline) {
           publish({ status: "retryable", error: open });
         } else {
           input = null;
@@ -227,25 +214,6 @@ export function createCapabilityMemory(
       lapse();
       if (!handle || snap.status !== "ready") throw new CapabilityLostError();
       return work(handle);
-    },
-    async withResetToken(work) {
-      lapse();
-      if (snap.status !== "direct" || input === null) throw new CapabilityLostError();
-      const own = fence;
-      try {
-        const result = await work(input);
-        if (own === fence) input = null; // a completed reset never reuses its link
-        return result;
-      } catch (error) {
-        // The route's terminal refusal retires the link; a wait or a policy refusal keeps it.
-        const status = (error as { status?: unknown } | null)?.status;
-        if (own === fence && (status === 400 || status === 410)) {
-          input = null;
-          // An enforce deployment's 410 means the query link format itself is retired.
-          publish({ status: status === 410 ? "retired" : "unavailable" });
-        }
-        throw error;
-      }
     },
     resendProof() {
       lapse();

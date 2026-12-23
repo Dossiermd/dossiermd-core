@@ -1939,10 +1939,6 @@ export const api = {
   // Sign-in is a separate step. Uniform 400 on any mismatch (no account enumeration).
   recoverAccount: (body: { email: string; recovery_code: string; new_password: string }) =>
     request<void>("/auth/recover-account", { method: "POST", body, auth: false }),
-  // Prepare mode keeps the existing reset transport: the captured token in the body
-  // of the explicit Save, never a URL. Enforce uses the handle route below.
-  resetPasswordWithLink: (token: string, new_password: string) =>
-    request<Schemas["PasswordResetHeldOut"] | undefined>("/auth/reset-password", { method: "POST", body: { token, new_password }, auth: false }),
   // An opened reset link: the same single-use reset; sign in separately.
   // 204 applied it; 202 only placed a hold: nothing has changed yet.
   resetPassword: (handle: CapabilityHandle, new_password: string) =>

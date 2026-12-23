@@ -47,7 +47,6 @@ OWNED_OPERATIONS = frozenset(
                 "/auth/register/resend",
                 "/auth/register/verify",
                 "/auth/request-reset",
-                "/auth/reset-password",
                 "/families/{family_id}/erase",
                 "/families/{family_id}/leave",
                 "/me/api-tokens",
@@ -59,7 +58,11 @@ OWNED_OPERATIONS = frozenset(
 
 # Terminal refusals of retired token routes among the sealed account-admission operations.
 REMOVED = frozenset(
-    {OperationKey("GET", "/invitations/lookup"), OperationKey("POST", "/auth/email/verify-link")}
+    {
+        OperationKey("GET", "/invitations/lookup"),
+        OperationKey("POST", "/auth/email/verify-link"),
+        OperationKey("POST", "/auth/reset-password"),
+    }
 )
 
 
@@ -76,7 +79,7 @@ def test_live_cost_debt_is_retired():
 def test_every_sealed_owned_operation_is_controlled_or_removed():
     debt = load_debt(DIRECTORY / "route-policy-legacy-debt.json")
     baseline = load_baseline(DIRECTORY / "route-policy-baseline.json")
-    assert len(OWNED_OPERATIONS) == 33
+    assert len(OWNED_OPERATIONS) == 32
     assert not REMOVED & reviewed_policies().keys()
     assert OWNED_OPERATIONS | REMOVED == {
         k for k, d in debt.items() if d.owner_package == "account-admission"
@@ -97,9 +100,8 @@ def test_every_sealed_owned_operation_is_controlled_or_removed():
             expected_cost = ("bounded-db", "kdf", "decrypt", "vendor")
             assert set(baseline[key].cost) < set(expected_cost)
         elif key == OperationKey("POST", "/auth/2fa/setup"):
-            # Enrollment now spends the same password reauth proof (a KDF
-            # verification) when enforced or when the client sends its password. Only that
-            # KDF is added to the sealed cost.
+            # Enrollment spends the same password reauth proof (a KDF verification). Only
+            # that KDF is added to the sealed cost.
             expected_cost = ("bounded-db", "kdf", "vendor")
             assert set(baseline[key].cost) < set(expected_cost)
         assert policy.cost == expected_cost, key

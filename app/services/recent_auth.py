@@ -342,8 +342,7 @@ async def lock_egress_binding(
         raise HTTPException(403, "requires owner/admin role")
     if preparing and member.role == Role.viewer:
         raise HTTPException(403, "read-only access — needs member role or higher")
-    # The integrated session core still issues legacy bearers. Unknown references cannot
-    # acquire authority; enforcement must supply its validated stable-session adapter.
+    # Only the reference of a validated session carries authority.
     if not re.fullmatch(r"access:[0-9a-f]{64}", binding.session_ref):
         raise recent_auth_required()
     try:

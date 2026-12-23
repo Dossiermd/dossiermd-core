@@ -175,14 +175,11 @@ async def _run_rule(rule: Rule, window: Window, context: TickContext) -> tuple[i
 async def _run_rules(
     context: TickContext, last_end: datetime | None, holds: dict[str, datetime]
 ) -> tuple[int, list[str], dict[str, str], list[str]]:
-    prepare = get_settings().session_mode == "prepare"
     fires = 0
     failed: list[str] = []
     held: dict[str, str] = {}
     swallowed: list[str] = []
     for rule in RULES:
-        if rule.requires_enforce and prepare:
-            continue
         window = _window(rule, context.now, holds.get(rule.id, last_end))
         try:
             landed, lost = await _run_rule(rule, window, context)

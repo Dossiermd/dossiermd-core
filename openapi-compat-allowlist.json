@@ -256,6 +256,21 @@
       "change": "operation-removed POST /auth/legacy-exchange",
       "reason": "It turned a sign-in from before server-side sessions into a session, only while an operator had opened a window of at most 30 days. No supported release leaves such a sign-in behind.",
       "added": "2026-12-23"
+    },
+    {
+      "change": "operation-removed POST /auth/reset-password",
+      "reason": "Only the web app called it, and only on a server without server-side sessions; the web app ships with its server and uses POST /capabilities/reset/confirm. The phone apps never called it.",
+      "added": "2026-12-23"
+    },
+    {
+      "change": "response-status-removed POST /auth/2fa/disable 204",
+      "reason": "The 204 came only from a server without server-side sessions. Every released client also reads the 200 with the replacement session.",
+      "added": "2026-12-23"
+    },
+    {
+      "change": "response-field-removed GET /admin/secops/rules 200 items[].reported_off",
+      "reason": "Only the operator console reads it, and the console ships with its server. No rule needs a session mode any more.",
+      "added": "2026-12-23"
     }
   ]
 }

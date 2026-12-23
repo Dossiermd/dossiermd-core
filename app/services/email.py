@@ -522,12 +522,7 @@ def signin_link(token: str) -> str:
 
 
 def reset_link(token: str) -> str:
-    """Promoted together with enforce: only an enforce reset has the hash-indexed row
-    a handle opens. A prepare link keeps its query form; its open answers
-    ``reset_prepare_transport`` and the page posts the token to ``/auth/reset-password``."""
-    if get_settings().session_mode == "enforce":
-        return capability_link("reset", token)
-    return f"{web_base_url()}/reset?token={token}"
+    return capability_link("reset", token)
 
 
 def verify_email_link(token: str) -> str:

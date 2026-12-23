@@ -1102,13 +1102,8 @@ class ApiService: @unchecked Sendable {
         try await requestVoid("POST", "auth/2fa/recovery/acknowledge", body: body)
     }
 
-    /// Enforce answers 200 with the caller's replacement session; prepare answers 204 (nil).
-    func twofaDisable(_ body: TwoFACodeRequest) async throws -> TwoFADisableResponse? {
-        let encoded = try await encodeBody(body)
-        let (data, response) = try await execute(makeRequest("POST", "auth/2fa/disable", query: [], bodyData: encoded, contentType: "application/json", headers: [:]))
-        if response.statusCode == 204 { return nil }
-        let out: TwoFADisableResponse = try decodeBody(data)
-        return out
+    func twofaDisable(_ body: TwoFACodeRequest) async throws -> TwoFADisableResponse {
+        try await request("POST", "auth/2fa/disable", body: body)
     }
 
     func twofaVerify(_ body: TwoFAVerifyRequest) async throws -> TokenPair {

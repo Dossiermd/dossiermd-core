@@ -66,17 +66,9 @@ def test_named_mail_builders_are_fragment_only(builder, path):
     assert parse_qs(url.fragment) == {"token": [token]}
 
 
-def test_reset_mail_is_a_fragment_only_with_enforce(monkeypatch):
-    from app.config import get_settings
-
-    monkeypatch.setattr(get_settings(), "session_mode", "enforce")
+def test_reset_mail_is_a_fragment():
     url = urlsplit(mail_links.reset_link("tok"))
     assert (url.path, url.query, url.fragment) == ("/reset", "", "token=tok")
-    monkeypatch.setattr(get_settings(), "session_mode", "prepare")
-    url = urlsplit(mail_links.reset_link("tok"))
-    # A prepare reset has no hash-indexed row a handle could open: the former query form,
-    # whose open answers reset_prepare_transport; the page posts it to /auth/reset-password.
-    assert (url.path, url.query, url.fragment) == ("/reset", "token=tok", "")
 
 
 def test_the_fragment_links_release_flag_is_gone():
@@ -99,8 +91,6 @@ _HOLE = "\x00"
 _LANDING_RE = re.compile(
     r"(?:^|\x00|://[^/\x00]*)(" + "|".join(re.escape(p) for p in _LANDINGS) + r")(?=$|[/?#\x00])"
 )
-# The one reviewed exception: a prepare-mode reset link (see test_reset_mail_… above).
-_ALLOWED = {("app/services/email.py", "/reset?token=\x00")}
 
 
 def _template(node: ast.AST) -> str | None:
@@ -161,7 +151,7 @@ def test_no_capability_token_is_interpolated_into_a_path_or_query():
     for path, _ in python_sources(ROOT):
         rel = path.relative_to(ROOT).as_posix()
         found |= {(rel, leak) for leak in capability_leaks(path.read_text())}
-    assert found == _ALLOWED
+    assert not found
 
 
 @pytest.mark.parametrize(

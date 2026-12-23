@@ -168,7 +168,6 @@
       "POST /auth/register/verify": "X-auth",
       "POST /auth/request-reset": "X-auth",
       "POST /auth/rescue": "X-auth",
-      "POST /auth/reset-password": "X-auth",
       "POST /auth/signin-link/exchange": "X-auth: session, identity or recent-auth challenge protocol",
       "POST /auth/signin-link/request": "X-auth: session, identity or recent-auth challenge protocol",
       "POST /auth/step-up": "X-auth: session, identity or recent-auth challenge protocol",

@@ -343,12 +343,13 @@ async def authority_context(harness, entry):
     session = harness.sessions()
     user = await session.get(User, harness.user_id)
     device = await session.get(UserDevice, harness.device_id) if entry != "pat" else None
-    # As get_current_user builds it: the device AND the epoch its token was signed at.
+    # As get_current_user builds it: the device, its epoch and the session.
     current = CurrentUser(
         user,
         Principal.user(str(harness.user_id)),
         device.id if device is not None else None,
         device_epoch=device.auth_epoch if device is not None else None,
+        session_id=harness.session_id if device is not None else None,
     )
     return session, request, current
 
@@ -401,9 +402,9 @@ AUTHORITY_CASES = [
     (
         # Signed out and signed in again on the same install since the release.
         "session",
-        "device_epoch",
+        "device_signed_out_and_in",
         401,
-        {"code": "device_revoked", "message": "session expired, please sign in again"},
+        {"code": "revoked", "message": "session expired, please sign in again"},
     ),
     (
         "session",

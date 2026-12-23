@@ -1563,8 +1563,8 @@ final class DossierMDRepository: @unchecked Sendable {
         try await api.twofaSetup(body)
     }
 
-    /// Initial enable, or the explicit "Get new recovery codes" reissue. In enforce
-    /// the server retires every session and answers the caller's replacement as `.session`; it
+    /// Initial enable, or the explicit "Get new recovery codes" reissue.
+    /// The server retires every session and answers the caller's replacement as `.session`; it
     /// publishes here through the credential-change fence BEFORE the codes and generation return to
     /// the one screen that asked. Never retried: nil means two-factor is on but the codes are lost
     /// with the answer, and new ones need an explicit reissue. TWIN: Android
@@ -1578,13 +1578,12 @@ final class DossierMDRepository: @unchecked Sendable {
         }
     }
 
-    /// Turn two-factor off. Enforce answers 200 with the replacement session; a prepare server's
-    /// 204 is accepted only while this login has no opaque session.
+    /// Turn two-factor off. The replacement session it answers publishes through the fence.
     func twofaDisable(_ body: TwoFACodeRequest, deadline: TimeInterval = OfflinePolicy.formWriteDeadline) async throws {
         _ = try await replaceSession(deadline: deadline) { [api] id in
             var sent = body
             sent.change_id = id
-            return ChangeAnswer(result: true, pair: try await api.twofaDisable(sent)?.session)
+            return ChangeAnswer(result: true, pair: try await api.twofaDisable(sent).session)
         }
     }
 
@@ -1672,9 +1671,8 @@ final class DossierMDRepository: @unchecked Sendable {
     }
 
     /// Sends the change under the fence. A failure here means the outcome is unknown; it throws
-    /// when nothing was sent or DossierMD refused the change. An answer without a pair is accepted
-    /// only for a legacy login with no opaque session; an opaque login never accepts a
-    /// metadata-free downgrade.
+    /// when nothing was sent or DossierMD refused the change. An answer without a pair is
+    /// never accepted: the change replaced this device's session.
     private func changeOutcome<T: Sendable>(
         _ before: TokenStore.RefreshOwner, deadline: TimeInterval, _ send: @escaping @Sendable (String) async throws -> ChangeAnswer<T>
     ) async throws -> Result<T, Error> {
@@ -1684,12 +1682,7 @@ final class DossierMDRepository: @unchecked Sendable {
         guard let id = try await tokens.beginChange(before) else { throw URLError(.userAuthenticationRequired) }
         do {
             guard let answer = try await OfflinePolicy.withDeadline(deadline, { try await send(id) }) else { throw URLError(.timedOut) }
-            guard let pair = answer.pair else {
-                if before.sessionId != nil { throw URLError(.cannotParseResponse) }
-                try await tokens.dropChange(before, id)
-                return .success(answer.result)
-            }
-            guard !pair.access_token.isEmpty, !pair.refresh_token.isEmpty else { throw URLError(.cannotParseResponse) }
+            guard let pair = answer.pair, !pair.access_token.isEmpty, !pair.refresh_token.isEmpty else { throw URLError(.cannotParseResponse) }
             published = try await tokens.publishCredentialPair(before: before, pair: pair)
             // The login ended meanwhile, so this answer is not its to show.
             guard published else { throw URLError(.cannotParseResponse) }

@@ -132,14 +132,12 @@ async def test_tno_mode_enforce_cutover_zero_kms(client, monkeypatch):
     assert reg["family_id"] is not None
 
 
-@pytest.mark.parametrize("session_mode", ["prepare", "enforce"])
 async def test_strict_tno_pauses_schedules_revokes_oauth_mcp_and_enrolls_34_char_secret_key(
-    client, monkeypatch, session_mode
+    client, monkeypatch
 ):
-    if session_mode == "enforce":
-        from tests.test_session_enforcement_http import enforce_session_mode
+    from tests.test_session_enforcement_http import enforce_session_mode
 
-        enforce_session_mode(monkeypatch)
+    enforce_session_mode(monkeypatch)
     email = "strict-sk@example.com"
     pw = "Strict-Secret-Key-Pass-1!"
     reg = await _opaque_register_helper(client, email=email, password=pw)
@@ -426,10 +424,9 @@ async def test_strict_tno_pauses_schedules_revokes_oauth_mcp_and_enrolls_34_char
     assert r_step2.json()["has_secret_key"] is True
     assert r_step2.json()["tokens"] is not None
     new_access = r_step2.json()["tokens"]["access_token"]
-    if session_mode == "enforce":
-        # The replacement is a rotating session, never a legacy JWT pair.
-        assert r_step2.json()["tokens"]["transport"] == "native"
-        assert r_step2.json()["tokens"]["session_id"]
+    # The replacement is a rotating session, never a legacy JWT pair.
+    assert r_step2.json()["tokens"]["transport"] == "native"
+    assert r_step2.json()["tokens"]["session_id"]
 
     # Old access token is immediately rejected (401) because token_version bumped!
     r_old_tok = await client.get("/auth/vault-keys", headers={"Authorization": f"Bearer {access}"})

@@ -24,7 +24,7 @@ from tests.private_egress_helpers import prepare_egress_case
 from tests.record_share_helpers import incoming_shares, read_share
 from tests.report_review_cases import enforced_mode  # noqa: F401 — a fixture
 
-# Report mints bind the validated session (enforce mode).
+# Report mints bind the validated session.
 pytestmark = [
     pytest.mark.asyncio,
     pytest.mark.security_foundation,

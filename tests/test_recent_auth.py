@@ -25,6 +25,7 @@ from tests.recent_auth_cases import (  # noqa: F401
     mint_receipt,
     receipt_store,
 )
+from tests.session_cases import forget_used_codes, issue_access, issue_session, refresh
 from tests.test_twofa import _code
 
 pytestmark = pytest.mark.asyncio
@@ -243,7 +244,11 @@ async def test_receipt_refused_after_credential_or_factor_change(
     secret = totp.generate_secret()
     cred = await add_passkey(egress_actor)
     if mutation in {"totp_enable", "totp_disable"}:
-        r = await client.post("/auth/2fa/setup", headers=egress_actor.headers)
+        r = await client.post(
+            "/auth/2fa/setup",
+            headers=egress_actor.headers,
+            json={"current_password": egress_actor.password},
+        )
         secret = r.json()["secret"]
         if mutation == "totp_disable":
             enabled = await client.post(
@@ -253,6 +258,7 @@ async def test_receipt_refused_after_credential_or_factor_change(
             )
             assert enabled.status_code == 200, enabled.text
             egress_actor = _with_session(egress_actor, enabled)
+            await forget_used_codes()
     if mutation == "recovery_code_consumed":
         async with db.SessionLocal() as session:
             user = await session.get(User, egress_actor.user_id)
@@ -274,7 +280,11 @@ async def test_receipt_refused_after_credential_or_factor_change(
         )
     if mutation == "totp_setup":
         assert (
-            await client.post("/auth/2fa/setup", headers=egress_actor.headers)
+            await client.post(
+                "/auth/2fa/setup",
+                headers=egress_actor.headers,
+                json={"current_password": egress_actor.password},
+            )
         ).status_code == 200
         # Setup writes only a pending secret; the enabled factor, and so the
         # receipt's credential binding, is unchanged until enable promotes it.
@@ -295,11 +305,14 @@ async def test_receipt_refused_after_credential_or_factor_change(
         assert enabled.status_code == 200, enabled.text
         egress_actor = _with_session(egress_actor, enabled)
     elif mutation == "totp_disable":
-        assert (
-            await client.post(
-                "/auth/2fa/disable", headers=egress_actor.headers, json={"code": _code(secret)}
-            )
-        ).status_code == 204
+        await forget_used_codes()
+        disabled = await client.post(
+            "/auth/2fa/disable",
+            headers=egress_actor.headers,
+            json={"current_password": egress_actor.password, "code": _code(secret)},
+        )
+        assert disabled.status_code == 200, disabled.text
+        egress_actor = _with_session(egress_actor, disabled)
     elif mutation == "passkey_added":
         await add_passkey(egress_actor)
     elif mutation == "passkey_deleted":
@@ -340,21 +353,8 @@ async def test_receipt_refused_after_credential_or_factor_change(
     if mutation in {"password_hash", "token_version"}:
         from dataclasses import replace
 
-        from app.models.device import UserDevice
-        from app.security.tokens import TokenBindings, create_token
-
         assert (await client.get("/me", headers=egress_actor.headers)).status_code == 401
-        async with db.SessionLocal() as session:
-            user = await session.get(User, egress_actor.user_id)
-            device = await session.get(UserDevice, egress_actor.device_id)
-            replacement = create_token(
-                str(user.id),
-                "access",
-                token_version=user.token_version,
-                bindings=TokenBindings(
-                    device_id=egress_actor.device_id, device_epoch=device.auth_epoch
-                ),
-            )
+        replacement = await issue_access(egress_actor.user_id)
         egress_actor = replace(egress_actor, headers={"Authorization": "Bearer " + replacement})
         assert (await client.get("/me", headers=egress_actor.headers)).status_code == 200
     before = dict(receipt_store.deadlines)
@@ -589,29 +589,18 @@ async def test_receipt_elapsed_time_across_dst_and_kathmandu(
         assert e.value.status_code == 428
 
 
-async def test_different_valid_access_and_refresh_do_not_transfer_proof(
+async def test_another_session_or_a_refresh_does_not_transfer_proof(
     client, egress_actor, receipt_store
 ):
     from dataclasses import replace
 
-    # Distinct valid bearer nonces on the same signed device, without overriding issuer claims.
-    from app.security.tokens import TokenBindings, create_token
     from app.services.recent_auth import require_recent_auth
 
-    initial = create_token(
-        str(egress_actor.user_id),
-        "access",
-        token_version=0,
-        bindings=TokenBindings(device_id=egress_actor.device_id, device_epoch=0),
-        nonce="initial-valid-bearer",
-    )
-    egress_actor = replace(egress_actor, headers={"Authorization": "Bearer " + initial})
+    access, refresh_token = await issue_session(egress_actor.user_id)
+    egress_actor = replace(egress_actor, headers={"Authorization": "Bearer " + access})
     headers = await mint_receipt(client, egress_actor)
-    claims = {"token_version": 0, "nonce": "different-valid-bearer"}
-    bindings = TokenBindings(device_id=egress_actor.device_id, device_epoch=0)
-    other = create_token(str(egress_actor.user_id), "access", bindings=bindings, **claims)
-    refresh = create_token(str(egress_actor.user_id), "refresh", bindings=bindings, **claims)
-    r = await client.post("/auth/refresh", json={"refresh_token": refresh})
+    other = await issue_access(egress_actor.user_id)
+    r = await refresh(client, refresh_token)
     assert r.status_code == 200, r.text
     assert "step_up_token" not in r.text
     for bearer in (other, r.json()["access_token"]):
@@ -632,28 +621,10 @@ async def test_different_valid_access_and_refresh_do_not_transfer_proof(
             assert e.value.status_code == 428
 
 
-async def test_legacy_no_device_receipt_and_retired_device(client, egress_actor, receipt_store):
-    from dataclasses import replace
-
+async def test_a_receipt_ends_with_its_device(client, egress_actor, receipt_store):
     from app.models.device import UserDevice
-    from app.security.tokens import create_token
     from app.services.recent_auth import recheck_receipt_binding, require_recent_auth
 
-    legacy = replace(
-        egress_actor,
-        device_id=None,
-        headers={
-            "Authorization": "Bearer "
-            + create_token(str(egress_actor.user_id), "access", token_version=0)
-        },
-    )
-    h = await mint_receipt(client, legacy)
-    async with db.SessionLocal() as session:
-        current, request = await current_request(session, legacy)
-        grant = await require_recent_auth(
-            receipt_store, current, request, uuid.UUID(legacy.family_id), token=h["X-Step-Up-Token"]
-        )
-        await recheck_receipt_binding(session, current, request, grant)
     h = await mint_receipt(client, egress_actor)
     async with db.SessionLocal() as session:
         current, request = await current_request(session, egress_actor)
@@ -701,8 +672,6 @@ async def test_passkey_missing_factor_preserves_ceremony_then_bad_factor_consume
 async def test_passkey_other_session_cannot_consume_owner_ceremony(
     client, egress_actor, receipt_store
 ):
-    from app.security.tokens import create_token
-
     cred = await add_passkey(egress_actor)
     body = {"purpose": "bulk_egress", "family_id": egress_actor.family_id}
     begin = await client.post(
@@ -710,10 +679,7 @@ async def test_passkey_other_session_cannot_consume_owner_ceremony(
     )
     b = begin.json()
     payload = {**body, "passkey_handle": b["handle"], "credential": assertion(cred, b["options"])}
-    other = {
-        "Authorization": "Bearer "
-        + create_token(str(egress_actor.user_id), "access", token_version=0, nonce="other-tab")
-    }
+    other = {"Authorization": "Bearer " + await issue_access(egress_actor.user_id)}
     before = dict(receipt_store.values)
     r = await client.post("/auth/step-up", headers=other, json=payload)
     assert r.status_code == 400
