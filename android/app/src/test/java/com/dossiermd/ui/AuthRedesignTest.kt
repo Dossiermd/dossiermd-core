@@ -185,7 +185,7 @@ class AuthRedesignTest {
         api.on("auth/account-policy", policy)
         val vm = testViewModel(api.repository())
         vm.openSignup()
-        compose.renderScreen(fontScale = 2f) { LoginScreen(vm) }
+        compose.renderScreen(heightDp = 480, fontScale = 2f) { LoginScreen(vm) }
         compose.awaitText("Your name")
         compose.onNodeWithText("Your name").performTextInput("Maya")
         compose.onNodeWithText("What should we call your space?").performScrollTo().performTextInput("The Ellisons")
