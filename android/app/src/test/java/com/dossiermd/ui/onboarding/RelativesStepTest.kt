@@ -89,7 +89,7 @@ class RelativesStepTest {
     // No upgrade line on a server that sells no plans.
     @Test fun thePersonLimitNamesNoUpgradeWithoutBilling() {
         val shown = relativesFailureMessage(coded(409, "member_limit_reached"), "fallback", billing = false)
-        assertEquals("This family has reached its limit for people. You can remove someone, or ask whoever runs this server to raise the limit.", shown)
+        assertEquals("This family has reached its limit for people. You can remove someone, or ask for the limit to be raised.", shown)
         assertFalse(shown.contains("upgrade"))
     }
 

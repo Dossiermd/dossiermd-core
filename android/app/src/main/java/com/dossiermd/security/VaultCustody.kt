@@ -65,13 +65,13 @@ object VaultCustody {
         "${KeyProperties.KEY_ALGORITHM_AES}/${KeyProperties.BLOCK_MODE_GCM}/${KeyProperties.ENCRYPTION_PADDING_NONE}"
 
     const val PIN_MISMATCH_MESSAGE =
-        "This server's security keys have changed. DossierMD won't send your keys to it. " +
-            "If you didn't expect this, contact your server operator."
+        "For your safety, DossierMD stopped: it couldn't confirm that this is the right server, so it won't send your keys. " +
+            "Don't try to work around this. Contact the people who run your DossierMD service."
 
     /** Shown when this server's keys could not be checked at all (unreachable, unreadable or
      *  invalid epoch). A failed check is a refusal, never a pass.
      *  TWIN: web lib/vaultCustody.ts `SERVER_KEYS_UNVERIFIED_MESSAGE` (identical string). */
-    const val PIN_UNVERIFIED_MESSAGE = "Couldn't verify this server's security keys. Try again."
+    const val PIN_UNVERIFIED_MESSAGE = "Couldn't check that this is the right DossierMD server. Try again."
 
     /** Shown when a private journal note cannot be sealed because the journal key is not held.
      *  The note is never sent in plain instead. One sentence for the typed and the dictated note. */
@@ -403,10 +403,9 @@ object VaultCustody {
         val recHashHex = pubRecBytes?.let { TnoCrypto.bytesToHex(TnoCrypto.sha256(it)) }
         val origin = originOf(originUrl)
         val existingPin = resolveServerKeyPin(originUrl, context)
-        val fp = TnoCrypto.serverKeyFingerprint(
-            issuerBytes,
-            pubRecBytes ?: ByteArray(TnoCrypto.XWING_PK_LEN),
-        )
+        // With no recovery key: the issuer key itself, as web and the server-fingerprint command show.
+        val fp = pubRecBytes?.let { TnoCrypto.serverKeyFingerprint(issuerBytes, it) }
+            ?: TnoCrypto.b64uEncode(issuerBytes)
         if (existingPin != null) {
             val matchedIssuer = matchAcceptedIssuer(existingPin, issuerBytes)
                 ?: return ServerPinCheckResult.Mismatch()

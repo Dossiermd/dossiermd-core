@@ -355,7 +355,7 @@ internal fun ServerPinPrompt(vm: MainViewModel) {
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Text(
-                        "Ask the person who runs this server for its security key fingerprint and check that it matches the one below exactly. If it doesn't match, or you can't check it, choose Cancel.",
+                        "Ask the person who runs the server for its security key fingerprint. If you run it yourself, its server-fingerprint command prints it. It must match the one below exactly. If it doesn't, or you can't check it, choose Cancel.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Text(

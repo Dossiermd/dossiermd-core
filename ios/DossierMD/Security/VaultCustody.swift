@@ -28,8 +28,8 @@ enum VaultPinError: LocalizedError, Equatable {
 
 enum VaultCustody {
     static let pinMismatchMessage =
-        "This server's security keys have changed. DossierMD won't send your keys to it. " +
-        "If you didn't expect this, contact your server operator."
+        "For your safety, DossierMD stopped: it couldn't confirm that this is the right server, so it won't send your keys. " +
+        "Don't try to work around this. Contact the people who run your DossierMD service."
 
     /// One host of `shared/tno-pins.json`. The two `*_backup_*` arrays list ADDITIONAL accepted
     /// keys, so the server key can be rotated without locking out installed apps; a file written
@@ -354,8 +354,9 @@ enum VaultCustody {
             }
             return .verified(pin)
         }
-        let fpRecovery = pubRecovery ?? Data(repeating: 0, count: TnoCrypto.xwingPkLen)
-        let fp = try TnoCrypto.serverKeyFingerprint(issuerPk: issuerPublicKey, pubRecovery: fpRecovery)
+        // With no recovery key: the issuer key itself, as web and the server-fingerprint command show.
+        let fp = try pubRecovery.map { try TnoCrypto.serverKeyFingerprint(issuerPk: issuerPublicKey, pubRecovery: $0) }
+            ?? TnoCrypto.b64uEncode(issuerPublicKey)
         return .needsConfirmation(
             origin: canonicalOrigin(baseURL),
             fingerprint: fp,
@@ -513,7 +514,7 @@ enum VaultCustody {
 
     /// Shown when key material arrives from a server whose keys could not be checked.
     /// TWIN: Android VaultCustody.kt `PIN_UNVERIFIED_MESSAGE` (same words).
-    static let serverKeysUnverifiedMessage = "Couldn't verify this server's security keys. Try again."
+    static let serverKeysUnverifiedMessage = "Couldn't check that this is the right DossierMD server. Try again."
 
     /// A key bundle came with no epoch, an epoch whose issuer is not pinned for this server, or an
     /// epoch whose signature does not verify: nothing was stored. TWIN: Android `ServerKeyUnverifiedException`.

@@ -2103,8 +2103,9 @@ final class MainViewModel: ObservableObject {
     /// What the person checks the shown fingerprint against before trusting a server's keys.
     /// TWIN: web providers/AuthProvider.tsx `SERVER_KEY_COMPARE_COPY` (same words).
     static let serverKeyCompareCopy =
-        "Ask the person who runs this server for its security key fingerprint and check that it " +
-        "matches the one below exactly. If it doesn't match, or you can't check it, choose Cancel."
+        "Ask the person who runs the server for its security key fingerprint. If you run it yourself, " +
+        "its server-fingerprint command prints it. It must match the one below exactly. " +
+        "If it doesn't, or you can't check it, choose Cancel."
 
     /// The server-key prompt's message (App/AppRoot.swift, Screens/RecoveryEscrowScreen.swift):
     /// web's dialog description for the prompt's reason (Decision D — `ServerKeyPromptCopy`,
@@ -2117,7 +2118,7 @@ final class MainViewModel: ObservableObject {
     }
 
     /// The pin check itself failed (a malformed answer): nothing is sent to that server.
-    static let serverKeysUnverified = "Couldn't verify this server's security keys. Try again."
+    static let serverKeysUnverified = "Couldn't check that this is the right DossierMD server. Try again."
 
     /// DossierMD accepted the sign-in but this device could not unlock the account's keys.
     static let vaultUnlockFailedCopy = "Couldn't unlock your encryption keys on this device. Sign in again."

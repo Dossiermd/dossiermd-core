@@ -31,7 +31,7 @@ export const PEOPLE_LIMIT_COPY =
   "Your plan has reached its limit for people. You can remove someone or upgrade from Settings.";
 /** A server that sells no plans has nothing to upgrade to. */
 export const PEOPLE_LIMIT_NO_BILLING_COPY =
-  "This family has reached its limit for people. You can remove someone, or ask whoever runs this server to raise the limit.";
+  "This family has reached its limit for people. You can remove someone, or ask for the limit to be raised.";
 
 /** The limit sentence: the upgrade line only when the server sells plans (the usage read's
  *  `billing_enabled` in "billing" mode, as the phones' `showsBillingEntryPoints`). An unread usage
