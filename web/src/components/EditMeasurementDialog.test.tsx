@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { INVALID_DECIMAL_FORMS, VALID_DECIMAL_FORMS } from "@/test/decimalForms";
 import { EditMeasurementDialog } from "./EditMeasurementDialog";
 import { ApiError } from "@/lib/api";
-import { DECIMAL_HINT } from "@/lib/utils";
+import { clearUserFormatPreferences, DECIMAL_HINT, setUserFormatPreferences } from "@/lib/utils";
 import { indexBounds } from "@/lib/measurementBounds";
 import { setRealtimeStreamLive } from "@/lib/realtime";
 import type { Measurement } from "@/lib/types";
@@ -258,3 +258,48 @@ describe("registry edit refusals", () => {
 });
 
 afterEach(() => vi.useRealTimers());
+
+describe("EditMeasurementDialog in the account's time zone", () => {
+  beforeEach(() => {
+    state.updateMeasurement.mockReset();
+    state.updateMeasurement.mockResolvedValue({});
+    setUserFormatPreferences({ country: "NZ", timezone: "Pacific/Auckland" }, { locale: "en-US", timezone: "UTC" });
+  });
+  afterEach(() => { cleanup(); clearUserFormatPreferences(); });
+
+  const saved = async () => {
+    fireEvent.click(screen.getByRole("button", { name: /^Save$/ }));
+    await waitFor(() => expect(state.updateMeasurement).toHaveBeenCalledTimes(1));
+    return state.updateMeasurement.mock.calls[0][2].measured_at;
+  };
+
+  it("shows and saves the date and time on the account's clock", async () => {
+    // 01:30 on 2 September in Auckland.
+    edit(reading({ measured_at: "2026-09-01T13:30:00Z" }));
+    expect(screen.getByLabelText("Date")).toHaveProperty("value", "2026-09-02");
+    expect(screen.getByLabelText("Time")).toHaveProperty("value", "01:30");
+    fireEvent.change(screen.getByLabelText("Time"), { target: { value: "02:45" } });
+    expect(await saved()).toBe("2026-09-01T14:45:00.000Z");
+  });
+
+  it("keeps the exact instant when the date and time are left alone", async () => {
+    edit(reading({ measured_at: "2026-09-01T13:30:42Z" }));
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "81" } });
+    expect(await saved()).toBe("2026-09-01T13:30:42Z");
+  });
+
+  it("judges the future on the account's clock, and needs a date", () => {
+    // Now is 21:05 on 19 October in Auckland.
+    edit(reading({}));
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-10-19" } });
+    fireEvent.change(screen.getByLabelText("Time"), { target: { value: "21:10" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Save$/ }));
+    expect(state.updateMeasurement).not.toHaveBeenCalled();
+    for (const value of ["", "12026-10-19"]) {
+      fireEvent.change(screen.getByLabelText("Date"), { target: { value } });
+      fireEvent.click(screen.getByRole("button", { name: /^Save$/ }));
+      expect(screen.getByRole("alert").textContent).toBe("Enter a valid date.");
+    }
+    expect(state.updateMeasurement).not.toHaveBeenCalled();
+  });
+});
