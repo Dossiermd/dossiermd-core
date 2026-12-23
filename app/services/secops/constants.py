@@ -59,5 +59,5 @@ PRUNE_TIME_BUDGET_S = 45
 PRUNE_STALE_S = 900
 DB_DEPLOY_GRACE_S = 900
 EVENTS_SIZE_BUDGET_BYTES = 2 * 1024**3
-EXPECTED_DB_APPS = frozenset({"dm-api", "dm-worker", "dm-cli", "dm-repair", "dm-migrate"})
+EXPECTED_DB_APPS = frozenset({"dm-api", "dm-worker", "dm-cli", "dm-migrate"})
 DB_APP_PREFIXES = ("dm-rollup:",)

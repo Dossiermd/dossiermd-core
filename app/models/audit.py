@@ -169,6 +169,7 @@ class AuditAction(str, enum.Enum):
     sleep_read = "sleep_read"
     sleep_update = "sleep_update"
     sleep_delete = "sleep_delete"
+    # No longer written; kept so older rows still load.
     sleep_semantics_repair = "sleep_semantics_repair"
     cycle_create = "cycle_create"
     cycle_read = "cycle_read"
@@ -644,12 +645,6 @@ class AuditLog(UUIDPrimaryKey, Timestamps, Base):
     )
 
     __table_args__ = (
-        Index(
-            "ix_audit_logs_pending_id",
-            "id",
-            postgresql_where=text("format_version != 1"),
-            sqlite_where=text("format_version != 1"),
-        ),
         # The per-family audit page: WHERE family_id ORDER BY created_at DESC LIMIT —
         # Postgres backward-scans this composite; the single-column family_id index
         # can't provide the ordering.

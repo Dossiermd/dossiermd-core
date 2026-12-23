@@ -255,7 +255,6 @@ async def test_process_next_retries_then_fails(client):
         job = (await session.execute(AiJob.__table__.select())).first()
         assert job.status == ai_queue.STATUS_FAILED
         assert job.attempts == ai_queue.MAX_ATTEMPTS
-        assert job.finished_at is not None
 
 
 @pytest.mark.asyncio

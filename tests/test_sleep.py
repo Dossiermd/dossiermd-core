@@ -749,12 +749,9 @@ async def test_patient_patch_never_changes_basis_without_its_total(client, start
     }
 
 
-@pytest.mark.parametrize("edit,want", [("note", "device"), ("times", "unknown")])
-async def test_unrepaired_cloud_night_stays_pending_across_non_total_edits(client, edit, want):
-    """A note-only PATCH stored ``unknown``, which the repair reads as
-    current, so the vendor fingerprint establishing the total was never evaluated. The edit
-    still reads conservatively; the repair then judges the evidence (a time edit makes the
-    fingerprint stale)."""
+@pytest.mark.parametrize("edit", ["note", "times"])
+async def test_cloud_night_without_a_basis_stays_unknown_across_non_total_edits(client, edit):
+    """An edit cannot turn a total without provenance into an asleep total, or lose it."""
     import json
     import uuid
 
@@ -763,18 +760,19 @@ async def test_unrepaired_cloud_night_stays_pending_across_non_total_edits(clien
     from app import db
     from app.models.sleep import SleepEntry
     from app.security.boundary import open_family_cipher
+    from app.security.principal import Principal
     from app.services.connector_activity import upsert_pulled_night
     from app.services.sleep import decrypt_sleep
-    from app.services.sleep_semantics_repair import REPAIR_PRINCIPAL, backfill_sleep_semantics
     from tests.test_connector_activity import ids, night
 
+    principal = Principal.worker("sleep-test")
     token, family, member = await _ctx(client, f"sleep-pending-{edit}@example.com")
     fid = uuid.UUID(family)
     async with db.SessionLocal() as s:
         await upsert_pulled_night(s, night=night(), **ids(family, member))
         e = await s.scalar(select(SleepEntry))
         eid = e.id
-        async with open_family_cipher(s, fid, REPAIR_PRINCIPAL, reason="legacy fixture") as c:
+        async with open_family_cipher(s, fid, principal, reason="legacy fixture") as c:
             p = decrypt_sleep(c, e)
             p.pop("duration_basis")
             e.payload_ciphertext = c.encrypt_str(
@@ -792,19 +790,15 @@ async def test_unrepaired_cloud_night_stays_pending_across_non_total_edits(clien
     assert (r.json()["duration_min"], r.json()["duration_basis"]) == (None, "unknown")
     assert r.json()["legacy_duration_min"] == 180
     async with db.SessionLocal() as s:
-        async with open_family_cipher(s, fid, REPAIR_PRINCIPAL, reason="verify pending") as c:
+        async with open_family_cipher(s, fid, principal, reason="verify stored") as c:
             raw = decrypt_sleep(c, await s.get(SleepEntry, eid))
-        assert raw.get("duration_basis") is None and raw["duration_min"] == 180
+        assert (raw["duration_min"], raw["duration_basis"]) == (None, "unknown")
+        assert raw["legacy_duration_min"] == 180
         assert raw["journal"] == "patient note" and raw["vendor_sha256"] == p["vendor_sha256"]
-        await s.rollback()
-        assert (await backfill_sleep_semantics(s, fid, REPAIR_PRINCIPAL))["processed"] == 1
     saved = (
         await client.get(root, headers=h, params={"start": "2024-01-01", "end": "2024-01-31"})
     ).json()[0]
-    assert (saved["duration_min"], saved["duration_basis"]) == (
-        180 if want == "device" else None,
-        want,
-    )
+    assert (saved["duration_min"], saved["duration_basis"]) == (None, "unknown")
     assert saved["legacy_duration_min"] == 180 and saved["journal"] == "patient note"
 
 

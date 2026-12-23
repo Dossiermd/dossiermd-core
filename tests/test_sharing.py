@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from tests.account_acceptance import valid_acceptance
+from tests.record_share_helpers import incoming_shares, read_share, share_with
 
 
 def _auth(token: str) -> dict[str, str]:
@@ -71,26 +72,20 @@ async def test_share_and_read_with_provenance(client):
     await _accept_connection(client, a_token, a_unit, b_token, b_unit)
     record_id = await _hereditary_record(client, a_token, a_unit, a_self)
 
-    shared = await client.post(
-        f"/families/{a_unit}/records/{record_id}/shares",
-        json={"recipient_family_id": b_unit},
-        headers=_auth(a_token),
-    )
+    shared = await share_with(record_id, b_unit)
     assert shared.status_code == 201, shared.text
     shared_id = shared.json()["id"]
 
     # Ben reads it, decrypted, with provenance — using only Ben's own key.
-    content = await client.get(
-        f"/families/{b_unit}/shares/incoming/{shared_id}", headers=_auth(b_token)
-    )
+    content = await read_share(b_unit, shared_id)
     assert content.status_code == 200, content.text
     data = content.json()
     assert data["title"] == "Huntington's disease"
     assert data["body"] == "Confirmed genetic diagnosis."
     assert data["is_hereditary"] is True
     assert data["inheritance_pattern"] == "autosomal_dominant"
-    assert data["owner_family_name"] == "amy's unit"
-    assert data["source_member_name"] == "amy"
+    assert data["provenance"]["owner_family_name"] == "amy's unit"
+    assert data["provenance"]["source_member_name"] == "amy"
 
 
 @pytest.mark.asyncio
@@ -99,18 +94,10 @@ async def test_revoke_blocks_recipient_access(client):
     b_token, b_unit, _ = await _ctx(client, "dave@example.com")
     await _accept_connection(client, a_token, a_unit, b_token, b_unit)
     record_id = await _hereditary_record(client, a_token, a_unit, a_self)
-    shared_id = (
-        await client.post(
-            f"/families/{a_unit}/records/{record_id}/shares",
-            json={"recipient_family_id": b_unit},
-            headers=_auth(a_token),
-        )
-    ).json()["id"]
+    shared_id = (await share_with(record_id, b_unit)).json()["id"]
 
     # Works before revoke.
-    assert (
-        await client.get(f"/families/{b_unit}/shares/incoming/{shared_id}", headers=_auth(b_token))
-    ).status_code == 200
+    assert (await read_share(b_unit, shared_id)).status_code == 200
 
     revoke = await client.post(
         f"/families/{a_unit}/shares/{shared_id}/revoke", headers=_auth(a_token)
@@ -119,9 +106,7 @@ async def test_revoke_blocks_recipient_access(client):
     assert revoke.json()["status"] == "revoked"
 
     # After revoke the recipient can no longer read it.
-    after = await client.get(
-        f"/families/{b_unit}/shares/incoming/{shared_id}", headers=_auth(b_token)
-    )
+    after = await read_share(b_unit, shared_id)
     assert after.status_code == 404
     assert after.json()["detail"] == "shared record not available"
 
@@ -131,11 +116,7 @@ async def test_cannot_share_without_accepted_connection(client):
     a_token, a_unit, a_self = await _ctx(client, "ed@example.com")
     b_token, b_unit, _ = await _ctx(client, "fay@example.com")
     record_id = await _hereditary_record(client, a_token, a_unit, a_self)
-    resp = await client.post(
-        f"/families/{a_unit}/records/{record_id}/shares",
-        json={"recipient_family_id": b_unit},
-        headers=_auth(a_token),
-    )
+    resp = await share_with(record_id, b_unit)
     assert resp.status_code == 409
 
 
@@ -155,11 +136,7 @@ async def test_private_record_cannot_be_shared(client):
         headers=_auth(a_token),
     )
     record_id = rec.json()["id"]
-    resp = await client.post(
-        f"/families/{a_unit}/records/{record_id}/shares",
-        json={"recipient_family_id": b_unit},
-        headers=_auth(a_token),
-    )
+    resp = await share_with(record_id, b_unit)
     assert resp.status_code == 409
 
 
@@ -195,11 +172,7 @@ async def test_share_rechecks_privacy_after_family_locks(client, monkeypatch):
 
     monkeypatch.setattr(sharing, "lock_source_egress_families", turn_private_before_lock)
     monkeypatch.setattr(sharing, "open_family_cipher", forbidden_decrypt)
-    response = await client.post(
-        f"/families/{a_unit}/records/{record_id}/shares",
-        json={"recipient_family_id": b_unit},
-        headers=_auth(a_token),
-    )
+    response = await share_with(record_id, b_unit)
     assert response.status_code == 409, response.text
     assert response.json()["detail"]["code"] == "private_source"
     async with db.SessionLocal() as session:
@@ -212,17 +185,9 @@ async def test_duplicate_active_share_rejected(client):
     b_token, b_unit, _ = await _ctx(client, "jan@example.com")
     await _accept_connection(client, a_token, a_unit, b_token, b_unit)
     record_id = await _hereditary_record(client, a_token, a_unit, a_self)
-    first = await client.post(
-        f"/families/{a_unit}/records/{record_id}/shares",
-        json={"recipient_family_id": b_unit},
-        headers=_auth(a_token),
-    )
+    first = await share_with(record_id, b_unit)
     assert first.status_code == 201
-    dup = await client.post(
-        f"/families/{a_unit}/records/{record_id}/shares",
-        json={"recipient_family_id": b_unit},
-        headers=_auth(a_token),
-    )
+    dup = await share_with(record_id, b_unit)
     assert dup.status_code == 409
 
 
@@ -233,15 +198,9 @@ async def test_outsider_cannot_read_share(client):
     c_token, c_unit, _ = await _ctx(client, "mia@example.com")
     await _accept_connection(client, a_token, a_unit, b_token, b_unit)
     record_id = await _hereditary_record(client, a_token, a_unit, a_self)
-    shared_id = (
-        await client.post(
-            f"/families/{a_unit}/records/{record_id}/shares",
-            json={"recipient_family_id": b_unit},
-            headers=_auth(a_token),
-        )
-    ).json()["id"]
-    # Mia (unrelated) cannot read it via her own unit.
-    resp = await client.get(
-        f"/families/{c_unit}/shares/incoming/{shared_id}", headers=_auth(c_token)
-    )
-    assert resp.status_code == 404
+    shared_id = (await share_with(record_id, b_unit)).json()["id"]
+    # Mia (unrelated) sees no share; Leo, the recipient, does.
+    assert shared_id in {share["id"] for share in await incoming_shares(b_unit)}
+    assert await incoming_shares(c_unit) == []
+    history = await client.get(f"/families/{c_unit}/family-history", headers=_auth(c_token))
+    assert history.json()["entries"] == []

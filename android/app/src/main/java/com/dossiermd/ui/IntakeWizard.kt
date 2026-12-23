@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Button
+import com.dossiermd.ui.design.Dialog
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ListReadLoading
 import com.dossiermd.ui.design.ListReadSkeletonSection
@@ -60,7 +61,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.data.DossierMDRepository
@@ -738,7 +738,7 @@ fun SendIntakeLinkDialog(
     // The link and its password are both sensitive: whoever holds them can open the questionnaire.
     fun copy(label: String, value: String, toast: String) {
         copyShareText(context, label, value, sensitive = true)
-        android.widget.Toast.makeText(context, toast, android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(context, toast, android.widget.Toast.LENGTH_SHORT).showUnlessLocked()
     }
     fun shareUrl(url: String) {
         val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {

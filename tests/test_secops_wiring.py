@@ -221,16 +221,6 @@ async def test_on_shutdown_with_no_loop_is_quiet():
     await worker.on_shutdown({})
 
 
-async def test_repair_worker_starts_no_loop(client, secops_on, monkeypatch):
-    monkeypatch.setattr(flusher, "start_loop", banned)
-    ctx: dict[str, Any] = {}
-
-    await worker.on_authority_repair_startup(ctx)
-
-    assert "secops_loop" not in ctx
-    assert not hasattr(worker.AuthorityRepairWorkerSettings, "on_shutdown")
-
-
 # --- The middleware --------------------------------------------------------------------------
 
 
@@ -310,7 +300,6 @@ def boot(client, monkeypatch):
 
     monkeypatch.setattr(main, "get_settings", lambda: settings)
     monkeypatch.setattr(ledger, "startup_guard", AsyncMock())
-    monkeypatch.setattr("app.services.authority_repair.startup_guard", AsyncMock())
     monkeypatch.setattr("app.services.sessions.startup_guard", AsyncMock())
     monkeypatch.setattr(main, "engine", SimpleNamespace(dispose=AsyncMock()))
     monkeypatch.setattr(main, "open_redis", open_redis)

@@ -402,8 +402,6 @@ async def test_real_upload_router_preserves_redirect_and_auth(root_path, slash, 
         assert response.headers["location"] == f"http://test{path[:-1]}"
 
 
-# (The retired /inbound/confirm-sender is answered 410 unread by RetiredLinkMiddleware, outside
-# this cap — tests/test_capability_retirement.py::test_retired_post_is_refused_without_reading_the_body.)
 @pytest.mark.parametrize("path", ["/shared/contact", "/webhooks/billing"])
 @pytest.mark.parametrize("root_path", ["", "/prefix"])
 async def test_public_cap_still_buffers_and_stops_at_512_kib(path, root_path):

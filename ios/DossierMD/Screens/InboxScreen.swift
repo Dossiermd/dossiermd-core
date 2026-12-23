@@ -246,7 +246,7 @@ func inboxPreviewDocument(_ part: InboxPartOut, itemId: String, contentType: Str
 enum InboxPartPreviewState {
     case loading
     case inline(DocumentOut, Data)
-    case share(URL)
+    case share(DecryptedFile)
     case failed(String)
 }
 
@@ -254,8 +254,8 @@ enum InboxPartPreviewState {
 /// failure state so they show its error and Retry, rather than an unsupported-file dead end.
 func prepareInboxPartPreview(
     _ part: InboxPartOut, itemId: String, download: ApiService.InboxPartDownload,
-    generation: UInt64 = LocalPHI.generation,
-    cache: (DocumentOut, Data, UInt64) throws -> URL = writeDocumentToCache
+    generation: UInt64 = LocalPHI.documentsGeneration,
+    cache: (DocumentOut, Data, UInt64) throws -> DecryptedFile = writeDocumentToCache
 ) -> InboxPartPreviewState {
     if let doc = inboxPreviewDocument(part, itemId: itemId, contentType: download.contentType) {
         return .inline(doc, download.bytes)
@@ -1189,7 +1189,7 @@ private struct InboxItemContent: View {
         itemState.previewLoad = .loading
         let fid = session.activeFamilyId
         let owner = repo.tokens.refreshOwner()?.generation
-        let generation = LocalPHI.generation
+        let generation = LocalPHI.documentsGeneration
         itemState.previewTask = Task { @MainActor in
             let result = await boundedRead(DOCUMENT_PREVIEW_DEADLINE, { [repo, itemId] in
                 try await MainActor.run { try session.assertCurrentRead(currentSession: currentSession) }
@@ -1221,10 +1221,10 @@ private struct InboxItemContent: View {
             // The placeholder `doc` carries no scan verdict: the Inbox's own policy approved it.
             DocumentPreviewCard(repo: repo, familyId: session.activeFamilyId, doc: doc,
                                 allowDicom: session.flag("imaging_viewer"), load: { bytes }, inboundApproved: true)
-        case .share(let url):
+        case .share(let file):
             SectionCard("Preview") {
                 MutedText("This file type can't be previewed in-app.")
-                ShareButton(item: url) {
+                ShareButton(item: file.url) {
                     Label("Download / share the original file", systemImage: "square.and.arrow.up")
                 }
             }

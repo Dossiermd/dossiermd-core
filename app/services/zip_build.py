@@ -255,13 +255,6 @@ class AsyncZipWriter:
         await self._member(entry, [data.encode() if isinstance(data, str) else data], False)
         return entry
 
-    async def write_chunks(
-        self, path: str, chunks: Iterable[bytes], *, force_zip64: bool = False
-    ) -> str:
-        self._names.check_path(path)
-        await self._member(path, chunks, force_zip64)
-        return path
-
     async def copy_from(
         self, path: str, source: IO[bytes], offset: int, size: int, *, force_zip64: bool = False
     ) -> str:
