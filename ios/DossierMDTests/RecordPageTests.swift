@@ -225,8 +225,12 @@ import XCTest
         try await host.waitFor { self.button(host, "Migraine") != nil && self.has(host, "Clinic letter.pdf") }
 
         // Conditions only, and only this person's: one "Asthma" chip, none for the operation.
-        XCTAssertEqual(host.accessibleObjects.filter { $0.accessibilityLabel == "Asthma" && $0.accessibilityTraits.contains(.button) }.count, 1)
-        XCTAssertNil(button(host, "Appendectomy"))
+        // The exact label: the operation's own history row reads "Appendectomy, Procedure".
+        let chips = { (label: String) in
+            host.accessibleObjects.filter { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.button) }.count
+        }
+        XCTAssertEqual(chips("Asthma"), 1)
+        XCTAssertEqual(chips("Appendectomy"), 0)
         XCTAssertFalse(isSelected(host, "Asthma"))
 
         try await host.activate("Asthma")
