@@ -146,6 +146,11 @@ class TileSeriesTest {
             Instant.parse(cardBucketPoint(bucket(day, "steps", unit = "steps"), true, zone, now)!!.measured_at).atZone(zone).toLocalDate().toString()
         }
         assertEquals(listOf("2026-11-05", "2026-11-06"), dates)
+        // 20:00 on 5 Nov in New York: tomorrow's UTC bucket holds this evening.
+        val ny = java.time.ZoneId.of("America/New_York")
+        assertEquals("2026-11-05T17:00:00Z", cardBucketPoint(bucket("2026-11-06", "steps", unit = "steps"), true, ny, Instant.parse("2026-11-06T01:00:00Z"))!!.measured_at)
+        // An old day keeps its own time.
+        assertEquals("2024-06-05T12:00:00Z", cardBucketPoint(bucket("2024-06-05"), false, zone, now)!!.measured_at)
         val year = measurementFetchBounds(TimeRangeSel(preset = "1y"), zone, now)
         assertEquals(90, cardHourWindow(year, cumulative = true)?.calendarDays)
         assertNull(cardHourWindow(year, cumulative = false))

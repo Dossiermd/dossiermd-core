@@ -186,6 +186,12 @@ final class TileSeriesTests: XCTestCase {
             return isoDate(try XCTUnwrap(ISO8601DateFormatter().date(from: point.measured_at)), in: zone)
         }
         XCTAssertEqual(["2026-11-05", "2026-11-06"], dates)
+        // 20:00 on 5 Nov in New York: tomorrow's UTC bucket holds this evening.
+        let evening = try XCTUnwrap(cardBucketPoint(try bucket("2026-11-06", "steps", unit: "steps"), cumulative: true,
+            zone: try XCTUnwrap(TimeZone(identifier: "America/New_York")), now: try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-06T01:00:00Z"))))
+        XCTAssertEqual("2026-11-05T17:00:00Z", evening.measured_at)
+        // An old day keeps its own time.
+        XCTAssertEqual("2024-06-05T12:00:00Z", cardBucketPoint(try bucket("2024-06-05"), cumulative: false, zone: zone, now: now)?.measured_at)
         let year = measurementFetchBounds(TimeRangeSel(preset: "1y"), zone: zone, now: now)
         XCTAssertEqual(90, cardHourWindow(year, cumulative: true)?.calendarDays)
         XCTAssertNil(cardHourWindow(year, cumulative: false))
@@ -203,6 +209,17 @@ final class TileSeriesTests: XCTestCase {
         respond([dailyPath: (200, #"{"coverage":{"complete":false},"days":[\#(hour)]}"#)])
         let unbuilt = try await hourBuckets(vaultedApi(), "family-1", reading(), window)
         XCTAssertNil(unbuilt)
+    }
+
+    func testAFewReadingsAreDrawnAsReadings() async throws {
+        let window = measurementFetchBounds(TimeRangeSel(preset: "14d"), zone: TimeZone(identifier: "UTC")!,
+                                            now: try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-05T09:00:00Z")))
+        let rows = [reading(at: "2026-11-04T08:00:00Z"), reading()]
+        respond([rawPath: (200, try json(rows))])
+        let line = await cardLine(vaultedApi(), "family-1", reading(), [try bucket("2026-11-05", count: 30)], window, cumulative: false)
+        XCTAssertEqual(rows, line.readings)
+        XCTAssertNil(line.hours)
+        XCTAssertEqual(1, AuthStubURLProtocol.requests.count)
     }
 
     func testTheNewestDayStaysOnTheChartWhereItsUtcMiddayIsTomorrow() throws {

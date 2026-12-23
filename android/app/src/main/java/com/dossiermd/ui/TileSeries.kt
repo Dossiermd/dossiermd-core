@@ -74,25 +74,30 @@ internal fun lineDays(rows: List<MeasurementOut>, days: List<MeasurementDailyOut
 /** Where a card's chart may stamp its buckets. A UTC day's midday can fall past the account's next
  *  midnight, where the chart stops, so the newest day would not be drawn. TWIN: iOS UI/TileSeries.swift. */
 internal fun cardBucketWindow(zone: java.time.ZoneId = displayZone(), now: Instant = Instant.now()): MeasurementWindow =
-    measurementFetchBounds(TimeRangeSel(preset = "1y"), zone, now)
+    measurementFetchBounds(TimeRangeSel(preset = "all"), zone, now)
+
+/** The inclusive UTC dates [window] touches. */
+private fun utcDates(window: MeasurementWindow): Pair<String, String> =
+    window.startInstant.atOffset(ZoneOffset.UTC).toLocalDate().toString() to
+        window.endExclusiveInstant.minusMillis(1).atOffset(ZoneOffset.UTC).toLocalDate().toString()
 
 /** One dense series' hour buckets over [window] ([cardHourWindow]); null when they cannot draw it. TWIN: iOS UI/TileSeries.swift. */
 internal suspend fun DossierMDRepository.hourBuckets(familyId: String, latest: MeasurementOut, window: MeasurementWindow): List<MeasurementDailyOut>? {
+    val (start, end) = utcDates(window)
     val daily = measurementsDaily(
-        familyId, latest.member_id, latest.metric_type, latest.custom_metric, grain = "hour",
-        start = window.startInstant.atOffset(ZoneOffset.UTC).toLocalDate().toString(),
-        end = window.endExclusiveInstant.minusMillis(1).atOffset(ZoneOffset.UTC).toLocalDate().toString(),
-    )
+        familyId, latest.member_id, latest.metric_type, latest.custom_metric, grain = "hour", start = start, end = end)
     val key = measurementComputationKey(latest)
     return daily.days.filter { tileSeriesKey(it) == key }.takeIf { it.isNotEmpty() && tileBucketsDraw(daily.coverage, it) }
 }
 
 /** A card's chart point for a bucket. A day's total stands on its own date, or two UTC days would be
- *  added into one local day. TWIN: iOS UI/TileSeries.swift. */
+ *  added into one local day; only what the account's today already holds of tomorrow's joins it. TWIN: iOS UI/TileSeries.swift. */
 internal fun cardBucketPoint(d: MeasurementDailyOut, cumulative: Boolean, zone: java.time.ZoneId = displayZone(), now: Instant = Instant.now()): MeasurementOut? {
     val point = bucketToPoint(d, cumulative, cardBucketWindow(zone, now))
     if (!cumulative || d.grain == "hour") return point
-    return point?.copy(measured_at = java.time.LocalDate.parse(d.day).atTime(12, 0).atZone(zone).toInstant().toString())
+    // West of UTC the newest UTC day may be the account's tomorrow; what it holds belongs to today.
+    val day = minOf(java.time.LocalDate.parse(d.day), now.atZone(zone).toLocalDate())
+    return point?.copy(measured_at = day.atTime(12, 0).atZone(zone).toInstant().toString())
 }
 
 /** The window a bucketed card draws by the hour, or null for days: a short one, whose days are too few
@@ -101,6 +106,35 @@ internal fun cardBucketPoint(d: MeasurementDailyOut, cumulative: Boolean, zone: 
 internal fun cardHourWindow(shown: MeasurementWindow?, cumulative: Boolean): MeasurementWindow? =
     if (cumulative) shown?.let { clampMeasurementWindow(it, HOUR_MAX_DAYS.toInt()) }
     else shown?.takeIf { (it.calendarDays ?: Int.MAX_VALUE) <= RAW_MAX_DAYS }
+
+/** How one bucketed series' chart is drawn over the shown window: its [readings], else its [hours], else
+ *  the day buckets the card already has (both null). TWIN: iOS UI/TileSeries.swift. */
+internal data class CardLine(val readings: List<MeasurementOut>? = null, val hours: List<MeasurementDailyOut>? = null)
+
+/** Readings when the window holds few enough of them ([shouldPromoteToRaw]: a daily weight is not an
+ *  hourly mean), hours where [cardHourWindow] asks for them. [days] are the series' own day buckets.
+ *  TWIN: iOS UI/TileSeries.swift. */
+internal suspend fun DossierMDRepository.cardLine(
+    familyId: String, latest: MeasurementOut, days: List<MeasurementDailyOut>, shown: MeasurementWindow, cumulative: Boolean,
+): CardLine {
+    val window = clampMeasurementWindow(shown, TILE_WINDOW_DAYS.toInt())
+    val (start, end) = utcDates(window)
+    val key = measurementComputationKey(latest)
+    // Read-safe: without the readings, the buckets are drawn and named as buckets.
+    suspend fun readings() = boundedRead(TILE_BUCKETS_DEADLINE_MS) {
+        api.measurements(familyId, latest.member_id, latest.metric_type, customMetric = latest.custom_metric,
+            start = window.start, end = window.end, maxPoints = RAW_PROMOTE_MAX_READINGS, tz = window.tz)
+    }.getOrNull()?.filter { measurementComputationKey(it) == key }?.sortedBy { it.measured_at }?.takeIf { it.isNotEmpty() }
+    val few = shouldPromoteToRaw(days.filter { it.day in start..end })
+    if (few) readings()?.let { return CardLine(readings = it) }
+    // Read-safe: without the hours, the day buckets are drawn and named as days.
+    val hours = cardHourWindow(shown, cumulative)?.let { win ->
+        boundedRead(TILE_BUCKETS_DEADLINE_MS) { hourBuckets(familyId, latest, win) }.getOrNull()
+    }
+    // A window before the card's own days is counted only now.
+    if (!few && hours != null && shouldPromoteToRaw(hours)) readings()?.let { return CardLine(readings = it) }
+    return CardLine(hours = hours)
+}
 
 /** What a card says where a series' line could not be read. TWIN: iOS UI/TileSeries.swift. */
 internal const val LINE_UNAVAILABLE = "The trend isn't available right now. Open Measurements to see it."

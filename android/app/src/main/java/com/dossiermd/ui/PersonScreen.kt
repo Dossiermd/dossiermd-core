@@ -2134,20 +2134,22 @@ internal fun MeasurementsBody(
     val (readingPoints, unit) = personCardSeries(originals, activeMetric, isOther, me)
     val cumulative = isCumulativeMetric(activeMetric, activeCustom)
     val lineDays = remember(originals, days) { lineDays(originals, days) }
-    // The chart's window is held here only for a bucketed line: it may be drawn by the hour.
+    // The chart's window is held here only for a bucketed line, which is read again for it ([cardLine]).
     var range by remember { mutableStateOf(TimeRangeSel(preset = "14d")) }
-    val hourWindow = if (lineDays.isNullOrEmpty()) null else cardHourWindow(editableMeasurementWindow(range), cumulative)
-    val hours = hourWindow?.let { window ->
-        key(selected, window.start, window.end) {
-            // Read-safe: without the hours, the day buckets already read are drawn and named as days.
-            load(days) { repo.hourBuckets(familyId, originals.last(), window) }.value?.getOrNull()
+    val lineWindow = if (lineDays.isNullOrEmpty()) null else editableMeasurementWindow(range)
+    val lineRead = lineWindow?.let { window ->
+        key(familyId, memberId, selected, window.start, window.end) {
+            load(days) { repo.cardLine(familyId, originals.last(), lineDays.orEmpty(), window, cumulative) }.value
         }
     }
-    val lineBuckets = hours ?: lineDays
+    // Read-safe: without this read, the day buckets the page already has are drawn and named as days.
+    val line = lineRead?.getOrNull()
+    val hours = line?.hours
+    val lineBuckets = if (line?.readings != null) null else hours ?: lineDays
     val buckets = remember(lineBuckets, unit) {
         lineBuckets?.sortedWith(compareBy({ it.day }, { it.hour }))?.mapNotNull { d -> if (isOther || unit == null) d else measurementDailyForDisplay(d, unit) }
     }
-    val points = buckets?.mapNotNull { cardBucketPoint(it, cumulative) } ?: readingPoints
+    val points = buckets?.mapNotNull { cardBucketPoint(it, cumulative) } ?: line?.readings?.let { personCardSeries(it, activeMetric, isOther, me).first } ?: readingPoints
     val override = findRangeOverride(overrides, activeMetric, activeCustom)
     // The chart band is the SERVER-RESOLVED policy of the visible span (label-only),
     // projected into the shown unit — never a local override/default resolution.
@@ -2181,6 +2183,7 @@ internal fun MeasurementsBody(
         ?.let { MutedText(it) }
     if (!lineDays.isNullOrEmpty()) TimeRangeChips(value = range, onChange = { range = it })
     if (lineDays?.isEmpty() == true) MutedText(LINE_UNAVAILABLE)
+    else if (lineWindow != null && lineRead == null) MutedText("Loading chart…")
     else if (points.isEmpty() && originals.isNotEmpty()) MutedText("Measurement chart unavailable — retained readings need review.") else MeasurementChart(
         points = points,
         refLow = eff.low,

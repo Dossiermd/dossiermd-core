@@ -32,19 +32,30 @@ class PersonDenseChartTest {
             count = count, n_total = count, mean = 70.0, min = 60.0, max = 80.0, total = 70.0 * count, unit = "bpm")
     }
 
-    private fun show() {
+    private fun show(count: Int = 1440) {
         api.onSummaryPolicies(FAMILY_ID) { _, _ -> null }
         val repo = api.repository()
         val latest = canonicalReadingFixture(MeasurementOut("r", "m", "heart_rate", "bpm", now.toString(), 71.0, source = "device"))
         compose.renderScreen {
-            MeasurementsBody(listOf(latest), emptyList(), false, repo, FAMILY_ID, "m", {}, {}, null, days = listOf(bucket(now, "day", 1440)))
+            MeasurementsBody(listOf(latest), emptyList(), false, repo, FAMILY_ID, "m", {}, {}, null, days = listOf(bucket(now, "day", count)))
         }
+    }
+
+    @Test fun aLightlyLoggedSeriesKeepsItsReadings() {
+        api.on("families/$FAMILY_ID/measurements", com.google.gson.Gson().toJson((0L..5L).map {
+            canonicalReadingFixture(MeasurementOut("r$it", "m", "heart_rate", "bpm", now.minus(it, ChronoUnit.HOURS).toString(), 70.0 + it, source = "manual"))
+        }))
+        show(count = 30)
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Loading chart…").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("mean", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Add another reading to see a trend.").assertDoesNotExist()
+        assertTrue(api.requests.none { it.endsWith("/measurements/daily") })
     }
 
     @Test fun oneDayOfReadingsIsDrawnByTheHour() {
         api.on("families/$FAMILY_ID/measurements/daily", com.google.gson.Gson().toJson(MeasurementDailyResponse(
             coverage = RollupCoverage(complete = true),
-            days = (0L..5L).map { bucket(now.minus(it, ChronoUnit.HOURS), "hour", 60) })))
+            days = (0L..5L).map { bucket(now.minus(it, ChronoUnit.HOURS), "hour", 240) })))
         show()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("hourly mean", substring = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Add another reading to see a trend.").assertDoesNotExist()
