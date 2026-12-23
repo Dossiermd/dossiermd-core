@@ -12,6 +12,7 @@ from app.api import auth
 from app.models.user import User
 from app.services import ratelimit as limits
 from scripts.limiter_policy import limiter_registry
+from tests.archive_helpers import archive_manifest
 from tests.test_devices import PASSWORD, _auth, _register
 from tests.test_twofa import _code
 
@@ -732,12 +733,7 @@ async def test_moveout_transport_over_one_gib_retains_meal_photo_scanning(monkey
         with zipfile.ZipFile(spool, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             archive.writestr(
                 "manifest.json",
-                json.dumps(
-                    {
-                        "format": "dossiermd.archive.v1",
-                        "family": {"id": "00000000-0000-0000-0000-000000000001"},
-                    }
-                ),
+                json.dumps(archive_manifest()),
             )
             archive.writestr(
                 "data/food_entries.json", '[{"meal_photo_path":"meal-photos/meal.jpg"}]'

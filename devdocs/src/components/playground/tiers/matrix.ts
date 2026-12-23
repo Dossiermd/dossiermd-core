@@ -136,8 +136,8 @@ export const EXITS: readonly Exit[] = [
     },
     cites: [
       { path: "app/export/portable.py", from: 405, to: 414, contains: "select(MedicalRecord)" },
-      { path: "app/export/portable.py", from: 1201, contains: '"excluded_from_processing": r.exclude_from_processing' },
-      { path: "app/services/records.py", from: 693, to: 694, contains: '"excluded_from_processing", data.get("exclude_from_processing", False)' },
+      { path: "app/export/portable.py", from: 1199, contains: '"excluded_from_processing": r.exclude_from_processing' },
+      { path: "app/services/records.py", from: 694, to: 695, contains: '"excluded_from_processing", data.get("exclude_from_processing", False)' },
     ],
   },
   {
@@ -325,7 +325,7 @@ export const EXITS: readonly Exit[] = [
     },
     cites: [
       { path: "app/rag/retrieval.py", from: 131, to: 154, contains: 'source_predicate("medical_records", family_id=family_id),' },
-      { path: "app/config.py", from: 483, contains: "ai_external_enabled: bool = False" },
+      { path: "app/config.py", from: 479, contains: "ai_external_enabled: bool = False" },
     ],
   },
 ];
@@ -345,7 +345,7 @@ export const OPERATOR: { cells: Record<StateKey, string>; cites: Cite[] } = {
     { path: "app/security/grant_context.py", from: 743, contains: "raise vault_locked_exception(family_id=family_id)" },
     { path: "app/security/worker_ticket.py", from: 55, contains: "VAULT_TICKET_TTL_SECONDS = 1800" },
     { path: "app/security/worker_ticket.py", from: 555, contains: "allow_private is restricted to exports and key changes" },
-    { path: "app/cli.py", from: 1792, contains: 'sub.add_parser("export"' },
+    { path: "app/cli.py", from: 1791, contains: 'sub.add_parser("export"' },
   ],
 };
 

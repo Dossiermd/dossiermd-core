@@ -64,7 +64,6 @@ URL_SETTINGS: tuple[str, ...] = (
     "audit_sink_s3_endpoint_url",
     "regional_backup_endpoint_url",
     "regional_backup_heartbeat_url",
-    "security_alert_webhook_url",
     "secops_webhook_url",
     "secops_heartbeat_url",
 )

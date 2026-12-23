@@ -213,7 +213,7 @@ python -m app.cli restore --in <backup file> [--recovery-code -|@<file>|'<24-wor
 
 | Flag | Required | Meaning |
 | --- | --- | --- |
-| `--in` | yes | A `dossiermd.backup.v2` or `dossiermd.backup.v3` ZIP, or a legacy `dossiermd.backup.v1` JSON file |
+| `--in` | yes | A `dossiermd.backup.v2` or `dossiermd.backup.v3` ZIP |
 | `--recovery-code` | no | The family's recovery phrase. `-` reads it from standard input and `@<file>` from a file; left out, the command asks for it without echo. A phrase typed on the command line lands in shell history and the process list |
 
 Restores one family into this installation, with its original ids. A legacy family's data key is wrapped under this installation's master key; a version 3 backup is restored as a zero-standing-key family, with no master-key wrap. The family must not already exist here. After the rows are written, the command replays every recorded erasure and verifies the result; serving stays fenced until that completes.

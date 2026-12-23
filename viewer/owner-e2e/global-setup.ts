@@ -6,7 +6,7 @@ import { join } from "node:path";
 export default function globalSetup(): void {
   const dir = process.env.DM_TEST_OUTPUT_ARCHIVE_DIR;
   if (!dir) throw new Error("Owner gate: DM_TEST_OUTPUT_ARCHIVE_DIR is not set");
-  for (const name of ["restored-v1.zip", "restored-v2.zip", "restored-v1.sha256.json", "restored-v2.sha256.json"]) {
+  for (const name of ["restored-archive.zip", "restored-archive.sha256.json"]) {
     const path = join(dir, name);
     if (!existsSync(path) || !statSync(path).isFile() || statSync(path).size === 0) {
       throw new Error(`Owner gate: missing or empty ${name}`);
