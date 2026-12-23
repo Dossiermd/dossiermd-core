@@ -3488,7 +3488,9 @@ Two complementary mechanisms, each the right tool for its case:
   `{id, idempotent_replay}`). The vault is wiped on logout/duress/env-switch and
   holds no tokens/DEKs. If you add a quick-log write path, stamp capture-time timestamps
   into the body and route it through the repository wrappers so it queues offline; if you
-  add a vaulted dataset, add it to `VaultSync` on BOTH mobile clients. A supplement intake
+  add a vaulted dataset, add it to `VaultSync` on BOTH mobile clients. The food diary's copy
+  (`FoodSnapshot` on both, 30 days, whole family) carries the days it covers: read it through
+  `foodHistory`, and a day outside it is a failed read, never an empty one. A supplement intake
   sent with only `taken_at` (an offline replay, a widget drain) is filed under that
   instant's day on the schedule's own basis — its `tz`'s date, or the caller's account-day date
   (`account_day`; UTC without an account zone) for a zoneless legacy schedule (a naive time is UTC; clamped to the schedule's today) — never
