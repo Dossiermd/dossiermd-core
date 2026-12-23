@@ -4,6 +4,7 @@ import type { CalendarEvent } from "@/lib/types";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { Link } from "react-router-dom";
 import { HomeCard } from "@/components/home/HomeCard";
+import { eventZoneNote } from "@/lib/eventActions";
 import { COMING_UP_DAYS, type ComingUpItem } from "@/lib/home";
 import { cn, formatClock, formatDate } from "@/lib/utils";
 
@@ -42,7 +43,9 @@ export function ComingUpCard({
 }) {
   useFormatPreferences();
   const { display } = useLiveRegimenDisplay();
-  const eventView = (id: string) => { const event = events.find(e => `event:${e.id}` === id); return event ? display(event) : null; };
+  const eventOf = (id: string) => events.find((e) => `event:${e.id}` === id);
+  const eventView = (id: string) => { const event = eventOf(id); return event ? display(event) : null; };
+  const zoneNote = (id: string) => { const event = eventOf(id); return event ? eventZoneNote(event) : null; };
   const sections = [
     { key: "today", label: "Today", items: groups.today },
     { key: "week", label: "This week", items: groups.week },
@@ -103,6 +106,7 @@ export function ComingUpCard({
                         {eventView(i.id)?.keptPrivate && <Badge variant="outline">Kept private</Badge>}
                         <span className="block truncate text-[12.5px] text-muted-foreground">
                           {[
+                            s.key === "today" ? zoneNote(i.id) : null,
                             showMember ? nameOf(i.memberId) : null,
                             i.kind === "course" ? "last day of the course" : i.kind === "reminder" ? "reminder" : i.location,
                           ]

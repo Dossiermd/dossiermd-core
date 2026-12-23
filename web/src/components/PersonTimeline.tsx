@@ -226,7 +226,7 @@ export function PersonTimeline({
       // Recurring self-log nudges (supplement doses, measurement/sleep/cycle/check-in/
       // assessment reminders — e.g. "Take Vitamin C") are a living schedule, not medical
       // history — they belong in the Reminders tab, never the history timeline.
-      if (isReminderEvent(e.event_type)) continue;
+      if (isReminderEvent(e)) continue;
       out.push({
         id: `e${e.id}`,
         date: e.scheduled_for,

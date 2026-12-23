@@ -1503,9 +1503,7 @@ async def _fold_vault_batches_with_cipher(
     from app.models.record import MedicalRecord
     from app.models.share import SharedRecord
     from app.security.tno_metadata import blind_if_strict, is_blinded
-    from app.services.blob_mutation import defer_blob_delete, stage_blob
-    from app.services.blobstore import BACKEND_DB, blob_store_for, get_blob_store, new_ref
-    from app.services.inbound_mail.storage import load_raw_ciphertext, put_raw
+    from app.services.inbound_mail.storage import load_raw_ciphertext, replace_raw
     from app.services.measurement import (
         decrypt_measurement,
         mark_rollups_stale,
@@ -1713,24 +1711,7 @@ async def _fold_vault_batches_with_cipher(
         try:
             ctx = msg.aad_context("raw_ciphertext")
             plain = cipher.decrypt(raw_blob, context=ctx)
-            old_backend, old_ref = msg.raw_storage_backend, msg.raw_storage_ref
-            sealed = cipher.encrypt(plain, context=ctx, private=priv)
-            store = get_blob_store()
-            if store.backend != BACKEND_DB:
-                msg.raw_storage_ref = await stage_blob(
-                    session,
-                    store=store,
-                    ref=new_ref(family_id),
-                    data=sealed,
-                    family_id=family_id,
-                    column=InboundMessage.raw_storage_ref,
-                )
-                msg.raw_storage_backend = store.backend
-            else:
-                await put_raw(msg, sealed)
-            # The replaced file opens with the vault key, so it must not outlive the row.
-            if old_ref:
-                defer_blob_delete(session, store=blob_store_for(old_backend), ref=old_ref)
+            await replace_raw(session, msg, cipher.encrypt(plain, context=ctx, private=priv))
             folded += 1
         except Exception as exc:  # noqa: BLE001 — preserve batch if offloaded blob cannot fold
             still_referenced_batch_ids.add(bid)

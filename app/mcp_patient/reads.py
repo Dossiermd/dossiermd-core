@@ -1137,6 +1137,7 @@ async def _events(ctx: ToolContext, args: EventArgs) -> dict[str, Any]:
                     "event_type": e.event_type.value,
                     "date": e.scheduled_for,
                     "time": e.scheduled_time,
+                    "timezone": e.timezone,
                     "status": e.status.value,
                     "title": shape.fence(e.title),
                     "notes": shape.fence(e.notes),

@@ -5566,7 +5566,8 @@ export interface paths {
         get: operations["get_entries_families__family_id__journal_entries_get"];
         /**
          * Put Entry
-         * @description Upsert the entry for (person, day) — saving again replaces that day's content.
+         * @description Upsert the entry for (person, day) — saving again replaces that day's content, and only
+         *     over the version named by ``expected_updated_at`` (else 409 ``journal_entry_conflict``).
          */
         put: operations["put_entry_families__family_id__journal_entries_put"];
         post?: never;
@@ -13976,6 +13977,11 @@ export interface components {
             custom_metric?: string | null;
             /** @default appointment */
             event_type: components["schemas"]["EventType"];
+            /**
+             * Is Reminder
+             * @description For event_type 'other': a custom reminder, not an appointment. Ignored for other types.
+             */
+            is_reminder?: boolean | null;
             /** Location */
             location?: string | null;
             /**
@@ -14011,6 +14017,11 @@ export interface components {
             scheduled_for: string;
             /** Scheduled Time */
             scheduled_time?: string | null;
+            /**
+             * Timezone
+             * @description IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.
+             */
+            timezone?: string | null;
             /** Title */
             title: string;
         };
@@ -14045,6 +14056,12 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Is Reminder
+             * @description A reminder (a self-logging type or a custom one), not an appointment.
+             * @default false
+             */
+            is_reminder: boolean;
             /** Location */
             location: string | null;
             /**
@@ -14070,6 +14087,10 @@ export interface components {
             recurrence_weekdays?: string | null;
             /** Reminder Days Before */
             reminder_days_before: number;
+            /** Reminder Due At */
+            readonly reminder_due_at?: string | null;
+            /** Reminder Due On */
+            readonly reminder_due_on?: string | null;
             /**
              * Scheduled For
              * Format: date
@@ -14080,6 +14101,11 @@ export interface components {
             status: components["schemas"]["EventStatus"];
             /** Supplement Id */
             readonly supplement_id?: string | null;
+            /**
+             * Timezone
+             * @description IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.
+             */
+            timezone?: string | null;
             /** Title */
             title: string;
             /** Treatment Cycle Id */
@@ -14112,6 +14138,11 @@ export interface components {
             /** Custom Metric */
             custom_metric?: string | null;
             event_type?: components["schemas"]["EventType"] | null;
+            /**
+             * Is Reminder
+             * @description For event_type 'other': a custom reminder, not an appointment. Ignored for other types.
+             */
+            is_reminder?: boolean | null;
             /** Location */
             location?: string | null;
             metric_type?: components["schemas"]["MetricType"] | null;
@@ -14135,6 +14166,11 @@ export interface components {
             /** Scheduled Time */
             scheduled_time?: string | null;
             status?: components["schemas"]["EventStatus"] | null;
+            /**
+             * Timezone
+             * @description IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.
+             */
+            timezone?: string | null;
             /** Title */
             title?: string | null;
         };
@@ -18023,6 +18059,8 @@ export interface components {
             tags: string[];
             /** Text */
             text: string;
+            /** Updated At */
+            updated_at: string | null;
         };
         /**
          * JournalEntryUpsert
@@ -18037,6 +18075,8 @@ export interface components {
              * Format: date
              */
             entry_date: string;
+            /** Expected Updated At */
+            expected_updated_at?: string | null;
             /**
              * Member Id
              * Format: uuid
@@ -23132,6 +23172,11 @@ export interface components {
             canonical_value2?: number | null;
             /** Canonical Version */
             canonical_version?: number | null;
+            /**
+             * Counted In Day Total
+             * @default true
+             */
+            counted_in_day_total: boolean;
             /** Custom Metric */
             custom_metric?: string | null;
             /**
@@ -28493,6 +28538,8 @@ export interface components {
             food_items?: components["schemas"]["VoiceFoodItemIn"][];
             /** Intake Dose */
             intake_dose?: string | null;
+            /** Journal Expected Updated At */
+            journal_expected_updated_at?: string | null;
             /** Journal Tags */
             journal_tags?: string[];
             /** Journal Text */
@@ -43354,6 +43401,8 @@ export interface operations {
                 end?: string | null;
                 /** @description Most recent N events. */
                 limit?: number | null;
+                /** @description The device's IANA timezone, used for `reminder_due_at` when neither the event nor the account has one. A name the server doesn't know is ignored. */
+                viewer_tz?: string | null;
             };
             header?: {
                 authorization?: string;

@@ -247,7 +247,8 @@ export const LOCAL_PHI_CLEARED_EVENT = "dm-local-phi-cleared";
 /** Broadcast on `window` when [clearTokens] ends a session that existed — separate from
  *  [LOCAL_PHI_CLEARED_EVENT], which fires on every PHI clear including a sign-IN. A request-level
  *  rejection clears the tokens but nothing else, so without this the app kept `user` set and
- *  looked signed in while every save failed with "missing bearer token", losing what was typed. */
+ *  looked signed in while every save failed with "missing bearer token", losing what was typed.
+ *  `detail` is true when a workout in progress was among the data just cleared. */
 export const SESSION_ENDED_EVENT = "dm-session-ended";
 
 /** Non-sensitive, process-local identity for the browser session. It advances only when a
@@ -273,7 +274,7 @@ export function sessionIdentity(): number {
 const LOCAL_PHI_KEYS: string[] = [WORKOUT_DRAFT_KEY, RESUME_KEY, "mm_share_recipients", VAULT_RELOAD_SESSION_KEY, OPAQUE_SESSION_KEY, "mm-active-unit"];
 
 /** The same rule for keys whose SUFFIX varies, matched by prefix: the journal editor's
- *  unsaved-draft rescue writes one `journal-draft:<memberId>:<date>` per person and day
+ *  unsaved-draft rescue writes one `journal-draft:<userId>:<memberId>:<date>` per login, person and day
  *  (`lib/journal.ts` `draftKey`), each holding the diary prose, the mood score, the factor tags
  *  and the linked condition record ids. */
 // `mm-regimen-overlay:` (lib/prefs.ts REGIMEN_OVERLAY_PREFIX) keys carry a person id and a charted
@@ -412,12 +413,14 @@ function clearLocalPHIForSessionBoundary(event: Event) {
   clearPendingUploads();
   // The previous account's measurement display units go too, before the next /me installs its own.
   setUserMeasurementPrefs(null, null);
+  let workoutCleared = false;
   for (const name of ["localStorage", "sessionStorage"] as const) {
     try {
       const storage = window[name];
       const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter(
         (k): k is string => k !== null && (LOCAL_PHI_KEYS.includes(k) || LOCAL_PHI_PREFIXES.some((p) => k.startsWith(p))),
       );
+      workoutCleared ||= keys.includes(WORKOUT_DRAFT_KEY);
       for (const key of keys) { try { storage.removeItem(key); } catch { /* mounted cleanup still runs */ } }
     } catch { /* blocked storage must not bypass mounted cleanup */ }
   }
@@ -425,7 +428,7 @@ function clearLocalPHIForSessionBoundary(event: Event) {
   if ((event as CustomEvent<boolean>).detail) {
     // A sign-in in place keeps an opened link (gift, invite); ending the session drops it.
     dropCapability();
-    window.dispatchEvent(new Event(SESSION_ENDED_EVENT));
+    window.dispatchEvent(new CustomEvent(SESSION_ENDED_EVENT, { detail: workoutCleared }));
   }
 }
 window.addEventListener(BROWSER_BOUNDARY_EVENT, clearLocalPHIForSessionBoundary);
@@ -2555,8 +2558,9 @@ export const api = {
     if (params?.start) q.set("start", params.start);
     if (params?.end) q.set("end", params.end);
     if (params?.limit != null) q.set("limit", String(params.limit));
-    const qs = q.toString();
-    return request<CalendarEvent[]>(`/families/${seg(familyId)}/events${qs ? `?${qs}` : ""}`);
+    // The zone a reminder's time is read in when neither it nor the account names one.
+    q.set("viewer_tz", effectiveTimeZone());
+    return request<CalendarEvent[]>(`/families/${seg(familyId)}/events?${q}`);
   },
   createEvent: (familyId: string, body: Record<string, unknown>, opts?: CreateOptions) =>
     request<CalendarEvent>(`/families/${seg(familyId)}/events`, {
@@ -2797,6 +2801,7 @@ export const api = {
       mood: number | null;
       tags: string[];
       record_ids: string[];
+      expected_updated_at: string | null;
     },
     opts?: CreateOptions & { sealAuthorUserId?: string | null; entryId?: string | null },
   ) => {
@@ -4425,7 +4430,7 @@ export const api = {
   ) => {
     // One at a time: two dictated notes for the same day must each see the other's text.
     const actions: Schemas["VoiceApplyRequest"][] = [];
-    const sealedDays = new Map<string, { text: string; entryId: string | null }>();
+    const sealedDays = new Map<string, SealedDay>();
     for (const action of body.actions) {
       actions.push(await sealVoiceJournalAction(familyId, action, opts, sealedDays));
     }
@@ -4461,6 +4466,9 @@ export interface VoiceJournalSeal {
   sealMemberId?: string | null;
 }
 
+/** A day a dictated note is added to: its text so far, and the saved entry it was built on. */
+type SealedDay = { text: string; entryId: string | null; revision: string | null };
+
 /** The calendar day the server files a voice journal action under (`_apply_one`: the confirmed
  *  instant in the request's zone). The sealed prose is bound to that day. */
 function voiceJournalDay(occurredAt: string, tz: string): string {
@@ -4481,7 +4489,7 @@ async function sealVoiceJournalAction(
   familyId: string,
   action: Schemas["VoiceApplyRequest"],
   seal: VoiceJournalSeal | undefined,
-  sealedDays: Map<string, { text: string; entryId: string | null }>,
+  sealedDays: Map<string, SealedDay>,
 ): Promise<Schemas["VoiceApplyRequest"]> {
   if (action.kind !== "journal") return action;
   const spoken = (action.journal_text ?? "").trim();
@@ -4510,7 +4518,7 @@ async function sealVoiceJournalAction(
       .find((entry) => entry.entry_date === day);
     // Sealed prose this browser could not open: appending would overwrite it.
     if (stored?.encrypted_text && !stored.text) throw journalKeyLockedError();
-    before = { text: (stored?.text ?? "").trim(), entryId: stored?.id ?? null };
+    before = { text: (stored?.text ?? "").trim(), entryId: stored?.id ?? null, revision: stored?.updated_at ?? null };
   }
   const whole = before.text ? `${before.text}\n\n${spoken}` : spoken;
   const tooLong = clinicalTextError(whole);
@@ -4519,12 +4527,14 @@ async function sealVoiceJournalAction(
     familyId,
     entryId: before.entryId,
   });
-  sealedDays.set(dayKey, { text: whole, entryId: before.entryId });
+  sealedDays.set(dayKey, { ...before, text: whole });
   const wire: Schemas["VoiceApplyRequest"] = {
     ...action,
     occurred_at: occurredAt,
     tz,
     encrypted_text: sealed,
+    // The sealed text replaces the day's prose, so the server checks it against the entry read here.
+    journal_expected_updated_at: before.revision,
   };
   delete wire.journal_text;
   return wire;
