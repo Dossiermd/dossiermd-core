@@ -639,7 +639,11 @@ async def test_deactivated_members_count_as_logins_but_active_successors_are_pre
     response = await client.post(
         f"/families/{fid}/leave",
         headers=_auth(active),
-        json={"stays": "everything", "password": "correct horse battery staple"},
+        json={
+            "stays": "everything",
+            "password": "correct horse battery staple",
+            "accept_no_owner": True,
+        },
     )
     assert response.status_code == 202, response.text
 

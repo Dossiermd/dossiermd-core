@@ -201,6 +201,7 @@ from app.services.erasure.cut import (
     SharedChoiceError,
     cut_person,
     has_active_successor,
+    leaves_without_owner,
     validate_shared_choice,
     validate_successor,
 )
@@ -4483,6 +4484,7 @@ async def close_account(
     }
     if len(shared) != len(req.shared_families or []):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "duplicate shared family choice")
+    accepted_no_owner = {c.family_id for c in req.shared_families or [] if c.accept_no_owner}
     from app.services.family_erase import login_memberships, membership_signature
 
     link_epoch = auth_links.auth_credential_epoch(current.user)
@@ -4544,6 +4546,11 @@ async def close_account(
                 await validate_successor(session, choice[1], family_id=family_id)
             except SharedChoiceError as exc:
                 raise shared_choice_http_error(exc) from None
+        for family_id, memberships in by_family.items():
+            if family_id not in accepted_no_owner and await leaves_without_owner(
+                session, memberships, current.user.id
+            ):
+                raise shared_choice_http_error(SharedChoiceError("no_owner_left"))
         if req.shared_data == "revoke":
             revoked = await revoke_shares_by_user(session, current.user.id, current.principal)
         return (

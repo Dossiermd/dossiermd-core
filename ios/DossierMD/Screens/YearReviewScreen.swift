@@ -125,11 +125,6 @@ struct YearReviewScreen: View {
         ].contains { $0 != nil }
     }
 
-    private func localMonth(_ iso: String) -> String {
-        let date = Date(timeIntervalSince1970: Double(measuredMillis(iso)) / 1000.0)
-        return String(isoDate(date, in: .current).prefix(7))
-    }
-
     @ViewBuilder
     private func reviewBody(
         mid: String,
@@ -160,12 +155,12 @@ struct YearReviewScreen: View {
         let topEpisode = yearEpisodes
             .reduce(into: [String: Int]()) { counts, e in counts[e.kind, default: 0] += 1 }
             .max { $0.value < $1.value }
-        // Monthly buckets over the last 12 DEVICE-LOCAL months (TWIN: web episodesPerMonth).
-        let nowMonth = YearMonth.from(LocalDate.now())
+        // Monthly buckets over the last 12 months of the account's calendar (TWIN: web episodesPerMonth).
+        let nowMonth = YearMonth.from(LocalDate.parse(today()) ?? LocalDate.now())
         let monthly: [Int] = (0...11).reversed().map { back in
             let ym = nowMonth.minusMonths(back)
             let key = String(format: "%04d-%02d", ym.year, ym.month) // YYYY-MM
-            return yearEpisodes.filter { localMonth($0.started_at) == key }.count
+            return yearEpisodes.filter { episodeDay($0).hasPrefix(key) }.count
         }
         let firstHalf = monthly.prefix(6).reduce(0, +)
         let secondHalf = monthly.dropFirst(6).reduce(0, +)

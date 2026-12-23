@@ -144,7 +144,7 @@ from app.services.share_link import (
 from app.services.sleep import decrypt_sleep, eligible_asleep_minutes, sleep_payload_for_read
 from app.services.supplement import decrypt_payload
 from app.services.treatment import current_cycle_number
-from app.services.triggers import compute_triggers
+from app.services.triggers import compute_triggers, day_bounds
 
 LINK_PRINCIPAL = Principal.worker("report-link")
 MAX_DAYS = 365
@@ -798,6 +798,13 @@ async def assemble_report(
     locked_ids: dict[type, set[uuid.UUID]] = {}
     # One clock read for the whole report: the lock cohort uses the same instant.
     today = as_of.date()
+    # The trigger analysis reads the account's days, so its sources are found over the same ones.
+    trigger_zone = ZoneInfo(
+        measurement_tz if measurement_tz and is_valid_timezone(measurement_tz) else "UTC"
+    )
+    trigger_end = as_of.astimezone(trigger_zone).date()
+    trigger_start = trigger_end - datetime.timedelta(days=180)
+    trigger_from = day_bounds(trigger_start, trigger_end, trigger_zone)[0]
     encrypted_input = False
     for section in sorted(want):
         for model in models.get(section, ()):
@@ -825,11 +832,14 @@ async def assemble_report(
             # Match the actual section's cohort before locking; dense device histories
             # must never turn a recent report into a lifetime metadata walk.
             if model is Measurement:
-                metadata_start = datetime.datetime.combine(
-                    today
-                    - datetime.timedelta(days=180 if section == "triggers" else window_days or 90),
-                    datetime.time.min,
-                    tzinfo=datetime.UTC,
+                metadata_start = (
+                    trigger_from
+                    if section == "triggers"
+                    else datetime.datetime.combine(
+                        today - datetime.timedelta(days=window_days or 90),
+                        datetime.time.min,
+                        tzinfo=datetime.UTC,
+                    )
                 )
                 query = query.where(
                     Measurement.measured_at >= metadata_start, Measurement.measured_at <= as_of
@@ -853,17 +863,19 @@ async def assemble_report(
             elif model is SleepEntry:
                 query = query.where(
                     SleepEntry.night_of
-                    >= today
-                    - datetime.timedelta(
-                        days=180 if section == "triggers" else window_days or SLEEP_WINDOW
+                    >= (
+                        trigger_start
+                        if section == "triggers"
+                        else today - datetime.timedelta(days=window_days or SLEEP_WINDOW)
                     )
                 )
             elif model is CycleLog:
                 query = query.where(
                     CycleLog.logged_on
-                    >= today
-                    - datetime.timedelta(
-                        days=180 if section == "triggers" else window_days or CYCLE_WINDOW
+                    >= (
+                        trigger_start
+                        if section == "triggers"
+                        else today - datetime.timedelta(days=window_days or CYCLE_WINDOW)
                     )
                 )
             elif model is Assessment:
@@ -914,11 +926,14 @@ async def assemble_report(
         if section != "documents" and await session.scalar(query.limit(1)) is not None:
             encrypted_input = True
     if "measurements" in want or "triggers" in want:
-        chunk_days = max(
-            180 if "triggers" in want else 0, window_days or 90 if "measurements" in want else 0
+        window_from = datetime.datetime.combine(
+            today - datetime.timedelta(days=window_days or 90),
+            datetime.time.min,
+            tzinfo=datetime.UTC,
         )
-        metadata_start = datetime.datetime.combine(
-            today - datetime.timedelta(days=chunk_days), datetime.time.min, tzinfo=datetime.UTC
+        metadata_start = min(
+            ([trigger_from] if "triggers" in want else [])
+            + ([window_from] if "measurements" in want else [])
         )
         chunks = await session.scalars(
             select(MeasurementChunk.id)
@@ -936,12 +951,7 @@ async def assemble_report(
         # row, and each charted measurement series (never one entry per reading).
         note_refs(refs)
         if "measurements" in want or "triggers" in want:
-            series_start = datetime.datetime.combine(
-                today
-                - datetime.timedelta(days=max(180 if "triggers" in want else 0, window_days or 90)),
-                datetime.time.min,
-                tzinfo=datetime.UTC,
-            )
+            series_start = min(trigger_from, window_from) if "triggers" in want else window_from
             series_query: Any
             for series_query in (
                 select(Measurement.metric_type, Measurement.custom_metric).where(
@@ -1723,8 +1733,6 @@ async def assemble_report(
                 # to learn which attack kinds they log, then run each condition pack whose symptom
                 # kinds intersect — including locked packs, so the clinician sees "N more attacks
                 # to unlock". The engine (compute_triggers) owns the same open cipher.
-                end = today
-                start = end - datetime.timedelta(days=180)
                 kinds: set[str] = set()
                 for ep in (
                     await session.execute(
@@ -1755,9 +1763,10 @@ async def assemble_report(
                         member_id,
                         cipher,
                         pack,
-                        start=start,
-                        end=end,
+                        start=trigger_start,
+                        end=trigger_end,
                         exclude_private=True,
+                        zone=trigger_zone,
                     )
                     triggers.append(
                         ReportTriggerPack(

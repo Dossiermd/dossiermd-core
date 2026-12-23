@@ -1368,7 +1368,8 @@ private fun RegimenContent(
             editable = editable,
             supplement = s,
             personName = memberList.find { it.id == s.member_id }?.display_name ?: "Someone",
-            today = day,
+            // The item's own day, which can be ahead of the account's: a dose filed on it shows.
+            today = java.time.LocalDate.parse(scheduleDayOf(s, day.toString())),
             onAuthorizationError = onAuthorizationError,
             onDismiss = { historyTarget = null },
             onChanged = { refresh++ },
@@ -1383,11 +1384,11 @@ private fun RegimenContent(
             error = earlierWrite.error,
             createWrite = earlierWrite,
             onDismiss = { if (!earlierWrite.busy) logEarlierTarget = null },
-            onLog = { takenOn, takenAtIso ->
+            onLog = { pickedDate, takenAtIso ->
                 // Offline-capable (queued + replayed on a transport failure). The keyed runner
                 // drops a second tap while this is on the wire and retries only the frozen dose,
                 // so the same backdated dose cannot be logged twice.
-                val dose = SupplementIntakeCreate(taken_on = takenOn, taken_at = takenAtIso)
+                val dose = SupplementIntakeCreate(taken_on = quickDoseDay(s, takenAtIso, pickedDate), taken_at = takenAtIso)
                 earlierWrite.runKeyed(earlierWrite.snapshotFor(repo, fid, s.member_id, "supplements/${s.id}/log", dose),
                     write = { frozen ->
                         regimenOwnedRequest(onAuthorizationError) {
@@ -1670,7 +1671,7 @@ private fun LogEarlierDialog(
     supplement: SupplementOut,
     busy: Boolean,
     onDismiss: () -> Unit,
-    onLog: (takenOn: String, takenAtIso: String) -> Unit,
+    onLog: (pickedDate: String, takenAtIso: String) -> Unit,
     error: String? = null,
     createWrite: FormWriteState? = null,
 ) {
@@ -4099,11 +4100,11 @@ private fun MedChangeCard(
             onSave = { notes, date ->
                 // Queued like every other episode write: a dose change
                 // is exactly the note you make away from a desk. `started_at` goes through
-                // episodeWindow so the instant is the user's own midday, not a fixed 09:00 UTC —
+                // doseChangeStart so the instant is the user's own midday, not a fixed 09:00 UTC —
                 // the naive-local-as-UTC bug the episodes screen fixed.
                 val change = EpisodeCreate(
                     member_id = memberId,
-                    started_at = episodeWindow(date, "12:00", null).first,
+                    started_at = doseChangeStart(date),
                     kind = "dose_change",
                     notes = notes,
                 )

@@ -56,6 +56,17 @@ class ErasureChoicesTest {
         assertEquals("test-password", body["password"].asString)
     }
 
+    @Test fun closingWarnsAndAcceptsThatAFamilyIsLeftWithNoOwner() {
+        api.on(previewPath, """{"erase":[],"shared":[{"family_id":"fam-1","name":"Shared household","is_last_owner":false,"left_without_owner":true,"candidates":[]}]}""")
+            .on(closePath, """{"closed":true,"request_id":"close-1"}""", statusCode = 202)
+        renderClose()
+        compose.onNodeWithText(noOwnerWarning("Shared household")).assertExists()
+        confirm()
+        compose.waitUntil(5000) { posts().size == 1 }
+        val choice = Gson().fromJson(posts().single().third, JsonObject::class.java)["shared_families"].asJsonArray.single().asJsonObject
+        assertTrue(choice["accept_no_owner"].asBoolean)
+    }
+
     @Test fun membershipChangedReturnsToUpdatedEditableChoices() {
         api.on(closePath, """{"detail":"membership_changed"}""", statusCode = 409)
         renderClose(); select("Only my name stays"); select("Next owner")
@@ -140,8 +151,8 @@ class ErasureChoicesTest {
     @Test fun moveOutSendsHereditaryRetentionUsingOnlyTheFirstThreeChoices() {
         val path = "families/$FAMILY_ID/members/mem-2/move-out"
         api.on(path, """{"new_family_id":"new-family","recovery_phrase":"one two three"}""")
-        val repo = api.repository()
-        compose.renderScreen { MoveOutDialog(repo, FAMILY_ID, "mem-2", "Maya", {}, {}) }
+        val vm = compose.loggedInTestViewModel(api.repository())
+        compose.renderScreen { MoveOutDialog(vm, FAMILY_ID, "mem-2", "Maya", {}) }
         compose.onNodeWithText("Your password").performTextInput("correct horse") // the re-auth password
         select("Basic profile + hereditary conditions")
         compose.onNodeWithText("Nothing stays — remove me completely").assertDoesNotExist()
@@ -159,8 +170,8 @@ class ErasureChoicesTest {
         val path = "families/$FAMILY_ID/members/mem-2/move-out"
         val message = "This person has their own login. They can leave this family from Settings → Families and choose what stays."
         api.on(path, """{"detail":{"code":"person_has_login","message":"$message"}}""", statusCode = 409)
-        val repo = api.repository()
-        compose.renderScreen { MoveOutDialog(repo, FAMILY_ID, "mem-2", "Maya", {}, {}) }
+        val vm = compose.loggedInTestViewModel(api.repository())
+        compose.renderScreen { MoveOutDialog(vm, FAMILY_ID, "mem-2", "Maya", {}) }
         compose.onNodeWithText("Your password").performTextInput("correct horse") // the re-auth password
         compose.onNodeWithText("Move out", substring = false).performClick()
         compose.awaitText(message)
@@ -170,8 +181,8 @@ class ErasureChoicesTest {
     private fun moveOutRetention(label: String?): String {
         val path = "families/$FAMILY_ID/members/mem-2/move-out"
         api.on(path, """{"new_family_id":"new-family","recovery_phrase":"one two three"}""")
-        val repo = api.repository()
-        compose.renderScreen { MoveOutDialog(repo, FAMILY_ID, "mem-2", "Maya", {}, {}) }
+        val vm = compose.loggedInTestViewModel(api.repository())
+        compose.renderScreen { MoveOutDialog(vm, FAMILY_ID, "mem-2", "Maya", {}) }
         compose.onNodeWithText("Your password").performTextInput("correct horse") // the re-auth password
         if (label != null) select(label)
         compose.onNodeWithText("Move out", substring = false).performClick()

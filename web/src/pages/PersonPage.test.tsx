@@ -337,7 +337,7 @@ describe("person actions", () => {
     if (action === "Leave family…") {
       vi.mocked(api.getMember).mockResolvedValue({ ...robin, user_id: "u1", is_self: true });
       vi.mocked(api.unitUsage).mockResolvedValue({ users_used: 2 } as never);
-      vi.mocked(api.getCloseAccountPreview).mockResolvedValue({ erase: [], shared: [{ family_id: "f1", name: "Doe", is_last_owner: false, candidates: [] }] });
+      vi.mocked(api.getCloseAccountPreview).mockResolvedValue({ erase: [], shared: [{ family_id: "f1", name: "Doe", is_last_owner: false, left_without_owner: false, candidates: [] }] });
     }
     if (linked) vi.mocked(api.getMember).mockResolvedValue({ ...robin, linked_unit_name: "Smith" });
     page();
@@ -388,7 +388,7 @@ describe("person actions", () => {
   it("returns focus to More when Leave family is cancelled", async () => {
     vi.mocked(api.getMember).mockResolvedValue({ ...robin, user_id: "u1", is_self: true });
     vi.mocked(api.unitUsage).mockResolvedValue({ users_used: 2 } as never);
-    vi.mocked(api.getCloseAccountPreview).mockResolvedValue({ erase: [], shared: [{ family_id: "f1", name: "Doe", is_last_owner: false, candidates: [] }] });
+    vi.mocked(api.getCloseAccountPreview).mockResolvedValue({ erase: [], shared: [{ family_id: "f1", name: "Doe", is_last_owner: false, left_without_owner: false, candidates: [] }] });
     page();
     const more = await screen.findByRole("button", { name: "More" });
     const user = userEvent.setup();
@@ -439,7 +439,7 @@ describe("person erasure acceptance", () => {
   it.each(["copied family", "no families"])("keeps the accepted phrase and status when a session refresh switches to %s", async (remaining) => {
     vi.mocked(api.getMember).mockResolvedValue({ ...robin, user_id: "u1", is_self: true });
     vi.mocked(api.unitUsage).mockResolvedValue({ users_used: 2 } as never);
-    vi.mocked(api.getCloseAccountPreview).mockResolvedValue({ erase: [], shared: [{ family_id: "f1", name: "Doe", is_last_owner: false, candidates: [{ user_id: "u2", display_name: "Sam" }] }] });
+    vi.mocked(api.getCloseAccountPreview).mockResolvedValue({ erase: [], shared: [{ family_id: "f1", name: "Doe", is_last_owner: false, left_without_owner: false, candidates: [{ user_id: "u2", display_name: "Sam" }] }] });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const view = page(client);
     const user = userEvent.setup();
@@ -469,7 +469,7 @@ describe("person erasure acceptance", () => {
   it("keeps the one-time leave phrase when the removed profile is invalidated", async () => {
     vi.mocked(api.getMember).mockResolvedValue({ ...robin, user_id: "u1", is_self: true });
     vi.mocked(api.unitUsage).mockResolvedValue({ users_used: 2 } as never);
-    vi.mocked(api.getCloseAccountPreview).mockResolvedValue({ erase: [], shared: [{ family_id: "f1", name: "Doe", is_last_owner: false, candidates: [{ user_id: "u2", display_name: "Sam" }] }] });
+    vi.mocked(api.getCloseAccountPreview).mockResolvedValue({ erase: [], shared: [{ family_id: "f1", name: "Doe", is_last_owner: false, left_without_owner: false, candidates: [{ user_id: "u2", display_name: "Sam" }] }] });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     page(client);
     const user = userEvent.setup();
@@ -513,7 +513,7 @@ describe("person erasure acceptance", () => {
     permissions.canEdit = false;
     vi.mocked(api.getMember).mockResolvedValue({ ...robin, user_id: "u1", is_self: true });
     vi.mocked(api.unitUsage).mockResolvedValue({ users_used: 2 } as never);
-    vi.mocked(api.getCloseAccountPreview).mockResolvedValue({ erase: [], shared: [{ family_id: "f1", name: "Doe", is_last_owner: false, candidates: [{ user_id: "u2", display_name: "Sam" }] }] });
+    vi.mocked(api.getCloseAccountPreview).mockResolvedValue({ erase: [], shared: [{ family_id: "f1", name: "Doe", is_last_owner: false, left_without_owner: false, candidates: [{ user_id: "u2", display_name: "Sam" }] }] });
     page();
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "More" }));

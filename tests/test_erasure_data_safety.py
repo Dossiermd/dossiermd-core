@@ -60,7 +60,13 @@ async def test_closure_preserves_family_with_suspended_co_member(
         response = await client.post(
             "/auth/close-account",
             headers=_auth(owner),
-            json={"confirm": True, "password": "correct horse battery staple"},
+            json={
+                "confirm": True,
+                "password": "correct horse battery staple",
+                "shared_families": [
+                    {"family_id": str(fid), "stays": "everything", "accept_no_owner": True}
+                ],
+            },
         )
         assert response.status_code == 202, response.text
         assert response.json()["families_erased"] == 0
@@ -119,6 +125,7 @@ async def test_close_preview_counts_suspended_co_member_but_offers_no_inactive_s
             "family_id": str(fid),
             "name": "safety-owner's unit",
             "is_last_owner": False,
+            "left_without_owner": True,
             "candidates": [],
         }
     ]

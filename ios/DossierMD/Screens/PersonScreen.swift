@@ -46,7 +46,6 @@ struct PersonScreen: View {
     @State private var loginAccessOpen = false
     @State private var claimGrantOpen = false
     @State private var claimSelfOpen = false
-    @State private var moveOutOpen = false
     @State private var intakeWizardOpen = false
     @State private var intakeDraftRevision = 0
     @State private var intakeLinkOpen = false
@@ -151,9 +150,6 @@ struct PersonScreen: View {
         .loadTask(id: "\(memberId)|\(memberRefresh)", into: $member) { try await repo.api.member(fid, memberId) }
         .loadTask(id: "\(fid)|\(relRefresh)|members", into: $members) { try await repo.api.members(fid) }
         .loadTask(id: "\(fid)|\(relRefresh)|rels", into: $rels) { try await repo.api.relationships(fid) }
-        .onChange(of: member.value?.user_id) { _, _ in
-            if !canMoveOut { moveOutOpen = false }
-        }
         .sheet(isPresented: $editMemberOpen, onDismiss: {
             deleteConfirm = false
             if deletionRequestId != nil { deletionRequestId = nil; onBack() }
@@ -246,25 +242,6 @@ struct PersonScreen: View {
         .sheet(isPresented: $claimSelfOpen) {
             if editable {
                 ClaimSelfDialog(repo: repo, familyId: fid, memberId: memberId, onDismiss: { claimSelfOpen = false }, onClaimed: { memberRefresh += 1; MembersRefresh.shared.bump(); vm.reloadSession() }).id("\(session.me.id)|\(fid)|\(memberId)")
-            }
-        }
-        .sheet(isPresented: $moveOutOpen) {
-            if let m = member.value, canMoveOut {
-                MoveOutDialog(
-                    repo: repo,
-                    familyId: fid,
-                    memberId: memberId,
-                    memberName: m.display_name,
-                    onDismiss: { moveOutOpen = false },
-                    onMovedOut: {
-                        // Their login detached: the person is now managed here + a new family exists.
-                        memberRefresh += 1
-                        MembersRefresh.shared.bump()
-                        vm.reloadSession()
-                    },
-                    me: session.me,
-                    movingSelf: m.user_id == session.me.id
-                )
             }
         }
         .background {
@@ -424,7 +401,7 @@ struct PersonScreen: View {
         // themselves (is_self, per-caller). Kept discreet (low-emphasis text button).
         if let m, canMoveOut {
             Button {
-                moveOutOpen = true
+                vm.movingOut = MoveOutDraft(familyId: fid, memberId: memberId, memberName: m.display_name, onMovedOut: onBack)
             } label: {
                 Text("Move out to own family")
                     .font(.footnote)

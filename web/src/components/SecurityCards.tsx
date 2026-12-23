@@ -985,7 +985,8 @@ export function RecoveryPhraseCard() {
   const [unconfirmed, setUnconfirmed] = useState<ReadonlySet<string>>(new Set());
   // A new phrase on a passkey-only account needs the passkey too. Only
   // an enrolled account can be one, so only it asks for the 2FA status up front.
-  const user = useContext(AuthContext)?.user;
+  const auth = useContext(AuthContext);
+  const user = auth?.user;
   const twofa = useQuery({ queryKey: ["2fa-status"], queryFn: () => api.twofaStatus(), enabled: canManage && !!user?.mfa_enrolled });
   const passkeyReauth = useReauthPasskey(twofa.data?.enabled, activeUnit?.id);
 
@@ -1040,13 +1041,15 @@ export function RecoveryPhraseCard() {
         <RecoveryReveal
           code={phrase}
           continueLabel="Done"
-          onContinue={() =>
+          onContinue={() => {
             setPhrases((prev) => {
               const next = new Map(prev);
               next.delete(activeUnit.id);
               return next;
-            })
-          }
+            });
+            // Home stops asking for a phrase.
+            void auth?.refreshUser();
+          }}
         />
       ) : (
         <form
