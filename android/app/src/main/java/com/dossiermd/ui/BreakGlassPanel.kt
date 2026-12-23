@@ -370,6 +370,7 @@ internal const val BREAK_GLASS_READY_FOR_ADMIN = "Ready — an owner or admin ca
 internal const val BREAK_GLASS_ASK_ADMIN = "An owner or admin can request this."
 internal const val BREAK_GLASS_NEW_LINK = "Get a new link"
 internal const val BREAK_GLASS_REQUEST_AGAIN = "Request again"
+internal const val BREAK_GLASS_REQUEST_FAILED = "Couldn't send the request — try again."
 internal const val BREAK_GLASS_NEW_LINK_FAILED = "Could not get a new link."
 internal const val BREAK_GLASS_NEW_LINK_UNCONFIRMED =
     "We couldn't confirm the new link. Press Get a new link again."
@@ -381,12 +382,22 @@ internal fun breakGlassLinkIssued(releasedAt: String?): String =
  * the old link may already have stopped working, and asking again replaces it once more.
  * TWIN: iOS `breakGlassNewLinkFailure`.
  */
-internal fun breakGlassNewLinkFailure(e: Throwable): String = when {
+internal fun breakGlassNewLinkFailure(e: Throwable): String =
+    breakGlassFailure(e, BREAK_GLASS_NEW_LINK_FAILED, BREAK_GLASS_NEW_LINK_UNCONFIRMED)
+
+/**
+ * What a failed emergency request says: the server's own reason when it refused, because a retry
+ * cannot get past a refusal. TWIN: iOS `breakGlassRequestFailure`.
+ */
+internal fun breakGlassRequestFailure(e: Throwable): String =
+    breakGlassFailure(e, BREAK_GLASS_REQUEST_FAILED, BREAK_GLASS_REQUEST_FAILED)
+
+private fun breakGlassFailure(e: Throwable, failed: String, unconfirmed: String): String = when {
     breakGlassOff(e) -> BREAK_GLASS_OFF_MESSAGE
     else -> reportRefusal(e)?.message
         ?: authRetryMessage(e)
-        ?: if (passwordWriteOutcomeUnknown(e)) BREAK_GLASS_NEW_LINK_UNCONFIRMED
-        else friendlyWriteError(e, BREAK_GLASS_NEW_LINK_FAILED)
+        ?: if (passwordWriteOutcomeUnknown(e)) unconfirmed
+        else friendlyWriteError(e, failed)
 }
 
 /** A safety code with its label and hint. */
@@ -789,8 +800,7 @@ private fun GranteeRequests(repo: DossierMDRepository, session: Session, connect
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Exception) {
-                requestErrors[memberId] = if (breakGlassOff(e)) BREAK_GLASS_OFF_MESSAGE
-                    else "Couldn't send the request — try again."
+                requestErrors[memberId] = breakGlassRequestFailure(e)
             } finally {
                 sending = false
             }

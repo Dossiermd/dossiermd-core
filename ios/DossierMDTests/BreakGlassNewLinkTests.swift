@@ -54,6 +54,10 @@ final class BreakGlassNewLinkTests: XCTestCase {
         XCTAssertEqual(breakGlassNewLinkFailure(http(409, "{}")), BREAK_GLASS_NEW_LINK_FAILED)
         XCTAssertEqual(breakGlassNewLinkFailure(URLError(.networkConnectionLost)), BREAK_GLASS_NEW_LINK_UNCONFIRMED)
         XCTAssertEqual(breakGlassNewLinkFailure(http(500, "{}")), BREAK_GLASS_NEW_LINK_UNCONFIRMED)
+        // A request the server refused says why; "try again" is only for one that may not have arrived.
+        XCTAssertEqual(breakGlassRequestFailure(http(404, #"{"detail":"This report is unavailable."}"#)), "This report is unavailable.")
+        XCTAssertEqual(breakGlassRequestFailure(URLError(.networkConnectionLost)), BREAK_GLASS_REQUEST_FAILED)
+        XCTAssertEqual(breakGlassRequestFailure(http(500, "{}")), BREAK_GLASS_REQUEST_FAILED)
     }
 
     // MARK: - The panel

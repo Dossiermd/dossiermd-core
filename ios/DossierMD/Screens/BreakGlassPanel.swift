@@ -647,6 +647,7 @@ let BREAK_GLASS_READY_FOR_ADMIN = "Ready — an owner or admin can open it."
 let BREAK_GLASS_ASK_ADMIN = "An owner or admin can request this."
 let BREAK_GLASS_NEW_LINK = "Get a new link"
 let BREAK_GLASS_REQUEST_AGAIN = "Request again"
+let BREAK_GLASS_REQUEST_FAILED = "Couldn't send the request — try again."
 let BREAK_GLASS_NEW_LINK_FAILED = "Could not get a new link."
 let BREAK_GLASS_NEW_LINK_UNCONFIRMED = "We couldn't confirm the new link. Press Get a new link again."
 func breakGlassLinkIssued(_ releasedAt: String?) -> String {
@@ -657,11 +658,21 @@ func breakGlassLinkIssued(_ releasedAt: String?) -> String {
 /// the old link may already have stopped working, and asking again replaces it once more.
 /// TWIN: Android `breakGlassNewLinkFailure`.
 func breakGlassNewLinkFailure(_ error: Error) -> String {
+    breakGlassFailure(error, failed: BREAK_GLASS_NEW_LINK_FAILED, unconfirmed: BREAK_GLASS_NEW_LINK_UNCONFIRMED)
+}
+
+/// What a failed emergency request says: the server's own reason when it refused, because a retry
+/// cannot get past a refusal. TWIN: Android `breakGlassRequestFailure`.
+func breakGlassRequestFailure(_ error: Error) -> String {
+    breakGlassFailure(error, failed: BREAK_GLASS_REQUEST_FAILED, unconfirmed: BREAK_GLASS_REQUEST_FAILED)
+}
+
+private func breakGlassFailure(_ error: Error, failed: String, unconfirmed: String) -> String {
     if breakGlassOff(error) { return BREAK_GLASS_OFF_MESSAGE }
     if let refused = reportRefusal(error) { return refused.message }
     if let wait = authErrorMessage(error) { return wait }
-    if passwordWriteOutcomeUnknown(error) { return BREAK_GLASS_NEW_LINK_UNCONFIRMED }
-    return friendlyWriteError(error, BREAK_GLASS_NEW_LINK_FAILED)
+    if passwordWriteOutcomeUnknown(error) { return unconfirmed }
+    return friendlyWriteError(error, failed)
 }
 
 /** A safety code and what to do with it: the digits in a monospaced, selectable line. */
@@ -963,7 +974,7 @@ private struct GranteeRequests: View {
                     )
                 }
             } catch {
-                requestErrors[memberId] = breakGlassOff(error) ? BREAK_GLASS_OFF_MESSAGE : "Couldn't send the request — try again."
+                requestErrors[memberId] = breakGlassRequestFailure(error)
             }
             requesting = nil
             refresh += 1

@@ -106,6 +106,10 @@ class BreakGlassNewLinkTest {
         assertEquals(BREAK_GLASS_NEW_LINK_FAILED, breakGlassNewLinkFailure(http(409, "{}")))
         assertEquals(BREAK_GLASS_NEW_LINK_UNCONFIRMED, breakGlassNewLinkFailure(IOException("closed")))
         assertEquals(BREAK_GLASS_NEW_LINK_UNCONFIRMED, breakGlassNewLinkFailure(http(500, "{}")))
+        // A request the server refused says why; "try again" is only for one that may not have arrived.
+        assertEquals("This report is unavailable.", breakGlassRequestFailure(http(404, """{"detail":"This report is unavailable."}""")))
+        assertEquals(BREAK_GLASS_REQUEST_FAILED, breakGlassRequestFailure(IOException("closed")))
+        assertEquals(BREAK_GLASS_REQUEST_FAILED, breakGlassRequestFailure(http(500, "{}")))
     }
 
     // --- The panel --------------------------------------------------------------------------
