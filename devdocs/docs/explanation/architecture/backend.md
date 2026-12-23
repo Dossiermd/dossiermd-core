@@ -218,8 +218,9 @@ Where the key comes from depends on the family's custody mode
   it can open. The boundary uses the key the caller supplied: the request's `X-Vault-Grant`
   header, the wrapped key inside a personal access token or connector token, or a worker job's
   ticket. With none, it raises a 428 with a code the client acts on: `vault_locked`,
-  `vault_grant_stale`, `vault_key_epoch_mismatch`, or `vault_private_key_required` when the
-  work needs the key for private items.
+  `vault_grant_stale`, `vault_key_epoch_mismatch`, `vault_private_key_required` when the
+  work needs the key for private items, or `vault_pending_batches` when it needs the seed that opens
+  entries stored without a key.
 - **A legacy family** (created under `compat`). The boundary reads the wrapped data key and asks
   the key service to unwrap it. With `enforce` set, this path is refused.
 
