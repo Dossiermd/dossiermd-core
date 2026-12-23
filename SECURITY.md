@@ -1926,9 +1926,12 @@ UUID and a closed format suffix; unsupported/active originals use `.bin` and oct
 export producers retain ZIP, encrypted ENC, CSV, JSON, Markdown or PDF via fixed adapters. These
 names do not disinfect bytes or remove PDF actions from an independently chosen external app.
 
-Web and offline PDF frames use an empty sandbox and no-referrer. Browsers that suppress the PDF
-plugin show “This file cannot be previewed. Download it to open it with a compatible app.” Native
-PDF previews paint pages using PdfRenderer/CoreGraphics without interactive actions. Downloading
+The web app paints PDF pages with pdf.js in a worker, from its own origin and under the page's CSP;
+a file's scripts, links, forms' actions and attachments never run, and its fonts are drawn as shapes
+instead of being handed to the browser. A PDF that can't be read shows “This file cannot be
+previewed. Download it to open it with a compatible app.” Offline archive PDF frames use an empty
+sandbox and no-referrer, where most browsers show nothing but the download. Native PDF previews
+paint pages using PdfRenderer/CoreGraphics without interactive actions. Downloading
 never automatically opens an external viewer. Word/CDA prose is restricted to text and safe prose
 tags; images and DICOM are byte-validated before decoding.
 

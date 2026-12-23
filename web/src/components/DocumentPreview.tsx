@@ -2,6 +2,7 @@ import { Download, FileQuestion } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { FileScanBadge } from "@/components/FileScanBadge";
+import { PdfPages } from "@/components/PdfPages";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { FILE_UNAVAILABLE_ERROR, SCAN_BLOCKED_ERROR, SCAN_BLOCKED_HINT, SCAN_PENDING_ERROR, SCAN_PENDING_HINT, isFileServable } from "@/lib/fileScan";
 import * as pendingUploads from "@/lib/pendingUploads";
@@ -25,6 +26,7 @@ export interface SafePreviewFile {
   downloadName: string;
   url: string; // object URL or data URL for the preview
   downloadUrl: string; // object URL of the ORIGINAL file
+  file: Blob; // the original bytes: the CSP refuses fetch() of a blob: URL
   kind: ViewerKind;
   text: string | null;
   html: string | null; // sanitized HTML for docx
@@ -39,6 +41,7 @@ function busyMessage(failure: unknown): string | null {
 }
 
 export function SafeFilePreview({ title, loaded, allowDownload = true }: { title: string; loaded: SafePreviewFile; allowDownload?: boolean }) {
+  const [unreadable, setUnreadable] = useState<Blob | null>(null);
   const save = allowDownload ? <a className={buttonVariants({variant: "outline"})} href={loaded.downloadUrl} download={loaded.downloadName}><Download /> Download original</a> : null;
   if (loaded.kind === "image") {
     return (
@@ -49,11 +52,10 @@ export function SafeFilePreview({ title, loaded, allowDownload = true }: { title
       />
     );
   }
-  if (loaded.kind === "pdf") {
+  if (loaded.kind === "pdf" && loaded.file !== unreadable) {
     return <div className="flex h-full flex-col gap-3">
-      <iframe src={loaded.url} title={title} sandbox="" referrerPolicy="no-referrer" className="min-h-0 flex-1 rounded-md border" />
-      <p className="text-sm text-muted-foreground">{UNSUPPORTED_PREVIEW_COPY}</p>
-      {save}
+      <PdfPages title={title} file={loaded.file} onFail={() => setUnreadable(loaded.file)} />
+      {save && <div>{save}</div>}
     </div>;
   }
   if ((loaded.kind === "docx" || loaded.kind === "cda") && loaded.html !== null) {
@@ -240,11 +242,11 @@ export function DocumentPreview({
           // The download worked but the file won't decode (a corrupt .docx, a DICOM the
           // rasteriser can't read): a retry would fail the same way, so offer the file instead.
           if (!cancelled) {
-            setLoaded({ url: downloadUrl, downloadUrl, downloadName, kind: "unsupported", text: null, html: null });
+            setLoaded({ url: downloadUrl, downloadUrl, downloadName, file: blob, kind: "unsupported", text: null, html: null });
           }
           return;
         }
-        if (!cancelled) setLoaded({ url, downloadUrl, downloadName, kind, text, html });
+        if (!cancelled) setLoaded({ url, downloadUrl, downloadName, file: blob, kind, text, html });
       } finally {
         if (!cancelled) setLoading(false);
       }

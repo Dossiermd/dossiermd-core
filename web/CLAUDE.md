@@ -400,7 +400,7 @@ iOS `Data/ClientSignal.swift`, all pinned by `tests/fixtures/client_signal_v1.js
 
 ### File safety
 
-File previews and saves use `lib/fileSafety.ts` and canonical `components/DocumentPreview.tsx` / `SafeFilePreview`. Public links reuse that renderer. PDFs use a scriptless sandbox with no-referrer and an explicit download fallback; never add embed/object or sandbox escape tokens. DOCX/CDA prose uses a closed tag allowlist without attributes. Validate bytes before raster/DICOM decoders; original labels are text, saved names are opaque UUIDs. These shared lib inputs require an owner viewer rebuild.
+File previews and saves use `lib/fileSafety.ts` and canonical `components/DocumentPreview.tsx` / `SafeFilePreview`. Public links reuse that renderer. PDFs are painted by `components/PdfPages.tsx` over `lib/pdfPages.ts` (pdf.js, loaded only for a PDF): browsers show nothing for a PDF in a sandboxed frame, so never go back to a frame, embed or object, and never add pdf.js scripting, links or forms. DOCX/CDA prose uses a closed tag allowlist without attributes. Validate bytes before raster/DICOM decoders; original labels are text, saved names are opaque UUIDs. These shared lib inputs require an owner viewer rebuild.
 
 ### Password-never-sent sign-in and key custody (TNO) — web specifics
 
