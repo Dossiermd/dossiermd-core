@@ -124,12 +124,11 @@ class AuthRedesignTest {
         vm.openSignup()
         val step = pendingSignup()
         vm.signupPending = step
-        val refused = refusal(422, """{"detail":{"code":"password_too_common","message":"x"}}""")
-        val reason = signUpFailure(refused, atCodeStep = true).passwordIssue!!
+        val refused = refusal(422, """{"detail":{"code":"password_too_common","field":"password","message":"x"}}""")
         vm.signupFinishFailure = SignupFinishFailure(step, refused)
         compose.renderScreen { LoginScreen(vm) }
         compose.awaitText("Create your space")
-        compose.awaitText(reason)
+        compose.awaitText(AuthMessages.PASSWORD_PREDICTABLE_MESSAGE)
     }
 
     /** The link never lies over the Password label on a narrow phone with the largest text. */
