@@ -489,7 +489,10 @@ final class CreateFormWriteRetryTests: XCTestCase {
             XCTAssertTrue(RepoStubURLProtocol.requests(pathSuffix: "/records", method: "GET").isEmpty)
             XCTAssertTrue(RepoStubURLProtocol.requests(pathSuffix: "/hub-templates", method: "GET").isEmpty)
             try await self.activate("Open hub", in: window)
-            try await self.waitFor { !RepoStubURLProtocol.requests(pathSuffix: "/records", method: "GET").isEmpty }
+            // The dialog sends both reads at once, in either order.
+            try await self.waitFor {
+                ["/records", "/hub-templates"].allSatisfy { !RepoStubURLProtocol.requests(pathSuffix: $0, method: "GET").isEmpty }
+            }
             XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/hub-templates", method: "GET").count, 1)
         }) { window, repo in CreateRetryFixtures.make(spec, id: spec.ids[0], window: window, repo: repo) }
     }

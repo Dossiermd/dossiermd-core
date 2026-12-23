@@ -102,6 +102,8 @@ class ImportReadStateTest {
         compose.awaitText(
             "Importing for Robert Ellison — bring readings in from a file you already have. The sources and history below are Robert Ellison's too.",
         )
+        // Only the held source read may still be loading when its row is counted below.
+        compose.settleFakeApi()
 
         compose.onNodeWithText("Import", substring = false).assertExists()
         listOf(
