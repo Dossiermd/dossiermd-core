@@ -59,7 +59,8 @@ import { emptyRecordFormValue, recordCreateBody, recordFormSavable, type RecordF
 import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DecimalInput } from "@/components/DecimalInput";
-import { parseNumber } from "@/lib/utils";
+import { birthYearProblem } from "@/lib/lifeDates";
+import { parseNumber, today } from "@/lib/utils";
 import { measurementDraftError, unusualNote } from "@/lib/measurementBounds";
 import { onboardingStatus, useMarkOnboarding, type OnboardingStatus } from "@/lib/onboarding";
 import { ownWrite } from "@/lib/realtime";
@@ -528,12 +529,17 @@ function ProfileForm({ familyId, self, onDone }: FormProps) {
   const qc = useQueryClient();
   const [birthYear, setBirthYear] = useState(self.birth_year ? String(self.birth_year) : "");
   const [sex, setSex] = useState<string>(self.sex ?? "");
-  const setDirty = useReportDirty(birthYear !== (self.birth_year ? String(self.birth_year) : "") || sex !== (self.sex ?? ""));
+  const yearChanged = birthYear !== (self.birth_year ? String(self.birth_year) : "");
+  const yearProblem = yearChanged ? birthYearProblem(birthYear, today()) : null;
+  // A half-typed year isn't a mistake yet.
+  const [yearFocused, setYearFocused] = useState(false);
+  const shownYearProblem = yearFocused && birthYear.length < 4 ? null : yearProblem;
+  const setDirty = useReportDirty(yearChanged || sex !== (self.sex ?? ""));
   const addRecap = useContext(StarterRecapContext);
   const save = useMutation({
     mutationFn: () =>
       api.updateMember(familyId, self.id, {
-        birth_year: birthYear ? Number(birthYear) : null,
+        ...(yearChanged ? { birth_year: birthYear ? Number(birthYear) : null } : {}),
         ...(sex ? { sex: sex as BiologicalSex } : {}),
       }),
     onSuccess: () => {
@@ -542,17 +548,20 @@ function ProfileForm({ familyId, self, onDone }: FormProps) {
       setDirty(false);
       onDone();
     },
-    onError: () => toast.error("Couldn't save your profile."),
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Couldn't save your profile."),
   });
   return (
     <div className="w-full space-y-3 text-left">
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Birth year" htmlFor="ob-by">
+        <Field label="Birth year" htmlFor="ob-by" error={shownYearProblem ?? undefined}>
           <Input
             id="ob-by"
             type="number"
             inputMode="numeric"
             placeholder="1990"
+            aria-invalid={!!shownYearProblem || undefined}
+            onFocus={() => setYearFocused(true)}
+            onBlur={() => setYearFocused(false)}
             value={birthYear}
             onChange={(e) => setBirthYear(e.target.value)}
           />
@@ -567,7 +576,7 @@ function ProfileForm({ familyId, self, onDone }: FormProps) {
           </Select>
         </Field>
       </div>
-      <SaveRow onSave={() => save.mutate()} pending={save.isPending} disabled={!birthYear && !sex} />
+      <SaveRow onSave={() => save.mutate()} pending={save.isPending} disabled={(!birthYear && !sex) || !!yearProblem} />
     </div>
   );
 }

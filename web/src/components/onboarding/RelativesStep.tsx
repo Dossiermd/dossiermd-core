@@ -18,7 +18,9 @@ import {
   relationshipRefusal,
   UNSELECTED_RELATIONSHIP,
 } from "@/lib/relationships";
+import { birthYearProblem } from "@/lib/lifeDates";
 import type { BiologicalSex } from "@/lib/types";
+import { today } from "@/lib/utils";
 import { MEMBER_LIMIT_MESSAGE, quotaRefusalOf } from "@/lib/quotaMessages";
 import { isDefiniteRefusal, useFormWrite } from "@/lib/useFormWrite";
 import { useAuth } from "@/providers/AuthProvider";
@@ -66,6 +68,7 @@ export function RelativesStep({ familyId, self, onDone }: FollowUpProps) {
   // Nothing is preselected; "none" records the person with no relationship.
   const [term, setTerm] = useState(UNSELECTED_RELATIONSHIP);
   const [birthYear, setBirthYear] = useState("");
+  const [yearFocused, setYearFocused] = useState(false);
   const [saved, setSaved] = useState<string[]>([]);
   const [justSaved, setJustSaved] = useState(false);
   useReportDirty(name.trim() !== "" || birthYear !== "" || term !== UNSELECTED_RELATIONSHIP);
@@ -119,7 +122,9 @@ export function RelativesStep({ familyId, self, onDone }: FollowUpProps) {
   const choiceReady =
     term === NO_RELATIONSHIP ||
     (CHOICES.some((o) => o.label === term) && relationshipChoiceReady(term, self.id, [self.id]));
-  const yearOk = year === null || (Number.isInteger(year) && year >= 1850 && year <= new Date().getFullYear());
+  const yearProblem = birthYearProblem(birthYear, today());
+  // A half-typed year isn't a mistake yet.
+  const shownYearProblem = yearFocused && birthYear.length < 4 ? null : yearProblem;
 
   const submit = () => {
     if (write.editsLocked) return;
@@ -167,9 +172,10 @@ export function RelativesStep({ familyId, self, onDone }: FollowUpProps) {
               <option value={NO_RELATIONSHIP}>{NO_RELATIONSHIP_LABEL}</option>
             </Select>
           </Field>
-          <Field label="Birth year (optional)" htmlFor="ob-rel-by">
+          <Field label="Birth year (optional)" htmlFor="ob-rel-by" error={shownYearProblem ?? undefined}>
             <Input id="ob-rel-by" type="number" inputMode="numeric" placeholder="1960" value={birthYear}
-              aria-invalid={!yearOk || undefined} onChange={(e) => setBirthYear(e.target.value)} />
+              aria-invalid={!!shownYearProblem || undefined}
+              onFocus={() => setYearFocused(true)} onBlur={() => setYearFocused(false)} onChange={(e) => setBirthYear(e.target.value)} />
           </Field>
         </div>
         {choiceReady && (
@@ -178,7 +184,7 @@ export function RelativesStep({ familyId, self, onDone }: FollowUpProps) {
           </p>
         )}
       </fieldset>
-      <Button className="w-full" onClick={submit} disabled={write.busy || !name.trim() || !yearOk || !choiceReady}>
+      <Button className="w-full" onClick={submit} disabled={write.busy || !name.trim() || !!yearProblem || !choiceReady}>
         {write.busy ? <Spinner className="size-4 text-primary-foreground" /> : <Check />} Save
       </Button>
       {limit

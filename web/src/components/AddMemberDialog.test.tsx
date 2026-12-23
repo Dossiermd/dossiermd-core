@@ -683,4 +683,33 @@ describe("AddMemberDialog relationship choice", () => {
     );
     expect((screen.getByLabelText("Of") as HTMLSelectElement).value).toBe("");
   });
+
+  it("opens when the browser blocks site data", () => {
+    const blocked = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError");
+    });
+    try {
+      const { dialog } = openDialog();
+      expect(within(dialog).getByRole("checkbox")).toBeTruthy(); // asks for the acknowledgment again
+    } finally {
+      blocked.mockRestore();
+    }
+  });
+
+  it.each([
+    [new ApiError(422, "refused"), /^Pat wasn't added\./],
+    [new NetworkError("lost"), /^We couldn't confirm whether Pat was added\./],
+  ])("says so when a save fails after its page has gone", async (failure, copy) => {
+    let fail = (_: Error) => {};
+    state.createMember.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+    const { dialog } = openDialog();
+    fillFather(dialog);
+    fireEvent.click(submit(dialog));
+    await waitFor(() => expect(state.createMember).toHaveBeenCalledTimes(1));
+    cleanup();
+    expect(toast.error).not.toHaveBeenCalled();
+    await act(async () => fail(failure));
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(toast.error).mock.calls[0][0]).toMatch(copy);
+  });
 });

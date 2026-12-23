@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lifeDatesProblem } from "@/lib/lifeDates";
+import { birthYearProblem, deceasedMinFor, lifeDatesProblem } from "@/lib/lifeDates";
 
 // The add/edit person forms let impossible life dates through to
 // the server. This assist mirrors the server's rules (app/services/life_dates.py life_date_errors, pinned
@@ -94,5 +94,33 @@ describe("lifeDatesProblem", () => {
     expect(
       lifeDatesProblem({ ...blank, birthYear: "1950", deceased: true, deceasedOn: "2031-01-01" }),
     ).toEqual({ field: "deceased_on", message: FUTURE_DEATH });
+  });
+});
+
+describe("deceasedMinFor", () => {
+  const min = (birthDate: string, birthYear: string, deceasedApproximate: boolean) =>
+    deceasedMinFor({ birthDate, birthYear, deceasedApproximate });
+
+  it("starts at the birth, at the precision it is known", () => {
+    expect(min("1950-06-01", "1950", false)).toBe("1950-06-01");
+    expect(min("", "1950", false)).toBe("1950-01-01");
+    expect(min("", "", false)).toBeUndefined();
+  });
+
+  it("lets an approximate date fall anywhere in the birth year", () => {
+    expect(min("1950-06-01", "1950", true)).toBe("1950-01-01");
+    expect(min("", "", true)).toBeUndefined();
+  });
+});
+
+describe("birthYearProblem", () => {
+  it.each(["", "1850", "1990", "2026"])("accepts %j", (year) => {
+    expect(birthYearProblem(year, TODAY)).toBeNull();
+  });
+  it.each(["199", "1849", "19900", "1e3", "-1990"])("asks for a whole year instead of %j", (year) => {
+    expect(birthYearProblem(year, TODAY)).toBe("Enter a year from 1850 on, like 1990.");
+  });
+  it("refuses a future year", () => {
+    expect(birthYearProblem("2027", TODAY)).toBe(FUTURE_BIRTH_YEAR);
   });
 });

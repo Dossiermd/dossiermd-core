@@ -17,9 +17,20 @@ import { Input, Select } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { ApiError, api } from "@/lib/api";
-import { lifeDatesProblem } from "@/lib/lifeDates";
+import { deceasedMinFor, lifeDatesProblem } from "@/lib/lifeDates";
 import type { BiologicalSex, Member } from "@/lib/types";
 import { today } from "@/lib/utils";
+
+const birthOf = (m: Member) => ({
+  birth_date: m.birth_date || null,
+  birth_year: m.birth_year || null,
+});
+const deathOf = (m: Member) => ({
+  is_deceased: !!m.is_deceased,
+  deceased_on: (m.is_deceased && m.deceased_on) || null,
+  deceased_on_approximate: !!(m.is_deceased && m.deceased_on && m.deceased_on_approximate),
+});
+const same = (a: object, b: object) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * Edit a person's basic profile details (name, sex at birth, birth year, deceased) via
@@ -46,6 +57,9 @@ export function EditDetailsDialog({
     if (controlledOpen !== undefined) onOpenChange?.(next);
     else setUncontrolledOpen(next);
   };
+  // The person as they were when the dialog opened: only what the user changed since is sent, so
+  // impossible dates stored long ago never block a rename.
+  const [opened, setOpened] = useState(member);
   const [name, setName] = useState(member.display_name);
   const [sex, setSex] = useState<BiologicalSex | "">(member.sex ?? "");
   const [birthYear, setBirthYear] = useState(member.birth_year ? String(member.birth_year) : "");
@@ -56,17 +70,26 @@ export function EditDetailsDialog({
   const [bloodType, setBloodType] = useState(member.blood_type ?? "");
   // Cause of death — captured inline when a living person is newly marked deceased, and
   // stored server-side as a (by default hereditary) condition record. Only sent on that
-  // transition (member.is_deceased === false at open).
+  // transition (not deceased at open).
   const [cause, setCause] = useState("");
   const [causeHereditary, setCauseHereditary] = useState(true);
-  const marksNewlyDeceased = !member.is_deceased && deceased;
+  const marksNewlyDeceased = !opened.is_deceased && deceased;
   // "Unknown" birth is for people WITHOUT a login: any row with a login is someone's
   // own row, and they know when they were born. A managed person with no birth on record opens
   // on Unknown, so saving never has to invent one. (BirthDateField remounts on every open.)
   const allowUnknownBirth = !member.user_id;
-  // Say what's impossible before Save — the server refuses the same dates (a 422); this is the
-  // assist, not the guard.
-  const problem = lifeDatesProblem({
+  // Each group goes whole: its fields only make sense together.
+  const birth = { birth_date: birthDate || null, birth_year: birthYear ? Number(birthYear) : null };
+  const death = {
+    is_deceased: deceased,
+    deceased_on: deceased && deceasedOn ? deceasedOn : null,
+    deceased_on_approximate: deceased && !!deceasedOn && deceasedApprox,
+  };
+  const birthChanged = !same(birth, birthOf(opened));
+  const deathChanged = !same(death, deathOf(opened));
+  // Say what's impossible before Save — the server refuses the same dates (a 422), and like it
+  // only when one of them is changed; this is the assist, not the guard.
+  const datesProblem = lifeDatesProblem({
     birthDate,
     birthYear,
     deceased,
@@ -74,11 +97,11 @@ export function EditDetailsDialog({
     deceasedApproximate: deceasedApprox,
     today: today(),
   });
-  // An approximate date of passing is only its year, so it may fall earlier in the birth year.
-  const birthFloor = birthDate || (birthYear ? `${birthYear}-01-01` : undefined);
-  const deceasedMin = deceasedApprox && birthFloor ? `${birthFloor.slice(0, 4)}-01-01` : birthFloor;
+  const problem = birthChanged || deathChanged ? datesProblem : null;
+  const deceasedMin = deceasedMinFor({ birthDate, birthYear, deceasedApproximate: deceasedApprox });
 
   function reset() {
+    setOpened(member);
     setName(member.display_name);
     setSex(member.sex ?? "");
     setBirthYear(member.birth_year ? String(member.birth_year) : "");
@@ -94,16 +117,11 @@ export function EditDetailsDialog({
   const mutation = useMutation({
     mutationFn: () =>
       api.updateMember(familyId, member.id, {
-        display_name: name.trim(),
-        sex: sex || null,
-        // Edit can now set/refine a full DOB too (year-only clears it) — the shared
-        // BirthDateField keeps birth_date and birth_year from drifting.
-        birth_date: birthDate || null,
-        birth_year: birthYear ? Number(birthYear) : null,
-        is_deceased: deceased,
-        deceased_on: deceased && deceasedOn ? deceasedOn : null,
-        deceased_on_approximate: deceased && !!deceasedOn && deceasedApprox,
-        blood_type: bloodType || null,
+        ...(name.trim() !== opened.display_name ? { display_name: name.trim() } : {}),
+        ...(sex !== (opened.sex ?? "") ? { sex: sex || null } : {}),
+        ...(birthChanged ? birth : {}),
+        ...(deathChanged ? death : {}),
+        ...(bloodType !== (opened.blood_type ?? "") ? { blood_type: bloodType || null } : {}),
         // Record the cause of death (as a condition) only on the transition to deceased.
         ...(marksNewlyDeceased && cause.trim()
           ? { cause_of_death: cause.trim(), cause_of_death_hereditary: causeHereditary }
@@ -153,6 +171,8 @@ export function EditDetailsDialog({
       )}
       <DialogContent>
         <form
+          // The pickers' own min/max would also refuse impossible dates nobody touched.
+          noValidate={!!datesProblem && !problem}
           onSubmit={(e) => {
             e.preventDefault();
             mutation.mutate();
@@ -272,7 +292,7 @@ export function EditDetailsDialog({
             <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={mutation.isPending || !!problem}>
+            <Button type="submit" disabled={mutation.isPending || !!problem || !name.trim()}>
               Save
             </Button>
           </div>
