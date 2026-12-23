@@ -266,7 +266,7 @@ private struct AssistantContent: View {
             Button { send(input) } label: {
                 Text("Send")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.brandProminent)
             .disabled(input.trimmingCharacters(in: .whitespaces).isEmpty || sending || detailLoading)
         }
         .padding(.top, 8)

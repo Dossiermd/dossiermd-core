@@ -151,7 +151,7 @@ struct FamilyHistoryScreen: View {
         if let subjectName { MutedText(subjectName.uppercased()) }
         if canEdit(session) {
             Button { captureRoster = members.value } label: { Text(FamilyHistoryCopy.addRelative).frame(maxWidth: .infinity) }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
                 .disabled(members.value == nil)
         }
         if !session.flag("family_history") {

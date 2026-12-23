@@ -1963,6 +1963,8 @@ export interface paths {
         /**
          * Opaque Login Start
          * @description OPAQUE step 1 (``KE1 -> KE2``). Charges a per-account budget refunded on valid ``KE3``.
+         *     A mailed code's grant admits one attempt past the account's wait, charged like any other;
+         *     the ceremony carries that admission to ``/opaque/login/finish``.
          */
         post: operations["opaque_login_start_auth_opaque_login_start_post"];
         delete?: never;
@@ -20503,10 +20505,14 @@ export interface components {
         };
         /** OpaqueLoginStartIn */
         OpaqueLoginStartIn: {
+            /** Attempt Grant */
+            attempt_grant?: string | null;
             /** Email */
             email: string;
             /** Ke1 */
             ke1: string;
+            /** Preauth Nonce */
+            preauth_nonce?: string | null;
         };
         /** OpaqueLoginStartOut */
         OpaqueLoginStartOut: {

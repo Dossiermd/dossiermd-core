@@ -178,8 +178,13 @@ private fun isBulkProofOrPreparation(request: Request): Boolean {
         path.endsWith("/auth/2fa/recovery/acknowledge") ||
         // A second copy finds the proof spent, and that refusal would drop the only new recovery
         // phrase while the first copy still changes the keys.
-        Regex("/families/[^/]+/(exports|key-change)$").containsMatchIn(path)
+        Regex("/families/[^/]+/key-change$").containsMatchIn(path) || isExportOrder(request)
 }
+
+/** An order for a background export. It never replays after a lost answer, but a 428 that asks for
+ *  keys was sent before anything was made, so the auth interceptor may send it again with them. */
+private fun isExportOrder(request: Request): Boolean =
+    request.method == "POST" && Regex("/families/[^/]+/exports$").containsMatchIn(request.url.encodedPath)
 
 /** Proofs, preparations, key changes and recovery acknowledgements must not replay after a lost answer. */
 internal class StepUpNoReplayInterceptor : Interceptor {
@@ -340,8 +345,9 @@ internal class OpaquePasswordProofInterceptor(
 private fun isBackgroundWrite(request: Request): Boolean =
     request.header(Network.BACKGROUND_WRITE_HEADER) == Network.BACKGROUND_WRITE_VALUE
 
-/** The key scope one 428 retry was granted (`vault_private_key_required` / `vault_pending_batches`).
- *  Carried as a tag on that retry alone, never stored: the next request seals the standard key. */
+/** The key scope the 428s of one request asked for (`vault_private_key_required` / `vault_pending_batches`),
+ *  added up: an archive needs both. Carried as a tag on that request's re-sends alone, never stored:
+ *  the next request seals the standard key. TWIN: web lib/api.ts escalatedGrantScope. */
 private class VaultGrantScope(val includePrivate: Boolean, val includeBlindSeeds: Boolean)
 
 /** The login a request was sent under ([TokenStore.loginGeneration]). A 401 stands only once that login
@@ -424,22 +430,28 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
                 originUrl = authed.url.toString(),
             )
         }
-        val liveRequest = response.request
-        val liveBearer = liveRequest.header("Authorization")
-            ?.removePrefix("Bearer ")
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
-            ?: access
-        if (!isBackgroundWrite && response.code == 428 && liveBearer != null &&
-            !isBulkProofOrPreparation(liveRequest) && liveRequest.body?.isOneShot() != true
-        ) {
+        // Each code is answered once, so a server that keeps asking cannot make a loop.
+        var answer = response
+        var scope = VaultGrantScope(includePrivate = false, includeBlindSeeds = false)
+        val answeredCodes = mutableSetOf<String>()
+        while (!isBackgroundWrite && answer.code == 428) {
+            val liveRequest = answer.request
+            val liveBearer = liveRequest.header("Authorization")
+                ?.removePrefix("Bearer ")
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: access
+                ?: break
+            if (!isExportOrder(liveRequest) &&
+                (isBulkProofOrPreparation(liveRequest) || liveRequest.body?.isOneShot() == true)
+            ) break
             val addressedFamilyId = com.dossiermd.security.VaultCustody.familyIdFromPath(liveRequest.url.encodedPath)
             var detailFamilyId: String? = null
             var retryCode: String? = null
             var expectedKeyEpoch: Int? = null
             var actualKeyEpoch: Int? = null
             val canRetryGrant = runCatching {
-                val peeked = response.peekBody(16_384).string()
+                val peeked = answer.peekBody(16_384).string()
                 val detail = com.google.gson.JsonParser.parseString(peeked)
                     .takeIf { it.isJsonObject }?.asJsonObject?.get("detail")
                     ?.takeIf { it.isJsonObject }?.asJsonObject
@@ -451,7 +463,7 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
                 detail?.get("vault_epoch")?.takeIf { it.isJsonObject }?.let { epObj ->
                     com.dossiermd.security.VaultCustody.cacheEpochFromHeader(
                         epObj.toString(),
-                        response.header("Date"),
+                        answer.header("Date"),
                         tokens.appContext,
                         originUrl = liveRequest.url.toString(),
                     )
@@ -465,59 +477,52 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
                     code == "vault_private_key_required" || code == "vault_pending_batches" ||
                     code == VAULT_KEY_EPOCH_CODE
             }.getOrDefault(false)
+            val code = retryCode
             // ONLY send keys for the family the original request addressed. If detail.family_id
             // names a different family (or the request addressed no family), send NO keys.
-            val familyMatches = addressedFamilyId != null &&
-                (detailFamilyId == null || detailFamilyId == addressedFamilyId)
+            if (!canRetryGrant || code == null || addressedFamilyId == null ||
+                (detailFamilyId != null && detailFamilyId != addressedFamilyId) || !answeredCodes.add(code)
+            ) break
             // The family's key moved on: refresh THAT family's bundle once, through the unlock
-            // path, before the one keyed re-send below. No newer bundle, no re-send.
-            var refused = response
-            if (retryCode == VAULT_KEY_EPOCH_CODE) {
+            // path, before the keyed re-send below. No newer bundle, no re-send.
+            if (code == VAULT_KEY_EPOCH_CODE) {
                 // Buffered and closed first, so the refresh can use this call.
-                refused = keysChangedIfEpochMismatch(response)
-                if (!familyMatches || addressedFamilyId == null) return refused
+                answer = keysChangedIfEpochMismatch(answer)
                 if (!refreshFamilyKeys(chain, liveRequest, addressedFamilyId, expectedKeyEpoch, actualKeyEpoch)) {
                     askForPassword(owner, addressedFamilyId, expectedKeyEpoch)
-                    return refused
+                    break
                 }
             }
-            if (canRetryGrant && familyMatches) {
-                val retryGrant = com.dossiermd.security.VaultCustody.grantHeaderForRequest(
-                    rawPath = liveRequest.url.encodedPath,
-                    method = liveRequest.method,
-                    bearerToken = liveBearer,
-                    originUrl = liveRequest.url.toString(),
-                    context = tokens.appContext,
-                    includePrivate = retryCode == "vault_private_key_required",
-                    includeBlindSeeds = retryCode == "vault_pending_batches",
+            scope = VaultGrantScope(
+                includePrivate = scope.includePrivate || code == "vault_private_key_required",
+                includeBlindSeeds = scope.includeBlindSeeds || code == "vault_pending_batches",
+            )
+            val retryGrant = com.dossiermd.security.VaultCustody.grantHeaderForRequest(
+                rawPath = liveRequest.url.encodedPath,
+                method = liveRequest.method,
+                bearerToken = liveBearer,
+                originUrl = liveRequest.url.toString(),
+                context = tokens.appContext,
+                includePrivate = scope.includePrivate,
+                includeBlindSeeds = scope.includeBlindSeeds,
+            ) ?: break
+            answer.close()
+            // The tag lets a 401 refresh of this re-send ([TokenAuthenticator]) seal the same scope.
+            val retried = liveRequest.newBuilder()
+                .header("X-Vault-Grant", retryGrant)
+                .tag(VaultGrantScope::class.java, scope)
+                .build()
+            answer = chain.proceed(retried)
+            answer.header("X-Vault-Epoch")?.let {
+                com.dossiermd.security.VaultCustody.cacheEpochFromHeader(
+                    it,
+                    answer.header("Date"),
+                    tokens.appContext,
+                    originUrl = retried.url.toString(),
                 )
-                if (retryGrant != null) {
-                    refused.close()
-                    // The wider scope belongs to this one retry only. The tag lets a 401 refresh of
-                    // the same retry ([TokenAuthenticator]) re-seal the same scope; every other
-                    // request goes on sealing the standard key alone.
-                    val retried = liveRequest.newBuilder()
-                        .header("X-Vault-Grant", retryGrant)
-                        .tag(VaultGrantScope::class.java, VaultGrantScope(
-                            includePrivate = retryCode == "vault_private_key_required",
-                            includeBlindSeeds = retryCode == "vault_pending_batches",
-                        ))
-                        .build()
-                    val retryResp = chain.proceed(retried)
-                    retryResp.header("X-Vault-Epoch")?.let {
-                        com.dossiermd.security.VaultCustody.cacheEpochFromHeader(
-                            it,
-                            retryResp.header("Date"),
-                            tokens.appContext,
-                            originUrl = retried.url.toString(),
-                        )
-                    }
-                    return keysChangedIfEpochMismatch(retryResp)
-                }
             }
-            if (refused !== response) return refused
         }
-        return keysChangedIfEpochMismatch(response)
+        return keysChangedIfEpochMismatch(answer)
     }
 
     /** Only the password opens the new copy of a real family's keys. Not for a login that ended

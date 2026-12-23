@@ -632,15 +632,14 @@ it("keeps API-key revocation reachable from Advanced when public_api is off", as
   expect(api.updateProfile).not.toHaveBeenCalled();
 });
 
-// Sign-in always runs the password-never-sent exchange (`api.opaqueLogin`), whose request has no
-// owner-proof fields: the proof cannot ride it, which is an open decision (tracked as an
-// issue). Pinned so that decision changes this test.
+// Sign-in always runs the password-never-sent exchange (`api.opaqueLogin`), which also carries a
+// mailed code's proof.
 it("signs in through the password-never-sent exchange while retaining the settings-save provider", async () => {
   const h = await renderSettings({});
   const proof = {preauth_nonce: "test-nonce", attempt_grant: "test-grant"};
   vi.mocked(api.opaqueLogin).mockResolvedValueOnce({totp_required: true, challenge: "challenge"} as Awaited<ReturnType<typeof api.opaqueLogin>>);
   await expect(h.auth().login("owner@example.com", "password", proof)).resolves.toBe("challenge");
-  expect(api.opaqueLogin).toHaveBeenCalledWith({email: "owner@example.com", password: "password"});
+  expect(api.opaqueLogin).toHaveBeenCalledWith({email: "owner@example.com", password: "password", proof});
   expect(api.login).not.toHaveBeenCalled();
   expect(h.auth().saveSettingsProfile).toBeTypeOf("function");
 });

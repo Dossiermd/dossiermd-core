@@ -238,7 +238,7 @@ struct HubScreen: View {
             }
             FlowLayout(spacing: 8) {
                 Button(HubCopy.SAVE) { save(nil) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brandProminent)
                     .disabled(!canCustomize || saving || offline || d.title.trimmingCharacters(in: .whitespaces).isEmpty)
                 Button(HubCopy.ADD_TILE) {
                     guard canCustomize, !saving, !connection.offline else { return }
@@ -455,7 +455,7 @@ private struct HubEmptyState: View {
             ) {
                 VStack(spacing: 8) {
                     Button(action: onAddFirst) { Text(HubCopy.ADD_FIRST_TILE).frame(maxWidth: .infinity) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.brandProminent)
                     Button(action: onTemplate) { Text(HubCopy.START_FROM_TEMPLATE).frame(maxWidth: .infinity) }
                         .buttonStyle(.bordered)
                 }

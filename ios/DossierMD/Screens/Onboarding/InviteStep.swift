@@ -38,7 +38,7 @@ struct InviteStep: View {
         VStack(alignment: .leading, spacing: 12) {
             if let created {
                 InviteLinkResult(invite: created)
-                Button("Done") { scope.onDone() }.buttonStyle(.borderedProminent)
+                Button("Done") { scope.onDone() }.buttonStyle(.brandProminent)
             } else {
                 MutedText(inviteStepIntro(emailConfigured: scope.session.me.email_configured))
                 FormActionMessage(error: submit.error,

@@ -29267,6 +29267,19 @@
       "OpaqueLoginStartIn": {
         "additionalProperties": false,
         "properties": {
+          "attempt_grant": {
+            "anyOf": [
+              {
+                "maxLength": 43,
+                "minLength": 43,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Grant"
+          },
           "email": {
             "maxLength": 320,
             "minLength": 3,
@@ -29277,6 +29290,19 @@
             "maxLength": 200,
             "title": "Ke1",
             "type": "string"
+          },
+          "preauth_nonce": {
+            "anyOf": [
+              {
+                "maxLength": 43,
+                "minLength": 43,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preauth Nonce"
           }
         },
         "required": [
@@ -62292,7 +62318,7 @@
     },
     "/auth/opaque/login/start": {
       "post": {
-        "description": "OPAQUE step 1 (``KE1 -> KE2``). Charges a per-account budget refunded on valid ``KE3``.",
+        "description": "OPAQUE step 1 (``KE1 -> KE2``). Charges a per-account budget refunded on valid ``KE3``.\nA mailed code's grant admits one attempt past the account's wait, charged like any other;\nthe ceremony carries that admission to ``/opaque/login/finish``.",
         "operationId": "opaque_login_start_auth_opaque_login_start_post",
         "requestBody": {
           "content": {

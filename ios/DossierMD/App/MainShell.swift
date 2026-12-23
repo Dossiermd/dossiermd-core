@@ -713,7 +713,7 @@ struct MainShell: View {
                         if unread > 0 {
                             Text(unread > 99 ? "99+" : "\(unread)")
                                 .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(Color.brandDestructiveFg)
                                 .padding(.horizontal, 4)
                                 .padding(.vertical, 1)
                                 .background(Color.brandDestructive, in: Capsule())
@@ -784,7 +784,7 @@ private struct MenuSheet: View {
                 if dest == Dest.Support && supportUnread > 0 {
                     Text(supportUnread > 99 ? "99+" : "\(supportUnread)")
                         .font(.caption2.weight(.bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Color.brandDestructiveFg)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(Color.brandDestructive, in: Capsule())
@@ -792,7 +792,7 @@ private struct MenuSheet: View {
                 if dest == Dest.Inbox && inboxWaiting > 0 {
                     Text(inboxWaiting > 99 ? "99+" : "\(inboxWaiting)")
                         .font(.caption2.weight(.bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Color.brandDestructiveFg)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(Color.brandDestructive, in: Capsule())

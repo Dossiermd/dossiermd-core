@@ -241,7 +241,7 @@ async def test_parser_persistence_refreshes_key_rotated_during_extraction(
                 await purge_rotation_blobs(rotation_session)
         return parsed
 
-    async def second_read(text, *, family_id):
+    async def second_read(text, *, family_id, wait):
         return [], [LabCandidate("haemoglobin", "Haemoglobin", 135, "g/L")]
 
     monkeypatch.setattr(documents, "parse_document_isolated", rotate_during_extraction)

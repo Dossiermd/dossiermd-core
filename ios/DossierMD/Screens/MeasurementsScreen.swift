@@ -1179,7 +1179,7 @@ struct MeasurementsScreen: View {
                 } label: {
                     Text("Log a reading").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
                 .focusReturnTarget(logAnchor)
             }
             Button(action: onOpenData) {

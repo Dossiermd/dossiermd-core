@@ -394,7 +394,7 @@ private struct GrantDialog: View {
                 } label: {
                     Text(editing == nil ? "Grant access" : "Save").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
                 // A save that makes keys waits for the safety code it is bound to.
                 .disabled(memberId.isEmpty || busy || grantsState.value == nil || (makesKeys && shownSha256 == nil))
                 .accessibilityLabel(editing == nil ? "Grant emergency access" : "Save emergency access settings")

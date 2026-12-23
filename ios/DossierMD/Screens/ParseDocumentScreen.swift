@@ -355,7 +355,7 @@ struct ExtractSection: View {
                         Text(importSubmit.saving ? "Saving…" : "Import \(approved) reading(s)")
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brandProminent)
                     .disabled(importSubmit.editsLocked || approved == 0 || processing.rows.contains { $0.include && parseNumber($0.value) == nil })
                 }
 

@@ -200,6 +200,7 @@ from app.services.measurement import (
     stored_spelling,
     update_measurement_value,
 )
+from app.services.measurement_compaction import pack_on_read
 from app.services.measurement_export import build_measurements_csv
 from app.services.measurement_import import (
     ImportDedupWindowTooLarge,
@@ -1626,6 +1627,7 @@ async def get_measurements_daily(
     limit: int | None = Query(default=None, ge=1, le=20000),
     current: CurrentUser = Depends(require_family_access),
     session: AsyncSession = Depends(get_session),
+    redis=Depends(get_redis),
 ) -> MeasurementDailyResponse:
     """Per-bucket aggregates for a metric series, served from the rollup table.
 
@@ -1662,6 +1664,9 @@ async def get_measurements_daily(
     if not coverage_before["complete"]:
         await rebuild_sealed_rollups(session, family_id, current.principal)
         coverage_before = await rollup_coverage(session, family_id)
+    elif await pack_on_read(session, family_id, current.principal):
+        # Reading ids changed (rows to packed days), so open pages load them again.
+        await publish_change(redis, family_id, "measurements")
     rows = await list_daily_rollups(
         session,
         family_id,

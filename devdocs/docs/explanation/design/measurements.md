@@ -141,9 +141,12 @@ the same per-family lock as key rotation, so the two never interleave. The decis
 [ADR-0026](/adr/0026-measurement-compaction).
 
 The compactor decrypts and re-encrypts, so it needs the family's key. The nightly job has none
-for a [zero-standing-key family](../security/encryption-model.md#zero-standing-key-families) and
-leaves that family's readings as ordinary rows
-([background jobs](../architecture/background-jobs.md#jobs-and-zero-standing-key-families)).
+for a [zero-standing-key family](../security/encryption-model.md#zero-standing-key-families), so
+[`pack_on_read`](gh:app/services/measurement_compaction.py#pack_on_read) packs that family's days
+with the keys of a chart read, `GET /measurements/daily`, from a login that may write to the
+family. Each such read packs for about one second, oldest days first, and at most one read a minute
+does so. A long history is therefore packed over many visits, and a family that opens no wide chart
+keeps its old readings as ordinary rows. `shadow` mode does nothing for these families.
 
 ## Rollups: hour and day buckets for wide charts
 
