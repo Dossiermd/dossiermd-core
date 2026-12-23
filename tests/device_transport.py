@@ -767,7 +767,11 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
         }
         path = "/auth/opaque/invitations/start"
         started = await self._call(request, "POST", path, start_body)
-        if started.status_code == 422 and "a name is required" in (await started.aread()).decode():
+        if (
+            started.status_code == 422
+            and "display_name" not in body
+            and "a name is required" in (await started.aread()).decode()
+        ):
             # Only the family's devices can read the invited person's name, so the page asks.
             named = {**start_body, "display_name": INVITED_NAME}
             started = await self._call(request, "POST", path, named)

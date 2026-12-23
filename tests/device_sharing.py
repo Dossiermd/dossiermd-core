@@ -69,6 +69,8 @@ class SharingDevice(EmergencyDevice):
         match = _SHARE.fullmatch(request.url.path)
         if request.method != "POST" or match is None or refused.status_code != 409:
             return None
+        if self._device(request) is None:  # type: ignore[attr-defined]
+            return None  # a test that seals for itself
         await refused.aread()
         if "sealed_mint_required" not in refused.text:
             return None
