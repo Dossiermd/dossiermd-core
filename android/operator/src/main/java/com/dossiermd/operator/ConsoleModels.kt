@@ -426,3 +426,112 @@ data class AdminAccountUpdate(
     val is_active: Boolean? = null,
     val password: String? = null,
 )
+
+data class PoolStat(val in_use: Int = 0, val capacity: Int = 0)
+data class HttpMetrics(
+    val requests_total: Double = 0.0,
+    val err_5xx: Double = 0.0,
+    val avg_ms: Double = 0.0,
+    val p95_ms: Double = 0.0,
+    val p99_ms: Double = 0.0,
+    val top_routes: List<RouteTiming> = emptyList(),
+)
+data class RouteTiming(val route: String, val count: Double, val avg_ms: Double, val p95_ms: Double, val max_ms: Double)
+data class AssistantMetrics(val chat_total: Double = 0.0, val fallback_total: Double = 0.0, val fallback_rate: Double = 0.0)
+data class JobMetrics(
+    val total: Double = 0.0,
+    val failed: Double = 0.0,
+    val by_name: Map<String, Double> = emptyMap(),
+    val failed_by_name: Map<String, Double> = emptyMap(),
+    val durations_ms: Map<String, Double> = emptyMap(),
+)
+data class RedisHealth(
+    val reachable: Boolean = false,
+    val queue_depth: Double = 0.0,
+    val used_memory_bytes: Double = 0.0,
+    val used_memory_peak_bytes: Double = 0.0,
+    val connected_clients: Double = 0.0,
+)
+/** Each figure is null when the server could not read it. */
+data class DatabaseHealth(
+    val connections: Double? = null,
+    val idle_in_transaction: Double? = null,
+    val waiting_locks: Double? = null,
+    val longest_xact_s: Double? = null,
+    val cache_hit_ratio: Double? = null,
+    val db_size_bytes: Double? = null,
+    val xid_age: Double? = null,
+    val mxid_age: Double? = null,
+    val connections_by_state: Map<String, Double> = emptyMap(),
+    val top_tables: List<TableSize> = emptyList(),
+)
+data class TableSize(val name: String, val rows: Double, val bytes: Double)
+data class LiveObservability(
+    val uptime_s: Double,
+    val http: HttpMetrics,
+    val assistant: AssistantMetrics,
+    val jobs: JobMetrics,
+    val redis: RedisHealth,
+    val api_pool: PoolStat,
+    val worker_pool: PoolStat? = null,
+    val worker_age_s: Double? = null,
+    val db: DatabaseHealth,
+)
+data class HistoryPoint(
+    val captured_at: String,
+    val role: String,
+    val requests_total: Double = 0.0,
+    val errors_total: Double = 0.0,
+    val req_p95_ms: Double = 0.0,
+    val pool_in_use: Double = 0.0,
+    val pool_capacity: Double = 0.0,
+    val connections: Double = 0.0,
+    val queue_depth: Double = 0.0,
+)
+data class GrowthOut(val days: Int, val series: Map<String, List<DayCount>>)
+data class DayCount(val date: String, val count: Double)
+data class AdminApiUsageOut(val active_tokens: Int, val points: List<AdminApiUsagePoint>)
+data class AdminApiUsagePoint(val day: String, val requests: Int, val errors: Int)
+
+data class InboundHealthOut(
+    val configured: Boolean,
+    val switched_on: Boolean,
+    val statuses: List<InboundStatusCount>,
+    val receipts: List<InboundReceiptOut>,
+    /** Null when the counts could not be read, which is not "none". */
+    val drops: List<InboundDropCount>?,
+    val scanner: InboundScannerOut,
+)
+data class InboundStatusCount(val status: String, val last_24h: Int, val last_7d: Int)
+data class InboundReceiptOut(val via: String, val configured: Boolean, val last_received_at: String?)
+data class InboundDropCount(val reason: String, val last_24h: Int, val last_7d: Int)
+data class InboundScannerOut(val state: String, val checked_at: String?)
+
+/** Of a food, medical-code or supplement source: the three answer alike, but a supplement source has no release. */
+data class FoodSourceStatusOut(
+    val source: String,
+    val status: String,
+    val total_items: Int = 0,
+    val running_progress: Int = 0,
+    val last_import_at: String? = null,
+    val last_error: String? = null,
+    val imported_release: String? = null,
+    val latest_release: String? = null,
+    val latest_release_url: String? = null,
+    val release_checked_at: String? = null,
+    val release_check_error: String? = null,
+    val update_available: Boolean = false,
+)
+/** Starts an import of any of them. Without [ref] the server loads the source's default. */
+data class FoodImportRequest(val ref: String?)
+
+data class AISettingsOut(
+    val provider: String,
+    val base_url: String,
+    val model: String,
+    val configured: Boolean,
+    val reachable: Boolean,
+    val embed_model: String? = null,
+)
+data class AISettingsUpdate(val provider: String, val base_url: String, val model: String)
+data class AITestResult(val ok: Boolean, val answer: String = "", val error: String = "", val latency_ms: Int = 0)

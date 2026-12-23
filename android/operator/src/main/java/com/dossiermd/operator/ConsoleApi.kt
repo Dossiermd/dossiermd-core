@@ -251,4 +251,50 @@ interface ConsoleApi {
 
     @POST("admin/secops/respond/revoke-token")
     suspend fun revokeToken(@Body body: SecopsRevokeTokenRequest, @Header(RECEIPT) receipt: String): SecopsRevokeTokenOut
+
+    @GET("admin/observability")
+    suspend fun observability(): LiveObservability
+
+    @GET("admin/observability/history")
+    suspend fun observabilityHistory(@Query("hours") hours: Int): List<HistoryPoint>
+
+    @GET("admin/observability/growth")
+    suspend fun observabilityGrowth(@Query("days") days: Int): GrowthOut
+
+    @GET("admin/api-usage")
+    suspend fun apiUsage(@Query("days") days: Int): AdminApiUsageOut
+
+    @GET("admin/observability/email-in")
+    suspend fun emailInHealth(): InboundHealthOut
+
+    @GET("admin/food-sources")
+    suspend fun foodSources(): List<FoodSourceStatusOut>
+
+    @POST("admin/food-sources/{source}/import")
+    suspend fun importFood(@Path("source") source: String, @Body body: FoodImportRequest, @Header(RECEIPT) receipt: String)
+
+    @POST("admin/food-sources/{source}/sync")
+    suspend fun syncFood(@Path("source") source: String)
+
+    @GET("admin/code-sources")
+    suspend fun codeSources(): List<FoodSourceStatusOut>
+
+    @POST("admin/code-sources/{source}/import")
+    suspend fun importCode(@Path("source") source: String, @Body body: FoodImportRequest, @Header(RECEIPT) receipt: String)
+
+    @GET("admin/supplement-sources")
+    suspend fun supplementSources(): List<FoodSourceStatusOut>
+
+    @POST("admin/supplement-sources/{source}/import")
+    suspend fun importSupplement(@Path("source") source: String, @Body body: FoodImportRequest, @Header(RECEIPT) receipt: String)
+
+    @GET("admin/ai-settings")
+    suspend fun aiSettings(): AISettingsOut
+
+    @PUT("admin/ai-settings")
+    suspend fun setAiSettings(@Body body: AISettingsUpdate, @Header(RECEIPT) receipt: String): AISettingsOut
+
+    /** Asks the AI service to try [body], which need not be saved. */
+    @POST("admin/ai-settings/test")
+    suspend fun testAiSettings(@Body body: AISettingsUpdate, @Header(RECEIPT) receipt: String): AITestResult
 }
