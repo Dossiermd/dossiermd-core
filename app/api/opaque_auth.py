@@ -58,6 +58,7 @@ from app.schemas import (
     AccountAcceptanceRequest,
     CountryCode,
     NormalizedEmail,
+    OwnerAdmissionRequest,
 )
 from app.schemas.sessions import (
     CHANGE_ID_SENT,
@@ -487,7 +488,7 @@ class OpaqueRegisterFinishIn(BaseModel):
     setup_token: str | None = Field(default=None, min_length=1, max_length=128)
 
 
-class OpaqueLoginStartIn(BaseModel):
+class OpaqueLoginStartIn(OwnerAdmissionRequest):
     model_config = ConfigDict(extra="forbid")
 
     email: str = Field(min_length=3, max_length=320)
@@ -1058,17 +1059,31 @@ async def opaque_login_start(
     session: AsyncSession = Depends(get_session),
     redis: Any = Depends(get_redis),
 ) -> OpaqueLoginStartOut:
-    """OPAQUE step 1 (``KE1 -> KE2``). Charges a per-account budget refunded on valid ``KE3``."""
+    """OPAQUE step 1 (``KE1 -> KE2``). Charges a per-account budget refunded on valid ``KE3``.
+    A mailed code's grant admits one attempt past the account's wait, charged like any other;
+    the ceremony carries that admission to ``/opaque/login/finish``."""
     ke1 = _decode_b64_exact(req.ke1, 98, "ke1")
     email = req.email.strip().lower()
-    reservation = require_auth_admission(
-        await auth_admit(
+    owner: auth_links.OwnerAttempt | None = None
+    if req.attempt_grant is not None and req.preauth_nonce is not None:
+        _, owner = await auth_api.claim_signin_grant(
+            session,
             redis,
-            purpose="login",
-            identity=client_identity(request),
-            account_key=auth_account_key(email),
+            request,
+            email=email,
+            grant=req.attempt_grant,
+            nonce=req.preauth_nonce,
         )
-    )
+        reservation = owner.reservation
+    else:
+        reservation = require_auth_admission(
+            await auth_admit(
+                redis,
+                purpose="login",
+                identity=client_identity(request),
+                account_key=auth_account_key(email),
+            )
+        )
     reservation_finished = False
     try:
         user = await session.scalar(select(User).where(User.email == email))
@@ -1122,6 +1137,7 @@ async def opaque_login_start(
                 "email": email,
                 "user_id": str(user.id) if user is not None else None,
                 "cred_version": user.opaque_cred_version if user is not None else 1,
+                **({"owner": auth_links.owner_ceremony(owner)} if owner is not None else {}),
                 **_ceremony_proof_state(state),
             },
         )
@@ -1155,15 +1171,22 @@ async def opaque_login_finish(
     one with no second factor pending clears the ledger."""
     ke3 = _decode_b64_exact(req.ke3, 32, "ke3")
     ceremony = await _pop_ceremony(redis, "login", req.ceremony_id)
-    email = str(ceremony["email"]) if ceremony is not None else "expired@invalid.local"
-    reservation = require_auth_admission(
-        await auth_admit(
-            redis,
-            purpose="opaque_login_finish",
-            identity=client_identity(request),
-            account_key=auth_account_key(email),
+    # An expired, spent or made-up ceremony names no account.
+    email = str(ceremony["email"]) if ceremony is not None else None
+    account_key = auth_account_key(email) if email is not None else None
+    owner: auth_links.OwnerAttempt | None = None
+    if ceremony is not None and account_key is not None and ceremony.get("owner"):
+        owner = await auth_links.resume_owner(redis, ceremony["owner"], account_key=account_key)
+        reservation = owner.reservation
+    else:
+        reservation = require_auth_admission(
+            await auth_admit(
+                redis,
+                purpose="opaque_login_finish",
+                identity=client_identity(request),
+                account_key=account_key,
+            )
         )
-    )
     reservation_finished = False
     try:
         user: User | None = None
@@ -1205,15 +1228,25 @@ async def opaque_login_finish(
         # Decided once here for the ledger; ``_signin_result`` rechecks it under the account
         # lock. A valid KE3 refunds the attempt charged at /opaque/login/start by clearing
         # the ledger, but never before a pending second factor completes (as /auth/login).
-        second_factor = user.totp_enabled or await passkey_is_only_factor(session, user)
-        finished = await auth_finish(
-            redis, reservation, outcome="passed" if second_factor else "complete"
-        )
+        passkey_factor = await passkey_is_only_factor(session, user)
+        second_factor = user.totp_enabled or passkey_factor
+        owner_challenge = None
+        if owner is not None and second_factor:
+            owner_challenge = await auth_api.owner_factor_challenge(
+                redis, user, owner, passkey=passkey_factor
+            )
+            finished = True  # the challenge took the reservation over
+        else:
+            finished = await auth_finish(
+                redis, reservation, outcome="passed" if second_factor else "complete"
+            )
         reservation_finished = True
         if not finished:
             raise security_store_unavailable()
 
         locked = await lock_credential_user(session, user.id, token_version=version_before)
+        if owner is not None:
+            auth_links.recheck_owner(locked, owner)
         if (
             (
                 locked.opaque_record,
@@ -1228,6 +1261,9 @@ async def opaque_login_finish(
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid credentials")
         link_epoch = auth_links.auth_credential_epoch(locked)
         auth_api._maybe_promote_superuser(locked)
+        if owner_challenge is not None:
+            await session.commit()
+            return owner_challenge
         uid = locked.id
         result = await auth_api._signin_result(
             session, redis, request, locked, response, password_path=True

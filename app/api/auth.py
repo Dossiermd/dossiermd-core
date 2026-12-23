@@ -2601,6 +2601,55 @@ async def _record_auth_signal(
             await session.rollback()
 
 
+async def claim_signin_grant(
+    session: AsyncSession, redis: Any, request: Request, *, email: str, grant: str, nonce: str
+) -> tuple[User, auth_links.OwnerAttempt]:
+    """Spend a mailed code's grant on one password attempt. A grant that is not this address's
+    own costs the network a guess and gets one refusal, whether or not the account exists."""
+    async with auth_store_transaction():
+        await admission._admit_global(redis)
+        try:
+            if not await auth_links.lookup_primary_grant(
+                redis, email=email, grant=grant, nonce=nonce
+            ):
+                raise auth_links.unavailable()
+            user = await session.scalar(select(User).where(User.email == email))
+            if user is None:
+                raise auth_links.unavailable()
+            return user, await auth_links.claim_attempt_grant(
+                redis, grant=grant, nonce=nonce, user=user, stage="primary"
+            )
+        except HTTPException as exc:
+            if exc.status_code == 400:
+                await admission.network_guess_admit(
+                    redis, purpose="login", identity=client_identity(request)
+                )
+            raise
+
+
+async def owner_factor_challenge(
+    redis: Any, user: User, owner: auth_links.OwnerAttempt, *, passkey: bool
+) -> TwofaChallengeOut | PasskeyFactorChallengeOut:
+    """The second-factor step of an attempt a mailed code admitted: its challenge carries the
+    admission on, so the account's wait does not hold the factor back either."""
+    challenge = (
+        _passkey_factor_challenge(user, owner_attempt=True)
+        if passkey
+        else create_token(
+            str(user.id),
+            "twofa",
+            token_version=user.token_version,
+            jti=uuid.uuid4().hex,
+            owner_attempt=True,
+        )
+    )
+    claims = decode_token(challenge, expected_type="passkey_factor" if passkey else "twofa")
+    await auth_links.advance_owner_factor(redis, owner, claims["jti"], int(claims["exp"]))
+    if passkey:
+        return PasskeyFactorChallengeOut(challenge=challenge)
+    return TwofaChallengeOut(challenge=challenge)
+
+
 @router.post(
     "/login",
     response_model=SessionOut | TwofaChallengeOut | PasskeyFactorChallengeOut,
@@ -2624,34 +2673,16 @@ async def login(
             },
         )
     owner = None
-    if req.attempt_grant is not None:
-        async with auth_store_transaction():
-            await admission._admit_global(redis)
-            if not await auth_links.lookup_primary_grant(
-                redis, email=req.email, grant=req.attempt_grant, nonce=req.preauth_nonce
-            ):
-                await admission.network_guess_admit(
-                    redis, purpose="login", identity=client_identity(request)
-                )
-                raise auth_links.unavailable()
-            user = await session.scalar(select(User).where(User.email == req.email))
-            try:
-                if user is None:
-                    raise auth_links.unavailable()
-                owner = await auth_links.claim_attempt_grant(
-                    redis,
-                    grant=req.attempt_grant,
-                    nonce=req.preauth_nonce,
-                    user=user,
-                    stage="primary",
-                )
-            except HTTPException as exc:
-                if exc.status_code == 400:
-                    await admission.network_guess_admit(
-                        redis, purpose="login", identity=client_identity(request)
-                    )
-                raise
-            reservation = owner.reservation
+    if req.attempt_grant is not None and req.preauth_nonce is not None:
+        user, owner = await claim_signin_grant(
+            session,
+            redis,
+            request,
+            email=req.email,
+            grant=req.attempt_grant,
+            nonce=req.preauth_nonce,
+        )
+        reservation = owner.reservation
     else:
         reservation = require_auth_admission(
             await auth_admit(
@@ -2699,19 +2730,7 @@ async def login(
     )
     owner_challenge = None
     if owner is not None and second_factor:
-        if passkey_factor:
-            owner_challenge = _passkey_factor_challenge(user, owner_attempt=True)
-            claims = decode_token(owner_challenge, expected_type="passkey_factor")
-        else:
-            owner_challenge = create_token(
-                str(user.id),
-                "twofa",
-                token_version=user.token_version,
-                jti=uuid.uuid4().hex,
-                owner_attempt=True,
-            )
-            claims = decode_token(owner_challenge, expected_type="twofa")
-        await auth_links.advance_owner_factor(redis, owner, claims["jti"], int(claims["exp"]))
+        owner_challenge = await owner_factor_challenge(redis, user, owner, passkey=passkey_factor)
     elif not await auth_finish(
         redis, reservation, outcome="passed" if second_factor else "complete"
     ):
@@ -2732,9 +2751,7 @@ async def login(
     _maybe_promote_superuser(user)
     if owner_challenge is not None:
         await session.commit()
-        if passkey_factor:
-            return PasskeyFactorChallengeOut(challenge=owner_challenge)
-        return TwofaChallengeOut(challenge=owner_challenge)
+        return owner_challenge
     user_id = user.id
     result = await _signin_result(session, redis, request, user, response, password_path=True)
     await auth_links.invalidate_changed_auth_links(

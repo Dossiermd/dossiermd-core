@@ -20,6 +20,7 @@ import { clear as clearPendingUploads } from "@/lib/pendingUploads";
 import { sanitizeRequestId } from "@/lib/readFailure";
 import { dropCapability, type CapabilityHandle } from "@/bootstrap/capability";
 import { clinicalTextError } from "@/lib/clinicalText";
+import type { OwnerProof } from "@/lib/ownerAdmission";
 import {
   OPAQUE_SESSION_KEY,
   SERVER_KEYS_UNVERIFIED_MESSAGE,
@@ -1729,12 +1730,14 @@ export const api = {
     email: string;
     password: string;
     secretKey?: string | null;
+    /** A mailed code's grant: admits this one attempt past the account's wait. */
+    proof?: OwnerProof;
   }) => {
     // Before the sign-in sends anything: an unauthenticated server gets no login round and,
     // later, no sealed grant.
     await verifyServerKeys();
     const { state, ke1B64 } = await startOpaqueLoginClient(params);
-    const startOut = await api.opaqueLoginStart({ email: params.email, ke1: ke1B64 });
+    const startOut = await api.opaqueLoginStart({ email: params.email, ke1: ke1B64, ...params.proof });
     let ke3B64: string;
     let muk: Uint8Array;
     try {
