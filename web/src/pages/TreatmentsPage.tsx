@@ -33,6 +33,7 @@ import { DividedList, SectionCard } from "@/components/ui/section";
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
 import { useMemberRoute } from "@/lib/memberRoute";
+import { useKeepPrivateDefault } from "@/lib/useKeepPrivateDefault";
 import {
   courseProgress,
   cycleSchedule,
@@ -487,7 +488,10 @@ function CycleDialog({
   );
   const [status, setStatus] = useState(existing?.status ?? "active");
   const [notes, setNotes] = useState(existing?.notes ?? "");
-  const [priv, setPriv] = useState(existing?.exclude_from_processing ?? false);
+  // Null until the person chooses: a new treatment then follows the family's "Private by default".
+  const [priv, setPriv] = useState<boolean | null>(existing?.exclude_from_processing ?? null);
+  const familyDefault = useKeepPrivateDefault(familyId, open && !existing);
+  const privacyReady = priv !== null || familyDefault.privacyReady;
   const qc = useQueryClient();
 
   const reset = () => {
@@ -497,7 +501,7 @@ function CycleDialog({
     setCyclesPlanned("");
     setStatus("active");
     setNotes("");
-    setPriv(false);
+    setPriv(null);
   };
   const close = () => {
     if (save.isPending || write.busy) return;
@@ -523,7 +527,8 @@ function CycleDialog({
           : null,
         status,
         notes: notes.trim() || (existing ? "" : null),
-        exclude_from_processing: priv,
+        // An "off" nobody chose is left out: the server applies the setting as it is at save time.
+        exclude_from_processing: priv ?? (familyDefault.defaultPrivate || undefined),
       };
       return body;
   };
@@ -565,6 +570,10 @@ function CycleDialog({
   }, []);
 
 
+  // While a save has no confirmed answer the form shows what that save sent.
+  const shownPrivate = write.editsLocked && write.snapshot
+    ? !!write.snapshot.body.exclude_from_processing
+    : priv ?? familyDefault.defaultPrivate;
   const valid = regimen.trim() !== "" && startedOn !== "" && Number.parseInt(cycleLength, 10) >= 1;
 
   return (
@@ -581,7 +590,7 @@ function CycleDialog({
         <form aria-describedby={write.error ? errorId : undefined}
           onSubmit={(e) => {
             e.preventDefault();
-            if (valid) submit();
+            if (valid && privacyReady) submit();
           }}
         >
           <DialogHeader>
@@ -661,9 +670,9 @@ function CycleDialog({
                   you here.
                 </span>
               </span>
-              <Switch checked={priv} onCheckedChange={setPriv} aria-label="Keep private" />
+              <Switch checked={shownPrivate} onCheckedChange={setPriv} disabled={!privacyReady} aria-label="Keep private" />
             </label>
-            <Button type="submit" className="w-full" disabled={!valid || (save.isPending || write.busy)}>
+            <Button type="submit" className="w-full" disabled={!valid || !privacyReady || (save.isPending || write.busy)}>
               {save.isPending && <Spinner className="size-4 text-primary-foreground" />}
               {existing ? "Save changes" : "Add treatment"}
             </Button>

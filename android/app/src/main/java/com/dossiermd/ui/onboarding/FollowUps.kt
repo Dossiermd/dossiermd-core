@@ -32,8 +32,6 @@ internal class FollowUpScope(
      *  sheet being left and reopened, and the wizard can ask before leaving it. Null for a step
      *  that writes through its own surface. */
     val write: FormWriteState? = null,
-    /** The space's "Keep private" default for a new item; true until the setting is known. */
-    val defaultPrivate: Boolean = true,
     /** Whether this instance really sends email (the invite step's intro). */
     val emailConfigured: Boolean = true,
     /** The roles the signed-in person may grant (Owner only for an owner). */

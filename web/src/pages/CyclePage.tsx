@@ -338,7 +338,6 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
   // "Keep private" on a new day follows the unit's default_private setting, the same way a new
   // supplement or document does — so a unit that defaults to private gets private cycle days.
   const familyDefault = useKeepPrivateDefault(familyId ?? "", logOpen && !intimacyOnly);
-  const keepPrivate = form.exclude_from_processing ?? familyDefault.defaultPrivate;
   const privacyReady = form.exclude_from_processing !== null || familyDefault.privacyReady;
   const [intimacyOpen, setIntimacyOpen] = useState(false);
   const intimacyMember = members.data?.find((m) => m.id === activeMember);
@@ -391,7 +390,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
   function submitSave() {
     // Pin what is shown to what is sent: a background read of the committed day must not
     // re-prefill the locked fields away from the frozen whole-day body.
-    setDraft({ ...form, exclude_from_processing: keepPrivate });
+    setDraft({ ...form });
     const capturedBody = (() => {
       return {
         member_id: activeMember,
@@ -407,13 +406,18 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
         lh_test: form.lh_test,
         cervical_mucus: form.cervical_mucus,
         sexual_activity: form.sexual_activity,
-        exclude_from_processing: keepPrivate,
+        // An "off" nobody chose is left out: the server applies the setting as it is at save time.
+        exclude_from_processing: form.exclude_from_processing ?? (familyDefault.defaultPrivate || undefined),
         expected_updated_at: form.revision,
       };
     })();
     save.correct(capturedBody);
     void save.submit(capturedBody);
   }
+  // While a save has no confirmed answer the form shows what that save sent.
+  const keepPrivate = save.editsLocked && save.snapshot
+    ? !!save.snapshot.body.exclude_from_processing
+    : form.exclude_from_processing ?? familyDefault.defaultPrivate;
   // Deleting a day is irreversible and the trash icon is the only visible affordance on every
   // Recent-entries row, so it asks first — `pendingDelete` holds the day awaiting confirmation.
   const [pendingDelete, setPendingDelete] = useState<CycleLog | null>(null);

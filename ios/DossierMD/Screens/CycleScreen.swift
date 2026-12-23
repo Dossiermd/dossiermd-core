@@ -1287,9 +1287,11 @@ private struct DayEditorCard: View {
     // late answer ever overwrites a choice. TWIN: Android `chosenPrivacy ?: seed ?: defaultPrivate ?: true`.
     @State private var chosenPrivacy: Bool?
     private var keepPrivate: Bool {
-        chosenPrivacy ?? draft?.exclude_from_processing ?? dayShown?.exclude_from_processing
-            ?? defaultPrivate ?? true
+        chosenPrivacy ?? storedPrivacy ?? defaultPrivate ?? true
     }
+    /// The privacy already recorded: the reviewed capture's own choice, else the saved day's. Nil on
+    /// a new day, which follows the family's "Private by default".
+    private var storedPrivacy: Bool? { draft?.exclude_from_processing ?? dayShown?.exclude_from_processing }
     // The day as the last landed read showed it. While the day reloads `current` is nil, so a
     // saved private day keeps showing (and saving) private instead of falling to the default.
     @State private var shownDay: CycleLogOut?
@@ -1510,7 +1512,9 @@ private struct DayEditorCard: View {
                                 lh_test: lhTest,
                                 cervical_mucus: mucus,
                                 sexual_activity: activity,
-                                exclude_from_processing: keepPrivate,
+                                // An "off" nobody chose is left out: the server applies the setting as it
+                                // is when the day is saved, however long it waited in the queue.
+                                exclude_from_processing: chosenPrivacy ?? storedPrivacy ?? (keepPrivate ? true : nil),
                                 expected_updated_at: revision
                             )
                         )

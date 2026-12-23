@@ -117,11 +117,12 @@ function item(over: Partial<InboxItemDetail>): InboxItemDetail {
 
 function renderInbox(
   path: string,
-  who: { user?: typeof demoMe; unit?: typeof demoUnit } = {},
+  who: { user?: typeof demoMe; unit?: typeof demoUnit; cachedUsage?: { default_private: boolean } } = {},
 ) {
   const user = who.user ?? demoMe;
   const unit = who.unit ?? demoUnit;
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (who.cachedUsage) qc.setQueryData(["usage", unit.id], who.cachedUsage);
   const view = render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[path]}>
@@ -452,16 +453,28 @@ describe("Inbox failures keep the house semantics", () => {
     },
   );
 
-  it("does not allow filing until the privacy defaults are known", async () => {
+  it("holds File, private, until the family's setting is read afresh, whatever was cached", async () => {
     api.listInbox.mockResolvedValue([item({})]);
     api.getInboxItem.mockResolvedValue(item({}));
-    api.unitUsage.mockRejectedValueOnce(new NetworkError()).mockResolvedValueOnce({ default_private: true });
+    let answer!: (usage: { default_private: boolean }) => void;
+    api.unitUsage.mockReturnValue(new Promise((ok) => { answer = ok; }));
+    renderInbox("/inbox/item-1", { cachedUsage: { default_private: false } });
+    const toggle = await screen.findByLabelText("Keep private") as HTMLButtonElement;
+    const file = screen.getByRole("button", { name: "File" }) as HTMLButtonElement;
+    expect([toggle.getAttribute("aria-checked"), toggle.disabled, file.disabled]).toEqual(["true", true, true]);
+    await act(async () => answer({ default_private: true }));
+    await waitFor(() => expect(file.disabled).toBe(false));
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("stays private when the family's setting can't be read", async () => {
+    api.listInbox.mockResolvedValue([item({})]);
+    api.getInboxItem.mockResolvedValue(item({}));
+    api.unitUsage.mockRejectedValue(new NetworkError());
     renderInbox("/inbox/item-1");
-    await screen.findByLabelText("File to");
-    expect(await screen.findByText("Couldn't load your Inbox.")).toBeTruthy();
-    expect((screen.getByRole("button", { name: "File" }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(screen.getByLabelText("Keep private").getAttribute("aria-checked")).toBe("true"));
+    const file = await screen.findByRole("button", { name: "File" }) as HTMLButtonElement;
+    await waitFor(() => expect(file.disabled).toBe(false));
+    expect(screen.getByLabelText("Keep private").getAttribute("aria-checked")).toBe("true");
   });
 });
 

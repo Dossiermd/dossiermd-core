@@ -33,6 +33,7 @@ import {
   type InboxItemDetail,
   type RecordDraft,
 } from "@/lib/inbox";
+import { useKeepPrivateDefault } from "@/lib/useKeepPrivateDefault";
 import { outcomeUnknown, UNCONFIRMED_WRITE_MESSAGE } from "@/lib/writeOutcome";
 import type { Member } from "@/lib/types";
 import { cn, formatDateTime } from "@/lib/utils";
@@ -106,10 +107,10 @@ function FilingForm({
     if (!memberId && fallback) setMemberId(fallback);
   }, [memberId, fallback]);
 
-  const usage = useQuery({ queryKey: ["usage", familyId], queryFn: () => api.unitUsage(familyId) });
+  const familyDefault = useKeepPrivateDefault(familyId, true);
   const [keepEmail, setKeepEmail] = useState(true);
   const [priv, setPriv] = useState<boolean | null>(null); // null = follow the defaults
-  const effectivePrivate = item.is_private || (priv ?? !!usage.data?.default_private);
+  const effectivePrivate = item.is_private || (priv ?? familyDefault.defaultPrivate);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [parts, setParts] = useState(() => initialPartChoices(
     // Private calendar files use the shared attachment choices, counts and request builder.
@@ -168,7 +169,7 @@ function FilingForm({
       }
     },
   });
-  const defaultsKnown = !!usage.data;
+  const privacyReady = item.is_private || familyDefault.privacyReady;
 
   return (
     <form
@@ -178,20 +179,13 @@ function FilingForm({
         if (e.target !== e.currentTarget) return;
         e.preventDefault();
         if (readOnly) return;
-        if (!empty && memberId && defaultsKnown && !wouldRefuse && !file.isPending) {
+        if (!empty && memberId && privacyReady && !wouldRefuse && !file.isPending) {
           setPasswordError(null);
           file.mutate({ request, member: { id: memberId, display_name: memberName } });
         }
       }}
     >
       <fieldset disabled={file.isPending} className="min-w-0 space-y-5">
-        {!usage.data && usage.isError && (
-          <LoadError
-            title="Couldn't load your Inbox."
-            onRetry={() => void usage.refetch()}
-            retrying={usage.isFetching}
-          />
-        )}
         <div>
           <MemberSelect
             members={members}
@@ -264,12 +258,12 @@ function FilingForm({
           hint="Never analysed or auto-shared."
           checked={effectivePrivate}
           onChange={setPriv}
-          disabled={item.is_private}
+          disabled={item.is_private || !privacyReady}
         />
         {passwordError && <p role="alert" className="text-sm text-destructive">{passwordError}</p>}
         <div className="flex flex-wrap gap-2">
           <WriteGate>
-            <Button type="submit" disabled={readOnly || empty || !memberId || !defaultsKnown || wouldRefuse || file.isPending}>
+            <Button type="submit" disabled={readOnly || empty || !memberId || !privacyReady || wouldRefuse || file.isPending}>
               {file.isPending && <Spinner className="size-4 text-primary-foreground" />}
               File
             </Button>

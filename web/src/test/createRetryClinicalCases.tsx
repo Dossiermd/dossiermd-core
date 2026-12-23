@@ -1,4 +1,5 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { expect } from "vitest";
 import { AddLabPanelDialog } from "@/components/AddLabPanelDialog";
 import { CareTeamPage } from "@/pages/CareTeamPage";
 import { GeneticsPage } from "@/pages/GeneticsPage";
@@ -30,7 +31,7 @@ export const createRetryClinicalCases = [
   }),
   createRenderedCase({ id: id("TreatmentsPage", "CycleDialog", "createTreatmentCycle"), group: "clinical", path: `${familyPath}/treatment-cycles`,
     view: () => <TreatmentsPage />, reads: { [`${familyPath}/treatment-cycles`]: [] },
-    fill: async () => { fireEvent.click((await screen.findAllByRole("button", { name: "Add treatment" })).slice(-1)[0]); input("Regimen", "Fictional regimen"); input("Started on", "2026-10-16"); }, submit: () => inDialog("Add treatment"),
+    fill: async () => { fireEvent.click((await screen.findAllByRole("button", { name: "Add treatment" })).slice(-1)[0]); input("Regimen", "Fictional regimen"); input("Started on", "2026-10-16"); await waitFor(() => expect(screen.getByRole("switch", { name: "Keep private" }).hasAttribute("disabled")).toBe(false)); }, submit: () => inDialog("Add treatment"),
   }),
   createRenderedCase({ id: id("InsurancePage", "PolicyDialog", "createInsurancePolicy"), group: "clinical", path: `${familyPath}/insurance-policies`,
     view: () => <InsurancePage />, reads: insuranceReads,

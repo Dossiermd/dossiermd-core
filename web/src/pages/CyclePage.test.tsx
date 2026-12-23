@@ -339,12 +339,20 @@ describe("Keep this day private while the family's default loads", () => {
     expect(await sentPrivacy()).toMatchObject({ notes: "written while loading", exclude_from_processing: true });
   });
 
-  it("follows a family default that is off", async () => {
+  it("follows a family default that is off, and leaves that choice to the server", async () => {
     vi.mocked(api.unitUsage).mockResolvedValue({ default_private: false } as never);
     openToday(null);
     type("ordinary day");
     await waitFor(() => expect(saveButton().disabled).toBe(false));
     expect(toggle().checked).toBe(false);
+    expect(await sentPrivacy()).toMatchObject({ exclude_from_processing: undefined });
+  });
+
+  it("sends an \"off\" the person chose", async () => {
+    vi.mocked(api.unitUsage).mockResolvedValue({ default_private: true } as never);
+    openToday(null);
+    await waitFor(() => expect(toggle().disabled).toBe(false));
+    fireEvent.click(toggle());
     expect(await sentPrivacy()).toMatchObject({ exclude_from_processing: false });
   });
 

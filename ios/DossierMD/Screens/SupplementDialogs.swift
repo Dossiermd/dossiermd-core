@@ -760,7 +760,8 @@ struct AddSupplementDialog: View {
             is_course: isCourse,
             started_on: startedOn,
             ended_on: isCourse ? courseEnd(startedOn, courseDays) : nil,
-            exclude_from_processing: !draftMode && keepPrivate,
+            // An "off" nobody chose is left out: the server applies the setting as it is at save time.
+            exclude_from_processing: draftMode ? false : (keepPrivate || privacyTouched ? keepPrivate : nil),
             schedule: sched,
             // Present only while Track supply is on, with the count; never in a draft.
             supply: draftMode ? nil : supplyBody(supply, form: supplyForm, asNeeded: asNeeded).tracked

@@ -242,6 +242,32 @@ final class CreateFormWriteRetryTests: XCTestCase {
             }
         }
     }
+    /// A new treatment follows the family's "Private by default"; an "off" nobody chose is left out, so
+    /// the server applies the setting as it is at save time.
+    /// TWIN: Android TreatmentActionRetryTest / web TreatmentsPage.privacy.test.tsx.
+    @MainActor func testANewTreatmentFollowsTheFamilyPrivacyDefault() async throws {
+        // The session's default, whether the person flips the toggle, and what is sent.
+        for (family, flips, sent) in [(true, false, true), (nil, false, true), (false, false, nil), (true, true, false)] as [(Bool?, Bool, Bool?)] {
+            var spec = try XCTUnwrap(CreateRetryFixtures.specs.first { $0.endpoint == "/treatment-cycles" })
+            if flips { spec.fill += [.toggle("Keep private")] }
+            spec.view = { context in
+                let session = context.session
+                let usage = family.map { try! JSONDecoder().decode(UsageOut.self, from: Data("{\"default_private\":\($0)}".utf8)) }
+                return AnyView(TreatmentScreen(repo: context.repo, session: Session(me: session.me,
+                    activeFamilyId: session.activeFamilyId, selfMemberId: session.selfMemberId,
+                    featureFlags: session.featureFlags, role: session.role, usage: usage,
+                    flagResolution: session.flagResolution)))
+            }
+            try await runCase(journey: { _, _, site in
+                site.lossAfterCommit(); try await site.submit()
+                let first = try XCTUnwrap(site.wire().first)
+                let body = try XCTUnwrap(JSONSerialization.jsonObject(with: first.body) as? [String: Any])
+                XCTAssertEqual(body["exclude_from_processing"] as? Bool, sent, "family default \(String(describing: family)), flipped \(flips)")
+                try await site.retry()
+                XCTAssertEqual(site.wire(), [first, first])
+            }) { window, repo in CreateRetryFixtures.make(spec, id: spec.ids[0], window: window, repo: repo) }
+        }
+    }
     @MainActor func testClinicalRecoversTheCommittedOriginal() async throws { try await run("clinical") }
     @MainActor func testClinicalGeneticsKeepsPrivateSubjectOnRetry() async throws {
         let spec = try XCTUnwrap(CreateRetryFixtures.specs.first { $0.ids.contains("ios/genetics-create") })
