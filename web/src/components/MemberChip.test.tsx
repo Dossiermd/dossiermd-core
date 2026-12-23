@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Member } from "@/lib/types";
 import { MemberChip, MemberFilterChips } from "./MemberChip";
 
-const people = ["Alex", "Sam", "Robin", "Kim", "Lee", "Max", "Ana", "Ben", "Cleo", "Dev", "Eli", "Noor"].map(
+const people = ["Alex", "Sam Lopez", "Sam Cruz", "Kim", "Lee", "Max", "Ana", "Ben", "Cleo", "Dev", "Eli", "Noor"].map(
   (name, i) => ({ id: `m${i}`, display_name: name, has_photo: false, is_deceased: false }) as Member,
 );
 
@@ -20,7 +20,7 @@ describe("people chips read each name once", () => {
     mount(<MemberChip members={people.slice(0, 2)} familyId="f1" value="m0" onChange={vi.fn()} />);
     await userEvent.setup().click(screen.getByRole("button", { name: "Switch person" }));
     expect(screen.getByRole("menuitem", { name: "Alex" })).toBeTruthy();
-    expect(screen.getByRole("menuitem", { name: "Sam" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Sam Lopez" })).toBeTruthy();
   });
 
   it("on a chip that cannot switch", () => {
@@ -32,6 +32,9 @@ describe("people chips read each name once", () => {
   it("on the filter chips and in their overflow menu", async () => {
     mount(<MemberFilterChips members={people} familyId="f1" value="all" onChange={vi.fn()} />);
     expect(screen.getByRole("button", { name: "Alex" })).toBeTruthy();
+    // Both chips read "Sam" on screen; the full names tell them apart.
+    expect(screen.getByRole("button", { name: "Sam Lopez" }).textContent).toMatch(/Sam$/);
+    expect(screen.getByRole("button", { name: "Sam Cruz" })).toBeTruthy();
     await userEvent.setup().click(screen.getByRole("button", { name: /more people/ }));
     expect(screen.getByRole("menuitem", { name: "Noor" })).toBeTruthy();
   });

@@ -176,6 +176,8 @@ export function MemberFilterChips({
             key={m.id}
             type="button"
             aria-pressed={active}
+            // The chip shows only the first name, which two people may share.
+            aria-label={m.display_name}
             onClick={() => onChange(m.id)}
             className={chipCls(active)}
           >
