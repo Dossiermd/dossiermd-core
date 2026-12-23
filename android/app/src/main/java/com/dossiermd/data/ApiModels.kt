@@ -2568,7 +2568,7 @@ data class MemberLinkOut(
     val status: String, // pending | confirmed | removed
     val a_family_id: String,
     val a_member_id: String,
-    val a_member_name: String,
+    val a_member_name: String = "",
     val b_family_id: String,
     val b_member_id: String? = null,
     val b_member_name: String? = null,
@@ -6307,7 +6307,7 @@ data class SigninLinkExchangeRequest(
     val email: String? = null,
     val code: String? = null,
 )
-data class AttemptGrantOut(val attempt_grant: String, val expires_in: Int)
+data class AttemptGrantOut(val attempt_grant: String, val expires_in: Int = 300)
 data class PasskeyRegisterBeginRequest(
     val current_password: String,
     val totp_code: String? = null,
