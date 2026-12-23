@@ -20,7 +20,7 @@ vi.mock("@/components/DocumentRow", () => ({ DocumentRow: () => null }));
 vi.mock("@/lib/dicom", () => ({
   isViewableImageSlice: () => true,
   renderDicomToPng: vi.fn(async (buf: ArrayBuffer) =>
-    new TextDecoder().decode(buf).endsWith("DICMok") ? "data:image/png;base64,AA==" : null,
+    new TextDecoder().decode(buf).endsWith("DICMok") ? new Blob(["png"], { type: "image/png" }) : null,
   ),
 }));
 

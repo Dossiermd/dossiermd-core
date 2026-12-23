@@ -105,6 +105,8 @@ struct BackgroundExports: View {
     // so the prompt can quote it. The job IS the presentation state: clearing it closes the
     // prompt and nothing is queued.
     @State private var confirmJob: ExportJobOut?
+    /// The exports being downloaded or waiting for their share sheet: a second tap starts nothing.
+    @State private var downloading: Set<String> = []
 
     var body: some View {
         let jobs = jobsState.value ?? []
@@ -236,11 +238,15 @@ struct BackgroundExports: View {
 
     @MainActor
     private func downloadJob(_ job: ExportJobOut) {
+        guard downloading.insert(job.id).inserted else { return }
+        // Each download has its own file, so an earlier one's cleanup can't delete it.
+        let fileId = UUID().uuidString
         Task {
+            defer { downloading.remove(job.id) }
             do {
                 try await recentAuth.run(.job(familyId,job.id),repo:repo,returnFocus:{returnFocus=job.id;keyboardReturnFocus=job.id}) { token,captured,valid in
                     guard case .job(let family,let jobId)=captured else{throw RecentAuthCancelled()}
-                    try await downloadZip(fileId: job.id, format: .zip,tokens:repo.tokens,ownerValid:valid){
+                    try await downloadZip(fileId: fileId, format: .zip,tokens:repo.tokens,ownerValid:valid){
                         try await repo.api.downloadExportJob(family,jobId,stepUpToken:token)
                     }
                 }
