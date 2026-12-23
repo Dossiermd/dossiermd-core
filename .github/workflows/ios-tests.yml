@@ -140,8 +140,8 @@ jobs:
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER=
 
       # When a test crashes or runs out of time, Xcode replaces that simulator's test process and can
-      # drop the classes it had already queued there, without a word. Those get one run of their own,
-      # merged into the results. A test that failed is not run again.
+      # drop the classes it had already queued there, without a word. Those get one run of their own;
+      # the next step merges its results. A test that failed is not run again.
       - name: Run the tests that were left out
         if: ${{ !cancelled() }}
         working-directory: ios
@@ -157,7 +157,7 @@ jobs:
           echo "Left out:"; cat left-out.txt
           only=()
           while read -r test; do only+=("-only-testing:$test"); done < left-out.txt
-          # A failing test is reported by the next step, from the merged results.
+          # A failing test is reported by the next step.
           xcodebuild test-without-building \
             -project DossierMD.xcodeproj \
             -scheme DossierMD \
@@ -173,9 +173,6 @@ jobs:
             -resultBundlePath LeftOut.xcresult \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
             2>&1 | tee left-out.log | tail -60 || true
-          xcrun xcresulttool merge UnitTests.xcresult LeftOut.xcresult --output-path Merged.xcresult
-          rm -rf UnitTests.xcresult LeftOut.xcresult
-          mv Merged.xcresult UnitTests.xcresult
 
       - name: Check the test counts and summarise
         if: ${{ !cancelled() }}
@@ -184,6 +181,12 @@ jobs:
           if [ ! -d UnitTests.xcresult ]; then
             echo "No test result bundle (the build or the test launch failed)."
             exit 1
+          fi
+          # Merged here, so a second run that was stopped at its time limit still counts for what it ran.
+          if [ -d LeftOut.xcresult ] &&
+            xcrun xcresulttool merge UnitTests.xcresult LeftOut.xcresult --output-path Merged.xcresult; then
+            rm -rf UnitTests.xcresult LeftOut.xcresult
+            mv Merged.xcresult UnitTests.xcresult
           fi
           xcrun xcresulttool get test-results summary --path UnitTests.xcresult > unit-test-summary.json
           xcrun xcresulttool get test-results tests --path UnitTests.xcresult > unit-test-results.json
@@ -229,5 +232,6 @@ jobs:
             ios/unit-test-report.md
             ios/coverage.txt
             ios/UnitTests.xcresult
+            ios/LeftOut.xcresult
           if-no-files-found: ignore
           retention-days: 14
