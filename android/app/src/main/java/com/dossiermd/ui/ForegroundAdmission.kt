@@ -30,8 +30,8 @@ fun foregroundJobMessage(code: String?): String? =
 
 /** The copy for a FAILED background export, backup or import row. The server stores a
  *  fixed value (`export_failed`, `kms_busy`, `zip_busy`, `policy_denied`,
- *  `export_authorization_changed`, `recovery_cancelled`, and for an import `archive_invalid`,
- *  `archive_unsupported` or a quota code); anything else (an older row's exception
+ *  `export_authorization_changed`, `recovery_cancelled`, `export_too_large`, and for an import `archive_invalid`,
+ *  `archive_unsupported`, `archive_too_large`, `archive_source_gone` or a quota code); anything else (an older row's exception
  *  text, or no value) reads as one fixed sentence. The stored value itself is never rendered.
  *  An older server stored the build-busy sentence instead of `zip_busy`; it reads
  *  as the same busy copy.
@@ -43,6 +43,9 @@ const val EXPORT_JOB_RECOVERY_CANCELLED_MESSAGE = "Cancelled during a service re
 const val EXPORT_JOB_ARCHIVE_INVALID_MESSAGE = "This archive couldn't be read. Export a new archive and try again."
 const val EXPORT_JOB_ARCHIVE_UNSUPPORTED_MESSAGE =
     "This isn't an archive this version of DossierMD can import. Check you chose a DossierMD archive."
+const val EXPORT_JOB_ARCHIVE_TOO_LARGE_MESSAGE = "This archive is too large to import here. Ask your operator to raise the limit."
+const val EXPORT_JOB_SOURCE_GONE_MESSAGE = "The uploaded archive is no longer available. Upload it again."
+const val EXPORT_JOB_TOO_LARGE_MESSAGE = "This is too large to prepare in the background. Download it directly, or ask your operator to raise the limit."
 
 fun exportJobErrorMessage(error: String?): String =
     foregroundJobMessage(error) ?: policyDeniedMessage(error) ?: when (error) {
@@ -51,6 +54,9 @@ fun exportJobErrorMessage(error: String?): String =
         "recovery_cancelled" -> EXPORT_JOB_RECOVERY_CANCELLED_MESSAGE
         "archive_invalid" -> EXPORT_JOB_ARCHIVE_INVALID_MESSAGE
         "archive_unsupported" -> EXPORT_JOB_ARCHIVE_UNSUPPORTED_MESSAGE
+        "archive_too_large" -> EXPORT_JOB_ARCHIVE_TOO_LARGE_MESSAGE
+        "archive_source_gone" -> EXPORT_JOB_SOURCE_GONE_MESSAGE
+        "export_too_large" -> EXPORT_JOB_TOO_LARGE_MESSAGE
         // Only the quota refusals an import can raise (QuotaMessages.kt holds the sentences).
         "member_limit_reached" -> MEMBER_LIMIT_MESSAGE
         "storage_limit_reached" -> STORAGE_LIMIT_MESSAGE

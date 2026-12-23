@@ -135,7 +135,7 @@ from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.security.rls import grant_session_rls_family
 from app.security.tno_metadata import hydrate_member_names_with_cipher
-from app.services.archive_import import InvalidPeriodArchive, UnsupportedArchive
+from app.services.archive_import import ArchiveTooLarge, InvalidPeriodArchive, UnsupportedArchive
 from app.services.blob_codec import compress_blob, decompress_blob
 from app.services.care_team import provider_payload, provider_record_ids, provider_roles
 from app.services.dose_schedule import (
@@ -3201,7 +3201,7 @@ def read_archive_member(z: zipfile.ZipFile, member: str | zipfile.ZipInfo) -> by
         while chunk := stream.read(_MEMBER_CHUNK):
             out += chunk
             if len(out) > cap:
-                raise ValueError("archive is too large when decompressed")
+                raise ArchiveTooLarge()
     return bytes(out)
 
 
@@ -3227,7 +3227,7 @@ def _spool_imported_files(z: zipfile.ZipFile, spool: Any) -> dict[str, tuple[int
                 spool.write(chunk)
                 size = spool.tell() - offset
                 if size > cap or total + size > total_cap:
-                    raise ValueError("archive is too large when decompressed")
+                    raise ArchiveTooLarge()
         total += spool.tell() - offset
         files[info.filename] = (offset, spool.tell() - offset)
     return files
@@ -3266,7 +3266,7 @@ def validate_archive_sizes(z: zipfile.ZipFile) -> None:
             raise ValueError("archive uses an unsupported compression method")
         _total += _info.file_size
         if _info.file_size > _cap or _total > _total_cap:
-            raise ValueError("archive is too large when decompressed")
+            raise ArchiveTooLarge()
 
 
 @dataclass

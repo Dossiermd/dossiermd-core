@@ -213,6 +213,7 @@ data class WorkoutDraftData(
     val day: String,
     val live: Boolean = false,
     val startedAtMs: Long = 0L,
+    val finishedAtMs: Long? = null,
     val title: String = "",
     val activity: String = "strength_training",
     val notes: String = "",

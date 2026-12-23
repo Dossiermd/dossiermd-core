@@ -16,7 +16,7 @@ job by [aad_context], and opened only through the crypto boundary for a download
 key (erasure) leaves it unreadable; rotating the key retires it. It is also bounded: a short TTL
 ([expires_at]), **authenticated-only** download (no public token), explicit deletion, and a
 nightly prune. An artifact stored by an earlier release is readable until it is pruned. The
-whole artifact is sealed in memory in one piece (at most 2 GiB, or just under 1 GiB in
+whole artifact is sealed in memory in one piece (at most 2 GiB, or just under 512 MiB in
 the database, and twice its size in memory while it is sealed or opened); a streaming form for
 very large exports is not built. The other columns here are Tier-0 job metadata.
 """

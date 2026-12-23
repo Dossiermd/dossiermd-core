@@ -231,6 +231,10 @@ export function AddWorkoutDialog({
   const [startedAtMs, setStartedAtMs] = useState<number | null>(() =>
     liveMode ? (draft?.startedAtMs ?? Date.now()) : null,
   );
+  // When a live workout was first finished, once its save was refused: the corrected one keeps that
+  // end. TWIN: Android WorkoutEditorDialog / iOS WorkoutEditor.
+  const [finishedAtMs, setFinishedAtMs] = useState<number | null>(draft?.finishedAtMs ?? null);
+  const finishRef = useRef<number | null>(null);
   const [nowMs, setNowMs] = useState(0);
   useEffect(() => {
     if (!open || !liveMode || startedAtMs === null) return;
@@ -395,6 +399,7 @@ export function AddWorkoutDialog({
     clearWrites();
     setDismissedHints(new Set());
     setStartedAtMs(liveMode ? (draft?.startedAtMs ?? Date.now()) : null);
+    setFinishedAtMs(draft?.finishedAtMs ?? null);
     ownsDraftRef.current = !!draft;
     setStartedFor(pageOwner);
     setFavs(getFavExercises(familyId));
@@ -417,6 +422,7 @@ export function AddWorkoutDialog({
       memberId,
       loggedOn,
       startedAtMs,
+      finishedAtMs,
       activity,
       title,
       notes,
@@ -426,7 +432,7 @@ export function AddWorkoutDialog({
       routineId: fromRoutine?.id ?? draft?.routineId ?? null,
       savedAt: Date.now(),
     });
-  }, [open, liveMode, dirty, familyId, memberId, loggedOn, startedAtMs, activity, title, notes, studio, instructor, exercises, fromRoutine?.id, draft?.routineId]);
+  }, [open, liveMode, dirty, familyId, memberId, loggedOn, startedAtMs, finishedAtMs, activity, title, notes, studio, instructor, exercises, fromRoutine?.id, draft?.routineId]);
 
   function handleOpenChange(o: boolean) {
     if (o) {
@@ -708,11 +714,16 @@ export function AddWorkoutDialog({
       afterSaved();
     },
   });
+  // Only a refusal: after a lost first answer the draft may be trained on, and ends later.
+  const logRefused = logWrite.phase === "failed";
+  useEffect(() => {
+    if (liveMode && logRefused) setFinishedAtMs(finishRef.current);
+  }, [liveMode, logRefused]);
   /** The summary's Done: freeze the body once. A live workout's attempt carries its draft key. */
   function logWorkout() {
     if (invalidDraft) return;
     // Read the clock afresh: the summary may have stayed open while the computer slept.
-    const atMs = Date.now();
+    const atMs = finishedAtMs ?? Date.now();
     if (liveMode && liveWorkoutSeconds(clockSeconds(atMs), durationText) === null) {
       setNowMs(atMs);
       return;
@@ -720,6 +731,7 @@ export function AddWorkoutDialog({
     const body = buildSessionBody(atMs);
     const live = liveWorkoutKey();
     const owner = ownerFor("workout-sessions");
+    finishRef.current = atMs;
     void logWrite.submit(body, live ? { owner, body, key: live, capturedAtMs: Date.now(), capturedMonoMs: performance.now() } : undefined);
   }
 
@@ -810,7 +822,7 @@ export function AddWorkoutDialog({
   const logErrorId = useId();
   const customErrorId = useId();
   const requirementId = useId();
-  const elapsed = startedAtMs !== null ? Math.max(0, Math.floor((nowMs - startedAtMs) / 1000)) : 0;
+  const elapsed = startedAtMs !== null ? Math.max(0, Math.floor(((finishedAtMs ?? nowMs) - startedAtMs) / 1000)) : 0;
   const setCounts = exercises.map((ex) => ex.sets.length);
   const saveRequirement = invalidDraft
     ? "Correct the highlighted numbers before saving."
@@ -911,6 +923,7 @@ export function AddWorkoutDialog({
                 exercises={exercises}
                 live={liveMode}
                 startedAtMs={startedAtMs}
+                finishedAtMs={finishedAtMs}
                 durationMin={durationMin}
                 realLength={liveMode && elapsed > LIVE_CLOCK_CHECK_SECONDS ? {
                   clockSeconds: elapsed,
@@ -1324,7 +1337,7 @@ export function AddWorkoutDialog({
 
       {/* Collapsed live session → floating pill with the running clock. */}
       {open && minimized && (
-        <MinimizedWorkoutPill startedAtMs={startedAtMs} nowMs={nowMs} onOpen={() => setMinimized(false)} />
+        <MinimizedWorkoutPill startedAtMs={startedAtMs} nowMs={finishedAtMs ?? nowMs} onOpen={() => setMinimized(false)} />
       )}
 
       <ConfirmDialog

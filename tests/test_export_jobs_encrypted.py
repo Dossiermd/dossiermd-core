@@ -636,13 +636,15 @@ async def test_a_tno_family_backup_is_stored_as_built_and_opens_without_a_key(
 async def test_an_upload_over_the_database_limit_is_refused_only_on_the_database_store(
     client, monkeypatch, tmp_path, backend, refused
 ):
-    """One PostgreSQL value is under 1 GiB, so the database store takes less than the others."""
+    """``pg_dump`` writes these bytes in hexadecimal, and the whole row must stay under 1 GiB as
+    text (tried on PostgreSQL 16: 511 MiB dumps and restores, 512 MiB fails the dump), so the
+    database store takes less than the others."""
     token, family_id, _ = await _ctx(client, f"db-limit-{backend}@example.com")
     await _allow_archive_import(family_id)
     if backend == "fs":
         _use_fs(monkeypatch, tmp_path)
-    assert export_jobs.MAX_DB_ARTIFACT_BYTES == 2**30 - 2**20
-    assert export_jobs.max_artifact_bytes() == (2**30 - 2**20 if refused else 2**31 - 1)
+    assert export_jobs.MAX_DB_ARTIFACT_BYTES == 2**29 - 2**20
+    assert export_jobs.max_artifact_bytes() == (2**29 - 2**20 if refused else 2**31 - 1)
     monkeypatch.setattr(export_jobs, "MAX_DB_ARTIFACT_BYTES", 16)
     response = await client.post(
         f"/families/{family_id}/exports/import",
