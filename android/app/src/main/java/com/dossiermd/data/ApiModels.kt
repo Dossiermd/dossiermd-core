@@ -142,11 +142,6 @@ data class BrowserLogoutRequest(
     val target_epoch: Long,
 )
 
-data class BrowserLegacyExchangeRequest(
-    val legacy_refresh_token: String,
-    val request_id: String,
-)
-
 data class SessionErrorDetail(
     val code: String,
     val message: String,

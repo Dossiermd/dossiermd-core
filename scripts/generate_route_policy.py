@@ -603,7 +603,11 @@ def _ingress_sources(review, root):
 
 # Retired link formats whose routes were deleted on purpose; their sealed rows stay as history.
 REMOVED_OWNED_OPERATIONS = frozenset(
-    {OperationKey("GET", "/invitations/lookup"), OperationKey("POST", "/auth/email/verify-link")}
+    {
+        OperationKey("GET", "/invitations/lookup"),
+        OperationKey("POST", "/auth/email/verify-link"),
+        OperationKey("POST", "/auth/legacy-exchange"),
+    }
 )
 
 

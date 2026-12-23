@@ -251,6 +251,11 @@
       "change": "v1:response-field-removed GET /records 200 [].catalog_repair_status",
       "reason": "A released client reads this optional field as absent, which means nothing to correct.",
       "added": "2026-12-23"
+    },
+    {
+      "change": "operation-removed POST /auth/legacy-exchange",
+      "reason": "It turned a sign-in from before server-side sessions into a session, only while an operator had opened a window of at most 30 days. No supported release leaves such a sign-in behind.",
+      "added": "2026-12-23"
     }
   ]
 }

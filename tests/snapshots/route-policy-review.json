@@ -29532,67 +29532,6 @@
     {
       "absence_reasons": [
         [
-          "authentication",
-          "Pre-authentication context or inline opaque-refresh authority; never bearer resource authentication."
-        ],
-        [
-          "family",
-          "No family resource authority."
-        ],
-        [
-          "capability",
-          "No family capability."
-        ],
-        [
-          "feature",
-          "Session security cannot be feature-exempted."
-        ]
-      ],
-      "authentication": [],
-      "authority": {
-        "enforcement": [
-          {
-            "arguments": [],
-            "call_chain": [],
-            "callable": "app.api.browser_sessions.patient_context_guard",
-            "kind": "dependency",
-            "phase": "pre-lookup",
-            "regression_node": "tests/test_browser_route_policy.py::test_browser_admission[user-legacy]"
-          }
-        ],
-        "reason": "Exact realm Origin/CSRF and explicit browser transport precede closed network/global admission and context-first transactions. No resource access authority.",
-        "role": null,
-        "scope": null,
-        "subject_rule": "Context secret is purpose-hashed per realm; epochs fence state changes. Browser refresh credentials never authenticate resources."
-      },
-      "capability": null,
-      "cost": [
-        "bounded-db"
-      ],
-      "endpoint": "app.api.browser_sessions.patient_legacy_exchange",
-      "exposure": "public",
-      "family_source": "none",
-      "feature_actions": [],
-      "key": {
-        "method": "POST",
-        "path": "/auth/legacy-exchange"
-      },
-      "legacy_cost_debt": null,
-      "limiter_ids": [
-        "browser.user.network",
-        "anonymous.global"
-      ],
-      "overlap_reasons": [],
-      "payload_bounds": [],
-      "realm": "patient-session",
-      "session_adapter": {
-        "operation": "legacy-exchange",
-        "realm": "user"
-      }
-    },
-    {
-      "absence_reasons": [
-        [
           "family",
           "No patient family authority or medical family binding is granted by this operation. Any user, ticket or challenge subject is described in subject_rule."
         ],

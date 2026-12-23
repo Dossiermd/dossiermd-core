@@ -169,11 +169,6 @@ struct BrowserLogoutRequest: Codable, Hashable {
     var target_epoch: Int64
 }
 
-struct BrowserLegacyExchangeRequest: Codable, Hashable {
-    var legacy_refresh_token: String
-    var request_id: String
-}
-
 struct SessionErrorDetail: Codable, Hashable {
     var code: String
     var message: String

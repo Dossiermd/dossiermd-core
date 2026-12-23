@@ -32,7 +32,6 @@ from app.models.audit import ActorType, AuditAction
 from app.models.auth_session import (
     AuthSession,
     BrowserAuthContext,
-    LegacyRefreshExchange,
     RefreshCredential,
     TotpUsedStep,
 )
@@ -82,13 +81,11 @@ def session_policy(settings: Settings, realm: TokenRealm) -> SessionPolicy:
 
 async def validate_session_startup(session: AsyncSession, settings: Settings) -> None:
     """Enforce is a rollback floor. Prepare cannot serve a deployment that
-    has an issuance cutoff configured or holds any opaque session, revoked or not.
+    has holds any opaque session, revoked or not.
     Read-only: it repairs nothing and runs before readiness."""
     if settings.session_mode != "prepare":
         return
-    if settings.legacy_issuance_cutoff is not None or await session.scalar(
-        select(exists().where(AuthSession.id.is_not(None)))
-    ):
+    if await session.scalar(select(exists().where(AuthSession.id.is_not(None)))):
         raise ValueError("prepare cannot serve enforced authentication state")
 
 
@@ -393,22 +390,11 @@ async def _revoke_chains_locked(
             .execution_options(populate_existing=True)
         )
     ).all()
-    legacy = (
-        await session.scalars(
-            select(LegacyRefreshExchange)
-            .where(LegacyRefreshExchange.session_id.in_(ids))
-            .order_by(LegacyRefreshExchange.id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-    ).all()
     for chain in chains:
         if chain.revoked_at is None:
             chain.revoked_at, chain.revocation_reason = now, reason
     for credential in credentials:
         credential.retry_envelope = None
-    for exchange in legacy:
-        exchange.retry_envelope = None
 
 
 async def _device_chains_locked(session: AsyncSession, device_id: UUID) -> list[AuthSession]:
@@ -465,7 +451,6 @@ async def _revoke_device_locked(
         .where(UserDevice.id == device.id)
         .values(
             auth_epoch=UserDevice.auth_epoch + 1,
-            legacy_refresh_allowed=False,
             revoked_at=now,
             **seen,
         )
@@ -505,14 +490,13 @@ class LockedUserSessions:
     devices: tuple[UserDevice, ...] = field(repr=False)
     sessions: tuple[AuthSession, ...] = field(repr=False)
     credentials: tuple[RefreshCredential, ...] = field(repr=False)
-    legacy_exchanges: tuple[LegacyRefreshExchange, ...] = field(repr=False)
 
 
 async def lock_user_session_state_locked(
     session: AsyncSession, *, user: User
 ) -> LockedUserSessions:
-    """The account is already locked. Lock its devices, sessions, refresh credentials and
-    legacy exchanges, each table in ascending UUID order, with fresh reads and no writes.
+    """The account is already locked. Lock its devices, sessions and refresh
+    credentials, each table in ascending UUID order, with fresh reads and no writes.
 
     The held account lock keeps a new caller-owned chain from appearing between this
     phase and the sweep that applies it, so a later step (reset's final credential check)
@@ -537,24 +521,12 @@ async def lock_user_session_state_locked(
         devices = await locked(UserDevice, UserDevice.user_id == user.id)
         chains = await locked(AuthSession, AuthSession.user_id == user.id)
         chain_ids = [row.id for row in chains]
-        device_ids = [row.id for row in devices]
         credentials = (
             await locked(RefreshCredential, RefreshCredential.session_id.in_(chain_ids))
             if chain_ids
             else ()
         )
-        legacy = (
-            await locked(
-                LegacyRefreshExchange,
-                or_(
-                    LegacyRefreshExchange.session_id.in_(chain_ids),
-                    LegacyRefreshExchange.device_id.in_(device_ids),
-                ),
-            )
-            if chain_ids or device_ids
-            else ()
-        )
-    return LockedUserSessions(user.id, devices, chains, credentials, legacy)
+    return LockedUserSessions(user.id, devices, chains, credentials)
 
 
 async def revoke_user_sessions_locked(
@@ -569,7 +541,7 @@ async def revoke_user_sessions_locked(
     """Retire every chain of a freshly locked account and advance its version exactly once.
 
     Operates on ``user`` as locked by the caller and never rereads it. Other devices
-    advance their epoch, lose legacy eligibility and are signed out immediately. The
+    advance their epoch and are signed out immediately. The
     replacement device's chains are retired too, but its single epoch advance belongs to
     the following ``create_session_locked``. Flush only: the caller commits, and any
     failure rolls back the version, epochs and retirements with the rest of its work.
@@ -589,7 +561,6 @@ async def revoke_user_sessions_locked(
                 .where(UserDevice.id == device.id)
                 .values(
                     auth_epoch=UserDevice.auth_epoch + 1,
-                    legacy_refresh_allowed=False,
                     revoked_at=_cut_at(device, now),
                 )
                 .execution_options(synchronize_session=False)
@@ -599,8 +570,6 @@ async def revoke_user_sessions_locked(
                 chain.revoked_at, chain.revocation_reason = now, reason
         for credential in locked.credentials:
             credential.retry_envelope = None
-        for exchange in locked.legacy_exchanges:
-            exchange.retry_envelope = None
         for chain in locked.sessions:
             chain.change_envelope = None
         user.token_version = user.token_version + 1
@@ -678,8 +647,8 @@ async def logout_from_refresh(
 ) -> bool:
     """A consumed ancestor grants revocation only, without access or rotation.
 
-    Revokes the whole device (its epoch advances once, legacy eligibility burns, every
-    retry envelope clears) and commits the logout audit with it. Returns whether anything
+    Revokes the whole device (its epoch advances once, every retry
+    envelope clears) and commits the logout audit with it. Returns whether anything
     was revoked; an unknown or already-dead credential changes nothing and says nothing.
     """
     __tracebackhide__ = True
@@ -759,7 +728,6 @@ async def _create_locked(
                 .where(UserDevice.id == device.id)
                 .values(
                     auth_epoch=UserDevice.auth_epoch + 1,
-                    legacy_refresh_allowed=False,
                     revoked_at=None,
                     last_seen_at=now,
                 )
@@ -791,7 +759,6 @@ async def _create_locked(
         browser_epoch=context.epoch if context else None,
         created_at=created_at,
         absolute_expires_at=absolute,
-        last_refreshed_at=now,
         idle_expires_at=min(absolute, now + timedelta(seconds=policy.idle_seconds)),
         current_generation=0,
     )
@@ -1372,8 +1339,7 @@ async def record_reuse_locked(session: AsyncSession, chain: AuthSession, now: da
     """Audit a reuse revocation once and, for a patient (never the shared demo account),
     commit its account notice with it.
 
-    Used by opaque and legacy reuse alike (event key ``refresh_reuse:<sid>``). The notice
-    row has no family FK, so this never waits on family erasure under the authority
+    The notice (event key ``refresh_reuse:<sid>``) has no family FK, so this never waits on family erasure under the authority
     locks; ``reuse_alerted_at`` is set with the durable intent, not with delivery. The
     operator realm keeps its separate sink and marks the chain only after it succeeds.
     """
@@ -1570,18 +1536,6 @@ async def _rotate_locked(
                 operation_hash,
             ]
         return _result(chain, raw)
-    if current.generation == 0:
-        exchanges = (
-            await session.scalars(
-                select(LegacyRefreshExchange)
-                .where(LegacyRefreshExchange.session_id == chain.id)
-                .order_by(LegacyRefreshExchange.id)
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            )
-        ).all()
-        if any(operation_hash in exchange.accepted_request_id_hashes for exchange in exchanges):
-            return _result(chain, presented)
     predecessor = by_generation.get(current.generation - 1)
     if (
         predecessor
@@ -1610,11 +1564,6 @@ async def _rotate_locked(
     if predecessor:
         predecessor.retry_envelope = None
     if current.generation == 0:
-        await session.execute(
-            update(LegacyRefreshExchange)
-            .where(LegacyRefreshExchange.session_id == chain.id)
-            .values(retry_envelope=None)
-        )
         # The device holds this session: the change that issued it needs no recovery.
         await session.execute(
             update(AuthSession)
@@ -1623,7 +1572,6 @@ async def _rotate_locked(
             .execution_options(synchronize_session=False)
         )
     chain.current_generation = successor.generation
-    chain.last_refreshed_at = now
     chain.idle_expires_at = min(
         _utc(chain.absolute_expires_at), now + timedelta(seconds=policy.idle_seconds)
     )
@@ -1901,26 +1849,6 @@ async def _prune_chain(
         else:
             credential.retry_envelope = None
         changed += 1
-    legacy_filter = LegacyRefreshExchange.session_id == chain.id
-    if not remove_chain:
-        legacy_filter &= LegacyRefreshExchange.retry_envelope.is_not(None)
-    legacy = list(
-        (
-            await session.scalars(
-                select(LegacyRefreshExchange)
-                .where(legacy_filter)
-                .order_by(LegacyRefreshExchange.id)
-                .limit(budget - changed)
-                .with_for_update(skip_locked=True)
-                .execution_options(populate_existing=True)
-            )
-        ).all()
-    )
-    for exchange in legacy:
-        exchange.retry_envelope = None
-        if remove_chain:
-            exchange.session_id = None
-        changed += 1
     if chain.change_envelope is not None and changed < budget and _change_closed(chain, now):
         chain.change_envelope = None
         changed += 1
@@ -1929,10 +1857,7 @@ async def _prune_chain(
         has_credentials = await session.scalar(
             select(exists().where(RefreshCredential.session_id == chain.id))
         )
-        has_legacy = await session.scalar(
-            select(exists().where(LegacyRefreshExchange.session_id == chain.id))
-        )
-        if not has_credentials and not has_legacy:
+        if not has_credentials:
             await session.delete(chain)
             changed += 1
     return changed
@@ -1943,7 +1868,7 @@ async def prune(
 ) -> int:
     """Change/delete at most `batch` rows; caller commits. No dormant scheduler hook.
 
-    Drain children before deleting their parent, including SET NULL legacy refs, so
+    Drain children before deleting their parent, so
     cascades cannot exceed the budget. Every lock skips contention; a failed
     candidate releases its partial locks via SAVEPOINT before another is considered.
     """
@@ -1997,19 +1922,11 @@ async def prune(
     )
     proof = valid & (AuthSession.realm == "user") & (AuthSession.transport == "native")
     expired = or_(AuthSession.idle_expires_at <= now, AuthSession.absolute_expires_at <= now)
-    transient = or_(
-        exists(
-            select(RefreshCredential.id).where(
-                RefreshCredential.session_id == AuthSession.id,
-                RefreshCredential.retry_envelope.is_not(None),
-            )
-        ),
-        exists(
-            select(LegacyRefreshExchange.id).where(
-                LegacyRefreshExchange.session_id == AuthSession.id,
-                LegacyRefreshExchange.retry_envelope.is_not(None),
-            )
-        ),
+    transient = exists(
+        select(RefreshCredential.id).where(
+            RefreshCredential.session_id == AuthSession.id,
+            RefreshCredential.retry_envelope.is_not(None),
+        )
     )
     obsolete = exists(
         select(RefreshCredential.id).where(
@@ -2052,53 +1969,6 @@ async def prune(
                     count += changed
             except _PruneBusy:
                 continue
-        # Legacy sources have independent expiry, including SET NULL tombstones.
-        sources = (
-            await session.execute(
-                select(LegacyRefreshExchange.id, LegacyRefreshExchange.session_id)
-                .where(
-                    or_(
-                        LegacyRefreshExchange.source_expires_at <= now,
-                        LegacyRefreshExchange.session_id.is_(None)
-                        & LegacyRefreshExchange.retry_envelope.is_not(None),
-                    )
-                )
-                .order_by(LegacyRefreshExchange.id)
-                .limit(batch - count)
-            )
-        ).all()
-        for source in sources:
-            try:
-                async with session.begin_nested():
-                    if source.session_id:
-                        source_locator = (
-                            await session.execute(
-                                select(
-                                    AuthSession.id,
-                                    AuthSession.realm,
-                                    AuthSession.user_id,
-                                    AuthSession.admin_user_id,
-                                    AuthSession.device_id,
-                                    AuthSession.browser_context_id,
-                                ).where(AuthSession.id == source.session_id)
-                            )
-                        ).one_or_none()
-                        if source_locator is None:
-                            raise _PruneBusy
-                        await _prune_chain_locks(session, source_locator)
-                    row = await _prune_lock(
-                        session, LegacyRefreshExchange, LegacyRefreshExchange.id == source.id
-                    )
-                    if _utc(row.source_expires_at) <= now:
-                        await session.delete(row)
-                    elif row.session_id is None and row.retry_envelope is not None:
-                        row.retry_envelope = None
-                    else:
-                        raise _PruneBusy
-                    await session.flush()
-                    count += 1
-            except _PruneBusy:
-                continue
         contexts = list(
             (
                 await session.scalars(
@@ -2131,30 +2001,9 @@ async def prune(
                     )
                     if dependent is not None or _utc(context_row.expires_at) > now:
                         raise _PruneBusy
-                    legacy_refs = list(
-                        (
-                            await session.scalars(
-                                select(LegacyRefreshExchange)
-                                .where(LegacyRefreshExchange.browser_context_id == context_id)
-                                .order_by(LegacyRefreshExchange.id)
-                                .limit(batch - count)
-                                .with_for_update(skip_locked=True)
-                                .execution_options(populate_existing=True)
-                            )
-                        ).all()
-                    )
-                    for exchange in legacy_refs:
-                        exchange.browser_context_id = None
-                        count += 1
+                    await session.delete(context_row)
                     await session.flush()
-                    if count < batch and not await session.scalar(
-                        select(
-                            exists().where(LegacyRefreshExchange.browser_context_id == context_id)
-                        )
-                    ):
-                        await session.delete(context_row)
-                        await session.flush()
-                        count += 1
+                    count += 1
             except _PruneBusy:
                 continue
         steps = (

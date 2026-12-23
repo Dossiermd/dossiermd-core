@@ -233,7 +233,6 @@ export function registerSessionBoundaryCases(realm: "user" | "admin") {
         headers: { Origin: c.origin, "X-Session-Transport": "browser", "X-DossierMD-CSRF": "1" }, data: { action: "read" },
       });
       expect(status).toBe(400);
-      expect(await c.refusalStatus("/admin/auth/legacy-exchange", { method: "POST", data: {} })).toBe(404);
       expect((await c.control.readSafeState()).rotationCount).toBe(before.rotationCount);
     }, () => c.dispose());
   });

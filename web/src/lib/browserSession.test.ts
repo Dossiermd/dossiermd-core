@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { newBrowserOperationId, parseAuthMessage, takeLegacyTokens } from "@dossiermd/shared/browserSession";
+import { newBrowserOperationId, parseAuthMessage, clearStoredTokens } from "@dossiermd/shared/browserSession";
 import { access, CONTEXT, json, refusal, sessionHarness } from "./browserSession.testSupport";
 import { createAdminBrowserSession } from "../../../admin/src/lib/browserSession";
 import { deferred } from "./browserSession.fixtures";
@@ -116,13 +116,10 @@ it("both realms isolate named channels, browser events and storage records in on
   }
 });
 
-it("deletes and allowlists historical patient tokens, and discards admin authority", () => {
-  localStorage.setItem("mm-tokens", JSON.stringify({ access_token: "old-access", refresh_token: "old-refresh", recovery_code: "old-recovery" }));
-  expect(takeLegacyTokens(localStorage, "user")).toEqual({ refresh_token: "old-refresh" });
-  expect(localStorage.getItem("mm-tokens")).toBeNull();
-  localStorage.setItem("mm_admin_access", "old-access"); localStorage.setItem("mm_admin_refresh", "old-refresh");
-  expect(takeLegacyTokens(localStorage, "admin")).toBeNull();
-  expect(localStorage.getItem("mm_admin_refresh")).toBeNull();
+it.each([["user", ["mm-tokens"]], ["admin", ["mm_admin_access", "mm_admin_refresh"]]] as const)("deletes the %s credentials older builds stored", (realm, names) => {
+  for (const name of names) localStorage.setItem(name, "old-credential");
+  clearStoredTokens(localStorage, realm);
+  for (const name of names) expect(localStorage.getItem(name)).toBeNull();
 });
 it("generates canonical 32-byte IDs and rejects untrusted messages", () => {
   const id = newBrowserOperationId(); expect(/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(id)).toBe(true);
@@ -130,82 +127,6 @@ it("generates canonical 32-byte IDs and rejects untrusted messages", () => {
   expect(parseAuthMessage({ realm: "admin", refresh_token: "synthetic" })).toBeNull();
 });
 
-it("simultaneous captured legacy values adopt the first cookie without reserving twice", async () => {
-  const h = sessionHarness(); h.noCookie(); h.session.dispose();
-  const make = () => { h.storage.setItem("mm-tokens", JSON.stringify({ refresh_token: "legacy" })); return h.make(); };
-  const a = make(); const b = make();
-  await Promise.all([a.bootstrap(), b.bootstrap()]);
-  expect(h.count("legacy-exchange")).toBe(1);
-  expect(h.sent.filter((r) => r.body.action === "begin_signin")).toHaveLength(1);
-  expect(a.snapshot()?.session_id).toBe(b.snapshot()?.session_id); expect(a.snapshot()).not.toBeNull();
-  expect(h.boundaryCount).toBe(0); a.dispose(); b.dispose();
-});
-it("adopts a healthy cookie even with a captured legacy candidate", async () => {
-  const h = sessionHarness(); h.session.dispose();
-  h.storage.setItem("mm-tokens", JSON.stringify({ refresh_token: "legacy" })); const a = h.make();
-  await a.bootstrap(); expect(h.count("legacy-exchange")).toBe(0);
-  expect(h.sent.some((r) => r.body.action === "begin_signin")).toBe(false); a.dispose();
-});
-it("retries a matching migration with exactly the same begin/exchange IDs after lost responses", async () => {
-  const h = sessionHarness(); h.noCookie(); h.session.dispose();
-  h.storage.setItem("mm-tokens", JSON.stringify({ refresh_token: "legacy" })); const a = h.make();
-  // context read, cookie failure, reservation, exchange response lost before cookie application
-  h.queue(json({ context_id: CONTEXT, epoch: 2 })); h.queue(refusal());
-  h.queue(json({ context_id: CONTEXT, epoch: 2 })); h.queue(json({ context_id: CONTEXT, epoch: 3 })); h.queue(() => Promise.reject(new TypeError("offline")));
-  await a.bootstrap(); const signin = h.pending("signin"); const exchange = h.pending("refresh");
-  expect(signin.reason).toBe("migration"); expect(exchange.session_id).toBeNull();
-  h.storage.setItem("mm-tokens", JSON.stringify({ refresh_token: "legacy" })); const b = h.make();
-  h.queue(json({ context_id: CONTEXT, epoch: 3 })); h.queue(refusal()); h.queue(json(access(0)));
-  await b.bootstrap(); expect(b.snapshot()).not.toBeNull();
-  expect(h.sent.filter((r) => r.path.endsWith("legacy-exchange")).map((r) => r.body.request_id)).toEqual([exchange.request_id, exchange.request_id]);
-  expect(h.sent.filter((r) => r.body.action === "begin_signin")).toHaveLength(1);
-  a.dispose(); b.dispose();
-});
-it("a transient cookie probe cannot authorize legacy reservation", async () => {
-  const h = sessionHarness(); h.session.dispose(); h.noCookie();
-  h.storage.setItem("mm-tokens", JSON.stringify({ refresh_token: "legacy" })); const a = h.make();
-  h.queue(json({ context_id: CONTEXT, epoch: 2 })); h.queue(refusal(503)); await a.bootstrap();
-  expect(h.sent.some((r) => r.body.action === "begin_signin")).toBe(false); expect(h.boundaryCount).toBe(0); a.dispose();
-});
-
-it("a non-holder can probe first, then adopts the holder's migration without a draft boundary", async () => {
-  const h = sessionHarness(); h.noCookie(); h.session.dispose();
-  const follower = h.make(); await follower.bootstrap(); expect(follower.snapshot()).toBeNull();
-  h.storage.setItem("mm-tokens", JSON.stringify({ refresh_token: "legacy" })); const holder = h.make();
-  await holder.bootstrap(); await follower.bootstrap();
-  expect(follower.snapshot()?.session_id).toBe(holder.snapshot()?.session_id);
-  expect(h.sent.filter((r) => r.body.action === "begin_signin")).toHaveLength(1);
-  expect(h.boundaryCount).toBe(0); holder.dispose(); follower.dispose();
-});
-it("a first-cookie crash without an in-memory legacy copy cannot reserve over pending migration", async () => {
-  const h = sessionHarness(); h.noCookie(); h.session.dispose();
-  h.storage.setItem("mm-tokens", JSON.stringify({ refresh_token: "legacy" })); const a = h.make();
-  h.queue(json({ context_id: CONTEXT, epoch: 2 })); h.queue(refusal()); h.queue(json({ context_id: CONTEXT, epoch: 2 }));
-  h.queue(json({ context_id: CONTEXT, epoch: 3 })); h.queue(() => Promise.reject(new TypeError("lost")));
-  await a.bootstrap(); a.dispose(); const b = h.make();
-  h.queue(json({ context_id: CONTEXT, epoch: 3 })); h.queue(refusal()); await b.bootstrap();
-  expect(b.state()).toBe("migration_unavailable");
-  expect(h.sent.filter((r) => r.body.action === "begin_signin")).toHaveLength(1);
-  expect(h.pending("signin")).not.toBeNull(); b.dispose();
-});
-it("a lost begin response is retried with the same operation before exchange", async () => {
-  const h = sessionHarness(); h.noCookie(); h.session.dispose();
-  h.storage.setItem("mm-tokens", JSON.stringify({ refresh_token: "legacy" })); const a = h.make();
-  h.queue(json({ context_id: CONTEXT, epoch: 2 })); h.queue(refusal()); h.queue(json({ context_id: CONTEXT, epoch: 2 }));
-  h.queue(() => Promise.reject(new TypeError("lost"))); await a.bootstrap();
-  const operation = h.pending("signin").operation_id;
-  h.queue(json({ context_id: CONTEXT, epoch: 2 })); h.queue(refusal()); h.queue(json({ context_id: CONTEXT, epoch: 3 })); h.queue(json(access(0)));
-  await a.bootstrap();
-  expect(a.snapshot()).not.toBeNull();
-  expect(h.sent.filter((r) => r.body.action === "begin_signin").map((r) => r.body.operation_id)).toEqual([operation, operation]); a.dispose();
-});
-it("a stale captured candidate cannot overtake explicit sign-in or logout", async () => {
-  const h = sessionHarness(); h.noCookie(); h.session.dispose();
-  h.storage.setItem("mm-tokens", JSON.stringify({ refresh_token: "legacy" })); const a = h.make();
-  const b = h.make(); b.end(); await a.bootstrap();
-  expect(h.count("legacy-exchange")).toBe(0);
-  expect(h.sent.some((r) => r.body.action === "begin_signin")).toBe(false); a.dispose(); b.dispose();
-});
 it("blocked cookies are detected before sign-in credential issuance", async () => {
   const h = sessionHarness();
   h.queue(json({ context_id: CONTEXT, epoch: 2 })); h.queue(json({ context_id: "33333333-3333-4333-8333-333333333333", epoch: 0 }));

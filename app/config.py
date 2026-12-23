@@ -13,10 +13,9 @@ import hmac
 import logging
 import re
 from dataclasses import dataclass
-from datetime import datetime, timedelta
 from email.utils import parseaddr
 from functools import lru_cache
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -314,9 +313,6 @@ class Settings(BaseSettings):
     auth_admin_issuer: str = "http://localhost:7402"
     auth_user_audience: str = "dossiermd:development:user"
     auth_admin_audience: str = "dossiermd:development:admin"
-    legacy_refresh_until: datetime | None = None
-    legacy_issuance_cutoff: datetime | None = None
-    legacy_regional_keys_attested: bool = False
     browser_user_origins: list[str] = ["http://localhost:7401", "http://127.0.0.1:7401"]
     # ONE origin: the operator console's passkey RP. It must equal
     # admin_console_origin, so a custom console origin also needs this set explicitly.
@@ -345,18 +341,6 @@ class Settings(BaseSettings):
         value = value.strip()
         if value and not re.fullmatch(r"[vV]?[0-9]{1,6}(\.[0-9]{1,6}){0,3}", value, re.ASCII):
             raise ValueError("must be blank or a version such as 1.4.0")
-        return value
-
-    @field_validator("legacy_refresh_until", "legacy_issuance_cutoff", mode="before")
-    @classmethod
-    def _empty_legacy_deadline(cls, value: Any) -> Any:
-        return None if value == "" else value
-
-    @field_validator("legacy_refresh_until", "legacy_issuance_cutoff")
-    @classmethod
-    def _aware_legacy_deadline(cls, value: datetime | None) -> datetime | None:
-        if value is not None and (value.tzinfo is None or value.utcoffset() is None):
-            raise ValueError("DM_LEGACY_REFRESH_UNTIL must include a timezone.")
         return value
 
     @field_validator("browser_user_origins", "browser_admin_origins")
@@ -407,15 +391,6 @@ class Settings(BaseSettings):
             or not all(loopback(o) for o in self.browser_user_origins + self.browser_admin_origins)
         ):
             raise ValueError("Loopback cookies require development and loopback origins.")
-        if self.legacy_refresh_until and not self.legacy_issuance_cutoff:
-            raise ValueError("DM_LEGACY_REFRESH_UNTIL requires DM_LEGACY_ISSUANCE_CUTOFF.")
-        if self.legacy_issuance_cutoff and self.legacy_refresh_until:
-            if (
-                not self.legacy_issuance_cutoff
-                < self.legacy_refresh_until
-                <= self.legacy_issuance_cutoff + timedelta(days=30)
-            ):
-                raise ValueError("Legacy deadline must follow cutoff by at most 30 days.")
         return self
 
     # --- WebAuthn / passkeys ------------------------------------------------

@@ -441,15 +441,6 @@ function loadRound(v: View): Problem[] | null {
       },
     ];
   }
-  if (v.str("DM_LEGACY_REFRESH_UNTIL") && !v.str("DM_LEGACY_ISSUANCE_CUTOFF")) {
-    return [
-      {
-        setting: "DM_LEGACY_REFRESH_UNTIL",
-        reason: "is set without DM_LEGACY_ISSUANCE_CUTOFF.",
-        fix: "Leave both empty on a new installation.",
-      },
-    ];
-  }
   const mode = v.opt("DM_CLIENT_IP_MODE");
   const peerList = v.str(peers).trim() ? v.str(peers).split(",") : [];
   if (mode === "tailnet") {

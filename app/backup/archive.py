@@ -304,9 +304,6 @@ BACKUP_EXCLUDED_TABLES: dict[str, str] = {
     "browser_auth_contexts": (
         "Account authentication state; never restored or exported with family health data."
     ),
-    "legacy_refresh_exchanges": (
-        "Account authentication state; never restored or exported with family health data."
-    ),
     "totp_used_steps": (
         "Account authentication state; never restored or exported with family health data."
     ),

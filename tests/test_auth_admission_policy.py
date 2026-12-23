@@ -59,7 +59,11 @@ OWNED_OPERATIONS = frozenset(
 
 # Terminal refusals of retired token routes among the sealed account-admission operations.
 REMOVED = frozenset(
-    {OperationKey("GET", "/invitations/lookup"), OperationKey("POST", "/auth/email/verify-link")}
+    {
+        OperationKey("GET", "/invitations/lookup"),
+        OperationKey("POST", "/auth/email/verify-link"),
+        OperationKey("POST", "/auth/legacy-exchange"),
+    }
 )
 
 

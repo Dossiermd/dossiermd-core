@@ -443,7 +443,7 @@ function clearTokensIfCurrent(access: string | undefined) {
   if (access !== undefined && browserSession.snapshot()?.access_token === access && !browserSession.changePending()) browserSession.end();
 }
 export function hasSession(): boolean {
-  return browserSession.snapshot() !== null || ["checking", "unverified", "migration_unavailable"].includes(browserSession.state());
+  return browserSession.snapshot() !== null || ["checking", "unverified"].includes(browserSession.state());
 }
 export const bootstrapSession = () => browserSession.bootstrap();
 
