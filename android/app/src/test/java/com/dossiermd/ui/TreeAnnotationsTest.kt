@@ -23,6 +23,13 @@ class TreeAnnotationsTest {
         assertEquals(1, local.assigned); assertEquals(1, merged.assigned)
         assertEquals(0, local.unassigned); assertEquals(0, merged.unassigned)
     }
+    @Test fun oneCodeUnderTwoTitlesIsOneFlag() {
+        val tree = TreeResponse("one", listOf(TreeNode("one", "Alex")))
+        val coded = listOf(record("a", "one", "Breast cancer"), record("b", "one", "Breast cancer (BRCA2 positive)"))
+            .map { it.copy(code_system = "icd10", code = "C50") }
+        val projection = treeAnnotations("home", localAnnotationNodes("home", tree, null), coded + record("c", "one", "Gout"), emptyList())
+        assertEquals(mapOf("one" to 2), projection.counts)
+    }
     @Test fun selfAndNonBloodPartnerKeepOwnRecordedFlagsWithoutRiskInference() {
         val tree = TreeResponse("self", listOf(TreeNode("self", "You", degree = 0), TreeNode("partner", "Partner", relation = "Partner", degree = null)))
         val projection = treeAnnotations("home", localAnnotationNodes("home", tree, null), listOf(record("self-r", "self"), record("partner-r", "partner", "Asthma"), record("not-hereditary", "partner", hereditary = false)), emptyList())
