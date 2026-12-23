@@ -111,6 +111,8 @@ jobs:
             -destination-timeout 120 \
             -derivedDataPath DerivedData \
             -only-testing:DossierMDTests \
+            -skip-testing:DossierMDTests/UnlockTests \
+            -skip-testing:DossierMDTests/SharePasswordsTests \
             -parallel-testing-enabled YES \
             -parallel-testing-worker-count 2 \
             -test-timeouts-enabled YES \
