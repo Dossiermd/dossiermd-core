@@ -28,6 +28,9 @@ export interface GoalContext {
   soloUsers: boolean;
   /** The `email_in` operator flag. */
   emailInEnabled: boolean;
+  /** The `medications` and `labs` flags: each step needs its own page switched on. */
+  medicationsEnabled: boolean;
+  labsEnabled: boolean;
 }
 
 export const GOAL_COPY: Record<GoalId, { title: string; blurb: string }> = {
@@ -69,6 +72,10 @@ export function availableGoals(ctx: GoalContext): GoalId[] {
 
 function stepAllowed(key: FollowUpKey, ctx: GoalContext): boolean {
   switch (key) {
+    case "medication":
+      return ctx.medicationsEnabled;
+    case "lab":
+      return ctx.labsEnabled;
     case "device":
       return ctx.canManage;
     case "invite":

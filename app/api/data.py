@@ -162,10 +162,11 @@ async def _unwrap_admitted(
     family_id: uuid.UUID,
     spool: IO[bytes],
     plain: IO[bytes],
-    passphrase: str,
+    passphrase_header: str,
 ) -> None:
     """Read and validate the header, derive ONCE in the target family's admitted KDF
     lane, then run the bounded framed AES core with the prepared key (zeroed on exit)."""
+    passphrase = archive_crypto.passphrase_from_header(passphrase_header)
     salt = archive_crypto.read_archive_salt(spool)
     with await archive_crypto.prepare_archive_key(
         passphrase, salt, family_id=family_id, family_engine=family_kdf_engine(session)
@@ -342,11 +343,10 @@ async def download_archive(
     passphrase: str | None = Header(
         default=None,
         alias="X-Archive-Passphrase",
-        min_length=8,
-        max_length=256,
         description="Optional: wrap the archive in an Argon2id + AES-256-GCM container so a "
         "leaked file is useless without it. You'll be asked for the same passphrase on import. "
-        "There is no way to recover a forgotten archive passphrase. Sent as a header (never the "
+        "There is no way to recover a forgotten archive passphrase. 8 to 256 characters, sent as "
+        "percent-encoded UTF-8. Sent as a header (never the "
         "URL query) so a self-custody secret can't be co-logged with the request line.",
     ),
     current: CurrentUser = Depends(get_current_user),
@@ -372,6 +372,16 @@ async def download_archive(
     for selected in member_id or []:
         await get_member(session, family_id, selected, allow_missing=True)
     member_scope = set(member_id) if member_id else None
+    # An empty header is refused too: never a plain ZIP for someone who asked for a protected one.
+    if passphrase is not None:
+        try:
+            passphrase = archive_crypto.passphrase_from_header(passphrase)
+        except archive_crypto.ArchivePassphraseError:
+            raise HTTPException(
+                422,
+                "Use a passphrase of 8 to 256 characters, with no tabs, line breaks or "
+                "unknown characters.",
+            ) from None
     async with _export_budget(current, request, redis):
         grant = await admit_bulk_egress(
             session, redis, current, request, family_id, token=step_up_token, kind="archive"
@@ -466,7 +476,8 @@ async def import_archive(
         "(the 409 `archive_already_imported` override).",
     ),
     x_archive_passphrase: str | None = Header(
-        default=None, description="Passphrase if the archive was exported protected."
+        default=None,
+        description="Passphrase if the archive was exported protected, as percent-encoded UTF-8.",
     ),
     current: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
