@@ -62,7 +62,11 @@ object AppLock {
     private fun existingKey(): SecretKey? =
         runCatching { (keyStore().getKey(KEY_ALIAS, null) as? SecretKey) }.getOrNull()
 
-    internal fun keyExistsChecked(): Boolean = keyStore().containsAlias(KEY_ALIAS)
+    /** Throws when the Keystore cannot say, so the lock counts as armed ([TokenStore.lockArmed]). */
+    internal fun keyExistsChecked(): Boolean = com.dossiermd.data.offline.deviceKeyPresent(
+        aliasPresent = { keyStore().containsAlias(KEY_ALIAS) },
+        read = { keyStore().getKey(KEY_ALIAS, null) },
+    )
 
     fun keyExists(): Boolean = runCatching { keyStore().containsAlias(KEY_ALIAS) }.getOrDefault(false)
 

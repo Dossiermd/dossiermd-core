@@ -1971,12 +1971,17 @@ export async function sealNewFamilyKeys(params: {
   epoch: SignedGrantEpochWire;
   bundle: VaultKeyBundle;
   bearerToken: string;
-  method: string;
-  path: string;
+  familyId: string;
 }): Promise<string> {
   const { issuerPk } = await ensureServerKeysPinned({ epoch: params.epoch });
+  // Names the request the seal is bound to; nothing is sent here.
+  const [method, path] = ["POST", `/families/${params.familyId}/key-change`];
   return sealVaultGrant({
-    ...params,
+    epoch: params.epoch,
+    bundle: params.bundle,
+    bearerToken: params.bearerToken,
+    method,
+    path,
     timestamp: Math.max(0, Math.floor(Date.now() / 1000) + fallbackClockSkewSec),
     pinnedIssuerPublicKey: issuerPk,
   });

@@ -453,6 +453,7 @@ final class MainViewModel: ObservableObject {
             // A minted AI-assistant token shown once on its screen. The screen also drops it on the
             // session boundary; this is the backstop. TWIN: Android LocalPhi.clearAll.
             McpTokenState.clearAll()
+            SensitiveShareSheet.closeAll()
             // A wearable connect begun by this login never finishes for the next one.
             PendingOAuth.shared.clear()
             // The password this login was asked for.
@@ -1483,6 +1484,7 @@ final class MainViewModel: ObservableObject {
                 }
                 var fresh: Session?
                 var signOut = false
+                var superseded = false
                 do {
                     fresh = try await self.readRecoverySession(callDeadline: budget, current: current, preferredFamilyId: owner.familyId)
                 } catch RecoveryFailure.rejected {
@@ -1493,8 +1495,9 @@ final class MainViewModel: ObservableObject {
                     Task { if current() { await self.expireToLogin() } }
                     return
                 } catch is CancellationError {
-                    overdue.cancel()
-                    return
+                    // Another session read ended this one. Unless this attempt was retired too,
+                    // the app still has no answer, so read again after the usual delay.
+                    superseded = true
                 } catch {
                     // A bare 401 may be ApiService's original access failure after an unreachable
                     // refresh. A direct 403 has no such retry ambiguity — but only when DossierMD
@@ -1538,7 +1541,7 @@ final class MainViewModel: ObservableObject {
                     }
                     return
                 }
-                guard OfflineState.shared.offline else { return }
+                guard superseded || OfflineState.shared.offline else { return }
                 if !self.recoveryRequested { await pause(retryDelay) }
                 self.recoveryRequested = false
                 retryDelay = min(retryDelay * 2, OfflinePolicy.recoveryRetryMax)
@@ -2418,6 +2421,8 @@ final class MainViewModel: ObservableObject {
     /// True while "Your own server" checks a typed address; `ownServerError` says why it failed.
     @Published private(set) var ownServerChecking = false
     @Published private(set) var ownServerError: String?
+    /// The check of a typed address; a test answers it from its own stub.
+    var probe: (String) async -> Bool = { await probeServer($0) }
 
     /// Pick a hosted region (or Dev in a DEBUG build).
     func switchEnvironment(_ env: ApiEnv) {
@@ -2439,8 +2444,8 @@ final class MainViewModel: ObservableObject {
             ownServerError = nil
             ownServerChecking = true
             Task { @MainActor [weak self] in
-                let answered = await probeServer(baseUrl)
                 guard let self else { return }
+                let answered = await self.probe(baseUrl)
                 if answered {
                     self.switchServer(.custom, customBaseUrl: baseUrl)
                     onConnected()
@@ -2474,22 +2479,14 @@ final class MainViewModel: ObservableObject {
         repo.tokens.setBiometricPromptShown()
     }
 
-    /// How many entries this device holds that have not reached DossierMD — EVERY queued row, a
-    /// refused one included, because signing out deletes them all (the queue lives under the vault).
-    /// For the sign-out confirmations: a voluntary sign-out used to delete
-    /// them without a count or a question. Nonisolated, so opening and decrypting the queue file
-    /// stays off the main thread. Twin: Android `rememberQueuedWriteCount` (`OfflineQueue.size`).
-    nonisolated func queuedEntryCount() async -> Int {
-        guard let queue = repo.offlineQueue() else { return 0 }
-        return await queue.size()
-    }
-
-    /// True when the queue file is on this device but cannot be opened right now ([QueueOpen]):
-    /// its count is unknown, never zero, so a sign-out still asks.
-    nonisolated func queuedEntriesCannotOpen() async -> Bool {
-        guard let queue = repo.offlineQueue() else { return false }
-        if case .cannotOpen = await queue.open() { return true }
-        return false
+    /// What a sign-out would delete, said in the words every sign-out confirm shows
+    /// (`signOutConfirmCopy`), or nil when nothing waits. EVERY queued row counts, a refused or
+    /// unreadable one included, because signing out deletes them all (the queue lives under the
+    /// vault). Nonisolated, so opening and decrypting the queue file stays off the main thread.
+    /// Twin: Android `rememberQueuedWriteCount`.
+    nonisolated func signOutQueueLine() async -> String? {
+        guard let queue = repo.offlineQueue() else { return nil }
+        return signOutConfirmCopy(await queue.open())
     }
 
     /// Optional one-shot copy on the existing login-message channel (TWIN: Android logout).

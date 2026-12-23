@@ -86,6 +86,7 @@ from app.schemas import (
     MeasurementCreate,
     MeasurementCreateReplayOut,
     MeasurementImportResult,
+    MeasurementIndexOut,
     MeasurementOut,
     MeasurementUpdate,
     MetricRangeFavorite,
@@ -135,7 +136,7 @@ from app.security.tno_metadata import (
     show_custom_metric,
 )
 from app.services import measurement_units
-from app.services.cost_admission import admit_latest_measurements
+from app.services.cost_admission import admit_latest_measurements, admit_measurement_index
 from app.services.device_precedence import (
     CloudCoverage,
     cloud_coverage,
@@ -207,6 +208,7 @@ from app.services.measurement_import import (
     safe_import_messages,
     stage_import,
 )
+from app.services.measurement_index import measurement_index
 from app.services.measurement_summary import (
     BandRequest,
     MeasurementThresholdUnitInvalid,
@@ -1117,6 +1119,37 @@ async def get_latest_measurements(
     )
     labels = await _source_labels(session, family_id, {m.source_id for m, _ in rows})
     return [_out(m, reading, labels.get(m.source_id)) for m, reading in rows]
+
+
+@router.get(
+    "/measurements/index", response_model=MeasurementIndexOut, responses=_RAW_WINDOW_RESPONSES
+)
+async def get_measurement_index(
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    current: CurrentUser = Depends(require_family_access),
+    session: AsyncSession = Depends(get_session),
+    redis=Depends(get_redis),
+) -> MeasurementIndexOut:
+    """One person's series over the last 90 days, without reading a dense series in full.
+
+    Names every series, its first and newest readings, and the body measurements, all from one
+    answer. A person with at most 1,000 readings in the window gets all of them (`complete`).
+    """
+    await admit_measurement_index(redis, family_id)
+    await get_member(session, family_id, member_id, allow_missing=True)
+    index = await measurement_index(
+        session,
+        family_id,
+        member_id,
+        current.principal,
+        start=datetime.datetime.now(tz=datetime.UTC) - datetime.timedelta(days=90),
+    )
+    labels = await _source_labels(session, family_id, {m.source_id for m, _ in index.readings})
+    return MeasurementIndexOut(
+        complete=index.complete,
+        readings=[_out(m, reading, labels.get(m.source_id)) for m, reading in index.readings],
+    )
 
 
 @router.get("/measurements/export.csv", responses={**_WINDOW_RESPONSES, **BULK_RESPONSES})

@@ -1,8 +1,8 @@
 /**
  * DICOM → displayable image, in-browser, dependency-light.
  * TWIN: Android `ui/DicomDecoder.kt` ↔ iOS `UI/DicomDecoder.swift`; keep the 8192-pixel
- * dimension cap, 4,000,000-pixel frame cap, pixel-byte checks and the encapsulated-JPEG
- * frame-header size match (`jpegFrameSize`) identical.
+ * dimension cap, 4,000,000-pixel frame cap, pixel-byte checks, the encapsulated-JPEG
+ * frame-header size match (`jpegFrameSize`) and the refused JPEGs identical.
  *
  * Handles the two common **uncompressed** transfer syntaxes (Implicit/Explicit VR
  * Little Endian, + deflated) by rasterising pixel data to a PNG with auto
@@ -11,6 +11,7 @@
  * (JPEG 2000, JPEG-LS, lossless JPEG, RLE) need a codec (cornerstone) — for those
  * `renderDicomToPng` returns null and the caller falls back to download.
  * `describeDicom` names the transfer syntax so the UI can explain *why*.
+ * Pages call it through `lib/dicomRender.ts`, which runs it in a web worker.
  * dicom-parser is dynamically imported so it stays out of the main bundle.
  */
 const UNCOMPRESSED = new Set([
@@ -57,11 +58,16 @@ function hasPixelBytes(
  * Rows × columns from a JPEG's first frame header (SOFn), walking marker segments by their
  * lengths from SOI the way libjpeg does; null when no frame header precedes the scan, or the
  * stream is malformed or cut short. TWIN: Android `DicomDecoder.jpegFrameSize` ↔ iOS
- * `DicomDecoder.jpegFrameSize`.
+ * `DicomDecoder.jpegFrameSize`. Also reads the bits per sample, and whether the header says
+ * how colours are stored: YCbCr (a JFIF segment, or an Adobe one with a transform) or RGB (an
+ * Adobe one without, or components named R, G and B), and never both, which browsers draw wrongly.
  */
-export function jpegFrameSize(jpeg: Uint8Array): { rows: number; cols: number } | null {
+export function jpegFrameSize(jpeg: Uint8Array): { rows: number; cols: number; bits: number; statesColours: boolean } | null {
   if (jpeg.length < 4 || jpeg[0] !== 0xff || jpeg[1] !== 0xd8) return null;
   let pos = 2;
+  let ycc = false;
+  let rgb = false;
+  const text = (from: number, to: number) => String.fromCharCode(...jpeg.subarray(from, to));
   while (pos < jpeg.length) {
     if (jpeg[pos] !== 0xff) return null;
     while (pos < jpeg.length && jpeg[pos] === 0xff) pos++; // fill bytes
@@ -74,7 +80,18 @@ export function jpegFrameSize(jpeg: Uint8Array): { rows: number; cols: number } 
     if (length < 2 || pos + length > jpeg.length) return null;
     if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
       if (length < 8) return null;
-      return { rows: (jpeg[pos + 3] << 8) | jpeg[pos + 4], cols: (jpeg[pos + 5] << 8) | jpeg[pos + 6] };
+      if (length >= 17 && text(pos + 8, pos + 9) + text(pos + 11, pos + 12) + text(pos + 14, pos + 15) === "RGB") rgb = true;
+      return {
+        rows: (jpeg[pos + 3] << 8) | jpeg[pos + 4],
+        cols: (jpeg[pos + 5] << 8) | jpeg[pos + 6],
+        bits: jpeg[pos + 2],
+        statesColours: ycc !== rgb,
+      };
+    }
+    if (marker === 0xe0 && length >= 16 && text(pos + 2, pos + 7) === "JFIF\0") ycc = true;
+    if (marker === 0xee && length >= 14 && text(pos + 2, pos + 7) === "Adobe") {
+      if (jpeg[pos + 13]) ycc = true;
+      else rgb = true;
     }
     pos += length;
   }
@@ -146,7 +163,8 @@ export async function describeDicom(buffer: ArrayBuffer): Promise<string> {
   }
 }
 
-export async function renderDicomToPng(buffer: ArrayBuffer): Promise<string | null> {
+/** The image as a blob for an <img>: a PNG, or the file's own JPEG. Runs in a page or a worker. */
+export async function renderDicomToPng(buffer: ArrayBuffer): Promise<Blob | null> {
   try {
     const dicomParser = await import("dicom-parser");
     const byteArray = new Uint8Array(buffer);
@@ -164,12 +182,23 @@ export async function renderDicomToPng(buffer: ArrayBuffer): Promise<string | nu
     // JPEG declares its own size and could otherwise smuggle a decompression bomb past the cap.
     if (NATIVE_JPEG.has(transferSyntax) && el) {
       try {
-        const frame = dicomParser.readEncapsulatedImageFrame(ds, el, 0);
+        // A list of fragments cut off before its closing delimiter would show part of an image.
+        const end = el.dataOffset + el.length;
+        if (byteArray.subarray(end - 8, end - 4).join() !== "254,255,221,224") return null;
+        // An empty Basic Offset Table is common for a single image: all fragments are that image.
+        const oneImage = !el.basicOffsetTable?.length && (ds.intString("x00280008") ?? 1) === 1;
+        const frame = oneImage
+          ? dicomParser.readEncapsulatedPixelDataFromFragments(ds, el, 0, el.fragments?.length)
+          : dicomParser.readEncapsulatedImageFrame(ds, el, 0);
         const size = jpegFrameSize(frame);
         if (!size || size.rows !== rows || size.cols !== cols) return null;
+        // Browsers decode only 8-bit JPEG, would show MONOCHROME1 as a negative, and guess the
+        // colours when the JPEG doesn't state them, wrongly for RGB.
+        const colours = ds.string("x00280004");
+        if (size.bits !== 8 || colours === "MONOCHROME1" || (colours === "RGB" && !size.statesColours)) return null;
         // .slice() copies into a fresh, plain ArrayBuffer (satisfies BlobPart).
         const jpeg = frame.slice().buffer as ArrayBuffer;
-        return URL.createObjectURL(new Blob([jpeg], { type: "image/jpeg" }));
+        return new Blob([jpeg], { type: "image/jpeg" });
       } catch {
         return null;
       }
@@ -184,12 +213,12 @@ export async function renderDicomToPng(buffer: ArrayBuffer): Promise<string | nu
     if (sampleBytes === null || !hasPixelBytes(byteArray.length, el, count, sampleBytes)) return null;
 
     const off = el.dataOffset;
-    const raw = buffer.slice(off, off + el.length); // copy → aligned typed arrays
+    const raw = buffer.slice(off, off + count * sampleBytes); // copy the first frame → aligned typed arrays
 
-    const canvas = document.createElement("canvas");
+    const canvas = typeof document === "undefined" ? new OffscreenCanvas(cols, rows) : document.createElement("canvas");
     canvas.width = cols;
     canvas.height = rows;
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d") as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
     if (!ctx) return null;
     const out = ctx.createImageData(cols, rows);
     const n = count;
@@ -236,7 +265,8 @@ export async function renderDicomToPng(buffer: ArrayBuffer): Promise<string | nu
     }
 
     ctx.putImageData(out, 0, 0);
-    return canvas.toDataURL("image/png");
+    if ("convertToBlob" in canvas) return await canvas.convertToBlob({ type: "image/png" });
+    return await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
   } catch {
     return null;
   }

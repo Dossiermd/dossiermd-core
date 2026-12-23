@@ -895,8 +895,8 @@ item says what does not work or is simplified and, where there is one, the worka
   mail.
 - The portable archive is decrypted by design. Its outer passphrase is optional, so an archive
   downloaded without one is readable by anyone who has the file. A forgotten passphrase cannot be
-  recovered. A passphrase-protected `.enc` archive cannot be opened in the viewer directly; keep a
-  plain ZIP somewhere safe for offline viewing.
+  recovered. A passphrase-protected `.enc` archive must be turned back into its ZIP on a computer
+  first, with the [unlock page](../how-to/self-hosting/open-a-protected-archive.md).
 - An archive holds one family's own data. Connections to other families, shared records, sharing
   policies and login details (devices, sessions) are left out. Import adds to a family, and never
   restores the "this is me" marker.

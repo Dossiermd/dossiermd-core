@@ -747,6 +747,7 @@ async def _external_pending_doc(client, monkeypatch, data=EICAR):
     monkeypatch.setattr(documents_service, "get_blob_store", lambda: store)
     monkeypatch.setattr(documents_service, "blob_store_for", lambda backend, _f=lambda: store: _f())
     monkeypatch.setattr(inbound_storage, "get_blob_store", lambda: store)
+    monkeypatch.setattr(inbound_storage, "blob_store_for", lambda backend: store)
     monkeypatch.setattr(blob_mutation, "blob_store_for", lambda backend: store)
     await _set(
         Document, doc_id, storage_backend="fs", storage_ref="fam/blob.bin", content_ciphertext=b""

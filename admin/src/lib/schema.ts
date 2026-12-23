@@ -1,10 +1,10 @@
-import type { components } from "@/lib/api.gen";
+import type { components } from "../../../web/src/lib/api.gen";
 
 /**
  * Server DTO types, GENERATED from the OpenAPI contract (`openapi.json`) into
- * `api.gen.ts` — the single source of truth shared with the patient web SPA.
+ * `web/src/lib/api.gen.ts`, the one copy the patient web SPA and this console share.
  *
- * Regenerate with `npm run gen:api` (or copy web/src/lib/api.gen.ts) after any
- * backend schema change. See CLAUDE.md → "Cross-platform contract".
+ * Regenerate it with `npm run gen:api` in `web/` after any backend schema change.
+ * See CLAUDE.md → "Cross-platform contract".
  */
 export type Schemas = components["schemas"];

@@ -347,8 +347,10 @@ Calendar/Day, Reminders, Latest readings/Vitals, Readiness, **Water**, **Meds**,
 - **The feed is the authority.** An alarm runs the same `publishFeed` as `ReminderWorker`. Only when
   that fails does it post `postDoseFallback`, which names nothing and has no "✓ Taken"; the next feed
   read removes it. Never put a name in the saved slots.
-- **Never `loadSession` in an alarm.** Session reads cancel each other, so it would break an app that is
-  just opening. The alarm restores the family keys and reads only whose feed to ask for.
+- **Never `loadSession` in an alarm.** It is four reads, and an alarm has seconds. The alarm restores the
+  family keys and reads only whose feed to ask for. Everywhere else, a session read whose result the app
+  does not adopt passes `background = true` (iOS too): two adopted reads end each other, a background one
+  ends nothing and is never ended by one.
 - **Doses not sent yet.** Both paths hold back a reminder that the offline queue already covers, and
   every dose write outside a screen (notice, widget, queue drain) ends in `pollForSession` or
   `pollNow`, so the saved counts follow it.
@@ -721,7 +723,8 @@ Twins: `app/services/client_signal.py` ↔ web `lib/clientSignal.ts` ↔ `data/C
 Twins: iOS `Data/Offline/OfflineQueue.swift` / `VaultKey.swift`.
 
 - **A key is made only when it provably does not exist.** `VaultKey.get()` goes through
-  `openOrCreateDeviceKey`: no alias → create; a Keystore that cannot be read, or an alias whose key
+  `openOrCreateDeviceKey`: no alias AND a read that finds no key → create (since Android 12
+  `containsAlias` answers false for any Keystore error); a Keystore that cannot be read, or an alias whose key
   does not load → `DeviceKeyUnavailableException`, nothing created (generating under an alias
   REPLACES the key). `VaultDataKey.get()` mints only when `vault.key` is absent; a `vault.key`
   that does not open throws `VaultKeyCannotOpenException` and is kept. Only a deliberate wipe
@@ -731,9 +734,16 @@ Twins: iOS `Data/Offline/OfflineQueue.swift` / `VaultKey.swift`.
   `Entries` / `Empty` / `CannotOpen`. No file is the ONLY empty. A file that fails its check, is
   not a queue, is at a newer schema version, or whose key cannot be had → every operation throws
   `QueueCannotOpenException` (`QUEUE_CANNOT_OPEN_MESSAGE`), the file is untouched, and each access
-  reads again. One undecodable entry is kept raw and written back after the readable ones.
-- **Surfaces:** the shell strip (`OfflineBanner(queueCannotOpen)`, also while online) shows
-  `QUEUE_CANNOT_OPEN_MESSAGE`; the sign-out confirm (`SignOutQueueNote`) shows
+  reads again. One undecodable entry is kept raw and written back after the readable ones, and
+  `Entries.unreadable` lists it.
+- **Discard.** `CannotOpen.damage` names a `QueueDamage` only when no later read can succeed (`FILE`,
+  or `KEY` for a dead `vault.key`); null is a Keystore that did not answer or a newer build's file, and
+  offers nothing. `OfflineQueue.discardUnreadable` deletes exactly the damage the confirmation named,
+  checked again under the queue's lock, and keeps every readable entry. Nothing calls it without a tap.
+- **Saved copies.** A snapshot that is there and cannot be opened throws
+  `SavedCopyUnreadableException` (`ReadFailureKind.SAVED_COPY`), never "nothing saved".
+- **Surfaces:** `UnreadableQueueNotice` under the shell's banner (also while online) shows
+  `QUEUE_CANNOT_OPEN_MESSAGE` or the count, and the discard; the sign-out confirm (`SignOutQueueNote`) shows
   `QUEUE_CANNOT_OPEN_SIGN_OUT` and always confirms; a capture is refused with the message
   (`captureStorageFailure`); the drain ends without sending. Read the queue through
   `OfflineQueue.open()`, never by treating a failed read as zero.

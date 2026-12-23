@@ -565,6 +565,7 @@ async def test_discard_deletes_external_blob_only_after_commit(client, monkeypat
 
     store = FsBlobStore(str(tmp_path))
     monkeypatch.setattr(storage, "get_blob_store", lambda: store)
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: store)
     monkeypatch.setattr(blob_mutation, "blob_store_for", lambda backend: store)
     ctx, msg = await _item(client, monkeypatch, "discard-blob@example.com")
     ref = msg.raw_storage_ref
@@ -604,6 +605,7 @@ async def test_discard_failed_commit_keeps_external_payload(client, monkeypatch,
 
     store = FsBlobStore(str(tmp_path))
     monkeypatch.setattr(storage, "get_blob_store", lambda: store)
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: store)
     ctx, msg = await _item(client, monkeypatch, "discard-rollback@example.com")
     ref = msg.raw_storage_ref
     ciphertext = await store.get(ref)
@@ -1029,7 +1031,7 @@ def test_the_attachment_route_is_reviewed_with_its_executed_budgets():
     from pathlib import Path
 
     from app.config import Settings
-    from app.services.ratelimit import limiter_registry
+    from scripts.limiter_policy import limiter_registry
 
     key = {"method": "GET", "path": "/families/{family_id}/inbox/{item_id}/parts/{part_id}"}
     review = json.loads(Path("tests/snapshots/route-policy-review.json").read_text())

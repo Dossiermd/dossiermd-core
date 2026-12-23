@@ -434,6 +434,8 @@ class IntegrationsReadStateTest {
         runBlocking { repo.tokens.clear() }
         assertEquals(null, runBlocking { repo.tokens.healthSourceId() })
         val vm = testViewModel(repo)
+        // The tokenless cold start ends in a session boundary, which would cancel the sync under test.
+        compose.waitForSessionCondition(20_000) { vm.auth == AuthState.LoggedOut }
         val oldOwner = owner(vm, oldSession)
         compose.renderScreen {
             androidx.compose.material3.Text("owner harness · ${vm.syncing} · ${vm.syncMessage}")

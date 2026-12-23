@@ -75,10 +75,13 @@ struct DossierMDApp: App {
         .onChange(of: scenePhase) { _, phase in
             // Auto-lock parity: Android observes ProcessLifecycleOwner ON_STOP/ON_START.
             switch phase {
-            case .background: vm.onAppBackgrounded()
+            case .background:
+                AppFront.lockDecided = false
+                vm.onAppBackgrounded()
             case .active:
                 HubShortcutsRefresh.shared.bump()
                 vm.onAppForegrounded()
+                AppFront.lockDecided = true
             default: break
             }
         }
