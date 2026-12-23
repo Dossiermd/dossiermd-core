@@ -344,3 +344,29 @@ async def test_the_first_stream_after_every_other_has_left_waits_for_the_new_sub
         assert queue.empty()  # opened with a confirmed subscription: nothing was lost
     finally:
         await sub.aclose()
+
+
+@pytest.mark.asyncio
+async def test_a_stopped_pump_that_fails_late_leaves_the_new_subscription_alone():
+    # Closing a half-open TLS socket raises after the cancellation, once a new pump may be running.
+    old, new = FakePubSub(tls_half_open=True), FakePubSub()
+    sub = RealtimeSubscriber(FakeRedis([old, new]))
+    closing = asyncio.Event()
+
+    async def close_late(nowait: bool = False) -> None:
+        await closing.wait()
+        raise RedisTimeoutError("Timed out closing connection after 1")
+
+    old.connection.disconnect = close_late
+    await sub.ready()
+    stopped = sub._task  # noqa: SLF001
+    sub.stop()
+    await sub.ready()
+    queue = sub.register([CHANNEL])
+    try:
+        closing.set()
+        await asyncio.wait([stopped], timeout=2)
+        assert sub._subscribed.is_set() and sub._retry is None  # noqa: SLF001
+        assert not sub._missed and queue.empty()  # noqa: SLF001
+    finally:
+        await sub.aclose()

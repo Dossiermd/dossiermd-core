@@ -263,6 +263,8 @@ class RealtimeSubscriber:
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 — re-armed below while anyone listens
+            if self._task is not asyncio.current_task():
+                return  # stopped: closing a dead socket raised instead of our cancellation
             self._subscribed.clear()
             if not self._queues:
                 return  # the last stream left while we were failing: nothing to heal
