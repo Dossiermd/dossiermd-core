@@ -9,6 +9,7 @@ invitation exactly as the password ceremony does and create a zero-knowledge log
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import func, select
@@ -34,6 +35,7 @@ from tests.test_tno_account_support import (
     sent_code,
     wrap_family_key,
 )
+from tests.test_tno_one_way_measurements import MARKER
 from tests.test_tno_v3_sealed_names import _vault
 
 pytestmark = pytest.mark.asyncio
@@ -716,6 +718,39 @@ async def test_a_graduation_that_would_leave_private_items_behind_is_refused(cli
     assert await _users(email) == 0
     kept = await v.get(f"/families/{v.fid}/records")
     assert [r["title"] for r in kept if r["id"] == record["id"]] == ["Kept private"]
+
+
+async def test_a_graduation_waits_for_readings_stored_without_the_familys_keys(client, mail):
+    """The refusal says what to do, and doing it lets the same link work."""
+    v = await _vault(client, "grad-pending-owner@example.com")
+    person, email = await _person(v, "Grown Kid"), "grad-pending-kid@example.com"
+    invitation = await v.post(
+        f"/families/{v.fid}/members/{person}/graduation-invite", {"email": email}
+    )
+    token, key = invitation["token"].split("&gk=", 1)
+    reading = {
+        "member_id": person,
+        "metric_type": "weight",
+        "value": 70,
+        "unit": "kg",
+        "measured_at": datetime.now(UTC).isoformat(),
+    }
+    stored = await client.post(
+        f"/families/{v.fid}/measurements/batch",
+        headers={"Authorization": f"Bearer {v.access}", **MARKER},
+        json={"measurements": [reading]},
+    )
+    assert stored.status_code == 201, stored.text
+
+    _, refused = await _sign_up(client, mail, token, email, kind="graduation", name=None, key=key)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "graduation_entries_waiting"
+    assert await _users(email) == 0
+
+    [shown] = await v.get(f"/families/{v.fid}/measurements?member_id={person}")
+    assert shown["value"] == 70
+    _, finished = await _sign_up(client, mail, token, email, kind="graduation", name=None, key=key)
+    assert finished.status_code == 201, finished.text
 
 
 @pytest.mark.parametrize("keyed", [True, False])

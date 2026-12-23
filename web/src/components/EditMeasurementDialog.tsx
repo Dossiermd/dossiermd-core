@@ -14,7 +14,7 @@ import { ownWrite } from "@/lib/realtime";
 import { metricIsPaired } from "@/lib/schedule";
 import type { Measurement } from "@/lib/types";
 import { useMeasurementBounds } from "@/lib/useMeasurementBounds";
-import { DECIMAL_HINT, formatDecimalInput, parseNumber, today as todayIso } from "@/lib/utils";
+import { DECIMAL_HINT, formatDecimalInput, parseNumber, today as todayIso, zonedHhmm, zonedIso } from "@/lib/utils";
 
 /**
  * Edit ONE reading — the single editor, shared by the Data table and the Measurements page.
@@ -54,17 +54,17 @@ export function EditMeasurementDialog({
   const [unit, setUnit] = useState(measurement.unit ?? "");
   const [notes, setNotes] = useState(measurement.notes ?? "");
   // Split date + time so both go through the shared Input, which renders them in the account's
-  // format. Seeded from the reading's own local date/time.
-  const [date, setDate] = useState(() => {
-    const d = new Date(measurement.measured_at);
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  });
-  const [time, setTime] = useState(() => {
-    const d = new Date(measurement.measured_at);
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  });
+  // format. Seeded from the reading's date and time in the account's zone.
+  const [opened] = useState(() => ({
+    date: todayIso(new Date(measurement.measured_at)),
+    time: zonedHhmm(measurement.measured_at),
+  }));
+  const [date, setDate] = useState(opened.date);
+  const [time, setTime] = useState(opened.time);
+  // Left alone, the reading keeps its exact instant: the fields hold no seconds, and a clock
+  // change can repeat an hour. Android's edit dialog does the same.
+  const measuredAt = () =>
+    date === opened.date && time === opened.time ? measurement.measured_at : zonedIso(date, time || "00:00");
 
   const hasV2 = metricIsPaired(measurement.metric_type) || measurement.value2 != null;
   const bounds = useMeasurementBounds();
@@ -94,7 +94,7 @@ export function EditMeasurementDialog({
           value: parseNumber(value)!,
           ...(numeric2 !== measurement.value2 ? { value2: numeric2 } : {}),
           unit: unit.trim() || null,
-          measured_at: new Date(`${date}T${time || "00:00"}:00`).toISOString(),
+          measured_at: measuredAt(),
           notes: notes.trim() || null,
         }),
       ),
@@ -112,7 +112,12 @@ export function EditMeasurementDialog({
     if (save.isPending) return;
     const refusal = measurementDraftError(measurement.metric_type, value, hasV2 ? value2 : null, unit);
     if (refusal) { setFormError(refusal); return; }
-    if (new Date(`${date}T${time || "00:00"}:00`).getTime() > Date.now()) {
+    // Emptied, or a year too long to be one: the date inputs allow both.
+    if (Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+      setFormError({ field: "", message: "Enter a valid date." });
+      return;
+    }
+    if (Date.parse(measuredAt()) > Date.now()) {
       toast.error("Measurement time can't be in the future.");
       return;
     }
