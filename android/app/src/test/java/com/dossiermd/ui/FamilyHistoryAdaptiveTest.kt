@@ -226,10 +226,7 @@ class FamilyHistoryAdaptiveTest {
             "Some family records could not be loaded. The summary may be incomplete.",
             substring = false,
         ).assertExists()
-        compose.onNodeWithText(
-            "1 hereditary condition in available history",
-            substring = true,
-        ).assertExists()
+        compose.awaitText("1 hereditary condition in available history")
         assertOnlyGets(api)
     }
 
