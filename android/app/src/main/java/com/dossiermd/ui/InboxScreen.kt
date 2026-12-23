@@ -274,7 +274,7 @@ private fun InboxItemForm(
     var memberId by remember(itemId) { mutableStateOf<String?>(null) }
     var keepEmail by remember(itemId) { mutableStateOf(true) }
     var privateChoice by remember(itemId) { mutableStateOf<Boolean?>(null) }
-    var passwords by remember(itemId) { mutableStateOf(emptyMap<String, String>()) }
+    var passwords by rememberUntilLock(itemId) { emptyMap<String, String>() }
     var excluded by remember(itemId) { mutableStateOf(emptySet<String>()) }
     var types by remember(itemId) { mutableStateOf(emptyMap<String, String>()) }
     var choices by remember(itemId) { mutableStateOf(emptyMap<String, ProposalChoice>()) }

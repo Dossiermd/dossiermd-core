@@ -692,9 +692,9 @@ private fun LoginField(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PinSetupDialog(onDismiss: () -> Unit, onConfirm: (String, String?) -> Unit) {
-    var pin by remember { mutableStateOf("") }
-    var confirm by remember { mutableStateOf("") }
-    var duress by remember { mutableStateOf("") }
+    var pin by rememberUntilLock { "" }
+    var confirm by rememberUntilLock { "" }
+    var duress by rememberUntilLock { "" }
     var error by remember { mutableStateOf<String?>(null) }
     fun digits(v: String) = v.filter { it.isDigit() }.take(12)
     fun validate(): String? = when {

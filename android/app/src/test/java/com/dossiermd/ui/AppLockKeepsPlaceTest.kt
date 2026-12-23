@@ -171,6 +171,29 @@ class AppLockKeepsPlaceTest {
         assertEquals(0, compose.onAllNodesWithText("How was your day?").fetchSemanticsNodes().size)
     }
 
+    @Test fun homeKeepsItsPlaceAndTheLoginItsEpoch() {
+        val vm = compose.loggedInTestViewModel(repository())
+        vm.enablePinLock(PIN, DURESS)
+        compose.waitForSessionCondition(30_000) { vm.pinLockEnabled }
+        val session = (vm.auth as AuthState.LoggedIn).session
+        val places = mutableSetOf<Any>()
+        compose.setContent {
+            if (vm.locked) Text("DossierMD is locked")
+            LockableShell(vm.locked) {
+                // What Today and Me stand in: their scroll position and dialogs live inside it.
+                RegimenDisplayOwner(vm.repo, session, !vm.locked) { places += remember { Any() } }
+            }
+        }
+        val before = compose.runSessionIo { vm.repo.loadSession(refreshVault = false) }.sessionEpoch
+        lock(vm)
+        compose.runOnIdle { vm.unlockWithPin(PIN) }
+        compose.waitForSessionCondition(30_000) { !vm.locked && !vm.unlocking }
+        compose.waitForIdle()
+        assertEquals("the page was built again", 1, places.size)
+        // Forms and feature reads are keyed on this: a reload after the unlock must not reset them.
+        assertEquals(before, compose.runSessionIo { vm.repo.loadSession(refreshVault = false) }.sessionEpoch)
+    }
+
     @Test fun hiddenScreensAskNothingUntilTheUnlock() {
         val vm = signedIn()
         compose.settleFakeApi()
@@ -285,6 +308,53 @@ class AppLockKeepsPlaceTest {
         compose.onNode(hasSetTextAction() and hasText(typed)).assertExists()
     }
 
+    @Test fun aTypedPasswordGoesAtTheLockAndALateSecretWaitsForTheUnlock() {
+        lateinit var answer: (String) -> Unit
+        compose.setContent {
+            LockableShell(hidden) {
+                var password by rememberUntilLock { "" }
+                var phrase by rememberUntilLock<String?> { null }
+                var note by remember { mutableStateOf("") }
+                answer = { phrase = it }
+                Column {
+                    TextField(password, { password = it }, label = { Text("Password") })
+                    TextField(note, { note = it }, label = { Text("Note") })
+                    phrase?.let { Text(it) }
+                }
+            }
+        }
+        compose.onNode(hasText("Password") and hasSetTextAction()).performTextReplacement("correct horse")
+        compose.onNode(hasText("Note") and hasSetTextAction()).performTextReplacement(typed)
+        compose.runOnIdle { answer("shown before the lock") }
+        compose.onNodeWithText("shown before the lock").assertExists()
+
+        compose.runOnIdle { hidden = true }
+        compose.waitForIdle()
+        for (gone in listOf("correct horse", "shown before the lock"))
+            assertEquals("$gone waited behind the lock", 0,
+                compose.onAllNodesWithText(gone, useUnmergedTree = true).fetchSemanticsNodes().size)
+        compose.runOnIdle { answer("arrived during the lock") }
+
+        compose.runOnIdle { hidden = false }
+        compose.onNodeWithText("arrived during the lock").assertExists()
+        compose.onNode(hasSetTextAction() and hasText(typed)).assertExists()
+    }
+
+    @Test fun aPickedFileIsUsedAfterTheUnlock() {
+        val used = mutableListOf<String>()
+        lateinit var picked: (String) -> Unit
+        compose.setContent { LockableShell(hidden) { picked = afterUnlock { used += it } } }
+        compose.runOnIdle { picked("one") }
+        assertEquals(listOf("one"), used)
+        compose.runOnIdle { hidden = true }
+        compose.runOnIdle { picked("two") }
+        compose.waitForIdle()
+        assertEquals("sent behind the lock", listOf("one"), used)
+        compose.runOnIdle { hidden = false }
+        compose.waitForIdle()
+        assertEquals(listOf("one", "two"), used)
+    }
+
     @Test fun aWindowAskedForBehindTheLockWaitsForTheUnlock() {
         var open by mutableStateOf(false)
         compose.setContent {
@@ -343,6 +413,9 @@ class AppLockKeepsPlaceTest {
         compose.runOnIdle {
             android.widget.Toast.makeText(context, "Filed to Maya", android.widget.Toast.LENGTH_SHORT).showUnlessLocked()
             activity.startActivity(intent)
+            // How the document scanner opens.
+            activity.startIntentSenderForResult(android.app.PendingIntent.getActivity(context, 0, intent,
+                android.app.PendingIntent.FLAG_IMMUTABLE).intentSender, 7, null, 0, 0, 0, null)
         }
         assertNull(ShadowToast.getTextOfLatestToast())
         assertNull(shadowOf(activity).nextStartedActivity)

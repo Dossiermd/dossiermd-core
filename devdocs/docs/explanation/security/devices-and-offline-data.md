@@ -161,10 +161,10 @@ guess faster than the screen allows, and would learn whether a duress PIN is set
 is rate limited by the operating system's biometric lockout instead.
 
 **The screen behind the lock (Android).** Locking does not close the screen a person was on. It
-stays in memory with any text they had typed, so unlocking returns them to the same place. While the
-lock screen is up, that screen is not drawn, is hidden from screen readers, cannot take focus or
-Back, and stops its timers and reads. Its open dialogs and menus are hidden as well, and a request
-it tries to make is refused on the phone
+stays in memory with any text they had typed, so unlocking returns them to the same place. Typed
+passwords and codes are cleared. While the lock screen is up, that screen is not drawn, is hidden
+from screen readers, cannot take focus or Back, and stops its timers and reads. Its open dialogs and
+menus are hidden as well, and a request it tries to make is refused on the phone
 ([`HiddenShell.kt`](gh:android/app/src/main/java/com/dossiermd/ui/HiddenShell.kt),
 [`AppWindows.kt`](gh:android/app/src/main/java/com/dossiermd/ui/design/AppWindows.kt)). The duress
 PIN and "Use password instead" remove the screen and its text before anything else is shown. If

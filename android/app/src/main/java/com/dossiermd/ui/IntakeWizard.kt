@@ -727,7 +727,7 @@ fun SendIntakeLinkDialog(
     var refresh by remember { mutableStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var created by remember { mutableStateOf<IntakeLinkOut?>(null) }
+    var created by rememberUntilLock<IntakeLinkOut?> { null }
     var expiryDays by remember { mutableStateOf("14") }
     var recipientEmail by remember { mutableStateOf("") }
     var passwordProtect by remember { mutableStateOf(true) }

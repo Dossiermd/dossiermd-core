@@ -64,8 +64,8 @@ internal fun DeleteFamilyDialog(
     val totpStatus by load(familyId) { repo.api.twofaStatus() }
     val reauth = rememberReauthPasskey(repo.api, me = (vm.auth as? AuthState.LoggedIn)?.session?.me,
         twoFactorEnabled = totpStatus?.getOrNull()?.enabled)
-    var password by remember { mutableStateOf("") }
-    var totpCode by remember { mutableStateOf("") }
+    var password by rememberUntilLock { "" }
+    var totpCode by rememberUntilLock { "" }
 
     val loaded = preview?.getOrNull()
     val totpEnabled = totpStatus?.getOrNull()?.enabled == true

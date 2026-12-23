@@ -5,8 +5,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
@@ -20,6 +25,7 @@ import androidx.lifecycle.compose.rememberLifecycleOwner
 import com.dossiermd.data.DossierMDRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /** True for everything composed inside the shell while the app lock covers it. The lock screen
  *  itself, and anything it opens, reads false. */
@@ -33,6 +39,8 @@ internal object HiddenShell {
 
     val hidden: Boolean get() = covered.value
 
+    /** Returns at the unlock, and also when the shell is removed (duress, sign-out): call it only from
+     *  a composition's scope, which ends with the shell. */
     suspend fun awaitShown() { covered.first { !it } }
 
     /** The lock covers the shell now, without waiting for the next frame. */
@@ -85,7 +93,35 @@ private val CoveredByLock = Modifier
 internal fun sessionGeneration(repo: DossierMDRepository): Long? {
     val boundary by repo.tokens.sessionBoundary.collectAsState()
     // Read again whenever the boundary moves: the owner itself is not observable.
-    return androidx.compose.runtime.remember(repo, boundary) { repo.tokens.refreshOwner()?.generation }
+    return remember(repo, boundary) { repo.tokens.refreshOwner()?.generation }
+}
+
+/** State for a typed password or code, or for a secret that is shown once. It empties when the app
+ *  locks; everything else typed waits behind the lock. An answer that arrives during the lock is kept
+ *  for the unlock: it may hold the only copy of a new recovery phrase. */
+@Composable
+internal fun <T> rememberUntilLock(vararg keys: Any?, initial: () -> T): MutableState<T> {
+    val state = remember(*keys) { mutableStateOf(initial()) }
+    val locked = LocalAppLocked.current
+    DisposableEffect(state, locked) {
+        if (locked) state.value = initial()
+        onDispose { }
+    }
+    return state
+}
+
+/** For the result of a system picker, which can come back while the app is locked: [use] waits for the
+ *  unlock, because no request is sent behind the lock. */
+@Composable
+internal fun <T> afterUnlock(use: (T) -> Unit): (T) -> Unit {
+    val scope = rememberCoroutineScope()
+    val latest by rememberUpdatedState(use)
+    return { result ->
+        if (!HiddenShell.hidden) latest(result) else scope.launch {
+            HiddenShell.awaitShown()
+            latest(result)
+        }
+    }
 }
 
 /** A toast from a signed-in screen. It draws over every window, so not while the lock is up. */

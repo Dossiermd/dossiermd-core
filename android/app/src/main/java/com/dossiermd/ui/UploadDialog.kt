@@ -212,7 +212,7 @@ internal fun UploadDocumentDialog(
     var photoUri by remember { mutableStateOf<Uri?>(null) }
     // Password retry state — mirrors the web flow.
     var needsPassword by remember { mutableStateOf(false) }
-    var password by remember { mutableStateOf("") }
+    var password by rememberUntilLock { "" }
     var pwError by remember { mutableStateOf<String?>(null) }
     var reading by remember { mutableStateOf(false) }
     // "Sync only on Wi-Fi" (Data & background settings) — a large upload on mobile data asks first.

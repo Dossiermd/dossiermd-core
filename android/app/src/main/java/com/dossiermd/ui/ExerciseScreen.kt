@@ -291,9 +291,9 @@ fun ExerciseScreen(
         val importScope = rememberCoroutineScope()
         remember { RouteImportState(repo, context.applicationContext, fid, memberId, importScope, routeImportWrite) { refresh++ } }
     }
-    val routeImporter = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    val routeImporter = rememberLauncherForActivityResult(ActivityResultContracts.GetContent(), afterUnlock { uri ->
         uri?.let(routeImport::select)
-    }
+    })
 
     val defaultActivity = defaultActivityForView(view)
 

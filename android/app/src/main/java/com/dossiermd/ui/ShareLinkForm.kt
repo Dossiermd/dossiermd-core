@@ -103,7 +103,7 @@ private fun ShareLinkForm(repo: DossierMDRepository, familyId: String, targetId:
     var recipient by remember { mutableStateOf("") }
     var passwordProtect by remember { mutableStateOf(true) }
     var expiry by remember { mutableStateOf(7) }
-    var created by remember { mutableStateOf<ShareLinkOut?>(null) }
+    var created by rememberUntilLock<ShareLinkOut?> { null }
     var pending by remember { mutableStateOf<ShareLinkOut?>(null) }
     var showLinks by remember { mutableStateOf(false) }
     // (TWIN: web ShareLinkDialog's useAuthRetry): a busy security-check lane (JSON 503)

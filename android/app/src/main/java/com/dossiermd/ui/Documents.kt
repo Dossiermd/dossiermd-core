@@ -2178,7 +2178,8 @@ suspend fun openDownloaded(
             }
         }
     }.getOrThrow()
-    try { currentCoroutineContext().ensureActive() } catch (cancelled: CancellationException) { file.delete(); throw cancelled }
+    // The share sheet would open over the lock screen.
+    try { HiddenShell.awaitShown(); currentCoroutineContext().ensureActive() } catch (cancelled: CancellationException) { file.delete(); throw cancelled }
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     val share = Intent(Intent.ACTION_SEND).apply {
         type = resolvedType

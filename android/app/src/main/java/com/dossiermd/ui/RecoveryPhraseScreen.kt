@@ -78,8 +78,8 @@ internal fun ReissueRecoveryDialog(
     val retries = rememberAuthRetryState(listOf(repo.tokens.formEpoch.value, familyId))
     val retryNow = authRetryNow()
     val scope = rememberCoroutineScope()
-    var password by remember { mutableStateOf("") }
-    var phrase by remember { mutableStateOf<String?>(null) }
+    var password by rememberUntilLock { "" }
+    var phrase by rememberUntilLock<String?> { null }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 

@@ -604,7 +604,7 @@ internal fun CreateApiKeyDialog(
     familyId: String?,
     writes: ApiKeyCreateWrites,
     onAuthorizationError: (Throwable) -> Boolean,
-    credentials: ApiKeyCreateCredentials = remember { ApiKeyCreateCredentials() },
+    credentials: ApiKeyCreateCredentials = remember(LocalAppLocked.current) { ApiKeyCreateCredentials() },
     me: com.dossiermd.data.Me? = null,
 ) {
     val owner = rememberSigninCodeState(repo, familyId)

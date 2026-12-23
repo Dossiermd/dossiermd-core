@@ -11,6 +11,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,11 +72,12 @@ fun MoveOutDialog(
     var keepConnected by remember { mutableStateOf(true) }
     var stays by remember { mutableStateOf("full_copy") }
     var bridgeMessage by remember { mutableStateOf<String?>(null) }
-    var phrase by remember { mutableStateOf<String?>(null) }
+    var phrase by rememberUntilLock<String?> { null }
+    var moved by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var password by remember { mutableStateOf("") }
-    var totpCode by remember { mutableStateOf("") }
+    var password by rememberUntilLock { "" }
+    var totpCode by rememberUntilLock { "" }
     val owner = rememberSigninCodeState(repo, familyId)
     val totpStatus by load(Unit) { repo.api.twofaStatus() }
     val totpEnabled = totpStatus?.getOrNull()?.enabled == true
@@ -93,6 +95,11 @@ fun MoveOutDialog(
                 onDismiss()
             },
         )
+        return
+    }
+    // The app locked while the phrase was up: it is shown once, so all that is left is to finish.
+    if (moved) {
+        LaunchedEffect(Unit) { onMovedOut(); onDismiss() }
         return
     }
 
@@ -120,6 +127,7 @@ fun MoveOutDialog(
                         result.onSuccess {
                             bridgeMessage = bridgeRequestMessage(it.connection_id)
                             phrase = it.recovery_phrase
+                            moved = true
                         }
                             .onFailure { if (isActive) moveOutFailureMessage(it)?.let { message -> error = message } }
                     }

@@ -165,7 +165,7 @@ fun ImportFromFileCard(
     var mobileConfirm by remember { mutableStateOf<PendingTransfer?>(null) }
     LaunchedEffect(Unit) { wifiOnly = TokenStore(context).bgWifiOnly() }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), afterUnlock { uri ->
         val mid = memberId
         if (uri != null && mid != null && allowed && !importState.importing) {
             val size = pickedSizeBytes(context, listOf(uri))
@@ -176,7 +176,7 @@ fun ImportFromFileCard(
                 go()
             }
         }
-    }
+    })
 
     val descriptions = mapOf(
         "csv" to "Readings in the supported CSV columns",

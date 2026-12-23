@@ -2,6 +2,7 @@ package com.dossiermd
 
 import android.app.Application
 import android.content.Intent
+import android.content.IntentSender
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.setContent
@@ -116,6 +117,16 @@ class MainActivity : FragmentActivity() {
     @Deprecated("Deprecated in Java")
     override fun startActivityForResult(intent: Intent, requestCode: Int) {
         if (!HiddenShell.hidden) @Suppress("DEPRECATION") super.startActivityForResult(intent, requestCode)
+    }
+
+    // The document scanner opens through an intent sender instead.
+    @Deprecated("Deprecated in Java")
+    override fun startIntentSenderForResult(
+        intent: IntentSender, requestCode: Int, fillInIntent: Intent?,
+        flagsMask: Int, flagsValues: Int, extraFlags: Int, options: Bundle?,
+    ) {
+        if (!HiddenShell.hidden) @Suppress("DEPRECATION") super.startIntentSenderForResult(
+            intent, requestCode, fillInIntent, flagsMask, flagsValues, extraFlags, options)
     }
 
     companion object {

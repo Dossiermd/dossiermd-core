@@ -856,7 +856,7 @@ fun SecurityScreen(
     var reissueUnconfirmedUnits by remember { mutableStateOf(setOf<String>()) }
     // Recovery-phrase check (redemption path): read-only, so any member can confirm their saved
     // phrase still unwraps the key.
-    var checkPhrase by remember { mutableStateOf("") }
+    var checkPhrase by rememberUntilLock { "" }
     var checkResult by remember { mutableStateOf<RecoveryVerifyResponse?>(null) }
     var checking by remember { mutableStateOf(false) }
     var checkError by remember { mutableStateOf<String?>(null) }
@@ -1418,8 +1418,8 @@ private fun DataPortabilityCard(
     // (including relatives) leaving the encryption boundary.
     var exportAck by remember { mutableStateOf(false) }
     // Optional archive passphrase (Argon2id + AES-256-GCM outer wrapper). Blank = plain ZIP.
-    var exportPassphrase by remember { mutableStateOf("") }
-    var importPassphrase by remember { mutableStateOf("") }
+    var exportPassphrase by rememberUntilLock { "" }
+    var importPassphrase by rememberUntilLock { "" }
     val passTooShort = exportPassphrase.isNotBlank() && exportPassphrase.length < 8
     // The picked archive's bytes, kept so "Import anyway" can retry the SAME file with
     // force=true once the duplicate-import prompt is confirmed.
@@ -1490,8 +1490,8 @@ private fun DataPortabilityCard(
     // octet-stream for .zip still let it through.
     val importPicker = rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.GetContent(),
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+        afterUnlock { uri ->
+        if (uri == null) return@afterUnlock
         busy = true
         message = "Importing…"
         scope.launch {
@@ -1526,7 +1526,7 @@ private fun DataPortabilityCard(
                 runImport(bytes, force = false)
             }
         }
-    }
+    })
 
     SectionCard("Portable archive") {
         MutedText(
@@ -1933,8 +1933,8 @@ fun ChangePasswordDialog(
     val retries = rememberAuthRetryState(repo.tokens.formEpoch.value)
     val retryNow = authRetryNow()
     val scope = rememberCoroutineScope()
-    var current by remember { mutableStateOf("") }
-    var next by remember { mutableStateOf("") }
+    var current by rememberUntilLock { "" }
+    var next by rememberUntilLock { "" }
     var error by remember { mutableStateOf<String?>(null) }
     var passwordError by remember { mutableStateOf<String?>(null) }
     val passwordFocus = remember { FocusRequester() }
@@ -1942,7 +1942,7 @@ fun ChangePasswordDialog(
     // A password-never-sent login enters its authenticator code here; the sign-in-code entry
     // below is the legacy path's.
     val opaque = remember(repo) { repo.zeroKnowledgeAccount() }
-    var factorCode by remember { mutableStateOf("") }
+    var factorCode by rememberUntilLock { "" }
     val valid = current.isNotBlank() && next.isNotEmpty()
     LaunchedEffect(passwordError) {
         if (passwordError != null) passwordFocus.requestFocus()
@@ -2054,7 +2054,7 @@ internal fun EmailCodeField(
     val retries = rememberAuthRetryState(listOf(repo.tokens.formEpoch.value, email))
     val retryNow = authRetryNow()
     val scope = rememberCoroutineScope()
-    var code by remember(email) { mutableStateOf("") }
+    var code by rememberUntilLock(email) { "" }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var cooldown by remember { mutableStateOf(false) }
@@ -2180,7 +2180,7 @@ fun ChangeEmailDialog(
     val retryNow = authRetryNow()
     val scope = rememberCoroutineScope()
     var email by remember { mutableStateOf("") }
-    var current by remember { mutableStateOf("") }
+    var current by rememberUntilLock { "" }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf(pendingEmail) }
@@ -2463,13 +2463,15 @@ internal fun TwoFactorSettings(repo: DossierMDRepository) {
     var refresh by remember { mutableStateOf(0) }
     val status by load(refresh) { repo.api.twofaStatus() }
     val enabled = status?.getOrNull()?.enabled == true
+    // Kept at a lock: the person leaves for their authenticator app with it, and it does nothing
+    // until the password confirms it.
     var setup by remember { mutableStateOf<com.dossiermd.data.TwoFASetupResponse?>(null) }
-    var code by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    var code by rememberUntilLock { "" }
+    var password by rememberUntilLock { "" }
     // ↔ web lib/twoFactorRecovery.ts ↔ iOS UI/TwoFactorRecovery.swift: codes and generation live
     // only here, after the replacement session published.
-    var recovery by remember { mutableStateOf<RecoveryStep?>(null) }
-    var reissueCode by remember { mutableStateOf("") }
+    var recovery by rememberUntilLock<RecoveryStep?> { null }
+    var reissueCode by rememberUntilLock { "" }
     var acknowledging by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<String?>(null) }
     val write = rememberFormWrite(repo)
@@ -2751,16 +2753,16 @@ internal fun ZeroKnowledgeCustodyCard(
     val totpStatus by load(familyId) { repo.api.twofaStatus() }
     val totpEnabled = totpStatus?.getOrNull()?.enabled == true
     val reauth = rememberReauthPasskey(repo.api, me = me, twoFactorEnabled = totpStatus?.getOrNull()?.enabled)
-    var factorCode by remember { mutableStateOf("") }
+    var factorCode by rememberUntilLock { "" }
     var busy by remember { mutableStateOf(false) }
-    var previewSecretKey by remember { mutableStateOf<String?>(null) }
-    var currentSecretKey by remember { mutableStateOf("") }
-    var confirmPassword by remember { mutableStateOf("") }
+    var previewSecretKey by rememberUntilLock<String?> { null }
+    var currentSecretKey by rememberUntilLock { "" }
+    var confirmPassword by rememberUntilLock { "" }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     // The strict-mode value being confirmed in the password prompt; null = prompt closed.
     var strictPrompt by remember { mutableStateOf<Boolean?>(null) }
-    var strictPassword by remember { mutableStateOf("") }
-    var strictSecretKey by remember { mutableStateOf("") }
+    var strictPassword by rememberUntilLock { "" }
+    var strictSecretKey by rememberUntilLock { "" }
     var strictError by remember { mutableStateOf<String?>(null) }
     val vaultKeys by load(familyId to refreshTick) { repo.api.vaultKeys() }
     val epochState by load("epoch-$familyId" to refreshTick) { repo.api.vaultEpoch() }

@@ -570,8 +570,8 @@ fun PersonScreen(
 
         if (removeOpen && m != null) {
             // Deleting a person re-authenticates like leave. Never queued offline.
-            var removePassword by remember { mutableStateOf("") }
-            var removeCode by remember { mutableStateOf("") }
+            var removePassword by rememberUntilLock { "" }
+            var removeCode by rememberUntilLock { "" }
             val removeOwner = rememberSigninCodeState(repo, "remove/$fid/$memberId")
             val removeTotp by load(Unit) { repo.api.twofaStatus() }
             val removeReauth = rememberReauthPasskey(repo.api, me = session.me, twoFactorEnabled = removeTotp?.getOrNull()?.enabled)
@@ -3478,8 +3478,8 @@ private fun MemberPhotoHeader(
 
     val pickImage = rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.GetContent(),
-    ) { uri ->
-        if (uri == null || uploading) return@rememberLauncherForActivityResult
+        afterUnlock { uri ->
+        if (uri == null || uploading) return@afterUnlock
         uploading = true
         scope.launch {
             val ok = runCatching {
@@ -3519,7 +3519,7 @@ private fun MemberPhotoHeader(
                 ).showUnlessLocked()
             }
         }
-    }
+    })
 
     androidx.compose.foundation.layout.Box {
         // photoVersion in the key forces a refetch after an upload (avatar caches by id).
@@ -3574,7 +3574,7 @@ private fun GiveLoginAccessDialog(
     val write = rememberCreateFormWrite(repo, familyId, "claim/$memberId")
     val sharing = rememberSharingAuth(repo, familyId)
     var email by remember { mutableStateOf("") }
-    var invite by remember { mutableStateOf<InvitationOut?>(null) }
+    var invite by rememberUntilLock<InvitationOut?> { null }
     // One Idempotency-Key for this dialog: a retry after a lost response replays the invite
     // rather than mailing (and seating) it twice.
 

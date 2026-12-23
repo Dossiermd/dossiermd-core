@@ -130,6 +130,24 @@ class QuickLogCaptureTest {
         }
     }
 
+    @Test fun aSendRefusedByTheAppLockKeepsTheEntryAndIsNotAnOutage(): Unit = runSessionIo {
+        val refused = java.util.concurrent.atomic.AtomicInteger()
+        val lockedApi = java.lang.reflect.Proxy.newProxyInstance(ApiService::class.java.classLoader, arrayOf(ApiService::class.java)) { _, _, _ ->
+            refused.incrementAndGet()
+            throw com.dossiermd.data.offline.AppLockedException()
+        } as ApiService
+        val locked = DossierMDRepository(lockedApi, repo.tokens, HealthConnectManager(RuntimeEnvironment.getApplication()), vault = org.robolectric.util.ReflectionHelpers.getField(repo, "vault"))
+        assertEquals(QuickLogOutcome.CAPTURED, locked.logMeasurement(FAMILY, reading, confirmOffline = false))
+        awaitSender { refused.get() == 1 }
+        val queue = locked.offlineQueue()!!
+        queue.sendMutex.lock(); queue.sendMutex.unlock()
+        assertTrue(queue.snapshot().single().willReplay)
+        assertFalse("a lock is not an outage", OfflineState.offline)
+        val scope = org.robolectric.util.ReflectionHelpers.getField<kotlinx.coroutines.CoroutineScope>(locked, "vaultScope")
+        scope.cancel()
+        scope.coroutineContext[kotlinx.coroutines.Job]!!.join()
+    }
+
     @Test fun everyWrapperKeepsMalformedSuccessReplayableWithoutInventingARefusal() = runSessionIo {
         for ((index, wrapper) in frozenWrappers.withIndex()) {
             OfflineState.markOnline()

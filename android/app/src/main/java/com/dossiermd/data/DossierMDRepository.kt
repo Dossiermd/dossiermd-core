@@ -1282,7 +1282,7 @@ class DossierMDRepository(
         // A cancelled or replaced owner must not schedule a replay or a sweep below.
         currentCoroutineContext().ensureActive()
         if (tokens.displayGeneration() != preferenceGeneration || flagsRequest != flagGeneration.get()) throw kotlinx.coroutines.CancellationException("Session changed")
-        val session = Session(me, unit.id, self?.id, flags, unit.role ?: "member", usage, flagResolution = FlagResolution.RESOLVED, sessionEpoch = preferenceGeneration)
+        val session = Session(me, unit.id, self?.id, flags, unit.role ?: "member", usage, flagResolution = FlagResolution.RESOLVED, sessionEpoch = tokens.formEpoch.value)
         // The claimed queue has entries waiting, and this session is what the replay was missing.
         if (held == HeldVault.RESUMED) runCatching { scheduleSessionReplay() }
         // Keep the offline snapshot fresh (background, throttled).
@@ -1433,7 +1433,7 @@ class DossierMDRepository(
             null,
             featureFlagsLive = false,
             flagResolution = if (flags != null) FlagResolution.RESOLVED else FlagResolution.ERROR,
-            sessionEpoch = preferenceGeneration,
+            sessionEpoch = tokens.formEpoch.value,
         )
     }
 
@@ -2177,7 +2177,8 @@ class DossierMDRepository(
                     } catch (error: Exception) {
                         if (!current()) return@launch
                         if (OfflinePolicy.isUnreachable(error)) {
-                            if (!headless) com.dossiermd.ui.OfflineState.markOffline(null)
+                            // Refused by the app lock: the entry waits, and the connection is not to blame.
+                            if (!headless && error !is com.dossiermd.data.offline.AppLockedException) com.dossiermd.ui.OfflineState.markOffline(null)
                         } else {
                             // A malformed create ACK is unknown, never a fabricated 422.
                             // TWIN: iOS sendCaptured.

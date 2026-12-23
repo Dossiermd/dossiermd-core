@@ -195,13 +195,13 @@ internal fun EstimateTab(
     }
 
     var captureUri by remember { mutableStateOf<Uri?>(null) }
-    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture(), afterUnlock { ok ->
         val u = captureUri
         if (ok && u != null) upload(u)
-    }
-    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    })
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.GetContent(), afterUnlock { uri ->
         if (uri != null) upload(uri)
-    }
+    })
     // The app declares CAMERA, so the capture intent needs the runtime grant before it launches.
     val cameraPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),

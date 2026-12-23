@@ -244,9 +244,9 @@ private fun IntegrationsContent(
     val context = androidx.compose.ui.platform.LocalContext.current
     // Finish an OAuth connect once the provider redirected back to dossiermd://oauth-callback
     // (delivered into PendingOAuth by MainActivity). Exchanges the code for tokens server-side.
-    val covered = LocalAppLocked.current
-    LaunchedEffect(PendingOAuth.code, PendingOAuth.state, owner, covered) {
-        if (covered) return@LaunchedEffect // the code works once: exchanged after the unlock
+    LaunchedEffect(PendingOAuth.code, PendingOAuth.state, owner) {
+        // The code works once, so it is sent after the unlock, and a lock never restarts a send.
+        HiddenShell.awaitShown()
         val code = PendingOAuth.code
         val state = PendingOAuth.state
         val provider = PendingOAuth.provider
@@ -1342,7 +1342,7 @@ private fun ConnectLibreViewDialog(
     val defaultMember = ActivePerson.memberId ?: session.selfMemberId ?: members.firstOrNull()?.id ?: ""
     var memberId by remember { mutableStateOf(defaultMember) }
     var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    var password by rememberUntilLock { "" }
     var region by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
 

@@ -544,11 +544,12 @@ twins. Read `data/TokenStore.kt` before changing any of it.
   - A dialog, sheet or menu is a window above the lock screen: use the same-named wrappers in
     `ui/design/AppWindows.kt`, never the androidx originals (`check_kotlin_sources.py` refuses them).
   - Typed text, drafts and retry keys are keyed on `tokens.formEpoch`, which an app lock does not
-    move. Secrets, one-time codes and step-up receipts are keyed on `sessionGeneration(repo)`, which
-    it does move, so they never wait behind the lock.
+    move. A typed password or code and a shown-once secret use `rememberUntilLock`; sign-in codes and
+    step-up receipts are keyed on `sessionGeneration(repo)`. Neither waits behind the lock.
   - A request from behind the lock fails with `AppLockedException`: not an outage, no vault answer.
     `boundedRead` waits for the unlock. A toast uses `showUnlessLocked()`, and an effect that uses up
-    a pending route or OAuth return skips while `LocalAppLocked` is true.
+    a pending route skips while `LocalAppLocked` is true. A picker result that sends something goes
+    through `afterUnlock`; work that opens another app calls `HiddenShell.awaitShown()` first.
 - **Session end: only `refresh_expired` keeps data.** `RefreshRefusal` (`data/SessionEnd.kt`) reads
   the server's refusal code; `keepsOfflineData` is true for `EXPIRED` alone. Then
   the elected worker reserves that owner and vault scope, invokes `OfflineVault.hold()`

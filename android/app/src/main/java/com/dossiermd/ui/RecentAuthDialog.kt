@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
 // Keep credentials through admission refusals; completion/cancellation removes this unsaved dialog state.
 @Composable
 internal fun RecentAuthDialog(factorRequired:Boolean,busy:Boolean,error:String?,passwordEnabled:Boolean=true,passkeyEnabled:Boolean=true,onPassword:(String,String?)->Unit,onPasskey:(String?)->Unit,onCancel:()->Unit,ownerCode: @Composable () -> Unit = {},description:String=RECENT_AUTH_DESCRIPTION) {
-    var password by remember{mutableStateOf("")};var factor by remember{mutableStateOf("")};var visible by remember{mutableStateOf(false)}
+    var password by rememberUntilLock { "" };var factor by rememberUntilLock { "" };var visible by remember{mutableStateOf(false)}
     val focus=remember{FocusRequester()};val passkeyFocus=remember{FocusRequester()}
     Dialog(onDismissRequest=onCancel,properties=formDialogProperties(DialogProperties())){
         var fieldAttached by remember{mutableStateOf(false)}

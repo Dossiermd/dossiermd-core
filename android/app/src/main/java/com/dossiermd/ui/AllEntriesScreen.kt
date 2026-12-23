@@ -196,12 +196,13 @@ fun AllEntriesScreen(vm: MainViewModel, session: Session, onNavigate: (String) -
     var source by rememberSaveable { mutableStateOf("All") }
     val members by load(session.activeFamilyId) { vm.repo.api.members(session.activeFamilyId) }
     val pending = rememberPendingWrites(vm.repo, session.activeFamilyId, session.me.id)
-    val scope = listOf(vm.repo, memberId, session.activeFamilyId, session.me.id, session.selfMemberId, vm.locked, session.featureFlags, session.me.hidden_features, days, limit, today, displayZone())
+    val scope = listOf(vm.repo, memberId, session.activeFamilyId, session.me.id, session.selfMemberId, session.featureFlags, session.me.hidden_features, days, limit, today, displayZone())
     var feed by remember(scope) { mutableStateOf<EntryFeed?>(null) }
     var loading by remember(scope) { mutableStateOf(true) }
     LaunchedEffect(scope, refresh, pending) {
         loading = true
         try {
+            HiddenShell.awaitShown()
             val next = loadEntryFeed(vm.repo, session, today.minusDays(days - 1L).toString(), today.toString(), limit, memberId, !vm.locked)
             feed = retainFailedFeed(feed, next)
         } finally { loading = false }

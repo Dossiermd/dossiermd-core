@@ -98,7 +98,7 @@ private fun FamilyAccessInventoryContent(
     var editing by remember { mutableStateOf<MembershipOut?>(null) }
     var removing by remember { mutableStateOf<MembershipOut?>(null) }
     var cancelling by remember { mutableStateOf<InvitationOut?>(null) }
-    var resent by remember { mutableStateOf<InvitationOut?>(null) }
+    var resent by rememberUntilLock<InvitationOut?> { null }
     var manageOpen by remember { mutableStateOf(false) }
     var inviteActions by remember { mutableStateOf<InvitationOut?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
