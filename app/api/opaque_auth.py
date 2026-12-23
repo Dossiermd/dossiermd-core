@@ -357,6 +357,14 @@ def opaque_dummy_seed() -> bytes:
     ).derive(get_settings().jwt_secret.get_secret_value().encode("utf-8"))
 
 
+def _dummy_user_ref(email: str) -> str:
+    """The key-service reference for an address without an account: stable per address and shaped
+    like the account id a real one sends, so the call never depends on the address itself (the
+    key service refuses a reference over 128 characters)."""
+    digest = hmac.new(opaque_dummy_seed(), b"dummy-ref|" + email.encode(), hashlib.sha256)
+    return str(UUID(bytes=digest.digest()[:16]))
+
+
 def _decode_b64_exact(val: str, expected_len: int, field_name: str) -> bytes:
     try:
         raw = b64u_decode(val)
@@ -1085,7 +1093,7 @@ async def opaque_login_start(
             )
         else:
             eval_out = await get_khs_client().evaluate_oprf(
-                user_ref=email,
+                user_ref=_dummy_user_ref(email),
                 cred_version=1,
                 blinded_element=blinded,
                 client_eph_pub=client_eph_pub,
