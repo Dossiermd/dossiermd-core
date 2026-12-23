@@ -32,11 +32,17 @@ type MedicationBody = Parameters<typeof api.addSupplement>[1];
  *  same catalogue typeahead as the Medications page, and a schedule from the dose-schedule presets.
  *  It makes the same `api.addSupplement` call as `AddSupplementDialog`, with the same body shape
  *  (`buildCreateBody` there); everything the quick-add does not ask for takes the dialog's default. */
-export function MedicationStep({ familyId, self, onDone }: FollowUpProps) {
+export function MedicationStep({ familyId, self, onDone, initialName = "", onNameChange, onLockedChange }: FollowUpProps & {
+  /** The name already typed in the record step, which shows this form for its Medication type. */
+  initialName?: string;
+  onNameChange?: (name: string) => void;
+  /** True while a save has no confirmed answer: leaving this form then would lose its retry. */
+  onLockedChange?: (locked: boolean) => void;
+}) {
   const qc = useQueryClient();
   const { user } = useAuth();
   const addRecap = useContext(StarterRecapContext);
-  const [name, setName] = useState("");
+  const [name, setName] = useState(initialName);
   const [preset, setPreset] = useState<PresetKey>("once");
   const setDirty = useReportDirty(name.trim() !== "");
   // "Keep private" defaults from the space's setting for a new item, as the Add dialog does. Until
@@ -119,6 +125,7 @@ export function MedicationStep({ familyId, self, onDone }: FollowUpProps) {
     return () => window.removeEventListener(LOCAL_PHI_CLEARED_EVENT, reset);
   }, []);
   useReportWritePending(write.snapshot !== null);
+  useEffect(() => { onLockedChange?.(write.editsLocked); }, [onLockedChange, write.editsLocked]);
   useEffect(() => {
     if (!write.snapshot) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
@@ -143,7 +150,7 @@ export function MedicationStep({ familyId, self, onDone }: FollowUpProps) {
           <Combobox
             id="ob-med-name"
             value={name}
-            onChange={setName}
+            onChange={(next) => { setName(next); onNameChange?.(next); }}
             items={items}
             filter={false}
             placeholder="e.g. Metformin"
