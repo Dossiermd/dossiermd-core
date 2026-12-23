@@ -232,7 +232,7 @@ import XCTest
         XCTAssertEqual(savedFood()?.rows.map(\.id), ["f0", "f2"])
         XCTAssertEqual(savedFood()?.fetched_at, deletedAt - 2)
 
-        _ = try await api.logFoodBatch("f", idempotencyKey: "batch-key-1", bodyJson: "{}")
+        _ = try await api.logFoodBatch("f", idempotencyKey: "batch-key-1", bodyJson: #"{"member_id":"m1","logged_on":"2026-09-06","entries":[]}"#)
         XCTAssertEqual(savedFood()?.rows.map(\.id), ["f2", "f0", "f7"])
         // The screen's last live answer is newer than the copy but older than its edits: it keeps
         // food the copy never held, and takes the edits.
