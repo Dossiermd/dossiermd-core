@@ -378,6 +378,43 @@ async def test_keyless_overwrite_of_a_custom_series_is_refused_not_duplicated(cl
     assert envelope_version(rows[0].value_ciphertext) == ENVELOPE_V2_1
 
 
+async def _sealed_batch(email: str):
+    """``(send, fid)``: ``send`` posts one manual batch of (name, hour, value, overwrite) items to
+    a sealed family, with its keys, and returns the (name, value) pairs answered."""
+    uid, fid, mid, tv, dk_std, _dkp, vault_kp, _vpkp = await _seed_tno_family(email=email)
+    token = create_token(str(uid), "access", token_version=tv)
+    path = f"/families/{fid}/measurements/batch"
+
+    async def send(client, *items: tuple[str, int, float, bool]) -> list[tuple[str, float]]:
+        r = await client.post(
+            path,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "X-Vault-Grant": _grant(fid, dk_std, token, "POST", path, seed=vault_kp.seed),
+            },
+            json={
+                "source": "manual",
+                "measurements": [
+                    _reading(
+                        mid,
+                        f"2026-06-01T{hour}:00:00Z",
+                        metric_type="other",
+                        custom_metric=name,
+                        unit="mmol/L",
+                        value=value,
+                        overwrite=overwrite,
+                        source="manual",
+                    )
+                    for name, hour, value, overwrite in items
+                ],
+            },
+        )
+        assert r.status_code == 201, r.text
+        return [(m["custom_metric"], m["value"]) for m in r.json()]
+
+    return send, fid
+
+
 @pytest.mark.asyncio
 async def test_a_renamed_batch_overwrite_never_reaches_a_reading_it_was_not_checked_for(client):
     """An editor of one unit cannot delete a reading mirrored to a unit they have no part in, by
