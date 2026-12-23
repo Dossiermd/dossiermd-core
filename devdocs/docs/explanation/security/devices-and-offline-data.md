@@ -216,7 +216,9 @@ the queue replays. A workout being typed in and, on Android, a recorded route th
 are kept and given back in the same way; on iPhone the draft keeps its own file, readable only
 while the phone is unlocked, rather than being sealed with the vault key. If someone else signs in, it is all wiped. If the marker cannot be written (for
 example, the disk is full), the data is wiped instead, because data under no marker would open for
-whoever signs in next.
+whoever signs in next. A sign-in that took the held data back but never opened the app holds it again
+when the person gives up, with **Cancel** or with **Sign out** on the screen that says the app can't
+connect ([`abandonSignIn`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#abandonSignIn)).
 
 A password, two-factor or Secret Key change whose answer was lost is not a refusal. Until the app
 has learned what became of the change, a refused refresh deletes nothing

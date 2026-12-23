@@ -1152,8 +1152,11 @@ final class DossierMDRepository: @unchecked Sendable {
         // The claimed entries go out now. Idempotency keys are user-scoped server-side, so an entry
         // that did land before the session expired is answered with its original receipt.
         if held == .resumed { scheduleSessionReplay() }
-        // Keep the offline snapshot fresh (background, throttled).
-        if refreshVault, newest, flagRequestCurrent(flagsRequest) { refreshVaultSoon(session) }
+        // Keep the offline snapshot fresh (background, throttled). Only while this login lasts: a
+        // session read that a sign-out overtook would make the copy held for the next sign-in active.
+        if refreshVault, newest, flagRequestCurrent(flagsRequest) {
+            tokens.withDisplayGeneration(preferenceGeneration) { if !tokens.isEnding { refreshVaultSoon(session) } }
+        }
         return session
     }
 
@@ -1734,10 +1737,10 @@ final class DossierMDRepository: @unchecked Sendable {
     /// first and clear the tokens second, so a crash between the two leaves the data claimable.
     /// `tokens.clear()` still clears the LocalPHI drafts and disarms the app lock.
     ///Twin: Android `endExpiredSession`.
+    /// Nothing can claim the hold in between: the vault takes no writes until the tokens are gone.
     func endExpiredSession() {
         tokens.notifySessionEnding() // Clear UI secrets before holding any repository data.
-        retainOfflineVault()
-        tokens.clear()
+        endVaultSession(thenEnd: { tokens.clear() }) { vault?.hold() }
     }
 
     /// The sign-in screen's Cancel abandoned a round after its POST saved a session: clear what it
@@ -1750,12 +1753,19 @@ final class DossierMDRepository: @unchecked Sendable {
     func abandonSignIn(_ login: Int? = nil) {
         let login = login ?? tokens.loginGeneration()
         if tokens.loginGeneration() != login { return }
-        let claimed = withSweepState { claimedHold }
-        if let claimed, vault?.activeScope()?.user == claimed {
+        if keepsEntriesWhenAbandoned() {
             endExpiredSession()
         } else if tokens.clearLogin(login) {
-            discardSessionData()
+            // A /me answer can claim the hold between the check above and the clear, never after it.
+            if keepsEntriesWhenAbandoned() { retainOfflineVault() } else { discardSessionData() }
         }
+    }
+
+    /// Whether ``abandonSignIn(_:)`` would hold the offline copy and the unsent entries again: this
+    /// sign-in claimed them from a hold. Twin: Android `keepsEntriesWhenAbandoned`.
+    func keepsEntriesWhenAbandoned() -> Bool {
+        guard let claimed = withSweepState({ claimedHold }) else { return false }
+        return vault?.activeScope()?.user == claimed
     }
 
     // --- Offline vault ------------------------------------------------
@@ -1849,11 +1859,12 @@ final class DossierMDRepository: @unchecked Sendable {
             api: rawApi, vault: v, session: session, publication: publication, queueOwner: queueOwner, epoch: epoch, mePublication: meGuard
         )
         // VaultSync returns early, rather than throwing, when its task is cancelled — so a cancelled
-        // sweep reaches this line and must be told apart here.
-        let completed = !Task.isCancelled
+        // sweep reaches this line and must be told apart here. The guards are asked before the sweep
+        // state is locked: a claim holds a guard when it takes that lock.
+        let completed = !Task.isCancelled && epoch.active && publication?.active != false
         withSweepState {
             // A detached old guard can still be finishing; only the current epoch owns the throttle.
-            if completed && vaultPublication === epoch && epoch.active && publication?.active != false && written > 0 {
+            if completed && vaultPublication === epoch && written > 0 {
                 lastVaultRefreshMs = Self.nowMs()
             }
         }
@@ -2061,13 +2072,21 @@ final class DossierMDRepository: @unchecked Sendable {
         let login = login ?? tokens.loginGeneration()
         var released = false
         if let heldUser = v.heldUser() {
+            // An answer that outlived its login decides nothing about what is held now.
+            guard tokens.loginGeneration() == login else { return .none }
             guard heldUser == userId else {
                 wipeOfflineVault()
                 return .discarded
             }
-            guard tokens.loginGeneration() == login else { return .none }
-            released = v.release(userId)
-            if released { withSweepState { claimedHold = userId } }
+            // Claimed only while `login` is current and not ending, and through the guard an ending
+            // retires first: a /me answer that a sign-out overtakes leaves the hold alone.
+            try? tokens.withLogin(login) {
+                if tokens.isEnding { return }
+                withSweepState { vaultPublication }.publish {
+                    released = v.release(userId)
+                    if released { withSweepState { claimedHold = userId } }
+                }
+            }
         }
         // Whether or not anything was held: a draft that could not be given back is tried again at the next start.
         restoreUnsentWork(v, userId, login)
@@ -2112,8 +2131,9 @@ final class DossierMDRepository: @unchecked Sendable {
     }
 
     /// The shared tail of ``wipeOfflineVault()`` and ``retainOfflineVault()``; [dispose] does the
-    /// one thing that differs, to the files. Twin: Android `endVaultSession`.
-    private func endVaultSession(_ dispose: () -> Void) {
+    /// one thing that differs, to the files. `thenEnd` ends the login too, before the vault takes
+    /// writes again. Twin: Android `endVaultSession`.
+    private func endVaultSession(thenEnd: () -> Void = {}, _ dispose: () -> Void) {
         // Retire every refresh started before this wipe FIRST. cancel() waits out a publication
         // already writing — every vault write goes through this guard, the recovery loop's and the
         // replay worker's included — and turns every later one into a no-op, so a sweep response
@@ -2126,6 +2146,7 @@ final class DossierMDRepository: @unchecked Sendable {
         }
         retired.cancel()
         dispose()
+        thenEnd()
         // The next sign-in starts clean: a live guard, and no throttle inherited from a sweep that
         // filled a vault which no longer exists (it would leave that sign-in with no fresh snapshot
         // for up to five minutes). Twin: Android `wipeOfflineVault`.
@@ -2142,11 +2163,15 @@ final class DossierMDRepository: @unchecked Sendable {
     private func enqueueCaptured(_ queue: OfflineQueue, _ entry: OfflineQueue.PendingWrite, _ user: String,
                                  _ generation: Int?, _ publication: VaultRefreshGuard, replaceRefused: Bool = false) throws {
         var result: Result<Void, Error> = .failure(CancellationError())
-        publication.publish {
-            _ = self.vault?.publishForQueue(queue, user, entry.familyId) {
-                result = Result {
-                    guard self.tokens.refreshOwner()?.generation == generation else { throw CancellationError() }
-                    try queue.enqueueNow(entry, replaceRefused: replaceRefused)
+        // The session store's lock first (see `withSessionLock`): a claim of held data holds it when
+        // it asks for the guard and the vault, and the other order would lock both up.
+        tokens.withSessionLock {
+            publication.publish {
+                _ = self.vault?.publishForQueue(queue, user, entry.familyId) {
+                    result = Result {
+                        guard self.tokens.refreshOwner()?.generation == generation else { throw CancellationError() }
+                        try queue.enqueueNow(entry, replaceRefused: replaceRefused)
+                    }
                 }
             }
         }

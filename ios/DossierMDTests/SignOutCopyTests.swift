@@ -44,6 +44,17 @@ final class SignOutCopyTests: XCTestCase {
         )
     }
 
+    /// A sign-out that holds the entries says so. TWIN: Android UnreachableSignOutTest.theKeptCopy.
+    func testTheKeptCopyMatchesAndroid() {
+        XCTAssertNil(signOutKeptCopy(count: 0))
+        XCTAssertEqual(signOutKeptCopy(count: 1), "1 entry saved on this device has not been sent yet. It stays here, encrypted, and is sent when you sign in again.")
+        XCTAssertEqual(signOutKeptCopy(count: 37), "37 entries saved on this device have not been sent yet. They stay here, encrypted, and are sent when you sign in again.")
+        let unknown = "Some entries saved on this device may not have been sent yet. They stay here, encrypted, for when you sign in again."
+        XCTAssertEqual(signOutKeptCopy(count: nil), unknown)
+        XCTAssertEqual(signOutConfirmCopy(.cannotOpen(), kept: true), unknown)
+        XCTAssertNil(signOutConfirmCopy(.empty, kept: true))
+    }
+
     // MARK: - Tripwires
 
     /// A 204 password change ended this phone's sign-in: the dialog signs out through the shared
@@ -75,12 +86,12 @@ final class SignOutCopyTests: XCTestCase {
             "Settings' Sign out no longer asks before deleting unsent entries"
         )
         let root = try source("App/AppRoot.swift")
-        XCTAssertTrue(root.contains("let line = await vm.signOutQueueLine()"), "the shared sign-out confirm no longer reads the queue")
+        XCTAssertTrue(root.contains("let line = await vm.signOutQueueLine(kept: kept)"), "the shared sign-out confirm no longer reads the queue")
         XCTAssertTrue(root.contains("if let line { copy = line } else { signOut() }"), "the shared sign-out confirm no longer asks")
         XCTAssertTrue(root.contains("unsent = await vm.signOutQueueLine()"), "the biometric confirm no longer reads the queue")
         XCTAssertTrue(root.contains("guard let unsent else { return message }"), "the biometric confirm no longer says what it deletes")
         for site in [
-            ".signOutConfirm($unreachableSignOut) { vm.signInWithPassword() }", // UnreachableScreen
+            ".signOutConfirm($unreachableSignOut, keepsEntries: { vm.repo.keepsEntriesWhenAbandoned() }) { vm.signOutUnreachable() }",
             ".signOutConfirm($signOutAsked) { vm.logout() }", // DisclaimerGate
             ".signOutConfirm($signOutAsked) { vm.signInWithPassword() }", // PinLockScreen
         ] {

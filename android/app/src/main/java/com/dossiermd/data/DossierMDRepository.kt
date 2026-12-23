@@ -1531,8 +1531,11 @@ class DossierMDRepository(
         val session = Session(me, unit.id, self?.id, flags, unit.role ?: "member", usage, flagResolution = FlagResolution.RESOLVED, sessionEpoch = tokens.formEpoch.value)
         // The claimed queue has entries waiting, and this session is what the replay was missing.
         if (held == HeldVault.RESUMED) runCatching { scheduleSessionReplay() }
-        // Keep the offline snapshot fresh (background, throttled).
-        if (refreshVault && newest && flagsRequest == flagGeneration.get()) refreshVaultSoon(session)
+        // Keep the offline snapshot fresh (background, throttled). Only while this login lasts: a
+        // session read that a sign-out overtook would make the copy held for the next sign-in active.
+        if (refreshVault && newest && flagsRequest == flagGeneration.get()) {
+            tokens.withDisplayGeneration(preferenceGeneration) { if (!tokens.isEnding) refreshVaultSoon(session) }
+        }
         return session
     }
 
@@ -1853,12 +1856,12 @@ class DossierMDRepository(
 
     /** The unlock and the recovery loop found the session `refresh_expired`: hold the offline data
      *  FIRST and clear the tokens second, so a crash between the two leaves the data
-     *  claimable rather than tokenless and active. Not cancellable: a half-ended session is worse. */
+     *  claimable rather than tokenless and active. Nothing can claim it in between: the vault takes
+     *  no writes until the tokens are gone. Not cancellable: a half-ended session is worse. */
     suspend fun endExpiredSession() {
         tokens.notifySessionEnding() // Clear UI secrets before holding any repository data.
         withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
-            retainOfflineVault()
-            tokens.clear()
+            endVaultSession(thenEnd = { tokens.clear() }) { runCatching { vault?.hold() } }
         }
     }
 
@@ -1871,16 +1874,25 @@ class DossierMDRepository(
      *  TWIN: iOS DossierMDRepository.swift `abandonSignIn()`. */
     suspend fun abandonSignIn(login: Int = tokens.loginGeneration()) {
         if (tokens.loginGeneration() != login) return
-        val claimed = synchronized(vaultSweepLock) { claimedHold }
-        val active = withContext(Dispatchers.IO) { vault?.activeScope()?.first }
-        if (claimed != null && active == claimed) endExpiredSession()
+        if (withContext(Dispatchers.IO) { keepsEntriesWhenAbandoned() }) endExpiredSession()
         else {
+            // A /me answer can claim the hold between the check above and the clear, never after it.
+            suspend fun endData() {
+                if (withContext(Dispatchers.IO) { keepsEntriesWhenAbandoned() }) retainOfflineVault() else discardSessionData()
+            }
             val cleared = try { tokens.clearLogin(login) } catch (error: Exception) {
-                if (tokens.loginGeneration() != login) discardSessionData()
+                if (tokens.loginGeneration() != login) endData()
                 throw error
             }
-            if (cleared) discardSessionData()
+            if (cleared) endData()
         }
+    }
+
+    /** Whether [abandonSignIn] would hold the offline copy and the unsent entries again: this sign-in
+     *  claimed them from a hold. TWIN: iOS DossierMDRepository.swift `keepsEntriesWhenAbandoned()`. */
+    fun keepsEntriesWhenAbandoned(): Boolean {
+        val claimed = synchronized(vaultSweepLock) { claimedHold } ?: return false
+        return vault?.activeScope()?.first == claimed
     }
 
     // --- Offline vault ------------------------------------------------
@@ -2350,17 +2362,28 @@ class DossierMDRepository(
     suspend fun reconcileHeldVault(userId: String, login: Int = tokens.loginGeneration()): HeldVault {
         val v = vault ?: return HeldVault.NONE
         val heldUser = withContext(Dispatchers.IO) { v.heldUser() }
+        // An answer that outlived its login decides nothing about what is held now.
+        if (tokens.loginGeneration() != login) throw LoginEndedException()
         if (heldUser != null && heldUser != userId) {
             wipeOfflineVault()
             return HeldVault.DISCARDED
         }
-        if (tokens.loginGeneration() != login) throw LoginEndedException()
-        // The claim is recorded in the same IO block as the release: a cancel that lands while the
-        // release is on IO still finds it (the resume back to the caller throws, but the claim stands).
-        val released = heldUser != null && withContext(Dispatchers.IO) {
-            v.release(userId).also { ok ->
-                if (ok) synchronized(vaultSweepLock) { claimedHold = userId }
+        // Claimed only while [login] is current and not ending, and through the guard an ending
+        // retires first: a /me answer that a sign-out overtakes leaves the hold alone. The claim is
+        // recorded with the release: a cancel that lands meanwhile still finds it (the resume back to
+        // the caller throws, but the claim stands).
+        val released = heldUser != null && tokens.whileLogin(login) {
+            if (tokens.isEnding) throw LoginEndedException()
+            val publication = synchronized(vaultSweepLock) { vaultPublication }
+            var claimed = false
+            var open = false
+            publication.publish {
+                open = true
+                claimed = v.release(userId)
+                if (claimed) synchronized(vaultSweepLock) { claimedHold = userId }
             }
+            if (!open) throw LoginEndedException()
+            claimed
         }
         // Whether or not anything was held: a copy that could not be given back is tried again at the next start.
         restoreUnsentWork(v, userId, login)
@@ -2418,8 +2441,8 @@ class DossierMDRepository(
     }
 
     /** The shared tail of [wipeOfflineVault] and [retainOfflineVault]; [dispose] does the one thing
-     *  that differs, to the files. */
-    private suspend fun endVaultSession(dispose: () -> Unit) {
+     *  that differs, to the files. [thenEnd] ends the login too, before the vault takes writes again. */
+    private suspend fun endVaultSession(thenEnd: suspend () -> Unit = {}, dispose: () -> Unit) {
         withContext(Dispatchers.IO) {
             // Retire every refresh started before this wipe FIRST. cancel() waits out a publication
             // already writing — every vault write goes through this guard, the recovery loop's and
@@ -2433,15 +2456,19 @@ class DossierMDRepository(
                 vaultPublication
             }
             retired.cancel()
-            dispose()
-            // The next sign-in starts clean: a live guard, and no throttle inherited from a sweep
-            // that filled a vault which no longer exists.
-            synchronized(vaultSweepLock) {
-                vaultPublication = VaultRefreshGuard()
-                mePublication = VaultRefreshGuard()
-                lastVaultRefreshMs = 0L
-                // Every wipe and every hold ends a claim: there is nothing left for it to give back.
-                claimedHold = null
+            try {
+                dispose()
+                thenEnd()
+            } finally {
+                // The next sign-in starts clean: a live guard, and no throttle inherited from a sweep
+                // that filled a vault which no longer exists.
+                synchronized(vaultSweepLock) {
+                    vaultPublication = VaultRefreshGuard()
+                    mePublication = VaultRefreshGuard()
+                    lastVaultRefreshMs = 0L
+                    // Every wipe and every hold ends a claim: there is nothing left for it to give back.
+                    claimedHold = null
+                }
             }
         }
         com.dossiermd.ui.OfflineState.markOnline()

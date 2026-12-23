@@ -252,6 +252,80 @@ final class HeldVaultTests: XCTestCase {
         XCTAssertEqual(fixture.vault.heldUser(), "user-1")
     }
 
+    /// A /me answer lands inside the sign-out, after the vault was held and before the tokens go: it
+    /// used to claim the hold, and the entries were then active on a signed-out phone.
+    /// TWIN: Android aClaimDuringAnExpiredSignOutLeavesTheHoldAlone.
+    @MainActor func testAClaimDuringAnExpiredSignOutLeavesTheHoldAlone() async throws {
+        let repo = fixture.repository, vault = fixture.vault, login = fixture.tokens.loginGeneration()
+        let asked = ReplayCount()
+        fixture.tokens.onSessionEnding = {
+            guard vault.heldUser() != nil else { return }
+            asked.increment()
+            _ = repo.reconcileHeldVault("user-1", login: login)
+        }
+        defer { fixture.tokens.onSessionEnding = nil }
+
+        repo.endExpiredSession()
+
+        XCTAssertGreaterThan(asked.value, 0, "the answer never met the hold")
+        await assertStillHeld()
+    }
+
+    /// The same answer inside an abandoned sign-in, between its check and its clear: the entries it
+    /// took back are held again, never deleted. TWIN: Android aClaimDuringAnAbandonedSignInIsHeldAgain.
+    @MainActor func testAClaimDuringAnAbandonedSignInIsHeldAgain() async throws {
+        try await refreshRefusedAs("refresh_expired")
+        let login = try fixture.tokens.save(TokenPair(access_token: "access-2", refresh_token: "refresh-2", token_type: "bearer"))
+        let repo = fixture.repository
+        let claimed = ReplayCount()
+        fixture.tokens.onSessionEnding = {
+            if claimed.value == 0, repo.reconcileHeldVault("user-1", login: login) == .resumed { claimed.increment() }
+        }
+        defer { fixture.tokens.onSessionEnding = nil }
+
+        repo.abandonSignIn(login)
+
+        XCTAssertEqual(claimed.value, 1, "the claim never landed inside the sign-out")
+        XCTAssertNil(fixture.tokens.refreshToken())
+        await assertStillHeld()
+    }
+
+    /// A late /me of an ended login for another account says nothing about what is held now.
+    /// TWIN: Android anEndedLoginOfAnotherUserDoesNotWipeTheHold.
+    func testAnEndedLoginOfAnotherUserDoesNotWipeTheHold() async throws {
+        let login = fixture.tokens.loginGeneration()
+        fixture.repository.endExpiredSession()
+
+        XCTAssertEqual(fixture.repository.reconcileHeldVault("user-2", login: login), .none)
+
+        await assertStillHeld()
+    }
+
+    /// "Sign out" on the screen for a server that can't be reached, after a sign-in took the held
+    /// entries back but could not open: nobody saw them, so they wait for the next sign-in.
+    /// TWIN: Android signingOutOfAnUnreachableServerHoldsClaimedEntries.
+    @MainActor func testSigningOutOfAnUnreachableServerHoldsClaimedEntries() async throws {
+        try await refreshRefusedAs("refresh_expired")
+        let model = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
+        vm = model
+        try await waitUntil { if case .LoggedOut = model.auth { return true } else { return false } }
+        try fixture.tokens.save(TokenPair(access_token: "access-2", refresh_token: "refresh-2", token_type: "bearer"))
+        XCTAssertEqual(fixture.repository.reconcileHeldVault("user-1"), .resumed)
+        XCTAssertTrue(fixture.repository.keepsEntriesWhenAbandoned())
+
+        model.signOutUnreachable()
+        try await waitUntil { !self.fixture.repository.hasSession() && self.fixture.vault.heldUser() != nil }
+
+        await assertStillHeld()
+    }
+
+    private func assertStillHeld(line: UInt = #line) async {
+        XCTAssertEqual(fixture.vault.heldUser(), "user-1", line: line)
+        XCTAssertNil(fixture.vault.activeScope(), "held data must not be the active scope", line: line)
+        let held = await OfflineQueue(baseDir: fixture.directory, key: fixture.vault.key, userId: "user-1").snapshot()
+        XCTAssertEqual(held.map(\.idempotencyKey), [entry.idempotencyKey], line: line)
+    }
+
     // MARK: - every other refusal still wipes
 
     func testARevokedRefreshStillWipes() async throws { try await assertRefusalWipes("revoked") }

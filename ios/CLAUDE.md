@@ -136,7 +136,11 @@ neutral copy neutral. A dose still waiting for its time keeps its sound and bann
   On the next sign-in `reconcileHeldVault` releases it (`release`) for the SAME user and schedules
   the replay, or silently wipes it for a different user. Every other refusal wipes, as do logout,
   duress, account close and an environment switch (`wipeOfflineVault` → `wipeAll`);
-  `discardSessionData` wipes only when nothing is held.
+  `discardSessionData` wipes only when nothing is held. Cancel on the sign-in form and Sign out on
+  the unreachable screen (`signOutUnreachable`) hold claimed data again through `abandonSignIn`.
+  A claim is refused once its login is ending, and `endExpiredSession` lets nothing write to the
+  vault until the tokens are gone. A sign-in cancels and waits for an unlock still reading its
+  session (`unlockTask`). Lock order: `TokenStore`, then the publication guard, then the vault.
   The workout draft is held with it (`keepUnsentWork`, Android `unsentWork`, which also keeps the
   recorded route) and given back by `reconcileHeldVault`; a new per-login store holding what the
   person typed goes there too.
