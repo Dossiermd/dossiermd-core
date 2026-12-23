@@ -16,6 +16,7 @@ struct PersonScreen: View {
     let memberId: String
     let onBack: () -> Void
     var onOpenCollection: (String) -> Void = { _ in }
+    var onOpenDocument: (String) -> Void = { _ in }
     var onOpenConnections: () -> Void = {}
     var onOpenSleep: (String) -> Void = { _ in }
     var onOpenCycle: (String) -> Void = { _ in }
@@ -368,6 +369,7 @@ struct PersonScreen: View {
             editable: editable,
             actions: actions,
             onOpenCollection: onOpenCollection,
+            onOpenDocument: onOpenDocument,
             onOpenSleep: { onOpenSleep(memberId) },
             onOpenCycle: { onOpenCycle(memberId) },
             onOpenNutrition: { onOpenNutrition(memberId) },

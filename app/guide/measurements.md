@@ -587,6 +587,15 @@ bumps its `last_synced_at`/`reading_count` — there's no server-side Google pul
 is deprecated; Health Connect is on-device only). No external credentials/egress
 server-side. (**On-device LibreView CGM** and **on-device screen-time sync** are
 Android-client paths — see `android/CLAUDE.md`.)
+**The document a reading came from**: the three document-review saves send `document_id`
+with `POST …/measurements`, and the reading keeps it (`Measurement.document_id`, Tier-0,
+`ON DELETE SET NULL`). The server refuses one that isn't the same person's in this family
+(404); a batch ignores the field, and profile mirroring never copies it. Rows show
+"From {document}" under the source: web `ReadingDocument` (its pure `ReadingDocumentLink`
+is also the viewer's), Android and iOS `ReadingDocumentLink`. A link to a **private**
+document never leaves through a personal access token (`app/api/v1/measurements.py
+_without_private_documents`); hubs and reports carry no document id at all. `lab_import`
+readings are never compacted, so the link has no column in a chunk.
 **Custom metrics**: with
 `metric_type=other`, a Tier-0 `custom_metric` name gives the reading a canonical
 identity; reusing the same name groups it into one series (the UI keys series by

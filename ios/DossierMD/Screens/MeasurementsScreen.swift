@@ -131,6 +131,39 @@ func recentReadingLine(_ m: MeasurementOut) -> String {
         .filter { !$0.isEmpty }.joined(separator: " · ")
 }
 
+/// Where a reading saved from document review came from, under its row: "From <document>" opens the
+/// document. Without the name (still loading, or the read failed) it says "From a document".
+/// Twin: android `ReadingDocumentLink`, web components/ReadingDocument.tsx.
+struct ReadingDocumentLink: View {
+    let repo: DossierMDRepository
+    let session: Session
+    let documentId: String
+    let onOpen: (String) -> Void
+
+    @State private var document: LoadState<DocumentOut> = .loading
+
+    var body: some View {
+        if session.flag("documents") {
+            let fid = session.activeFamilyId
+            Button {
+                onOpen(documentId)
+            } label: {
+                Text(readingDocumentLabel(document.value))
+                    .font(.subheadline)
+                    .multilineTextAlignment(.leading)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .loadTask(id: "\(fid)|\(documentId)", session: session, flags: ["documents"], into: $document) {
+                try await repo.api.document(fid, documentId)
+            }
+        }
+    }
+}
+
+func readingDocumentLabel(_ document: DocumentOut?) -> String {
+    document.map { "From \($0.displayName)" } ?? "From a document"
+}
+
 /// The delete confirmation's body — the same date and time as the row it came from.
 /// Twin: android `deleteReadingPrompt`.
 func deleteReadingPrompt(_ m: MeasurementOut) -> String {
@@ -1347,6 +1380,9 @@ struct MeasurementsScreen: View {
                             subtitle: recentReadingLine(m) + (measurementForComputation(m) == nil ? " · Unit needs review — excluded from calculations" : "") + (editable ? " · tap to delete" : ""),
                             onClick: !editable ? nil : { deleteReading = m }
                         )
+                        if let id = m.document_id {
+                            ReadingDocumentLink(repo: vm.repo, session: session, documentId: id) { onNavigate("document/\($0)") }
+                        }
                     }
                     if recent.count > recentRowsShown {
                         Button(action: onOpenData) {

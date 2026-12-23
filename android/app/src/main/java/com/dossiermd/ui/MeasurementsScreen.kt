@@ -1027,6 +1027,7 @@ private fun MeasurementsContent(
                             title = m.display(),
                             subtitle = recentReadingLine(m) +
                                 if (largeText && statusLabel.isNotBlank()) " · $statusLabel" else "",
+                            below = m.document_id?.let { id -> { ReadingDocumentLink(repo, session, id) { onNavigate("document/$it") } } },
                             trailing = if (!largeText && statusLabel.isNotBlank()) ({ StatusTag(statusLabel, measurementStatusTone(rowStatus.second)) }) else null,
                             // Latch the series on screen first: an implicit pick would
                             // re-resolve to whichever series is newest once the edit lands.
@@ -1389,6 +1390,28 @@ internal fun notesUntilMs(domainEndMs: Long, winEnd: String): Long = maxOf(domai
 internal fun recentReadingLine(m: MeasurementOut): String =
     listOf(fmtInstant(measuredMillis(m.measured_at)), sourceLabel(m.source, m.source_label, m.source_app))
         .filter { it.isNotBlank() }.joinToString(" · ")
+
+/** Where a reading saved from document review came from, under its source line: "From <document>"
+ *  opens the document. Without the name (still loading, or the read failed) it says "From a
+ *  document". Twin: iOS `ReadingDocumentLink`, web components/ReadingDocument.tsx. */
+@Composable
+internal fun ReadingDocumentLink(
+    repo: com.dossiermd.data.DossierMDRepository,
+    session: Session,
+    documentId: String,
+    onOpen: (String) -> Unit,
+) {
+    if (!session.flag("documents")) return
+    val fid = session.activeFamilyId
+    val document by key(fid, documentId) {
+        featureLoad(session, listOf("documents"), listOf(fid, documentId)) { repo.api.document(fid, documentId) }
+    }
+    // Read-safe: only the name is missing; the link still opens the document.
+    val name = document?.getOrNull()?.displayName
+    TextButton(onClick = { onOpen(documentId) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+        Text(if (name == null) "From a document" else "From $name")
+    }
+}
 
 /** The delete confirmation's body — the same date and time as the row it came from.
  *  Twin: iOS `deleteReadingPrompt`. */

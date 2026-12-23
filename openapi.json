@@ -24306,6 +24306,19 @@
             "description": "Canonical name when metric_type is 'other'.",
             "title": "Custom Metric"
           },
+          "document_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The document this reading was read from: one of the same person's. Batch uploads ignore it.",
+            "title": "Document Id"
+          },
           "measured_at": {
             "anyOf": [
               {
@@ -24910,6 +24923,19 @@
               }
             ],
             "title": "Custom Metric"
+          },
+          "document_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The document this reading was read from. Personal access tokens get null when that document is private.",
+            "title": "Document Id"
           },
           "id": {
             "format": "uuid",
@@ -30106,6 +30132,19 @@
               }
             ],
             "title": "Custom Metric"
+          },
+          "document_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The document this reading was read from. Personal access tokens get null when that document is private.",
+            "title": "Document Id"
           },
           "id": {
             "format": "uuid",
@@ -101392,6 +101431,19 @@
                 "description": "Canonical name when metric_type is 'other'.",
                 "title": "Custom Metric"
               },
+              "document_id": {
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The document this reading was read from: one of the same person's. Batch uploads ignore it.",
+                "title": "Document Id"
+              },
               "measured_at": {
                 "anyOf": [
                   {
@@ -101559,6 +101611,19 @@
                   }
                 ],
                 "title": "Custom Metric"
+              },
+              "document_id": {
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The document this reading was read from. Personal access tokens get null when that document is private.",
+                "title": "Document Id"
               },
               "id": {
                 "format": "uuid",

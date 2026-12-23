@@ -9,6 +9,7 @@ struct MeasurementDataScreen: View {
     let vm: MainViewModel
     let session: Session
     var onBack: () -> Void = {}
+    var onOpenDocument: (String) -> Void = { _ in }
 
     // Driven by the top-bar person switcher (ActivePerson) instead of an in-body picker.
     @ObservedObject private var activePerson = ActivePerson.shared
@@ -108,6 +109,9 @@ struct MeasurementDataScreen: View {
                                 )
                             } else {
                                 RowItem(title: m.storedDisplay(), subtitle: rowSubtitle(m))
+                            }
+                            if let id = m.document_id {
+                                ReadingDocumentLink(repo: vm.repo, session: session, documentId: id, onOpen: onOpenDocument)
                             }
                         }
                         // A full page back means the server likely has older rows — fetch the next page.

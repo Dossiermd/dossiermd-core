@@ -54,7 +54,8 @@ the two [data tiers](../security/data-tiers.md) that matter here.
 
 **Tier 0, in plain text**, is the series identity: which family and person, `metric_type`,
 `custom_metric` (the person's own name for a custom series), `unit`, `measured_at` and the
-reading's provenance (`source`, `source_id` and `source_app`). Keeping these readable lets the
+reading's provenance (`source`, `source_id`, `source_app` and, for a reading saved from document
+review, the `document_id` it was read from). Keeping these readable lets the
 database select, order and page a series without a key.
 
 **Tier 1, encrypted** under the family's data key, is everything that says something about the

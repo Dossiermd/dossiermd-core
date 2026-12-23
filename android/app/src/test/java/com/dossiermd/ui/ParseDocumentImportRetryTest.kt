@@ -79,6 +79,9 @@ class ParseDocumentImportRetryTest {
         val keys = api.requestIdempotencyKeys.filter { it.first == "$base/measurements" }.map { it.second }
         Assert.assertEquals("Retry skips the landed row and sends only row 2", 2, sends)
         Assert.assertEquals(2, keys.toSet().size)
+        // Each saved reading names the document it was read from.
+        Assert.assertEquals(listOf("doc-1", "doc-1"), api.requestBodies.filter { it.first == "POST" && it.second == "$base/measurements" }
+            .map { com.google.gson.JsonParser.parseString(it.third).asJsonObject["document_id"].asString })
         // A confirmed import never marks the document reviewed either.
         Assert.assertTrue("an import sends no document update", api.requests.none { it.startsWith("PATCH ") })
     }

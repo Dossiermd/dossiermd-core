@@ -65,6 +65,56 @@ class MeasurementSourceRenderTest {
         compose.onNodeWithText("Delete", substring = false).assertExists()
     }
 
+    private fun routeLinkedReading() {
+        api.on("$base/measurements", "[${original.replace("\"source_label\":\"Meter\"", "\"source\":\"lab_import\",\"document_id\":\"doc-1\"")}]")
+            .on("$base/documents/doc-1", """{"id":"doc-1","member_id":"mem-1","filename":"scan-0031.pdf","display_name":"Clinic letter","content_type":"application/pdf","document_type":"letter","size_bytes":10,"linked_record_ids":[],"tags":[],"exclude_from_processing":false,"scan_status":"clean"}""")
+    }
+
+    @Test fun recent_row_opens_the_document_it_was_read_from() {
+        routeLinkedReading()
+        val vm = testViewModel(api.repository())
+        val opened = mutableListOf<String>()
+        compose.renderScreen {
+            MeasurementsScreen(vm, testSession(onboarding = mapOf("measurements" to "done")),
+                preselectMetric = "blood_pressure", currentDay = LocalDate.parse("2026-09-08"),
+                currentTimeMillis = Instant.parse("2026-09-08T12:00:00Z").toEpochMilli(),
+                onLogReading = { _, _, _ -> }, onNavigate = { opened += it })
+        }
+        compose.awaitText("From Clinic letter")
+        compose.onNodeWithText("From Clinic letter").performClick()
+        assertEquals(listOf("document/doc-1"), opened)
+    }
+
+    @Test fun data_table_opens_the_document_a_reading_was_read_from() {
+        routeLinkedReading()
+        val vm = testViewModel(api.repository())
+        val opened = mutableListOf<String>()
+        compose.renderScreen { MeasurementDataScreen(vm, testSession(), onOpenDocument = { opened += it }) }
+        compose.awaitText("From Clinic letter")
+        compose.onNodeWithText("From Clinic letter").performClick()
+        assertEquals(listOf("doc-1"), opened)
+    }
+
+    @Test fun profile_row_opens_the_document_it_was_read_from() {
+        routeLinkedReading()
+        val vm = testViewModel(api.repository())
+        val opened = mutableListOf<String>()
+        compose.renderScreen { PersonScreen(vm, testSession(), "mem-1", {}, onOpenDocument = { opened += it }) }
+        compose.awaitText("From Clinic letter")
+        compose.onNodeWithText("From Clinic letter").performClick()
+        assertEquals(listOf("doc-1"), opened)
+    }
+
+    @Test fun no_document_link_when_documents_are_off() {
+        routeLinkedReading()
+        val vm = testViewModel(api.repository())
+        val session = testSession()
+        compose.renderScreen { MeasurementDataScreen(vm, session.copy(featureFlags = session.featureFlags + ("documents" to false))) }
+        compose.awaitText("128/82 mmHg")
+        compose.onNodeWithText("From", substring = true).assertDoesNotExist()
+        assertTrue(api.requests.none { it.endsWith("/documents/doc-1") })
+    }
+
     private fun assertUnknownRow(profile: Boolean = false) {
         compose.awaitText("128/82 mmHg")
         val date = fmtInstant(measuredMillis("2026-09-08T08:00:00Z"))

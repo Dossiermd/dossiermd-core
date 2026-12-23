@@ -993,6 +993,8 @@ data class MeasurementCreate(
     // Originating app under the integration (Health Connect writer: Fitbit / Samsung Health / …).
     val source_app: String? = null,
     val custom_metric: String? = null,
+    // The document this reading was read from (document review only).
+    val document_id: String? = null,
     // Replace a same-(member,metric,time) reading instead of duplicating (re-import).
     val overwrite: Boolean = false,
     val notes: String? = null,
@@ -1043,6 +1045,8 @@ data class MeasurementOut(
     val source_label: String? = null,
     // The originating app under the integration ("Fitbit", "Samsung Health"…); null otherwise.
     val source_app: String? = null,
+    // The document this reading was read from; null for every other reading.
+    val document_id: String? = null,
     val custom_metric: String? = null,
     val original_unit: String? = null,
     // TWIN: iOS ApiModelsMeasurements.swift / web types.ts. GET readers hydrate canonical fields; write receipts may omit them;

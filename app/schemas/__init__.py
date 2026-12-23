@@ -4513,6 +4513,11 @@ class MeasurementCreate(BaseModel):
     # Per-reading originating app under the integration (Health Connect writer, etc.), as a
     # friendly label. Tier-0. Set by the mobile sync per row; null otherwise.
     source_app: str | None = Field(default=None, max_length=120)
+    document_id: uuid.UUID | None = Field(
+        default=None,
+        description="The document this reading was read from: one of the same person's. "
+        "Batch uploads ignore it.",
+    )
     # On re-import, replace any existing reading at the same (member, metric, time) instead
     # of adding a duplicate — used by the document-review flow.
     overwrite: bool = False
@@ -4655,6 +4660,11 @@ class MeasurementOut(BaseModel):
     # The originating app under the integration ("Fitbit", "Samsung Health", …), when the
     # sync captured it — the sub-provider half of the source display. Null otherwise.
     source_app: str | None = None
+    document_id: uuid.UUID | None = Field(
+        default=None,
+        description="The document this reading was read from. Personal access tokens get null "
+        "when that document is private.",
+    )
 
     # Nullable seam only: the reader hydrates these through the shared row/chunk reader.
     canonical_value: float | None = Field(

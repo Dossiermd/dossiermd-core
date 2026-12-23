@@ -53,6 +53,7 @@ from app.deps import (
 )
 from app.models.annotation import MeasurementAnnotation
 from app.models.audit import ActorType, AuditAction
+from app.models.document import Document
 from app.models.dose import DoseLog
 from app.models.family import FamilyMember, Membership
 from app.models.import_run import ImportRun
@@ -231,6 +232,7 @@ from app.services.members import get_member
 from app.services.output_encoding import content_disposition
 from app.services.parser_algorithms import health_reservation, parse_health_isolated
 from app.services.parser_limits import STOP_WARNING, TAIL_WARNING
+from app.services.private_egress import source_predicate
 from app.services.profile_sync import (
     backfill_user_measurements,
     lock_measurement_families,
@@ -416,8 +418,27 @@ def _out(
         source_id=measurement.source_id,
         source_label=source_label,
         source_app=measurement.source_app,
+        document_id=measurement.document_id,
         custom_metric=measurement.custom_metric,
     )
+
+
+async def _require_source_document(
+    session: AsyncSession, family_id: uuid.UUID, req: MeasurementCreate, current: CurrentUser
+) -> None:
+    """The document a reading names must be this person's. For an API token a private one is not
+    found either, as in every other answer it gets."""
+    if req.document_id is None:
+        return
+    stmt = select(Document.id).where(
+        Document.id == req.document_id,
+        Document.family_id == family_id,
+        Document.member_id == req.member_id,
+    )
+    if current.scopes is not None:
+        stmt = stmt.where(source_predicate("documents", family_id=family_id, check_scan=False))
+    if await session.scalar(stmt) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "linked document not found")
 
 
 async def _held_copies(
@@ -548,6 +569,9 @@ async def log_measurement(
         user_id=member.user_id if member.user_id == current.user.id else None,
     )
 
+    # After the family lock, so the document can't be deleted before the reading is stored.
+    await _require_source_document(session, family_id, req, current)
+
     measured_at = req.measured_at or datetime.datetime.now(tz=datetime.UTC)
     reading = MeasurementValue(value=req.value, value2=req.value2, notes=req.notes)
     # A typed series name takes its stored spelling before the overwrite looks for the reading
@@ -620,6 +644,8 @@ async def log_measurement(
             )
     if held is not None:
         measurement, mirrored = held, 0
+        if req.document_id is not None:
+            held.document_id = req.document_id
     else:
         measurement = await create_measurement(
             session,
@@ -632,6 +658,7 @@ async def log_measurement(
             principal=current.principal,
             source=req.source,
             source_app=req.source_app,
+            document_id=req.document_id,
             custom_metric=draft.custom_metric,
             name_resolved=True,
         )

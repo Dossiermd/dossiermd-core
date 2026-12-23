@@ -486,6 +486,8 @@ import UIKit
         let bodies = try writes.map { try json($0) }
         XCTAssertEqual((bodies[0]["value"] as? NSNumber)?.doubleValue, 6.2)
         XCTAssertEqual((bodies[1]["value2"] as? NSNumber)?.doubleValue, 80.5)
+        // Each saved reading names the document it was read from.
+        XCTAssertEqual(bodies.map { $0["document_id"] as? String }, ["doc", "doc"])
     }
 
     /// Quantity-only save: changing kcal as well would hide stale nutrient scaling. Android/web twins exercise the same correction.
