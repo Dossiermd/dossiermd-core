@@ -109,7 +109,8 @@ func hourBuckets(_ api: ApiService, _ familyId: String, _ latest: MeasurementOut
         start: dates.start, end: dates.end
     )
     let key = measurementComputationKey(latest)
-    let own = daily.days.filter { tileSeriesKey($0) == key }
+    // The request is whole UTC dates: an hour before the window would draw a part of a day as its total.
+    let own = daily.days.filter { tileSeriesKey($0) == key && bucketWithin($0, window) }
     return tileBucketsDraw(daily.coverage, own) ? own : nil
 }
 

@@ -70,6 +70,18 @@ class PersonDenseChartTest {
         assertTrue(runCatching { api.repository().cardLine(FAMILY_ID, latest, listOf(bucket(now, "day", 288)), old, false) }.isFailure)
     }
 
+    @Test fun theOldestDayIsWholeWhereTheRangeIsLongerThanTheRead() = kotlinx.coroutines.runBlocking {
+        val at = Instant.parse("2026-12-23T12:00:00Z")
+        fun hour(time: String) = bucket(Instant.parse(time), "hour", 1200).copy(metric_type = "steps", unit = "steps")
+        // New York's first day starts at 04:00Z; 03:00Z is the evening before.
+        api.on("families/$FAMILY_ID/measurements/daily", com.google.gson.Gson().toJson(MeasurementDailyResponse(
+            coverage = RollupCoverage(complete = true), days = listOf(hour("2026-09-25T03:00:00Z"), hour("2026-09-25T04:00:00Z")))))
+        val steps = canonicalReadingFixture(MeasurementOut("s", "m", "steps", "steps", at.toString(), 40.0, source = "device"))
+        val year = measurementFetchBounds(TimeRangeSel(preset = "1y"), java.time.ZoneId.of("America/New_York"), at)
+        val line = api.repository().cardLine(FAMILY_ID, steps, emptyList(), year, true, at)
+        org.junit.Assert.assertEquals(listOf(4), line.hours?.map { it.hour })
+    }
+
     @Test fun daysThatEndOffTheHourAreTotalledFromEveryReading() = kotlinx.coroutines.runBlocking {
         val steps = canonicalReadingFixture(MeasurementOut("s", "m", "steps", "steps", now.toString(), 40.0, source = "device"))
         api.on("families/$FAMILY_ID/measurements", com.google.gson.Gson().toJson(listOf(steps)))

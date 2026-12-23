@@ -87,7 +87,8 @@ internal suspend fun DossierMDRepository.hourBuckets(familyId: String, latest: M
     val daily = measurementsDaily(
         familyId, latest.member_id, latest.metric_type, latest.custom_metric, grain = "hour", start = start, end = end)
     val key = measurementComputationKey(latest)
-    return daily.days.filter { tileSeriesKey(it) == key }.takeIf { tileBucketsDraw(daily.coverage, it) }
+    // The request is whole UTC dates: an hour before the window would draw a part of a day as its total.
+    return daily.days.filter { tileSeriesKey(it) == key && bucketWithin(it, window) }.takeIf { tileBucketsDraw(daily.coverage, it) }
 }
 
 /** A card's chart point for a bucket. A day's total stands on its own date, or two UTC days would be
