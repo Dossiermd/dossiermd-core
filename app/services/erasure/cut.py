@@ -14,7 +14,6 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.log import record_audit
-from app.config import get_settings
 from app.extensions import erasure_participants
 from app.models.audit import ActorType, AuditAction
 from app.models.breakglass import BreakGlassGrant, BreakGlassRequest
@@ -27,7 +26,6 @@ from app.models.schedule import Notification
 from app.models.user import User
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
-from app.security.rotation import build_tno_family_key
 from app.services.api_key import revoke_all_for_user
 from app.services.email_verification import trusted_email
 from app.services.erasure import sweep
@@ -39,6 +37,7 @@ from app.services.family_erase import ReprovisionedUser, locked_login_membership
 from app.services.inbound_mail.retention import lock_user_inbound_families, purge_user_inbound
 from app.services.units import (
     UnitCreationPurpose,
+    can_own_family,
     create_unit,
     detach_login,
     has_surviving_owner,
@@ -382,7 +381,7 @@ async def cut_family(
         )
         reprovisioned: list[ReprovisionedUser] = []
         for user in affected:
-            if not user.is_active:
+            if not user.is_active or not can_own_family(user):
                 continue
             still = (
                 await session.execute(
@@ -391,35 +390,17 @@ async def cut_family(
             ).scalar_one_or_none()
             if still is not None:
                 continue
-            prepared_user = preparation.for_user(user.id)
-            prepared_key = None
-            tno_member_key = None
-            if get_settings().tno_mode == "enforce":
-                target_fid = prepared_user.family_id if prepared_user is not None else uuid.uuid4()
-                tno_fk, tno_member_key, tno_bundle, tno_phrase = await build_tno_family_key(
-                    target_fid,
-                    owner_user_id=user.id,
-                    owner_pub_kem=bytes(user.pub_user_kem) if user.pub_user_kem else None,
-                    recovery_phrase=prepared_user.phrase if prepared_user is not None else None,
-                )
-                tno_bundle.zeroize()
-                prepared_key = (tno_fk, tno_phrase)
             new_family, _phrase = await create_unit(
                 session,
                 owner=user,
                 name=f"{user.display_name}'s unit",
                 is_personal=True,
                 self_member_name=user.display_name,
-                prepared_key=prepared_key,
-                family_id=prepared_key[0].family_id if prepared_key is not None else None,
                 recovery_phrase_shown=False,
-                prepared=prepared_user,
+                prepared=preparation.for_user(user.id),
                 # A cut's survivor: recovery of an existing login, never churn-limited.
                 purpose=UnitCreationPurpose.survivor,
             )
-            if tno_member_key is not None:
-                session.add(tno_member_key)
-                await session.flush()
             reprovisioned.append(
                 ReprovisionedUser(user_id=user.id, email=user.email, new_family_id=new_family.id)
             )
