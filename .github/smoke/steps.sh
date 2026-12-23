@@ -1,10 +1,16 @@
-# round 19
+# round 20
 ui() { python3 .github/smoke/ui.py "$@"; }
 H() { echo "=== $1"; }
 go() { adb shell am start -W -n com.dossiermd/.MainActivity --es nav_route "$1" >/dev/null; sleep 4; }
-adb shell svc wifi disable; adb shell svc data disable; adb shell settings put global airplane_mode_on 1; adb shell am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true >/dev/null; sleep 6
-ui "tap=Add something" sleep=3 "tap=Reading" sleep=4 "tap=Weight" sleep=2 "field=0:170" sleep=1 "tap=Save reading" sleep=8; H saved; ui show shot=/tmp/r/2.png
-command grep -c 'measurements", "status": 201' /tmp/out/server.log
-H reconnect; adb shell settings put global airplane_mode_on 0; adb shell am broadcast -a android.intent.action.AIRPLANE_MODE --ez state false >/dev/null; adb shell svc wifi enable; adb shell svc data enable; sleep 30
-go measurements; ui show shot=/tmp/r/3.png
-command grep -c 'measurements", "status": 201' /tmp/out/server.log
+python3 - <<'P'
+o=[b"<</Type/Catalog/Pages 2 0 R>>",b"<</Type/Pages/Kids[3 0 R]/Count 1>>",b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</Font<</F 5 0 R>>>>>>"]
+c=b"BT /F 24 Tf 40 100 Td (Smoke letter) Tj ET"; o+=[b"<</Length %d>>stream\n%s\nendstream"%(len(c),c),b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"]
+b=b"%PDF-1.4\n"; x=[]
+for i,q in enumerate(o): x.append(len(b)); b+=b"%d 0 obj%s\nendobj\n"%(i+1,q)
+s=len(b); b+=b"xref\n0 6\n0000000000 65535 f \n"+b"".join(b"%010d 00000 n \n"%q for q in x)+b"trailer<</Size 6/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF"%s
+open("/tmp/letter.pdf","wb").write(b)
+P
+adb push /tmp/letter.pdf /sdcard/Download/letter.pdf; adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/letter.pdf >/dev/null
+adb shell input tap 178 2068; sleep 1
+ui "tap=Add something" sleep=3 "tap=Document" sleep=4 show; ui "tap=Choose a file" sleep=5 show shot=/tmp/r/1.png; ui "tap=letter.pdf" sleep=5 show shot=/tmp/r/2.png
+ui "tap=Upload" sleep=10 show shot=/tmp/r/3.png
