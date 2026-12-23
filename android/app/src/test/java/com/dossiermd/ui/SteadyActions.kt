@@ -1,11 +1,14 @@
 package com.dossiermd.ui
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.performClick as composePerformClick
 import androidx.compose.ui.test.performScrollTo as composePerformScrollTo
+import androidx.compose.ui.unit.toSize
 
 /** How long an action waits for its node, in real time. */
 private const val ACTION_WAIT_MS = 10_000L
@@ -41,8 +44,12 @@ fun SemanticsNodeInteraction.performScrollTo(): SemanticsNodeInteraction {
 /** A tap on a button that is expected to be locked: it must do nothing. */
 fun SemanticsNodeInteraction.tapEvenIfDisabled(): SemanticsNodeInteraction = composePerformClick()
 
-private fun SemanticsNode.middleIsOnScreen(): Boolean =
-    boundsInRoot.contains(positionInRoot + Offset(size.width / 2f, size.height / 2f))
+private fun SemanticsNode.middleIsOnScreen(): Boolean {
+    val middle = positionInRoot + Offset(size.width / 2f, size.height / 2f)
+    // The bounds are cut by a scrolling parent, but not by the edge of the window.
+    val window = layoutInfo.coordinates.findRootCoordinates().size.toSize()
+    return middle in boundsInRoot && middle in Rect(Offset.Zero, window)
+}
 
 private fun SemanticsNodeInteraction.awaitNode(goal: String, ready: (SemanticsNode) -> Boolean): SemanticsNode {
     val deadline = System.nanoTime() + ACTION_WAIT_MS * 1_000_000
