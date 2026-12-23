@@ -12,7 +12,7 @@ export type Site = { id: string; platform: string; file: string; scope: string; 
 /** The reviewed list (formWriteManifest.ts reads it from formWriteSites.json). */
 export type CoverageManifest = {
   operations: { method: string; path: string; mode: string; kind?: string; reason?: string }[];
-  /** Client methods whose path is not one server route, each with the reason it needs no receipt check. */
+  /** Client calls whose path is not one server route (file:name outside the API files), each with the reason it needs no receipt check. */
   clientOnly?: Record<string, string>;
   sites: { id: string; mode: string; editor?: string; presentation?: string; testCaseId?: string; reason?: string }[];
 };
@@ -357,12 +357,15 @@ export function auditCreateSites(sources: SourceFiles, manifest: unknown, known:
     if (!keyedModes.has(op.mode) && !op.reason) errors.push(`operation reason missing: ${id}`);
   }
   const clientOnly = candidate.clientOnly ?? {};
-  for (const {file, adapter, method, path} of found.operations) {
-    if (adapter in clientOnly) continue;
+  // A name alone counts only in a client's API file; a call sent from elsewhere is listed as file:name.
+  const clientOnlyName = ({file, adapter}: Operation) => file && transports.has(file) ? adapter : `${file}:${adapter}`;
+  for (const operation of found.operations) {
+    if (clientOnlyName(operation) in clientOnly) continue;
+    const {file, adapter, method, path} = operation;
     if (!modeOf.has(`${method} ${path}`)) errors.push(`unclassified operation: ${file}:${adapter} ${method} ${path}`);
     if (file && !transports.has(file)) errors.push(`raw HTTP outside transport: ${file}:${adapter}`);
   }
-  for (const adapter of Object.keys(clientOnly)) if (!found.operations.some(o => o.adapter === adapter)) errors.push(`stale client-only call: ${adapter}`);
+  for (const name of Object.keys(clientOnly)) if (!found.operations.some(o => clientOnlyName(o) === name)) errors.push(`stale client-only call: ${name}`);
   type Editor = {file: string; declaration: Declaration; calls: Call[]};
   const enclosing = (file: string, evidence: Call) => found.files.find(f => f.file === file)?.parsed.calls.filter(c => c.start < evidence.start && c.start + c.code.length >= evidence.start + evidence.code.length) ?? [];
   function callbackProof(file: string, evidence: Call, editor: Editor) {

@@ -233,6 +233,14 @@ describe("create inventory scanner", () => {
     expect(audit({}, {operations: [{...op, mode: "protocol"}], sites: []}).join("\n")).toContain("operation reason missing");
     expect(auditCreateSites({}, {operations: [], clientOnly: {gone: "No longer called"}, sites: []})).toEqual(["stale client-only call: gone"]);
   });
+  it("lets a client-only name cover only the API file, or the one file it names", () => {
+    const post = "web/src/bootstrap/post.ts", other = "web/src/pages/Other.tsx";
+    const code = "export function openPost(f: string) { return fetch(`/families/${f}/records`, {method: 'POST'}); }";
+    const manifest = (name: string) => ({operations: [], sites: [], clientOnly: {[name]: "Opens a link"}});
+    expect(auditCreateSites({[post]: code}, manifest(`${post}:openPost`))).toEqual([]);
+    expect(auditCreateSites({[post]: code, [other]: code}, manifest(`${post}:openPost`)).join("\n")).toContain(`raw HTTP outside transport: ${other}:openPost`);
+    expect(auditCreateSites({[post]: code}, manifest("openPost")).join("\n")).toContain(`raw HTTP outside transport: ${post}:openPost`);
+  });
   it("rejects a listed site whose route keeps no receipt", () => {
     const files = {[file]: source};
     const classified = fixture(files);

@@ -6,7 +6,8 @@ import type { CoverageManifest } from "@/test/formWriteCoverage";
 /** formWriteSites.json: the reviewed decisions about creates. Everything else the audit reads from the source.
  *  - operations: every POST route of the server (and the journal PUT) by mode, with its receipt kind,
  *    or the reason it keeps no receipt.
- *  - clientOnly: client methods whose path is not one server route, with the reason.
+ *  - clientOnly: client methods whose path is not one server route, with the reason. A call sent from
+ *    outside the client's API file is named file:function.
  *  - senders: where a client's form sends a create. `editor` and `presentation` name the declaration
  *    that submits and the one that shows a failure, when they are not the sender itself; `case` names
  *    the rendered retry test, when it is not the sender's own ID.

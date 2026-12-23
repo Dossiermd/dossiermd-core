@@ -4,7 +4,8 @@ from copy import deepcopy
 from typing import Any
 
 import pytest
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Response, WebSocket
+from fastapi.responses import FileResponse, HTMLResponse
 from starlette.responses import Response as AliasedResponse
 
 pytestmark = pytest.mark.security_foundation
@@ -95,6 +96,18 @@ def hidden_response_typed_any(store) -> Any:
     return store.answer()
 
 
+def hidden_response_typed_response(store) -> Response | None:
+    return store.answer()
+
+
+async def hidden_socket(websocket: WebSocket) -> None:
+    await websocket.send_bytes(b"")
+
+
+def declared_text(store) -> str:
+    return store.path()
+
+
 def declared_json() -> dict[str, bool]:
     return {"ok": True}
 
@@ -103,16 +116,28 @@ def declared_nothing() -> None:
     return None
 
 
-@pytest.mark.parametrize("handler", [hidden_response, hidden_response_typed_any])
-def test_an_unlisted_route_must_declare_its_answer(handler):
+@pytest.mark.parametrize(
+    "add",
+    [
+        lambda app: app.get("/hidden")(hidden_response),
+        lambda app: app.get("/hidden")(hidden_response_typed_any),
+        lambda app: app.get("/hidden", response_model=dict)(hidden_response),
+        lambda app: app.get("/hidden", response_model=dict)(hidden_response_typed_any),
+        lambda app: app.get("/hidden", response_model=dict)(hidden_response_typed_response),
+        lambda app: app.get("/hidden", response_class=FileResponse)(declared_text),
+        lambda app: app.get("/hidden", response_class=HTMLResponse)(declared_text),
+        lambda app: app.websocket("/hidden")(hidden_socket),
+    ],
+)
+def test_an_unlisted_route_must_declare_its_answer(add):
     from tests.file_egress_inventory import assert_file_egress_inventory
 
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
     app.get("/declared")(declared_json)
     app.get("/nothing")(declared_nothing)
     assert_file_egress_inventory(app, reviewed={})
-    app.get("/hidden")(handler)
-    with pytest.raises(AssertionError, match="unregistered_file_egress: GET /hidden"):
+    add(app)
+    with pytest.raises(AssertionError, match=r"unregistered_file_egress: \w+ /hidden"):
         assert_file_egress_inventory(app, reviewed={})
 
 

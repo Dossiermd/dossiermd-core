@@ -624,5 +624,14 @@
     "edges": [
       "app.api.inbound_senders.remove_trusted_sender -> response-shape:Response:a95eb27b6829faca"
     ]
+  },
+  {
+    "reason": "Answers with one of three sign-in models, so its handler is typed Any; no file and no response of its own.",
+    "routes": [
+      "POST /auth/passkeys/login/complete"
+    ],
+    "edges": [
+      "app.api.passkeys.login_complete -> undeclared response"
+    ]
   }
 ]

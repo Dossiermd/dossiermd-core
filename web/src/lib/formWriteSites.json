@@ -279,8 +279,8 @@
   "clientOnly": {
     "assistantChatStream": "Streams an answer; it saves nothing.",
     "passwordChangeOnFreshAccess": "The password change, which has its own change_id.",
-    "openPost": "Opens a shared link before the app and its API file have loaded.",
-    "RecoveryCancelPage": "Cancels a recovery hold from an emailed link, signed out.",
+    "web/src/bootstrap/capability.ts:openPost": "Opens a shared link before the app and its API file have loaded.",
+    "web/src/pages/RecoveryCancelPage.tsx:RecoveryCancelPage": "Cancels a recovery hold from an emailed link, signed out.",
     "setHubHidden": "Sets one of two states, so a repeat changes nothing.",
     "replayQuickLog": "Sends a queued entry again under the key the entry was queued with.",
     "submitFeedback": "Only a server with the matching extension has this route.",

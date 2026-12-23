@@ -1,8 +1,7 @@
 """Every operation that reaches file bytes or builds its own response, reviewed as data.
 
 An operation that is not listed may reach neither, and must declare the JSON it answers with (or
-that it answers nothing): a call the walker cannot follow would otherwise hide a response, and
-mypy holds the handler to what it declares. This supplements executable denial tests: it proves
+that it answers nothing): a call the walker cannot follow would otherwise hide a response. This supplements executable denial tests: it proves
 inventory completeness, not authorization.
 The walker owns mounts/router normalization; no module-wide response exemptions exist.
 """
@@ -14,12 +13,14 @@ import importlib
 import inspect
 import json
 import textwrap
+import types
 import typing
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from starlette.responses import Response
+from fastapi.datastructures import DefaultPlaceholder
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Mount
 
 from app.extensions import extension_module_prefixes
@@ -174,12 +175,26 @@ def resolved_edges(root, cache):
     return sorted(found)
 
 
+def may_be_response(annotation):
+    """Whether an annotation leaves room for a handler to return its own response."""
+    if annotation in (Any, object):
+        return True
+    if inspect.isclass(annotation) and issubclass(annotation, Response):
+        return True
+    union = typing.get_origin(annotation) in (typing.Union, types.UnionType)
+    return union and any(map(may_be_response, typing.get_args(annotation)))
+
+
 def answers_declared_json(route):
-    """The route has a response model, or its handler returns None."""
-    model = getattr(route, "response_model", None)
-    if model is not None:
-        return model not in (Any, object)
-    return typing.get_type_hints(inspect.unwrap(route.endpoint)).get("return") is type(None)
+    """An HTTP route with the default JSON encoding whose handler returns None, or data under a
+    response model. mypy holds the handler to its own annotation, so that must be there too."""
+    encoder = getattr(route, "response_class", None)  # a websocket has none
+    if not isinstance(encoder, DefaultPlaceholder) or encoder.value is not JSONResponse:
+        return False
+    returns = typing.get_type_hints(inspect.unwrap(route.endpoint)).get("return", Any)
+    if returns is type(None):
+        return True
+    return route.response_model is not None and not may_be_response(returns)
 
 
 def describe_app(app):
