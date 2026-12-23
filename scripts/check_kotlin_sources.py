@@ -240,7 +240,7 @@ def _check_gson(path: Path, text: str) -> list[str]:
 def _check_windows(path: Path, text: str) -> list[str]:
     """Check 5: every dialog, sheet and menu follows the app lock. See the module docstring."""
     posix = path.as_posix()
-    if "/app/src/" not in posix or _UNSHIPPED_TREE_RE.search(posix):
+    if not re.search(r"/(?:app|operator)/src/", posix) or _UNSHIPPED_TREE_RE.search(posix):
         return []
     if any(posix.endswith(allowed) for allowed in _WINDOW_ALLOWLIST):
         return []

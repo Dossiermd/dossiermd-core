@@ -30,6 +30,7 @@ import {
   FLAG_LABEL,
   humanizeAnalyte,
   isCritical,
+  COLLECTION_DATE_NEEDED,
   LAB_DIALOG_INTRO,
   type RefSource,
   REPORT_FLAG_LABEL,
@@ -295,7 +296,8 @@ export function AddLabPanelDialog({
     if (!seed || !open || !gate.allowed || write.snapshot) return;
     setPanelType(seed.panelType);
     setPanelName(catalog.panels.find((p) => p.key === seed.panelType)?.label ?? "Imported results");
-    if (seed.collectedOn) setCollectedOn(seed.collectedOn);
+    // A report whose date nobody knows is asked for, never dated today.
+    setCollectedOn(seed.collectedOn ?? "");
     setRows(
       seed.results.length === 0 ? [emptyRow()] : seed.results.map((r) => {
         const known = analyteMap[r.analyte];
@@ -530,6 +532,7 @@ export function AddLabPanelDialog({
                   value={collectedOn}
                   onChange={(e) => setCollectedOn(e.target.value)}
                 />
+                {!collectedOn && <p className="text-xs text-muted-foreground">{COLLECTION_DATE_NEEDED}</p>}
               </Field>
             </div>
             <Field label="Panel name" htmlFor="lp-name">

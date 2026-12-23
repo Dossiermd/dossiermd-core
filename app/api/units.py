@@ -108,7 +108,6 @@ from app.security.boundary import (
 from app.security.capability_wrap import seal_graduation_bundle
 from app.security.envelope import PrivateSlotUnavailableError
 from app.security.grant_context import (
-    peek_vault_bundle_for_family,
     resolve_vault_bundle_for_family,
 )
 from app.security.locks import acquire_family_crypto_lock
@@ -150,7 +149,11 @@ from app.services.invitations import (
     retire_previous_link,
 )
 from app.services.journal import PERSON_RESERVED, journal_claim_blocked
-from app.services.members import get_member, require_person_departure_authority
+from app.services.members import (
+    get_member,
+    readable_name,
+    require_person_departure_authority,
+)
 from app.services.moveout import (
     MoveOutError,
     dispatch_move_out_scans,
@@ -914,19 +917,6 @@ async def invite_member_to_graduate(
         finally:
             scoped_bundle.zeroize()
             resolved_bundle.zeroize()
-    else:
-        bundle = peek_vault_bundle_for_family(family_id)
-        if bundle is not None:
-            scoped_bundle = scope_graduation_bundle(bundle)
-            try:
-                gk = secrets.token_urlsafe(32)
-                invitation.wrapped_graduation_bundle = seal_graduation_bundle(
-                    gk, invitation_id=invitation.id, bundle=scoped_bundle
-                )
-                gk_suffix = f"&gk={gk}"
-            finally:
-                scoped_bundle.zeroize()
-                bundle.zeroize()
     await record_audit(
         session,
         actor_type=ActorType.user,
@@ -977,8 +967,8 @@ async def invitation_preview(session: AsyncSession, inv: Invitation | None) -> I
     family = await session.get(Family, inv.family_id)
     invited_name: str | None = None
     if inv.member_id is not None:
-        member = await get_member(session, inv.family_id, inv.member_id)
-        invited_name = member.display_name
+        member = await get_member(session, inv.family_id, inv.member_id, named=False)
+        invited_name = readable_name(member)
     return InvitationLookup(
         valid=True,
         role=inv.role if inv.kind != "graduation" else None,

@@ -45,10 +45,11 @@ enum OfflineReplay {
 /// stays reviewable. Anything that means "could not reach DossierMD" (`replayUnreachable`: a
 /// transport error, a 5xx, an appliance's non-JSON page, the 200 page a portal redirected the
 /// POST to) → stop with the entry live; the next foreground trigger retries. The one exception is
-/// a 5xx: it passes over its entry ONCE to the next that may go first (`nextReplay`). If DossierMD
-/// answers that one, the 5xx was about the entry and counts a strike against it
-/// (`OfflineQueue.recordServerFailure`), and the third parks it for review like a refusal; a second
-/// 5xx in a row is an outage, and the drain stops. After a drain that ran the queue dry the vault
+/// a failure that may be about the entry itself (`replayMayBlameEntry`): it passes over its entry
+/// ONCE to the next that may go first (`nextReplay`). If DossierMD answers that one, the failure was
+/// about the entry and counts a strike against it (`OfflineQueue.recordServerFailure`), and the third
+/// parks it for review like a refusal. When no other entry gets an answer, one `/me` read decides
+/// instead (`dossierMDAnswers`). After a drain that ran the queue dry the vault
 /// is refreshed so the snapshot reflects the replayed rows. Twin of Android `drainOfflineQueue`.
 enum ReplayWorker {
     static func drain(_ repo: DossierMDRepository) async {
@@ -74,11 +75,34 @@ enum ReplayWorker {
 
         var drained = false
         var failures = 0
-        // Entries this drain sent and got a 5xx for: not sent again in this drain, and nothing that
+        // Entries this drain sent and got a failure for: not sent again in this drain, and nothing that
         // must follow one of them (`replayIndependent`) is sent ahead of it.
         var passedOver = Set<String>()
-        // The latest of them, until another entry's answer shows DossierMD is up after all.
+        // The latest of them, until another entry's answer shows DossierMD is up after all. A page's
+        // 4xx is held as a 502: kept as a 403 or 404, it would read as DossierMD's own refusal, and the
+        // screens offer no Retry for those.
         var unconfirmed: (entry: OfflineQueue.PendingWrite, status: Int)?
+        var asked = false
+
+        /// Count the failure in `unconfirmed` against its entry. True when that parked it.
+        func strike() async throws -> Bool {
+            guard let failed = unconfirmed else { return false }
+            unconfirmed = nil
+            let parked = try await queue.recordServerFailure(failed.entry.idempotencyKey, failed.status, limit: SERVER_FAILURES_BEFORE_REVIEW)
+            if parked && failed.entry.kind != "workout" { failures += 1 }
+            return parked
+        }
+
+        /// No other entry's answer can show whether DossierMD is up, so ask it, once per drain: a
+        /// drain blames one entry at most this way, and an outage blames none. A 503 says "not now",
+        /// which a read that works does not contradict. True when that parked it.
+        func strikeIfDossierMDAnswers() async -> Bool {
+            if (unconfirmed?.status ?? 503) == 503 || asked { return false }
+            asked = true
+            guard await dossierMDAnswers(repo, owner.user), await repo.prepareQueuedSend(), current() else { return false }
+            return (try? await strike()) ?? false
+        }
+
         // The loop is a local function so that EVERY way it ends passes through the ONE report
         // below (twin of Android `sendQueued`). True when the queue ran dry; false for every
         // "stop, the next trigger retries" — and for an owner change, which `current()` then stops
@@ -90,7 +114,10 @@ enum ReplayWorker {
                 guard let candidate = await nextReplay(queue, owner.family, passedOver) else {
                     // Only the entries passed over are left: not finished, just held for a retry.
                     let rows = await queue.snapshot()
-                    return !rows.contains { $0.willReplay && passedOver.contains($0.idempotencyKey) }
+                    if !rows.contains(where: { $0.willReplay && passedOver.contains($0.idempotencyKey) }) { return true }
+                    // Parked now: what had to wait behind it may go.
+                    if await strikeIfDossierMDAnswers() { continue }
+                    return false
                 }
                 let entry: OfflineQueue.PendingWrite
                 do {
@@ -113,8 +140,9 @@ enum ReplayWorker {
                 //
                 // Except that a body the server fails DETERMINISTICALLY used to sit at the head for
                 // ever — every drain sent it, got the 500 and stopped, and everything captured after
-                // it waited behind it. So ONE 5xx passes over its entry to the next that may go
-                // first; a second in a row is DossierMD down, and the drain stops.
+                // it waited behind it. So does one a proxy refuses every time with a page of its
+                // own. So ONE failure passes over its entry to the next that may go first; a second
+                // in a row looks like an outage, and the drain stops.
                 // Records being restored (or a busy gate) answer EVERY entry with the same
                 // exact JSON 503. Stop now, keep them all live and record nothing against this one
                 // (no pass-over, no server-failure count toward review). TWIN: Android ReplayWorker.kt.
@@ -132,9 +160,13 @@ enum ReplayWorker {
                     return false
                 }
                 if replayUnreachable(status, answer.contentType) {
-                    if status < 500 || unconfirmed != nil { return false }
+                    if !replayMayBlameEntry(status) { return false }
+                    if unconfirmed != nil {
+                        _ = await strikeIfDossierMDAnswers()
+                        return false
+                    }
                     passedOver.insert(entry.idempotencyKey)
-                    unconfirmed = (entry, status)
+                    unconfirmed = (entry, status < 500 ? 502 : status)
                     continue
                 }
                 // `applyReplayResponse` decides every other outcome: 2xx dequeues, a 4xx parks the
@@ -149,18 +181,10 @@ enum ReplayWorker {
                         guard try await applyReplayResponse(queue, entry, status, answer.contentType) else { return false }
                     }
                 } catch { return false } // A failed durable mutation must leave its payload retryable.
-                // DossierMD just answered this entry, so the 5xx before it was about THAT entry, not
+                // DossierMD just answered this entry, so the failure before it was about THAT entry, not
                 // the server. A few of those and it is parked for review like a refusal, so it stops
                 // being sent — and stops holding the entries that must follow it.
-                if let pending = unconfirmed {
-                    unconfirmed = nil
-                    do {
-                        let parked = try await queue.recordServerFailure(
-                            pending.entry.idempotencyKey, pending.status, limit: SERVER_FAILURES_BEFORE_REVIEW
-                        )
-                        if parked && pending.entry.kind != "workout" { failures += 1 }
-                    } catch { return false }
-                }
+                do { _ = try await strike() } catch { return false }
                 if (200 ..< 300).contains(status) {
                     drained = true
                 } else if entry.kind != "workout" {
@@ -192,7 +216,14 @@ enum ReplayWorker {
         }
     }
 
-    /// How many drains may see an entry fail with a 5xx while DossierMD accepts other writes before
+    /// Whether DossierMD itself answers right now, with this person's own account. A failed or
+    /// unreadable read is no. TWIN: Android ReplayWorker.kt `dossierMDAnswers`.
+    private static func dossierMDAnswers(_ repo: DossierMDRepository, _ userId: String) async -> Bool {
+        let me = try? await OfflinePolicy.withDeadline(OfflinePolicy.readDeadline) { [api = repo.rawApi] in try await api.me() }
+        return me?.id == userId
+    }
+
+    /// How many drains may see an entry fail while DossierMD answers other requests before
     /// it is parked for review. More than one, so a server that failed one request mid-restart does
     /// not ask the user about an entry that would have gone through; few enough that a poisoned
     /// entry is surfaced within a few foreground triggers rather than retried, unseen, for ever.

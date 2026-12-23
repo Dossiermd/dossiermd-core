@@ -94,6 +94,8 @@ class ReplayDispatchTest {
     fun anOutageOrAnAppliancesAnswerIsUnreachableButTheApisOwnRefusalIsNot() {
         assertTrue(unreachableWhenAnswered(403, "text/html", "<html>Sign in to Wi-Fi</html>"))
         assertTrue(unreachableWhenAnswered(401, "text/html; charset=utf-8", "<html>Authelia</html>"))
+        assertTrue(unreachableWhenAnswered(404, "text/html", "<html>Not here</html>"))
+        assertTrue(unreachableWhenAnswered(413, "text/html", "<html>Too large</html>"))
         assertTrue(unreachableWhenAnswered(502, "text/html", "<html>502 Bad Gateway</html>"))
         assertTrue(unreachableWhenAnswered(503, "application/json", """{"detail":"down"}"""))
         assertFalse(unreachableWhenAnswered(403, "application/json", """{"detail":"Forbidden"}"""))
