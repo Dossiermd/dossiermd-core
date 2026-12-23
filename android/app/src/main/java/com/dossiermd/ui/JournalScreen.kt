@@ -502,7 +502,7 @@ fun JournalScreen(
             if (event == Lifecycle.Event.ON_STOP) flushDraft[0]?.invoke()
             // Words that did not open may open now: read them again, unless that would replace words on screen.
             if (event == Lifecycle.Event.ON_START && draftReady && unreadable.any { !it.damaged } && !editor.dirty && !journalLocked.value) {
-                draftReady = false; draftRound++
+                editor.seed(JournalDraft(), null); draftReady = false; draftRound++
             }
         }
         lifecycle.addObserver(observer)
@@ -585,7 +585,7 @@ fun JournalScreen(
                         else if (!still) {
                             // They may open again: read them, unless that would replace words on screen.
                             unreadable = unreadable.map { if (it == draft) it.copy(damaged = false) else it }
-                            if (!editor.dirty && !locked) { draftReady = false; draftRound++ }
+                            if (!editor.dirty && !locked) { editor.seed(JournalDraft(), null); draftReady = false; draftRound++ }
                         }
                         !still
                     }
