@@ -10,8 +10,11 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
+import com.dossiermd.data.AppGson
 import com.dossiermd.ui.performClick
 import com.dossiermd.ui.performScrollTo
+import com.google.gson.JsonObject
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -23,12 +26,12 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "w411dp-h891dp")
 class InstancePagesTest : ConsolePageHarness() {
-    private fun live(db: String = """{"connections":12,"waiting_locks":2,"top_tables":[{"name":"record","rows":1200,"bytes":2048}]}""") =
+    private fun live(db: String = """{"connections":12,"waiting_locks":2,"top_tables":[{"name":"record","rows":1200,"bytes":2048}]}""", errors: String = "[]") =
         """{"role":"api","uptime_s":7200.5,"http":{"requests_total":1000,"err_5xx":5,"p95_ms":41.6,
         "top_routes":[{"route":"GET /slow","count":3,"avg_ms":10,"p95_ms":900.2,"max_ms":950}]},
         "assistant":{},"jobs":{"total":4,"failed":1,"by_name":{"index":4},"failed_by_name":{"index":1},"durations_ms":{"index":12.4}},
         "redis":{"reachable":false},"api_pool":{"in_use":9,"capacity":10},"worker_pool":{"in_use":1,"capacity":10},
-        "worker_age_s":600,"db":$db}"""
+        "worker_age_s":600,"db":$db,"recent_errors":$errors}"""
     private fun point(minute: Int, requests: Int, role: String = "api") =
         """{"captured_at":"2026-12-23T10:0$minute:00+00:00","role":"$role","requests_total":$requests,"pool_in_use":1,"pool_capacity":4}"""
 
@@ -66,6 +69,37 @@ class InstancePagesTest : ConsolePageHarness() {
         shows("Cache hit")
         compose.onNodeWithText("0.0%").assertDoesNotExist()
         compose.onNodeWithText("0 B").assertDoesNotExist()
+    }
+
+    @Test fun aRecentErrorOpensItsWholeReport() {
+        val fixture = File("../../tests/fixtures/bug_report_v1.json").readText()
+        val error = AppGson.fromJson(fixture, JsonObject::class.java)["error"]
+        openObservability("GET admin/observability" to live(errors = "[$error]"))
+        tap("Report")
+        compose.onNode(hasText("What was happening? (optional)") and hasSetTextAction()).performScrollTo().performTextInput("Opened the diary")
+        compose.onNodeWithText("Opened the diary\n\n### Where", substring = true).performScrollTo().assertIsDisplayed()
+        tap("Copy report")
+        shows("Report copied")
+        shows("Open a GitHub issue")
+    }
+
+    @Test fun anErrorOfAnExtensionIsNotForThePublicRepository() {
+        openObservability(
+            "GET admin/observability" to live(
+                errors = """[{"last_at":"2026-12-23T10:15:00Z","version":"0.2.0","method":"GET","route":"/x","status":500,
+                "request_id":"r","extension":true}]""",
+            ),
+        )
+        tap("Report")
+        compose.onNodeWithText("Open a GitHub issue").assertDoesNotExist()
+        compose.onNodeWithText("Report it privately").assertDoesNotExist()
+        shows("Copy report")
+    }
+
+    @Test fun errorsThatCouldNotBeReadAreNotCalledNone() {
+        openObservability("GET admin/observability" to live(errors = "null"))
+        compose.onNodeWithText("The recent errors are unavailable", substring = true).assertExists()
+        compose.onNodeWithText("No server errors in the last 7 days.").assertDoesNotExist()
     }
 
     @Test fun aHistoryThatFailsToLoadSaysSo() {

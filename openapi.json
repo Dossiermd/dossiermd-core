@@ -23137,6 +23137,20 @@
           "jobs": {
             "$ref": "#/components/schemas/JobMetrics"
           },
+          "recent_errors": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RecentError"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recent Errors"
+          },
           "redis": {
             "$ref": "#/components/schemas/RedisHealth"
           },
@@ -23147,6 +23161,10 @@
           "uptime_s": {
             "title": "Uptime S",
             "type": "number"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
           },
           "worker_age_s": {
             "anyOf": [
@@ -23172,13 +23190,15 @@
         },
         "required": [
           "role",
+          "version",
           "uptime_s",
           "http",
           "assistant",
           "jobs",
           "redis",
           "api_pool",
-          "db"
+          "db",
+          "recent_errors"
         ],
         "title": "LiveObservability",
         "type": "object"
@@ -32602,6 +32622,74 @@
           "detail"
         ],
         "title": "RecentAuthRequiredResponse",
+        "type": "object"
+      },
+      "RecentError": {
+        "properties": {
+          "count": {
+            "default": 1,
+            "title": "Count",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "extension": {
+            "default": false,
+            "title": "Extension",
+            "type": "boolean"
+          },
+          "frames": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Frames",
+            "type": "array"
+          },
+          "last_at": {
+            "format": "date-time",
+            "title": "Last At",
+            "type": "string"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "route": {
+            "title": "Route",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "last_at",
+          "version",
+          "method",
+          "route",
+          "status",
+          "request_id"
+        ],
+        "title": "RecentError",
         "type": "object"
       },
       "RecordComparison": {

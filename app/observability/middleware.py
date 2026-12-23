@@ -21,6 +21,7 @@ from starlette.routing import BaseRoute, Match, Mount, Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.observability.metrics import METRICS
+from app.observability.recent_errors import Failure, describe, note_error
 
 # Only these method labels are recorded; anything else collapses to "OTHER" so an attacker
 # can't grow the counter dict unboundedly by sending arbitrary HTTP method tokens (the
@@ -190,6 +191,8 @@ class AccessLogMiddleware:
         request_id = str(uuid4())
         scope.setdefault("state", {})["request_id"] = request_id
         scope["state"]["started_at"] = started_at
+        root_app = scope.get("app")  # a mount replaces it
+        failure: Failure | None = None
         secops_token = _secops_bind(scope)
 
         async def capture(message: Message) -> None:
@@ -214,6 +217,7 @@ class AccessLogMiddleware:
             # containing a URL/body to Uvicorn's traceback logger.
             from app.observability.private_logging import exception_class, exception_frames
 
+            failure = describe(exc)
             logging.getLogger("dossiermd.errors").error(
                 "request failed request_id=%s error=%s frames=%s",
                 request_id,
@@ -261,3 +265,14 @@ class AccessLogMiddleware:
 
                 _secops_observe(scope, method, template, status)
                 unbind_scope(secops_token)
+        if response_started and status >= 500:
+            state = getattr(root_app, "state", None)
+            await note_error(
+                getattr(state, "redis", None),
+                method=method if method in _KNOWN_METHODS else "OTHER",
+                route=template,
+                status=status,
+                request_id=request_id,
+                endpoint=scope.get("endpoint"),
+                failure=failure or scope["state"].get("failure"),
+            )

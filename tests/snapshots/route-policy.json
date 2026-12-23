@@ -13198,6 +13198,8 @@
         "app.api.observability.RedisHealth",
         "app.api.observability._http_metrics",
         "app.observability.metrics.Metrics.snapshot",
+        "app.observability.recent_errors.recent_errors",
+        "app.observability.recent_errors.server_version",
         "app.services.observability.db_health",
         "app.services.observability.latest_snapshot",
         "app.services.observability.pool_stats",

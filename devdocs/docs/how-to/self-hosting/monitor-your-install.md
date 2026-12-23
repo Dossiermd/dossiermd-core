@@ -108,12 +108,38 @@ shows operational figures only, never health data
 ([`app/api/observability.py`](gh:app/api/observability.py)):
 
 - requests, the share of `5xx` errors, latency and the slowest routes
+- the server errors of the last 7 days, each with a bug report to send
 - the API's and the worker's database connection pools
 - database health: connections, waits on locks, the longest transaction, cache hit rate,
   database size, and the largest tables with their sizes
 - the background queue's depth and Redis memory
 - every background job the worker has run, with failures and duration
 - history charts of these figures
+
+### Report a server error
+
+**Recent errors** lists every `5xx` answer of the last 7 days, from every API process. Repeats of
+one error share one row with a count. An entry holds the route pattern, the status, the error's
+class name, the lines of code it came from, the version and the request id. It never holds the
+address of the request, an error message or anything a person entered
+([`app/observability/recent_errors.py`](gh:app/observability/recent_errors.py)).
+
+1. Select **Report** beside the error.
+2. If you know it, write what was happening at the time. Leave out names, health data, passwords
+   and your server's address, because issues are public.
+3. Read **The whole report**. It is exactly what you send.
+4. Select **Open a GitHub issue**. GitHub opens in a new tab with the bug form filled in, and
+   nothing is sent until you submit it there. Or select **Copy report** and send the text yourself.
+
+If someone could use the error to reach data that isn't theirs, do not open an issue. Select
+**Report it privately** instead.
+
+A `503` means that something the server needs was busy or down. Check that service first.
+
+The list is kept in Redis, so it survives a restart of the API but not the loss of Redis's data.
+An error that happens while Redis is down is only in the API's log.
+
+### Where the figures come from
 
 The API figures come from the one API process that answered the page, and they reset when it
 restarts. The worker figures come from the snapshot the worker writes to the database every
