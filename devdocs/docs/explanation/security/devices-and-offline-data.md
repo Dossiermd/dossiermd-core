@@ -145,7 +145,12 @@ PIN is trial decryption: there is no stored hash to compare against. An optional
 duress PIN, opens an empty, signed-out decoy and wipes the vault and queue. Two sealed
 blobs always exist on disk, the real one and a duress one; without a duress PIN the second is sealed
 under a random, unrecoverable PIN, so the files look the same whether or not duress is set up. The
-real token is never touched by the duress path, so the real PIN still recovers the account later.
+real token is never touched by the duress path, so the real PIN still recovers the account later. What
+else the account keeps on the phone, such as a LibreView connection, waits for it too. If someone signs in
+from the decoy instead, the new session replaces the real token and deletes all of it first, so one
+login never inherits another's
+([`TokenStore.kt`](gh:android/app/src/main/java/com/dossiermd/data/TokenStore.kt),
+[`TokenStore.swift`](gh:ios/DossierMD/Data/TokenStore.swift)).
 
 A PIN lock has no server-side attempt counter, so the phone limits guessing itself. After five
 wrong PINs in a row, each further try waits 30 seconds, doubling up to an hour
@@ -171,7 +176,7 @@ when the server refuses a refresh with `revoked`, `device_revoked`, `invalid` or
 code
 ([`SessionEnd.kt`](gh:android/app/src/main/java/com/dossiermd/data/SessionEnd.kt),
 [`SessionEnd.swift`](gh:ios/DossierMD/Data/SessionEnd.swift),
-[`wipeOfflineVault`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1170)).
+[`wipeOfflineVault`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1193)).
 A wipe also deletes the device's vault key. Switching to another family of
 the same person keeps both: each family's files stay bound to that family by their associated
 data, and the queue belongs to the person.
@@ -180,7 +185,7 @@ One refusal keeps them: `refresh_expired`, which means the session was otherwise
 timed out. Then the app writes a small marker naming the user and family, keeps the vault key, and
 serves nothing from the held data
 ([`hold`](gh:android/app/src/main/java/com/dossiermd/data/offline/OfflineVault.kt#L487),
-[`reconcileHeldVault`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1229)). If the same person signs in again, the data becomes active and
+[`reconcileHeldVault`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1252)). If the same person signs in again, the data becomes active and
 the queue replays. If someone else signs in, it is wiped. If the marker cannot be written (for
 example, the disk is full), the data is wiped instead, because data under no marker would open for
 whoever signs in next.
@@ -194,7 +199,7 @@ After every successful live read of `/me`, the app also checks that the vault's 
 one of the person's memberships. If it is not, because the person left or the family was erased
 on another device, the whole vault (the unsent queue included) and the app's temporary exports
 are wiped
-([`wipeOfflineVaultIfScope`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1186)). A failed or offline read
+([`wipeOfflineVaultIfScope`](gh:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt#L1209)). A failed or offline read
 cannot prove removal and never triggers this. A phone that stays offline therefore keeps its copy
 until it next reaches the server; files the person copied elsewhere are out of the app's reach.
 

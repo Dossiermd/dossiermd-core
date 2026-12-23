@@ -70,7 +70,7 @@ async def test_snapshot_correctness(client):
         assert user is not None
         ctx = await effective_viewer_context(session, user, uuid.UUID(unit_id))
 
-    assert ctx["version"] == VIEWER_CONTEXT_VERSION == 1
+    assert ctx["version"] == VIEWER_CONTEXT_VERSION == 2
     assert "captured_at" in ctx
     assert ctx["flags"]["journal"] is False  # the FeatureFlag row forced it off
     assert ctx["hidden_features"] == ["cycle"]
@@ -81,6 +81,8 @@ async def test_snapshot_correctness(client):
     assert ctx["user"]["timezone"] == me["timezone"]
     assert ctx["user"]["temperature_unit"] == me["temperature_unit"]
     assert ctx["user"]["country"] == me["country"]
+    assert ctx["user"]["date_style"] == me["date_style"]
+    assert ctx["user"]["time_style"] == me["time_style"]
     # get_usage's four seat/used numbers — a fresh self-hosted unit: one member, one
     # login, unlimited seats.
     assert ctx["usage"] == {
@@ -224,12 +226,12 @@ async def test_sync_download_archive_carries_the_requesters_snapshot(client):
 
 
 @pytest.mark.asyncio
-async def test_v1_context_keeps_country_and_zone_without_account_style_snapshot(client):
+async def test_context_carries_the_account_date_and_time_styles(client):
     import app.db as _appdb
     from app.models.user import User
     from app.services.viewer_context import effective_viewer_context
 
-    token, unit_id = await _ctx(client, "legacy-format@example.com")
+    token, unit_id = await _ctx(client, "chosen-format@example.com")
     response = await client.patch(
         "/me",
         json={"date_style": "mdy", "time_style": "h12", "timezone": "Europe/London"},
@@ -239,9 +241,7 @@ async def test_v1_context_keeps_country_and_zone_without_account_style_snapshot(
     async with _appdb.SessionLocal() as session:
         user = await session.get(User, uuid.UUID(response.json()["id"]))
         context = await effective_viewer_context(session, user, uuid.UUID(unit_id))
-    assert context["version"] == 1
     assert context["user"]["country"] == "GB"
     assert context["user"]["timezone"] == "Europe/London"
-    assert "date_style" not in context["user"]
-    assert "time_style" not in context["user"]
-    assert "format_preferences" not in context
+    assert context["user"]["date_style"] == "mdy"
+    assert context["user"]["time_style"] == "h12"

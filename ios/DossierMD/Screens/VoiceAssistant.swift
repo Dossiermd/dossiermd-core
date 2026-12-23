@@ -158,10 +158,7 @@ struct VoiceAssistant: View {
         .onChange(of: rows) { _, _ in
             acknowledged = false
         }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Keep editing", role: .cancel) {}
-            Button("Leave form", role: .destructive, action: close)
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: close)
         .formPresentation(isPresented)
         .onChange(of: isPresented?.wrappedValue) { _, open in
             if open == true && autoStart && !autoStarted && !parsed && submit.snapshot == nil {

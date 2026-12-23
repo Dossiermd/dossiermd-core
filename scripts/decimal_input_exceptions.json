@@ -84,7 +84,7 @@
   },
   "E01: Integer cycle days/count.": {
     "web/src/pages/TreatmentsPage.tsx": {
-      "CycleDialog": ["< Input id = \"tc-count\" type = \"number\" min = { 1 } max = { 99 } value = { cyclesPlanned } onChange = { ( e ) => setCyclesPlanned ( e . target . value ) } / >", "< Input id = \"tc-len\" type = \"number\" min = { 1 } max = { 365 } required value = { cycleLength } onChange = { ( e ) => setCycleLength ( e . target . value ) } / >"]
+      "CycleDialog": ["< Input id = \"tc-count\" type = \"number\" min = { 1 } max = { 99 } value = { f . cyclesPlanned } onChange = { ( e ) => set ( { cyclesPlanned : e . target . value } ) } / >", "< Input id = \"tc-len\" type = \"number\" min = { 1 } max = { 365 } required value = { f . cycleLength } onChange = { ( e ) => set ( { cycleLength : e . target . value } ) } / >"]
     }
   },
   "E01: Integer date/time parts already matched as fixed-width ASCII digits; not a decimal amount.": {

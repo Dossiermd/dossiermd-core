@@ -85,7 +85,7 @@ class JournalOfflineCaptureTest {
         api = FakeApi()
         // "mem-1" is the signed-in person's own PRIVATE diary, whose prose is sealed on this device
         // before it is queued or sent; an unlocked session holds the key that does it.
-        com.dossiermd.security.VaultCustody.storeJournalKey(session.me.id, ByteArray(32) { 9 })
+        storeJournalKey()
     }
 
     @After fun teardown() {
@@ -104,6 +104,12 @@ class JournalOfflineCaptureTest {
     }
 
     private fun queue(repo: DossierMDRepository) = runBlocking { repo.offlineQueue()!!.snapshot() }
+
+    private fun storeJournalKey() =
+        com.dossiermd.security.VaultCustody.storeJournalKey(session.me.id, ByteArray(32) { 9 })
+
+    /** A sign-in clears the keys an earlier one stored, so this one's come after it. */
+    private fun signedIn() = api.signedInRepository(vault).also { storeJournalKey() }
 
     @Test fun anOfflineSaveIsCapturedAsAPutAndConfirmedInTheEditor() {
         OfflineState.markOffline(1_788_851_100_000L)
@@ -228,7 +234,7 @@ class JournalOfflineCaptureTest {
         api.on("$base/sleep-entries", "[]")
         api.on("$base/records", "[]")
         api.onMethod("$base/journal-entries", "PUT", """{"detail":"too long"}""", 422)
-        val repo = api.signedInRepository(vault)
+        val repo = signedIn()
         render(repo)
         compose.awaitText("How was your day?")
         typeToday("Draft that the server rejects.")

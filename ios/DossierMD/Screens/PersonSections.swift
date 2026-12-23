@@ -1874,10 +1874,7 @@ struct LogDoseDialog: View {
                     onStartNewAfterReview: write.phase == .PARKED ? onStartNewAfterReview : nil)
             }
         }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: onDismiss)
         .interactiveDismissDisabled(write?.editsLocked == true)
         .formPresentation(isPresented)
         .onChange(of: write?.key) { _, _ in

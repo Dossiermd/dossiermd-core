@@ -1564,7 +1564,9 @@ history. The packed rows are then deleted; recent data always stays as editable 
 chunks for `GET /measurements`, the trigger engine, and the physician report (the latter two
 inject their already-open cipher — one unwrap preserved); on an exact-timestamp collision the
 ROW wins, the same dedup rule rollup maintenance applies (`_refresh_rollups`/`backfill_rollups`
-are chunk-aware — the rollup always equals the merged view). Exploded readings carry
+are chunk-aware — the rollup always equals the merged view; a day with a reading that can't be
+read is never summed without it: the write goes ahead, the day's buckets are dropped and the
+family's cache is marked stale, while the rebuild still stops there). Exploded readings carry
 **synthetic resolvable ids** (chunk-id prefix + sample index): `PATCH`/`DELETE
 /measurements/{id}` fall back to chunk rewrite (delete = new chunk without the sample; edit =
 extract to an ordinary row), so per-reading affordances and GDPR erasure keep working with
@@ -2393,7 +2395,8 @@ skip, because the phone may have it. Never put a skip in `unavailable`: the clie
 that as "reconnect".
 **One bad row costs only itself:** a mapper goes through `_map_rows`; only a wrong top-level shape
 fails its endpoint. A pulled reading whose stored one can't be corrected safely (another unit, two
-stored readings, a copy in another family that was edited or is read-only) is counted in
+stored readings, a stored reading or packed day at that time that can't be read, a copy in another
+family that was edited, is unreadable or is read-only) is counted in
 `PulledCounts.conflicts`, stays as stored and never holds the cursor. A batch is refused, and the
 cursor held, only when a retry can help: an incomplete dedup read, or a copy's family that can't be
 opened now. A night or workout whose stored row can't be decrypted marks `<kind>:persist`. LibreView

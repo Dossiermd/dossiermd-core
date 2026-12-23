@@ -188,6 +188,8 @@ class ExerciseOfflineTransitionTest {
     }
 
     @Test fun aRecordingCutShortIsSavedAsTheActivityAndDayItWasRecorded() {
+        val repo = api.repository()
+        runBlocking { repo.tokens.save(com.dossiermd.data.TokenPair("access", "refresh")) }
         recordThenDie()
         val startMs = runBlocking { PendingTrackStore.load(context) }!!.startMs
         var sent = ""
@@ -195,8 +197,6 @@ class ExerciseOfflineTransitionTest {
             sent = request.body.clone().readUtf8()
             okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/json").setBody("""{"id":"saved-1"}""")
         }
-        val repo = api.repository()
-        runBlocking { repo.tokens.save(com.dossiermd.data.TokenPair("access", "refresh")) }
         compose.renderScreen { ExerciseScreen(repo, testSession(), view = "cardio", todayDate = day) }
         compose.awaitText("Save track")
         compose.onNodeWithText("Save track", substring = false).performScrollTo().performClick()

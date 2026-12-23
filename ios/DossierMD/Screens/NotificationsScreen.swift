@@ -565,10 +565,7 @@ private struct SupplementTakeDialog: View {
                 }
             }
         }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt($leaving, onLeave: onDismiss)
         .interactiveDismissDisabled(submit.saving || submit.snapshot != nil)
         .presentationDetents([.medium, .large])
         .loadTask(id: "\(familyId)|\(supplementId)|\(memberId ?? "")", into: $supplements) {

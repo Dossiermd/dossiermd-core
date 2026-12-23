@@ -3949,21 +3949,14 @@ internal fun LogDoseDialog(
     createWrite: FormWriteState? = null,
     memory: CreateFormMemory? = null,
 ) {
-    var kind by remember(memory) { memory?.state("kind") { "insulin" } ?: mutableStateOf("insulin") }
-    var name by remember(memory) { memory?.state("name") { "" } ?: mutableStateOf("") }
-    var amount by remember(memory) { memory?.state("amount") { "" } ?: mutableStateOf("") }
-    var unit by remember(memory) { memory?.state("unit") { "units" } ?: mutableStateOf("units") }
-    var notes by remember(memory) { memory?.state("notes") { "" } ?: mutableStateOf("") }
+    var kind by rememberField(memory, "kind") { "insulin" }
+    var name by rememberField(memory, "name") { "" }
+    var amount by rememberField(memory, "amount") { "" }
+    var unit by rememberField(memory, "unit") { "units" }
+    var notes by rememberField(memory, "notes") { "" }
     var localError by remember(memory) { memory?.state<String?>("localError") { null } ?: mutableStateOf<String?>(null) }
     val locked = createWrite?.editsLocked ?: busy
-    var confirmLeave by remember { mutableStateOf(false) }
-    val close = { if (!busy) { if (createWrite?.snapshot != null) confirmLeave = true else onDismiss() } }
-    if (confirmLeave) com.dossiermd.ui.design.ConfirmDialog(
-        title = "This save hasn't been confirmed. Leave this form?",
-        body = "Your details stay here while this page is open. Check your saved history before starting a new entry.",
-        confirmLabel = "Leave form", dismissLabel = "Keep editing",
-        onConfirm = { confirmLeave = false; onDismiss() }, onDismiss = { confirmLeave = false },
-    )
+    val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
     val valid = name.isNotBlank()
     FullPageForm(
         onDismissRequest = close,
