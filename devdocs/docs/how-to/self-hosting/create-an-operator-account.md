@@ -179,6 +179,26 @@ server. Add a second one on another device or a security key:
 You can now sign in with either one. To remove a passkey, you confirm with a different one, and you
 are signed out everywhere. The last passkey cannot be removed.
 
+## Use the console on an Android phone
+
+The operator app opens with your fingerprint. It is not in an app store. Build it from
+[`android/`](gh:android/README.md) with `./gradlew :operator:assembleDebug` and install the APK from
+`operator/build/outputs/apk/debug/`. The phone must be able to reach the console's address, for
+example over your home network or VPN. If the console's certificate comes from your own certificate
+authority, install that authority's certificate on the phone too.
+
+1. In the console, open **Your account**, select **Pair a phone** and confirm with your passkey.
+
+2. In the app, select **Scan the pairing code** and scan the code. It works once, for 10 minutes.
+
+3. Check that the app names your own console, enter your password, and select **Pair and unlock**.
+
+The app locks when you leave it for a minute. It asks for your password as well every 30 days, after
+you change it, and for most changes. If you add a fingerprint to the phone, Android deletes the app's
+key and you pair again.
+
+If you lose the phone, remove it under **Your account** in the console. That ends all your sessions.
+
 ## Change your password
 
 Open **Your account**, enter your current password and the new one, and confirm with your passkey.

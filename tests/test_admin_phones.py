@@ -6,11 +6,17 @@ row is seeded and no verifier is patched; only the clock of a password proof is 
 
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
 from sqlalchemy import delete, select, update
+from webauthn.helpers import base64url_to_bytes
 
 import app.db as appdb
 from app.models.admin_security import (
@@ -545,3 +551,26 @@ async def test_a_database_restore_unpairs_every_phone(client):
         assert await invalidate_restored_operator_auth_locked(session, now=datetime.now(UTC)) == 0
     async with ConsoleBrowser(client, ORIGIN) as browser:
         assert (await _challenge(browser, key)).status_code == 400
+
+
+def test_the_app_and_this_suite_sign_the_same_messages() -> None:
+    """The app's own tests build the bytes in this fixture; here they equal the suite's phone,
+    whose registrations and signatures the real routes accept above."""
+    fixture = json.loads(
+        (Path(__file__).parent / "fixtures/operator_phone_key_v1.json").read_text()
+    )
+    phone = VirtualOperatorAuthenticator(fixture["seed"])
+    origin = fixture["origin"]
+    assert fixture["registration"] == phone.registration(fixture["creation_options"], origin=origin)
+    expected = phone.assertion(fixture["request_options"], origin=origin, count=0)
+    pinned = fixture["assertion"]
+    # ECDSA signatures differ each time, so this one is checked instead of compared.
+    signature = pinned["response"].pop("signature")
+    expected["response"].pop("signature")
+    assert pinned == expected
+    response = {key: base64url_to_bytes(value) for key, value in pinned["response"].items()}
+    phone.private.public_key().verify(
+        base64url_to_bytes(signature),
+        response["authenticatorData"] + hashlib.sha256(response["clientDataJSON"]).digest(),
+        ec.ECDSA(hashes.SHA256()),
+    )
