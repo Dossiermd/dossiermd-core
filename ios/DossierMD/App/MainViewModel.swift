@@ -453,6 +453,7 @@ final class MainViewModel: ObservableObject {
             // A minted AI-assistant token shown once on its screen. The screen also drops it on the
             // session boundary; this is the backstop. TWIN: Android LocalPhi.clearAll.
             McpTokenState.clearAll()
+            SensitiveShareSheet.closeAll()
             // A wearable connect begun by this login never finishes for the next one.
             PendingOAuth.shared.clear()
             self?.stopRecovery()

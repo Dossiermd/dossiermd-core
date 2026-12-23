@@ -92,7 +92,12 @@ final class SharePasswordsTests: XCTestCase {
         for file in ["DocumentRows", "PersonScreen", "IntakeWizard"] {
             let source = try String(contentsOf: root.appendingPathComponent("Screens/\(file).swift"), encoding: .utf8)
             XCTAssertTrue(source.contains("onClick: { copyShareLink(url); "), file)
+            XCTAssertTrue(source.contains("ShareSecretButton(value: url)"), file)
+            XCTAssertFalse(source.contains("ShareLink(item: url)"), file)
         }
+        let invites = try String(contentsOf: root.appendingPathComponent("UI/Invites.swift"), encoding: .utf8)
+        XCTAssertTrue(invites.contains("ShareSecretButton(value: link)"))
+        XCTAssertFalse(invites.contains("ShareLink("))
     }
 
     func testCodesAndTheSecretKeyAreCopiedOnlyByTheirSensitiveCopyButton() throws {
@@ -111,14 +116,47 @@ final class SharePasswordsTests: XCTestCase {
         let assistants = try String(contentsOf: screens.appendingPathComponent("AiAssistantsScreen.swift"), encoding: .utf8)
         XCTAssertTrue(assistants.contains("if sensitive { text } else { text.textSelection(.enabled) }"))
         XCTAssertEqual(assistants.components(separatedBy: ".textSelection(.enabled)").count, 2)
-        XCTAssertTrue(assistants.contains("if let token { Button(\"Share\") { token.shareSheet = shareSensitiveText(value) }"))
+        XCTAssertTrue(assistants.contains("if sensitive { ShareSecretButton(value: value)"))
         XCTAssertFalse(assistants.contains("ShareLink("))
         let sharing = try String(
             contentsOf: screens.deletingLastPathComponent().appendingPathComponent("UI/SharePasswords.swift"), encoding: .utf8)
         XCTAssertTrue(sharing.contains("excluding: [.copyToPasteboard]"))
+        // An ending that is then aborted posts no session boundary, so the hook closes the sheet too.
+        let model = try String(
+            contentsOf: screens.deletingLastPathComponent().appendingPathComponent("App/MainViewModel.swift"), encoding: .utf8)
+        XCTAssertTrue(model.contains("McpTokenState.clearAll()\n            SensitiveShareSheet.closeAll()"))
     }
 
 #if canImport(UIKit)
+    @MainActor
+    func testASessionBoundaryClosesEveryOpenSecretShareSheet() {
+        final class Presenter: UIViewController {
+            var dismissed = false
+            override func dismiss(animated flag: Bool, completion: (() -> Void)? = nil) { dismissed = true }
+        }
+        final class Sheet: UIViewController {
+            var presenter: UIViewController?
+            override var presentingViewController: UIViewController? { presenter }
+        }
+        // Two windows on an iPad, each with its own sheet.
+        let sheets = [Sheet(), Sheet()], presenters = [Presenter(), Presenter()]
+        for (sheet, presenter) in zip(sheets, presenters) {
+            sheet.presenter = presenter
+            SensitiveShareSheet.track(sheet)
+        }
+        XCTAssertEqual([false, false], presenters.map(\.dismissed))
+        NotificationCenter.default.post(name: TokenStore.sessionBoundaryChanged, object: nil)
+        XCTAssertEqual([true, true], presenters.map(\.dismissed))
+
+        // Dropping a minted assistant token closes its sheet without waiting for a boundary.
+        let token = McpTokenState()
+        XCTAssertTrue(token.publish(owner: "owner", generation: token.begin(owner: "owner"), token: "dmc_x"))
+        presenters[0].dismissed = false
+        SensitiveShareSheet.track(sheets[0])
+        token.clear()
+        XCTAssertTrue(presenters[0].dismissed)
+    }
+
     @MainActor
     func testACreatedLinkRowGrowsToShowTheWholeLink() {
         func height(_ title: String) -> CGFloat {
