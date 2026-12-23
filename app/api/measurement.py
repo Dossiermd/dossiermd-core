@@ -2712,8 +2712,8 @@ async def import_measurements(
         summary.append(f"skipped {duplicates} reading(s) already imported")
     if in_doubt:
         summary.append(unreadable_warning(in_doubt))
-    if len(rejected) > in_doubt:
-        summary.append(f"refused {len(rejected) - in_doubt} implausible reading(s)")
+    if rejected:
+        summary.append(f"refused {len(rejected)} implausible reading(s)")
     created = len(rows)
     mirrored = await mirror_measurements_bulk(
         session,

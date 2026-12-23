@@ -411,6 +411,20 @@ async def test_an_upload_replaces_the_unreadable_reading_it_names(rclient):  # n
     assert [m["value"] for m in (await _read(rclient, token, unit)).json()] == [61]
 
 
+async def test_a_sealed_reading_whose_name_still_reads_is_replaced(client):
+    from tests.test_tno_one_way_measurements import _rows, _sealed_batch
+
+    send, fid = await _sealed_batch("damaged-sealed-note@example.com")
+    await send(client, ("Ketones", 10, 0.1, True))
+    [row] = await _rows(fid)
+    async with db.SessionLocal() as session:
+        (await session.get(Measurement, row.id)).notes_ciphertext = b"damaged"
+        await session.commit()
+    await send(client, ("Ketones", 10, 0.2, True))
+    [new] = await _rows(fid)
+    assert new.id != row.id
+
+
 async def test_a_sealed_series_that_cannot_be_read_is_not_overwritten(client):
     """Its exact name is only in the ciphertext, so the upload is stored beside it."""
     from tests.test_tno_one_way_measurements import _rows, _sealed_batch
@@ -458,10 +472,7 @@ async def test_a_file_import_leaves_out_what_unreadable_data_may_hold(
     assert preview.status_code in (200, 201), preview.text
     preview = preview.json()
     assert (preview["staged"], preview["duplicates"], preview["warnings"]) == (3, 0, [warning])
-    assert {r["reason"] for r in preview["rejected"]} == {
-        "a stored reading from this time can't be read"
-    }
-    assert len(preview["rejected"]) == 2
+    assert (preview["rows"], preview["rejected"]) == (5, [])
     done = await _commit(rclient, token, unit, preview["run_id"])
     assert done.status_code in (200, 201), done.text
     chunks, times = await _all_stored(unit)
@@ -504,11 +515,8 @@ async def test_only_the_unreadable_sealed_series_is_left_out_of_an_import(client
                     end=T2,
                 )
                 plan = plan_import(samples, existing=existing, max_rows=9, unreadable=unreadable)
-    assert [(r.metric, r.measured_at) for r in plan.rejected] == [
-        ("recovery", T1),
-        ("recovery", T2),
-        ("strain", T2),
-    ]
+    assert [(r.custom_metric, r.measured_at) for r in plan.staged] == [("strain", T1)]
+    assert (plan.unreadable, plan.duplicates) == (3, 0)
 
 
 async def test_a_paused_rebuild_is_tried_again_after_a_week(rclient, monkeypatch):  # noqa: F811

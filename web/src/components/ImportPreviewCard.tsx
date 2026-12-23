@@ -78,7 +78,7 @@ function OutcomeDetails({
 
       {preview.rejected.length > 0 && (
         <div className="mt-2">
-          <p className="text-xs font-medium">Refused</p>
+          <p className="text-xs font-medium">Refused as implausible</p>
           <ul className="mt-1 max-h-32 space-y-0.5 overflow-y-auto text-xs text-muted-foreground">
             {preview.rejected.map((r, i) => (
               // eslint-disable-next-line react/no-array-index-key
@@ -90,7 +90,7 @@ function OutcomeDetails({
             ))}
           </ul>
           <p className="mt-1 text-xs text-muted-foreground">
-            When these are fixed, import the file again — the readings that{" "}
+            Fix these in the file and import it again — the readings that{" "}
             {committed ? "did" : "do"} land won&rsquo;t be duplicated.
           </p>
         </div>

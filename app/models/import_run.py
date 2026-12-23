@@ -24,7 +24,8 @@ reads these names verbatim:
 * ``skipped``        rows the parser COULD NOT READ (see ``count_failed_rows``)
 * ``duplicates``     of ``rows``, already present for this member
 * ``truncated``      recognised NEW readings dropped by the per-commit row cap
-* ``rejected_count`` of ``rows``, refused as physiologically implausible
+* ``rejected_count`` of ``rows``, refused as physiologically implausible, or because stored data
+  that can't be read may already hold them
 
 plus ``created`` — what was ACTUALLY WRITTEN (never "would be written"; that figure is
 ``staged`` and lives only on the preview DTO). The invariant a completed run must hold is

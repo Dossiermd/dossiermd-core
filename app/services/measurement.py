@@ -1217,9 +1217,9 @@ async def find_overwrite_measurements(
     spelling is a series of its own. The rows returned all carry ONE spelling
     (``stored_custom_name``).
 
-    There the exact name is only in the ciphertext, so a row that can't be read may be another
-    series: it is not returned, and the upload is stored beside it. Every other match is known
-    from plain columns and is replaced whether or not its value can be read."""
+    There the exact name is only in the ciphertext, so a row whose name can't be read may be
+    another series: it is not returned, and the upload is stored beside it. Every other match
+    is known from plain columns and is replaced whether or not its value can be read."""
     from app.security.tno_metadata import (
         is_blinded,
         is_tno_v3_family,
@@ -1263,7 +1263,7 @@ async def find_overwrite_measurements(
             try:
                 decrypt_measurement(tc, cand)
             except MeasurementDataUnreadable:
-                continue
+                pass  # the name may have been read before the rest failed
             if stored_custom_name(cand) == eff_cm:
                 matched.append(cand)
         return matched

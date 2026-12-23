@@ -230,7 +230,7 @@ class ImportPlan:
     """The outcome of dedup -> reject -> normalise -> cap, in that order.
 
     ``rows`` deliberately EXCLUDES the truncated tail: it is what this run considered, and
-    it satisfies `rows == len(staged) + duplicates + len(rejected)`. The "In file"
+    it satisfies `rows == len(staged) + duplicates + len(rejected) + unreadable`. The "In file"
     figure is `rows + truncated + skipped`, and the server sends every addend so no client
     has to derive one.
     """
@@ -242,12 +242,13 @@ class ImportPlan:
     normalised_units: dict[str, str]
     span_start: datetime.datetime | None
     span_end: datetime.datetime | None
-    # Of ``rejected``: left out because stored data that can't be read may hold them.
+    # Left out because stored data that can't be read may hold them. Only counted: it can be
+    # most of the file, and the reason is the same for each.
     unreadable: int = 0
 
     @property
     def rows(self) -> int:
-        return len(self.staged) + self.duplicates + len(self.rejected)
+        return len(self.staged) + self.duplicates + len(self.rejected) + self.unreadable
 
 
 def normalise_and_validate_sample(sample: ImportedSample) -> ImportedSample | ImportRejection:
@@ -310,15 +311,6 @@ def plan_import(
             continue
         if unreadable is not None and unreadable.may_hold(s):
             in_doubt += 1
-            rejected.append(
-                ImportRejection(
-                    metric=s.custom_metric or s.metric_type.value,
-                    value=s.value if math.isfinite(s.value) else None,
-                    unit=s.unit,
-                    measured_at=s.measured_at,
-                    reason="a stored reading from this time can't be read",
-                )
-            )
             considered_at.append(s.measured_at)
             continue
         checked = normalise_and_validate_sample(s)
@@ -668,8 +660,8 @@ async def stage_import(
         warnings.append(f"{plan.duplicates} reading(s) are already in this person's history")
     if plan.unreadable:
         warnings.append(unreadable_warning(plan.unreadable))
-    if len(plan.rejected) > plan.unreadable:
-        warnings.append(f"refused {len(plan.rejected) - plan.unreadable} implausible reading(s)")
+    if plan.rejected:
+        warnings.append(f"refused {len(plan.rejected)} implausible reading(s)")
 
     if parse_limit_reached:
         from app.services.parser_limits import STOP_WARNING, TAIL_WARNING
@@ -692,7 +684,7 @@ async def stage_import(
         duplicates=plan.duplicates,
         skipped=count_failed_rows(parse_errors),
         truncated=plan.truncated,
-        rejected_count=len(plan.rejected),
+        rejected_count=len(plan.rejected) + plan.unreadable,
         requested_by=requested_by,
         expires_at=now + PENDING_RUN_TTL,
         staged_ciphertext=b"",
@@ -724,7 +716,8 @@ async def stage_import(
         # truncating here breaks the invariant ON THE WIRE — and with it the "In file"
         # figure (rows + truncated + skipped) — for exactly the files with the most
         # implausible readings, i.e. the users who most need the number to be right.
-        # `errors` is capped because it is a message list; `rejected` is a COUNTED set.
+        # `errors` is capped because it is a message list; `rejected` is a COUNTED set. Readings
+        # left out beside unreadable stored data are in `rows` and a warning, never itemised.
         rejected=plan.rejected,
         normalised_units=plan.normalised_units,
         span_start=plan.span_start,
