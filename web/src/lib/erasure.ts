@@ -4,7 +4,13 @@ export const ERASURE_COPY = {
   deleted: "Deleted",
   closed: "Your account is closed. Deletion finishes within minutes.",
   notReached: "Copies you downloaded, and emails already sent, aren't affected.",
+  noOwnerLeft: "This family would be left without an owner. Read the warning, then confirm again.",
 } as const;
+
+/** Said before the only owner leaves a family where nobody else can become one yet. */
+export function noOwnerWarning(family: string): string {
+  return `${family} will have no owner once you leave, because nobody else in it can become one yet. Nobody will be able to delete it or make someone an owner. If you invited someone, ask them to confirm their email address first, then choose them as the new owner here.`;
+}
 
 export const ERASURE_POLL_MS = 3000;
 

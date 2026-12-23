@@ -118,7 +118,7 @@ describe("auth retry transport and owner cooldown", () => {
   it.each(["current password is incorrect", "two-factor code is required", "invalid two-factor code"])("reauth 400 (%s) retains the session without refresh", async (detail) => {
     const owner = sessionIdentity();
     fetchMock.mockResolvedValue(resp(400, { detail }));
-    const error = await api.leaveFamily("fam", { stays: "nothing", take_copy: true, password: "secret" }).catch((e: unknown) => e);
+    const error = await api.leaveFamily("fam", { stays: "nothing", take_copy: true, accept_no_owner: false, password: "secret" }).catch((e: unknown) => e);
     expect(error).toMatchObject({ status: 400, message: detail });
     expect(isSessionRejected(error)).toBe(false);
     expect(hasSession()).toBe(true);
@@ -129,7 +129,7 @@ describe("auth retry transport and owner cooldown", () => {
   it("uses the exact structured security-store outage copy and five-second deadline", async () => {
     const receivedAt = Date.now() / 1000;
     fetchMock.mockResolvedValue(retryResponse(503, "999", 999));
-    const error = await api.leaveFamily("fam", { stays: "nothing", take_copy: true, password: "secret" }).catch((e: unknown) => e);
+    const error = await api.leaveFamily("fam", { stays: "nothing", take_copy: true, accept_no_owner: false, password: "secret" }).catch((e: unknown) => e);
     expect(error).toMatchObject({ status: 503, retryAfterSeconds: 5,
       message: "Sign-in checks are temporarily unavailable. Try again in 5 seconds." });
     expect((error as ApiError).retryDeadlineEpochSeconds).toBeGreaterThanOrEqual(receivedAt + 5);
@@ -260,7 +260,7 @@ describe("auth retry transport and owner cooldown", () => {
     const response = retryResponse();
     response.headers.set("X-Request-ID", "d2959ed8-d071-45dd-970b-ad3570aeeae6");
     fetchMock.mockResolvedValue(response);
-    await expect(api.leaveFamily("fam", { stays: "nothing", take_copy: true, password: "secret" })).rejects.toMatchObject({
+    await expect(api.leaveFamily("fam", { stays: "nothing", take_copy: true, accept_no_owner: false, password: "secret" })).rejects.toMatchObject({
       status: 429, requestId: "d2959ed8-d071-45dd-970b-ad3570aeeae6", retryAfterSeconds: 120,
       detail: { code: "rate_limited" },
     });
@@ -451,7 +451,7 @@ describe("request(): method, path, headers, body", () => {
   });
 
   it("sends leave choices and accepts a 202 receipt", async () => {
-    const body = { stays: "nothing" as const, take_copy: true, password: "password123", totp_code: "123456", new_owner_user_id: "u2" };
+    const body = { stays: "nothing" as const, take_copy: true, accept_no_owner: false, password: "password123", totp_code: "123456", new_owner_user_id: "u2" };
     const receipt = { request_id: "r1", copy_family_id: "f2", recovery_code: "quasar nimbus falcon" };
     fetchMock.mockResolvedValueOnce(resp(202, receipt));
     expect(await api.leaveFamily("f1", body)).toEqual(receipt);
@@ -463,8 +463,8 @@ describe("request(): method, path, headers, body", () => {
 
   it("includes per-family retention and successor choices when closing", async () => {
     fetchMock.mockResolvedValueOnce(resp(202, { closed: true, request_id: "r1" }));
-    await api.closeAccount("keep", { password: "password123", shared_families: [{ family_id: "f1", stays: "placeholder", new_owner_user_id: "u2" }] });
-    expect(JSON.parse(lastCall()[1].body as string)).toEqual({ confirm: true, shared_data: "keep", password: "password123", shared_families: [{ family_id: "f1", stays: "placeholder", new_owner_user_id: "u2" }] });
+    await api.closeAccount("keep", { password: "password123", shared_families: [{ family_id: "f1", stays: "placeholder", accept_no_owner: false, new_owner_user_id: "u2" }] });
+    expect(JSON.parse(lastCall()[1].body as string)).toEqual({ confirm: true, shared_data: "keep", password: "password123", shared_families: [{ family_id: "f1", stays: "placeholder", accept_no_owner: false, new_owner_user_id: "u2" }] });
   });
 
   it("returns a person deletion's 202 receipt for immediate list removal", async () => {

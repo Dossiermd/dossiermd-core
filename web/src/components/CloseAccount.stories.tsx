@@ -6,7 +6,7 @@ import type { Schemas } from "@/lib/schema";
 
 const preview: Schemas["ClosePreviewOut"] = {
   erase: [{ family_id: "solo", name: "Personal family", members: 1, records: 3, documents: 2 }],
-  shared: [{ family_id: "shared", name: "Doe family", is_last_owner: true, candidates: [{ user_id: "user_robin", display_name: "Robin" }] }],
+  shared: [{ family_id: "shared", name: "Doe family", is_last_owner: true, left_without_owner: false, candidates: [{ user_id: "user_robin", display_name: "Robin" }] }],
 };
 const meta = {
   title: "Shared/Close account",

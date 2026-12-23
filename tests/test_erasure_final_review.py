@@ -66,20 +66,24 @@ async def test_departure_with_only_suspended_survivor_preserves_family(
         assert preview.json()["erase"] == [] and len(shared) == 1
         assert shared[0]["candidates"] == []
         assert shared[0]["is_last_owner"] is False
+        assert shared[0]["left_without_owner"] is True
         response = await client.post(
             "/auth/close-account",
             headers=_auth(owner),
             json={
                 "confirm": True,
                 "password": PASSWORD,
-                "shared_families": [{"family_id": f["family_id"], "stays": stays} for f in shared],
+                "shared_families": [
+                    {"family_id": f["family_id"], "stays": stays, "accept_no_owner": True}
+                    for f in shared
+                ],
             },
         )
     else:
         response = await client.post(
             f"/families/{fid}/leave",
             headers=_auth(owner),
-            json={"password": PASSWORD, "stays": stays},
+            json={"password": PASSWORD, "stays": stays, "accept_no_owner": True},
         )
     assert response.status_code == 202, response.text
     async with db.SessionLocal() as session:

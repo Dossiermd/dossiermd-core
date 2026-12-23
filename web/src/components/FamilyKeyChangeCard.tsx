@@ -74,7 +74,7 @@ export function FamilyKeyChangeBanner() {
 /** An owner changes the family's keys (`lib/familyKeyChange.ts`), usually after somebody left. */
 export function FamilyKeyChangeCard() {
   const { activeUnit, units } = useUnit();
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const qc = useQueryClient();
   const pending = useSyncExternalStore(subscribeKeyChange, pendingKeyChange);
   const ended = useSyncExternalStore(subscribeKeyChange, endedKeyChange);
@@ -146,7 +146,7 @@ export function FamilyKeyChangeCard() {
       {mine?.done ? (
         <div className="space-y-3">
           <p role="status" className="text-sm font-medium">{KEY_CHANGE_COPY.done}</p>
-          <RecoveryReveal code={mine.recoveryPhrase} continueLabel="Done" onContinue={forgetKeyChange} />
+          <RecoveryReveal code={mine.recoveryPhrase} continueLabel="Done" onContinue={() => { forgetKeyChange(); void refreshUser(); }} />
         </div>
       ) : working ? (
         <p role="status" className="flex items-start gap-2 text-sm">

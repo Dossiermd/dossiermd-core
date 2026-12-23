@@ -207,7 +207,11 @@ row-deleting loop in an endpoint or CLI.
   closed. Deletion finishes within minutes."**, without an email promise.
   `GET /auth/close-account/preview` from the parallel client/API tasks lists `erase`
   and `shared` families and their owner candidates; `POST /auth/close-account`
-  accepts `shared_families: [{family_id, stays, new_owner_user_id?}]`.
+  accepts `shared_families: [{family_id, stays, new_owner_user_id?, accept_no_owner?}]`.
+  The preview's `left_without_owner` marks a family that would have no owner left because nobody
+  else can become one yet (`cut.leaves_without_owner`). Leave and closure refuse it with 409
+  `no_owner_left` unless the request says `accept_no_owner: true` for that family, so no client can
+  skip the warning. Closure checks every shared family, also one the request does not name.
   Missing choices default to
   `everything`; if that leaves a shared family without an owner, prefer active
   candidates with no `pending_role`, then admin before member before viewer, oldest

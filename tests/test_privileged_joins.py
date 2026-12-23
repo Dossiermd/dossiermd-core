@@ -616,12 +616,36 @@ async def test_pending_successor_requires_an_explicit_pick_only_when_selectable(
                 "shared_families": [{"family_id": fid, "stays": "everything"}],
             },
         )
+    preview = (await client.get("/auth/close-account/preview", headers=_auth(owner))).json()
+    family = preview["shared"][0]
+    assert (family["is_last_owner"], family["left_without_owner"]) == (verified, not verified)
+    response = await client.post(path, json=body, headers=_auth(owner))
+    assert response.status_code == (422 if verified else 409), response.text
+    assert response.json()["detail"] == ("new_owner_required" if verified else "no_owner_left")
+    # Nothing changed, and accepting an ownerless family never waives a possible successor.
+    assert (await client.get("/me", headers=_auth(owner))).json()["units"][0]["role"] == "owner"
+    target = body if departure == "leave" else body["shared_families"][0]
+    target["accept_no_owner"] = True
     response = await client.post(path, json=body, headers=_auth(owner))
     assert response.status_code == (422 if verified else 202), response.text
-    if verified:
-        assert response.json()["detail"] == "new_owner_required"
     unit = (await client.get("/me", headers=_auth(invitee))).json()["units"][0]
     assert unit["role"] == "viewer" and unit["pending_role"] == "admin"
+
+
+async def test_closing_without_naming_the_family_is_refused_when_it_would_have_no_owner(
+    client, monkeypatch, *, mail
+):
+    from app.config import get_settings
+
+    owner, _fid, _invitee, _me = await _pending(client, "admin", mail=mail)
+    monkeypatch.setattr(get_settings(), "email_verification", True)
+    refused = await client.post(
+        "/auth/close-account",
+        json={"confirm": True, "password": "correct horse battery staple"},
+        headers=_auth(owner),
+    )
+    assert refused.status_code == 409 and refused.json()["detail"] == "no_owner_left"
+    assert (await client.get("/me", headers=_auth(owner))).status_code == 200
 
 
 async def test_automatic_promotion_prefers_confirmed_inactive_member_over_active_pending_invitee(
@@ -671,7 +695,12 @@ async def test_ownerless_leave_reports_family_without_confirming_pending_invitee
     response = await client.post(
         f"/families/{fid}/leave",
         headers=_auth(owner),
-        json={"password": "correct horse battery staple", "stays": stays, "take_copy": take_copy},
+        json={
+            "password": "correct horse battery staple",
+            "stays": stays,
+            "take_copy": take_copy,
+            "accept_no_owner": True,
+        },
     )
     assert response.status_code == 202, response.text
     assert bool(response.json()["copy_family_id"]) == take_copy

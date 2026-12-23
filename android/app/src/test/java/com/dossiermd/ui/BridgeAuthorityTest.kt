@@ -13,8 +13,7 @@ class BridgeAuthorityTest {
     @Test fun pendingCopyRequiresBothRealConfirmations() {
         assertEquals("Send a connection request", BRIDGE_REQUEST_LABEL)
         assertEquals("The other family must accept the request and confirm the person before sharing starts.", BRIDGE_REQUEST_HINT)
-        assertEquals("Connection request sent. Sharing starts after both confirmations.", bridgeRequestMessage("c1"))
-        assertNull(bridgeRequestMessage(null))
+        assertEquals("Connection request sent. Sharing starts after both confirmations.", BRIDGE_REQUEST_SENT)
     }
     @Test fun aSuggestionNeverLabelsItselfLinked() {
         assertEquals("Needs your confirmation", bridgeLinkStatus("pending", "f1", "f1"))

@@ -47,6 +47,23 @@ final class PendingLeaveRecoveryTests: XCTestCase {
         vm.refreshAfterLeave()
     }
 
+    @MainActor func testALostAnswerIsHeldAndTheAccountIsReadOnDismissal() async throws {
+        RecoveryURLProtocol.route("/me", .init(body: movedMe))
+        vm.leavingFamily = LeaveFamilyDraft(familyId: "family-1", familyName: "Family", family: nil)
+        do {
+            try await vm.sendDeparture(userId: "user-1", familyId: "family-1", familyName: "Family") { throw URLError(.timedOut) }
+            XCTFail("the failure reaches the form too")
+        } catch {}
+        XCTAssertEqual(vm.acceptedLeave?.unconfirmed, true)
+        XCTAssertNil(vm.leavingFamily, "the form does not come back after the notice")
+        XCTAssertFalse(vm.leaveSessionRefreshing)
+        vm.dismissAcceptedLeave()
+        XCTAssertNil(vm.acceptedLeave)
+        try await waitUntil { !self.vm.leaveSessionRefreshing }
+        guard case .LoggedIn(let live) = vm.auth else { return XCTFail("session lost") }
+        XCTAssertEqual(live.activeFamilyId, "family-2")
+    }
+
     @MainActor func testAcceptedReceiptAndPhraseSurviveFamilyAdoption() async throws {
         RecoveryURLProtocol.route("/me", .init(body: movedMe))
         try await accept()
@@ -67,6 +84,21 @@ final class PendingLeaveRecoveryTests: XCTestCase {
         try await waitUntil { !self.vm.leaveSessionRefreshing }
         guard case .LoggedIn(let live) = vm.auth else { return XCTFail("session lost") }
         XCTAssertEqual(live.activeFamilyId, "family-2")
+    }
+
+    /// The person page is gone by the time the move answers: the root sheet still shows the phrase.
+    @MainActor func testAMovedOutPhraseSurvivesTheAdoptionOfTheNewFamily() async throws {
+        RecoveryURLProtocol.route("/me", .init(body: movedMe))
+        vm.movingOut = MoveOutDraft(familyId: "family-1", memberId: "member-1", memberName: "Test")
+        vm.acceptLeave(AcceptedLeave(userId: "user-1", familyId: "family-1", familyName: "Family",
+                                     result: LeaveFamilyOut(copy_family_id: "family-2", recovery_code: "SYNTHETIC TEST PHRASE"),
+                                     onDismiss: {}, movedOut: MovedOut(requestSent: true)))
+        vm.movingOut = nil
+        try await waitUntil { !self.vm.leaveSessionRefreshing }
+        guard case .LoggedIn(let live) = vm.auth else { return XCTFail("session lost") }
+        XCTAssertEqual(live.activeFamilyId, "family-2")
+        XCTAssertTrue(vm.canPresentAcceptedLeave)
+        XCTAssertEqual(vm.acceptedLeave?.result.recovery_code, "SYNTHETIC TEST PHRASE")
     }
 
     @MainActor func testRetainedFamilyQueueSurvivesLeavingAnotherFamily() async throws {

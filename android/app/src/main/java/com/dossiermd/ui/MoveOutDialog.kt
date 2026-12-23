@@ -11,39 +11,39 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.KeyboardType
-import com.dossiermd.data.DossierMDRepository
+import androidx.lifecycle.viewModelScope
+import com.dossiermd.data.LeaveFamilyOut
 import com.dossiermd.data.MoveOutRequest
 import com.dossiermd.ui.design.DossierTextField
 import com.dossiermd.ui.design.FormDialog
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 // ↔ web MoveOutDialog.tsx / iOS Screens/MoveOutDialog.swift.
 internal const val BRIDGE_REQUEST_LABEL = "Send a connection request"
 internal const val BRIDGE_REQUEST_HINT = "The other family must accept the request and confirm the person before sharing starts."
 internal const val BRIDGE_REQUEST_SENT = "Connection request sent. Sharing starts after both confirmations."
-internal fun bridgeRequestMessage(connectionId: String?): String? = connectionId?.let { BRIDGE_REQUEST_SENT }
 // Moving out needs the password (+ code) like leave. ↔ web MoveOutDialog / iOS MoveOutDialog.
 internal const val MOVE_OUT_REAUTH_HINT = "Confirm it's you. Your new family gets its own recovery phrase."
 
 /** The move-out's failure copy; null for a cancellation, which shows nothing. A deadline is not
- *  a disposal: the move-out may have committed, so it reads as unconfirmed rather than failed.
+ *  a disposal: a lost answer may have committed, and with it went the new family's phrase.
  *  TWIN: iOS Screens/MoveOutDialog.swift moveOutFailureMessage (iOS sets no deadline here). */
 internal fun moveOutFailureMessage(error: Throwable): String? {
-    if (error is kotlinx.coroutines.TimeoutCancellationException) return UNCONFIRMED_WRITE_MESSAGE
+    if (error is kotlinx.coroutines.TimeoutCancellationException) return MOVE_OUT_UNCONFIRMED
     if (error is kotlinx.coroutines.CancellationException) return null
     val http = error as? retrofit2.HttpException
-    return reauthRefusalMessage(error) ?: when (http?.code()) {
+    reauthRefusalMessage(error)?.let { return it }
+    if (departureNotSent(error)) return OFFLINE_WRITE_MESSAGE
+    if (outcomeUnknown(error)) return MOVE_OUT_UNCONFIRMED
+    return when (http?.code()) {
         403 -> "You don't have permission to move this person out."
         400, 409 -> personDepartureMessage(http.response()?.errorBody()?.string().orEmpty())
             ?: "This person can't be moved out."
@@ -52,27 +52,26 @@ internal fun moveOutFailureMessage(error: Throwable): String? {
 }
 
 /**
- * Move a login member out to their own personal family — a rare, heavy account action
- * (parity with the web move-out twin). Explains the effect, offers a "keep families
- * connected" toggle (default on), then reveals the NEW family's one-time recovery phrase
- * ONCE through the canonical recovery-result screen.
+ * Move yourself out to your own personal family: a rare, heavy account action (parity with the web
+ * move-out twin; the server refuses anyone else's move). The new family's one-time recovery phrase
+ * goes to [LeaveFamilyResultHost], above the pages: the person screen drops this form as soon as
+ * the moved person is read again, which can be before the answer arrives. The request runs in the
+ * view model's scope for the same reason.
  */
 @Composable
-fun MoveOutDialog(
-    repo: DossierMDRepository,
+internal fun MoveOutDialog(
+    vm: MainViewModel,
     familyId: String,
     memberId: String,
     memberName: String,
     onDismiss: () -> Unit,
-    onMovedOut: () -> Unit,
-    me: com.dossiermd.data.Me? = null,
-    movingSelf: Boolean = false,
+    onMovedOut: () -> Unit = {},
 ) {
-    val scope = rememberCoroutineScope()
+    val repo = vm.repo
+    val me = (vm.auth as? AuthState.LoggedIn)?.session?.me
+    val familyName = me?.units?.find { it.id == familyId }?.name
     var keepConnected by remember { mutableStateOf(true) }
     var stays by remember { mutableStateOf("full_copy") }
-    var bridgeMessage by remember { mutableStateOf<String?>(null) }
-    var phrase by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var password by rememberUntilLock { "" }
@@ -82,47 +81,40 @@ fun MoveOutDialog(
     val totpEnabled = totpStatus?.getOrNull()?.enabled == true
     val reauth = rememberReauthPasskey(repo.api, me = me, twoFactorEnabled = totpStatus?.getOrNull()?.enabled)
 
-    phrase?.let {
-        RecoveryPhraseResultDialog(
-            phrase = it,
-            title = "Save their recovery phrase",
-            intro = "Give these words to $memberName and have them write the phrase down in order. " +
-                "It is their last-resort key and won't be shown again." +
-                (bridgeMessage?.let { "\n\n$it" } ?: ""),
-            onAcknowledged = {
-                onMovedOut()
-                onDismiss()
-            },
-        )
-        return
-    }
-
     FormDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         confirmButton = {
             TextButton(
                 enabled = !busy && !owner.busy && password.isNotBlank() && (!totpEnabled || totpCode.isNotBlank()),
                 onClick = {
-                    if (busy) return@TextButton
+                    // The login that asks: an answer that lands after it ended is shown to nobody.
+                    val userId = me?.id
+                    if (busy || userId == null) return@TextButton
                     busy = true
-                    scope.launch {
+                    vm.viewModelScope.launch {
                         error = null
                         val result = runCatching {
                             reauth.send(familyId) { passkey -> owner.attempt { proof ->
-                                repo.moveOutMember(familyId, memberId, MoveOutRequest(
-                                    create_connection = keepConnected, retention = stays,
-                                    password = password, totp_code = totpCode.trim().ifBlank { null },
-                                    preauth_nonce = proof?.nonce, attempt_grant = proof?.grant,
-                                    passkey_handle = passkey?.handle, passkey_assertion = passkey?.assertion,
+                                val moved = vm.sendDeparture(userId, familyId, familyName.orEmpty()) {
+                                    repo.moveOutMember(familyId, memberId, MoveOutRequest(
+                                        create_connection = keepConnected, retention = stays,
+                                        password = password, totp_code = totpCode.trim().ifBlank { null },
+                                        preauth_nonce = proof?.nonce, attempt_grant = proof?.grant,
+                                        passkey_handle = passkey?.handle, passkey_assertion = passkey?.assertion,
+                                    ))
+                                }
+                                // As the answer lands: a form that is gone retires its attempt, not the phrase.
+                                vm.acceptLeave(AcceptedLeave(
+                                    userId, familyId, familyName.orEmpty(),
+                                    LeaveFamilyOut(copy_family_id = moved.new_family_id, recovery_code = moved.recovery_phrase),
+                                    MovedOut(requestSent = moved.connection_id != null), onDismiss = onMovedOut,
                                 ))
                             } }
                         }
                         busy = false
-                        result.onSuccess {
-                            bridgeMessage = bridgeRequestMessage(it.connection_id)
-                            phrase = it.recovery_phrase
-                        }
-                            .onFailure { if (isActive) moveOutFailureMessage(it)?.let { message -> error = message } }
+                        val failure = result.exceptionOrNull()
+                        if (failure == null || vm.acceptedLeave != null) onDismiss()
+                        else moveOutFailureMessage(failure)?.let { error = it }
                     }
                 },
             ) { Text(if (busy) "Working…" else "Move out") }
@@ -155,13 +147,7 @@ fun MoveOutDialog(
                 MutedText(
                     BRIDGE_REQUEST_HINT,
                 )
-                // Moving yourself out links you to the family you leave; moving someone else, to their new one.
-                if (keepConnected) {
-                    ConnectionScopeNotice(
-                        ConnectionScopeStage.LINK,
-                        if (movingSelf) me?.units?.find { it.id == familyId }?.name else "their new family",
-                    )
-                }
+                if (keepConnected) ConnectionScopeNotice(ConnectionScopeStage.LINK, familyName)
                 MutedText(MOVE_OUT_REAUTH_HINT)
                 DossierTextField(value = password, onChange = { password = it }, label = "Your password", enabled = !busy, password = true)
                 if (totpEnabled) DossierTextField(value = totpCode, onChange = { totpCode = it }, label = "Authentication code",
