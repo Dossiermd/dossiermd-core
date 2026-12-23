@@ -129,15 +129,15 @@ import XCTest
         first.cancel()
         RecoveryURLProtocol.route("/me", .init(body: try profile(["cycle", "journal", "future_key"], family: "family-B")))
         try await h.vm.adoptErasedFamilySession()
-        let requestsBefore = h.requests.filter { $0.url?.path.hasSuffix("/me") == true }.count
-        RecoveryURLProtocol.route("/me", .init(body: try profile(["journal", "future_key"], family: "family-B")))
-        RecoveryURLProtocol.routeOncePatched("/me", .init(body: try profile(["future_key"], family: "family-B")))
         var queued = false
         let second = Task { queued = true; return try await h.vm.setFeatureVisibility("journal", visible: true) }
         try await waitUntil { queued }
-        for _ in 0..<10 { await Task.yield() }
-        XCTAssertEqual(h.requests.filter { $0.url?.path.hasSuffix("/me") == true }.count, requestsBefore)
+        try await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertEqual(h.requests.filter { $0.httpMethod == "PATCH" }.count, 1)
+        // The app can read the profile in the background too, so reads aren't counted. The saved list
+        // changes only now: a second change that read before this would send "cycle" back below.
+        RecoveryURLProtocol.route("/me", .init(body: try profile(["journal", "future_key"], family: "family-B")))
+        RecoveryURLProtocol.routeOncePatched("/me", .init(body: try profile(["future_key"], family: "family-B")))
         gate.release()
         do { _ = try await first.value; XCTFail("Retired family receipt accepted") } catch {}
         let saved = try await second.value

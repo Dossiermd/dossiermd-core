@@ -1056,11 +1056,11 @@ import XCTest
         let shell = try await SettingsShellHarness.open(usageCase: "solo", hidden: ["labs"])
         defer { shell.close() }
         guard case .LoggedIn(let session) = shell.vm.auth else { return XCTFail("No accepted session") }
-        // The shell's own background read would take the first of the two ordered answers below.
         shell.vm.onAppBackgrounded(); OfflineState.shared.markOnline()
         var restored = session.me; restored.hidden_features = []
-        RecoveryURLProtocol.route("/me", .init(body: String(decoding: try JSONEncoder().encode(session.me), as: UTF8.self)),
-            .init(body: String(decoding: try JSONEncoder().encode(restored), as: UTF8.self)))
+        // The app can read the profile in the background too, so the change follows its PATCH.
+        RecoveryURLProtocol.route("/me", .init(body: String(decoding: try JSONEncoder().encode(session.me), as: UTF8.self)))
+        RecoveryURLProtocol.routeOncePatched("/me", .init(body: String(decoding: try JSONEncoder().encode(restored), as: UTF8.self)))
         let before = RecoveryURLProtocol.count("/lab-panels")
         shell.go("labs/member-1")
         let label = try XCTUnwrap(HIDEABLE_FEATURES.first { $0.key == "labs" }?.label)
