@@ -45,6 +45,46 @@ final class DicomDecoderTests: XCTestCase {
         XCTAssertTrue(DicomDecoder.isPreviewable(jpegDicom(rows: 2, columns: 2, jpeg: sofJpeg(rows: 2, columns: 2))))
     }
 
+    // Real JPEGs, shared with Android DicomDecoderTest.kt: whole and in the right colours, or refused.
+    func testDrawsAnEncapsulatedJpegCorrectlyOrRefusesIt() throws {
+        struct Fixture: Decodable {
+            struct Case: Decodable { let name: String; let pixels: [[Int]]?; let dicom: Data }
+            let cases: [Case]
+        }
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "dicom_jpeg_v1", withExtension: "json"),
+                                "dicom_jpeg_v1.json is missing from the test bundle")
+        let cases = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url)).cases
+        XCTAssertFalse(cases.isEmpty)
+        for item in cases {
+            let image = DicomDecoder.decode(item.dicom)
+            XCTAssertEqual(DicomDecoder.isPreviewable(item.dicom), image != nil, item.name)
+            guard let pixels = item.pixels else {
+                if let image { XCTFail("\(item.name): drawn \(try rgb(image, 16, 28))") }
+                continue
+            }
+            guard let image else { XCTFail("\(item.name): refused"); continue }
+            for pixel in pixels {
+                let shown = try rgb(image, pixel[0], pixel[1])
+                XCTAssertTrue(zip(shown, pixel.dropFirst(2)).allSatisfy { abs($0 - $1) <= 6 }, "\(item.name): \(shown) at \(pixel.prefix(2))")
+            }
+        }
+    }
+
+    /// The pixel as drawn into an sRGB bitmap.
+    private func rgb(_ image: UIImage, _ x: Int, _ y: Int) throws -> [Int] {
+        let cg = try XCTUnwrap(image.cgImage)
+        var bytes = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
+        try bytes.withUnsafeMutableBytes { buffer in
+            let context = try XCTUnwrap(CGContext(
+                data: buffer.baseAddress, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: cg.width * 4,
+                space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            ))
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        }
+        let at = (y * cg.width + x) * 4
+        return bytes[at ..< at + 3].map(Int.init)
+    }
+
     func testReadsTheJpegFrameHeaderByWalkingSegments() {
         let size = DicomDecoder.jpegFrameSize(sofJpeg(rows: 2, columns: 3))
         XCTAssertEqual(size?.rows, 2)

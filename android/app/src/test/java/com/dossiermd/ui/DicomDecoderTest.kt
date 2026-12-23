@@ -1,5 +1,8 @@
 package com.dossiermd.ui
 
+import android.graphics.Bitmap
+import android.graphics.Color
+import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -11,6 +14,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.Base64
+import kotlin.math.abs
 
 // Robolectric with native graphics: the valid control must produce a real Bitmap, which the plain
 // JVM's stubbed android.graphics (returnDefaultValues) never does.
@@ -60,6 +66,26 @@ class DicomDecoderTest {
     @Test fun keepsAMatchingEncapsulatedJpegPreviewable() {
         assertTrue(DicomDecoder.isPreviewable(jpegDicom(rows = 2, columns = 2, jpeg = sofJpeg(rows = 2, columns = 2))))
     }
+
+    // Real JPEGs, shared with iOS DicomDecoderTests.swift: whole and in the right colours, or refused.
+    @Test fun drawsAnEncapsulatedJpegCorrectlyOrRefusesIt() {
+        val file = listOf("../tests/fixtures", "../../tests/fixtures").map { File(it, "dicom_jpeg_v1.json") }.first { it.exists() }
+        val wrong = JsonParser.parseString(file.readText()).asJsonObject["cases"].asJsonArray.map { it.asJsonObject }.flatMap { case ->
+            val name = case["name"].asString
+            val bytes = Base64.getDecoder().decode(case["dicom"].asString)
+            val image = DicomDecoder.decode(bytes)
+            if (DicomDecoder.isPreviewable(bytes) != (image != null)) return@flatMap listOf("$name: isPreviewable disagrees")
+            if (case["pixels"].isJsonNull) return@flatMap if (image == null) emptyList() else listOf("$name: drawn ${rgb(image, 16, 28)}")
+            if (image == null) return@flatMap listOf("$name: refused")
+            case["pixels"].asJsonArray.map { p -> p.asJsonArray.map { it.asInt } }.mapNotNull { p ->
+                val shown = rgb(image, p[0], p[1])
+                if (shown.zip(p.drop(2)).all { (a, b) -> abs(a - b) <= 6 }) null else "$name: $shown at ${p.take(2)}"
+            }
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    private fun rgb(image: Bitmap, x: Int, y: Int) = image.getPixel(x, y).let { listOf(Color.red(it), Color.green(it), Color.blue(it)) }
 
     @Test fun readsTheJpegFrameHeaderByWalkingSegments() {
         assertEquals(2 to 3, DicomDecoder.jpegFrameSize(sofJpeg(rows = 2, columns = 3)))
