@@ -340,7 +340,7 @@ async def cut_family(
                 await session.execute(
                     update(table)
                     .where(table.c.family_id == family_id, table.c.enabled.is_(True))
-                    .values(enabled=False, disabled_at=now)
+                    .values(enabled=False)
                 )
                 continue
             await sweep.delete_where(session, table, table.c.family_id == family_id, counts)
@@ -798,10 +798,7 @@ async def cut_person(
             )
         if stays != "everything":
             member.erasure_requested_at = now
-            from app.services.condition_catalog_repair import mark_catalog_repair_pending
             from app.services.export_jobs import retire_family_archives
-
-            await mark_catalog_repair_pending(session, family_id)
 
             async def archive_receipt(backend: str, ref: str) -> None:
                 await enqueue_side_effect(

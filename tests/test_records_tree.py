@@ -589,7 +589,7 @@ async def test_record_onset_invalid_shapes_refuse_without_writing(client, onset)
         assert "42" not in response.text and "131" not in response.text
     rows = (await client.get(url, headers=_auth(token))).json()
     assert [r["id"] for r in rows] == [before["id"]]
-    assert rows[0] == {**before, "catalog_repair_status": rows[0]["catalog_repair_status"]}
+    assert rows[0] == before
 
 
 @pytest.mark.asyncio

@@ -36,7 +36,7 @@ No other service publishes a port. The database, Redis, the key service, the rec
 
 | Service | Image or build | Purpose | Published port | Networks | Optional |
 | --- | --- | --- | --- | --- | --- |
-| `db` | `pgvector/pgvector:pg16-bookworm` | PostgreSQL 16 (the pgvector extension is installed but unused) | none | `data_internal` | no |
+| `db` | `postgres:16-bookworm` | PostgreSQL 16 | none | `data_internal` | no |
 | `redis` | `redis:7-alpine` | Job queue, real-time events and rate limits | none | `data_internal` | no |
 | `kms` | built from [`kms/`](gh:kms/) | Key service: holds the master key. It wraps legacy families' keys and the server's own secrets, and issues the short-lived keys that zero-standing-key families' grants and job tickets are sealed to | none | `kms_internal` | yes (see below) |
 | `recovery-hsm` | built from [`recovery_hsm/Dockerfile`](gh:recovery_hsm/Dockerfile) | Recovery service for the 72-hour recovery escrow and emergency release, on port 8003 | none | `recovery_hsm_internal`, `recovery_cancel_internal`, `recovery_hsm_egress` | no |
@@ -55,7 +55,7 @@ Every image the Compose file pulls is pinned by digest, so a re-pointed tag cann
 
 ### `db`
 
-PostgreSQL 16. The image is `pgvector/pgvector` and the baseline migration enables the `vector` extension, but nothing uses it: since an earlier migration the assistant's embeddings are stored encrypted and ranked in memory. The user, password and database are all `dossiermd`. Data lives in the `pgdata` volume. The health check runs `pg_isready`. The API and worker reach it as `db:5432`.
+PostgreSQL 16. The assistant's embeddings are stored encrypted and ranked in memory, so no vector extension is needed. The user, password and database are all `dossiermd`. Data lives in the `pgdata` volume. The health check runs `pg_isready`. The API and worker reach it as `db:5432`.
 
 ### `redis`
 

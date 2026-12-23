@@ -22,10 +22,12 @@ class PeopleTailoredSummaryTest {
     private lateinit var api: FakeApi
     private val base = "families/$FAMILY_ID"
     @Before fun setup() {
+        // The cards show ages, so the birth years follow the real year and the ages stay the same.
+        val year = todayDate().year
         api = FakeApi().strict().on("$base/members", """[
-          {"id":"mem-2","display_name":"Robert Ellison","relationship_label":"Father","birth_year":1958},
-          {"id":"mem-1","display_name":"Maya Ellison","is_self":true,"birth_year":1987},
-          {"id":"child","display_name":"Theo Ellison","relationship_label":"Son","birth_year":2019},
+          {"id":"mem-2","display_name":"Robert Ellison","relationship_label":"Father","birth_year":${year - 68}},
+          {"id":"mem-1","display_name":"Maya Ellison","is_self":true,"birth_year":${year - 39}},
+          {"id":"child","display_name":"Theo Ellison","relationship_label":"Son","birth_year":${year - 7}},
           {"id":"linked","display_name":"Nadia Ellison","linked_unit_name":"Other household"}]""")
         api.on("$base/notifications", """[{"id":"notice","member_id":"mem-2","read":false}]""")
         api.on("$base/measurements", "[]").on("$base/records", "[]")

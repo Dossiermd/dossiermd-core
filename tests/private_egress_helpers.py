@@ -15,6 +15,7 @@ from app.services.private_egress import SourceRef
 from tests.capability_client import handle_headers, report_content
 from tests.hub_helpers import ctx
 from tests.policy_assertions import row_of
+from tests.record_share_helpers import share_with
 
 KINDS = (
     "medical_records",
@@ -157,6 +158,8 @@ class EgressCase:
     recipient_token: str | None = None
 
     async def invoke(self):
+        if self.operation == "connected_mint":
+            return await share_with(self.source_id, self.recipient_id)
         return await self.client.post(
             self.endpoint, json=self.body, headers={"Authorization": f"Bearer {self.token}"}
         )
@@ -283,7 +286,7 @@ async def prepare_egress_case(client, *, operation: str, state: str) -> EgressCa
             assert confirmation.status_code == 200, confirmation.text
             recipient_id = uuid.UUID(other)
             body = {"recipient_family_id": other}
-            endpoint = f"records/{sid}/shares"
+            endpoint = ""  # no route: ``invoke`` shares through the service
         else:
             endpoint = f"members/{mid}/report-links"
             body.update(sections=["records"], condition_ids=[sid])

@@ -312,7 +312,6 @@ async def process_next_ai_job(
             won = await session.execute(
                 _fence.values(
                     status=STATUS_FAILED if parse_failed else STATUS_DONE,
-                    finished_at=_utcnow(),
                     error="parse_failed" if parse_failed else None,
                     # Terminal: the sealed ticket has no further use and must not linger.
                     payload=scrub_ticket(payload),
@@ -370,7 +369,6 @@ async def process_next_ai_job(
         if terminal:
             values = {
                 "status": STATUS_FAILED,
-                "finished_at": _utcnow(),
                 "error": error,
                 "payload": scrub_ticket(payload),
             }
@@ -472,7 +470,6 @@ async def requeue_stale_ai_jobs(session: AsyncSession, now: datetime.datetime | 
     for job in rows:
         if job.attempts >= MAX_ATTEMPTS:
             job.status = STATUS_FAILED
-            job.finished_at = now
             job.payload = scrub_ticket(job.payload)
             if job.kind == KIND_INBOUND_MAIL:
                 job.error = job.error or "WorkerLost"
