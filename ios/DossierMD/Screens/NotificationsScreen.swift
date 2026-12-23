@@ -462,6 +462,10 @@ private struct SupplementTakeDialog: View {
     }
 
     private var locked: Bool { submit.editsLocked }
+    /// "Taken as prescribed" (no dose) is the moment it was tapped: Retry sends that, not a later one.
+    private var asPrescribed: Bool {
+        !adjust && submit.snapshot.flatMap { try? $0.decoded(SupplementIntakeCreate.self) }?.dose == nil
+    }
     private func close() {
         guard !submit.saving else { return }
         if submit.snapshot != nil { leaving = true } else { onDismiss() }
@@ -498,7 +502,7 @@ private struct SupplementTakeDialog: View {
                 ContentColumn {
                     VStack(alignment: .leading, spacing: 8) {
                         FormActionMessage(error: submit.error,
-                            onRetry: submit.canRetry ? { if let snapshot = submit.snapshot { send(snapshot) } } : nil,
+                            onRetry: (asPrescribed ? submit.canReplay : submit.canRetry) ? { if let snapshot = submit.snapshot { send(snapshot) } } : nil,
                             retryEnabled: !submit.saving, failureRevision: submit.failureRevision,
                             onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil)
                     if let supplement {

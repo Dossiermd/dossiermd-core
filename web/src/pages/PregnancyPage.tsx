@@ -694,7 +694,7 @@ function KickCounter({
         </div>
       )}
       </fieldset>
-      <FormWriteError id={saveErrorId} write={save} onRetry={save.retry} onStartNewAfterReview={save.startNewAfterReview} />
+      <FormWriteError id={saveErrorId} nothingToCorrect write={save} onRetry={save.retry} onStartNewAfterReview={save.startNewAfterReview} />
     </SectionCard>
   );
 }

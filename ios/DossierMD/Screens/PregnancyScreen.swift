@@ -311,7 +311,7 @@ struct PregnancyScreen: View {
         let card = slot(cardName, active?.id)
         if let pregnancy = active, let write = logWrite(cardName, pregnancy) {
             FormActionMessage(error: write.error,
-                onRetry: write.canRetry ? { if let snapshot = logWrite(cardName, pregnancy)?.snapshot { sendSession(card, snapshot) } } : nil,
+                onRetry: write.canReplay ? { if let snapshot = logWrite(cardName, pregnancy)?.snapshot { sendSession(card, snapshot) } } : nil,
                 retryEnabled: !write.saving, failureRevision: write.failureRevision,
                 onStartNewAfterReview: write.phase == .PARKED ? { submitStore[logOwner(pregnancy.member_id), row: card].startNewAfterReview() } : nil)
         }

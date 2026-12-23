@@ -31,7 +31,10 @@ class PregnancyTimerRetryTest {
 
     @Test fun kickFailureKeepsCountAndStoppedIntervalForRetry() = exerciseTimer(true)
     @Test fun contractionFailureKeepsStoppedIntervalForRetry() = exerciseTimer(false)
-    private fun exerciseTimer(kick: Boolean) {
+    @Test fun aRefusedKickSessionIsSentAgainAsItWasStopped() = exerciseTimer(true, refused = true)
+    @Test fun aRefusedContractionIsSentAgainAsItWasStopped() = exerciseTimer(false, refused = true)
+    private fun exerciseTimer(kick: Boolean, refused: Boolean = false) {
+        if(refused) api.onMethod("$base/pregnancy-logs", "POST", """{"detail":"Check the fictional session"}""", 422)
         val repo=api.repository()
         compose.renderScreen(heightDp=900, theme=if(kick) ThemeMode.LIGHT else ThemeMode.DARK,
             fontScale=if(kick) 1f else 2f) {
@@ -43,14 +46,14 @@ class PregnancyTimerRetryTest {
         if(kick) compose.onNodeWithText("Record a kick",substring=false).performScrollTo().performClick()
         val finish = compose.onNodeWithText(if(kick) "Finish & save" else "Stop",substring=false)
         finish.performScrollTo().assertIsDisplayed().assertIsEnabled()
-        compose.capture(if(kick) "pregnancy-kick-actions" else "pregnancy-contraction-actions-large")
+        if(!refused) compose.capture(if(kick) "pregnancy-kick-actions" else "pregnancy-contraction-actions-large")
         clock += 60_000
         finish.performClick()
-        compose.awaitText(KEYED_WRITE_UNKNOWN)
+        compose.awaitText(if(refused) "Check the fictional session" else KEYED_WRITE_UNKNOWN)
         compose.onNodeWithText("Retry",substring=false).performScrollTo()
         compose.onNodeWithText(if(kick) "kicks · 1:00" else "1:00",substring=false).assertExists()
         if(kick) compose.onNodeWithText("Record a kick",substring=false).assertIsNotEnabled()
-        compose.capture(if(kick) "pregnancy-kick-save-failed" else "pregnancy-contraction-save-failed-large")
+        if(!refused) compose.capture(if(kick) "pregnancy-kick-save-failed" else "pregnancy-contraction-save-failed-large")
         // Time advancing after Stop must never alter the pending clinical interval.
         clock += 600_000
         // A landed create answers with its receipt (an id), never an empty object.

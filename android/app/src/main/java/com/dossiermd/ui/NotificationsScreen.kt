@@ -513,7 +513,9 @@ private fun SupplementTakeDialog(
                 regimenNextDueLabel(supplement, supplement.doses_today, java.time.Instant.now())?.let { MutedText(it) }
                 supplement.notes?.takeIf { it.isNotBlank() }?.let { MutedText(it) }
                 // Whatever the server rejected, said in the dialog rather than swallowed.
-                FormActionMessage(write.error, onRetry = write.retryAction,
+                // "Taken as prescribed" (no dose) is the moment it was tapped: Retry sends that, not a later one.
+                val asPrescribed = !adjust && write.snapshot?.decoded<SupplementIntakeCreate>()?.dose == null
+                FormActionMessage(write.error, onRetry = if (asPrescribed) write.replayAction else write.retryAction,
                     failureRevision = write.failureRevision, onStartNewAfterReview = write.startNewAction)
 
                 if (adjust) {

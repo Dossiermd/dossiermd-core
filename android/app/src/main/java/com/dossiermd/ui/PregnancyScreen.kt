@@ -626,9 +626,9 @@ private fun ThisWeekCard(ga: GestAge) {
 private fun KickCounterCard(nowMillis: () -> Long, write: FormWriteState, onSave: (PregnancyLogCreate, onSaved: () -> Unit) -> Unit) {
     var startedAt by remember { mutableStateOf<Long?>(null) }
     var count by remember { mutableStateOf(0) }
-    val locked = write.editsLocked
     // The frozen session while its save is in flight or unresolved; the timer stops on it.
-    val pending = write.snapshot?.takeIf { locked }?.decoded<PregnancyLogCreate>()
+    val pending = write.snapshot?.decoded<PregnancyLogCreate>()?.takeIf { it.started_at == startedAt?.let(::isoOf) }
+    val locked = write.editsLocked
     val now = rememberTicker(startedAt != null && pending == null, nowMillis)
 
     SectionCard(title = "Kick counter") {
@@ -647,12 +647,12 @@ private fun KickCounterCard(nowMillis: () -> Long, write: FormWriteState, onSave
                 MutedText("kicks · ${clock(elapsed)}")
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = !locked, onClick = { count += 1 }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Record a kick") }
+                Button(enabled = !locked && pending == null, onClick = { count += 1 }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Record a kick") }
                 OutlinedButton(
                     enabled = !locked,
                     onClick = {
                         onSave(
-                            PregnancyLogCreate(
+                            pending ?: PregnancyLogCreate(
                                 pregnancy_id = "", // filled by caller
                                 kind = "kick_session",
                                 started_at = isoOf(start),
@@ -665,11 +665,11 @@ private fun KickCounterCard(nowMillis: () -> Long, write: FormWriteState, onSave
                     shape = RoundedCornerShape(12.dp),
                 ) { Text(if (write.busy) "Saving…" else "Finish & save") }
             }
-            FormActionMessage(write.error, onRetry = write.retryAction,
-                failureRevision = write.failureRevision, onStartNewAfterReview = write.startNewAction)
             // An unresolved session cannot be dropped and re-timed; only a review starts a new one.
             if (write.snapshot == null) TextButton(onClick = { startedAt = null; count = 0 }) { Text("Cancel") }
         }
+        FormActionMessage(write.error, onRetry = write.replayAction,
+            failureRevision = write.failureRevision, onStartNewAfterReview = write.startNewAction)
     }
 }
 
@@ -677,7 +677,8 @@ private fun KickCounterCard(nowMillis: () -> Long, write: FormWriteState, onSave
 private fun ContractionTimerCard(logs: List<PregnancyLogOut>, nowMillis: () -> Long, write: FormWriteState,
     onSave: (PregnancyLogCreate, onSaved: () -> Unit) -> Unit) {
     var startedAt by remember { mutableStateOf<Long?>(null) }
-    val pending = write.snapshot?.decoded<PregnancyLogCreate>()
+    // The stopped contraction, frozen the same way.
+    val pending = write.snapshot?.decoded<PregnancyLogCreate>()?.takeIf { it.started_at == startedAt?.let(::isoOf) }
     val locked = write.editsLocked
     val now = rememberTicker(startedAt != null && pending == null, nowMillis)
     val stats = remember(logs) { contractionStats(logs) }
@@ -694,7 +695,7 @@ private fun ContractionTimerCard(logs: List<PregnancyLogOut>, nowMillis: () -> L
                 Text(clock(elapsed), style = MaterialTheme.typography.headlineMedium.tabular(), fontWeight = FontWeight.Bold)
                 OutlinedButton(enabled = !locked, shape = RoundedCornerShape(12.dp), onClick = {
                     onSave(
-                        PregnancyLogCreate(
+                        pending ?: PregnancyLogCreate(
                             pregnancy_id = "", // filled by caller
                             kind = "contraction",
                             started_at = isoOf(start),
