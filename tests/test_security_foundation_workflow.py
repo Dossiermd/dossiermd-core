@@ -537,6 +537,7 @@ REVIEWED_PRIMITIVE_ADOPTERS = {
     "app/api/admin.py": "operator privileged-action admission",
     "app/api/admin_auth.py": "operator passkey ceremony, notice read and step-up admission",
     "app/api/admin_secops.py": "Security console: operator read and response admission gates",
+    "app/api/observability.py": "operator privileged admission on the Email-in health read",
     "app/api/documents.py": "record-document link admission",
     "app/api/measurement.py": "Home tiles: closed per-family admission on /measurements/latest",
     "app/api/supplement.py": "Medication supply: closed per-family admission on the stock routes",

@@ -11818,6 +11818,7 @@
         "app.config.get_settings",
         "app.services.feature_flags.feature_may_be_enabled",
         "app.services.inbound_mail.gate.postmark_configured",
+        "app.services.inbound_mail.health.note_drops",
         "app.services.inbound_mail.receive.receive_message",
         "app.services.ratelimit.client_identity",
         "app.services.secops.collector.emit"
@@ -13409,6 +13410,22 @@
       "endpoint": "app.api.observability.growth_",
       "middleware": 0,
       "operation": "GET /admin/observability/growth"
+    },
+    {
+      "dependencies": [
+        "app.api.observability.email_in > app.deps.require_admin",
+        "app.deps.require_admin > app.deps.get_current_admin",
+        "app.deps.get_current_admin > app.db.get_session",
+        "app.api.observability.email_in > app.db.get_session",
+        "app.api.observability.email_in > app.deps.get_redis"
+      ],
+      "direct_calls": [
+        "app.services.cost_admission.admit_operator_privileged",
+        "app.services.inbound_mail.health.inbound_health"
+      ],
+      "endpoint": "app.api.observability.email_in",
+      "middleware": 0,
+      "operation": "GET /admin/observability/email-in"
     },
     {
       "dependencies": [

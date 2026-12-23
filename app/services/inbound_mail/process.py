@@ -46,6 +46,7 @@ from app.services.inbound_mail.constants import (
     PRIVATE_TAG,
 )
 from app.services.inbound_mail.gate import inbound_eligibility
+from app.services.inbound_mail.health import note_drops
 from app.services.inbound_mail.person_match import suggest_person
 from app.services.inbound_mail.senders import confirmed_addresses
 from app.services.inbound_mail.split_sandbox import parse_ics_isolated, split_isolated
@@ -555,7 +556,7 @@ async def process_inbound_message(
         proposals=[_proposal_out(p) for p in proposals],
         proposal_uid_hashes={p.proposal_id: p.uid_hash for p in proposals if p.uid_hash},
     )
-    return await _finish(
+    result = await _finish(
         session,
         msg,
         summary,
@@ -565,6 +566,9 @@ async def process_inbound_message(
         sender_trust=sender_trust,
         is_private=False,
     )
+    if result == InboundStatus.ready.value:
+        await note_drops(redis, (p.drop_reason for p in parts))
+    return result
 
 
 async def mark_failed(

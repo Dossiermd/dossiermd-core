@@ -389,6 +389,7 @@ export const api = {
     request<HistoryPoint[]>(`/admin/observability/history?hours=${hours}`),
   observabilityGrowth: (days = 30) =>
     request<GrowthOut>(`/admin/observability/growth?days=${days}`),
+  emailInHealth: () => request<EmailInHealth>("/admin/observability/email-in"),
 
   // --- public developer API ---
   apiUsage: (days = 30) => request<AdminApiUsage>(`/admin/api-usage?days=${days}`),
@@ -500,6 +501,7 @@ export interface AdminApiUsage {
   points: { day: string; requests: number; errors: number }[];
 }
 
+export type EmailInHealth = Schemas["InboundHealthOut"];
 export type AuditRetention = Schemas["AuditRetentionOut"];
 
 export interface AITestResult {

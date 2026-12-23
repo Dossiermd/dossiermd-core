@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Vaccines
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -361,6 +363,9 @@ private fun doseTone(s: DoseStatus): Tone = when (s) {
 // Screen
 // ===========================================================================
 
+/** TWIN: web `ONBOARDING_KEYS`, iOS `IMMUNIZATIONS_ONBOARDING_KEY`. */
+const val IMMUNIZATIONS_ONBOARDING_KEY = "immunizations"
+
 @Composable
 fun ImmunizationsScreen(
     repo: DossierMDRepository,
@@ -368,6 +373,8 @@ fun ImmunizationsScreen(
     preselectMemberId: String? = null,
     currentDay: java.time.LocalDate = todayDate(),
     readClock: () -> Long = System::currentTimeMillis,
+    /** Marks the first-run step "done" or "skipped"; null offers no first-run card. */
+    onMarkOnboarding: ((String) -> Unit)? = null,
 ) {
     val fid = session.activeFamilyId
     val editable = canEdit(session)
@@ -383,15 +390,17 @@ fun ImmunizationsScreen(
     val records = immsState.data.orEmpty()
     val failed = if (membersState.error != null) membersState else if (immsState.error != null) immsState else null
     val reading = membersState.loading || immsState.loading
+    // Someone who has died has recorded doses and no schedule: nothing is due or upcoming.
+    val deceased = member?.is_deceased == true
     val ageMonths = member?.let { ageInMonths(it.birth_date, it.is_deceased, it.deceased_on, currentDay) }
     // Never group/sort a potentially large record set during composition. Reset on every
     // identity/read revision; the initial header/skeleton gets a frame before projection starts.
     val schedule = if (!reading && failed == null && member != null) {
-        key(accountScope, memberId, refresh, immsState.succeededAt, ageMonths) {
+        key(accountScope, memberId, refresh, immsState.succeededAt, ageMonths, deceased) {
             val projected by androidx.compose.runtime.produceState<List<ScheduleDose>?>(null) {
                 androidx.compose.runtime.withFrameNanos { }
                 value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    scheduleStatus(records, ageMonths)
+                    if (deceased) emptyList() else scheduleStatus(records, ageMonths)
                 }
             }
             projected
@@ -404,6 +413,11 @@ fun ImmunizationsScreen(
     androidx.activity.compose.BackHandler(enabled = showDetails) { showDetails = false }
     var confirmRemove by remember(accountScope, memberId) { mutableStateOf<ImmunizationOut?>(null) }
     val doseWrite = rememberFormWrite(listOf(accountScope, memberId))
+    // Either answer opens the page at once, also when it can't be saved (offline): the schedule must
+    // never stay behind the card.
+    var setupAnswered by rememberSaveable { mutableStateOf(false) }
+    val firstRun = !setupAnswered && onMarkOnboarding != null && !loading && failed == null && member != null && !deceased &&
+        records.isEmpty() && onboardingActive(session, IMMUNIZATIONS_ONBOARDING_KEY)
     val branch = when {
         failed != null -> "error"
         loading -> "loading"
@@ -450,7 +464,7 @@ fun ImmunizationsScreen(
     LazyScreenColumn("Immunisations", eyebrow = "Records",
         intro = "The schedule for each person, and what has actually been given.",
         itemSpacing = 0.dp,
-        footer = if (!loading && member != null) ({
+        footer = if (!loading && member != null && !firstRun) ({
             Column(Modifier.fillMaxWidth()) {
                 doseWrite.error?.let { WriteError(it) }
                 markTargets.forEach { target ->
@@ -460,7 +474,11 @@ fun ImmunizationsScreen(
                         onStartNewAfterReview = if (write.phase == WritePhase.PARKED) write::startNewAfterReview else null)
                 }
                 TextButton(onClick = { showDetails = !showDetails }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (showDetails) "Hide dose details" else "Schedule details & record a dose")
+                    Text(when {
+                        showDetails -> "Hide dose details"
+                        deceased -> "Dose details & record a dose"
+                        else -> "Schedule details & record a dose"
+                    })
                 }
             }
         }) else null,
@@ -470,8 +488,25 @@ fun ImmunizationsScreen(
             item("loading") { ListReadLoading("Loading immunisations") }
         } else if (memberId == null || member == null || schedule == null) {
             item("no-person") { MutedText("Add a person to start tracking.") }
+        } else if (firstRun) {
+            item("setup") {
+                PageSetup(
+                    session = session,
+                    pageKey = IMMUNIZATIONS_ONBOARDING_KEY,
+                    icon = Icons.Outlined.Vaccines,
+                    title = "Record a vaccination",
+                    description = "Add the doses already given and see what's due next — the schedule fills in like the preview behind this.",
+                    primaryLabel = "Record a dose",
+                    onPrimary = { onMarkOnboarding?.invoke("done"); setupAnswered = true; showDetails = true },
+                    onSkip = { onMarkOnboarding?.invoke("skipped"); setupAnswered = true },
+                )
+            }
         } else {
-        if (member.birth_date.isNullOrBlank()) {
+        if (deceased) {
+            item("has-died") {
+                Column(Modifier.padding(bottom = com.dossiermd.ui.theme.Space.cardGap)) { MutedText(hasDiedLine(member.display_name)) }
+            }
+        } else if (member.birth_date.isNullOrBlank()) {
             item("birth-date") {
                 Column(Modifier.padding(bottom = com.dossiermd.ui.theme.Space.cardGap)) {
                     AttentionNote("Add this person's date of birth (on their profile) to see which vaccines are due or overdue by age.")
@@ -492,7 +527,8 @@ fun ImmunizationsScreen(
             // stay: the date-of-birth note above them is the action that resolves them.
             val rest = schedule.filter { it !in attention && it.status != DoseStatus.NOT_APPLICABLE }
             if (attention.isNotEmpty()) recordSectionItems("attention", "Needs attention", attention.size) { scheduleRow(attention[it]) }
-            recordSectionItems("schedule", "Full schedule", rest.size) { scheduleRow(rest[it]) }
+            if (!deceased) recordSectionItems("schedule", "Full schedule", rest.size) { scheduleRow(rest[it]) }
+            if (deceased && records.isEmpty()) item("no-records") { MutedText("No doses recorded yet.") }
             if (records.isNotEmpty()) recordSectionItems("recorded", "Recorded doses", records.size) { index ->
                 val im = records[index]
                 RecordRow(vaccineName(im.vaccine_code), im.dose_number?.let { "Dose $it" },
@@ -500,7 +536,7 @@ fun ImmunizationsScreen(
             }
         } else {
             val summary = summarize(schedule, records)
-            item("summary") {
+            if (!deceased) item("summary") {
                 Row(Modifier.fillMaxWidth().padding(bottom = com.dossiermd.ui.theme.Space.cardGap), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     // "Recorded" counts RECORDS, not credited schedule rows — this tile and the
                     // list of recorded doses under it must not disagree inside one viewport.
@@ -536,6 +572,7 @@ fun ImmunizationsScreen(
                     }
                 }
             }
+            if (!deceased) {
             item("schedule-label") { Text("Full schedule", modifier = Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.titleSmall) }
             listOf("childhood" to "Childhood", "adolescent" to "Adolescent", "adult" to "Adult").forEach { (category, label) ->
                 // Same rule as the summary list: a closed window is not a gap to show.
@@ -549,8 +586,9 @@ fun ImmunizationsScreen(
                     ScheduleRow(dose, onMark = if (open) ({ undated -> markGiven(dose, if (undated) null else currentDay.toString()) }) else null)
                 }
             }
+            }
         }
-        item("guidance") {
+        if (!deceased) item("guidance") {
             MutedText("The schedule shown is a general routine guide, not medical advice — vaccine timing varies by country and individual circumstances. Follow your clinician and national immunisation schedule.")
         }
         }
