@@ -159,7 +159,7 @@ private struct DataPortabilityCard: View {
     @State private var pendingTransfer: PendingTransfer?
 
     var body: some View {
-        let passTooShort = !exportPassphrase.isEmpty && exportPassphrase.count < 8
+        let passTooShort = archivePassphraseTooShort(exportPassphrase)
 
         SectionCard("Portable archive") {
             MutedText(
@@ -174,8 +174,7 @@ private struct DataPortabilityCard: View {
                     "leaving the app's encryption — and I'll store it securely.",
                 checked: exportAck
             ) { exportAck = $0 }
-            // The passphrase must stay exactly as typed: the ASCII keyboard also has no smart quotes or dashes.
-            Field("Protect with a passphrase (optional)", text: $exportPassphrase, keyboard: .asciiCapable)
+            Field("Protect with a passphrase (optional)", text: $exportPassphrase)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
             Text(
                 passTooShort
@@ -196,7 +195,7 @@ private struct DataPortabilityCard: View {
             // Import writes into the unit — download stays available to viewers. Off by default
             // at launch (DM_ARCHIVE_IMPORT_ENABLED); shown only when the instance enables it.
             if editable && archiveImportEnabled {
-                Field("Archive passphrase (only if protected)", text: $importPassphrase, keyboard: .asciiCapable)
+                Field("Archive passphrase (only if protected)", text: $importPassphrase)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button {
                     importPickerOpen = true
