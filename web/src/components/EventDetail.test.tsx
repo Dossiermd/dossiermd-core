@@ -482,6 +482,41 @@ it("refuses a different outcome from another launcher instead of silently record
   expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 });
 
+it("sends the new outcome under the same key after a refusal that stored nothing", async () => {
+  state.resolveEvent.mockRejectedValueOnce(new ApiError(428, "Unlock first", { code: "vault_locked" }, true));
+  const ev = event({ id: "refused-then-changed", scheduled_for: addDaysIso(today(), -1) });
+  renderBody(ev);
+  fireEvent.click(screen.getByRole("button", { name: /attended/i }));
+  await screen.findByRole("alert");
+  fireEvent.click(screen.getByRole("button", { name: "Missed" }));
+  await waitFor(() => expect(state.resolveEvent).toHaveBeenCalledTimes(2));
+  expect(state.resolveEvent.mock.calls.map((call) => call[2])).toEqual(["completed", "missed"]);
+  expect(keyOf(1)).toBe(keyOf(0));
+});
+
+it("sends the new outcome after two refusals that stored nothing", async () => {
+  state.resolveEvent.mockRejectedValueOnce(new ApiError(429, "Slow down", undefined, true))
+    .mockRejectedValueOnce(new ApiError(428, "Unlock first", { code: "vault_locked" }, true));
+  renderBody(event({ id: "refused-twice", scheduled_for: addDaysIso(today(), -1) }));
+  fireEvent.click(screen.getByRole("button", { name: /attended/i }));
+  fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(state.resolveEvent).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Missed" }).matches(":disabled")).toBe(false));
+  fireEvent.click(screen.getByRole("button", { name: "Missed" }));
+  await waitFor(() => expect(state.resolveEvent).toHaveBeenCalledTimes(3));
+  expect(state.resolveEvent.mock.calls.map((call) => call[2])).toEqual(["completed", "completed", "missed"]);
+});
+
+it("keeps the first outcome when a refusal follows a lost answer", async () => {
+  const refusal = new ApiError(428, "Unlock first", { code: "vault_locked" }, true);
+  state.resolveEvent.mockRejectedValueOnce(new Error("lost")).mockRejectedValueOnce(refusal).mockResolvedValue(event());
+  const ev = event({ id: "lost-then-refused" });
+  await expect(resolveEventKeyed("family-1", ev, "completed", "old-key-123")).rejects.toThrow("lost");
+  await expect(resolveEventKeyed("family-1", ev, "completed", "old-key-123")).rejects.toBe(refusal);
+  await expect(resolveEventKeyed("family-1", ev, "missed", "other-key-123")).rejects.toMatchObject({ status: 409 });
+  expect(state.resolveEvent).toHaveBeenCalledTimes(2);
+});
+
 it("deletes an expired pending resolve so a reviewed new attempt can proceed", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   try {

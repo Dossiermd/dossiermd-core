@@ -16,7 +16,6 @@ from app.models import (
     BrowserAuthContext,
     Family,
     FamilyMember,
-    LegacyRefreshExchange,
     Membership,
     Notification,
     RefreshCredential,
@@ -95,7 +94,6 @@ class SessionCase:
     transport: str
     family_id: UUID
     member_id: UUID
-    legacy_ids: list[UUID] = field(default_factory=list)
     extra_user_ids: list[UUID] = field(default_factory=list)
 
     async def notice(self, session, chain, now):
@@ -277,29 +275,6 @@ class SessionCase:
         async with self.harness.observer() as session:
             return detached(session, await session.get(UserDevice, self.device_id))
 
-    async def seed_legacy(self):
-        legacy_id = uuid4()
-        self.legacy_ids.append(legacy_id)
-        async with self.harness.observer() as session:
-            session.add(
-                LegacyRefreshExchange(
-                    id=legacy_id,
-                    secret_hash=core.hash_refresh(str(uuid4())),
-                    realm=self.realm,
-                    issuer=self.policy.issuer,
-                    source_expires_at=self.now + timedelta(days=1),
-                    session_id=self.initial.session_id,
-                    exchanged_at=self.now,
-                    device_id=self.device_id,
-                    device_epoch=self.initial_device_epoch,
-                    token_version=0,
-                    transport=self.transport,
-                    retry_envelope=b"fixture-ciphertext",
-                )
-            )
-            await session.commit()
-        return legacy_id
-
 
 async def assure_operator_chain(harness, c):
     """An admin chain carries authority only with its UV assurance row, the operator's
@@ -337,7 +312,7 @@ async def session_case(
     realm="user",
     absent_device=False,
     context_seconds=90 * 86400,
-    legacy=False,
+    signed_in=True,
 ):
     __tracebackhide__ = True
     now = datetime(2026, 10, 18, 12, tzinfo=UTC)
@@ -401,7 +376,6 @@ async def session_case(
                             user_id=principal_id,
                             client_device_id=uuid4().hex,
                             last_seen_at=now,
-                            legacy_refresh_allowed=True,
                         )
                     )
             if browser:
@@ -416,7 +390,7 @@ async def session_case(
                     )
                 )
             await session.commit()
-        if not legacy:
+        if signed_in:
             answer = await case.create()
             assert answer.failure is None, "fixture session creation failed"
             case.initial = answer.result
@@ -427,12 +401,6 @@ async def session_case(
     finally:
         async with harness.observer() as session:
             # Auth FKs cascade; audit IDs are not FKs and must be explicitly removed.
-            if case.legacy_ids:
-                await session.execute(
-                    delete(LegacyRefreshExchange).where(
-                        LegacyRefreshExchange.id.in_(case.legacy_ids)
-                    )
-                )
             await session.execute(delete(AuditLog).where(AuditLog.actor_id == str(principal_id)))
             if realm == "user":
                 await session.execute(delete(Family).where(Family.id == family_id))

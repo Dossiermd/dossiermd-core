@@ -59,7 +59,13 @@ struct CreateSubmit {
     private var startedMono: Int64 = 0
     private var initialAge: Int64 = 0
     var editsLocked: Bool { snapshot != nil && (saving || uncertain || !correctable) }
-    var canRetry: Bool { !saving && snapshot != nil && (phase == .FAILED || phase == .UNKNOWN) }
+    /// The attempt is kept and can be sent again, whether or not its fields are locked. For a write
+    /// with nothing to correct (a one-tap entry, a chosen file), whose Retry stays after every refusal.
+    var canReplay: Bool { !saving && snapshot != nil && (phase == .FAILED || phase == .UNKNOWN) }
+    /// Whether a form offers Retry, which resends the attempt as it was sent: only while the fields
+    /// are locked to it. After a refusal that unlocked them, the form's own button sends what they show
+    /// now, under the same key. TWIN: web FormWriteError / Android FormWriteState.canRetry.
+    var canRetry: Bool { canReplay && editsLocked }
 
     mutating func begin(snapshot proposed: WriteSnapshot, clock: RetryClock = .system) -> WriteSnapshot? {
         guard !saving, phase != .PARKED else { return nil }

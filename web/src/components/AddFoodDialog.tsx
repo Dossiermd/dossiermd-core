@@ -1475,7 +1475,7 @@ function EstimateTab({
         )}
       </div>
       {upload.snapshot && (
-        <FormWriteError id={photoErrorId} write={upload} onRetry={upload.retry} onStartNewAfterReview={upload.startNewAfterReview} />
+        <FormWriteError id={photoErrorId} nothingToCorrect write={upload} onRetry={upload.retry} onStartNewAfterReview={upload.startNewAfterReview} />
       )}
       {error && <p className="text-[12px] text-destructive">{error}</p>}
       <p className="text-[11px] text-muted-foreground">

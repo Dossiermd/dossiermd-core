@@ -42,7 +42,6 @@ from app.models.auth_security_notice import AuthSecurityNotice
 from app.models.auth_session import (
     AuthSession,
     BrowserAuthContext,
-    LegacyRefreshExchange,
     RefreshCredential,
     TotpUsedStep,
 )
@@ -100,7 +99,6 @@ AUTH_TABLES = frozenset(
         "auth_sessions",
         "refresh_credentials",
         "browser_auth_contexts",
-        "legacy_refresh_exchanges",
         "totp_used_steps",
         "auth_security_notices",
         "password_reset_authorities",
@@ -127,7 +125,6 @@ AUTH_KEYS = (
     "refresh_token",
     "request_id",
     "auth_epoch",
-    "legacy_refresh_allowed",
     "retry_envelope",
     "accepted_request_id_hashes",
     "request_id_hash",
@@ -205,7 +202,6 @@ async def _seed_auth_state(client, token):
             client_device_id="s02p01-portability-device",
             last_seen_at=now,
             auth_epoch=7,
-            legacy_refresh_allowed=False,
         )
         context = BrowserAuthContext(
             secret_hash=digests[4],
@@ -233,7 +229,6 @@ async def _seed_auth_state(client, token):
             browser_epoch=9,
             created_at=now,
             absolute_expires_at=now + datetime.timedelta(days=30),
-            last_refreshed_at=now,
             idle_expires_at=now + datetime.timedelta(days=7),
             current_generation=1,
         )
@@ -257,23 +252,6 @@ async def _seed_auth_state(client, token):
                     grace_until=now + datetime.timedelta(seconds=30),
                     retry_envelope=envelope,
                     accepted_request_id_hashes=[digests[1]],
-                ),
-                LegacyRefreshExchange(
-                    secret_hash=digests[5],
-                    realm="user",
-                    issuer=chain.issuer,
-                    source_expires_at=chain.absolute_expires_at,
-                    session_id=chain.id,
-                    exchanged_at=now,
-                    device_id=device.id,
-                    device_epoch=7,
-                    token_version=user.token_version,
-                    transport="browser",
-                    browser_context_id=context.id,
-                    browser_epoch=9,
-                    accepted_request_id_hashes=[digests[1]],
-                    grace_until=now + datetime.timedelta(seconds=30),
-                    retry_envelope=envelope,
                 ),
                 TotpUsedStep(user_id=uid, factor_id=digests[3], timestep=123456, consumed_at=now),
                 AuthSecurityNotice(

@@ -144,14 +144,10 @@ async def _revoke_devices(ctx: InvalidationContext) -> int:
     table = _t("user_devices")
     count = await _rowcount(
         ctx,
-        update(table)
-        .where(table.c.revoked_at.is_(None))
-        .values(revoked_at=ctx.now, legacy_refresh_allowed=False),
+        update(table).where(table.c.revoked_at.is_(None)).values(revoked_at=ctx.now),
     )
-    # Even an already-revoked device loses legacy eligibility and its epoch moves on.
-    await _rowcount(
-        ctx, update(table).values(legacy_refresh_allowed=False, auth_epoch=table.c.auth_epoch + 1)
-    )
+    # Even an already-revoked device's epoch moves on.
+    await _rowcount(ctx, update(table).values(auth_epoch=table.c.auth_epoch + 1))
     return count
 
 
@@ -305,12 +301,6 @@ TABLE_POLICIES: dict[str, Policy] = {
         "restored refresh secrets deleted",
         _delete_all("refresh_credentials"),
     ),
-    "legacy_refresh_exchanges": _P(
-        "invalidate",
-        frozenset({"secret_hash", "admin_install_hash"}),
-        "legacy exchange disabled",
-        _delete_all("legacy_refresh_exchanges"),
-    ),
     "browser_auth_contexts": _P(
         "invalidate",
         frozenset({"secret_hash", "last_operation_id_hash", "state"}),
@@ -318,7 +308,7 @@ TABLE_POLICIES: dict[str, Policy] = {
         _sign_out_contexts,
     ),
     "user_devices": _P(
-        "invalidate", frozenset(), "devices revoked, legacy refresh off", _revoke_devices
+        "invalidate", frozenset(), "devices revoked, epoch advanced", _revoke_devices
     ),
     "sse_tickets": _P(
         "invalidate",

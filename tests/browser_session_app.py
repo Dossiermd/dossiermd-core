@@ -80,9 +80,6 @@ def create_session_test_app():
             "DM_EMBEDDING_BACKEND": "local-stub",
             "DM_MASTER_KEY": "DossierMDTestOnlyMasterKeyNotARealSecret000=",
             "DM_JWT_SECRET": secrets.token_urlsafe(48),
-            "DM_LEGACY_ISSUANCE_CUTOFF": NOW.isoformat(),
-            "DM_LEGACY_REFRESH_UNTIL": (NOW + timedelta(days=30)).isoformat(),
-            "DM_LEGACY_REGIONAL_KEYS_ATTESTED": "true",
         }
     )
     from redis.asyncio import Redis
@@ -98,7 +95,6 @@ def create_session_test_app():
         BrowserAuthContext,
         FamilyMember,
         InstanceSetting,
-        LegacyRefreshExchange,
         Notification,
         User,
     )
@@ -205,11 +201,11 @@ def create_session_test_app():
             clock[0] += timedelta(milliseconds=ms)
             return {"elapsedMs": int((clock[0] - NOW).total_seconds() * 1000)}
         if action == "seed":
-            realm, legacy = message["realm"], message.get("legacy", False)
-            if realm not in ORIGINS or realm == "admin" and legacy:
+            realm = message["realm"]
+            if realm not in ORIGINS:
                 raise ValueError("Invalid fixture realm")
             c = await stack.enter_async_context(
-                session_case(harness, realm=realm, transport="browser", legacy=True)
+                session_case(harness, realm=realm, transport="browser", signed_in=False)
             )
             created_contexts.add(c.browser.context_id)
             c.now = clock[0]
@@ -255,15 +251,14 @@ def create_session_test_app():
                 ctx.secret_hash = core.hash_browser_secret(c.browser.secret, realm)
                 await session.commit()
             passkey = None
-            if not legacy:
-                outcome = await c.create()
-                if outcome.failure:
-                    raise ValueError("Fixture core session refused")
-                c.initial = outcome.result
-                if realm == "admin":
-                    # The committed operator chain stands for a passkey sign-in, so it
-                    # carries the UV assurance row refresh and every request now require.
-                    passkey = await _assure_operator_chain(harness, c)
+            outcome = await c.create()
+            if outcome.failure:
+                raise ValueError("Fixture core session refused")
+            c.initial = outcome.result
+            if realm == "admin":
+                # The committed operator chain stands for a passkey sign-in, so it
+                # carries the UV assurance row refresh and every request now require.
+                passkey = await _assure_operator_chain(harness, c)
             cases.append(c)
             cookies = []
             if c.initial:
@@ -289,8 +284,6 @@ def create_session_test_app():
             # Values travel only over inherited pipes and the capability-protected control.
             return {
                 "cookies": cookies,
-                "legacy": await b.legacy_pair() if legacy else None,
-                "legacyAccess": await b.legacy_pair(type="access") if legacy else None,
                 "passkey": passkey,
                 "recordPath": f"/families/{c.family_id}/records"
                 if realm == "user"
@@ -356,11 +349,6 @@ def create_session_test_app():
                     demo_switch.set_demo_enabled(demo_override["enabled"])
                     demo_override["changed"] = False
 
-                await session.execute(
-                    delete(LegacyRefreshExchange).where(
-                        LegacyRefreshExchange.browser_context_id.in_(created_contexts)
-                    )
-                )
                 await session.commit()
             await stack.aclose()
             cases.clear()

@@ -188,8 +188,8 @@ struct FoodEstimatePanel: View {
                     .foregroundStyle(Color.brandDestructive)
             }
             FormActionMessage(error: photoSubmit.error,
-                onRetry: photoSubmit.canRetry ? { if let snapshot = photoSubmit.snapshot { uploadPhoto(snapshot) } } : nil,
-                retryEnabled: photoSubmit.canRetry, failureRevision: photoSubmit.failureRevision,
+                onRetry: photoSubmit.canReplay ? { if let snapshot = photoSubmit.snapshot { uploadPhoto(snapshot) } } : nil,
+                retryEnabled: photoSubmit.canReplay, failureRevision: photoSubmit.failureRevision,
                 onStartNewAfterReview: photoSubmit.phase == .PARKED ? { photoSubmit.startNewAfterReview() } : nil)
             if showRecovery {
                 FormActionMessage(error: submit.error, onRetry: submit.canRetry ? retryAction : nil,

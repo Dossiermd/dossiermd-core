@@ -195,11 +195,10 @@ def test_session_contract_preserves_prepare_branches_and_adds_browser_routes():
     for path in (
         "/auth/browser-context",
         "/admin/auth/browser-context",
-        "/auth/legacy-exchange",
         "/admin/auth/logout",
     ):
         assert path in spec["paths"]
-    assert "/admin/auth/legacy-exchange" not in spec["paths"]
+    assert "/auth/legacy-exchange" not in spec["paths"]
     for path, model in (("/auth/login", "LoginResult"), ("/auth/refresh", "TokenPair")):
         response = spec["paths"][path]["post"]["responses"]["200"]
         assert response["description"]
@@ -1196,7 +1195,6 @@ def test_browser_flow_contracts_keep_flat_fields_and_transport_discrimination():
         "BrowserContextBegin",
         "BrowserContextOut",
         "BrowserLogoutRequest",
-        "BrowserLegacyExchangeRequest",
         "SessionErrorOut",
     ):
         assert schemas[name]["additionalProperties"] is False
@@ -1219,7 +1217,6 @@ def test_browser_flow_contracts_keep_flat_fields_and_transport_discrimination():
         "/admin/auth/refresh",
         "/auth/logout",
         "/admin/auth/logout",
-        "/auth/legacy-exchange",
     ):
         for status, response in spec["paths"][path]["post"]["responses"].items():
             assert response.get("description"), (path, status)

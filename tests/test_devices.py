@@ -720,7 +720,7 @@ async def test_prepare_device_epoch_burn_survives_relogin(
         ).scalar_one()
 
     device = await read()
-    assert device.auth_epoch == 0 and device.legacy_refresh_allowed is True
+    assert device.auth_epoch == 0
     url = {
         "revoke": f"/me/devices/{did}/revoke",
         "logout": "/auth/logout",
@@ -729,7 +729,7 @@ async def test_prepare_device_epoch_burn_survives_relogin(
     caller = other if operation == "logout" else reg
     assert (await client.post(url, headers=_auth(caller["access_token"]))).status_code == 204
     device = await read()
-    assert device.auth_epoch == 1 and device.legacy_refresh_allowed is False
+    assert device.auth_epoch == 1
     revoked_at = device.revoked_at
     if operation == "revoke":
         assert (await client.post(url, headers=_auth(reg["access_token"]))).status_code == 204
@@ -740,7 +740,7 @@ async def test_prepare_device_epoch_burn_survives_relogin(
     relogin = await _login(client, "epoch@example.com", DEV_B)
     device = await read()
     assert device.revoked_at is None and revoked_at is not None
-    assert device.auth_epoch == 1 and device.legacy_refresh_allowed is False
+    assert device.auth_epoch == 1
     for kind in ("access", "refresh"):
         assert decode_token(relogin[f"{kind}_token"], expected_type=kind)["de"] == 1
     # The re-sign-in cleared revoked_at, but the pair kept from before the sign-out is
@@ -803,7 +803,7 @@ async def test_bulk_burns_historical_devices_once_per_operation(client, sender, 
     ).status_code == 204
     registry_session.expire_all()
     after = await registry_session.get(UserDevice, did)
-    assert after.auth_epoch == 2 and after.legacy_refresh_allowed is False
+    assert after.auth_epoch == 2
     assert after.revoked_at == stamp
 
 
