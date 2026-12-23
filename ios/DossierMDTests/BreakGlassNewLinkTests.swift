@@ -99,7 +99,7 @@ final class BreakGlassNewLinkTests: XCTestCase {
         let api = ApiService(tokens: tokens, session: URLSession(configuration: config), baseURL: { URL(string: "https://example.test/")! })
         let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"user","email":"synthetic@example.test","display_name":"Synthetic"}"#.utf8))
         let session = Session(me: me, activeFamilyId: "family", selfMemberId: nil, featureFlags: ["break_glass": true], role: role, flagResolution: .resolved)
-        let host = DecimalFormHost(BreakGlassPanelHarness(repo: DossierMDRepository(api: api, tokens: tokens), session: session))
+        let host = DecimalFormHost(BreakGlassPanelHarness(repo: DossierMDRepository(api: api, tokens: tokens), session: session), inScene: true)
         defer { host.close() }
         try await check(host)
     }
@@ -157,8 +157,10 @@ final class BreakGlassNewLinkTests: XCTestCase {
     func testAReleasedLinkShowsWhileTheGrantsCannotBeRead() async throws {
         let requests = "[\(Self.request("req-1", "mem-9", "Maya Ellison", url: "https://example.test/report#token=t"))]"
         try await withPanel(requests: requests, grants: Self.json(#"{"detail":"down"}"#, status: 500)) { host in
-            try await host.waitFor { self.count("Open report", host) == 1 && self.says("Maya Ellison", host) }
-            XCTAssertTrue(says("Couldn't check emergency access just now.", host))
+            try await host.waitFor {
+                self.count("Open report", host) == 1 && self.says("Maya Ellison", host)
+                    && self.says("Couldn't check emergency access just now.", host)
+            }
         }
     }
 }
@@ -175,5 +177,7 @@ struct BreakGlassPanelHarness: View {
                 ))
             }
         }
+        // A hosted view reads its scene as in the background, where the panel pauses its reads.
+        .environment(\.scenePhase, .active)
     }
 }
