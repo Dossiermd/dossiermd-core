@@ -323,6 +323,9 @@ export const JOURNAL_UNREADABLE_COPY = {
   refused: "The saved entry for this day can't be opened. Nothing was replaced.",
 } as const;
 
+/** Prose this browser holds no journal key for. Copy twin of the phones' `SEALED_PROSE_NOTE`. */
+export const SEALED_PROSE_NOTE = "Personal diary prose is sealed with the author's journal key; only their devices can open it.";
+
 export const unreadableNote = (entry: { unreadable?: "damaged" | "locked" | null } | null): string | null =>
   entry?.unreadable ? JOURNAL_UNREADABLE_COPY[entry.unreadable] : null;
 

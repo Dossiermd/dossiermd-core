@@ -56,6 +56,7 @@ import {
   isJournalConflict,
   JOURNAL_CONFLICT_COPY,
   JOURNAL_UNREADABLE_COPY,
+  SEALED_PROSE_NOTE,
   unreadableNote,
   type JournalDraft,
   type StoredJournalDraft,
@@ -540,7 +541,7 @@ export function JournalPage() {
                                 </span>
                               ) : e.encrypted_text ? (
                                 <span className="italic text-muted-foreground">
-                                  Personal diary prose is sealed with the author&rsquo;s journal key; only their devices can open it.
+                                  {SEALED_PROSE_NOTE}
                                 </span>
                               ) : null}
                               {(e.tags.length > 0 || e.record_ids.length > 0) && (
@@ -1218,7 +1219,7 @@ function JournalConflict({
 function SavedEntry({ saved, records }: { saved: JournalEntry; records: MedicalRecord[] }) {
   const mood = MOODS.find((m) => m.value === saved.mood)?.label;
   const linked = saved.record_ids.map((id) => records.find((r) => r.id === id)?.title ?? "Linked condition");
-  const text = unreadableNote(saved) ?? saved.text;
+  const text = unreadableNote(saved) ?? (saved.text || (saved.encrypted_text ? SEALED_PROSE_NOTE : null));
   return (
     <div className="space-y-1 text-sm">
       <p className="text-xs font-medium text-muted-foreground">{JOURNAL_CONFLICT_COPY.savedHeading}</p>
