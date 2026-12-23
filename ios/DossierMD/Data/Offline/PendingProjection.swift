@@ -1,7 +1,7 @@
 import Foundation
 
 // TWIN: Android data/offline/PendingProjection.kt. One capture key, one contribution.
-let VAULTED_CAPTURE_KINDS: Set<String> = ["measurement", "supplement_intake", "sleep", "dose", "journal_entry", "newborn_log", "episode", "checkin", "stand_test", "cycle_log", "pregnancy_log"]
+let VAULTED_CAPTURE_KINDS: Set<String> = ["measurement", "supplement_intake", "sleep", "dose", "journal_entry", "newborn_log", "episode", "checkin", "stand_test", "cycle_log", "pregnancy_log", "food_entry", "meal_preset_log"]
 
 final class PendingProjection<T> {
     private var saved: [T]?
