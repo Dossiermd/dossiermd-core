@@ -108,8 +108,8 @@ internal fun FamilyKeyBanners(repo: DossierMDRepository, session: Session, onSec
 internal fun VaultUnlockDialog(repo: DossierMDRepository, email: String) {
     val familyId = VaultUnlockPrompt.familyId ?: return
     val scope = rememberCoroutineScope()
-    var password by remember { mutableStateOf("") }
-    var secretKey by remember { mutableStateOf("") }
+    var password by rememberUntilLock { "" }
+    var secretKey by rememberUntilLock { "" }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     // Read-safe: until this answers the field shows anyway, optional.
@@ -245,9 +245,9 @@ private fun FamilyKeyChangeDialog(repo: DossierMDRepository, session: Session, o
     val hasSecretKey = vaultKeys?.getOrNull()?.has_secret_key
     val totpEnabled = twofa?.getOrNull()?.enabled == true
     val reauth = rememberReauthPasskey(repo.api, me = session.me, twoFactorEnabled = twofa?.getOrNull()?.enabled)
-    var password by remember { mutableStateOf("") }
-    var secretKey by remember { mutableStateOf("") }
-    var code by remember { mutableStateOf("") }
+    var password by rememberUntilLock { "" }
+    var secretKey by rememberUntilLock { "" }
+    var code by rememberUntilLock { "" }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     // The answer may arrive after a rotation has replaced this dialog's coroutine.

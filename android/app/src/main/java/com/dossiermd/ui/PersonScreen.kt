@@ -29,7 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -86,6 +85,7 @@ import com.dossiermd.data.Session
 import com.dossiermd.data.SupplementOut
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.*
+import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.activityBandFill
@@ -570,8 +570,8 @@ fun PersonScreen(
 
         if (removeOpen && m != null) {
             // Deleting a person re-authenticates like leave. Never queued offline.
-            var removePassword by remember { mutableStateOf("") }
-            var removeCode by remember { mutableStateOf("") }
+            var removePassword by rememberUntilLock { "" }
+            var removeCode by rememberUntilLock { "" }
             val removeOwner = rememberSigninCodeState(repo, "remove/$fid/$memberId")
             val removeTotp by load(Unit) { repo.api.twofaStatus() }
             val removeReauth = rememberReauthPasskey(repo.api, me = session.me, twoFactorEnabled = removeTotp?.getOrNull()?.enabled)
@@ -3473,8 +3473,8 @@ private fun MemberPhotoHeader(
 
     val pickImage = rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.GetContent(),
-    ) { uri ->
-        if (uri == null || uploading) return@rememberLauncherForActivityResult
+        afterUnlock { uri ->
+        if (uri == null || uploading) return@afterUnlock
         uploading = true
         scope.launch {
             val ok = runCatching {
@@ -3503,7 +3503,7 @@ private fun MemberPhotoHeader(
                 // the pending status and the avatar then shows the local copy.
                 if (bumpsPhotoVersion(ok.getOrNull()?.photo_scan_status, member.photo_scan_status)) photoVersion++
                 onUpdated()
-                android.widget.Toast.makeText(context, "Photo updated", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(context, "Photo updated", android.widget.Toast.LENGTH_SHORT).showUnlessLocked()
             } else {
                 // Through the one mapper: a malware-scan rejection or a 409/410 reads as itself, and
                 // a lost connection as "offline", never a bare "Upload failed.".
@@ -3511,10 +3511,10 @@ private fun MemberPhotoHeader(
                     context,
                     friendlyWriteError(ok.exceptionOrNull() ?: IllegalStateException(), "Upload failed."),
                     android.widget.Toast.LENGTH_SHORT,
-                ).show()
+                ).showUnlessLocked()
             }
         }
-    }
+    })
 
     androidx.compose.foundation.layout.Box {
         // photoVersion in the key forces a refetch after an upload (avatar caches by id).
@@ -3644,7 +3644,7 @@ internal fun CreatedReportLink(link: ReportLinkOut, chooserTitle: String) {
     val context = LocalContext.current
     fun copy(label: String, value: String, toast: String, sensitive: Boolean = false) {
         copyShareText(context, label, value, sensitive = sensitive)
-        android.widget.Toast.makeText(context, toast, android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(context, toast, android.widget.Toast.LENGTH_SHORT).showUnlessLocked()
     }
     fun shareUrl(url: String) {
         val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {

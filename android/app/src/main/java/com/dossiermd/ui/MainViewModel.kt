@@ -495,6 +495,11 @@ class MainViewModel(
      *  armed, or after the idle timeout). When true, AppRoot shows the lock screen. */
     var locked by mutableStateOf(false)
         private set
+    private var lockedOverShell by mutableStateOf(false)
+    /** Whether the lock keeps the signed-in screens in memory under it. False on a cold start behind
+     *  the lock, and from the moment a duress PIN or "Use password" starts ending the session, so
+     *  those screens are gone before anything else is shown. */
+    internal val keepsShellBehindLock: Boolean get() = lockedOverShell && !sessionEnding
     var biometricEnabled by mutableStateOf(false)
         private set
     var biometricCapability by mutableStateOf(AppLock.Capability.NO_HARDWARE)
@@ -1188,7 +1193,7 @@ class MainViewModel(
 
     internal fun settingsOwnerKey(family: Boolean = false): String {
         val session = (auth as? AuthState.LoggedIn)?.session
-        return "${session?.me?.id}:${repo.tokens.displayGeneration()}:${sessionEnding}:${if (family) session?.activeFamilyId else "account"}"
+        return "${session?.me?.id}:${repo.tokens.formEpoch.value}:${sessionEnding}:${if (family) session?.activeFamilyId else "account"}"
     }
     private suspend fun freshSettingsProfile(owner: String, confirmFeatureFlags: Boolean = false): com.dossiermd.data.Me =
         kotlinx.coroutines.withTimeout(com.dossiermd.data.offline.OfflinePolicy.FORM_WRITE_DEADLINE_MS) {
@@ -1800,6 +1805,7 @@ class MainViewModel(
         // The lock sealed the vault's read cache; the unlocked app may cache again.
         repo.unsealOfflineVaultPlaintext()
         locked = false
+        if (wasWarm) OfflineState.refreshAfterUnlock()
         updateWidgetLockDeadline(null)
         setError(null)
         unlocking = false
@@ -2059,6 +2065,11 @@ class MainViewModel(
                     // live "✓ Taken" — sat above it. That leaks exactly what the decoy hides, and
                     // is itself the tell that the app was decoyed.
                     awaitReminderTeardown()
+                    // Where a notification, the add button or a connector left off belongs to the
+                    // real account: the decoy must not open it.
+                    PendingNav.route = null
+                    PendingAdd.target = null
+                    PendingOAuth.clear()
                     locked = false
                     pinError = null
                     unlocking = false
@@ -2116,10 +2127,10 @@ class MainViewModel(
         // onAppForegrounded() on Main. Every read held that monitor across a whole Keystore decrypt
         // until F2, so a lock that fired while an offline read was decrypting froze the app on its
         // way back from the background; a saved record explanation's read still does
-        // (RecordExplanationCache). It is still handed off BEFORE `locked` is published, which drops the
-        // shell and every screen that could render what the cache holds, and it cannot be
-        // skipped: UNDISPATCHED reaches the NonCancellable block even in a cancelled scope, or a
-        // cleared view model would leave the process-wide vault carrying the record under a lock.
+        // (RecordExplanationCache). It is still handed off BEFORE `locked` is published, which hides
+        // the shell and holds its reads until the unlock, and it cannot be skipped: UNDISPATCHED
+        // reaches the NonCancellable block even in a cancelled scope, or a cleared view model would
+        // leave the process-wide vault carrying the record under a lock.
         //
         // The seal is here, on Main and ahead of the forget, not inside it: a forget waiting
         // on the vault's monitor (behind the explanation cache's fence, since F2) can land after a
@@ -2131,6 +2142,8 @@ class MainViewModel(
         }
         unlocking = false // start each lock from a clean state so the prompt/button work
         pinError = null
+        if (!locked) lockedOverShell = auth is AuthState.LoggedIn
+        HiddenShell.cover()
         locked = true
         // Launcher shortcuts are labelled with condition names; they go with the lock and come back
         // only after the unlock (MainActivity hands HubShortcutSync no session while locked).
@@ -2282,6 +2295,7 @@ class MainViewModel(
         biometricEnabled = false
         pinLockEnabled = false
         locked = false
+        lockedOverShell = false
         unlocking = false
         invalidateUploadPresentation()
         forgetDoseLog()
@@ -3069,9 +3083,9 @@ class MainViewModel(
 
     /** A session began or ended: the dose state it held belongs to nobody who comes next — nor do
      *  the supply attempts ([supplyMemoryFor]). Like the dose state, the memory is only let go
-     *  here: the session boundary that ended the session erases it itself ([CreateFormMemory.bind]),
-     *  while a screen still composed on it (a cold start that settles on signed-out with nothing to
-     *  end) keeps a memory that works rather than one that silently refuses every send. */
+     *  here: the end of the login erases it itself ([CreateFormMemory.bind]), while a
+     *  screen still composed on it (a cold start that settles on signed-out with nothing to end)
+     *  keeps a memory that works rather than one that silently refuses every send. */
     private fun forgetDoseLog() {
         doseLogEpoch++
         heldDoseLog = null
@@ -3088,7 +3102,7 @@ class MainViewModel(
      * and Today's "Running low" rows open the item in a separate screen — and tapping Refilled
      * again sent a fresh key, so the server stored the refill twice and on hand read high (a late
      * alert). Its owner is that of [doseLogFor]: a family switch erases it and reaches another
-     * memory, a sign-in or session end ([forgetDoseLog]) starts a fresh one, and a session boundary
+     * memory, a sign-in or session end ([forgetDoseLog]) starts a fresh one, and the end of a login
      * or generation change, which the memory watches itself ([CreateFormMemory.bind]), erases it.
      * TWIN: iOS keeps the
      * attempt in the session-wide `CreateSubmitStore`, keyed by the item's member and endpoint.

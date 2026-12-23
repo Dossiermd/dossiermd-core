@@ -85,7 +85,6 @@ import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.VolunteerActivism
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material.icons.outlined.WaterDrop
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -150,6 +149,7 @@ import com.dossiermd.data.Session
 import com.dossiermd.notify.Reminders
 import com.dossiermd.ui.design.AddSheet
 import com.dossiermd.ui.design.AddTarget
+import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.DossierShell
 import com.dossiermd.ui.design.HubSubTabs
 import com.dossiermd.ui.design.SubTab
@@ -987,14 +987,24 @@ internal fun showsUpdateRequired(required: Boolean, viewingOffline: Boolean, sig
  *  way past it is "View offline copy", which shows the normal app (the lock screen first) reading
  *  the offline vault under [UpdateRequiredOfflineBanner]. */
 @Composable
-internal fun AppRootContent(vm: MainViewModel) {
+internal fun AppRootContent(vm: MainViewModel, foregroundServices: Boolean = true) {
     val upgrade = com.dossiermd.data.ClientUpgradeState
     if (showsUpdateRequired(upgrade.required, upgrade.viewingOffline, signedOut = vm.auth == AuthState.LoggedOut)) {
         UpdateRequiredScreen(check = { vm.repo.checkClientPolicy() }, canViewOffline = { vm.repo.canViewOfflineCopy() })
-    } else if (vm.locked) {
-        LockScreen(vm)
     } else {
-        when (val state = vm.auth) {
+        val signedIn = (vm.auth as? AuthState.LoggedIn)?.takeIf { !vm.locked || vm.keepsShellBehindLock }
+        // ONE call site, locked or not: the shell must stay the same composition for the person to
+        // come back to the screen and the text they left.
+        if (signedIn != null) LockableShell(hidden = vm.locked) {
+            MainShell(vm, signedIn, foregroundServices)
+            // One-time "informational only, not medical advice" gate, over everything
+            // until acknowledged (recorded server-side, so it never reappears).
+            if (signedIn.session.me.disclaimer_acknowledged_at == null) {
+                DisclaimerGate(vm)
+            }
+        }
+        if (vm.locked) LockScreen(vm)
+        else when (vm.auth) {
             // A cold start that couldn't reach the server AND has no offline snapshot to
             // open instead: say so and offer a retry. Nothing has been signed out.
             AuthState.Loading ->
@@ -1007,14 +1017,7 @@ internal fun AppRootContent(vm: MainViewModel) {
                     )
                 } ?: CenteredLoader()
             AuthState.LoggedOut -> LoginScreen(vm)
-            is AuthState.LoggedIn -> {
-                MainShell(vm, state)
-                // One-time "informational only, not medical advice" gate, over everything
-                // until acknowledged (recorded server-side, so it never reappears).
-                if (state.session.me.disclaimer_acknowledged_at == null) {
-                    DisclaimerGate(vm)
-                }
-            }
+            is AuthState.LoggedIn -> Unit
         }
     }
 }
@@ -1023,6 +1026,9 @@ internal fun AppRootContent(vm: MainViewModel) {
  *  appearance and offers a password sign-in fallback (e.g. if biometrics changed). */
 @Composable
 private fun LockScreen(vm: MainViewModel) {
+    // Back leaves the app. The shell below still has its own Back handlers.
+    val activity = LocalContext.current.findFragmentActivity()
+    BackHandler { activity?.moveTaskToBack(true) }
     // PIN lock (with duress) and biometric lock are mutually exclusive.
     if (vm.pinLockEnabled) PinLockScreen(vm) else BiometricLockScreen(vm)
 }
@@ -1161,7 +1167,7 @@ internal fun MainShell(
     nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     ProvideFocusHandoff(owner = listOf(vm.repo, state.session.me.id, state.session.activeFamilyId,
-        vm.repo.tokens.sessionOwnerGeneration())) {
+        formEpoch(vm.repo))) {
         MainShellContent(vm, state, foregroundServices, initialDestination, homeToday, nowMillis)
     }
 }
@@ -1259,7 +1265,9 @@ private fun MainShellContent(
     // blood-pressure reading both need a value, so those tiles open the right editor instead of
     // writing a blank one. They are ordinary top-level destinations — landing on one reveals no
     // more than opening the app and tapping the nav item does.
-    androidx.compose.runtime.LaunchedEffect(PendingNav.route) {
+    val covered = LocalAppLocked.current
+    androidx.compose.runtime.LaunchedEffect(PendingNav.route, covered) {
+        if (covered) return@LaunchedEffect // opens after the unlock
         PendingNav.route?.let { target ->
             pendingNavDestination(target)?.let { safeTarget ->
                 val open: () -> Unit = { runCatching { nav.navigate(safeTarget) }; Unit }
@@ -1269,7 +1277,8 @@ private fun MainShellContent(
         }
     }
     // Debug source-set registration supplies this allowlist; release receives/consumes nothing.
-    LaunchedEffect(DebugRouteEntry.pendingRoute) {
+    LaunchedEffect(DebugRouteEntry.pendingRoute, covered) {
+        if (covered) return@LaunchedEffect
         DebugRouteEntry.deliver(nav, ActivePerson.memberId ?: state.session.selfMemberId)
     }
     // A plain scope for the shell's own fire-and-forget writes (a help-article vote, the quick-log
@@ -2519,7 +2528,7 @@ private fun MainShellContent(
                             context,
                             "Family deleted.",
                             android.widget.Toast.LENGTH_LONG,
-                        ).show()
+                        ).showUnlessLocked()
                         goTop(Dest.Home.route)
                     },
                 )

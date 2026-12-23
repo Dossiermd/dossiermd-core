@@ -14,7 +14,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -22,10 +21,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dossiermd.data.*
 import com.dossiermd.data.offline.ExplanationFenceMoved
 import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.ui.design.AlertDialog
+import com.dossiermd.ui.design.Dialog
 import com.dossiermd.ui.design.DossierScreen
 import com.dossiermd.ui.design.LocalScreenBack
 import com.dossiermd.ui.design.LocalScreenBelow
 import com.dossiermd.ui.design.LocalScreenTrailing
+import com.dossiermd.ui.design.ModalBottomSheet
 import com.dossiermd.ui.design.ScreenHeader
 import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.StatusTag

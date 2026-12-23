@@ -25,7 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +57,7 @@ import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.QuestionnaireCatalogOut
 import com.dossiermd.data.QuestionnaireDefOut
+import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ReadFactSection
@@ -1126,7 +1126,7 @@ fun AssessmentsPersonSection(
     fid: String,
     memberId: String,
     editable: Boolean,
-) = androidx.compose.runtime.key(repo, fid, memberId, repo.tokens.refreshOwner()?.generation) {
+) = androidx.compose.runtime.key(repo, fid, memberId, formEpoch(repo)) {
     val scope = rememberCoroutineScope()
     var refresh by remember { mutableStateOf(0) }
     var showTake by remember { mutableStateOf(false) }

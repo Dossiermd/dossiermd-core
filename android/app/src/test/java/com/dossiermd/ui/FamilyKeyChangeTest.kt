@@ -3,6 +3,7 @@ package com.dossiermd.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -412,6 +413,22 @@ class FamilyKeyChangeTest {
         })
         neverOnTheWire(password)
         neverOnTheWire("wrong horse")
+    }
+
+    @Test fun aTypedPasswordGoesWhenTheAppLocks() {
+        signedIn()
+        VaultUnlockPrompt.raise(family, 2)
+        fake.on("auth/vault-keys", gson.toJson(vaultKeys(2)))
+        var hidden by mutableStateOf(false)
+        compose.setContent { LockableShell(hidden) { VaultUnlockDialog(repo, email) } }
+        waitUntilGone(KeyChangeCopy.PROMPT_SECRET_KEY)
+        compose.onNode(hasSetTextAction()).performTextInput(password)
+        compose.onNodeWithText(KeyChangeCopy.PROMPT_ACTION).assertIsEnabled()
+
+        compose.runOnIdle { hidden = true }
+        compose.waitForIdle()
+        compose.runOnIdle { hidden = false }
+        compose.onNodeWithText(KeyChangeCopy.PROMPT_ACTION).assertIsNotEnabled()
     }
 
     /** Keys that arrive another way settle the prompt too, and a family the person left drops out. */

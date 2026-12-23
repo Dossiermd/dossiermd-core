@@ -255,7 +255,18 @@ class TokenStore(
     private val boundaryRevision = kotlinx.coroutines.flow.MutableStateFlow(0L)
     val sessionBoundary: kotlinx.coroutines.flow.StateFlow<Long> = boundaryRevision
 
-    private fun bumpGeneration() {
+    // Moves with every generation except an app lock and its unlock: what a person typed, and a save
+    // still on the wire, belong to the login and wait behind the lock screen. Anything secret or
+    // one-time follows [sessionBoundary] instead.
+    private val formRevision = MutableStateFlow(0L)
+    val formEpoch: kotlinx.coroutines.flow.StateFlow<Long> = formRevision
+
+    /** An app lock covers the login that was open. False for a cold start behind the lock and for
+     *  the signed-out look a duress PIN opens. */
+    @Volatile var lockedInPlace = false
+        private set
+
+    private fun bumpGeneration(sameLogin: Boolean = false) {
         endingReservation?.active = false
         endingReservation = null
         reminderPublication.invalidateIdentity()
@@ -263,6 +274,8 @@ class TokenStore(
         refreshCooldown = null
         refreshedAccessOwner = null
         boundaryRevision.value = sessionGeneration
+        if (!sameLogin) formRevision.value = sessionGeneration
+        lockedInPlace = false
         credentialChangeGeneration = null
         credentialChangeSessionId = null
         deferredRefusal = null
@@ -1551,7 +1564,7 @@ class TokenStore(
         val custodyToRestore = custodyFromPin ?: extractVaultCustody(plaintext)
         mutateSession {
             if (sessionGeneration != snapshot.first || credentialPrefs()[credentialKey] != snapshot.second) storageFailure()
-            bumpGeneration()
+            bumpGeneration(sameLogin = true)
             record = decoded; installedItem = snapshot.second
             pinMode = snapshot.third.mode == "pin"; biometricMode = snapshot.third.mode == "biometric"
             heldPin = pin?.takeIf { pinMode }?.let { HeldPin(sessionGeneration, it) }
@@ -1626,7 +1639,9 @@ class TokenStore(
         if (sessionEnding) notifySessionEnding()
         synchronized(sessionMutationLock) {
             reminderPublication.retire()
-            bumpGeneration()
+            val open = record != null || lockedInPlace
+            bumpGeneration(sameLogin = !sessionEnding)
+            lockedInPlace = open && !sessionEnding
             if (sessionEnding) loginEnded()
             record = null
             com.dossiermd.security.VaultCustody.lockInMemory()
