@@ -81,7 +81,7 @@ enum CreateRetryFixtures {
         }
         // Nutrition's first-run setup is done: with an empty diary it would take over the page
         // once the food read lands, and the water field the spec types into would go with it.
-        static let me = #"{"id":"user-1","email":"fixture@example.test","display_name":"Fixture","country":"GB","timezone":"UTC","disclaimer_acknowledged_at":"2026-10-20T12:00:00Z","units":[],"onboarding":{"nutrition":"done"}}"#
+        static let me = #"{"id":"user-1","email":"fixture@example.test","display_name":"Fixture","country":"GB","timezone":"UTC","unit_system":"metric","disclaimer_acknowledged_at":"2026-10-20T12:00:00Z","units":[],"onboarding":{"nutrition":"done"}}"#
     }
 
     private struct Host: View {

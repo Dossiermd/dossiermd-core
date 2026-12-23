@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.measurement import Measurement, MeasurementChunk, MetricType
 from app.models.metric_range import MetricRange
 from app.security.envelope import FamilyCipher
+from app.services.measurement import sealed_series_names
 from app.services.measurement_policy import SUMMARY_POLICY_VERSION, resolve_measurement_policy
 from app.services.measurement_summary import load_policy_context, policy_for_egress
 from app.services.measurement_units import canonical_unit
@@ -67,6 +68,13 @@ async def measurement_policy_snapshots(
     series: set[SeriesKey] = set()
     overrides: dict[tuple[uuid.UUID, MetricType, str | None], MetricRange] = {}
     if member_ids:
+        # A tno_v3 family stores an index in place of a custom series' name; the archive's
+        # readings carry the name, and the viewer finds a policy by it.
+        names: dict[tuple[uuid.UUID, str], str] = {}
+        if cipher.strict_versioned:
+            for member_id in member_ids:
+                found = await sealed_series_names(session, family_id, member_id, cipher)
+                names |= {(member_id, token): name for token, name in found.items()}
         # Single rows and exploded chunks (a dense import stores only chunks) are both series.
         for model in (Measurement, MeasurementChunk):
             recorded = await session.execute(
@@ -75,7 +83,8 @@ async def measurement_policy_snapshots(
                 .distinct()
             )
             for member_id, metric, custom, unit in recorded.all():
-                series.add((member_id, metric, custom, _series_unit(metric, unit)))
+                name = names.get((member_id, custom), custom) if custom else custom
+                series.add((member_id, metric, name, _series_unit(metric, unit)))
         ranges = await session.execute(
             select(MetricRange).where(
                 MetricRange.family_id == family_id, MetricRange.member_id.in_(member_ids)

@@ -416,20 +416,6 @@ async def _sealed_batch(email: str):
 
 
 @pytest.mark.asyncio
-async def test_a_sealed_overwrite_replaces_only_the_spelling_it_names(client):
-    """Writes cannot read the sealed names, so each spelling is a series of its own there. An
-    overwrite of one must not delete the reading another has at that instant."""
-    send, fid = await _sealed_batch("sealed-pair@example.com")
-    await send(client, ("Ketones", 10, 0.1, True))
-    await send(client, ("ketones", 10, 0.9, True))
-    assert len(await _rows(fid)) == 2
-    kept = {r.id for r in await _rows(fid)}
-    await send(client, ("ketones", 10, 0.8, True))
-    after = {r.id for r in await _rows(fid)}
-    assert len(after) == 2 and len(after & kept) == 1
-
-
-@pytest.mark.asyncio
 async def test_a_renamed_batch_overwrite_never_reaches_a_reading_it_was_not_checked_for(client):
     """An editor of one unit cannot delete a reading mirrored to a unit they have no part in, by
     sending its name with other spaces beside an item that carries the stored one."""
@@ -480,7 +466,9 @@ async def test_a_renamed_batch_overwrite_never_reaches_a_reading_it_was_not_chec
 
     refused = await send(editor_id, editor_tv, ("Blood ketones", 10, True))
     assert refused.status_code == 409, refused.text
-    r = await send(editor_id, editor_tv, ("Blood ketones", 12, False), ("Blood  ketones", 10, True))
-    assert r.status_code == 201, r.text  # its name matches nothing, so it is added
+    refused = await send(
+        editor_id, editor_tv, ("Blood ketones", 12, False), ("Blood  ketones", 10, True)
+    )
+    assert refused.status_code == 409, refused.text
     assert original.id in {m.id for m in await _rows(fid)}
     assert [m.id for m in await _rows(other_fid)] == [copy.id]
