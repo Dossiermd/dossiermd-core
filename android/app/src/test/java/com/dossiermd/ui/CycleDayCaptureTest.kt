@@ -220,6 +220,53 @@ class CycleDayCaptureTest {
         // hid it in full-suite runs and failed an assertion that is about the editor, not the scroll.
         compose.onNodeWithText("Save day").performScrollTo().assertIsDisplayed()
     }
+    /** The day is corrected before its first save has sent: only the newer content goes out. */
+    @Test fun anUnsentDayIsChangedInPlaceAndOnlyTheNewerContentIsSent() {
+        OfflineState.markOffline(1_788_851_100_000L)
+        val repo = api.repository(vault)
+        render(repo)
+        compose.onNodeWithText("Symptoms", substring = false).performScrollTo().performClick()
+        compose.awaitText("Log a day · Symptoms")
+        compose.onNodeWithContentDescription("Keep this day private").performScrollTo().performClick()
+        compose.onNodeWithText("Notes", substring = false).performScrollTo().performTextReplacement("First")
+        saveDay()
+        compose.awaitText(OFFLINE_RECEIPT)
+        val first = queue(repo).single()
+
+        // Another chip is another blank editor: the unsent save comes back with its own fields.
+        compose.onNodeWithText("Bleeding", substring = false).performScrollTo().performClick()
+        compose.awaitText(CYCLE_DAY_EDIT_UNSENT)
+        fun changeNotes(from: String, to: String) {
+            compose.waitUntilShowing(20_000) {
+                compose.onAllNodes(hasText("Notes") and hasSetTextAction() and hasText(from, substring = true)).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNode(hasText("Notes") and hasSetTextAction()).performScrollTo().performTextReplacement(to)
+            val before = queue(repo).single().idempotencyKey
+            saveDay()
+            compose.waitUntilShowing(20_000) { queue(repo).single().idempotencyKey != before }
+        }
+        compose.onNodeWithText(CYCLE_DAY_EDIT_UNSENT).performScrollTo().performClick()
+        changeNotes("First", "Second")
+        // Still unsent, still open: the editor goes on with the save that took its place.
+        changeNotes("Second", "Third")
+        val waiting = queue(repo).single()
+        assertTrue(waiting.idempotencyKey != first.idempotencyKey)
+
+        val posts = java.util.concurrent.CopyOnWriteArrayList<String>()
+        api.onMethodResponse("$base/cycle-logs", "POST") { request ->
+            posts += request.body.readUtf8()
+            MockResponse().setResponseCode(201).setHeader("Content-Type", "application/json").setBody(
+                """{"id":"c2","member_id":"mem-1","logged_on":"$today","symptoms":[],"notes":"Third",""" +
+                    """"exclude_from_processing":false,"updated_at":"r1"}""")
+        }
+        OfflineState.markOnline()
+        runBlocking { drainOfflineQueue(repo) { error("Nothing was refused") } }
+        val sent = JsonParser.parseString(posts.single()).asJsonObject
+        assertEquals("Third", sent["notes"].asString)
+        assertEquals(false, sent["exclude_from_processing"].asBoolean)
+        assertTrue("made against no saved day, like the first", sent["expected_updated_at"]?.isJsonNull != false)
+    }
+
     /** An offline save of a new day that is later sent: the editor, still open, takes the day's
      *  new revision from the next read, so its next save replaces that day instead of being
      *  refused as changed on another device. */

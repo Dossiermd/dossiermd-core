@@ -36,6 +36,36 @@ class CycleDayConflictTest {
         assertEquals("This day changed on another device. Review it before saving.", CYCLE_DAY_CONFLICT)
         assertEquals("This day changed on another device. Review it before deleting.", CYCLE_DAY_DELETE_CONFLICT)
         assertEquals("Your last save of this day hasn't sent yet.", CYCLE_DAY_SENDING)
+        assertEquals("Your last save of this day is being sent. Try again in a moment.", CYCLE_DAY_BEING_SENT)
+        assertEquals("Edit unsent save", CYCLE_DAY_EDIT_UNSENT)
+    }
+
+    /** TWIN: iOS testAChangeToAnUnsentSaveNamesTheRevisionItWasMadeAgainst. */
+    @Test fun a_change_to_an_unsent_save_names_the_revision_it_was_made_against() {
+        val body = com.dossiermd.data.CycleLogCreate("m1", "2026-09-07", "light", listOf("cramps", "bloating"),
+            notes = "tired ", bbt = 36.5, expected_updated_at = "r1")
+        val unsent = UnsentCycleDay("k1", body)
+        val entry = com.dossiermd.data.offline.OfflineQueue.PendingWrite("k1", "cycle_log", "f1", "cycle-logs", "{}", 1)
+        val before = com.dossiermd.data.CycleLogOut("c1", "m1", "2026-09-07", "heavy", updated_at = "r1", exclude_from_processing = false)
+        val landed = com.dossiermd.data.CycleLogOut("c1", "m1", "2026-09-07", "light", listOf("bloating", "cramps"),
+            null, "tired", 36.5, null, null, null, true, "r2")
+        // Waiting: it takes its place, whatever was saved elsewhere since.
+        assertEquals(UnsentDayChange("k1", "r1"), unsentDayChange(unsent, listOf(entry), before))
+        assertEquals(UnsentDayChange("k1", "r1"), unsentDayChange(unsent, listOf(entry), landed))
+        // Refused: saved for review against the revision it named.
+        assertEquals(UnsentDayChange(null, "r1"), unsentDayChange(unsent, listOf(entry.copy(failureStatus = 409)), before))
+        // Sent, and the day not read since.
+        assertEquals(null, unsentDayChange(unsent, listOf(entry.copy(confirmedId = "c1")), before))
+        assertEquals(null, unsentDayChange(unsent, emptyList(), before))
+        assertEquals(null, unsentDayChange(UnsentCycleDay("k1", body.copy(expected_updated_at = null)), emptyList(), null))
+        // Sent, and read back as sent.
+        assertEquals(UnsentDayChange(null, "r2"), unsentDayChange(unsent, emptyList(), landed))
+        // Changed elsewhere: never the newer revision, so DossierMD refuses it for review.
+        assertEquals(UnsentDayChange(null, "r1"), unsentDayChange(unsent, emptyList(), landed.copy(notes = "other")))
+        assertEquals(UnsentDayChange(null, "r1"), unsentDayChange(unsent, emptyList(), null))
+        // A privacy the person chose is part of the day.
+        assertEquals(UnsentDayChange(null, "r1"),
+            unsentDayChange(UnsentCycleDay("k1", body.copy(exclude_from_processing = false)), emptyList(), landed))
     }
 
     /** An edited editor takes a landed revision only when it shows that day, allowing for what a

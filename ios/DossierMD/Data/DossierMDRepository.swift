@@ -2169,9 +2169,9 @@ final class DossierMDRepository: @unchecked Sendable {
 
     // TWIN: Android enqueueCaptured. Synchronous queue core stays inside the scope/wipe boundary.
     private func enqueueCaptured(_ queue: OfflineQueue, _ entry: OfflineQueue.PendingWrite, _ user: String,
-                                 _ generation: Int?, _ publication: VaultRefreshGuard, replaceRefused: Bool = false) throws {
+                                 _ generation: Int?, _ publication: VaultRefreshGuard, replaceRefused: Bool = false, replaces: String? = nil) throws {
         try publishCapture(queue, user, entry.familyId, generation, publication) {
-            try queue.enqueueNow(entry, replaceRefused: replaceRefused)
+            try queue.enqueueNow(entry, replaceRefused: replaceRefused, replaces: replaces)
         }
     }
 
@@ -2230,6 +2230,7 @@ final class DossierMDRepository: @unchecked Sendable {
         idempotencyKey explicitKey: String? = nil,
         observeSend: Bool = false,
         sealedEntryId: String? = nil,
+        replaces: String? = nil,
         _ attempt: @escaping @Sendable (OfflineQueue.PendingWrite) async throws -> String
     ) async throws -> QuickLogOutcome {
         try Task.checkCancellation()
@@ -2265,8 +2266,17 @@ final class DossierMDRepository: @unchecked Sendable {
         // Disk capture outlives the editor, but never its original owner or publication epoch.
         // A keyed form's correction after a live refusal replaces the refused capture.
         let replaceRefused = explicitKey != nil
-        do { try await Task.detached { [self] in try enqueueCaptured(queue, entry, user, generation, publication, replaceRefused: replaceRefused) }.value }
+        // An entry is replaced only under the sender lease: never while it is on its way.
+        if replaces != nil {
+            guard await queue.sender.tryAcquire() else { throw UnsentEntryGone() }
+        }
+        let captured = await Task.detached { [self] in
+            Result { try enqueueCaptured(queue, entry, user, generation, publication, replaceRefused: replaceRefused, replaces: replaces) }
+        }.value
+        if replaces != nil { await queue.sender.release() }
+        do { try captured.get() }
         catch is CancellationError { throw CancellationError() }
+        catch let gone as UnsentEntryGone { throw gone }
         catch {
             throw CaptureStorageError()
         }
@@ -2632,8 +2642,9 @@ final class DossierMDRepository: @unchecked Sendable {
     }
 
     /// Log a cycle day; offline-capturable.
-    func logCycleDay(_ familyId: String, _ body: CycleLogCreate, idempotencyKey: String? = nil) async throws -> QuickLogOutcome {
-        try await quickLog(familyId, "cycle_log", "cycle-logs", body, idempotencyKey: idempotencyKey) { [api] captured in
+    /// `replaces`: the unsent save of the day this one takes the place of.
+    func logCycleDay(_ familyId: String, _ body: CycleLogCreate, idempotencyKey: String? = nil, replaces: String? = nil) async throws -> QuickLogOutcome {
+        try await quickLog(familyId, "cycle_log", "cycle-logs", body, idempotencyKey: idempotencyKey, replaces: replaces) { [api] captured in
             return try await api.logCycle(familyId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.bodyJson).verifiedId()
         }
     }

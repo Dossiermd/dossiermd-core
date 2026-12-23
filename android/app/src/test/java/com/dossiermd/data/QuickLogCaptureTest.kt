@@ -189,6 +189,28 @@ class QuickLogCaptureTest {
         assertTrue(queue.snapshot().any { it.idempotencyKey == cutOff.idempotencyKey })
     }
 
+    /** An unsent entry is replaced only while nothing is being sent: the one on its way stays as it is. */
+    @Test fun aCycleDayOnItsWayIsNotReplaced() = runSessionIo {
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest) = MockResponse().setResponseCode(503)
+        }
+        val queue = repo.offlineQueue()!!
+        val first = com.dossiermd.data.offline.OfflineQueue.PendingWrite("cycle-day-1", "cycle_log", FAMILY, "cycle-logs",
+            """{"member_id":"mem-1","logged_on":"2026-10-16","notes":"First"}""", clock.wall)
+        queue.enqueue(first)
+        val newer = CycleLogCreate("mem-1", "2026-10-16", notes = "Second")
+        queue.sendMutex.lock()
+        try {
+            assertTrue(runCatching { repo.logCycleDay(FAMILY, newer, "cycle-day-2", replaces = first.idempotencyKey) }
+                .exceptionOrNull() is com.dossiermd.data.offline.UnsentEntryGone)
+        } finally { queue.sendMutex.unlock() }
+        assertEquals(listOf(first), queue.snapshot())
+        repo.logCycleDay(FAMILY, newer, "cycle-day-2", replaces = first.idempotencyKey)
+        assertEquals("cycle-day-2", queue.snapshot().single().idempotencyKey)
+        awaitSender { OfflineState.offline }
+        queue.sendMutex.lock(); queue.sendMutex.unlock()
+    }
+
     @Test fun everyWrapperKeepsMalformedSuccessReplayableWithoutInventingARefusal() = runSessionIo {
         for ((index, wrapper) in frozenWrappers.withIndex()) {
             OfflineState.markOnline()

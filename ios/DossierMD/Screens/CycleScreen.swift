@@ -524,6 +524,11 @@ struct CycleScreen: View {
     // The refused capture opened with "Review day".
     @State private var reviewPick: OfflineQueue.PendingWrite?
     private var reviewDay: OfflineQueue.PendingWrite? { reviewDayFor(reviewPick, memberId: memberId, date: date) }
+    // An unsent save of this day opened with "Edit unsent save": the next save takes its place.
+    @State private var unsentPick: UnsentCycleDay?
+    private var unsentDay: UnsentCycleDay? {
+        unsentPick.flatMap { $0.body.member_id == memberId && $0.body.logged_on == date ? $0 : nil }
+    }
     @StateObject private var actions = ActionWrites()
     // After a `cycle_day_conflict` or a synced save the editor re-seeds from the next read of
     // the day (not from the refused attempt), so it shows, and sends the revision of, the day
@@ -592,13 +597,18 @@ struct CycleScreen: View {
         let attempt = write.attempt
         // By the day being sent: the date on screen can move while its save is unresolved.
         let sent = try? frozen.decoded(CycleLogCreate.self)
-        let refused = sent.flatMap { reviewDayFor(reviewPick, memberId: $0.member_id, date: $0.logged_on) } ?? captures.current(repo).writes.first { $0.idempotencyKey == savedCapture?.key && $0.failureStatus != nil }
+        let unsent = unsentPick.flatMap { $0.body.member_id == sent?.member_id && $0.body.logged_on == sent?.logged_on ? $0 : nil }
+        let replaces = unsent.flatMap { save in captures.current(repo).writes.contains { $0.idempotencyKey == save.key && $0.willReplay } ? save.key : nil }
+        let refused = sent.flatMap { reviewDayFor(reviewPick, memberId: $0.member_id, date: $0.logged_on) }
+            ?? captures.current(repo).writes.first { [savedCapture?.key, unsent?.key].contains($0.idempotencyKey) && $0.failureStatus != nil }
         Task { @MainActor in
             let result = await runFormWrite(snapshot: frozen) { snapshot in
                 do {
                     return try await replaceReviewed(repo, refused) {
-                        try await repo.logCycleDay(snapshot.owner.familyId, try snapshot.decoded(CycleLogCreate.self), idempotencyKey: snapshot.key)
+                        try await repo.logCycleDay(snapshot.owner.familyId, try snapshot.decoded(CycleLogCreate.self), idempotencyKey: snapshot.key, replaces: replaces)
                     }
+                } catch is UnsentEntryGone {
+                    throw LocalWriteRefusal(message: CYCLE_DAY_BEING_SENT)
                 } catch where isCycleDayConflict(error) {
                     // Nothing was stored: correctable under the same key.
                     throw LocalWriteRefusal(message: CYCLE_DAY_CONFLICT)
@@ -611,6 +621,7 @@ struct CycleScreen: View {
                 // Show the saved day again for the person to review, not the refused capture or
                 // the refused attempt (nothing was stored, so dropping it loses nothing saved).
                 reviewPick = nil
+                unsentPick = nil
                 daySubmit.clear()
                 dayError = CYCLE_DAY_CONFLICT
                 dayReseedOnRead = true
@@ -621,11 +632,27 @@ struct CycleScreen: View {
                 savedCapture = CaptureReceipt(key: frozen.key, outcome: outcome)
                 refresh += 1
                 if outcome == .SYNCED { reviewPick = nil }
+                if unsent != nil {
+                    // Still unsent: the editor goes on with the save that took its place.
+                    unsentPick = outcome == .SYNCED ? nil : sent.map { UnsentCycleDay(key: frozen.key, body: $0) }
+                }
                 // Sent (not only queued offline): adopt the day's new revision from the next read.
-                if outcome != .SAVED_OFFLINE { dayReseedOnRead = true }
+                if outcome == .SYNCED || (outcome == .CAPTURED && unsent == nil) { dayReseedOnRead = true }
             }
         }
     } }
+
+    /// The saves of the shown day this phone will still send, the newest last.
+    private func unsentSaves() -> [UnsentCycleDay] {
+        captures.current(repo).writes
+            .filter { $0.familyId == fid && $0.kind == "cycle_log" && $0.willReplay }
+            .sorted { $0.capturedAtEpochMs < $1.capturedAtEpochMs }
+            .compactMap { write -> UnsentCycleDay? in
+                guard let body = try? JSONDecoder().decode(CycleLogCreate.self, from: Data(write.bodyJson.utf8)),
+                      body.member_id == memberId, body.logged_on == date else { return nil }
+                return UnsentCycleDay(key: write.idempotencyKey, body: body)
+            }
+    }
 
     private var memberId: String? {
         preselectMemberId
@@ -670,6 +697,10 @@ struct CycleScreen: View {
         // The shown day as the last landed read has it: nil while the day is being read (a read
         // shows no logs until it lands, so `current` is nil then), "" for no saved day, else its
         // revision. The editor follows only a landed read.
+        let unsentChange = unsentDay.flatMap { unsentDayChange($0, captures.current(repo).writes, current) }
+        let unsentSaves = self.unsentSaves()
+        let dayHeld: String? = unsentDay != nil ? (unsentChange == nil ? CYCLE_DAY_BEING_SENT : nil)
+            : (unsentSaves.isEmpty ? nil : CYCLE_DAY_SENDING)
         let dayLanded: String? = logsRead == nil || (olderDayNeeded && olderDay == nil) ? nil : current?.updated_at ?? ""
 
         ScreenColumn("Cycle") {
@@ -677,7 +708,7 @@ struct CycleScreen: View {
             ForEach(captures.current(repo).writes.filter { $0.familyId == fid && $0.kind == "cycle_log" && $0.failureStatus != nil }, id: \.idempotencyKey) { write in
                 if let body = try? JSONDecoder().decode(CycleLogCreate.self, from: Data(write.bodyJson.utf8)), body.member_id == memberId {
                     RefusedCaptureReceipt(repo: repo, write: write, title: "Cycle day refused: \(fmtDate(body.logged_on))", noun: "day",
-                        reviewLabel: "Review day", onReview: { date = body.logged_on; reviewPick = write })
+                        reviewLabel: "Review day", onReview: { date = body.logged_on; reviewPick = write; unsentPick = nil })
                 }
             }
             MutedText("Track periods, symptoms and mood — and predict your next period and fertile window.")
@@ -730,15 +761,22 @@ struct CycleScreen: View {
                         date: date,
                         current: current,
                         landed: dayLanded,
-                        queuedDay: captures.current(repo).writes.contains { write in
-                            write.familyId == fid && write.kind == "cycle_log" && write.willReplay &&
-                                (try? JSONDecoder().decode(CycleLogCreate.self, from: Data(write.bodyJson.utf8)))
-                                    .map { $0.member_id == memberId && $0.logged_on == date } == true
+                        held: dayHeld,
+                        editingUnsent: unsentDay != nil,
+                        replacesUnsent: unsentChange?.replaces != nil,
+                        onEditUnsent: {
+                            guard !daySubmit.editsLocked, let save = unsentSaves.last else { return }
+                            daySubmit.clear()
+                            dayError = nil
+                            dayReseedOnRead = false
+                            reviewPick = nil
+                            unsentPick = save
                         },
                         // A reviewed refusal, else this person's retained attempt for the shown day.
                         draft: reviewDay.flatMap { try? JSONDecoder().decode(CycleLogCreate.self, from: Data($0.bodyJson.utf8)) }
-                            ?? (try? daySubmit.snapshot?.decoded(CycleLogCreate.self)).flatMap { $0.logged_on == date ? $0 : nil },
-                        draftIsAttempt: reviewDay == nil,
+                            ?? (try? daySubmit.snapshot?.decoded(CycleLogCreate.self)).flatMap { $0.logged_on == date ? $0 : nil }
+                            ?? unsentDay?.body,
+                        draftIsAttempt: reviewDay == nil && daySubmit.snapshot != nil,
                         defaultPrivate: defaultPrivate,
                         privacyFailed: usageState.error != nil,
                         onRetryPrivacy: { usageRetry += 1 },
@@ -754,6 +792,7 @@ struct CycleScreen: View {
                         onSelectDate: { selected in
                             guard !daySubmit.editsLocked else { return }
                             date = selected
+                            unsentPick = nil
                             dayError = nil
                             dayReseedOnRead = false
                             daySubmit.clear()
@@ -763,6 +802,7 @@ struct CycleScreen: View {
                             var body = create
                             body.member_id = memberId
                             body.logged_on = date
+                            if unsentDay != nil { body.expected_updated_at = unsentChange?.revision }
                             guard let snapshot = try? formWriteSnapshot(body,
                                 owner: dayOwner(memberId), submit: daySubmit) else { return }
                             dispatchDay(snapshot)
@@ -797,7 +837,7 @@ struct CycleScreen: View {
                     // default_private lands, so a new day seeds "Keep private" from it.
                     // The person too: another person's day is a fresh editor, and returning reseeds
                     // it from that person's retained attempt.
-                    .id("editor|\(memberId ?? "")|\(date)|\(reviewDay?.idempotencyKey ?? "")|\(dayReseed)")
+                    .id("editor|\(memberId ?? "")|\(date)|\(reviewDay?.idempotencyKey ?? "")|\(unsentDay?.key ?? "")|\(dayReseed)")
                     .onChange(of: memberId) { _, _ in dayReseedOnRead = false }
                     // Only a landed read re-seeds: while the day reloads it reads nil, and an editor
                     // made then would lose the day it shows (and its privacy) until the read lands.
@@ -903,6 +943,7 @@ struct CycleScreen: View {
             if editable && !daySaving {
                 date = cycleTodayIso()
                 reviewPick = nil
+                unsentPick = nil
                 dayError = nil
             }
         }
@@ -1279,8 +1320,53 @@ func cycleDaySubmitAllowed(_ existing: Bool, _ offline: Bool) -> Bool { !existin
 /// Android `ui/CycleScreen.kt` `CYCLE_DAY_CONFLICT`, and the server's message.
 /// While this device still has a save of the day to send, another save of it waits (online too):
 /// it would name the revision before that save, so on replay the older save would land and the
-/// newer one be refused. A refused capture doesn't count (saving replaces it). TWIN (copy byte-identical): Android `ui/CycleScreen.kt` `CYCLE_DAY_SENDING`.
+/// newer one be refused. "Edit unsent save" opens that save to change it instead (`unsentDayChange`).
+/// A refused capture doesn't count (saving replaces it). TWIN (copy byte-identical): Android `ui/CycleScreen.kt` `CYCLE_DAY_SENDING`.
 let CYCLE_DAY_SENDING = "Your last save of this day hasn't sent yet."
+/// Its unsent save was on its way, or had just gone, when a change to it was saved. TWIN (copy byte-identical): Android `CYCLE_DAY_BEING_SENT`.
+let CYCLE_DAY_BEING_SENT = "Your last save of this day is being sent. Try again in a moment."
+/// TWIN (copy byte-identical): Android `CYCLE_DAY_EDIT_UNSENT`.
+let CYCLE_DAY_EDIT_UNSENT = "Edit unsent save"
+
+/// A save of a day this phone had not sent when the person opened it to change it. TWIN: Android `UnsentCycleDay`.
+struct UnsentCycleDay: Equatable {
+    let key: String
+    let body: CycleLogCreate
+}
+
+/// How a change to an unsent save goes out: in place of the queued one while it waits
+/// (`replaces`), and naming the saved `revision` it was made against.
+struct UnsentDayChange: Equatable {
+    let replaces: String?
+    let revision: String?
+}
+
+/// While the save waits, the change takes its place and names the revision it named. Once it was sent,
+/// the change names the revision that save created: the read that shows the same day has it. Nil until
+/// that read. A read showing anything else is a change made elsewhere, so the old revision is kept and
+/// DossierMD refuses the save for review, as it does when the unsent save itself was refused.
+/// TWIN: Android `unsentDayChange`.
+func unsentDayChange(_ unsent: UnsentCycleDay, _ pending: [OfflineQueue.PendingWrite], _ current: CycleLogOut?) -> UnsentDayChange? {
+    let entry = pending.first { $0.idempotencyKey == unsent.key }
+    let named = unsent.body.expected_updated_at
+    if entry?.willReplay == true { return UnsentDayChange(replaces: unsent.key, revision: named) }
+    if let entry, entry.confirmedId == nil { return UnsentDayChange(replaces: nil, revision: named) }
+    if current?.updated_at == named { return nil }
+    if let current, isSentCycleDay(current, unsent.body) { return UnsentDayChange(replaces: nil, revision: current.updated_at) }
+    return UnsentDayChange(replaces: nil, revision: named)
+}
+
+/// `day` is what saving `sent` stores. A privacy nobody chose follows the family's setting.
+private func isSentCycleDay(_ day: CycleLogOut, _ sent: CycleLogCreate) -> Bool {
+    func trimmed(_ notes: String?) -> String { (notes ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+    guard day.flow == sent.flow, Set(day.symptoms) == Set(sent.symptoms), day.mood == sent.mood,
+          trimmed(day.notes) == trimmed(sent.notes), day.lh_test == sent.lh_test,
+          day.cervical_mucus == sent.cervical_mucus, day.sexual_activity == sent.sexual_activity,
+          sent.exclude_from_processing == nil || day.exclude_from_processing == sent.exclude_from_processing else { return false }
+    guard let a = day.bbt, let b = sent.bbt else { return day.bbt == sent.bbt }
+    return abs(a - b) < 0.005
+}
+
 let CYCLE_DAY_CONFLICT = "This day changed on another device. Review it before saving."
 let CYCLE_DAY_DELETE_CONFLICT = "This day changed on another device. Review it before deleting."
 func isCycleDayConflict(_ error: Error) -> Bool {
@@ -1331,8 +1417,12 @@ private struct DayEditorCard: View {
     let draft: CycleLogCreate?
     // `draft` is this person's own unsettled save, not a reviewed capture: it shows what it sends.
     let draftIsAttempt: Bool
-    // This device still has a save of the day to send (CYCLE_DAY_SENDING).
-    let queuedDay: Bool
+    /// Why Save waits, or nil.
+    let held: String?
+    /// The fields are an unsent save's (`UnsentCycleDay`), and saving replaces it in the queue.
+    let editingUnsent: Bool
+    let replacesUnsent: Bool
+    let onEditUnsent: () -> Void
     /// The unit's default_private setting — seeds "Keep private" on a day with no log yet. Nil
     /// while unknown: the toggle shows private and Save waits for it or the person's choice.
     let defaultPrivate: Bool?
@@ -1406,7 +1496,10 @@ private struct DayEditorCard: View {
         date: String,
         current: CycleLogOut?,
         landed: String?,
-        queuedDay: Bool,
+        held: String?,
+        editingUnsent: Bool,
+        replacesUnsent: Bool,
+        onEditUnsent: @escaping () -> Void,
         draft: CycleLogCreate? = nil,
         draftIsAttempt: Bool = false,
         defaultPrivate: Bool?,
@@ -1430,7 +1523,10 @@ private struct DayEditorCard: View {
         self.landed = landed
         self.draft = draft
         self.draftIsAttempt = draftIsAttempt
-        self.queuedDay = queuedDay
+        self.held = held
+        self.editingUnsent = editingUnsent
+        self.replacesUnsent = replacesUnsent
+        self.onEditUnsent = onEditUnsent
         self.defaultPrivate = defaultPrivate
         self.privacyFailed = privacyFailed
         self.onRetryPrivacy = onRetryPrivacy
@@ -1601,7 +1697,10 @@ private struct DayEditorCard: View {
                         .font(.footnote)
                         .foregroundStyle(Color.brandDestructive)
                 }
-                if queuedDay { MutedText(CYCLE_DAY_SENDING) } else if dayShown != nil && offlineState.offline { MutedText("Connect to update or delete an existing cycle day.") }
+                if let held {
+                    MutedText(held)
+                    if !editingUnsent { Button(CYCLE_DAY_EDIT_UNSENT, action: onEditUnsent).frame(minHeight: 44) }
+                } else if dayShown != nil && offlineState.offline && !replacesUnsent { MutedText("Connect to update or delete an existing cycle day.") }
                 HStack(spacing: 8) {
                     Button(saving ? "Saving…" : dayShown != nil ? "Update day" : "Save day") {
                         let trimmedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1627,8 +1726,8 @@ private struct DayEditorCard: View {
                         )
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(saving || (!bbt.isBlank && parseNumber(bbt) == nil) || queuedDay || (landed == nil && !offlineState.offline) || !privacyReady || !cycleDaySubmitAllowed(dayShown != nil, offlineState.offline))
-                    if current != nil {
+                    .disabled(saving || (!bbt.isBlank && parseNumber(bbt) == nil) || held != nil || (landed == nil && !offlineState.offline) || !privacyReady || !(replacesUnsent || cycleDaySubmitAllowed(dayShown != nil, offlineState.offline)))
+                    if current != nil && !editingUnsent {
                         Button("Clear this day") { clearing = draft == nil ? revision : nil; confirmClear = true }
                             .font(.subheadline)
                             .disabled(offlineState.offline)

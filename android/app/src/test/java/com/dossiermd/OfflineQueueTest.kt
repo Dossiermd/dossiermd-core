@@ -169,6 +169,29 @@ class OfflineQueueTest {
         assertEquals(original, OfflineQueue(tmp.root, { key }, "age", retryClock = clock).snapshot().single())
     }
 
+    @Test fun aReplacementTakesTheUnsentEntrysPlaceInOneWrite() = runBlocking {
+        val q = queue()
+        listOf(1, 2, 3).forEach { q.enqueue(entry(it)) }
+        val newer = entry(4)
+        q.enqueueNow(newer, replaces = entry(2).idempotencyKey)
+        assertEquals(listOf(entry(1), newer, entry(3)), q.snapshot())
+        assertEquals(listOf(entry(1), newer, entry(3)), queue().snapshot())
+        q.enqueueNow(newer, replaces = entry(2).idempotencyKey)
+        assertEquals("the same save again changes nothing", 3, q.size())
+    }
+
+    @Test fun onlyAnEntryThatStillWaitsIsReplaced() = runBlocking {
+        val q = queue()
+        q.enqueue(entry(1)); q.enqueue(entry(2, "journal_entry"))
+        q.setFailure(entry(1).idempotencyKey, 422, "{}")
+        q.acknowledge(entry(2).idempotencyKey, "sent")
+        val before = queue().projectionSnapshot()
+        for (gone in listOf(entry(1).idempotencyKey, entry(2).idempotencyKey, "never-queued")) {
+            assertTrue(runCatching { q.enqueueNow(entry(3), replaces = gone) }.exceptionOrNull() is com.dossiermd.data.offline.UnsentEntryGone)
+        }
+        assertEquals(before, queue().projectionSnapshot())
+    }
+
     /** A dose is on disk from the tick, but nothing sends or shows it while Undo is open. */
     @Test fun aHeldDoseIsOnDiskButNeitherSentNorShown() = runBlocking {
         val clock = MutableRetryClock()

@@ -276,6 +276,31 @@ final class OfflineQueueTests: XCTestCase {
         )
     }
 
+    // TWIN: Android aReplacementTakesTheUnsentEntrysPlaceInOneWrite / onlyAnEntryThatStillWaitsIsReplaced.
+    func testAReplacementTakesTheUnsentEntrysPlaceInOneWrite() async throws {
+        let q = queue(), newer = entry(4)
+        for n in 1...3 { try await q.enqueue(entry(n)) }
+        try q.enqueueNow(newer, replaces: entry(2).idempotencyKey)
+        let rows = await q.snapshot(), stored = await queue().snapshot()
+        XCTAssertEqual(rows, [entry(1), newer, entry(3)]); XCTAssertEqual(stored, rows)
+        try q.enqueueNow(newer, replaces: entry(2).idempotencyKey)
+        let count = await q.size()
+        XCTAssertEqual(count, 3, "the same save again changes nothing")
+    }
+
+    func testOnlyAnEntryThatStillWaitsIsReplaced() async throws {
+        let q = queue()
+        try await q.enqueue(entry(1)); try await q.enqueue(entry(2, kind: "journal_entry"))
+        try await q.setFailure(entry(1).idempotencyKey, 422)
+        try await q.acknowledge(entry(2).idempotencyKey, "sent")
+        let before = await queue().projectionSnapshot()
+        for gone in [entry(1).idempotencyKey, entry(2).idempotencyKey, "never-queued"] {
+            XCTAssertThrowsError(try q.enqueueNow(entry(3), replaces: gone)) { XCTAssertTrue($0 is UnsentEntryGone) }
+        }
+        let after = await queue().projectionSnapshot()
+        XCTAssertEqual(after, before)
+    }
+
     // The held doses below are the TWINs of Android OfflineQueueTest's.
     /// A dose is on disk from the tick, but nothing sends or shows it while Undo is open.
     func testAHeldDoseIsOnDiskButNeitherSentNorShown() async throws {

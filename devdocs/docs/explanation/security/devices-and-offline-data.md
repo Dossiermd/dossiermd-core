@@ -244,6 +244,9 @@ A dose ticked on a checklist can be undone for five seconds. It is in the encryp
 tick, held back until that window closes, and Undo removes it. If the phone ends the app inside the
 window, the dose stays in the queue and is sent when the app next runs.
 
+A cycle day that has not been sent can be changed: the new save takes the old one's place in the
+queue, under its own key, but never while the queue is sending something.
+
 ```mermaid
 sequenceDiagram
     participant U as Person

@@ -22,5 +22,46 @@ final class CycleDayConflictTests: XCTestCase {
         XCTAssertEqual(CYCLE_DAY_CONFLICT, "This day changed on another device. Review it before saving.")
         XCTAssertEqual(CYCLE_DAY_DELETE_CONFLICT, "This day changed on another device. Review it before deleting.")
         XCTAssertEqual(CYCLE_DAY_SENDING, "Your last save of this day hasn't sent yet.")
+        XCTAssertEqual(CYCLE_DAY_BEING_SENT, "Your last save of this day is being sent. Try again in a moment.")
+        XCTAssertEqual(CYCLE_DAY_EDIT_UNSENT, "Edit unsent save")
+    }
+
+    /// TWIN: Android a_change_to_an_unsent_save_names_the_revision_it_was_made_against.
+    func testAChangeToAnUnsentSaveNamesTheRevisionItWasMadeAgainst() throws {
+        func day(_ flow: String, _ notes: String?, _ revision: String) throws -> CycleLogOut {
+            let text = notes.map { "\"\($0)\"" } ?? "null"
+            return try JSONDecoder().decode(CycleLogOut.self, from: Data("""
+                {"id":"c1","member_id":"m1","logged_on":"2026-09-07","flow":"\(flow)","symptoms":["bloating","cramps"],
+                 "notes":\(text),"bbt":36.5,"exclude_from_processing":true,"updated_at":"\(revision)"}
+                """.utf8))
+        }
+        var body = CycleLogCreate(member_id: "m1", logged_on: "2026-09-07")
+        body.flow = "light"; body.symptoms = ["cramps", "bloating"]; body.notes = "tired "; body.bbt = 36.5
+        body.expected_updated_at = "r1"
+        let unsent = UnsentCycleDay(key: "k1", body: body)
+        func entry(failure: Int? = nil, confirmed: String? = nil) -> OfflineQueue.PendingWrite {
+            .init(idempotencyKey: "k1", kind: "cycle_log", familyId: "f1", pathSuffix: "cycle-logs", bodyJson: "{}",
+                  capturedAtEpochMs: 1, failureStatus: failure, confirmedId: confirmed)
+        }
+        let before = try day("heavy", nil, "r1"), landed = try day("light", "tired", "r2")
+        let inPlace = UnsentDayChange(replaces: "k1", revision: "r1"), asBefore = UnsentDayChange(replaces: nil, revision: "r1")
+        // Waiting: it takes its place, whatever was saved elsewhere since.
+        XCTAssertEqual(unsentDayChange(unsent, [entry()], before), inPlace)
+        XCTAssertEqual(unsentDayChange(unsent, [entry()], landed), inPlace)
+        // Refused: saved for review against the revision it named.
+        XCTAssertEqual(unsentDayChange(unsent, [entry(failure: 409)], before), asBefore)
+        // Sent, and the day not read since.
+        XCTAssertNil(unsentDayChange(unsent, [entry(confirmed: "c1")], before))
+        XCTAssertNil(unsentDayChange(unsent, [], before))
+        var first = body; first.expected_updated_at = nil
+        XCTAssertNil(unsentDayChange(UnsentCycleDay(key: "k1", body: first), [], nil))
+        // Sent, and read back as sent.
+        XCTAssertEqual(unsentDayChange(unsent, [], landed), UnsentDayChange(replaces: nil, revision: "r2"))
+        // Changed elsewhere: never the newer revision, so DossierMD refuses it for review.
+        XCTAssertEqual(unsentDayChange(unsent, [], try day("light", "other", "r2")), asBefore)
+        XCTAssertEqual(unsentDayChange(unsent, [], nil), asBefore)
+        // A privacy the person chose is part of the day.
+        var open = body; open.exclude_from_processing = false
+        XCTAssertEqual(unsentDayChange(UnsentCycleDay(key: "k1", body: open), [], landed), asBefore)
     }
 }

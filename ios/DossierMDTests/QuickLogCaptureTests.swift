@@ -635,6 +635,30 @@ final class QuickLogCaptureTests: XCTestCase {
         XCTAssertFalse(offline, "a headless capture latched the whole process known-offline")
     }
 
+    /// An unsent entry is replaced only while nothing is being sent. TWIN: Android aCycleDayOnItsWayIsNotReplaced.
+    func testACycleDayOnItsWayIsNotReplaced() async throws {
+        RepoStubURLProtocol.respond { _ in .init(status: 503, contentType: "text/html", body: "<h1>Service Unavailable</h1>") }
+        let queue = try XCTUnwrap(repo.offlineQueue())
+        let first = OfflineQueue.PendingWrite(idempotencyKey: "cycle-day-1", kind: "cycle_log", familyId: "family-1",
+            pathSuffix: "cycle-logs", bodyJson: #"{"member_id":"m","logged_on":"2026-10-16","notes":"First"}"#, capturedAtEpochMs: clock.wall)
+        try await queue.enqueue(first)
+        var newer = CycleLogCreate(member_id: "m", logged_on: "2026-10-16")
+        newer.notes = "Second"
+        await queue.sender.acquire()
+        do {
+            _ = try await repo.logCycleDay("family-1", newer, idempotencyKey: "cycle-day-2", replaces: first.idempotencyKey)
+            XCTFail("the entry was on its way")
+        } catch is UnsentEntryGone { }
+        await queue.sender.release()
+        var rows = await queued()
+        XCTAssertEqual(rows, [first])
+        _ = try await repo.logCycleDay("family-1", newer, idempotencyKey: "cycle-day-2", replaces: first.idempotencyKey)
+        rows = await queued()
+        XCTAssertEqual(rows.map(\.idempotencyKey), ["cycle-day-2"])
+        try await awaitSender { await self.isOffline() }
+        await queue.sender.acquire(); await queue.sender.release()
+    }
+
     /// The dose on disk from the tick is the one the closing Undo window sends: one entry, one POST.
     /// TWIN: Android aHeldTickIsSentOnceWhenItsWindowClosesAndNeverForAnotherOwner.
     func testAHeldTickIsSentOnceWhenItsWindowClosesAndNeverForAnotherOwner() async throws {

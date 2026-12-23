@@ -45,6 +45,10 @@ enum QueueOpen {
     case cannotOpen(damage: QueueDamage? = nil)
 }
 
+/// The unsent entry a new one was to replace is being sent, or has gone out. Nothing was stored.
+/// TWIN: Android UnsentEntryGone.
+struct UnsentEntryGone: Error {}
+
 /// What can never be read again, and so what `OfflineQueue.discardUnreadable` may delete.
 /// TWIN: Android `QueueDamage`, whose `KEY` has no counterpart: the Keychain item is the key itself.
 enum QueueDamage: Equatable {
@@ -331,7 +335,10 @@ final class OfflineQueue {
     /// key. A refusal commits no server receipt for the key (the reservation rolls back with the
     /// refused request), so the corrected body replaces the parked one and sends once. Only an
     /// unconfirmed, unblocked refusal of the same route is replaced; anything else still throws.
-    func enqueueNow(_ entry: PendingWrite, replaceRefused: Bool = false) throws {
+    /// `replaces`: the key of an unsent entry this one takes the place of, in one write. The caller
+    /// holds `sender`, so that entry is not on its way; `UnsentEntryGone` when it no longer waits.
+    /// TWIN: Android OfflineQueue.enqueueNow(replaces).
+    func enqueueNow(_ entry: PendingWrite, replaceRefused: Bool = false, replaces: String? = nil) throws {
         try locked {
             guard valid else { throw CocoaError(.fileWriteNoPermission) }
             ensureLoaded()
@@ -372,6 +379,11 @@ final class OfflineQueue {
                         return next
                     })
                 }
+            } else if let replaces {
+                guard entries.contains(where: { $0.idempotencyKey == replaces && $0.willReplay }) else { throw UnsentEntryGone() }
+                try publish(entries.map { $0.idempotencyKey == replaces ? entry : $0 })
+                ageAnchors[replaces] = nil
+                observeAge(entry)
             } else {
                 try publish(entries + [entry])
                 observeAge(entry)

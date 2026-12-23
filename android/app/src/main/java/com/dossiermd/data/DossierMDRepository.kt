@@ -2490,8 +2490,8 @@ class DossierMDRepository(
 
     /** TWIN: iOS enqueueCaptured. Owner checks and disk publication share the vault boundary. */
     private fun enqueueCaptured(queue: OfflineQueue, entry: OfflineQueue.PendingWrite, user: String,
-        generation: Long, publication: VaultRefreshGuard, replaceRefused: Boolean = false) =
-        publishCapture(queue, user, entry.familyId, generation, publication) { queue.enqueueNow(entry, replaceRefused) }
+        generation: Long, publication: VaultRefreshGuard, replaceRefused: Boolean = false, replaces: String? = null) =
+        publishCapture(queue, user, entry.familyId, generation, publication) { queue.enqueueNow(entry, replaceRefused, replaces) }
 
     private fun publishCapture(queue: OfflineQueue, user: String, familyId: String, generation: Long,
         publication: VaultRefreshGuard, write: () -> Unit) {
@@ -2550,6 +2550,7 @@ class DossierMDRepository(
         observeSend: Boolean = false,
         awaitSync: Boolean = false,
         sealedEntryId: String? = null,
+        replaces: String? = null,
         attempt: suspend (captured: OfflineQueue.PendingWrite) -> Any,
     ): QuickLogOutcome {
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -2591,11 +2592,14 @@ class DossierMDRepository(
         }
         withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
             // A keyed form's correction after a live refusal replaces the refused capture.
-            try { enqueueCaptured(queue, entry, user, generation, publication, replaceRefused = explicitKey != null) }
+            // An entry is replaced only under the sender lease: never while it is on its way.
+            if (replaces != null && !queue.sendMutex.tryLock()) throw com.dossiermd.data.offline.UnsentEntryGone()
+            try { enqueueCaptured(queue, entry, user, generation, publication, replaceRefused = explicitKey != null, replaces = replaces) }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (gone: com.dossiermd.data.offline.UnsentEntryGone) { throw gone }
             catch (failure: Exception) {
                 throw com.dossiermd.data.offline.captureStorageFailure(failure)
-            }
+            } finally { if (replaces != null) queue.sendMutex.unlock() }
             val sending = vaultScope.launch {
                 queue.sendMutex.lock()
                 try {
@@ -2832,9 +2836,10 @@ class DossierMDRepository(
         }
     }
 
-    /** Log a cycle day; offline-capturable. The only cycle-day create (the health import is headless). */
-    suspend fun logCycleDay(familyId: String, body: CycleLogCreate, idempotencyKey: String? = null): QuickLogOutcome =
-        quickLog(familyId, "cycle_log", "cycle-logs", body, explicitKey = idempotencyKey) { captured -> api.logCycle(familyId, captured.idempotencyKey, captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() } }
+    /** Log a cycle day; offline-capturable. The only cycle-day create (the health import is headless).
+     *  [replaces]: the unsent save of the day this one takes the place of. */
+    suspend fun logCycleDay(familyId: String, body: CycleLogCreate, idempotencyKey: String? = null, replaces: String? = null): QuickLogOutcome =
+        quickLog(familyId, "cycle_log", "cycle-logs", body, explicitKey = idempotencyKey, replaces = replaces) { captured -> api.logCycle(familyId, captured.idempotencyKey, captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() } }
 
     /** Log a newborn feed / pump / nappy; offline-capturable. */
     suspend fun logNewborn(familyId: String, body: NewbornLogCreate, idempotencyKey: String? = null): QuickLogOutcome =

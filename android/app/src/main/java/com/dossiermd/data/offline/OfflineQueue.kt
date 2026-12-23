@@ -363,8 +363,10 @@ class OfflineQueue(
      *  key. A refusal commits no server receipt for the key (the reservation rolls back with the
      *  refused request), so the corrected body replaces the parked one and sends once. Only an
      *  unconfirmed, unblocked refusal of the same route is replaced; anything else still throws.
-     *  TWIN: iOS OfflineQueue.enqueueNow(replaceRefused:). */
-    internal fun enqueueNow(entry: PendingWrite, replaceRefused: Boolean = false) = synchronized(lock) {
+     *  [replaces]: the key of an unsent entry this one takes the place of, in one write. The caller
+     *  holds [sendMutex], so that entry is not on its way; [UnsentEntryGone] when it no longer waits.
+     *  TWIN: iOS OfflineQueue.enqueueNow(replaceRefused:replaces:). */
+    internal fun enqueueNow(entry: PendingWrite, replaceRefused: Boolean = false, replaces: String? = null) = synchronized(lock) {
         if (!valid) throw IOException("This offline queue is no longer active")
         ensureLoaded()
         val refused = if (replaceRefused) entries.firstOrNull { it.idempotencyKey == entry.idempotencyKey } else null
@@ -392,6 +394,11 @@ class OfflineQueue(
             }
             // The Undo window closed and the dose is being saved for good: it may be sent now.
             if (holds.remove(entry.idempotencyKey) != null) { publishMemory(); changes.value++ }
+        } else if (replaces != null) {
+            if (entries.none { it.idempotencyKey == replaces && it.willReplay }) throw UnsentEntryGone()
+            publish(entries.map { if (it.idempotencyKey == replaces) entry else it })
+            ageAnchors.remove(replaces)
+            observeAge(entry)
         } else {
             try { publish(entries + entry) } catch (error: VaultKeyCannotOpenException) {
                 if (!onlyKeyDamaged()) throw error
