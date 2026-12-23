@@ -9,6 +9,7 @@ import type { Member, Pregnancy } from "@/lib/types";
 import { today, setUserTimeZone } from "@/lib/utils";
 import { PregnancyPage } from "./PregnancyPage";
 import { historyPageOf } from "@/lib/historyPage";
+import { UNCONFIRMED_WRITE_MESSAGE } from "@/lib/writeOutcome";
 
 /**
  * Failed reads on the Pregnancy page. Queries do not retry, so a REJECTED read is not loading: a failed
@@ -236,13 +237,13 @@ describe("Keep private on a pregnancy", () => {
     expect(await sent()).toMatchObject({ exclude_from_processing: false });
   });
 
-  it("changes a tracked pregnancy, and shows the stored choice after a refusal", async () => {
+  it("changes a tracked pregnancy, and does not call a lost answer a refusal", async () => {
     vi.mocked(api.listPregnancies).mockResolvedValue(historyPageOf([{ ...pregnancy, exclude_from_processing: true }] as never));
-    vi.mocked(api.updatePregnancy).mockReset().mockRejectedValueOnce(new ApiError(503, "Try later")).mockResolvedValue({} as never);
+    vi.mocked(api.updatePregnancy).mockReset().mockRejectedValueOnce(new NetworkError()).mockResolvedValue({} as never);
     page();
     await waitFor(() => expect(toggle().getAttribute("aria-checked")).toBe("true"));
     fireEvent.click(toggle());
-    expect(await screen.findByText("Try later")).toBeTruthy();
+    expect(await screen.findByText(UNCONFIRMED_WRITE_MESSAGE)).toBeTruthy();
     expect(toggle().getAttribute("aria-checked")).toBe("true");
 
     vi.mocked(api.listPregnancies).mockResolvedValue(historyPageOf([{ ...pregnancy, exclude_from_processing: false }] as never));

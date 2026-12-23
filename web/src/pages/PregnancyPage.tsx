@@ -28,7 +28,8 @@ import { DividedList, IconTile, SectionCard, SectionLabel, Segmented } from "@/c
 import { measurementForComputation } from "@/lib/units";
 import { FormError } from "@/components/ui/form-error";
 import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
-import { api, ApiError } from "@/lib/api";
+import { outcomeUnknown, UNCONFIRMED_WRITE_MESSAGE } from "@/lib/writeOutcome";
+import { api } from "@/lib/api";
 import { historyWindow } from "@/lib/historyPage";
 import { useMemberRoute } from "@/lib/memberRoute";
 import {
@@ -946,7 +947,7 @@ function ManageCard({
     },
   });
   const updateError = update.error &&
-    (update.error instanceof ApiError ? update.error.message : "Could not save this change. Try again.");
+    (outcomeUnknown(update.error) ? UNCONFIRMED_WRITE_MESSAGE : update.error.message);
   const del = useMutation({
     mutationFn: () => api.deletePregnancy(familyId, p.id),
     onSuccess: () => {

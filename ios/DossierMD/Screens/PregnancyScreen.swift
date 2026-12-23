@@ -239,6 +239,8 @@ struct PregnancyScreen: View {
     @State private var membersRetry = 0
     @State private var pregState: LoadState<[PregnancyOut]> = .loading
     @State private var pregnancyReadScope: String?
+    /// Unsaved due dates by pregnancy: a read after another change takes the settings card down.
+    @State private var dueDrafts: [String: String] = [:]
     @State private var logsState: LoadState<[PregnancyLogOut]> = .loading
     @State private var logReadScope: String?
 
@@ -415,6 +417,8 @@ struct PregnancyScreen: View {
                     if editable {
                         ManageCard(
                             p: active,
+                            due: Binding(get: { dueDrafts[active.id] ?? active.due_date ?? "" },
+                                         set: { dueDrafts[active.id] = $0 }),
                             busy: actions.busy("update|\(active.id)") || actions.busy("delete|\(active.id)"),
                             onUpdate: { update in
                                 actions.run("update|\(active.id)", update.active == false
@@ -422,6 +426,8 @@ struct PregnancyScreen: View {
                                     : update.exclude_from_processing != nil
                                     ? "Couldn't change Keep private." : "Couldn't save the due date.") {
                                     _ = try await repo.updatePregnancy(fid, active.id, update)
+                                } onLanded: {
+                                    if update.due_date != nil { dueDrafts[active.id] = nil }
                                 } onDone: { refresh += 1 }
                             },
                             onDelete: {
@@ -1008,27 +1014,20 @@ private struct RecentLogsCard: View {
 
 private struct ManageCard: View {
     let p: PregnancyOut
+    @Binding var due: String
     let busy: Bool
     let onUpdate: (PregnancyUpdate) -> Void
     let onDelete: () -> Void
 
-    @State private var due: String
     @State private var confirmDelete = false
     /// The tapped choice, shown while it is being saved.
     @State private var sentPrivacy: Bool?
-
-    init(p: PregnancyOut, busy: Bool, onUpdate: @escaping (PregnancyUpdate) -> Void, onDelete: @escaping () -> Void) {
-        self.p = p
-        self.busy = busy
-        self.onUpdate = onUpdate
-        self.onDelete = onDelete
-        self._due = State(initialValue: p.due_date ?? "")
-    }
 
     var body: some View {
         SectionCard("Manage") {
             DateField("Due date", value: due) { due = $0 }
             Button {
+                sentPrivacy = nil
                 onUpdate(PregnancyUpdate(due_date: due.isEmpty ? nil : due))
             } label: {
                 Text("Save due date")
@@ -1043,6 +1042,7 @@ private struct ManageCard: View {
             }
             .accessibilityLabel("Keep private")
             Button {
+                sentPrivacy = nil
                 onUpdate(PregnancyUpdate(active: false, ended_on: pregTodayIso()))
             } label: {
                 Text("Mark pregnancy ended")
@@ -1067,9 +1067,9 @@ private struct ManageCard: View {
             message: "This removes the pregnancy and all its kick/contraction logs.",
             confirmLabel: "Delete"
         ) {
+            sentPrivacy = nil
             onDelete()
         }
-        // Kotlin `remember(p.id)`: reset the due-date draft when the pregnancy changes.
         .id("manage|\(p.id)")
     }
 }
