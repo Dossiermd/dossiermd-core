@@ -252,8 +252,9 @@ async def _post(payload: dict[str, Any]) -> None:
         _failed("webhook", "refused")
 
 
-def _notify_operator(rule: str, findings: Sequence[Finding]) -> asyncio.Task[None]:
-    """Starts the mail and the webhook at once; the task is the webhook's, which the run awaits."""
+def _notify_operator(rule: str, findings: Sequence[Finding]) -> asyncio.Task[bool]:
+    """Starts the mail and the webhook at once; the task is the webhook's, which the run awaits.
+    Both are spawned the same way, so a stopping worker waits for them."""
     settings = get_settings()
     listed = findings[:MAIL_ALERTS_LISTED]
     more = len(findings) - len(listed)
@@ -276,7 +277,7 @@ def _notify_operator(rule: str, findings: Sequence[Finding]) -> asyncio.Task[Non
         "more": more,
         "console_url": settings.admin_console_origin + "/audit",
     }
-    return asyncio.create_task(_post(payload))
+    return spawn_email(_post(payload), label="security alert webhook")
 
 
 async def _alert(session_factory: Callable[[], Any], redis: Any, finding: Finding) -> bool:
@@ -326,7 +327,7 @@ async def run_audit_rules(
     Past ``RUN_BUDGET_SECONDS`` it stops and leaves the rest to the next run."""
     now = now if now is not None else datetime.datetime.now(datetime.UTC)
     fired = 0
-    posts: list[asyncio.Task[None]] = []
+    posts: list[asyncio.Task[bool]] = []
     async with single_flight(redis, LOCK_KEY, LOCK_SECONDS) as acquired:
         if not acquired:
             return 0
@@ -343,15 +344,18 @@ async def run_audit_rules(
             except Exception as exc:  # noqa: BLE001 - the cron never raises out of one rule
                 logger.warning("security rule failed: %s %s", name, type(exc).__name__)
                 continue
-            raised = [
-                finding
-                for finding in findings
-                if _clock() < deadline and await _alert(session_factory, redis, finding)
-            ]
-            # After each rule: its cool-downs are spent, so a restart must not lose them all. Not
-            # awaited here: a dead webhook must not hold back the rules that follow.
-            if raised:
-                posts.append(_notify_operator(name, raised))
+            raised: list[Finding] = []
+            try:
+                for finding in findings:
+                    if _clock() < deadline and await _alert(session_factory, redis, finding):
+                        raised.append(finding)
+            finally:
+                # After each rule, and when the job is cut off inside one: the cool-downs are
+                # spent, so nothing sends these again. Not awaited here: a dead webhook must not
+                # hold back the rules that follow.
+                if raised:
+                    posts.append(_notify_operator(name, raised))
             fired += len(raised)
-        await asyncio.gather(*posts)
+        if posts:
+            await asyncio.wait(posts)  # unlike gather, a cut-off job leaves them running
     return fired

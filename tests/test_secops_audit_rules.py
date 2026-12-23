@@ -18,7 +18,7 @@ from app.models.audit import ActorType, AuditAction, AuditLog
 from app.models.secops import SecopsAlert, SecopsEvent, SecopsMute
 from app.models.user import User
 from app.observability.metrics import METRICS
-from app.services.email import MailResult
+from app.services.email import MailResult, drain_spawned_emails
 from app.services.secops import audit_rules as detection
 from app.services.secops import jobs, notify
 from app.worker.main import WorkerSettings
@@ -347,6 +347,48 @@ async def test_an_interrupted_run_has_already_sent_the_earlier_rules(client, web
         await _run()
     await asyncio.sleep(0)
     assert webhook.alerts == [{"rule": "service_failures", "count": 50}]
+
+
+async def test_a_run_cut_off_inside_a_rule_still_reports_what_it_raised(
+    client, webhook, monkeypatch
+):
+    alert = detection._alert
+    raised = []
+
+    async def second_hangs(*args) -> bool:
+        if raised:
+            raise asyncio.CancelledError
+        raised.append(args[2])
+        return await alert(*args)
+
+    monkeypatch.setattr(detection, "_alert", second_hangs)
+    for _ in range(2):
+        await _rows(10, actor=str(uuid.uuid4()), subjects=False)
+    with pytest.raises(asyncio.CancelledError):
+        await _run()
+    await drain_spawned_emails(timeout=5)
+    assert webhook.alerts == [{"rule": "account_failures", "count": 10}]
+
+
+async def test_a_stopping_worker_waits_for_an_alert_webhook(client, monkeypatch):
+    posting, release, posted = asyncio.Event(), asyncio.Event(), []
+
+    async def slow(payload) -> bool:
+        posting.set()
+        await release.wait()
+        posted.append(payload["alerts"][0]["rule"])
+        return True
+
+    monkeypatch.setattr(notify, "try_webhook", slow)
+    await _rows(50, subjects=False)
+    run = asyncio.create_task(_run())
+    await asyncio.wait_for(posting.wait(), timeout=20)
+    run.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await run
+    release.set()
+    await drain_spawned_emails(timeout=5)
+    assert posted == ["service_failures"]
 
 
 async def test_the_operator_hears_even_when_the_owners_mail_cannot_be_made(
