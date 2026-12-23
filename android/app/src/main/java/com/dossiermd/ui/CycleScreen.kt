@@ -706,8 +706,11 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
         if (vm.cycleImportMessage != null) refresh++
     }
 
+    // The last list that landed, and whose: a later read that is running or failed doesn't change
+    // which days it can't speak for.
+    var lastList by remember { mutableStateOf<Pair<String, List<CycleLogOut>>?>(null) }
     val logsState by load(Triple(fid, memberId, refresh)) {
-        if (memberId == null) emptyList() else repo.cycleLogs(fid, memberId)
+        if (memberId == null) emptyList() else repo.cycleLogs(fid, memberId).also { lastList = memberId to it }
     }
     val eventsState by load(Triple(fid, memberId, reminderRefresh)) {
         if (memberId == null) emptyList() else repo.api.events(fid, memberId)
@@ -743,9 +746,10 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
     var date by remember { mutableStateOf(currentDay) }
     var editorOpen by remember { mutableStateOf(false) }
     // A day from before the list is read by itself, so the editor shows it and names its revision.
-    val olderDayNeeded = memberId != null && editorOpen && logsState?.isSuccess == true &&
-        cycleDayNeedsRead(date, logs, currentDay)
-    val olderDayState by load(listOf(fid, memberId, date, olderDayNeeded, refresh)) {
+    val olderDayNeeded = memberId != null && editorOpen &&
+        lastList?.takeIf { it.first == memberId }?.let { cycleDayNeedsRead(date, it.second, currentDay) } == true
+    var olderDayRetry by remember { mutableStateOf(0) }
+    val olderDayState by load(listOf(fid, memberId, date, olderDayNeeded, refresh, olderDayRetry)) {
         if (memberId == null || !olderDayNeeded) null
         else OlderCycleDay(memberId, date, repo.cycleDay(fid, memberId, date))
     }
@@ -874,7 +878,7 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
                 onRetryPrivacy = { privacyRefresh++ },
                 dayUnread = olderDayNeeded && olderDay == null,
                 dayFailed = olderDayState?.isFailure == true,
-                onRetryDay = { refresh++ },
+                onRetryDay = { olderDayRetry++ },
                 memory = dayMemory,
                 onSelectDate = { dayMemory.resetFields(); dayWrite.clear(); date = it; reviewDayKey = null },
                 onSave = { create ->

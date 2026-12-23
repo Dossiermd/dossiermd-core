@@ -33,13 +33,16 @@ class CycleOlderDayTest {
     @After fun cleanup() { api.stop(); OfflineState.markOnline(); ActivePerson.memberId = null }
 
     /** The list reaches back to 2026-08-20; [day] is answered only by a read of that one day. */
-    private fun openOldDay(readDay: () -> List<CycleLogOut>) {
+    private fun openOldDay(readList: () -> Unit = {}, readDay: () -> List<CycleLogOut>) {
         val repo = api.repository()
         val raw = repo.rawApi
         repo.rebindApi(object : ApiService by raw {
             override suspend fun cycleLogs(familyId: String, memberId: String?, since: String?, limit: Int?, intimacyOnly: Boolean?, until: String?): List<CycleLogOut> =
                 if (since == day && until == day) readDay()
-                else listOf(old.copy(id = "c-new", logged_on = "2026-08-20", flow = null, notes = "recent", exclude_from_processing = false))
+                else {
+                    readList()
+                    listOf(old.copy(id = "c-new", logged_on = "2026-08-20", flow = null, notes = "recent", exclude_from_processing = false))
+                }
         })
         val vm = testViewModel(repo)
         compose.renderScreen { CycleScreen(vm, testSession(), currentDay = "2026-08-30") }
@@ -77,6 +80,19 @@ class CycleOlderDayTest {
         awaitEnabled("Update day")
         compose.onNodeWithText("Update day").performScrollTo().performClick()
         Assert.assertEquals("r1", posted()["expected_updated_at"].asString)
+    }
+
+    /** The list failing too says nothing about the day: it stays held, never a blank day to fill in. */
+    @Test fun a_failed_list_read_does_not_unlock_an_unread_day() {
+        var lists = 0
+        openOldDay({ if (lists++ > 0) throw IllegalStateException("unreadable") }) { throw IllegalStateException("unreadable") }
+        compose.awaitText("Couldn't load this day, so it can't be saved yet.")
+        compose.runOnIdle { OfflineState.markOffline(1L); OfflineState.markOnline() }
+        compose.waitForIdle()
+        compose.waitUntil(5000) { lists > 1 }
+        compose.waitForIdle()
+        compose.awaitText("Couldn't load this day, so it can't be saved yet.")
+        compose.onNodeWithText("Save day").performScrollTo().assertIsNotEnabled()
     }
 
     /** A later read that finds nothing (an offline copy that doesn't reach the day) never makes a
