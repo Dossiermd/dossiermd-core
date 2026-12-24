@@ -90,7 +90,7 @@ class FormWriteDeadlineTest {
     }
 
     @Test fun uploadAgeAndOwnerGuardsRemainTheCanonicalGuards() = runTest {
-        for (age in listOf(0L, -1L, 6L * 86_400_000)) {
+        for (age in listOf(0L, -2L * 86_400_000, 6L * 86_400_000)) {
             val clock = com.dossiermd.MutableRetryClock()
             var current = true
             val state = FormWriteState(this, retryClock = clock, isCurrent = { current })
@@ -247,6 +247,22 @@ class FormWriteDeadlineTest {
         }
     }
 
+    /** TWIN: iOS testAKeyedRetrySurvivesSmallClockCorrections. */
+    @Test fun aKeyedRetrySurvivesSmallClockCorrections() = runTest {
+        val clock = com.dossiermd.MutableRetryClock()
+        val state = FormWriteState(this, retryClock = clock)
+        var sends = 0
+        state.runKeyed(WriteSnapshot(keyedOwner, originalJson, "reading-key-0001", clock.wall),
+            write = { sends++; throw java.net.SocketException("lost") }) {}
+        runCurrent()
+        repeat(3) {
+            clock.wall -= 1_000; clock.mono += 5_000
+            state.retry(); runCurrent()
+        }
+        assertEquals(4, sends)
+        assertTrue(state.canRetry)
+    }
+
     @Test fun keyedRetryParksAtSixDaysOrClockRollbackWithoutDispatch() = runTest {
         for (rollback in listOf(false, true)) {
             val clock = com.dossiermd.MutableRetryClock()
@@ -255,7 +271,7 @@ class FormWriteDeadlineTest {
             val original = WriteSnapshot(keyedOwner, originalJson, "reading-key-0001", clock.wall)
             state.runKeyed(original, write = { sends++; throw java.net.SocketException("lost") }) {}
             runCurrent()
-            if (rollback) clock.wall-- else { clock.wall += OfflinePolicy.FORM_RETRY_MAX_AGE_MS; clock.mono += OfflinePolicy.FORM_RETRY_MAX_AGE_MS }
+            if (rollback) clock.wall -= 2 * 86_400_000L else { clock.wall += OfflinePolicy.FORM_RETRY_MAX_AGE_MS; clock.mono += OfflinePolicy.FORM_RETRY_MAX_AGE_MS }
             state.retry(); runCurrent()
             assertEquals(1, sends)
             assertEquals(WritePhase.PARKED, state.phase)

@@ -1653,7 +1653,7 @@ private fun MainShellContent(
         FamilyKeyBanners(vm.repo, state.session, onSecurity = route == Dest.Security.route) { nav.navigate(Dest.Security.route) }
         key(offlineQueue) {
             val captures = rememberPendingCaptures(vm.repo, state.session.activeFamilyId, state.session.me.id)
-            ParkedCaptureNotice(captures.writes, state.session.activeFamilyId)
+            ParkedCaptureNotice(offlineQueue, captures.writes, state.session.activeFamilyId)
             CaptureFeedback(vm.repo, captures.writes, state.session.activeFamilyId, shellMemberList)
         }
         // The shell fills the header slots a screen should not have to know about: a hub's one row

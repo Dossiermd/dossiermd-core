@@ -2115,6 +2115,10 @@ final class DossierMDRepository: @unchecked Sendable {
     /// observe it. Twin: Android `scheduleSessionReplay`.
     var scheduleSessionReplay: @Sendable () -> Void = { OfflineReplay.schedule() }
 
+    /// Asks for a fresh drain after the person re-saved an entry DossierMD refused.
+    /// TWIN: Android DossierMDRepository.scheduleUserRetry.
+    var scheduleUserRetry: @Sendable () -> Void = { OfflineReplay.schedule(userRetry: true) }
+
     /// Set by the replay drain when DossierMD answered a queued write with a 428 asking for vault
     /// keys this device did not hold: the drain stopped with every entry live.
     private let replayKeysLock = NSLock()
@@ -2210,7 +2214,7 @@ final class DossierMDRepository: @unchecked Sendable {
               CaptureIdentity.endpoint == nil || CaptureIdentity.endpoint == pathSuffix,
               !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               CaptureIdentity.frozenBodyJson == nil || frozenBodyJson == nil || CaptureIdentity.frozenBodyJson == frozenBodyJson else { throw CancellationError() }
-        let bodyJson = try CaptureIdentity.frozenBodyJson ?? frozenBodyJson ?? String(decoding: jsonEncoder.encode(body), as: UTF8.self)
+        let bodyJson = try CaptureIdentity.frozenBodyJson ?? frozenBodyJson ?? captureBodyJson(body)
         let entry = OfflineQueue.PendingWrite(idempotencyKey: key, kind: kind, familyId: familyId,
             pathSuffix: pathSuffix, bodyJson: bodyJson,
             capturedAtEpochMs: CaptureIdentity.capturedAtEpochMs ?? queue?.retryClock.wallMs() ?? RetryClock.system.wallMs(),
@@ -3568,9 +3572,6 @@ final class DossierMDRepository: @unchecked Sendable {
             continuation.onTermination = { _ in task.cancel() }
         }
     }
-
-    // Kotlin `private val gson = Gson()` parity — serializes the queued quick-log bodies.
-    private let jsonEncoder = JSONEncoder()
 }
 
 fileprivate extension Array {

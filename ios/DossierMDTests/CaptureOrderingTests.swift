@@ -63,13 +63,17 @@ final class CaptureOrderingTests: XCTestCase {
         await MainActor.run { OfflineState.shared.markOffline(nil) }
         let queue = try XCTUnwrap(repo.offlineQueue())
         let original = JournalEntryUpsert(member_id: "m", entry_date: "2026-10-08", text: "draft")
-        let first = try await captureWithReceipt { try await repo.saveJournalEntry("family-1", original) }
+        let retries = RetryCount()
+        repo.scheduleUserRetry = { retries.add() }
+        let first = try await recaptureReviewed(repo, nil, original) { _ in try await repo.saveJournalEntry("family-1", original) }
+        XCTAssertEqual(retries.value, 0, "a first capture keeps a drain that is already running")
         await queue.sender.acquire(); await queue.sender.release()
         try await queue.setFailure(first.key, 422, failureBody: "reason")
         let refusedRows = await queue.snapshot()
         let refused = try XCTUnwrap(refusedRows.first)
         let retry = try await recaptureReviewed(repo, refused, original) { _ in try await repo.saveJournalEntry("family-1", original) }
         XCTAssertEqual(first.key, retry.key)
+        XCTAssertEqual(retries.value, 1)
         let retried = await queue.snapshot()
         XCTAssertTrue(try XCTUnwrap(retried.first).willReplay)
         await queue.sender.acquire(); await queue.sender.release()
@@ -79,10 +83,16 @@ final class CaptureOrderingTests: XCTestCase {
         let corrected = JournalEntryUpsert(member_id: "m", entry_date: "2026-10-08", text: "corrected")
         let replacement = try await recaptureReviewed(repo, parked, corrected) { _ in try await repo.saveJournalEntry("family-1", corrected) }
         XCTAssertNotEqual(first.key, replacement.key)
+        XCTAssertEqual(retries.value, 2)
         let entries = await queue.snapshot()
         XCTAssertEqual(entries.count, 1)
         XCTAssertEqual(entries.first?.idempotencyKey, replacement.key)
         XCTAssertEqual(try JSONDecoder().decode(JournalEntryUpsert.self, from: Data(try XCTUnwrap(entries.first).bodyJson.utf8)).text, "corrected")
+        await queue.sender.acquire(); await queue.sender.release()
+        try await queue.setFailure(replacement.key, 422, failureBody: "reason")
+        let refusedAgain = await queue.snapshot()
+        _ = try await replaceReviewed(repo, try XCTUnwrap(refusedAgain.first)) { try await repo.saveJournalEntry("family-1", original) }
+        XCTAssertEqual(retries.value, 3)
     }
 
     func testRefusedSendWithFailedReceiptStorageKeepsTheOriginalCapture() async throws {
@@ -213,4 +223,11 @@ final class CaptureOrderingTests: XCTestCase {
         XCTAssertEqual(rows.map(\.idempotencyKey), ["replacement-key"])
         await replacement.sender.release()
     }
+}
+
+private final class RetryCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.lock(); defer { lock.unlock() }; return count }
+    func add() { lock.lock(); count += 1; lock.unlock() }
 }

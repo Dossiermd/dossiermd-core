@@ -1030,7 +1030,7 @@ struct AddMeasurementDialog: View {
         if submit.snapshot == nil { disposition = chosen }
         savedNote = nil
         do {
-            let frozen = WriteSnapshot(owner: writeOwner, bodyJson: String(decoding: try JSONEncoder().encode(body), as: UTF8.self),
+            let frozen = WriteSnapshot(owner: writeOwner, bodyJson: try captureBodyJson(body),
                 key: submit.snapshot?.key ?? submit.key, capturedAtEpochMs: submit.snapshot?.capturedAtEpochMs ?? writeClock.wallMs())
             dispatch(frozen)
         } catch { submit.end(error.localizedDescription) }

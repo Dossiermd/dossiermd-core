@@ -33,14 +33,24 @@ struct ClientUpgradeRequiredError: Error {}
 enum OfflinePolicy {
     // TWIN: Android OfflinePolicy.retryBlockReason; elapsed milliseconds, never medical dates.
     static let FORM_RETRY_MAX_AGE_MS: Int64 = 6 * 86_400_000
-    static let QUEUE_RETRY_MAX_AGE_MS: Int64 = 364 * 86_400_000
+    /// A week inside the year the server keeps a queued kind's receipt (`QUEUE_RETENTION_DAYS`,
+    /// app/services/idempotency.py): resent after that, an entry whose answer was lost would be saved
+    /// twice. Pinned by tests/test_idempotency.py.
+    static let QUEUE_RETRY_MAX_AGE_MS: Int64 = 358 * 86_400_000
+
+    /// How far the phone's clock may step back and the entry still be sent. A network time correction
+    /// between two attempts is ordinary; parking an entry for it would stop a dose from ever being sent.
+    /// An age can come out too low by at most this, which both limits above leave room for.
+    static let CLOCK_STEP_BACK_MS: Int64 = 86_400_000
 
     static func retryBlockReason(_ capturedAtEpochMs: Int64?, _ lastObservedAtEpochMs: Int64?, _ nowEpochMs: Int64,
         _ elapsedAgeMs: Int64? = nil, maxAgeMs: Int64 = QUEUE_RETRY_MAX_AGE_MS) -> String? {
-        guard let capture = capturedAtEpochMs, capture > 0, nowEpochMs >= capture else { return "clock" }
-        if let last = lastObservedAtEpochMs, last < capture || nowEpochMs < last { return "clock" }
+        guard let capture = capturedAtEpochMs, capture > 0 else { return "clock" }
+        if let last = lastObservedAtEpochMs, last < capture { return "clock" }
         if let elapsed = elapsedAgeMs, elapsed < 0 { return "clock" }
-        return max(nowEpochMs - capture, elapsedAgeMs ?? 0) >= maxAgeMs ? "expired" : nil
+        let latest = lastObservedAtEpochMs ?? capture
+        if nowEpochMs < latest - CLOCK_STEP_BACK_MS { return "clock" }
+        return max(nowEpochMs - capture, latest - capture, elapsedAgeMs ?? 0) >= maxAgeMs ? "expired" : nil
     }
 
     /// Check only after DossierMD's successful live /me read, never a vault fallback or failure.

@@ -96,7 +96,7 @@ class MeasurementWriteRetryTest {
         compose.renderScreen(theme = theme, fontScale = fontScale) {
             Column {
                 val captures = rememberPendingCaptures(repo, FAMILY_ID, "user-1")
-                ParkedCaptureNotice(captures.writes, FAMILY_ID)
+                ParkedCaptureNotice(repo.offlineQueue(), captures.writes, FAMILY_ID)
                 CaptureFeedback(repo, captures.writes, FAMILY_ID)
                 if (done == 0) PersonReadingScreen(repo, testSession(), "mem-1", { done++ },
                     initialCapturedAt = stamp, initialMetric = "weight")
@@ -329,11 +329,24 @@ class MeasurementWriteRetryTest {
         done = 1
         compose.renderScreen {
             val captures = rememberPendingCaptures(repo, FAMILY_ID, "user-1")
-            Column { ParkedCaptureNotice(captures.writes, FAMILY_ID); CaptureFeedback(repo, captures.writes, FAMILY_ID) }
+            Column { ParkedCaptureNotice(repo.offlineQueue(), captures.writes, FAMILY_ID); CaptureFeedback(repo, captures.writes, FAMILY_ID) }
         }
         compose.awaitText(KEYED_WRITE_EXPIRED)
         compose.onNodeWithText("Retry sync", substring = false).assertDoesNotExist()
         compose.capture("measurement-write-expired-review")
+
+        // An entry too old to send can be removed, one at a time and only after a confirmation.
+        compose.onNodeWithText("1 saved entry needs history review").performClick()
+        val discard = "Discard Measurement · ${fmtInstant(clock.wall - OfflinePolicy.QUEUE_RETRY_MAX_AGE_MS)}"
+        compose.onNodeWithContentDescription(discard).performClick()
+        compose.awaitText("Discard this measurement?")
+        compose.onNodeWithText("Cancel").performClick()
+        Assert.assertEquals(1, queue.snapshot().size)
+        compose.onNodeWithContentDescription(discard).performClick()
+        compose.awaitText("Discard this measurement?")
+        compose.onNode(androidx.compose.ui.test.hasText("Discard") and
+            androidx.compose.ui.test.hasContentDescription(discard).not()).performClick()
+        compose.waitUntilShowing(5_000) { runBlocking { queue.snapshot().isEmpty() } }
     }
 
     @Test fun failedEnqueueKeepsEditableFieldsAndDoesNotClaimCapture() = runBlocking {

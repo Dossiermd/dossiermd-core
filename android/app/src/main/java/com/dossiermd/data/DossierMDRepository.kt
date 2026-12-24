@@ -360,6 +360,12 @@ class DossierMDRepository(
         appContext?.let { OfflineReplay.schedule(it, com.dossiermd.data.offline.ReplayTrigger.SESSION_READY) }
     }
 
+    /** Asks for a fresh drain after the person re-saved an entry DossierMD refused: the capture's own
+     *  schedule keeps a drain that is waiting out a backoff. A property for the same reason as above. */
+    internal var scheduleUserRetry: () -> Unit = {
+        appContext?.let { runCatching { OfflineReplay.schedule(it, com.dossiermd.data.offline.ReplayTrigger.USER_RETRY) } }
+    }
+
     /** Set by the replay drain when DossierMD answered a queued write with a 428 asking for vault
      *  keys this device did not hold: the drain stopped with every entry live. */
     private val replayAwaitingVaultKeys = java.util.concurrent.atomic.AtomicBoolean(false)

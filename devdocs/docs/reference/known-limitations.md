@@ -797,9 +797,9 @@ item says what does not work or is simplified and, where there is one, the worka
   answer from the server also sends reads to the offline copy and quick logs to the offline queue.
 - An entry the server refuses stays encrypted on the phone for review, retry or discard. Retrying
   it unchanged sends the same entry again, and the server decides again.
-- A queued entry is resent for up to 364 days. Older entries, and entries made before a detected
-  change of the device clock, are held for review instead. A deliberate clock change cannot always
-  be detected.
+- A queued entry is resent for up to 358 days. An older entry, or one whose phone clock was since
+  set back by more than a day, is held for review instead: the person checks the saved history, then
+  enters it again or discards it. A deliberate clock change cannot always be detected.
 - Entries already sent stay encrypted on the phone for up to 30 days, until the offline copy
   confirms them. Unsent and refused entries do not expire.
 - Widgets read from the server only. An app opened offline cannot refresh them; they keep the last

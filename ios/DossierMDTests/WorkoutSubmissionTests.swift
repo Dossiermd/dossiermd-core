@@ -42,7 +42,7 @@ final class WorkoutSubmissionTests: XCTestCase {
             } }
             try await waitForCapture(q)
             XCTAssertEqual(sends.value, 0)
-            clock.wall += 364 * 86_400_000 + offset
+            clock.wall += 358 * 86_400_000 + offset
             await q.sender.release()
             let result = try await waiting.value
             XCTAssertEqual(result, offset == 0 ? .SAVED_OFFLINE : .SYNCED)
@@ -64,7 +64,7 @@ final class WorkoutSubmissionTests: XCTestCase {
             await q.sender.acquire()
             let waiting = Task { try await captureWorkout(q, entry, true, { true }) { _ in sends.add(); return (201, "application/json") } }
             try await waitForCapture(q)
-            fixed.wall += rollback ? -1 : 3_600_000; fixed.mono += 364 * 86_400_000
+            fixed.wall += rollback ? -2 * 86_400_000 : 3_600_000; fixed.mono += 358 * 86_400_000
             await q.sender.release()
             let result = try await waiting.value, rows = await q.snapshot()
             XCTAssertEqual(result, .SAVED_OFFLINE); XCTAssertEqual(sends.value, 0)
@@ -122,7 +122,7 @@ final class WorkoutSubmissionTests: XCTestCase {
     }
 
     func testworkout_clock_or_parking_io_failure_never_dispatches() async throws {
-        for capture: Int64 in [0, clock.wall + 1] {
+        for capture: Int64 in [0, clock.wall + 2 * 86_400_000] {
             let q = OfflineQueue(baseDir: directory, key: { [key] in key }, userId: "u-\(capture)", retryClock: clock.clock)
             let invalid = OfflineQueue.PendingWrite(idempotencyKey: entry.idempotencyKey, kind: entry.kind, familyId: entry.familyId,
                 pathSuffix: entry.pathSuffix, bodyJson: entry.bodyJson, capturedAtEpochMs: capture)
@@ -137,7 +137,7 @@ final class WorkoutSubmissionTests: XCTestCase {
         let sends = SendCount()
         let waiting = Task { try await captureWorkout(q, entry, true, { true }) { _ in sends.add(); return (201, "application/json") } }
         try await waitForCapture(q)
-        clock.wall += 364 * 86_400_000; canSeal = false
+        clock.wall += 358 * 86_400_000; canSeal = false
         await q.sender.release()
         do { _ = try await waiting.value; XCTFail("must surface storage failure") } catch { }
         canSeal = true

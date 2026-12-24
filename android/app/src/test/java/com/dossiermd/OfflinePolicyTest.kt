@@ -33,24 +33,29 @@ class OfflinePolicyTest {
         val now = 1_792_152_000_000L
         val day = 86_400_000L
         assertEquals(518_400_000L, OfflinePolicy.FORM_RETRY_MAX_AGE_MS)
-        assertEquals(31_449_600_000L, OfflinePolicy.QUEUE_RETRY_MAX_AGE_MS)
-        assertNull(OfflinePolicy.retryBlockReason(now, now, now + 364 * day - 1))
-        assertEquals("expired", OfflinePolicy.retryBlockReason(now, now, now + 364 * day))
+        assertEquals(30_931_200_000L, OfflinePolicy.QUEUE_RETRY_MAX_AGE_MS)
+        assertNull(OfflinePolicy.retryBlockReason(now, now, now + 358 * day - 1))
+        assertEquals("expired", OfflinePolicy.retryBlockReason(now, now, now + 358 * day))
         assertEquals("clock", OfflinePolicy.retryBlockReason(0, null, now))
         assertEquals("clock", OfflinePolicy.retryBlockReason(null, null, now))
         assertEquals("clock", OfflinePolicy.retryBlockReason(-1, null, now))
         assertEquals("clock", OfflinePolicy.retryBlockReason(Long.MAX_VALUE, null, now))
-        assertEquals("clock", OfflinePolicy.retryBlockReason(now, now + 1000, now + 999))
-        assertEquals("clock", OfflinePolicy.retryBlockReason(now, now, now - 1))
+        // A time correction of up to a day still sends; a larger step back parks. A lost day never makes
+        // an old entry younger than its last observation.
+        assertNull(OfflinePolicy.retryBlockReason(now, now + 1000, now + 999))
+        assertNull(OfflinePolicy.retryBlockReason(now, now, now - day))
+        assertEquals("clock", OfflinePolicy.retryBlockReason(now, now, now - day - 1))
+        assertEquals("clock", OfflinePolicy.retryBlockReason(now, now - 1, now))
+        assertEquals("expired", OfflinePolicy.retryBlockReason(now, now + 358 * day, now + 357 * day))
         assertEquals("clock", OfflinePolicy.retryBlockReason(now, now, now, -1))
-        assertEquals("expired", OfflinePolicy.retryBlockReason(now, now, now + 3_600_000, 364 * day))
+        assertEquals("expired", OfflinePolicy.retryBlockReason(now, now, now + 3_600_000, 358 * day))
         assertNull(OfflinePolicy.retryBlockReason(now, now, now + 6 * day - 1, maxAgeMs = OfflinePolicy.FORM_RETRY_MAX_AGE_MS))
         assertEquals("expired", OfflinePolicy.retryBlockReason(now, now, now + 6 * day, maxAgeMs = OfflinePolicy.FORM_RETRY_MAX_AGE_MS))
         // London DST instants are elapsed milliseconds, independent of the display zone.
         for (instant in listOf("2026-03-29T00:30:00Z", "2026-10-25T01:30:00Z")) {
             val capture = java.time.Instant.parse(instant).toEpochMilli()
-            assertNull(OfflinePolicy.retryBlockReason(capture, capture, capture + 364 * day - 1))
-            assertEquals("expired", OfflinePolicy.retryBlockReason(capture, capture, capture + 364 * day))
+            assertNull(OfflinePolicy.retryBlockReason(capture, capture, capture + 358 * day - 1))
+            assertEquals("expired", OfflinePolicy.retryBlockReason(capture, capture, capture + 358 * day))
         }
     }
 

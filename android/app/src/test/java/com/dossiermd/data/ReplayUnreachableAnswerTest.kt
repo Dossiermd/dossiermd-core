@@ -190,13 +190,13 @@ class ReplayUnreachableAnswerTest {
 
     @Test fun expiredAndPrunableCapturesNeverReachHttpButTheLastSafeMillisecondDoes() = runBlocking {
         val q = repo.offlineQueue()!!
-        clock.wall = entry.capturedAtEpochMs + 364L * 86_400_000 - 1
+        clock.wall = entry.capturedAtEpochMs + 358L * 86_400_000 - 1
         answer(201, "application/json", "{\"id\":\"saved-1\",\"idempotent_replay\":true}")
         answer(503, "text/html", "")
         assertEquals(ReplayOutcome.DONE, drainOfflineQueue(repo) {})
         val write = server.takeRequest()
         assertEquals("POST", write.method)
-        for ((index, age) in listOf(364L * 86_400_000, 365L * 86_400_000 + 1).withIndex()) {
+        for ((index, age) in listOf(358L * 86_400_000, 365L * 86_400_000 + 1).withIndex()) {
             val old = entry.copy(idempotencyKey = "expired-key-$index")
             q.enqueue(old); clock.wall = entry.capturedAtEpochMs + age
             val before = server.requestCount

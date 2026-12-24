@@ -313,7 +313,7 @@ struct MainShell: View {
                         .id("\(session.me.id)|\(session.activeFamilyId)")
                 }
                 StuckWidgetTapsNotice()
-                ParkedCaptureNotice(writes: writes, familyId: session.activeFamilyId)
+                ParkedCaptureNotice(queue: vm.repo.offlineQueue(), writes: writes, familyId: session.activeFamilyId)
                     .id("\(session.me.id)|\(session.activeFamilyId)")
                 CaptureFeedback(repo: vm.repo, writes: writes, familyId: session.activeFamilyId,
                     memberId: nil, kinds: ["measurement"], includeConfirmed: true, members: shellMembers.value ?? [])

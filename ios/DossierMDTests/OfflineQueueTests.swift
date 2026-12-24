@@ -28,7 +28,7 @@ final class OfflineQueueTests: XCTestCase {
             try await queue.enqueue(capture)
             let live = await queue.projectionSnapshot()
             XCTAssertTrue(try XCTUnwrap(live.first).willReplay)
-            clock.wall += reason == "clock" ? -1 : 364 * 86_400_000
+            clock.wall += reason == "clock" ? -2 * 86_400_000 : 358 * 86_400_000
             let blocked = try await queue.prepareForSend(capture.idempotencyKey, clock.wall)
             XCTAssertNil(blocked)
 
@@ -55,7 +55,7 @@ final class OfflineQueueTests: XCTestCase {
         try await q.enqueue(original)
         let first = try await q.prepareForSend(original.idempotencyKey, clock.wall)
         XCTAssertEqual(first?.bodyJson, original.bodyJson)
-        clock.wall += 364 * 86_400_000
+        clock.wall += 358 * 86_400_000
         let blocked = try await q.prepareForSend(original.idempotencyKey, clock.wall)
         XCTAssertNil(blocked)
         let reopened = makeQueue()
@@ -84,14 +84,69 @@ final class OfflineQueueTests: XCTestCase {
         do { try await q.enqueue(ageEntry(clock.wall, body: "{\"changed\":true}")); XCTFail("body changed") }
         catch { }
         let reopened = makeQueue()
-        let blocked = try await reopened.prepareForSend(original.idempotencyKey, clock.wall - 1)
+        let blocked = try await reopened.prepareForSend(original.idempotencyKey, clock.wall - 2 * 86_400_000)
         let rows = await reopened.snapshot()
         XCTAssertNil(blocked)
         XCTAssertEqual(rows.first?.retryBlockedReason, "clock")
     }
 
+    /// TWIN: Android aSmallClockCorrectionNeverParksAnEntry.
+    func testASmallClockCorrectionNeverParksAnEntry() async throws {
+        let clock = MutableRetryClock()
+        func makeQueue() -> OfflineQueue { OfflineQueue(baseDir: tmp, key: { [key] in key }, userId: "age", retryClock: clock.clock) }
+        let q = makeQueue(), original = ageEntry(clock.wall)
+        try await q.enqueue(original)
+        for _ in 0..<3 { // Before the first send, then between two attempts.
+            clock.wall -= 1_000; clock.mono += 5_000
+            let prepared = try await q.prepareForSend(original.idempotencyKey, clock.wall)
+            XCTAssertEqual(prepared?.bodyJson, original.bodyJson)
+        }
+        let reopened = makeQueue()
+        clock.wall -= 1_000
+        let again = try await reopened.prepareForSend(original.idempotencyKey, clock.wall)
+        XCTAssertEqual(again?.bodyJson, original.bodyJson)
+        // Many small steps back never add up to more than the one day allowed.
+        clock.wall -= 86_400_000
+        let blocked = try await reopened.prepareForSend(original.idempotencyKey, clock.wall)
+        XCTAssertNil(blocked)
+        let rows = await reopened.snapshot()
+        XCTAssertEqual(rows.first?.retryBlockedReason, "clock")
+    }
+
+    /// TWIN: Android theSameKeyTakesOnlyTheExactSameBody, same vectors.
+    func testTheSameKeyTakesOnlyTheExactSameBody() async throws {
+        let vectors: [(String, String, Bool)] = [
+            (#"{"value":1}"#, #"{"value":1}"#, true),
+            (#"{"value":1}"#, #"{"value":1.0}"#, false),
+            (#"{"value":true}"#, #"{"value":1}"#, false),
+            ("{\"text\":\"\u{e9}\"}", "{\"text\":\"e\u{301}\"}", false),
+        ]
+        for (index, (first, second, same)) in vectors.enumerated() {
+            let q = OfflineQueue(baseDir: tmp, key: { [key] in key }, userId: "exact-\(index)")
+            try await q.enqueue(ageEntry(1_000, body: first))
+            var accepted = true
+            do { try await q.enqueue(ageEntry(1_000, body: second)) } catch { accepted = false }
+            XCTAssertEqual(accepted, same, "\(first) then \(second)")
+            let rows = await q.snapshot()
+            XCTAssertEqual(rows.count, 1)
+            XCTAssertTrue(rows[0].bodyJson.utf8.elementsEqual(first.utf8))
+        }
+    }
+
+    /// The exact comparison above only works because one body always encodes to one text.
+    func testACaptureBodyIsEncodedInOneKeyOrder() throws {
+        let body = MeasurementCreate(member_id: "m1", metric_type: "blood_pressure", value: 120, value2: 80,
+            unit: "mmHg", measured_at: "2026-10-16T08:15:00Z", source: "manual", notes: "Fictional note")
+        let text = try captureBodyJson(body)
+        for _ in 0..<20 { XCTAssertEqual(try captureBodyJson(body), text) }
+        let keys = ["measured_at", "member_id", "metric_type", "notes", "source", "unit", "value", "value2"]
+        let places = keys.compactMap { text.range(of: "\"\($0)\":")?.lowerBound }
+        XCTAssertEqual(places.count, keys.count)
+        XCTAssertEqual(places, places.sorted())
+    }
+
     func testRetryUsesMonotonicAgeAndRejectsDiscontinuity() async throws {
-        for elapsed: Int64 in [364 * 86_400_000, -1] {
+        for elapsed: Int64 in [358 * 86_400_000, -1] {
             let clock = MutableRetryClock()
             let q = OfflineQueue(baseDir: tmp, key: { [key] in key }, userId: "age-\(elapsed)", retryClock: clock.clock)
             let original = ageEntry(clock.wall)
@@ -115,7 +170,7 @@ final class OfflineQueueTests: XCTestCase {
             let q = state != "live" ? OfflineQueue(baseDir: tmp, key: { [key] in key }, userId: user, retryClock: clock.clock) : initial
             _ = await q.snapshot()
             if state == "refusal" { try await q.enqueue(original) }
-            clock.wall += 3_600_000; clock.mono += 364 * 86_400_000
+            clock.wall += 3_600_000; clock.mono += 358 * 86_400_000
             let blocked = try await q.prepareForSend(original.idempotencyKey, clock.wall)
             let rows = await q.snapshot()
             XCTAssertNil(blocked); XCTAssertEqual(rows.first?.retryBlockedReason, "expired")
@@ -125,7 +180,7 @@ final class OfflineQueueTests: XCTestCase {
     func testAcknowledgedCaptureCannotBecomeExpiredPendingWork() async throws {
         let clock = MutableRetryClock()
         let q = OfflineQueue(baseDir: tmp, key: { [key] in key }, userId: "age", retryClock: clock.clock)
-        let original = ageEntry(clock.wall - 364 * 86_400_000)
+        let original = ageEntry(clock.wall - 358 * 86_400_000)
         try await q.enqueue(original); try await q.acknowledge(original.idempotencyKey, "saved-reading")
         let prepared = try await q.prepareForSend(original.idempotencyKey, clock.wall)
         XCTAssertNil(prepared)
@@ -146,7 +201,7 @@ final class OfflineQueueTests: XCTestCase {
         canSeal = false
         var sends = 0
         do {
-            if try await q.prepareForSend(original.idempotencyKey, clock.wall + 364 * 86_400_000) != nil { sends += 1 }
+            if try await q.prepareForSend(original.idempotencyKey, clock.wall + 358 * 86_400_000) != nil { sends += 1 }
             XCTFail("persist must fail")
         } catch { }
         canSeal = true
@@ -241,16 +296,14 @@ final class OfflineQueueTests: XCTestCase {
         XCTAssertEqual(draft.sexual_activity, "unprotected")
     }
 
-    func testUnchangedReviewIgnoresJSONPropertyOrderAndKeepsTheOriginalBody() async throws {
+    func testAnUnchangedReviewSendsTheOriginalEntryAgain() async throws {
         let q = queue()
         let original = entry(1)
         try await q.enqueue(original)
         try await q.setFailure(original.idempotencyKey, 422)
-        let reordered = OfflineQueue.PendingWrite(idempotencyKey: original.idempotencyKey, kind: original.kind,
-            familyId: original.familyId, pathSuffix: original.pathSuffix,
-            bodyJson: #"{"value":1,"metric_type":"weight","member_id":"m1"}"#, capturedAtEpochMs: original.capturedAtEpochMs)
-        try await q.enqueue(reordered)
+        try await q.enqueue(original)
         let rows = await q.snapshot()
+        XCTAssertEqual(rows.count, 1)
         XCTAssertEqual(rows.first?.bodyJson, original.bodyJson)
         XCTAssertTrue(try XCTUnwrap(rows.first).willReplay)
     }

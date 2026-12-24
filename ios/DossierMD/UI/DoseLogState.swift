@@ -60,9 +60,9 @@ import SwiftUI
         guard !blockedIds.contains(regimen.id) else { return }
         let key = UUID().uuidString
         let intake = body ?? SupplementIntakeCreate(taken_at: captured)
-        guard let data = try? JSONEncoder().encode(intake) else { return }
+        guard let bodyJson = try? captureBodyJson(intake) else { return }
         let entry = OfflineQueue.PendingWrite(idempotencyKey: key, kind: "supplement_intake", familyId: family,
-            pathSuffix: "supplements/\(regimen.id)/log", bodyJson: String(decoding: data, as: UTF8.self),
+            pathSuffix: "supplements/\(regimen.id)/log", bodyJson: bodyJson,
             capturedAtEpochMs: Int64(Date().timeIntervalSince1970 * 1000))
         deferCapture(entry, regimenId: regimen.id, name: regimen.name, memberId: regimen.member_id,
             owner: formWriteOwner(repo, family, regimen.member_id, entry.pathSuffix)) { frozen in

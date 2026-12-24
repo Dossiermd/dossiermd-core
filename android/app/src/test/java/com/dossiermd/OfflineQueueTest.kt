@@ -44,7 +44,7 @@ class OfflineQueueTest {
         val original = entry(1).copy(capturedAtEpochMs = clock.wall)
         q.enqueue(original)
         assertEquals(original.bodyJson, q.prepareForSend(original.idempotencyKey, clock.wall)?.bodyJson)
-        clock.wall += 364L * 86_400_000
+        clock.wall += 358L * 86_400_000
         assertNull(q.prepareForSend(original.idempotencyKey, clock.wall))
         val reopened = OfflineQueue(tmp.root, { key }, "age", retryClock = clock)
         val parked = reopened.projectionSnapshot().single()
@@ -70,12 +70,48 @@ class OfflineQueueTest {
         try { q.enqueue(original.copy(bodyJson = "{}")); org.junit.Assert.fail("body changed") }
         catch (_: IllegalArgumentException) { }
         val reopened = OfflineQueue(tmp.root, { key }, "age", retryClock = clock)
-        assertNull(reopened.prepareForSend(original.idempotencyKey, clock.wall - 1))
+        assertNull(reopened.prepareForSend(original.idempotencyKey, clock.wall - 2 * 86_400_000L))
         assertEquals("clock", reopened.snapshot().single().retryBlockedReason)
     }
 
+    /** TWIN: iOS testASmallClockCorrectionNeverParksAnEntry. */
+    @Test fun aSmallClockCorrectionNeverParksAnEntry() = runBlocking {
+        val clock = MutableRetryClock()
+        val q = OfflineQueue(tmp.root, { key }, "age", retryClock = clock)
+        val original = entry(1).copy(capturedAtEpochMs = clock.wall)
+        q.enqueue(original)
+        repeat(3) { // Before the first send, then between two attempts.
+            clock.wall -= 1_000; clock.mono += 5_000
+            assertEquals(original.bodyJson, q.prepareForSend(original.idempotencyKey, clock.wall)?.bodyJson)
+        }
+        val reopened = OfflineQueue(tmp.root, { key }, "age", retryClock = clock)
+        clock.wall -= 1_000
+        assertEquals(original.bodyJson, reopened.prepareForSend(original.idempotencyKey, clock.wall)?.bodyJson)
+        assertTrue(reopened.snapshot().single().willReplay)
+        // Many small steps back never add up to more than the one day allowed.
+        clock.wall -= 86_400_000
+        assertNull(reopened.prepareForSend(original.idempotencyKey, clock.wall))
+        assertEquals("clock", reopened.snapshot().single().retryBlockedReason)
+    }
+
+    /** TWIN: iOS testTheSameKeyTakesOnlyTheExactSameBody, same vectors. */
+    @Test fun theSameKeyTakesOnlyTheExactSameBody() = runBlocking {
+        for ((first, second, same) in listOf(
+            Triple("""{"value":1}""", """{"value":1}""", true),
+            Triple("""{"value":1}""", """{"value":1.0}""", false),
+            Triple("""{"value":true}""", """{"value":1}""", false),
+            Triple("{\"text\":\"\u00e9\"}", "{\"text\":\"e\u0301\"}", false),
+        )) {
+            val q = OfflineQueue(tmp.newFolder(), { key }, "u1")
+            q.enqueue(entry(1).copy(bodyJson = first))
+            val accepted = runCatching { q.enqueue(entry(1).copy(bodyJson = second)) }.isSuccess
+            assertEquals("$first then $second", same, accepted)
+            assertEquals(first, q.snapshot().single().bodyJson)
+        }
+    }
+
     @Test fun retryUsesMonotonicAgeAndRejectsDiscontinuity() = runBlocking {
-        for (elapsed in listOf(364L * 86_400_000, -1L)) {
+        for (elapsed in listOf(358L * 86_400_000, -1L)) {
             val clock = MutableRetryClock()
             val q = OfflineQueue(tmp.newFolder(), { key }, "age", retryClock = clock)
             val original = entry(1).copy(capturedAtEpochMs = clock.wall)
@@ -99,7 +135,7 @@ class OfflineQueueTest {
             val q = if (state != "live") OfflineQueue(root, { key }, "age", retryClock = clock) else initial
             q.snapshot() // observe capture before waiting for the first sender lease
             if (state == "refusal") q.enqueue(original)
-            clock.wall += 3_600_000; clock.mono += 364L * 86_400_000
+            clock.wall += 3_600_000; clock.mono += 358L * 86_400_000
             assertNull(q.prepareForSend(original.idempotencyKey, clock.wall))
             assertEquals("expired", q.snapshot().single().retryBlockedReason)
         }
@@ -108,7 +144,7 @@ class OfflineQueueTest {
     @Test fun acknowledgedCaptureCannotBecomeExpiredPendingWork() = runBlocking {
         val clock = MutableRetryClock()
         val q = OfflineQueue(tmp.root, { key }, "age", retryClock = clock)
-        val original = entry(1).copy(capturedAtEpochMs = clock.wall - 364L * 86_400_000)
+        val original = entry(1).copy(capturedAtEpochMs = clock.wall - 358L * 86_400_000)
         q.enqueue(original); q.acknowledge(original.idempotencyKey, "saved-reading")
         assertNull(q.prepareForSend(original.idempotencyKey, clock.wall))
         q.enqueue(original.copy(capturedAtEpochMs = clock.wall))
@@ -126,7 +162,7 @@ class OfflineQueueTest {
         q.enqueue(original)
         q.dataKey.onUse = { error("seal unavailable") }
         var sends = 0
-        try { q.prepareForSend(original.idempotencyKey, clock.wall + 364L * 86_400_000)?.let { sends++ }; org.junit.Assert.fail("persist must fail") }
+        try { q.prepareForSend(original.idempotencyKey, clock.wall + 358L * 86_400_000)?.let { sends++ }; org.junit.Assert.fail("persist must fail") }
         catch (_: IllegalStateException) { }
         finally { q.dataKey.onUse = null }
         assertEquals(0, sends)

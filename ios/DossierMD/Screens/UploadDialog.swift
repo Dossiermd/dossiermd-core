@@ -86,7 +86,7 @@ func readUploadParts(
 /// TWIN: Android ui/UploadDialog.kt uploadSnapshot.
 func uploadSnapshot<B: Encodable>(_ submit: CreateSubmit, owner: WriteOwner, fields: B, parts: [WriteUploadPart]) throws -> WriteSnapshot {
     WriteSnapshot(owner: owner,
-        bodyJson: String(decoding: try JSONEncoder().encode(fields), as: UTF8.self),
+        bodyJson: try captureBodyJson(fields),
         key: submit.snapshot?.key ?? submit.key,
         capturedAtEpochMs: submit.snapshot?.capturedAtEpochMs ?? RetryClock.system.wallMs(),
         upload: WriteUpload(parts: parts))

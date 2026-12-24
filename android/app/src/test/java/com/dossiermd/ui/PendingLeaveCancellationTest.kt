@@ -182,6 +182,60 @@ class PendingLeaveCancellationTest {
         }
     }
 
+    // TWIN: iOS PendingLeaveRecoveryTests.testAnotherSessionReadCannotEndTheRefresh.
+    @Test fun anotherSessionReadCannotEndThePendingLeaveRefresh() {
+        withHeldResponse("me") {
+            compose.runOnIdle { vm.refreshAfterLeave() }
+            await { api.requests.contains("GET me") }
+            compose.runOnIdle { repo.invalidateFeatureFlags() } // what a newer session read does first
+        }
+        compose.waitUntil(10_000) {
+            ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS)
+            !vm.leaveSessionRefreshing
+        }
+        assertFalse(vm.leaveSessionRefreshFailed)
+        assertEquals("fam-2", (vm.auth as AuthState.LoggedIn).session.activeFamilyId)
+        assertEquals(2, api.requests.count { it == "GET me" })
+    }
+
+    // TWIN: iOS PendingLeaveRecoveryTests.testTheRefreshCannotEndTheReadAfterAFamilyIsDeleted.
+    @Test fun thePendingLeaveRefreshCannotEndTheReadAfterAFamilyIsDeleted() {
+        val server = ReflectionHelpers.getField<MockWebServer>(api, "server")
+        val delegate = server.dispatcher
+        val answers = List(2) { CountDownLatch(1) } // the first refresh's /me, then the one after the erase
+        val asked = AtomicInteger()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val response = delegate.dispatch(request)
+                if (request.path == "/me") answers.getOrNull(asked.getAndIncrement())?.await(30, TimeUnit.SECONDS)
+                return response
+            }
+        }
+        try {
+            compose.runOnIdle { vm.refreshAfterLeave() }
+            await { asked.get() == 1 }
+            val refresh = ReflectionHelpers.getField<Job>(vm, "leaveSessionJob")
+            val erased = compose.runOnIdle { CoroutineScope(Dispatchers.Main).launch { vm.adoptErasedFamilySession() } }
+            await { asked.get() == 2 }
+            answers[0].countDown()
+            // Well past the refresh's 2 s retry delay, with the newer read still waiting.
+            val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+            await { System.nanoTime() > until }
+            assertEquals("another read started over the newer one", 2, asked.get())
+            assertTrue(refresh.isCompleted)
+            assertFalse("the dialog waits for the new account", erased.isCompleted)
+            answers[1].countDown()
+            await { erased.isCompleted }
+            assertFalse("the newer read was ended", erased.isCancelled)
+        } finally {
+            answers.forEach { it.countDown() }
+            server.dispatcher = delegate
+        }
+        assertEquals("fam-2", (vm.auth as AuthState.LoggedIn).session.activeFamilyId)
+        assertFalse(vm.leaveSessionRefreshing)
+        assertFalse(vm.leaveSessionRefreshFailed)
+    }
+
     @Test fun clearingDuringAccessMintCannotContinuePendingLeaveRecovery() {
         compose.runSessionIo {
             NativeRefreshFixtures.armPinSession(repo.tokens, TokenPair("access", "refresh"))
