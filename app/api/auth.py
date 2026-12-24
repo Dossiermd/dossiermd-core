@@ -2280,14 +2280,12 @@ async def twofa_setup(
     The enabled factor is never written here; ``/2fa/enable`` promotes the pending secret.
     """
     await require_settled_device(session, current)
-    password = req.current_password if req is not None else None
     proof = await prepare_reauth(
         redis,
         current,
         request,
         session,
         "factor_setup",
-        password,
         None,
         require_factor=False,
         enrollment=True,
@@ -2464,7 +2462,6 @@ async def twofa_enable(
         request,
         session,
         "factor_change",
-        req.current_password,
         req.code,
         require_factor=True,
         degraded=redis_degraded,
@@ -2561,7 +2558,6 @@ async def twofa_disable(
         request,
         session,
         "factor_change",
-        req.current_password,
         req.code,
         require_password=True,
         degraded=redis_degraded,
@@ -2839,7 +2835,6 @@ async def change_email(
         request,
         session,
         "credential_change",
-        req.current_password,
         req.totp_code,
         owner_proof=req,
         passkey=reauth_passkey(req),
@@ -3072,10 +3067,10 @@ async def cancel_reset_hold(
     passkey = reauth_passkey(req)
     # The current credential of a zero-knowledge account, proved without sending it. The hold
     # leaves the credential unchanged, so this proof predates it like the password does.
-    opaque = reauth_opaque(req) if current.user.opaque_record is not None else None
+    opaque = reauth_opaque(req)
     # Fail closed: a body that names neither proof (whatever the schema let through) never
     # reaches a re-auth that requires nothing.
-    if req is None or (req.current_password is None and passkey is None and opaque is None):
+    if req is None or (passkey is None and opaque is None):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, RESET_HOLD_PROOF_REQUIRED)
     proof = await prepare_reauth(
         redis,
@@ -3083,15 +3078,14 @@ async def cancel_reset_hold(
         request,
         session,
         "credential_change",
-        req.current_password,
         None,
-        require_password=req.current_password is not None or opaque is not None,
+        require_password=opaque is not None,
         require_factor=False,
         degraded=redis_degraded,
         owner_proof=req,
         passkey=passkey,
     )
-    if req.current_password is None and proof.passkey is None and opaque is None:
+    if proof.passkey is None and opaque is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, RESET_HOLD_PROOF_REQUIRED)
     user = await lock_credential_user(session, current.user_id, token_version=current.token_version)
     await recheck_owner_session(session, current, proof)
@@ -3466,11 +3460,9 @@ async def close_account(
     proof = await prepare_mutation_reauthentication(
         session,
         current,
-        password=req.password,
         totp_code=req.totp_code,
         purpose="close_account",
         request=request,
-        family_id=next(iter(preflight), None),
         redis=redis,
         redis_degraded=redis_degraded,
         owner_proof=req,
@@ -3636,9 +3628,7 @@ async def step_up(
                 request,
                 session,
                 "bulk_step_up",
-                req.current_password,
                 req.totp_code,
-                family_id=req.family_id,
                 degraded=redis_degraded,
                 owner_proof=req,
             )
@@ -3672,7 +3662,6 @@ async def step_up(
             proof = await verify_reauth(
                 redis,
                 current.user,
-                None,
                 req.totp_code,
                 reservation=reservation,
                 require_password=False,
