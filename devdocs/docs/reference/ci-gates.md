@@ -177,7 +177,8 @@ Workflows: [ios.yml](gh:.github/workflows/ios.yml) and [ios-tests.yml](gh:.githu
 both called from `ci.yml`, on macOS runners.
 
 - **Scope:** runs when the pull request changes `ios/`, `tests/fixtures/` (the test bundle reads
-  them), `shared/tno-pins.json`, `NOTICE`, the iOS workflows, `scripts/ios_test_report.py`, or one of
+  them), `openapi.json`, `shared/tno-pins.json`, `NOTICE`, the iOS workflows,
+  `scripts/ios_test_report.py`, or one of
   the other platforms' files the XCTests compare against (`app/services/idempotency.py`,
   `app/services/integration_registry.py`, `web/src/lib/formWriteSites.json`, `web/src/lib/erasure.ts`,
   `web/src/components/RetentionChooser.tsx` and Android `StaysChooser.kt`).
@@ -196,7 +197,8 @@ both called from `ci.yml`, on macOS runners.
     ones, lists listed tests that now pass, and shows per-target coverage. Any failing test fails
     the job, and so does a listed test that passes. After a crash or a timeout Xcode can drop test
     classes it had queued, so the job compares the results with the tests in the bundle and runs
-    those once more. A test that still has no result is named and fails the job. The simulator can
+    those once more. A test that still has no result is named and fails the job, and so does a crash
+    whose cut-off tests then pass. The simulator can
     also stall for minutes, so a test stopped only by its time limit runs once more too. If it then
     passes, the summary names it as "timed out once, passed on re-run" and it does not fail the job.
     When more than two tests hit the limit, none of them is run again, because that points to a

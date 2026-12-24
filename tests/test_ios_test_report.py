@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import subprocess
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location(
@@ -229,3 +233,63 @@ def test_the_ios_lane_reports_through_the_script_and_the_list_exists() -> None:
     assert "scripts/ios_test_report.py" in step["run"] and "known-test-failures.txt" in step["run"]
     assert "bundle-tests.json" in step["run"]
     assert (ROOT / "ios" / "known-test-failures.txt").is_file()
+
+
+@pytest.mark.parametrize(
+    ("first_run", "recovered", "report", "passes"),
+    [
+        (0, False, 0, True),
+        # One stalled test that passed on its second run: the report clears it, so the job is green.
+        (65, True, 0, True),
+        (65, True, 1, False),
+        (65, False, 1, False),
+        # A crash whose cut-off tests passed in the second run, or a failure no test result shows.
+        (65, False, 0, False),
+    ],
+)
+def test_the_summary_step_decides_the_ios_lane(
+    tmp_path, first_run, recovered, report, passes
+) -> None:
+    import yaml
+
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ios-tests.yml").read_text())["jobs"]
+    steps = {s.get("name"): s for s in jobs["unit-tests"]["steps"]}
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    for name, body in {
+        "xcodebuild": f"exit {first_run}",
+        "xcrun": "echo '{}'",
+        "python3": f"cat {tmp_path}/report.md; exit {report}",
+        "pgrep": "exit 1",
+    }.items():
+        (tools / name).write_text(f"#!/bin/sh\n{body}\n")
+        (tools / name).chmod(0o755)
+    (tmp_path / "UnitTests.xcresult").mkdir()
+    first = {"A/testStalled()": "Failed", "B/testFine()": "Passed"}
+    again = {"A/testStalled()": "Passed"}
+    lines, _ = ios_test_report.report(
+        _summary(first),
+        _with_messages(first, {"A/testStalled()": [TIME_LIMIT if recovered else "crashed"]}),
+        [],
+        [f"DossierMDTests/{name}" for name in first],
+        (_summary(again), _tree(again)),
+    )
+    (tmp_path / "report.md").write_text("\n".join(lines))
+    (tmp_path / "left-out.txt").write_text("DossierMDTests/A/testStalled\n")
+    env = {
+        **os.environ,
+        "PATH": f"{tools}:{os.environ['PATH']}",
+        "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
+        "RUNNER_TEMP": str(tmp_path),
+        "SIMULATOR_UDID": "test",
+    }
+
+    def run(step: str) -> int:
+        script = ["bash", "-e", "-c", steps[step]["run"]]
+        return subprocess.run(  # noqa: S603 — the workflow's own step, with stubbed tools
+            script, cwd=tmp_path, env=env, check=False, stdout=subprocess.DEVNULL
+        ).returncode
+
+    # A failure here would fail the job whatever the second run says.
+    assert run("Unit tests + coverage") == 0
+    assert (run("Check the test counts and summarise") == 0) is passes
