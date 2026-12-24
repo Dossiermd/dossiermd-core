@@ -315,8 +315,8 @@ async def approve(
             {
                 "code": "strict_tno_oauth_disabled",
                 "message": (
-                    "AI assistants can't connect by signing in while 72-hour recovery is turned off "
-                    "for this family. An owner can change that in Settings, under Security."
+                    "AI assistants can't connect by signing in while 72-hour recovery is turned "
+                    "off for this family. An owner can change that in Settings, under Security."
                 ),
             },
         )
