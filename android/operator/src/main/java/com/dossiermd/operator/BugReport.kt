@@ -78,18 +78,19 @@ internal fun RecentErrors(errors: List<RecentError>?) {
         SectionCard("Recent errors") {
             MutedText("The recent errors are unavailable, because Redis did not answer. The API's log still has them.")
         }
-        return
+    } else {
+        ListCard("Recent errors", errors, "No server errors in the last 7 days.") { error ->
+            Item(
+                "${error.method} ${error.route}",
+                listOf("${error.status}" to if (refused(error)) Tone.OCHRE else Tone.CLAY),
+                listOf(
+                    error.error ?: "No exception",
+                    "${if (error.count == 1) "once" else "${error.count} times"} · last ${formatDateTime(error.last_at)}",
+                ),
+            ) { OutlinedButton(onClick = { open = error }) { Text("Report") } }
+        }
     }
-    ListCard("Recent errors", errors, "No server errors in the last 7 days.") { error ->
-        Item(
-            "${error.method} ${error.route}",
-            listOf("${error.status}" to if (refused(error)) Tone.OCHRE else Tone.CLAY),
-            listOf(
-                error.error ?: "No exception",
-                "${if (error.count == 1) "once" else "${error.count} times"} · last ${formatDateTime(error.last_at)}",
-            ),
-        ) { OutlinedButton(onClick = { open = error }) { Text("Report") } }
-    }
+    // Outside the list, so an open report outlives a refresh that failed.
     open?.let { Report(it) { open = null } }
 }
 
