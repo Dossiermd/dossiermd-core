@@ -25,7 +25,7 @@ from arq import cron
 from arq.connections import RedisSettings
 from arq.worker import Retry
 from arq.worker import func as arq_func
-from sqlalchemy import and_, func, or_, select, text, update
+from sqlalchemy import and_, or_, select, text, update
 from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1196,16 +1196,13 @@ async def retire_switched_off_integrations(ctx: dict[str, Any]) -> int:
     providers = [d.key for d in INTEGRATIONS if is_switched_off(d.key)]
     if not providers:
         return 0
-    # AES-GCM framing is 1 version + 12 nonce + 16 tag bytes; JSON {} adds 2.
-    # Legacy framing is one byte shorter. Already-wiped bundles need no cipher open,
-    # including after DEK rotation. This Tier-0 prefilter keeps retirement idempotent.
-    holds_bundle = func.length(Integration.credentials_ciphertext) > 31
+    # A connection becomes discontinued only together with the wipe of its tokens.
     async with SessionLocal() as session:
         ids = list(
             await session.execute(
                 select(Integration.id, Integration.family_id).where(
                     Integration.provider.in_(providers),
-                    holds_bundle,
+                    Integration.status != STATUS_DISCONTINUED,
                 )
             )
         )
@@ -1237,7 +1234,7 @@ async def _retire_switched_off_integration(
             Integration.id == integration_id,
             Integration.family_id == family_id,
             Integration.provider.in_(providers),
-            func.length(Integration.credentials_ciphertext) > 31,
+            Integration.status != STATUS_DISCONTINUED,
         )
         .execution_options(populate_existing=True)
         .with_for_update(skip_locked=True)

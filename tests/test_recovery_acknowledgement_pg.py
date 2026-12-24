@@ -3,6 +3,7 @@
 import json
 from dataclasses import dataclass
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -12,15 +13,14 @@ from sqlalchemy import delete, select
 from starlette.requests import Request
 from starlette.responses import Response
 
-from app.api import auth
+from app.api import auth, opaque_auth
 from app.deps import CurrentUser
 from app.models.user import User
 from app.schemas import TwoFACodeRequest, TwoFAEnableRequest, TwoFARecoveryAcknowledgeRequest
 from app.security import totp
-from app.security.passwords import hash_password_async
 from app.security.principal import Principal
 from app.services import ratelimit as limits
-from tests.test_devices import PASSWORD
+from tests.test_auth_step_up import PROOF
 from tests.test_recovery_acknowledgement import (
     _code,
     fixed_authenticator_time,  # noqa: F401 -- real handlers use the same fixed TOTP instant
@@ -71,7 +71,9 @@ class RecoveryRaceCase:
                 try:
                     if action == "regenerate":
                         response = await auth.twofa_enable(
-                            TwoFAEnableRequest(current_password=PASSWORD, code=_code(self.secret)),
+                            TwoFAEnableRequest(
+                                current_password="", **PROOF, code=_code(self.secret)
+                            ),
                             request=request,
                             response=Response(),
                             current=current,
@@ -85,7 +87,7 @@ class RecoveryRaceCase:
                         result.enable_codes = enabled["recovery_codes"]
                     elif action == "disable":
                         await auth.twofa_disable(
-                            TwoFACodeRequest(current_password=PASSWORD, code=_code(self.secret)),
+                            TwoFACodeRequest(current_password="", **PROOF, code=_code(self.secret)),
                             request=request,
                             response=Response(),
                             current=current,
@@ -148,8 +150,9 @@ class RecoveryRaceCase:
 
 
 @pytest_asyncio.fixture
-async def recovery_race_case(pg_race, memory_auth_policy):
+async def recovery_race_case(pg_race, memory_auth_policy, monkeypatch):
     assert memory_auth_policy is not None
+    monkeypatch.setattr(opaque_auth, "check_credential_proof", AsyncMock(return_value=True))
     user_id, generation = uuid4(), uuid4()
     secret = totp.generate_secret()
     async with pg_race.observer() as session:
@@ -158,7 +161,7 @@ async def recovery_race_case(pg_race, memory_auth_policy):
                 id=user_id,
                 email="race-" + uuid4().hex + "@example.com",
                 display_name="T",
-                password_hash=await hash_password_async(PASSWORD),
+                password_hash="!",
                 totp_enabled=True,
                 totp_secret=await auth._enc_totp(secret, user_id),
                 totp_recovery=json.dumps([totp.hash_recovery_code("old-test-code")]),
@@ -228,7 +231,7 @@ async def test_failed_regeneration_rolls_back_hashes_and_generation(
         monkeypatch.setattr(session, "commit", failed_commit)
         with pytest.raises(RuntimeError, match="injected commit failure"):
             await auth.twofa_enable(
-                TwoFAEnableRequest(current_password=PASSWORD, code=_code(case.secret)),
+                TwoFAEnableRequest(current_password="", **PROOF, code=_code(case.secret)),
                 request=Request({"type": "http", "method": "POST", "headers": [], "client": None}),
                 response=Response(),
                 current=current,
