@@ -49,13 +49,17 @@ private struct RegimenDisplayTask: Hashable {
     @State private var boundary = 0
     @State private var retry = 0
     @State private var denied: RegimenDisplayScope?
+    /// By login, so an app lock keeps the page's place.
     private var scope: RegimenDisplayScope {
         RegimenDisplayScope(repository: ObjectIdentifier(repo), userId: session.me.id,
             familyId: session.activeFamilyId, selfMemberId: session.selfMemberId,
-            generation: repo.tokens.displayGeneration(), unlocked: unlocked, countsOnly: countsOnly)
+            generation: repo.tokens.formEpoch(), unlocked: true, countsOnly: countsOnly)
     }
+    /// The private read itself is dropped at the lock and made again after it.
     private var readScope: RegimenDisplayScope {
         var current = scope
+        current.generation = repo.tokens.displayGeneration()
+        current.unlocked = unlocked
         current.refreshRevision = supplementsRefresh.version
         return current
     }

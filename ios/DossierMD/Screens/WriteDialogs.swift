@@ -675,7 +675,7 @@ struct AddEventDialog: View {
             if let restored, reseed(from: restored) { return }
             clearRetainedDraft()
         }, onAppearRestored: { _ = reseed(from: $0) })
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: tokens).receive(on: DispatchQueue.main)) { _ in clearRetainedDraft() }
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: tokens).receive(on: DispatchQueue.main)) { _ in clearRetainedDraft() }
     }
 }
 
@@ -1117,7 +1117,7 @@ struct AddRecordDialog: View {
                 MutedText(codingStatus)
                     .accessibilityLabel("Coding status")
                     .accessibilityValue(codingStatus)
-                    .onChange(of: codingStatus) { _, new in AccessibilityNotification.Announcement(new).post() }
+                    .onChange(of: codingStatus) { _, new in announce(new) }
                 if catalogScope == selectionScope && catalogFailed {
                     WriteErrorText(message: RecordCopy.codingError)
                     Button("Try again") { retryRead { catalogRetry += 1 } }
@@ -1224,7 +1224,7 @@ struct AddRecordDialog: View {
             if let restored, reseed(from: restored) { return }
             clearRetainedDraft()
         }, onAppearRestored: { _ = reseed(from: $0) })
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in clearRetainedDraft() }
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in clearRetainedDraft() }
         .onChange(of: selectionScope) { _, _ in selection.clear() }
         .task(id: "\(session.featureReadKey)|\(familyId)|\(memberId)|\(holdsConditions)") {
             guard holdsConditions, session.activeFamilyId == familyId,
@@ -1382,7 +1382,7 @@ struct AddRelationshipDialog: View {
         }
         .formPresentation(isPresented)
         .onChange(of: writeOwner) { _, _ in clearRetainedDraft() }
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: tokens).receive(on: DispatchQueue.main)) { _ in clearRetainedDraft() }
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: tokens).receive(on: DispatchQueue.main)) { _ in clearRetainedDraft() }
     }
 }
 

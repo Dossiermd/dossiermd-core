@@ -164,8 +164,12 @@ struct VoiceAssistant: View {
         }
         .onDisappear { clearDraft() }
         .onChange(of: fid) { _, _ in clearDraft(); isPresented?.wrappedValue = false }
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             clearDraft(); hasOpened = false; isPresented?.wrappedValue = false
+        }
+        // The microphone never runs behind the app lock.
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+            speech.cancel()
         }
     }
 
@@ -339,7 +343,7 @@ struct VoiceAssistant: View {
     }
 
     private func startListening() {
-        guard isPresented?.wrappedValue != false, !parsed, submit.snapshot == nil else { return }
+        guard !HiddenShell.hidden, isPresented?.wrappedValue != false, !parsed, submit.snapshot == nil else { return }
         error = nil
         speechError = nil
         speech.start(

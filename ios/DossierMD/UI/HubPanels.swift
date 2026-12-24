@@ -369,7 +369,7 @@ private struct StandTestDialog: View {
             if let restored, reseed(from: restored) { return }
             supine = ""; hrs = [:]; salt = false; fluids = false
         }, onAppearRestored: { _ = reseed(from: $0) })
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             supine = ""; hrs = [:]; salt = false; fluids = false; isPresented?.wrappedValue = false
         }
         .presentationDetents([.medium, .large])
@@ -573,7 +573,7 @@ struct TriggersPanel: View {
         // returning restores them. The session boundary erases them in the store.
         .retainsCreateSubmit(owner: episodeOwner, row: Self.oneTapRow, onShow: { _ in retainedCheckinPack = nil; savedCapture = nil })
         .retainsCreateSubmit(owner: reminderOwner, row: Self.reminderRow)
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             retainedCheckinPack = nil; savedCapture = nil; checkinOpen = false
         }
         .onChange(of: pack, initial: true) { _, value in if let value, !checkinOpen { retainedCheckinPack = value } }
@@ -810,7 +810,7 @@ private struct CheckinDialog: View {
             if let restored, reseed(from: restored) { return }
             scaleVals = [:]; toggles = [:]
         }, onAppearRestored: { _ = reseed(from: $0) })
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             scaleVals = [:]; toggles = [:]; isPresented?.wrappedValue = false
         }
         .presentationDetents([.medium, .large])

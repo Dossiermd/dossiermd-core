@@ -87,7 +87,7 @@ struct FamilyHistoryCapture: View {
                 onDismiss: onClose,
                 onSave: { member, memberKey in
                     let created = try await repo.api.createMember(familyId, idempotencyKey: memberKey, bodyJson: try formWriteBody(member))
-                    guard repo.tokens.refreshOwner()?.generation == CaptureIdentity.ownerGeneration,
+                    guard repo.tokens.formEpoch() == CaptureIdentity.ownerGeneration,
                           CaptureIdentity.familyId == familyId else { throw CancellationError() }
                     MembersRefresh.shared.bump()
                     saved = created

@@ -1007,6 +1007,9 @@ def isolated_erasure_ledger(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(
         get_settings(), "erasure_ledger_dir", str(tmp_path_factory.mktemp("erasure-ledger"))
     )
+    # A ledger write that takes over a second is refused, and one fsync on a busy CI disk can.
+    # A test never needs the file to survive a power cut (as for the SQLite databases above).
+    monkeypatch.setattr("os.fsync", lambda fd: None)
 
 
 async def pair_shared_pg_ledger(url: str) -> None:

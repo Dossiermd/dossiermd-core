@@ -19,8 +19,8 @@ struct RecentAuthDialog:View {
     var ownerNeeded=true
     var passkeyOffered=true
     @State private var ownerShown=false
-    @State private var password=""
-    @State private var code=""
+    @UntilLock private var password=""
+    @UntilLock private var code=""
     @State private var visible=false
     @FocusState private var keyboardFocus:Bool
     @AccessibilityFocusState private var voiceOverFocus:Bool

@@ -108,6 +108,7 @@ import UIKit
 struct AuthRetryNotice: View {
     @ObservedObject var state: AuthRetryState
     let action: String
+    @Environment(\.overAppLock) private var overLock
 
     var body: some View {
         if let text = state.message(action) {
@@ -116,7 +117,7 @@ struct AuthRetryNotice: View {
                 .foregroundStyle(Color.brandDestructive)
                 .accessibilityAddTraits(.updatesFrequently)
                 .onChange(of: text, initial: true) { _, text in
-                    UIAccessibility.post(notification: .announcement, argument: text)
+                    announce(text, overLock: overLock)
                 }
         }
     }

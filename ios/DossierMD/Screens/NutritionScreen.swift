@@ -621,7 +621,7 @@ private struct NutritionBody: View {
             presetLogTarget = (presets.value ?? []).first { submitStore.peek(presetOwner($0.id), row: day)?.snapshot != nil }?.id
         }
         .retainsCreateSubmit(owner: waterOwner, row: waterRow)
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             presetLogTarget = nil
         }
         .alert(

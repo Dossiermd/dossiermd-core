@@ -9,7 +9,7 @@ final class RecentAuthAccessibilityTests:XCTestCase {
     }
     func testAnnouncementsAndBothCapturedTriggers()throws{
         let controller=try source("UI/RecentAuth.swift")
-        XCTAssertTrue(controller.contains("UIAccessibility.post(notification: .announcement"))
+        XCTAssertTrue(controller.contains("func announceRecentAuth(_ message:String){announce(message)}"))
         XCTAssertTrue(controller.contains("RECENT_AUTH_ACTION_CANCELLED"));XCTAssertTrue(controller.contains("RECENT_AUTH_REQUIRED"));XCTAssertTrue(controller.contains("RECENT_AUTH_CANCELLED"))
         for name in ["DataExportScreen.swift","BackgroundExports.swift"]{let text=try source("Screens/"+name);XCTAssertTrue(text.contains("recentAuth.run"));XCTAssertTrue(text.contains(".accessibilityFocused"));XCTAssertTrue(text.contains("returnFocus"))}
     }
