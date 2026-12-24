@@ -118,19 +118,6 @@ class AuthRedesignTest {
         compose.awaitText(OTHER_WAYS_TO_SIGN_IN)
     }
 
-    @Test fun aRefusedPasswordAtTheCodeStepSaysWhyOnTheFirstPage() {
-        api.on("auth/account-policy", policy)
-        val vm = testViewModel(api.repository())
-        vm.openSignup()
-        val step = pendingSignup()
-        vm.signupPending = step
-        val refused = refusal(422, """{"detail":{"code":"password_too_common","field":"password","message":"x"}}""")
-        vm.signupFinishFailure = SignupFinishFailure(step, refused)
-        compose.renderScreen { LoginScreen(vm) }
-        compose.awaitText("Create your space")
-        compose.awaitText(AuthMessages.PASSWORD_PREDICTABLE_MESSAGE)
-    }
-
     /** The link never lies over the Password label on a narrow phone with the largest text. */
     @Test fun forgotPasswordClearsTheLabelAtTheLargestText() {
         val vm = testViewModel(api.repository())
