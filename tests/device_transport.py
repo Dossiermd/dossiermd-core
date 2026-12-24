@@ -413,7 +413,10 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
     async def _send_sealed(self, request: httpx.Request) -> httpx.Response:
         device = self._device(request)
         if device is not None and "x-vault-grant" not in request.headers:
-            family_id = await self._family_named_in(request) or next(iter(device.families), None)
+            family_id = await self._family_named_in(request)
+            if family_id is None and request.url.path == "/me/api-tokens":
+                family_id = await self._first_family(device)
+            family_id = family_id or next(iter(device.families), None)
             if family_id is not None and family_id not in device.families:
                 await self._find_keys(device, family_id)
             if family_id in device.families:
@@ -470,6 +473,23 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
         response.request = inner
         await response.aread()
         return response
+
+    @staticmethod
+    async def _first_family(device: Device) -> uuid.UUID | None:
+        """The family an API token is made for when the request names none."""
+        from sqlalchemy import select
+
+        from app import db
+        from app.models.family import Membership
+
+        async with db.SessionLocal() as session:
+            found: uuid.UUID | None = await session.scalar(
+                select(Membership.family_id)
+                .where(Membership.user_id == device.user_id)
+                .order_by(Membership.created_at, Membership.id)
+                .limit(1)
+            )
+        return found
 
     @staticmethod
     async def _find_keys(device: Device, family_id: uuid.UUID) -> None:
