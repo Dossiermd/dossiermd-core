@@ -41,7 +41,7 @@ from tests.test_share_password_email import _schedule
 pytestmark = [
     pytest.mark.asyncio,
     pytest.mark.security_foundation,
-    pytest.mark.usefixtures("enforced_mode"),
+    pytest.mark.usefixtures("enforced_mode", "hub_copies"),
 ]
 
 

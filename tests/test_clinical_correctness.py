@@ -304,7 +304,7 @@ async def test_csv_uses_canonical_primary_and_preserves_the_five_entered_pairs(r
 # --- The one fixture through every server output -------------------------------
 
 
-@pytest.mark.usefixtures("enforced_mode")
+@pytest.mark.usefixtures("enforced_mode", "hub_copies")
 @pytest.mark.asyncio
 @pytest.mark.parametrize("packed", [False, True])
 @pytest.mark.parametrize("max_points", [2, 200])
@@ -396,7 +396,7 @@ async def test_clinical_outputs_share_one_complete_summary(
     assert report_policy["policy"]["resolved_range"]["label"] == "Shared target"
 
 
-@pytest.mark.usefixtures("enforced_mode")
+@pytest.mark.usefixtures("enforced_mode", "hub_copies")
 @pytest.mark.asyncio
 async def test_a_private_condition_cannot_set_any_clinical_output_target(rclient):
     from tests.clinical_output_cases import clinical_outputs
@@ -428,7 +428,7 @@ async def test_a_private_condition_cannot_set_any_clinical_output_target(rclient
     assert "Type 1 diabetes" not in json.dumps(out.public_report)
 
 
-@pytest.mark.usefixtures("enforced_mode")
+@pytest.mark.usefixtures("enforced_mode", "hub_copies")
 @pytest.mark.asyncio
 async def test_clinical_fixture_real_archives(rclient):
     """Production-emitted row and packed archives of the one fixture. Assertions always run;

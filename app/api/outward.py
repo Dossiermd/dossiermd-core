@@ -161,10 +161,7 @@ async def prepare_report_link(
     await _mint_policy(session, current, family_id, "reports", "report")
     await outward.require_sealing_family(session, family_id)
     if req.hub_ref is not None:
-        # A hub's tiles resolve sources the copy's manifest does not yet record, so a sealed
-        # hub copy could never go stale. Refused until the manifest covers them (tracked as an
-        # issue).
-        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "sealed_hub_unavailable"})
+        outward.refuse_hub_copy()
     outward.require_grant_scope(family_id, private=False)
     review_identity(current)
     format_preferences = request_format_preferences(

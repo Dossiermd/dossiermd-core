@@ -36,7 +36,7 @@ from tests.test_measurement_summary import _auth, _ctx
 from tests.test_measurement_summary import rclient as rclient
 from tests.test_measurement_summary_loader import AS_OF, seed_policy_condition, summary
 
-pytestmark = pytest.mark.usefixtures("enforced_mode")
+pytestmark = pytest.mark.usefixtures("enforced_mode", "hub_copies")
 
 WINDOW = {"start": "2026-10-03", "end": "2026-10-16"}
 

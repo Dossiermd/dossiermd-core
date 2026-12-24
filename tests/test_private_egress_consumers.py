@@ -28,7 +28,7 @@ from tests.report_review_cases import enforced_mode  # noqa: F401 — a fixture
 pytestmark = [
     pytest.mark.asyncio,
     pytest.mark.security_foundation,
-    pytest.mark.usefixtures("enforced_mode"),
+    pytest.mark.usefixtures("enforced_mode", "hub_copies"),
 ]
 
 

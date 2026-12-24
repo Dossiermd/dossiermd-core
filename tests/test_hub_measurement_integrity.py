@@ -110,7 +110,7 @@ async def test_rich_glucose_uses_complete_policy_in_app_and_refuses_long_windows
         assert tile["glucose_summary"] is None and tile["stat"] is None
 
 
-@pytest.mark.usefixtures("enforced_mode")  # The share mint is reviewed
+@pytest.mark.usefixtures("enforced_mode", "hub_copies")  # The share mint is reviewed
 @pytest.mark.asyncio
 @pytest.mark.parametrize("surface", ["app", "share"])
 @pytest.mark.parametrize("version", [1, 2])

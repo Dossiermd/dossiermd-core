@@ -24,7 +24,7 @@ from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fix
 from tests.test_hub_share import fetch_shared, make_hub, mint
 
 # Every share mint here carries a real review receipt, which binds an enforced session.
-pytestmark = pytest.mark.usefixtures("enforced_mode")
+pytestmark = pytest.mark.usefixtures("enforced_mode", "hub_copies")
 
 NOW = datetime.datetime.now(tz=datetime.UTC)
 SENTINEL = "SENTINEL-FREE-TEXT"

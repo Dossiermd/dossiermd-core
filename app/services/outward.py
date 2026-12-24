@@ -21,7 +21,7 @@ import datetime
 import logging
 import uuid
 from collections.abc import Iterable
-from typing import Any
+from typing import Any, NoReturn
 
 from fastapi import HTTPException, status
 from sqlalchemy import delete, func, insert, or_, select, tuple_, update
@@ -94,6 +94,12 @@ async def require_sealing_family(session: AsyncSession, family_id: uuid.UUID) ->
             "sealing_not_available",
             "This family's reports are shared as live links.",
         )
+
+
+def refuse_hub_copy() -> NoReturn:
+    """A hub's tiles resolve sources the copy's manifest does not yet record, so a sealed hub copy
+    could never go stale. Refused until the manifest covers them (tracked as an issue)."""
+    raise HTTPException(status.HTTP_409_CONFLICT, {"code": "sealed_hub_unavailable"})
 
 
 def require_grant_scope(family_id: uuid.UUID, *, private: bool) -> None:

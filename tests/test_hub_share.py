@@ -31,7 +31,7 @@ from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fix
 )
 
 NOW = datetime.datetime(2026, 11, 1, 12, tzinfo=datetime.UTC)
-pytestmark = pytest.mark.usefixtures("frozen_app_clock", "enforced_mode")
+pytestmark = pytest.mark.usefixtures("frozen_app_clock", "enforced_mode", "hub_copies")
 
 
 @pytest.fixture(autouse=True)

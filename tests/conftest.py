@@ -1035,11 +1035,28 @@ def share_link_clock_follows_report_clock(monkeypatch):
     every such link expired once the fixture date + 14 days passed (2026-10-30). The link
     clock follows the report clock; a test that sets ``share_link._now`` itself still wins.
     A link is read through ``POST /capabilities/open``, which bounds the handle by
-    the link's ``expires_at`` on ``capabilities._now``, so that clock follows the link clock."""
-    from app.services import capabilities, report_share, share_link
+    the link's ``expires_at`` on ``capabilities._now``, so that clock follows the link clock, and
+    so does the sealed copy's. A sealed report is built as of its review, on the same clock."""
+    from app.services import capabilities, outward, report_review, report_share, share_link
 
     monkeypatch.setattr(share_link, "_now", lambda: report_share._now())
     monkeypatch.setattr(capabilities, "_now", lambda: share_link._now())
+    monkeypatch.setattr(outward, "_now", lambda: share_link._now())
+    monkeypatch.setattr(report_review, "review_now", lambda: report_share._now())
+
+
+@pytest.fixture
+def hub_copies(monkeypatch):
+    """Let a condition page be shared, for the tests of what a shared page contains. Its copy
+    records no sources yet, so the refusal and the check of a copy's sources are both lifted; they
+    have their own tests in test_outward_links.py."""
+    from app.services import outward
+
+    async def eligible(*_args, **_kwargs):
+        return True
+
+    monkeypatch.setattr(outward, "refuse_hub_copy", lambda: None)
+    monkeypatch.setattr(outward, "manifest_eligible", eligible)
 
 
 class SharingProof:
