@@ -68,8 +68,6 @@ async def test_every_mint_hasher_is_admitted_off_loop(entry, mint_cases):
     "entry",
     [
         *MINT_EFFECT_ENTRIES,
-        "public_document_verify",
-        "public_report_verify",
         "public_intake_verify",
     ],
 )
@@ -97,9 +95,6 @@ PRIMITIVES = {
 #: (file, enclosing function, primitive). Only the pure primitive definitions, operations
 #: handed to ``run_kdf``/an admitted preparation, and explicit synchronous utilities.
 ALLOWED_PRIMITIVE_SITES = {
-    # Sign-in rehash / invitation proof: lambdas handed to run_kdf/_invitation_kdf.
-    ("app/api/auth.py", "login", "hash_password"),
-    ("app/api/auth.py", "verify_invitation", "hash_password"),
     # Archive: the pure derive; the admitted preparation; two sync compatibility utilities.
     ("app/export/archive_crypto.py", "_derive", "hash_secret_raw"),
     ("app/export/archive_crypto.py", "prepare_archive_key.derive", "_derive"),

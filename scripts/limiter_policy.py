@@ -1894,7 +1894,7 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         (("app.api.members.create_member_report_link", *prepared), "report"),
         (("app.api.intake.create_intake_link", *prepared), "intake"),
         (("app.api.reports.create_report_schedule", *share_hash), "schedule_create"),
-        (("app.api.reports.replace_report_schedule_password", *share_hash), "schedule_password"),
+        (("app.api.reports.replace_report_schedule_password", *share_hash), "schedule_create"),
         (
             ("app.api.data.download_archive", "app.api.data._archive_key", *archive_key),
             "archive_wrap",

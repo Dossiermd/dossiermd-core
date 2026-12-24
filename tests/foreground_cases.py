@@ -420,13 +420,8 @@ class MintCases:
         token, family_id, member_id = await _ctx(client, f"mint-{entry}-{saturated}@example.com")
         setup = await driver.setup(client, token, family_id, member_id)
         observation = MintObservation()
-        family = uuid.UUID(family_id)
         observation.expected_kdf_calls = driver.kdf_calls
-        observation.expected_family_keys = [
-            None if driver.process_only else family
-        ] * driver.kdf_calls
-        if driver.process_only:
-            observation.expected_family_keys = []
+        observation.expected_family_keys = [uuid.UUID(family_id)] * driver.kdf_calls
         self._install(observation)
         before = await self._rows()
         held: list[Any] = []
@@ -462,8 +457,6 @@ class MintDriver:
     setup: Callable[..., Awaitable[Any]]
     act: Callable[..., Awaitable[Any]]
     kdf_calls: int
-    #: Process-only admission (the family does not exist yet / is not known to the caller).
-    process_only: bool = False
 
 
 async def _no_setup(client, token, family_id, member_id):
@@ -552,12 +545,6 @@ async def _existing_schedule(client, token, family_id, member_id):
     created = await _schedule_create(client, token, family_id, member_id, template_id)
     assert created.status_code == 201, created.text
     return created.json()["id"]
-
-
-async def _schedule_password(client, token, family_id, member_id, schedule_id):
-    return await client.post(
-        f"/families/{family_id}/report-schedules/{schedule_id}/password", headers=_auth(token)
-    )
 
 
 async def _schedule_cron(client, token, family_id, member_id, schedule_id):
@@ -667,21 +654,33 @@ async def _signup(client, token, family_id, member_id, _setup):
     )
 
 
+async def _password_change(client, token, family_id, member_id, _setup):
+    return await client.post(
+        "/auth/change-password",
+        json={
+            "current_password": "correct horse battery staple",
+            "new_password": "a different long passphrase",
+        },
+        headers=_auth(token),
+    )
+
+
 MINT_DRIVEN: dict[str, MintDriver] = {
-    "document": MintDriver(_upload_document, _document_link, 1),
-    "collection": MintDriver(_make_collection, _collection_link, 1),
-    "report": MintDriver(_no_setup, _report_link, 1),
-    "intake": MintDriver(_no_setup, _intake_link, 1),
-    "schedule_create": MintDriver(_template, _schedule_create, 1),
-    "schedule_password": MintDriver(_existing_schedule, _schedule_password, 1),
+    # The device seals these and derives the share password itself: the server hashes nothing.
+    "document": MintDriver(_upload_document, _document_link, 0),
+    "collection": MintDriver(_make_collection, _collection_link, 0),
+    "report": MintDriver(_no_setup, _report_link, 0),
+    "schedule_create": MintDriver(_template, _schedule_create, 0),
     "schedule_cron": MintDriver(_existing_schedule, _schedule_cron, 0),
-    "public_document_verify": MintDriver(_protected_document_link, _verify_document, 1),
-    "public_report_verify": MintDriver(_protected_report_link, _verify_report, 1),
+    "public_document_verify": MintDriver(_protected_document_link, _verify_document, 0),
+    "public_report_verify": MintDriver(_protected_report_link, _verify_report, 0),
+    "intake": MintDriver(_no_setup, _intake_link, 1),
     "public_intake_verify": MintDriver(_protected_intake_link, _verify_intake, 1),
     "archive_wrap": MintDriver(_archive_proof, _archive_wrap, 1),
     "archive_unwrap": MintDriver(_wrapped_archive, _archive_unwrap, 1),
-    # The account password hash plus the recovery-wrap derivation for the new family.
-    "signup": MintDriver(_no_setup, _signup, 2, process_only=True),
+    # An account password never reaches the server, so there is nothing to hash.
+    "signup": MintDriver(_no_setup, _signup, 0),
+    "password_change": MintDriver(_no_setup, _password_change, 0),
 }
 
 #: Entries whose hashing is owned by another stream's accepted wrapper (auth,
@@ -691,11 +690,4 @@ MINT_INVENTORY_ONLY = tuple(entry for entry in MINT_ENTRIES if entry not in MINT
 
 
 #: Entries that create a stored row on success (saturation must create none).
-MINT_EFFECT_ENTRIES = (
-    "document",
-    "collection",
-    "report",
-    "intake",
-    "schedule_create",
-    "schedule_password",
-)
+MINT_EFFECT_ENTRIES = ("intake",)

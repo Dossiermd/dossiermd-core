@@ -42,44 +42,15 @@ def explicit_scratch_stores():
         pytest.fail(str(exc), pytrace=False)
 
 
-async def _delete_document(client, token, family_id, document_id):
-    return await client.delete(
-        f"/families/{family_id}/documents/{document_id}", headers=cases._auth(token)
-    )
-
-
-async def _delete_collection(client, token, family_id, collection_id):
-    return await client.delete(
-        f"/families/{family_id}/collections/{collection_id}", headers=cases._auth(token)
-    )
-
-
-async def _delete_schedule(client, token, family_id, schedule_id):
-    return await client.delete(
-        f"/families/{family_id}/report-schedules/{schedule_id}", headers=cases._auth(token)
-    )
-
-
-RACES = {
-    "document": (cases._upload_document, cases._document_link, _delete_document),
-    "collection": (cases._make_collection, cases._collection_link, _delete_collection),
-    "schedule_password": (
-        cases._existing_schedule,
-        cases._schedule_password,
-        _delete_schedule,
-    ),
-}
-
-
-async def _minted_links(pg_race, family_id: uuid.UUID) -> int:
-    from app.models.document import DocumentShareLink
+async def _intake_links(pg_race, family_id: uuid.UUID) -> int:
+    from app.models.intake import IntakeLink
 
     async with pg_race.observer() as session:
         return int(
             await session.scalar(
                 select(func.count())
-                .select_from(DocumentShareLink)
-                .where(DocumentShareLink.family_id == family_id)
+                .select_from(IntakeLink)
+                .where(IntakeLink.family_id == family_id)
             )
         )
 
@@ -93,17 +64,21 @@ def _alias(monkeypatch, original, replacement) -> None:
                     monkeypatch.setattr(module, key, replacement)
 
 
-@pytest.mark.parametrize("entry", sorted(RACES))
 async def test_a_parked_mint_holds_no_domain_lock_and_mints_nothing_after_retirement(
-    pg_race, pg_client, monkeypatch, entry
+    pg_race, pg_client, monkeypatch
 ):
     from app.security import passwords
 
-    setup, mint, retire = RACES[entry]
-    token, family_id, member_id = await cases._ctx(pg_client, f"mint-pg-{entry}@example.com")
-    target = await setup(pg_client, token, family_id, member_id)
+    token, family_id, _ = await cases._ctx(pg_client, "mint-pg-intake@example.com")
+    headers = cases._auth(token)
+    created = await pg_client.post(
+        f"/families/{family_id}/members",
+        json={"display_name": "Synthetic relative"},
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    member_id = created.json()["id"]
     family = uuid.UUID(family_id)
-    before = await _minted_links(pg_race, family)
 
     parked, release = threading.Event(), threading.Event()
     real_hash = passwords.hash_password
@@ -116,12 +91,19 @@ async def test_a_parked_mint_holds_no_domain_lock_and_mints_nothing_after_retire
     _alias(monkeypatch, real_hash, parked_hash)
 
     async def interleave():
-        minting = asyncio.create_task(mint(pg_client, token, family_id, member_id, target))
+        minting = asyncio.create_task(
+            cases._intake_link(pg_client, token, family_id, member_id, None)
+        )
         try:
             assert await asyncio.to_thread(parked.wait, 5)
             # The KDF is parked off-loop with no family/target lock held: the retirement
             # locks the same rows and commits while the mint waits on its hash.
-            retired = await retire(pg_client, token, family_id, target)
+            retired = await pg_client.request(
+                "DELETE",
+                f"/families/{family_id}/members/{member_id}",
+                json={"password": "correct horse battery staple"},
+                headers=headers,
+            )
             assert retired.status_code in (200, 202, 204), retired.text
         finally:
             release.set()
@@ -130,4 +112,4 @@ async def test_a_parked_mint_holds_no_domain_lock_and_mints_nothing_after_retire
     (response,) = await pg_race.run(interleave)
     # Fresh locks after preparation see the committed retirement: nothing is minted.
     assert response.status_code in (404, 409, 410), response.text
-    assert await _minted_links(pg_race, family) == before
+    assert await _intake_links(pg_race, family) == 0
