@@ -2679,6 +2679,7 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
     )
     # An Inbox attachment download decrypts and re-splits the whole
     # stored email, so it takes a per-login and a per-family budget, then one of two slots.
+    # "Try again" decrypts the email too and shares both budgets.
     from app.services.cost_admission import INBOX_PART_FAMILY_LIMIT, INBOX_PART_USER_LIMIT
 
     inbox_part = "app.api.inbox.inbox_part"
@@ -2696,14 +2697,18 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
             "closed",
             None,
             None,
-            (
+            tuple(
                 EnforcementRef(
                     "app.services.cost_admission.admit_inbox_part",
                     kind="service-call",
                     phase="handler",
-                    call_chain=(inbox_part, "app.services.cost_admission.admit_inbox_part"),
-                    regression_node="tests/test_inbox_api.py::test_inbox_part_admission",
-                ),
+                    call_chain=(handler, "app.services.cost_admission.admit_inbox_part"),
+                    regression_node=f"tests/test_inbox_api.py::{node}",
+                )
+                for handler, node in (
+                    (inbox_part, "test_inbox_part_admission"),
+                    ("app.api.inbox.retry_inbox_item", "test_inbox_retry_admission"),
+                )
             ),
         )
     definitions["inbox.part.work"] = LimiterDefinition(

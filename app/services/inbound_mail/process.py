@@ -113,6 +113,35 @@ async def load_summary(
         return decrypt_summary(cipher, msg, blob)
 
 
+async def load_matched_summary(
+    session: AsyncSession, msg: InboundMessage, *, principal: Principal, reason: str
+) -> InboundSummary:
+    """The summary as its owner opens it, each proposal linked to the appointment it is about.
+    Matching compares the words of appointments, which the worker has no key to read. Filing
+    changes only the appointment the owner's request names."""
+    summary = await load_summary(session, msg, principal=principal, reason=reason)
+    member_id = summary.suggestion_member_id or await owner_member_id(
+        session, msg.family_id, msg.owner_user_id
+    )
+    if not summary.proposals or member_id is None:
+        return summary
+    async with open_family_cipher(
+        session, msg.family_id, principal, reason="match forwarded appointments", for_write=False
+    ) as cipher:
+        matched = await match_events(
+            session,
+            cipher,
+            family_id=msg.family_id,
+            member_id=member_id,
+            proposals=[
+                Proposal(**p.model_dump(), uid_hash=summary.proposal_uid_hashes.get(p.proposal_id))
+                for p in summary.proposals
+            ],
+        )
+    summary.proposals = [_proposal_out(p) for p in matched]
+    return summary
+
+
 # --- helpers -------------------------------------------------------------------------------
 
 
@@ -257,8 +286,7 @@ async def _pause_for_policy(
         await session.rollback()
         return "superseded"
     current.status = InboundStatus.policy_paused
-    # No worker reads a paused item: its transient staging copy goes now. Resuming is a
-    # signed-in action, which queues the job with a worker ticket of its own.
+    # No worker reads a paused item: its transient staging copy goes now.
     current.worker_staging_envelope = None
     await session.commit()
     await publish_change(redis, family_id, "inbox")
@@ -309,15 +337,11 @@ async def _finish(
     owner_member = await owner_member_id(session, family_id, current.owner_user_id)
     from app.models.family_key import FamilyKey
     from app.security.boundary import CUSTODY_TNO_V3, open_public_family_cipher
-    from app.security.grant_context import peek_vault_bundle_for_family
 
     custody = await session.scalar(
         select(FamilyKey.custody_mode).where(FamilyKey.family_id == family_id)
     )
-    unlocked = peek_vault_bundle_for_family(family_id)
-    if unlocked is not None:
-        unlocked.zeroize()
-    if custody == CUSTODY_TNO_V3 and unlocked is None:
+    if custody == CUSTODY_TNO_V3:
         # Processing an outsider's mail is still the outsider's write: it counts against the
         # outsider pending-batch allowance, never the family's own.
         async with open_public_family_cipher(
@@ -533,19 +557,6 @@ async def process_inbound_message(
     if stopped is not None:
         return stopped
     proposals = _prefer_ics_proposals(proposals)[:MAX_PROPOSALS]
-    match_member = suggestion.member_id or owner_member
-    if proposals and match_member is not None:
-        async with open_family_cipher(
-            session, msg.family_id, INBOUND_PRINCIPAL, reason="match forwarded appointments"
-        ) as cipher:
-            proposals = await match_events(
-                session,
-                cipher,
-                family_id=msg.family_id,
-                member_id=match_member,
-                proposals=proposals,
-            )
-        await session.commit()
     summary = InboundSummary(
         from_address=full.from_address,
         original_from=full.original_from,
@@ -585,7 +596,7 @@ async def mark_failed(
             InboundMessage.family_id == family_id,
             InboundMessage.status.in_(_RUNNABLE),
         )
-        # "Try again" is a signed-in action with keys of its own; the staging copy is done.
+        # "Try again" is a signed-in action that stages a copy of its own; this one is done.
         .values(status=InboundStatus.failed, worker_staging_envelope=None)
     )
     return bool(cast(CursorResult[Any], changed).rowcount)

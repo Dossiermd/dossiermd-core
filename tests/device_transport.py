@@ -135,6 +135,8 @@ def hold_keys_in_tests() -> None:
     them, as they do in production."""
     from app import cli
     from app.security.grant_context import GrantRequestContext, _grant_ctx
+    from app.services import ai_queue
+    from app.services.inbound_mail import receive
     from app.worker import main as worker
 
     _grant_ctx.set(
@@ -160,7 +162,12 @@ def hold_keys_in_tests() -> None:
         for name, run in vars(cli).items()
         if inspect.iscoroutinefunction(run) and "args" in inspect.signature(run).parameters
     }
-    for module, names in ((worker, jobs), (cli, commands)):
+    for module, names in (
+        (worker, jobs),
+        (cli, commands),
+        (ai_queue, {"process_next_ai_job"}),
+        (receive, {"receive_message"}),
+    ):
         for name in names & vars(module).keys():
             setattr(module, name, without_keys(getattr(module, name)))
 

@@ -4,6 +4,7 @@ AND the owning login — a co-member (even an admin) gets 404, never another log
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import uuid
 from collections.abc import Awaitable, Callable
@@ -14,12 +15,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.log import record_audit
 from app.models.audit import AuditAction
+from app.models.family_key import FamilyKey
 from app.models.inbound_mail import OPEN_STATUSES, InboundMessage, InboundStatus
 from app.models.schedule import Notification
 from app.models.user import User
+from app.security.boundary import CUSTODY_TNO_V3
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
+from app.security.worker_ticket import ensure_sealing_key, seal_worker_staging_blob
 from app.services.ai_queue import enqueue_ai_job
+from app.services.blob_codec import compress_blob
 from app.services.blob_mutation import defer_blob_delete
 from app.services.inbound_mail.constants import KIND_INBOUND_MAIL, MAX_TRUSTED_SENDERS
 from app.services.inbound_mail.gate import inbound_eligibility, require_eligibility
@@ -89,7 +94,24 @@ async def purge_payload(
     )
 
 
-async def _enqueue(session: AsyncSession, msg: InboundMessage) -> None:
+async def _enqueue(
+    session: AsyncSession, msg: InboundMessage, principal: Principal, raw: bytes | None = None
+) -> None:
+    """Queue the email to be read again. The worker gets no family key: as on delivery, it reads
+    a copy sealed to it alone, so a private email can be read as well."""
+    custody = await session.scalar(
+        select(FamilyKey.custody_mode).where(FamilyKey.family_id == msg.family_id)
+    )
+    if custody == CUSTODY_TNO_V3:
+        email = raw or await decrypt_raw(
+            session, msg, principal=principal, reason="read forwarded email again"
+        )
+        await ensure_sealing_key()
+        msg.worker_staging_envelope = await asyncio.to_thread(
+            lambda: seal_worker_staging_blob(
+                family_id=msg.family_id, message_id=msg.id, data=compress_blob(email)
+            )
+        )
     await enqueue_ai_job(
         session,
         family_id=msg.family_id,
@@ -127,6 +149,7 @@ async def accept_item(
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Only an email from an unknown sender can be accepted"
         )
+    raw: bytes | None = None
     if always_trust:
         raw = await decrypt_raw(
             session, msg, principal=principal, reason="trust forwarded email sender"
@@ -147,7 +170,7 @@ async def accept_item(
             ) from exc
     msg.accepted_at = _now()
     msg.status = InboundStatus.received
-    await _enqueue(session, msg)
+    await _enqueue(session, msg, principal, raw)
     await record_audit(
         session,
         actor_type=principal.actor_type,
@@ -189,6 +212,7 @@ async def retry_item(
     family_id: uuid.UUID,
     user_id: uuid.UUID,
     item_id: uuid.UUID,
+    principal: Principal,
 ) -> InboundMessage:
     msg = await owned_item(
         session, family_id=family_id, user_id=user_id, item_id=item_id, lock=True
@@ -207,5 +231,5 @@ async def retry_item(
             status.HTTP_409_CONFLICT, "Only an email we couldn't read can be retried"
         )
     msg.status = InboundStatus.received
-    await _enqueue(session, msg)
+    await _enqueue(session, msg, principal)
     return msg

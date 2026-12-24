@@ -2,8 +2,8 @@
 """Email in — whose letter is this? Deterministic; no AI.
 
 Default: the address owner's own person. Another family member is suggested only on clearly
-stronger evidence from the email body and attachment text (names and dates of birth are Tier-0
-FamilyMember fields, so nothing is decrypted to score them), and the Inbox card states why.
+stronger evidence from the email body and attachment text, and the Inbox card states why. Nothing
+is decrypted to score them: where a family holds its own keys, only dates of birth count.
 The user always confirms the person when filing.
 """
 
@@ -132,7 +132,9 @@ def score_member(text: str, member: MemberRef) -> tuple[int, bool, bool]:
 
 def _reason(member: MemberRef, name_hit: bool, dob_hit: bool) -> str:
     words = member.display_name.strip().split()
-    first = words[0] if words else member.display_name
+    if not words:  # the worker can't read the names of a family that holds its own keys
+        return "Date of birth matches"
+    first = words[0]
     if name_hit and dob_hit:
         return f"Name and date of birth match {first}"
     if dob_hit:
