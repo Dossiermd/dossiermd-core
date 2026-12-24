@@ -993,6 +993,8 @@ data class MeasurementCreate(
     // Originating app under the integration (Health Connect writer: Fitbit / Samsung Health / …).
     val source_app: String? = null,
     val custom_metric: String? = null,
+    // The document this reading was read from (document review only).
+    val document_id: String? = null,
     // Replace a same-(member,metric,time) reading instead of duplicating (re-import).
     val overwrite: Boolean = false,
     val notes: String? = null,
@@ -1043,6 +1045,8 @@ data class MeasurementOut(
     val source_label: String? = null,
     // The originating app under the integration ("Fitbit", "Samsung Health"…); null otherwise.
     val source_app: String? = null,
+    // The document this reading was read from; null for every other reading.
+    val document_id: String? = null,
     val custom_metric: String? = null,
     val original_unit: String? = null,
     // TWIN: iOS ApiModelsMeasurements.swift / web types.ts. GET readers hydrate canonical fields; write receipts may omit them;
@@ -3185,6 +3189,7 @@ data class PregnancyOut(
     val active: Boolean? = null,
     val ended_on: String? = null,
     val notes: String? = null,
+    val exclude_from_processing: Boolean = false,
 )
 
 data class PregnancyCreate(
@@ -3193,6 +3198,7 @@ data class PregnancyCreate(
     val last_period_date: String? = null,
     val started_on: String? = null,
     val notes: String? = null,
+    val exclude_from_processing: Boolean? = null,
 )
 
 data class PregnancyUpdate(
@@ -3201,6 +3207,7 @@ data class PregnancyUpdate(
     val active: Boolean? = null,
     val ended_on: String? = null,
     val notes: String? = null,
+    val exclude_from_processing: Boolean? = null,
 )
 
 data class PregnancyLogOut(
@@ -3771,7 +3778,7 @@ data class WorkoutPlanCreate(
     val days: List<WorkoutPlanDayDto> = emptyList(),
 )
 
-// --- integrations (server-pulled sources, e.g. LibreView CGM) ------------
+// --- integrations (server-pulled sources, e.g. Withings) ------------
 
 data class IntegrationOut(
     val id: String,
@@ -3785,13 +3792,6 @@ data class IntegrationOut(
     val reading_count: Int = 0,
     val beta: Boolean = false,
     val unavailable: List<String>? = null,
-)
-
-data class LibreViewConnect(
-    val member_id: String,
-    val email: String,
-    val password: String,
-    val region: String? = null,
 )
 
 data class OAuthAuthorizeOut(val provider: String, val authorize_url: String)

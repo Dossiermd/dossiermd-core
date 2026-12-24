@@ -27,11 +27,11 @@ from app.deps import get_redis
 from app.main import app
 from app.models.audit import AuditAction, AuditLog
 from app.models.breakglass import BreakGlassGrant
+from tests.recording_bus import RecordingBus
 from tests.test_breakglass import _setup
 from tests.test_connected_tree_scope import _three_households
 from tests.test_disconnect_consequences import (
     _auth,
-    _Bus,
     _grant,
     _grants,
     _linked_families,
@@ -40,10 +40,12 @@ from tests.test_disconnect_consequences import (
 
 FROZEN_MSG = "this connection has ended — emergency access can only be switched off"
 
+pytestmark = pytest.mark.usefixtures("patient_hsm")
+
 
 @pytest.fixture
 def bus(client, monkeypatch):
-    b = _Bus()
+    b = RecordingBus()
     original_commit = AsyncSession.commit
 
     async def _commit(self):

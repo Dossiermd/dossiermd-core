@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { MedicalDisclaimer } from "@/components/ui/disclaimer";
+import { KeepPrivateSwitch } from "@/components/KeepPrivateSwitch";
 import { PageHeader } from "@/components/PageHeader";
 import { WriteGate } from "@/components/WriteGate";
 import { RecordDialog, useRecordDialog } from "@/components/RecordDialog";
@@ -15,7 +16,6 @@ import { BlurredPreview, LoadingScreen, PageSkeleton } from "@/components/ui/fee
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { DividedList, SectionCard } from "@/components/ui/section";
-import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
 import { useMemberRoute } from "@/lib/memberRoute";
 import { useKeepPrivateDefault } from "@/lib/useKeepPrivateDefault";
@@ -593,16 +593,12 @@ function CycleDialog({
           onChange={(e) => set({ notes: e.target.value })}
         />
       </Field>
-      <label className="flex items-start justify-between gap-3 text-sm">
-        <span>
-          <span className="font-medium text-ink-1">Keep private</span>
-          <span className="mt-0.5 block text-xs text-muted-foreground">
-            Leave this regimen out of shared reports and summaries. It stays visible to
-            you here.
-          </span>
-        </span>
-        <Switch checked={shownPrivate} onCheckedChange={(keepPrivate) => set({ keepPrivate })} disabled={!privacyReady} aria-label="Keep private" />
-      </label>
+      <KeepPrivateSwitch
+        hint="Leave this regimen out of shared reports and summaries. It stays visible to you here."
+        checked={shownPrivate}
+        onCheckedChange={(keepPrivate) => set({ keepPrivate })}
+        disabled={!privacyReady}
+      />
     </RecordDialog>
   );
 }

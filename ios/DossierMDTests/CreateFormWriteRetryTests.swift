@@ -268,6 +268,32 @@ final class CreateFormWriteRetryTests: XCTestCase {
             }) { window, repo in CreateRetryFixtures.make(spec, id: spec.ids[0], window: window, repo: repo) }
         }
     }
+    /// A new pregnancy follows the family's "Private by default"; an "off" nobody chose is left out, so
+    /// the server applies the setting as it is at save time.
+    /// TWIN: Android PregnancyActionRetryTest / web PregnancyPage.test.tsx.
+    @MainActor func testANewPregnancyFollowsTheFamilyPrivacyDefault() async throws {
+        // The session's default, whether the person flips the toggle, and what is sent.
+        for (family, flips, sent) in [(true, false, true), (nil, false, true), (false, false, nil), (true, true, false)] as [(Bool?, Bool, Bool?)] {
+            var spec = try XCTUnwrap(CreateRetryFixtures.specs.first { $0.endpoint == "/pregnancies" })
+            if flips { spec.fill += [.toggle("Keep private")] }
+            spec.view = { context in
+                let session = context.session
+                let usage = family.map { try! JSONDecoder().decode(UsageOut.self, from: Data("{\"default_private\":\($0)}".utf8)) }
+                return AnyView(PregnancyScreen(repo: context.repo, session: Session(me: session.me,
+                    activeFamilyId: session.activeFamilyId, selfMemberId: session.selfMemberId,
+                    featureFlags: session.featureFlags, role: session.role, usage: usage,
+                    flagResolution: session.flagResolution), preselectMemberId: "m"))
+            }
+            try await runCase(journey: { _, _, site in
+                site.lossAfterCommit(); try await site.submit()
+                let first = try XCTUnwrap(site.wire().first)
+                let body = try XCTUnwrap(JSONSerialization.jsonObject(with: first.body) as? [String: Any])
+                XCTAssertEqual(body["exclude_from_processing"] as? Bool, sent, "family default \(String(describing: family)), flipped \(flips)")
+                try await site.retry()
+                XCTAssertEqual(site.wire(), [first, first])
+            }) { window, repo in CreateRetryFixtures.make(spec, id: spec.ids[0], window: window, repo: repo) }
+        }
+    }
     @MainActor func testClinicalRecoversTheCommittedOriginal() async throws { try await run("clinical") }
     @MainActor func testClinicalGeneticsKeepsPrivateSubjectOnRetry() async throws {
         let spec = try XCTUnwrap(CreateRetryFixtures.specs.first { $0.ids.contains("ios/genetics-create") })
@@ -637,6 +663,26 @@ final class CreateFormWriteRetryTests: XCTestCase {
             XCTAssertEqual(repo.tokens.refreshOwner(), owner)
             try await site.retry()
             XCTAssertEqual(site.wire().first, site.wire().last)
+        }) { window, repo in CreateRetryFixtures.make(spec, id: spec.ids[0], window: window, repo: repo) }
+    }
+
+    @MainActor func testClinicalMarkGivenSendsTheChosenDate() async throws {
+        var spec = try XCTUnwrap(CreateRetryFixtures.specs.first { $0.ids.contains("ios:ios/DossierMD/Screens/ImmunizationsScreen.swift:ImmunizationsScreen:markGiven:1") })
+        spec.prepare = [.tap(spec.submit), .tap("Date given")]
+        spec.submitActions = [.tap("Record dose")]
+        try await runCase(journey: { window, _, site in
+            try await self.waitFor { self.descendant(window, UIDatePicker.self) != nil }
+            let picker = try XCTUnwrap(self.descendant(window, UIDatePicker.self))
+            XCTAssertLessThan(try XCTUnwrap(picker.maximumDate), Date().addingTimeInterval(86_400), "A future date must not be offered")
+            picker.setDate(Date(timeIntervalSince1970: 1_767_268_800), animated: false)
+            picker.sendActions(for: .valueChanged)
+            try await CreateRetryFixtures.perform([.tap("OK")], in: window)
+            XCTAssertEqual(site.wire().count, 0, "Nothing is saved before the date is confirmed")
+            site.lossAfterCommit(); try await site.submit(); try await site.retry()
+            XCTAssertEqual(site.wire().first, site.wire().last)
+            let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(site.wire().first).body) as? [String: Any])
+            XCTAssertEqual(sent["vaccine_code"] as? String, "hepb")
+            XCTAssertEqual(sent["given_on"] as? String, "2026-01-01")
         }) { window, repo in CreateRetryFixtures.make(spec, id: spec.ids[0], window: window, repo: repo) }
     }
 

@@ -23014,48 +23014,6 @@
         "title": "LegacySessionValidationOut",
         "type": "object"
       },
-      "LibreViewConnect": {
-        "description": "Configure a LibreView (LibreLinkUp) CGM pull for a person. Credentials are\nstored encrypted under the family DEK and never returned.",
-        "properties": {
-          "email": {
-            "format": "email",
-            "title": "Email",
-            "type": "string"
-          },
-          "member_id": {
-            "format": "uuid",
-            "title": "Member Id",
-            "type": "string"
-          },
-          "password": {
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Password",
-            "type": "string"
-          },
-          "region": {
-            "anyOf": [
-              {
-                "maxLength": 10,
-                "pattern": "^[a-z0-9]{2,10}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "e.g. eu, us; auto-detected if omitted",
-            "title": "Region"
-          }
-        },
-        "required": [
-          "member_id",
-          "email",
-          "password"
-        ],
-        "title": "LibreViewConnect",
-        "type": "object"
-      },
       "LinkCandidateOut": {
         "description": "A member of the *other* connected unit, offered (Tier-0 only) so the\nproposer can pick / suggest who to link to. Deliberately leaner than\nFamilyMemberOut \u2014 no cross-tenant login/photo leakage.",
         "properties": {
@@ -23137,6 +23095,20 @@
           "jobs": {
             "$ref": "#/components/schemas/JobMetrics"
           },
+          "recent_errors": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RecentError"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recent Errors"
+          },
           "redis": {
             "$ref": "#/components/schemas/RedisHealth"
           },
@@ -23147,6 +23119,10 @@
           "uptime_s": {
             "title": "Uptime S",
             "type": "number"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
           },
           "worker_age_s": {
             "anyOf": [
@@ -23172,13 +23148,15 @@
         },
         "required": [
           "role",
+          "version",
           "uptime_s",
           "http",
           "assistant",
           "jobs",
           "redis",
           "api_pool",
-          "db"
+          "db",
+          "recent_errors"
         ],
         "title": "LiveObservability",
         "type": "object"
@@ -24306,6 +24284,19 @@
             "description": "Canonical name when metric_type is 'other'.",
             "title": "Custom Metric"
           },
+          "document_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The document this reading was read from: one of the same person's. A document that no longer exists is not linked. Batch uploads ignore it.",
+            "title": "Document Id"
+          },
           "measured_at": {
             "anyOf": [
               {
@@ -24910,6 +24901,19 @@
               }
             ],
             "title": "Custom Metric"
+          },
+          "document_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The document this reading was read from. Personal access tokens get null when that document is private.",
+            "title": "Document Id"
           },
           "id": {
             "format": "uuid",
@@ -30133,6 +30137,19 @@
             ],
             "title": "Custom Metric"
           },
+          "document_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The document this reading was read from. Personal access tokens get null when that document is private.",
+            "title": "Document Id"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -31358,6 +31375,18 @@
             ],
             "title": "Due Date"
           },
+          "exclude_from_processing": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Keep private. Omitted: the family's 'Private by default' setting.",
+            "title": "Exclude From Processing"
+          },
           "last_period_date": {
             "anyOf": [
               {
@@ -31602,6 +31631,11 @@
             ],
             "title": "Ended On"
           },
+          "exclude_from_processing": {
+            "default": false,
+            "title": "Exclude From Processing",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -31685,6 +31719,17 @@
               }
             ],
             "title": "Ended On"
+          },
+          "exclude_from_processing": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exclude From Processing"
           },
           "last_period_date": {
             "anyOf": [
@@ -32602,6 +32647,74 @@
           "detail"
         ],
         "title": "RecentAuthRequiredResponse",
+        "type": "object"
+      },
+      "RecentError": {
+        "properties": {
+          "count": {
+            "default": 1,
+            "title": "Count",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "extension": {
+            "default": false,
+            "title": "Extension",
+            "type": "boolean"
+          },
+          "frames": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Frames",
+            "type": "array"
+          },
+          "last_at": {
+            "format": "date-time",
+            "title": "Last At",
+            "type": "string"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "route": {
+            "title": "Route",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "last_at",
+          "version",
+          "method",
+          "route",
+          "status",
+          "request_id"
+        ],
+        "title": "RecentError",
         "type": "object"
       },
       "RecordComparison": {
@@ -79915,69 +80028,6 @@
         ]
       }
     },
-    "/families/{family_id}/integrations/libreview": {
-      "post": {
-        "operationId": "connect_libreview_families__family_id__integrations_libreview_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "family_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Family Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "Authorization",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LibreViewConnect"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IntegrationOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Connect Libreview",
-        "tags": [
-          "integrations"
-        ]
-      }
-    },
     "/families/{family_id}/integrations/oauth/{provider}/authorize": {
       "get": {
         "description": "Start an OAuth connect: returns the vendor consent URL. The user is sent there,\nconsents, and the vendor redirects back to the web app, which posts the code to\n/complete. State is signed so the callback is bound to this family + member.",
@@ -101431,6 +101481,19 @@
                 "description": "Canonical name when metric_type is 'other'.",
                 "title": "Custom Metric"
               },
+              "document_id": {
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The document this reading was read from: one of the same person's. A document that no longer exists is not linked. Batch uploads ignore it.",
+                "title": "Document Id"
+              },
               "measured_at": {
                 "anyOf": [
                   {
@@ -101598,6 +101661,19 @@
                   }
                 ],
                 "title": "Custom Metric"
+              },
+              "document_id": {
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The document this reading was read from. Personal access tokens get null when that document is private.",
+                "title": "Document Id"
               },
               "id": {
                 "format": "uuid",

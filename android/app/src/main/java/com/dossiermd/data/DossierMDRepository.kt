@@ -3639,8 +3639,7 @@ class DossierMDRepository(
     // --- On-device CGM (LibreView) sync -------------------------------------------------------
     // The pull runs here on the device (its own IP); the LibreView password stays sealed in the
     // Keystore ([CgmCredentialStore]) and never reaches this server. Readings flow through the same
-    // /measurements/batch seam as Health Connect. This is the PRIMARY LibreView path; the
-    // server-pull connector (/integrations/libreview) remains as the web/no-companion fallback.
+    // /measurements/batch seam as Health Connect. This is the only LibreView live path.
 
     private data class IngestOutcome(val created: Int, val maxMillis: Long?)
 
@@ -3781,8 +3780,8 @@ class DossierMDRepository(
      * Deliberately goes through the same [ingestGlucose] as the LibreView pull, so minute-dedup,
      * the watermark filter, mg/dL→mmol/L and `overwrite=true` all apply unchanged — one glucose
      * stream, one dedup cursor. `source_app` is stamped by copying the finished drafts rather than
-     * by adding a parameter to `buildGlucoseDrafts`, which is a documented 1:1 port of
-     * `app/services/libreview.py` and should stay one.
+     * by adding a parameter to `buildGlucoseDrafts`, which is a 1:1 twin of iOS
+     * `Data/LibreLinkUpClient.swift` and should stay one.
      *
      * Swallows its own errors like [syncCgm]: the caller is a BroadcastReceiver with nowhere to
      * report to, and a failed flush must leave the buffer intact rather than throw.

@@ -551,7 +551,7 @@ const importing = useFormWrite<{ documentId: string; entries: { row: ReviewRow; 
       unit: r.unit.trim() || undefined,
       // Both cleared keeps the existing server-stamped meaning; the frozen body never changes on Retry.
       measured_at: r.measuredOn && r.measuredTime ? zonedIso(r.measuredOn, r.measuredTime) : undefined,
-      source: "lab_import" as const, overwrite,
+      source: "lab_import" as const, document_id: docId, overwrite,
     } })) };
     importing.correct(body); void importing.submit(body);
   }

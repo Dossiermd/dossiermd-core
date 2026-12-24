@@ -450,6 +450,7 @@ export const demoPregnancies: Pregnancy[] = [
     last_period_date: addDaysIso(today(), -120),
     due_date: addDaysIso(today(), 160),
     ended_on: null,
+    exclude_from_processing: false,
     notes: null,
   },
 ];

@@ -7,11 +7,10 @@ suite pins the contract the device relies on:
 
 * readings land as **device-sourced** ``blood_glucose`` in mmol/L, attributed to the source;
 * re-posting the overlapping window is **idempotent** — the watermark + ``overwrite`` strategy
-  that replaces the server-pull connector's minute-dedup (there is no implicit dedup on batch);
+  the phone uses (there is no implicit dedup on batch);
 * the registered source's counters bump.
 
-No CGM code runs here — this is purely the API seam, so it stays green as the client evolves. The
-server-pull connector keeps its own suite (``tests/test_integrations_libreview.py``).
+No CGM code runs here — this is purely the API seam, so it stays green as the client evolves.
 """
 
 from __future__ import annotations

@@ -50,7 +50,9 @@ export const createRetryTrackingCases = [
   }),
   createRenderedCase({ id: pid("PregnancyPage", "StartPregnancy", "createPregnancy"), group: "clinical", path: `${familyPath}/pregnancies`,
     view: () => <PregnancyPage />, reads: { [`${familyPath}/pregnancies`]: [], [`${familyPath}/cycle-logs`]: [] },
-    fill: async () => { await screen.findByLabelText("Estimated due date"); input("Estimated due date", "2027-06-08"); input("Notes (optional)", "Fictional pregnancy"); }, submit: () => click("Start tracking"),
+    fill: async () => { await screen.findByLabelText("Estimated due date"); input("Estimated due date", "2027-06-08"); input("Notes (optional)", "Fictional pregnancy");
+      // Start waits for the family's "Private by default".
+      await waitFor(() => expect((screen.getByRole("button", { name: "Start tracking" }) as HTMLButtonElement).disabled).toBe(false)); }, submit: () => click("Start tracking"),
   }),
   createRenderedCase({ id: pid("PregnancyPage", "KickCounter", "createPregnancyLog"), group: "tracking", fullReplay: false, path: `${familyPath}/pregnancy-logs`,
     view: () => <PregnancyPage />, reads: pregnancyReads,

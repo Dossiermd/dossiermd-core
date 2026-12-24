@@ -265,9 +265,9 @@ def _custom_key(name: str) -> str:
 
 
 # Only a name a PERSON typed or spoke is folded onto a stored spelling. Machine ingest
-# (device / Health Connect batches, file import, OAuth / LibreView pulls)
-# sends stable program-made names AND builds its overwrite/dedup keys from that exact
-# spelling before calling in here — rewriting it would make every re-sync miss its own
+# (device / Health Connect batches, file import, OAuth pulls) sends stable program-made
+# names AND builds its overwrite/dedup keys from that exact spelling before calling in
+# here — rewriting it would make every re-sync miss its own
 # rows and add another copy. A mirror (``origin_id`` set) copies its primary verbatim.
 _TYPED_SOURCES = frozenset({ObservationSource.manual, ObservationSource.voice})
 
@@ -515,6 +515,7 @@ async def create_measurement(
     source: ObservationSource = ObservationSource.manual,
     source_id: uuid.UUID | None = None,
     source_app: str | None = None,
+    document_id: uuid.UUID | None = None,
     custom_metric: str | None = None,
     origin_id: uuid.UUID | None = None,
     write_mode: Literal["interactive", "ingest", "archive"] = "interactive",
@@ -548,6 +549,7 @@ async def create_measurement(
         source=source,
         source_id=source_id,
         source_app=source_app,
+        document_id=document_id,
         origin_id=origin_id,
         written_by_user_id=_writer_user_id(principal, origin_id),
         value_ciphertext=b"",
@@ -1132,6 +1134,7 @@ class ChunkReading:
     source_app: str | None = None
     origin_id: None = None  # chunks never hold mirrors (excluded from compaction)
     original_unit: str | None = None
+    document_id: None = None  # only device and health_app readings are packed
 
 
 @dataclass(frozen=True, slots=True)
@@ -1160,6 +1163,7 @@ class RowReading:
     notes_ciphertext: bytes | None
     value_ciphertext: bytes
     original_unit: str | None
+    document_id: uuid.UUID | None
 
     def aad_context(self, column: str) -> bytes:
         # Byte-identical to Measurement.aad_context — the AAD binds ciphertext to the
@@ -1182,6 +1186,7 @@ _ROW_COLUMNS = (
     Measurement.notes_ciphertext,
     Measurement.value_ciphertext,
     Measurement.original_unit,
+    Measurement.document_id,
 )
 
 
@@ -1284,52 +1289,6 @@ def _readable_chunks(
         except MeasurementDataUnreadable:
             continue
     return found
-
-
-@asynccontextmanager
-async def open_chunk_reading_keys(
-    session: AsyncSession,
-    *,
-    family_id: uuid.UUID,
-    member_id: uuid.UUID,
-    start: datetime.datetime,
-    principal: Principal,
-    reason: str,
-    metric_types: set[MetricType] | None = None,
-) -> AsyncIterator[
-    tuple[list[tuple[MetricType, str | None, datetime.datetime]], FamilyCipher | None]
-]:
-    """Connector dedup's packed half; open only if Tier-0 finds overlapping chunks.
-    The caller truncates timestamps to its own precision and reuses the cipher for
-    bulk inserts, keeping dedup + ingest at one measurement boundary. A packed day that can't
-    be read has no keys to give: it stays as stored and new readings are saved beside it."""
-    if not await chunks_available(session):
-        yield [], None
-        return
-    stmt = select(MeasurementChunk).where(
-        MeasurementChunk.family_id == family_id,
-        MeasurementChunk.member_id == member_id,
-        MeasurementChunk.end_at >= start,
-    )
-    if metric_types is not None:
-        stmt = stmt.where(MeasurementChunk.metric_type.in_(metric_types))
-    if not (await session.execute(stmt.limit(1))).first():
-        yield [], None
-        return
-    async with open_family_cipher(session, family_id, principal, reason=reason) as cipher:
-        chunks = list(
-            await session.scalars(stmt.options(undefer(MeasurementChunk.payload_ciphertext)))
-        )
-        samples = await asyncio.to_thread(_readable_chunks, cipher, chunks)
-        yield (
-            [
-                (chunk.metric_type, s.custom_metric or chunk.custom_metric, s.measured_at)
-                for chunk in chunks
-                for s in samples.get(chunk.id, ())
-                if _utc_us(s.measured_at) >= _utc_us(start)
-            ],
-            cipher,
-        )
 
 
 def _custom_metric_tokens(

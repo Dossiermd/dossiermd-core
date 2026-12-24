@@ -2177,7 +2177,9 @@ async def test_join_starter_requires_name_before_minting_proof(client, invite_ca
         await session.commit()
         before = await session.scalar(select(func.count()).select_from(EmailChallenge))
     response = await client.post(
-        invite_case["path"], json=invite_case["body"], headers=await _offer(client, invite_case)
+        invite_case["path"],
+        json={**invite_case["body"], "display_name": None},
+        headers=await _offer(client, invite_case),
     )
     assert response.status_code == 422, response.text
     async with db.SessionLocal() as session:

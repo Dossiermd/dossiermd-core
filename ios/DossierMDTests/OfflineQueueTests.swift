@@ -293,11 +293,16 @@ final class OfflineQueueTests: XCTestCase {
         try await q.enqueue(entry(1)); try await q.enqueue(entry(2, kind: "journal_entry"))
         try await q.setFailure(entry(1).idempotencyKey, 422)
         try await q.acknowledge(entry(2).idempotencyKey, "sent")
-        let before = await queue().projectionSnapshot()
+        // The snapshot's order is not fixed.
+        func stored() async -> [OfflineQueue.PendingWrite] {
+            await queue().projectionSnapshot().sorted { $0.idempotencyKey < $1.idempotencyKey }
+        }
+        let before = await stored()
+        XCTAssertEqual(before.count, 2)
         for gone in [entry(1).idempotencyKey, entry(2).idempotencyKey, "never-queued"] {
             XCTAssertThrowsError(try q.enqueueNow(entry(3), replaces: gone)) { XCTAssertTrue($0 is UnsentEntryGone) }
         }
-        let after = await queue().projectionSnapshot()
+        let after = await stored()
         XCTAssertEqual(after, before)
     }
 
@@ -327,8 +332,10 @@ final class OfflineQueueTests: XCTestCase {
         let dose = OfflineQueue.PendingWrite(idempotencyKey: "key-1-aaaaaaaa", kind: "supplement_intake", familyId: "family-1",
             pathSuffix: "supplements/s1/log", bodyJson: "{}", capturedAtEpochMs: clock.wall)
         try q.holdNow([dose]); try await q.enqueue(dose)
-        let next = await q.peek(), prepared = try await q.prepareForSend(dose.idempotencyKey, clock.wall)
-        XCTAssertEqual(next, dose); XCTAssertEqual(q.openedProjection(), [dose]); XCTAssertEqual(prepared?.bodyJson, dose.bodyJson)
+        let next = await q.peek()
+        XCTAssertEqual(next, dose); XCTAssertEqual(q.openedProjection(), [dose])
+        let prepared = try await q.prepareForSend(dose.idempotencyKey, clock.wall)
+        XCTAssertEqual(prepared?.bodyJson, dose.bodyJson)
         XCTAssertFalse(q.discardHeld([dose.idempotencyKey]), "too late to undo")
         try q.holdNow([dose])
         let late = await q.peek(), count = await q.size()

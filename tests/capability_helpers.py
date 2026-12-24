@@ -65,6 +65,11 @@ class HandleStore:
             raise self.fail_get
         return self.values.get(key) if self._live(key) else None
 
+    async def getdel(self, key):  # type: ignore[no-untyped-def]
+        value = await self.get(key)
+        await self.delete(key)
+        return value
+
     async def pttl(self, key):  # type: ignore[no-untyped-def]
         if not self._live(key):
             return -2

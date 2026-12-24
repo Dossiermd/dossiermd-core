@@ -2869,16 +2869,10 @@ interface ApiService {
         @Header("Idempotency-Key") idempotencyKey: String? = null,
     ): SupplementCatalogItemOut
 
-    // --- integrations (server-pulled CGM, etc.) ---
+    // --- integrations (server-pulled sources) ---
 
     @GET("families/{familyId}/integrations")
     suspend fun integrations(@Path("familyId") familyId: String): List<IntegrationOut>
-
-    @POST("families/{familyId}/integrations/libreview")
-    suspend fun connectLibreview(
-        @Path("familyId") familyId: String,
-        @Body body: LibreViewConnect,
-    ): IntegrationOut
 
     // OAuth wearable connectors (Withings/Oura/Fitbit/Dexcom). native=true → the vendor redirects
     // to the dossiermd:// custom scheme so the connect finishes in-app.

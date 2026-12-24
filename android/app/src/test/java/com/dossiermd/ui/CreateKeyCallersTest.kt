@@ -136,7 +136,7 @@ class CreateKeyCallersTest {
         compose.renderScreen { ImmunizationsScreen(repo, testSession(), "mem-1", LocalDate.of(2026, 9, 1)) }
         compose.awaitText("Schedule details & record a dose")
         compose.onNodeWithText("Schedule details & record a dose").performClick()
-        val mark = hasContentDescription("Mark given today")
+        val mark = hasContentDescription("as given", substring = true)
         // A landed dose re-reads and re-projects the schedule, collapsing the list meanwhile, so
         // wait until the row can actually be scrolled to.
         fun tapFirstMark() {
@@ -144,6 +144,7 @@ class CreateKeyCallersTest {
                 runCatching { compose.onNode(hasScrollToIndexAction()).performScrollToNode(mark) }.isSuccess
             }
             compose.onAllNodes(mark).onFirst().performClick()
+            compose.onNode(hasText("Record dose") and hasAnyAncestor(isDialog())).performClick()
         }
         tapFirstMark()
         compose.awaitText(KEYED_WRITE_UNKNOWN)

@@ -14,7 +14,7 @@ from app.security import recovery
 from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.rotation import rotate_family_dek
-from app.services import libreview, oauth_health
+from app.services import oauth_health
 from app.services.health_import import ImportedSample
 from tests.connector_policy_support import configured_connectors  # noqa: F401
 from tests.test_connector_crypto_phases import AT, PRINCIPAL, seed_integration
@@ -22,11 +22,11 @@ from tests.test_connector_crypto_phases import AT, PRINCIPAL, seed_integration
 pytestmark = [pytest.mark.pg, pytest.mark.pg_race]
 
 
-@pytest.mark.parametrize("seam", ["oauth_fetch", "oauth_token_refresh", "libreview"])
+@pytest.mark.parametrize("seam", ["oauth_fetch", "oauth_token_refresh"])
 @pytest.mark.parametrize("change", ["rotation", "reconnect", "disabled", "deleted"])
 async def test_vendor_phase_releases_crypto_and_target_locks(pg_race, monkeypatch, seam, change):
     async with pg_race.observer() as setup:
-        integration = await seed_integration(setup, "libreview" if seam == "libreview" else "oura")
+        integration = await seed_integration(setup)
         integration_id, family_id = integration.id, integration.family_id
     prepared = await recovery.prepare_recovery_wrap(family_id) if change == "rotation" else None
     observed = False
@@ -80,21 +80,13 @@ async def test_vendor_phase_releases_crypto_and_target_locks(pg_race, monkeypatc
         async def fetch(*args, **kwargs):
             if seam != "oauth_token_refresh":
                 await preparation()
-            if seam == "libreview":
-                return [libreview.GlucoseReading(AT, 108)], "eu", "pat-1"
             return oauth_health.FetchResult(
                 [ImportedSample(MetricType.heart_rate, 66, None, "bpm", AT, None, None)], []
             )
 
         monkeypatch.setattr(oauth_health, "ensure_fresh", fresh)
         monkeypatch.setattr(oauth_health, "fetch_readings", fetch)
-        monkeypatch.setattr(libreview, "fetch_glucose", fetch)
-        sync = (
-            libreview.sync_integration
-            if seam == "libreview"
-            else oauth_health.sync_oauth_integration
-        )
-        changed = await sync(session, row, PRINCIPAL)
+        changed = await oauth_health.sync_oauth_integration(session, row, PRINCIPAL)
         await session.commit()
     assert observed
     assert changed == (1 if change == "rotation" else 0)

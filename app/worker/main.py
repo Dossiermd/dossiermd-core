@@ -78,15 +78,13 @@ from app.services.food_import import (
 )
 from app.services.import_errors import import_error_message
 from app.services.integration_registry import INTEGRATIONS, is_switched_off, sync_interval
-from app.services.integrations import (
-    provider_enabled,
-    sync_integration,
-)
+from app.services.integrations import sync_integration
 from app.services.key_change import TRIES as KEY_CHANGE_TRIES
 from app.services.key_change import KeyChangeBusy, run_key_change_job, sweep_key_changes
 from app.services.measurement import backfill_rollups, families_needing_rollups
 from app.services.measurement_compaction import compact_family, families_with_compaction_work
 from app.services.oauth_health import STATUS_DISCONTINUED, fitbit_connect_retired, sync_resources
+from app.services.oauth_health import is_enabled as provider_enabled
 from app.services.observability import capture_snapshot
 from app.services.propagation import propagate_record
 from app.services.report_schedule import send_due_report_schedules
@@ -1113,8 +1111,8 @@ async def sync_one_integration(ctx: dict[str, Any], integration_id: str) -> int:
 
 async def integrations_sync(ctx: dict[str, Any]) -> int:
     """Cron: fan out one ``sync_one_integration`` job per active *server-pull* integration
-    (LibreView CGM + the OAuth connectors: Withings/Oura/Fitbit/Dexcom), so multiple
-    workers parallelize the sweep and one slow provider can't stall the rest.
+    (the OAuth connectors: Withings/Oura/Fitbit/Dexcom/…), so multiple workers parallelize the
+    sweep and one slow provider can't stall the rest.
     ``sync_integration`` dispatches by provider; ``provider_enabled`` skips providers the
     operator hasn't configured. A row is dispatched only once its provider's interval has
     passed since its ``last_attempt_at`` (``sync_interval``: Polar 2 h, else 15 min), which is
@@ -1124,7 +1122,7 @@ async def integrations_sync(ctx: dict[str, Any]) -> int:
     providers = [
         d.key
         for d in INTEGRATIONS
-        if (d.provider is not None or d.key == "libreview")
+        if d.provider is not None
         and not is_switched_off(d.key)
         and (
             provider_enabled(d.key)

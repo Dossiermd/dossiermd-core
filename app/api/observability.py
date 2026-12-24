@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import engine, get_session
 from app.deps import CurrentAdmin, get_redis, require_admin
 from app.observability.metrics import METRICS
+from app.observability.recent_errors import RecentError, recent_errors, server_version
 from app.schemas.inbound_mail import InboundHealthOut
 from app.services.cost_admission import admit_operator_privileged
 from app.services.inbound_mail.health import inbound_health
@@ -79,6 +80,7 @@ class RedisHealth(BaseModel):
 
 class LiveObservability(BaseModel):
     role: str
+    version: str
     uptime_s: float
     http: HttpMetrics
     assistant: AssistantMetrics
@@ -88,6 +90,7 @@ class LiveObservability(BaseModel):
     worker_pool: PoolStat | None = None
     worker_age_s: float | None = None  # staleness of the worker snapshot
     db: dict[str, Any]
+    recent_errors: list[RecentError] | None  # null: they could not be read
 
 
 def _http_metrics(counters: dict[str, float], hists: dict[str, dict]) -> HttpMetrics:
@@ -179,6 +182,7 @@ async def live(
     ap = pool_stats(engine)
     return LiveObservability(
         role=snap.get("role", "api"),
+        version=server_version(),
         uptime_s=snap.get("uptime_s", 0),
         http=_http_metrics(counters, hists),
         assistant=assistant,
@@ -191,6 +195,7 @@ async def live(
         worker_pool=worker_pool,
         worker_age_s=worker_age_s,
         db=await db_health(session),
+        recent_errors=await recent_errors(redis_conn),
     )
 
 

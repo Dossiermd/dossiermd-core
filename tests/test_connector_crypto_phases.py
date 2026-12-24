@@ -14,7 +14,7 @@ from app.models.measurement import Measurement
 from app.models.user import User
 from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
-from app.services import libreview, oauth_health
+from app.services import oauth_health
 from tests.connector_policy_support import configured_connectors  # noqa: F401
 from tests.crypto_write_cases import seed_crypto_family
 
@@ -48,19 +48,14 @@ async def seed_integration(session, provider="oura"):
         credentials_ciphertext=b"",
     )
     session.add(integration)
-    bundle = (
-        {"email": "synthetic@example.com", "password": "synthetic"}
-        if provider == "libreview"
-        else {"access_token": "old", "refresh_token": "old-refresh", "expires_at": 0}
-    )
+    bundle = {"access_token": "old", "refresh_token": "old-refresh", "expires_at": 0}
     await oauth_health.store_bundle(session, integration, bundle, PRINCIPAL)
     await session.commit()
     return integration
 
 
-@pytest.mark.parametrize("provider", ["oura", "libreview"])
-async def test_vendor_calls_observe_committed_credentials_read(db_session, monkeypatch, provider):
-    integration = await seed_integration(db_session, provider)
+async def test_vendor_calls_observe_committed_credentials_read(db_session, monkeypatch):
+    integration = await seed_integration(db_session)
     observations = []
     unwraps = select(AuditLog.id).where(
         AuditLog.family_id == integration.family_id,
@@ -87,9 +82,6 @@ async def test_vendor_calls_observe_committed_credentials_read(db_session, monke
         return {**bundle, "access_token": "new", "refresh_token": "new-refresh"}
 
     async def fetch(*args, **kwargs):
-        if provider == "libreview":
-            await observe()
-            return [], "eu", "pat-1"
         # The rotated tokens are sealed and COMMITTED before the vendor pull (one more
         # attributed unwraps: the locked grant-generation check and the seal), so a pull that
         # later exhausts the key budget cannot lose them.
@@ -102,13 +94,7 @@ async def test_vendor_calls_observe_committed_credentials_read(db_session, monke
 
     monkeypatch.setattr(oauth_health, "ensure_fresh", fresh)
     monkeypatch.setattr(oauth_health, "fetch_readings", fetch)
-    monkeypatch.setattr(libreview, "fetch_glucose", fetch)
-    sync = (
-        libreview.sync_integration
-        if provider == "libreview"
-        else oauth_health.sync_oauth_integration
-    )
-    assert await sync(db_session, integration, PRINCIPAL) == 0
+    assert await oauth_health.sync_oauth_integration(db_session, integration, PRINCIPAL) == 0
     await db_session.commit()
     assert observations and all(observations), observations
     # Every later phase still observes the first committed credential read.
@@ -116,10 +102,9 @@ async def test_vendor_calls_observe_committed_credentials_read(db_session, monke
     assert integration.status == "active"
 
 
-@pytest.mark.parametrize("provider", ["oura", "libreview"])
 @pytest.mark.parametrize("change", ["disabled", "deleted", "reconnected"])
-async def test_stale_vendor_result_never_changes_a_grant(db_session, monkeypatch, provider, change):
-    integration = await seed_integration(db_session, provider)
+async def test_stale_vendor_result_never_changes_a_grant(db_session, monkeypatch, change):
+    integration = await seed_integration(db_session)
     integration_id = integration.id
 
     async def fresh(client, provider, bundle):
@@ -139,8 +124,6 @@ async def test_stale_vendor_result_never_changes_a_grant(db_session, monkeypatch
                 )
                 row.last_error = "replacement marker"
             await other.commit()
-        if provider == "libreview":
-            return [libreview.GlucoseReading(AT, 108)], "eu", "pat-1"
         from app.models.measurement import MetricType
         from app.services.health_import import ImportedSample
 
@@ -150,13 +133,7 @@ async def test_stale_vendor_result_never_changes_a_grant(db_session, monkeypatch
 
     monkeypatch.setattr(oauth_health, "ensure_fresh", fresh)
     monkeypatch.setattr(oauth_health, "fetch_readings", fetch)
-    monkeypatch.setattr(libreview, "fetch_glucose", fetch)
-    sync = (
-        libreview.sync_integration
-        if provider == "libreview"
-        else oauth_health.sync_oauth_integration
-    )
-    assert await sync(db_session, integration, PRINCIPAL) == 0
+    assert await oauth_health.sync_oauth_integration(db_session, integration, PRINCIPAL) == 0
     await db_session.commit()
     assert await db_session.scalar(select(func.count()).select_from(Measurement)) == 0
     row = await db_session.get(Integration, integration_id, populate_existing=True)
@@ -171,11 +148,8 @@ async def test_stale_vendor_result_never_changes_a_grant(db_session, monkeypatch
         }
 
 
-@pytest.mark.parametrize("provider", ["oura", "libreview"])
-async def test_disabled_direct_sync_does_not_unwrap_or_call_vendor(
-    db_session, monkeypatch, provider
-):
-    integration = await seed_integration(db_session, provider)
+async def test_disabled_direct_sync_does_not_unwrap_or_call_vendor(db_session, monkeypatch):
+    integration = await seed_integration(db_session)
     integration.status = "disabled"
     await db_session.commit()
     before = await db_session.scalar(select(func.count()).select_from(AuditLog))
@@ -186,13 +160,7 @@ async def test_disabled_direct_sync_does_not_unwrap_or_call_vendor(
         raise AssertionError("disabled grant reached vendor")
 
     monkeypatch.setattr(oauth_health, "ensure_fresh", vendor)
-    monkeypatch.setattr(libreview, "fetch_glucose", vendor)
-    sync = (
-        libreview.sync_integration
-        if provider == "libreview"
-        else oauth_health.sync_oauth_integration
-    )
-    assert await sync(db_session, integration, PRINCIPAL) == 0
+    assert await oauth_health.sync_oauth_integration(db_session, integration, PRINCIPAL) == 0
     assert not calls
     assert await db_session.scalar(select(func.count()).select_from(AuditLog)) == before
 
@@ -218,12 +186,11 @@ async def test_injected_connector_cipher_is_validated_before_lookup(db_session):
             )
 
 
-@pytest.mark.parametrize("provider", ["oura", "libreview"])
-async def test_rotation_during_vendor_pull_keeps_the_same_grant(db_session, monkeypatch, provider):
+async def test_rotation_during_vendor_pull_keeps_the_same_grant(db_session, monkeypatch):
     from app.security import recovery
     from app.security.rotation import rotate_family_dek
 
-    integration = await seed_integration(db_session, provider)
+    integration = await seed_integration(db_session)
     family_id = integration.family_id
     integration_id = integration.id
     prepared = await recovery.prepare_recovery_wrap(family_id)
@@ -235,8 +202,6 @@ async def test_rotation_during_vendor_pull_keeps_the_same_grant(db_session, monk
         async with AsyncSession(bind=db_session.bind, expire_on_commit=False) as other:
             await rotate_family_dek(other, family_id, PRINCIPAL, prepared=prepared)
             await other.commit()
-        if provider == "libreview":
-            return [libreview.GlucoseReading(AT, 108)], "eu", "pat-1"
         from app.models.measurement import MetricType
         from app.services.health_import import ImportedSample
 
@@ -246,13 +211,7 @@ async def test_rotation_during_vendor_pull_keeps_the_same_grant(db_session, monk
 
     monkeypatch.setattr(oauth_health, "ensure_fresh", fresh)
     monkeypatch.setattr(oauth_health, "fetch_readings", fetch)
-    monkeypatch.setattr(libreview, "fetch_glucose", fetch)
-    sync = (
-        libreview.sync_integration
-        if provider == "libreview"
-        else oauth_health.sync_oauth_integration
-    )
-    assert await sync(db_session, integration, PRINCIPAL) == 1
+    assert await oauth_health.sync_oauth_integration(db_session, integration, PRINCIPAL) == 1
     await db_session.commit()
     row = await db_session.get(Integration, integration_id, populate_existing=True)
     async with open_family_cipher(
@@ -333,8 +292,7 @@ async def test_inline_oauth_exchange_is_unlocked_and_rechecks_authority(
         assert await session.scalar(select(func.count()).select_from(Integration)) == 0
 
 
-@pytest.mark.parametrize("provider", ["oura", "libreview"])
-async def test_manual_sync_rechecks_the_session_after_vendor_work(client, monkeypatch, provider):
+async def test_manual_sync_rechecks_the_session_after_vendor_work(client, monkeypatch):
     import app.db as db
     from app.models.family import FamilyMember
     from app.models.user import User
@@ -348,17 +306,12 @@ async def test_manual_sync_rechecks_the_session_after_vendor_work(client, monkey
             family_id=uuid.UUID(family),
             member_id=uuid.UUID(member),
             connected_by_user_id=person.user_id,
-            provider=provider,
+            provider="oura",
             status="active",
             credentials_ciphertext=b"",
         )
         session.add(integration)
-        bundle = (
-            {"email": "synthetic@example.com", "password": "synthetic"}
-            if provider == "libreview"
-            else {"access_token": "old"}
-        )
-        await oauth_health.store_bundle(session, integration, bundle, PRINCIPAL)
+        await oauth_health.store_bundle(session, integration, {"access_token": "old"}, PRINCIPAL)
         await session.commit()
         integration_id = integration.id
 
@@ -371,13 +324,10 @@ async def test_manual_sync_rechecks_the_session_after_vendor_work(client, monkey
             user = await other.get(User, person.user_id)
             user.token_version += 1
             await other.commit()
-        if provider == "libreview":
-            return [libreview.GlucoseReading(AT, 108)], "eu", "pat-1"
         return oauth_health.FetchResult([], [])
 
     monkeypatch.setattr(oauth_health, "ensure_fresh", fresh)
     monkeypatch.setattr(oauth_health, "fetch_readings", fetch)
-    monkeypatch.setattr(libreview, "fetch_glucose", fetch)
     result = await client.post(
         f"/families/{family}/integrations/{integration_id}/sync",
         headers={"Authorization": f"Bearer {token}"},

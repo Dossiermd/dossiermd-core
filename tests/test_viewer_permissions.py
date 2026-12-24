@@ -173,7 +173,6 @@ _POLICY_REFUSALS = {
     ("post", "/families/{family_id}/immunizations"),
     ("post", "/families/{family_id}/insurance-claims"),
     ("post", "/families/{family_id}/insurance-policies"),
-    ("post", "/families/{family_id}/integrations/libreview"),
     ("post", "/families/{family_id}/integrations/oauth/{provider}/complete"),
     ("post", "/families/{family_id}/intimacy-log"),
     ("post", "/families/{family_id}/meal-photos"),

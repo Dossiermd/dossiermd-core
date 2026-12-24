@@ -1,4 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { expect, userEvent, within } from "storybook/test";
 import { demoMembers, demoPregnancies, pageParameters, withApp } from "../../.storybook/withApp";
 import { ActiveMemberProvider } from "@/providers/ActiveMemberProvider";
@@ -77,5 +79,22 @@ export const Interactive: Story = {
     await expect(
       await canvas.findByRole("button", { name: /record a kick/i }),
     ).toBeInTheDocument();
+  },
+};
+
+// Nobody is tracked yet: the start form, with its "Keep private" switch.
+export const NotTracking: Story = {
+  decorators: [
+    function NoPregnancies(Story) {
+      const qc = useQueryClient();
+      useState(() => {
+        qc.setQueryData(["pregnancies", "fam_demo", "mem_self"], completeHistoryOf([]));
+        qc.setQueryData(["cycle", "fam_demo", "mem_self"], []);
+      });
+      return <Story />;
+    },
+  ],
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole("switch", { name: "Keep private" })).toBeInTheDocument();
   },
 };

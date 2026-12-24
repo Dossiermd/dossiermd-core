@@ -40,6 +40,7 @@ from app.db import SessionLocal, engine
 from app.export.portable import ARCHIVE_TOTAL_CAP_MULTIPLIER
 from app.extensions import log_loaded_extensions, run_queue_ready
 from app.observability.middleware import AccessLogMiddleware, MetricsMiddleware
+from app.observability.recent_errors import describe
 from app.route_freeze import build_routes, freeze_routes
 from app.schemas.sessions import register_session_schemas
 from app.security import exec_guard
@@ -1020,6 +1021,7 @@ def create_app() -> FastAPI:
     async def _kms_busy(request: Request, exc: KMSBusy) -> JSONResponse:
         """A key-service refusal is a retryable 503, never a 401/403, so no client ends
         a session, wipes a vault or drops a queued capture on it."""
+        request.state.failure = describe(exc)  # what the operator's list of recent errors names
         return JSONResponse(
             status_code=503,
             content={"detail": {"code": KMS_BUSY_CODE, "message": KMS_BUSY_MESSAGE}},
@@ -1030,6 +1032,7 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(CatalogueBusy)
     async def _catalogue_busy(request: Request, exc: CatalogueBusy) -> JSONResponse:
+        request.state.failure = describe(exc)
         return JSONResponse(
             status_code=503,
             content=catalogue_busy_body(),
@@ -1040,6 +1043,7 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(ParserFailure)
     async def _parser_refusal(request: Request, exc: ParserFailure) -> JSONResponse:
+        request.state.failure = describe(exc)
         code = exc.code
         status = failure_status(code)
         headers = (
@@ -1163,6 +1167,8 @@ def create_app() -> FastAPI:
     async def retry_http_error(request: Request, exc: StarletteHTTPException) -> Response:
         if exc.status_code == 429:
             return rate_limit_response(exc)
+        if exc.status_code >= 500:
+            request.state.failure = describe(exc)
         return await http_exception_handler(request, exc)
 
     app.include_router(api_router)

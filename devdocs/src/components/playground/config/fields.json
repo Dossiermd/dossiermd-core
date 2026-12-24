@@ -172,9 +172,6 @@
   "DM_API_TOKEN_MAX_PER_USER": {
     "type": "int"
   },
-  "DM_LIBREVIEW_ENABLED": {
-    "type": "bool"
-  },
   "DM_DEXCOM_USE_SANDBOX": {
     "type": "bool"
   },

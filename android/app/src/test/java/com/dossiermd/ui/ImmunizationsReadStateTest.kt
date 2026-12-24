@@ -33,6 +33,10 @@ class ImmunizationsReadStateTest {
             ImmunizationsScreen(repo, testSession(role = role), "mem-1", day, { now })
         }
     }
+    /** The list lands and grows while its reads settle, so try until the row can be reached. */
+    private fun scrollTo(row: SemanticsMatcher) = compose.waitUntil(20_000) {
+        runCatching { compose.onNode(hasScrollToIndexAction()).performScrollToNode(row) }.isSuccess
+    }
     @Test fun pendingDosesShowRealSkeletonAndNoDerivedSchedule() {
         api.on("$base/immunizations", doses, bodyDelayMs = 1800)
         render()
@@ -105,6 +109,63 @@ class ImmunizationsReadStateTest {
         }
         compose.onNode(action).assertDoesNotExist()
     }
+    @Test fun aScheduledDoseSaysWhenItIsDueAndTheSummaryNamesTheNextOne() {
+        api.on("$base/immunizations", doses.replace("2026-08-01", "2019-01-01"))
+        render()
+        compose.awaitText("Next: Hepatitis B dose 2, due ${fmtDate("2019-02-01")}")
+        compose.onAllNodesWithText("Dose 2 · 1–2 months · due ${fmtDate("2019-02-01")}", substring = true).onFirst().assertExists()
+        compose.onNodeWithText("Schedule details & record a dose").performClick()
+        compose.awaitText("Next: Hepatitis B dose 2, due ${fmtDate("2019-02-01")}")
+        scrollTo(hasText("1–2 months · due ${fmtDate("2019-02-01")}"))
+    }
+    @Test fun withNoDateOfBirthNoDoseIsNextOrDated() {
+        api.on("$base/members", members.replace(""""birth_date":"2019-01-01",""", ""))
+        render()
+        compose.awaitText("Add this person's date of birth (on their profile) to see which vaccines are due or overdue by age.")
+        compose.onAllNodesWithText("Next:", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("· due ", substring = true).assertCountEquals(0)
+    }
+    @Test fun aRecordedDoseShowsItsProviderLotAndSite() {
+        api.on("$base/immunizations", doses.replace("}]", ""","provider":"City Clinic","lot":"A12","site":"left arm"}]"""))
+        render()
+        compose.awaitText("Schedule details & record a dose")
+        scrollTo(hasText("Dose 1 · City Clinic · lot A12 · left arm"))
+        compose.onNodeWithText("Schedule details & record a dose").performClick()
+        scrollTo(hasText("City Clinic · lot A12 · left arm"))
+    }
+    @Test fun markingADoseGivenAsksForItsDateAndSendsTheChosenOne() {
+        val path = "$base/immunizations"
+        render()
+        compose.awaitText("Schedule details & record a dose")
+        compose.onNodeWithText("Schedule details & record a dose").performClick()
+        val mark = hasContentDescription("Record Hepatitis B dose 2 as given")
+        scrollTo(mark)
+        compose.onNode(mark).performClick()
+        compose.awaitText("When was this dose given?")
+        val picker = hasContentDescription("Date given picker") and hasAnyAncestor(isDialog())
+        compose.onNode(picker).assert(hasStateDescription(fmtDate("2026-09-01")))
+        Assert.assertTrue("nothing is saved before the date is confirmed", api.requests.none { it.startsWith("POST ") })
+        compose.onNode(picker).performClick()
+        compose.onNodeWithText("Wednesday, September 2, 2026").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Change to previous month").performClick()
+        compose.onNodeWithText("Monday, August 31, 2026").performClick()
+        compose.onNodeWithText("OK").performClick()
+        compose.onNode(picker).assert(hasStateDescription(fmtDate("2026-08-31")))
+        // A refused dose opens again on the chosen date, never back on today.
+        api.onMethod(path, "POST", """{"detail":"refused"}""", statusCode = 422)
+        compose.onNode(hasText("Record dose") and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil(20_000) { api.requests.any { it.startsWith("POST ") } }
+        compose.settleFakeApi()
+        scrollTo(mark)
+        compose.onNode(mark).performClick()
+        compose.onNode(picker).assert(hasStateDescription(fmtDate("2026-08-31")))
+        api.onMethod(path, "POST", """{"id":"imm-2","member_id":"mem-1","vaccine_code":"hepb","dose_number":2,"given_on":"2026-08-31"}""", statusCode = 201)
+        compose.onNode(hasText("Record dose") and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil(20_000) { api.requests.count { it.startsWith("POST ") } == 2 }
+        val sent = com.google.gson.JsonParser.parseString(api.requestBodies.last { it.first == "POST" }.third).asJsonObject
+        Assert.assertEquals(listOf("hepb", "2", "2026-08-31"), listOf("vaccine_code", "dose_number", "given_on").map { sent[it].asString })
+        compose.onNodeWithText("When was this dose given?").assertDoesNotExist()
+    }
     @Test fun someoneWhoHasDiedShowsRecordedDosesAndNoSchedule() {
         // Born in 2019 with one dose: alive, this person has overdue vaccines.
         api.on("$base/members", members.replace("\"is_self\":true", "\"is_deceased\":true,\"deceased_on\":\"2024-01-01\""))
@@ -121,7 +182,7 @@ class ImmunizationsReadStateTest {
         compose.awaitText("Record a dose")
         nothingPlanned()
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasContentDescription("Delete Hepatitis B dose"))
-        compose.onAllNodesWithContentDescription("Mark given today").assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("as given", substring = true).assertCountEquals(0)
     }
     @Test fun skippingTheFirstRunCardShowsTheScheduleEvenWhenTheAnswerCannotBeSaved() {
         api.on("$base/immunizations", "[]")

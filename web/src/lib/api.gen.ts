@@ -5346,23 +5346,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/families/{family_id}/integrations/libreview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Connect Libreview */
-        post: operations["connect_libreview_families__family_id__integrations_libreview_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/families/{family_id}/integrations/oauth/{provider}/authorize": {
         parameters: {
             query?: never;
@@ -17936,30 +17919,6 @@ export interface components {
             detail: components["schemas"]["SessionValidationItem"][];
         };
         /**
-         * LibreViewConnect
-         * @description Configure a LibreView (LibreLinkUp) CGM pull for a person. Credentials are
-         *     stored encrypted under the family DEK and never returned.
-         */
-        LibreViewConnect: {
-            /**
-             * Email
-             * Format: email
-             */
-            email: string;
-            /**
-             * Member Id
-             * Format: uuid
-             */
-            member_id: string;
-            /** Password */
-            password: string;
-            /**
-             * Region
-             * @description e.g. eu, us; auto-detected if omitted
-             */
-            region?: string | null;
-        };
-        /**
          * LinkCandidateOut
          * @description A member of the *other* connected unit, offered (Tier-0 only) so the
          *     proposer can pick / suggest who to link to. Deliberately leaner than
@@ -17996,11 +17955,15 @@ export interface components {
             };
             http: components["schemas"]["HttpMetrics"];
             jobs: components["schemas"]["JobMetrics"];
+            /** Recent Errors */
+            recent_errors: components["schemas"]["RecentError"][] | null;
             redis: components["schemas"]["RedisHealth"];
             /** Role */
             role: string;
             /** Uptime S */
             uptime_s: number;
+            /** Version */
+            version: string;
             /** Worker Age S */
             worker_age_s?: number | null;
             worker_pool?: components["schemas"]["PoolStat"] | null;
@@ -18468,6 +18431,11 @@ export interface components {
              * @description Canonical name when metric_type is 'other'.
              */
             custom_metric?: string | null;
+            /**
+             * Document Id
+             * @description The document this reading was read from: one of the same person's. A document that no longer exists is not linked. Batch uploads ignore it.
+             */
+            document_id?: string | null;
             /** Measured At */
             measured_at?: string | null;
             /**
@@ -18707,6 +18675,11 @@ export interface components {
             canonical_version?: number | null;
             /** Custom Metric */
             custom_metric: string | null;
+            /**
+             * Document Id
+             * @description The document this reading was read from. Personal access tokens get null when that document is private.
+             */
+            document_id?: string | null;
             /**
              * Id
              * Format: uuid
@@ -20816,6 +20789,11 @@ export interface components {
             /** Custom Metric */
             custom_metric: string | null;
             /**
+             * Document Id
+             * @description The document this reading was read from. Personal access tokens get null when that document is private.
+             */
+            document_id?: string | null;
+            /**
              * Id
              * Format: uuid
              */
@@ -21293,6 +21271,11 @@ export interface components {
         PregnancyCreate: {
             /** Due Date */
             due_date?: string | null;
+            /**
+             * Exclude From Processing
+             * @description Keep private. Omitted: the family's 'Private by default' setting.
+             */
+            exclude_from_processing?: boolean | null;
             /** Last Period Date */
             last_period_date?: string | null;
             /**
@@ -21379,6 +21362,11 @@ export interface components {
             /** Ended On */
             ended_on?: string | null;
             /**
+             * Exclude From Processing
+             * @default false
+             */
+            exclude_from_processing: boolean;
+            /**
              * Id
              * Format: uuid
              */
@@ -21406,6 +21394,8 @@ export interface components {
             due_date?: string | null;
             /** Ended On */
             ended_on?: string | null;
+            /** Exclude From Processing */
+            exclude_from_processing?: boolean | null;
             /** Last Period Date */
             last_period_date?: string | null;
             /** Notes */
@@ -21800,6 +21790,41 @@ export interface components {
         /** RecentAuthRequiredResponse */
         RecentAuthRequiredResponse: {
             detail: components["schemas"]["RecentAuthRequiredDetail"];
+        };
+        /** RecentError */
+        RecentError: {
+            /**
+             * Count
+             * @default 1
+             */
+            count: number;
+            /** Error */
+            error?: string | null;
+            /**
+             * Extension
+             * @default false
+             */
+            extension: boolean;
+            /**
+             * Frames
+             * @default []
+             */
+            frames: string[];
+            /**
+             * Last At
+             * Format: date-time
+             */
+            last_at: string;
+            /** Method */
+            method: string;
+            /** Request Id */
+            request_id: string;
+            /** Route */
+            route: string;
+            /** Status */
+            status: number;
+            /** Version */
+            version: string;
         };
         /** RecordComparison */
         RecordComparison: {
@@ -45370,43 +45395,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IntegrationOut"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    connect_libreview_families__family_id__integrations_libreview_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                family_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LibreViewConnect"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["IntegrationOut"];
                 };
             };
             /** @description Validation Error */

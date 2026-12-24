@@ -992,6 +992,7 @@ def fresh_console_mail_budgets(monkeypatch, request):
 
 # Explicitly selected by data-path suites, including strict PG/Redis selection.
 # Runtime acceptance never requests this in-process transport.
+from tests.recovery_service import hsm, patient_hsm  # noqa: E402, F401
 from tests.restore_helpers import host_restore_runner  # noqa: E402, F401
 from tests.restore_prerequisites import restore_runtime  # noqa: E402, F401
 
@@ -1252,7 +1253,6 @@ def frozen_app_clock(monkeypatch):
         "app.api.assistant",
         "app.rag.structured",
         "app.services.oauth_health",
-        "app.services.libreview",
         "app.services.sleep",
         # The shared-hub reader defaults `now` to the real clock; left unfrozen, an event dated
         # on the frozen day fell outside "upcoming" the day after the fixture's date.

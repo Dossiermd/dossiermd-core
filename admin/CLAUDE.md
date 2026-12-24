@@ -68,6 +68,9 @@ is "the console stays in sync with the admin API". Backend realm + endpoint deta
   - Network keys come only from an entity panel of the same level. A key does not carry across
     `network` and `coarse`: a key from the wrong level makes a live row that refuses nobody.
   - Entity mutes start from the Detection tab only, and `summary` rows offer none.
+- **Recent errors** (`components/RecentErrors.tsx`, `lib/bugReport.ts`) turns a server error into a report for the
+  public bug form. The person sees every word before it leaves. Never add a field that could hold a URL, an error
+  message, an address or anything about a person (`app/observability/recent_errors.py` keeps none).
 - The console consumes `@dossiermd/shared` (today only `brand/BrandMark`, its logo): build
   `shared` first (`npm run build:admin` at the root does; CI and the release build have
   the step) and never hoist the workspaces — see `shared/CLAUDE.md`.

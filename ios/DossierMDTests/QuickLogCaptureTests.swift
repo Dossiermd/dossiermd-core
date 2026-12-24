@@ -663,7 +663,7 @@ final class QuickLogCaptureTests: XCTestCase {
     /// TWIN: Android aHeldTickIsSentOnceWhenItsWindowClosesAndNeverForAnotherOwner.
     func testAHeldTickIsSentOnceWhenItsWindowClosesAndNeverForAnotherOwner() async throws {
         RepoStubURLProtocol.respond { _ in .init(status: 503, contentType: "text/html", body: "<h1>Service Unavailable</h1>") }
-        let epoch = tokens.formEpoch(), body = SupplementIntakeCreate()
+        let epoch = tokens.formEpoch(), body = SupplementIntakeCreate(taken_at: "2026-10-16T08:15:00Z")
         func dose(_ key: String, _ family: String = "family-1") throws -> OfflineQueue.PendingWrite {
             OfflineQueue.PendingWrite(idempotencyKey: key, kind: "supplement_intake", familyId: family,
                 pathSuffix: "supplements/s/log", bodyJson: try captureBodyJson(body), capturedAtEpochMs: clock.wall)

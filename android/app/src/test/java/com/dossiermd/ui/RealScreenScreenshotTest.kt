@@ -280,13 +280,14 @@ class RealScreenScreenshotTest {
 
     @Test
     fun `immunisations screen in dark`() {
+        // The picture shows due dates, so its birth date and its day are fixed.
         routes = mapOf(
-            "families/$FID/members" to members,
+            "families/$FID/members" to members.replace(childDob, "2020-12-23"),
             "families/$FID/immunizations" to immunizations,
         )
         val repo = repository()
         render(theme = ThemeMode.DARK) {
-            ImmunizationsScreen(repo, session(), preselectMemberId = "mem-2")
+            ImmunizationsScreen(repo, session(), preselectMemberId = "mem-2", currentDay = LocalDate.of(2026, 12, 23))
         }
         awaitText("Schedule details & record a dose")
         capture("screen-immunisations-dark")

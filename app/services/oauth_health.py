@@ -1,8 +1,8 @@
 """OAuth2 health connectors (Shape B): Withings, Oura, Fitbit, Dexcom, Strava.
 
 The server pulls a user's *own* data from the vendor cloud over OAuth2 — inbound
-only (like the LibreView connector), but **opt-in per provider**: each is off until
-the operator registers a developer app with the vendor and sets
+only, and **opt-in per provider**: each is off until the operator registers a developer
+app with the vendor and sets
 ``DM_<PROVIDER>_CLIENT_ID`` / ``DM_<PROVIDER>_CLIENT_SECRET``. The OAuth *token
 bundle* (access + refresh token, expiry) is stored encrypted under the family DEK on
 ``Integration.credentials_ciphertext`` and decrypted only through the audited boundary;
@@ -3253,8 +3253,8 @@ def record_sync_resources(
 
 
 def sync_resources(integration: Integration, created: int) -> tuple[str, ...]:
-    """What the post-commit publisher sends after one sync of this instance. A sync path that
-    records nothing (LibreView) keeps today's rule: its return count is new measurements."""
+    """What the post-commit publisher sends after one sync of this instance. A sync that
+    recorded nothing counts as new measurements."""
     recorded = _SYNC_RESOURCES.pop(integration, None)
     if recorded is not None:
         return recorded

@@ -59,9 +59,6 @@ The map puts the server on the left, inside a dashed boundary, and each destinat
 <EgressRow part="oauth" from="api, worker" when="connect, then every 15 min" status="off" off="the provider's `CLIENT_ID` and `CLIENT_SECRET` unset" label="Wearable clouds" sub="Withings, Oura, Dexcom, Polar">
 <Datum>OAuth tokens and requests</Datum>
 </EgressRow>
-<EgressRow part="libreview" from="api, worker" when="connect, then every 15 min" status="off" off="`DM_LIBREVIEW_ENABLED=false`" label="LibreView" sub="server-side glucose pull">
-<Datum>LibreView email and password</Datum>
-</EgressRow>
 </EgressGroup>
 
 <EgressGroup label="AI">
@@ -247,20 +244,6 @@ Once an operator sets a provider's OAuth client ID and secret, people can connec
 - **Default:** off.
 - **Off switch:** leave the provider's `DM_<PROVIDER>_CLIENT_ID` and `DM_<PROVIDER>_CLIENT_SECRET` unset. Unsetting them also stops existing connections from syncing.
 - **Code:** [`exchange_code`](gh:app/services/oauth_health.py#exchange_code), [`register_polar_user`](gh:app/services/oauth_health.py#register_polar_user), [`integrations_sync`](gh:app/worker/main.py#integrations_sync)
-
-</Facts>
-
-</Detail>
-<Detail part="libreview" title="LibreView">
-
-With `DM_LIBREVIEW_ENABLED` on, a person can connect a LibreView account on the server. The server stores the account's email address and password encrypted, and signs in to LibreView's unofficial LibreLinkUp API every 15 minutes to pull glucose readings in. The Android and iOS apps do the same pull on the phone instead, so the password never reaches the server ([ADR-0027](/adr/0027-cgm-credentials-stay-on-the-phone)).
-
-<Facts>
-
-- **Sends:** the LibreView email address and password, then data requests.
-- **Default:** off.
-- **Off switch:** `DM_LIBREVIEW_ENABLED=false`, which also stops existing server-side connections from syncing.
-- **Code:** [`app/services/libreview.py`](gh:app/services/libreview.py)
 
 </Facts>
 
@@ -487,7 +470,6 @@ In the development Compose file, the `web` and `admin` containers run `npm insta
 | Your SMTP relay | recovery-hsm | a 72-hour recovery or an emergency release starts, then daily during a recovery | the account's address and the warning | off | `DM_RECOVERY_HSM_TOKEN` empty |
 | Your IMAP mailbox | worker | every minute | mailbox login; mail flows in | off | `DM_INBOUND_IMAP_HOST` empty |
 | Withings, Oura, Dexcom, Polar | api, worker | a person connects, then every 15 minutes (Polar every 2 hours) | client credentials, tokens, data requests; for Polar the person's internal identifier | off | the provider's `DM_<PROVIDER>_CLIENT_ID` and `DM_<PROVIDER>_CLIENT_SECRET` unset |
-| LibreView | api, worker | a person connects, then every 15 minutes | the LibreView email and password | off | `DM_LIBREVIEW_ENABLED=false` |
 | An outside AI provider | ai sidecar | a question, a document's second reading, a recording, a meal photo | question, conversation and excerpts; audio; a sanitised photo. Never Tier 2 | off, and no route out under Compose | `DM_AI_EXTERNAL_ENABLED=false` |
 | A vision OCR endpoint | ai sidecar | a scanned document is read | page images | off | `DM_AI_OCR_MODEL` and `DM_AI_OCR_BASE_URL` empty |
 | An AI assistant's client document | api | an assistant starts the OAuth sign-in | nothing from the installation | off | `mcp_connector` flag off for every family |

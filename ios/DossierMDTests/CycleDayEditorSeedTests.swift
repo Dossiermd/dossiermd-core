@@ -136,6 +136,7 @@ import CryptoKit
         try tokens.save(TokenPair(access_token: "synthetic-access", refresh_token: "synthetic-refresh"))
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
         let vaultRepo = DossierMDRepository(api: api, rawApi: api, tokens: tokens, vault: vault)
+        vaultRepo.sessionUserId = "u1"
         let queue = try XCTUnwrap(vaultRepo.offlineQueue())
         let capture = #"{"member_id":"m1","logged_on":"\#(cycleTodayIso())","flow":"heavy","symptoms":[],"notes":"My capture","exclude_from_processing":false,"expected_updated_at":"r0"}"#
         try await queue.enqueue(.init(idempotencyKey: "unsent-day", kind: "cycle_log", familyId: "f1", pathSuffix: "cycle-logs", bodyJson: capture, capturedAtEpochMs: RetryClock.system.wallMs()))

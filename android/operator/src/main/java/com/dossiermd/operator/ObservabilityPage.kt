@@ -93,6 +93,7 @@ private fun Live(live: LiveObservability) {
             if (fallback_rate > 0.5) Tone.CLAY else if (fallback_rate > 0) Tone.OCHRE else Tone.TEAL,
         )
     }
+    RecentErrors(live.recent_errors)
     SectionCard("Connection pools") {
         Pool("API pool", live.api_pool)
         if (live.worker_pool == null) MutedText("No worker snapshot yet (the worker writes one each minute).")

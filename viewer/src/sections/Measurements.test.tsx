@@ -182,6 +182,20 @@ it("keeps local October 10 in a seven-day Kiritimati preset ending on the final 
   expect(legendCount(container)).toBe("n = 2");
 });
 
+it("links an original reading to its document, only when this archive carries it", () => {
+  const document = FIXTURES.documents[0];
+  deliverSeries([
+    reading({ metric_type: "heart_rate", unit: "bpm", measured_at: "2026-07-20T08:00:00Z", value: 61, source: "lab_import", document_id: document.id }),
+    reading({ metric_type: "heart_rate", unit: "bpm", measured_at: "2026-07-20T09:00:00Z", value: 62, source: "lab_import", document_id: "not-in-this-archive" }),
+    reading({ metric_type: "heart_rate", unit: "bpm", measured_at: "2026-07-20T10:00:00Z", value: 63 }),
+  ]);
+  showDetail("heart_rate");
+  const links = screen.getAllByRole("link", { name: /^From / });
+  expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+    [`From ${document.filename}`, `/documents/${document.id}`],
+  ]);
+});
+
 describe("the measurements index", () => {
   it("shows one tile per series, with its latest reading", () => {
     renderSection(<MeasurementsIndex />, { route: "/measurements" });

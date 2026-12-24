@@ -138,7 +138,7 @@ When you add a new gateable feature: add its key to `KNOWN_FLAGS`, gate the nav 
 route on **both** clients, and (optionally) `require_flag` the backend endpoint.
 
 **Integrations reuse the flag engine — one admin page per registry.** External health
-integrations (Withings/Oura/Fitbit/Dexcom OAuth, LibreView CGM, Health Connect, **Samsung Health**
+integrations (Withings/Oura/Fitbit/Dexcom OAuth, LibreView CGM on the phones, Health Connect, **Samsung Health**
 (via the Health Connect bridge — `com.sec.android.app.shealth` is a HC writer, so its data rides
 the same on-device HC sync + is `source_app`-attributed "Samsung Health"; Android `SamsungHealthCard`),
 file import; WHOOP/Garmin/Apple Health registered as *planned*) are enabled/disabled — for all users, a
@@ -151,13 +151,13 @@ it, and the **Feature flags page filters `integration_*` out** so there's one ho
 clients hide a disabled integration's card (web `IntegrationsPage` + Android `IntegrationsScreen`
 gate each card on `integration_<key>`; prefix twin: `web/src/lib/integrations.ts` ↔
 `admin/src/lib/integrations.ts` ↔ registry `FLAG_PREFIX`), and the **connect endpoints enforce it**
-(`app/api/integrations.py` OAuth authorize/complete + LibreView connect → 404 when off, via
+(`app/api/integrations.py` OAuth authorize/complete → 404 when off, via
 `integration_enabled_for`). The `configured` flag on `IntegrationAdminOut` surfaces whether the
-operator's server-side prerequisites (OAuth client id/secret, `DM_LIBREVIEW_ENABLED`) are present —
+operator's server-side prerequisites (OAuth client id/secret) are present —
 distinct from the on/off flag. An available but unconfigured server-side OAuth integration
 resolves off in `GET /feature-flags` via `integration_configured`, whatever its flag row says;
 phone-only LibreView, platform sync, file import and planned integrations keep their existing
-flag resolution. OAuth and LibreView configuration refusals
+flag resolution. OAuth configuration refusals
 answer 404, never a session-ending 401/403. `beta` on `IntegrationAdminOut` (and on the patient `IntegrationOut`) is the registry's validation status, `IntegrationDef.beta`: derived on every read, never stored, never operator-editable; the console shows it as a generic Beta badge, and validating a provider flips the registry plus the web/Android/iOS `BETA_INTEGRATIONS` twins and its marketing-site card in one change. **Disabling hides the card + blocks NEW connects; already-connected
 syncs keep flowing** (the generic batch/import paths aren't gated). Audited `integration_set`.
 

@@ -1286,18 +1286,20 @@ class CreateFormWriteRetryTest {
         fill = {
             tap("Schedule details & record a dose")
             if (mark) {
-                compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasContentDescription("Mark given today"))
+                compose.onNode(hasScrollToIndexAction()).performScrollToNode(markGiven)
             } else text("Provider (optional)", "Fictional clinic")
         }, save = {
             if (mark) {
-                markGivenShown = compose.onAllNodesWithContentDescription("Mark given today").fetchSemanticsNodes().size
-                compose.onAllNodesWithContentDescription("Mark given today").onFirst().performClick()
+                markGivenShown = compose.onAllNodes(markGiven).fetchSemanticsNodes().size
+                compose.onAllNodes(markGiven).onFirst().performClick()
+                compose.onNode(hasText("Record dose") and hasAnyAncestor(isDialog())).performClick()
             } else tap("Record dose")
         }, locked = {
             // A locked dose row drops its action (ScheduleRow onMark = null); the others keep theirs.
-            if (mark) Assert.assertTrue(compose.onAllNodesWithContentDescription("Mark given today").fetchSemanticsNodes().size < markGivenShown)
+            if (mark) Assert.assertTrue(compose.onAllNodes(markGiven).fetchSemanticsNodes().size < markGivenShown)
             else locked("Provider (optional)", "Fictional clinic")
         })
+    private val markGiven = hasContentDescription("as given", substring = true)
     private var markGivenShown = 0
     private fun travelCase(medication: Boolean) = formCase(source("TravelScreen", "TravelScreen", if (medication) "addSupplement" else "createImmunization"),
         "clinical", if (medication) "supplements" else "immunizations",

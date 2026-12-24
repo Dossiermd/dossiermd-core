@@ -154,7 +154,7 @@ or address.
 | --- | --- | --- |
 | 0023 | [Wide chart windows read hourly and daily rollup buckets](/adr/0023-rollup-buckets-for-charts) | 2026-07-06 |
 | 0026 | [Old device measurements are compacted into encrypted day chunks](/adr/0026-measurement-compaction) | 2026-07-07 |
-| 0027 | [LibreView is pulled on the phone, so the password stays there](/adr/0027-cgm-credentials-stay-on-the-phone) | 2026-07-10 |
+| 0027 | [LibreView is pulled on the phone, so the password stays there](/adr/0027-cgm-credentials-stay-on-the-phone) (the server-side pull removed by [ADR-0086](/adr/0086-no-server-side-libreview)) | 2026-07-10 |
 | 0036 | [File imports are previewed, then committed](/adr/0036-two-phase-file-import) | 2026-09-08 |
 | 0037 | [Forwarded email is accepted, and treated as hostile input](/adr/0037-email-in) | 2026-10-05 |
 | 0040 | [Wearables connect directly, not through an aggregator](/adr/0040-direct-wearable-connectors) | 2026-10-07 |
@@ -165,6 +165,7 @@ or address.
 | 0056 | [Medication on-hand is derived from a ledger, never kept as a running total](/adr/0056-ledger-derived-medication-supply) | 2026-11-17 |
 | 0076 | [A day's steps or calories come from one automatic source](/adr/0076-one-source-per-day-for-totals) | 2026-12-22 |
 | 0077 | [Canonical measurement values are derived on read, not stored](/adr/0077-canonical-values-are-derived-on-read) | 2026-12-22 |
+| 0086 | [The server has no LibreView connection](/adr/0086-no-server-side-libreview) | 2026-12-23 |
 
 ### Backup, export and erasure
 
@@ -230,7 +231,7 @@ or address.
 | 0024 | [A person can leave a family with a copy of their record, and chooses what stays](/adr/0024-leaving-a-family-with-a-copy) | 2026-07-06 |
 | 0025 | [Envelope v2 with per-record subkeys, and RAG vectors are encrypted too](/adr/0025-envelope-v2-and-encrypted-vectors) | 2026-07-07 |
 | 0026 | [Old device measurements are compacted into encrypted day chunks](/adr/0026-measurement-compaction) | 2026-07-07 |
-| 0027 | [LibreView is pulled on the phone, so the password stays there](/adr/0027-cgm-credentials-stay-on-the-phone) | 2026-07-10 |
+| 0027 | [LibreView is pulled on the phone, so the password stays there](/adr/0027-cgm-credentials-stay-on-the-phone) (the server-side pull removed by [ADR-0086](/adr/0086-no-server-side-libreview)) | 2026-07-10 |
 | 0028 | [The iOS app is a SwiftUI port of the Android app, with naming parity](/adr/0028-ios-port-with-naming-parity) | 2026-07-13 |
 | 0029 | [A public /api/v1 with personal access tokens](/adr/0029-public-api-with-personal-access-tokens) | 2026-07-14 |
 | 0030 | [Release images are built once, signed by digest, and deployed by digest](/adr/0030-signed-digest-pinned-releases) | 2026-07-17 |
@@ -289,3 +290,4 @@ or address.
 | 0083 | [Server-side sessions are the only session mode](/adr/0083-server-side-sessions-only) | 2026-12-23 |
 | 0084 | [The operator app signs in with a key on the phone, paired from the console](/adr/0084-operator-app-phone-keys) | 2026-12-23 |
 | 0085 | [The quick start always runs the parser runner](/adr/0085-quick-start-runs-the-parser) | 2026-12-23 |
+| 0086 | [The server has no LibreView connection](/adr/0086-no-server-side-libreview) | 2026-12-23 |

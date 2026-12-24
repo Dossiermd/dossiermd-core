@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import datetime
-import json
 import uuid
 
 import pytest
@@ -29,42 +28,24 @@ from app.models.report import ProfileShareLink
 from app.models.schedule import Notification
 from tests.capability_client import report_content
 from tests.capability_helpers import HandleStore, link_token
+from tests.recording_bus import RecordingBus
 from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fixture
     enforced_mode,
     reviewed_template,
 )
 from tests.test_breakglass import _add_co_member, _connect, _register, _setup
-from tests.window_counter import CountsInWindow
 
-pytestmark = pytest.mark.usefixtures("enforced_mode")
+pytestmark = pytest.mark.usefixtures("enforced_mode", "patient_hsm")
 
 # Every grantee-side emergency refusal is this one 404, whatever ended access.
 REISSUE_REFUSED = "This report is unavailable."
 
 
-class _Bus(CountsInWindow):
-    """Fake redis: records every realtime publish (and, via the fixture, every commit)."""
+class _Bus(RecordingBus):
+    over_limit = False  # True: every rate-limit bucket reads as already exhausted
 
-    def __init__(self):
-        self.events, self.log = [], []
-        self.over_limit = False  # True: every rate-limit bucket reads as already exhausted
-
-    async def publish(self, channel, payload):
-        d = json.loads(payload)
-        self.events.append((d["family_id"], d["resource"]))
-        self.log.append(("publish", d["family_id"], d["resource"]))
-
-    async def incr(self, *_a, **_k):
-        return 11 if self.over_limit else 1
-
-    async def expire(self, *_a, **_k):
-        return True
-
-    def __getattr__(self, _name):
-        async def _noop(*_a, **_k):
-            return None
-
-        return _noop
+    async def eval(self, *args):
+        return 11 if self.over_limit else await super().eval(*args)
 
 
 @pytest.fixture
@@ -224,15 +205,16 @@ async def test_emergency_mint_freezes_all_connected_families_before_row_locks(cl
 
         event.listen(session.sync_session, "do_orm_execute", check_first_row_lock)
         if operation == "reissue":
-            raw = await breakglass.reissue_release(
+            out = await breakglass.reissue_sealed_release(
                 session, req=req, grant=grant, old_link=old_link, actor_user_id=actor_id
             )
         else:
-            req, raw = await breakglass.resolve_request(session, req=req)
-        assert raw and req.status == "released"
+            released = {}
+            req, _ = await breakglass.resolve_request(session, req=req, released=released)
+            out = released[req.id]
+        assert out.snapshot is not None and req.status == "released"
         await session.commit()
     assert observed
-    assert await _report_status(client, f"/report/{raw}") == 200
     new = await _tracked_link(req_id)
     assert new.sections == "records"
     if old:
@@ -273,7 +255,7 @@ async def test_unknown_only_emergency_scope_is_unavailable_not_a_500(client, ope
             old_link = await session.get(ProfileShareLink, old.id)
             actor_id = (await session.get(UnitConnection, uuid.UUID(conn_id))).responded_by_user_id
             with pytest.raises(HTTPException) as refused:
-                await breakglass.reissue_release(
+                await breakglass.reissue_sealed_release(
                     session, req=req, grant=grant, old_link=old_link, actor_user_id=actor_id
                 )
             assert (refused.value.status_code, refused.value.detail) == (
@@ -748,16 +730,19 @@ async def test_all_sections_never_covers_cycle_so_it_ends_a_link_that_had_it(cli
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("how", "terms"),
+    ("how", "terms", "reissued"),
     [
-        ("post", {"sections": ["profile", "records", "labs"], "include_private": True}),
-        ("patch", {"sections": ["profile", "records", "labs"]}),
-        ("patch", {"delay_hours": 48, "link_expires_days": 1}),
-        ("post", {"sections": ["records"], "include_private": True, "delay_hours": 12}),
-        ("patch", {"include_private": True}),
+        ("post", {"sections": ["profile", "records", "labs"], "include_private": True}, 200),
+        ("patch", {"sections": ["profile", "records", "labs"]}, 200),
+        # A new window makes new emergency keys, and the released copy opens only with the old.
+        ("patch", {"delay_hours": 48, "link_expires_days": 1}, 404),
+        ("post", {"sections": ["records"], "include_private": True, "delay_hours": 12}, 404),
+        ("patch", {"include_private": True}, 200),
     ],
 )
-async def test_widening_or_a_window_change_keeps_the_released_link(client, bus, how, terms):
+async def test_widening_or_a_window_change_keeps_the_released_link(
+    client, bus, how, terms, reissued
+):
     s = await _released(
         client, f"widen-{how}-{len(terms)}", sections=["records"], include_private=True
     )
@@ -767,7 +752,7 @@ async def test_widening_or_a_window_change_keeps_the_released_link(client, bus, 
     assert await _report_status(client, s["url"]) == 200
     assert (s["grantee_fid"], "notifications") not in bus.events, bus.events
     r = await _reissue(client, s["grantee_tok"], s["conn_id"], s["req_id"])
-    assert r.status_code == 200, r.text
+    assert r.status_code == reissued, r.text
 
 
 @pytest.mark.asyncio
@@ -822,33 +807,22 @@ async def _request_row(client, token: str, path: str, req_id: str) -> dict:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("disconnect", [False, True])
-async def test_history_shows_what_was_released_and_the_name_at_request_time(client, disconnect):
+async def test_history_shows_what_was_released(client, disconnect):
     s = await _released(client, f"history-{disconnect}", sections=["records"], include_private=True)
     if disconnect:
         r = await client.post(f"/connections/{s['conn_id']}/revoke", headers=_auth(s["owner_tok"]))
         assert r.status_code == 200, r.text
     else:  # widening keeps the link, and must not rewrite what the history says was released
         await _edit_grant(client, s, "patch", sections=["profile", "records", "labs"])
-    async with db.SessionLocal() as session:
-        member = await session.get(FamilyMember, uuid.UUID(s["owner_self"]))
-        old_name, member.display_name = member.display_name, "Renamed Later"
-        await session.commit()
-
-    grantee_path = f"/connections/{s['conn_id']}/break-glass"
-    row = await _request_row(client, s["grantee_tok"], grantee_path, s["req_id"])
-    assert (row["member_name"], row["sections"], row["include_private"]) == (
-        old_name,
-        ["records"],
-        True,
-    )
-    owner = await _request_row(
-        client, s["owner_tok"], f"/families/{s['owner_fid']}/break-glass-requests", s["req_id"]
-    )
-    assert owner["member_name"] == "Renamed Later"  # the owner's own person, live
-    assert (owner["sections"], owner["include_private"]) == (["records"], True)
+    for token, path in (
+        (s["grantee_tok"], f"/connections/{s['conn_id']}/break-glass"),
+        (s["owner_tok"], f"/families/{s['owner_fid']}/break-glass-requests"),
+    ):
+        row = await _request_row(client, token, path, s["req_id"])
+        assert (row["sections"], row["include_private"]) == (["records"], True)
     async with db.SessionLocal() as session:
         req = await session.get(BreakGlassRequest, uuid.UUID(s["req_id"]))
-        assert (req.member_name, req.sections, req.include_private) == (old_name, "records", True)
+        assert (req.sections, req.include_private) == ("records", True)
 
 
 @pytest.mark.asyncio
@@ -939,9 +913,9 @@ _DELETING = "Paused: the person is being deleted."
 def release_clock(frozen_app_clock, monkeypatch):
     """The fixed application clock (2026-11-01T12:00Z) for release and report minting."""
     from app.api import measurement
-    from app.services import breakglass, report_schedule, report_share
+    from app.services import breakglass, outward, report_schedule, report_share
 
-    for module in (breakglass, report_share, report_schedule):
+    for module in (breakglass, outward, report_share, report_schedule):
         monkeypatch.setattr(module, "datetime", measurement.datetime)
     # The handle's lifetime is bounded by the link's expiry on the same clock.
     from app.services import capabilities
@@ -1094,8 +1068,12 @@ async def _schedule_state(schedule_id: str) -> tuple[bool, str]:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("scope", ["person", "family", "login"])
-async def test_cut_cancels_unreleased_emergency_and_schedule(client, release_clock, scope, *, mail):
+async def test_cut_cancels_unreleased_emergency_and_schedule(
+    client, release_clock, hsm, scope, *, mail
+):
     world = await _release_world(client, f"l9cut-{scope}", scope, mail=mail)
+    before_the_cut = await _schedule_state(world["departing_schedule"])
+    assert before_the_cut[0] is True
     assert await _request_state(world["pending"]) == ("pending", 1)
     # The owner's review bell and the grantee's "ready" bell.
     assert (await _request_state(world["released"]))[1] == 2
@@ -1119,7 +1097,7 @@ async def test_cut_cancels_unreleased_emergency_and_schedule(client, release_clo
     assert (
         await _schedule_state(world["departing_schedule"])
         == {
-            "person": (True, ""),
+            "person": before_the_cut,
             "family": (False, _DELETING),
             "login": (False, ACCESS_PAUSED_STATUS),
         }[scope]
@@ -1143,6 +1121,7 @@ async def test_cut_cancels_unreleased_emergency_and_schedule(client, release_clo
             req = await session.get(BreakGlassRequest, uuid.UUID(req_id))
             req.veto_deadline = _ELAPSED
         await session.commit()
+    hsm[0] += 86_400  # the recovery service keeps the window on a clock of its own
     before = await _link_count()
     polled = {r["id"]: r for r in await _poll(client, world["g1_tok"], world["conn1"])}
     assert (polled[world["pending"]]["status"], polled[world["pending"]]["url"]) == (
@@ -1346,7 +1325,7 @@ async def test_grantee_refusals_never_tell_erasure_from_revocation(client, monke
     assert granted.json() == []
     polled = await _poll(client, world["g_tok"], world["conn"])
     row = {
-        "member_name": "Subject",
+        "member_name": "",  # a device-held name is never shown to the other family
         "sections": [],
         "include_private": False,
         "reason": None,

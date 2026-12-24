@@ -36,6 +36,7 @@ from app.api.v1 import (
 from app.api.v1.state import get_v1_redis
 from app.config import get_settings
 from app.mcp_patient import server as mcp_patient_server
+from app.observability.recent_errors import describe
 from app.schemas.foreground import KMS_BUSY_CODE, KMS_BUSY_MESSAGE, kms_busy_headers
 from app.security.kms import KMSBusy
 from app.services.measurement import MeasurementDataUnreadable, MeasurementReadTooLarge
@@ -83,6 +84,7 @@ async def _measurement_data_unreadable(
 @api_v1.exception_handler(KMSBusy)
 async def _kms_busy(request: Request, exc: KMSBusy) -> JSONResponse:
     """The same retryable 503 as the root app, in the v1 error envelope."""
+    request.state.failure = describe(exc)
     return JSONResponse(
         status_code=503,
         content={"error": {"code": KMS_BUSY_CODE, "message": KMS_BUSY_MESSAGE}},
@@ -132,6 +134,8 @@ async def _stable_error_shape(request: Request, exc: StarletteHTTPException) -> 
     Starlette's, so this catches both."""
     if exc.status_code == 429:
         return rate_limit_response(exc, legacy_error={})
+    if exc.status_code >= 500:
+        request.state.failure = describe(exc)
     from app.schemas.measurement_reference import MeasurementRefusalOut
 
     if isinstance(exc.detail, dict) and exc.detail.get("code") == "measurement_window_invalid":
@@ -211,6 +215,7 @@ from parser_runner.contract import ParserCode, ParserFailure, failure_status  # 
 
 @api_v1.exception_handler(ParserFailure)
 async def _parser_error_shape(request: Request, exc: ParserFailure) -> JSONResponse:
+    request.state.failure = describe(exc)
     status = failure_status(exc.code)
     headers = {"Cache-Control": "no-store"}
     if status == 503:

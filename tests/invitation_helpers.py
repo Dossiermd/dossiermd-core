@@ -79,7 +79,8 @@ async def opened_offer(client: httpx.AsyncClient, token: str) -> tuple[str, caps
     opened = await open_capability(client, "invite", token)
     assert opened.status_code == 200, opened.text
     async with db.SessionLocal() as session:
-        reference = await caps._open_invite(session, token)
+        # A graduation link also carries its transfer key ("&gk="), which the server never sees.
+        reference = await caps._open_invite(session, token.partition("&")[0])
     assert reference is not None and reference.kind == "invite_offer"
     return opened.json()["handle"], caps.offer_reference(reference)
 
