@@ -28,12 +28,13 @@ import uuid
 from collections.abc import Sequence
 from typing import Any, Literal
 
+from cryptography.exceptions import InvalidTag
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.models.schedule import CalendarEvent, EventStatus, EventType
-from app.security.envelope import FamilyCipher
+from app.security.envelope import FamilyCipher, LockedPrivateEpochError
 from app.services.ai_egress import ai_service_client
 from app.services.extract_llm import llm_second_read_enabled
 from app.services.inbound_mail.constants import AI_TEXT_MAX, MATCH_WINDOW_DAYS, MAX_PROPOSALS
@@ -258,7 +259,10 @@ async def _match_one(
     best: CalendarEvent | None = None
     best_key: tuple[int, int, str] | None = None
     for event in rows:
-        content = decrypt_event(cipher, event)
+        try:
+            content = decrypt_event(cipher, event)
+        except (InvalidTag, LockedPrivateEpochError):
+            continue  # one unreadable appointment must not keep the email from opening
         shared = len(wanted & _words(content.title, content.location))
         score = (2 if event.scheduled_for == proposal.date else 0) + min(3, shared)
         if score < MATCH_MIN_SCORE:

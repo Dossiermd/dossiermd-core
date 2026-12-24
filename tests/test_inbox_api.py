@@ -665,6 +665,9 @@ async def test_action_wake_has_deadline_and_preserves_durable_job(client, monkey
     published = []
 
     class StalledRedis:
+        async def eval(self, *_args):
+            return 1  # admitted
+
         async def enqueue_job(self, name):
             assert name == "ai_queue_wake"
             await asyncio.Event().wait()
@@ -1024,6 +1027,52 @@ async def test_inbox_part_admission(pg_client, monkeypatch):
                 app.dependency_overrides[get_redis] = previous
 
 
+@pytest.mark.pg_race
+@pytest.mark.foundation_redis
+@pytest.mark.asyncio
+async def test_inbox_retry_admission(pg_client, monkeypatch):
+    """ "Try again" decrypts the whole email, so it is charged to the attachment budgets through
+    the real route and refused before any decrypt."""
+    import os
+
+    from redis.asyncio import Redis
+
+    from app.api import inbox as inbox_api
+    from app.deps import get_redis
+    from app.main import app
+    from app.services.cost_admission import INBOX_PART_USER_LIMIT
+
+    if not os.environ.get("DM_TEST_REDIS_URL"):
+        pytest.skip("Disposable Redis not supplied (DM_TEST_REDIS_URL)")
+    ctx, msg = await _item(pg_client, monkeypatch, f"inbox-again-{uuid.uuid4().hex}@example.com")
+    url = f"/families/{ctx.unit_id}/inbox/{msg.id}/retry"
+    user_key = f"rl:inbox-part:user:{ctx.user_id}"
+    family_key = f"rl:inbox-part:family:{ctx.unit_id}"
+    previous = app.dependency_overrides.get(get_redis)
+    async with Redis.from_url(os.environ["DM_TEST_REDIS_URL"]) as redis:
+        app.dependency_overrides[get_redis] = lambda: redis
+        try:
+            # Only an email that couldn't be read can be tried again; this one was.
+            assert (await pg_client.post(url, headers=auth(ctx.token))).status_code == 409
+            assert await redis.hget(user_key, "count") == b"1"
+            assert await redis.hget(family_key, "count") == b"1"
+            await redis.hset(user_key, "count", INBOX_PART_USER_LIMIT)
+
+            async def forbidden(*_args, **_kwargs):
+                pytest.fail("work started after admission refused")
+
+            monkeypatch.setattr(inbox_api, "retry_item", forbidden)
+            refused = await pg_client.post(url, headers=auth(ctx.token))
+            assert refused.status_code == 429, refused.text
+            assert refused.headers["Retry-After"] == "60"
+        finally:
+            await redis.delete(user_key, family_key)
+            if previous is None:
+                app.dependency_overrides.pop(get_redis, None)
+            else:
+                app.dependency_overrides[get_redis] = previous
+
+
 def test_the_attachment_route_is_reviewed_with_its_executed_budgets():
     """The route policy names the two closed budgets and the work slot that run, while
     the historical debt (no read-side bound on the stored input) stays claimed."""
@@ -1051,7 +1100,8 @@ def test_the_attachment_route_is_reviewed_with_its_executed_budgets():
     }
     # The strict lane credits a real recorded admission, so the budgets name the real-Redis test.
     assert {ref.regression_node for ref in registry["inbox.part.user"].enforcement} == {
-        "tests/test_inbox_api.py::test_inbox_part_admission"
+        "tests/test_inbox_api.py::test_inbox_part_admission",
+        "tests/test_inbox_api.py::test_inbox_retry_admission",
     }
 
 

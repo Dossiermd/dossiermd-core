@@ -50,7 +50,11 @@ from app.services.inbound_mail.actions import (
 )
 from app.services.inbound_mail.constants import PENDING_CAP_PER_FAMILY
 from app.services.inbound_mail.filing import record_kinds
-from app.services.inbound_mail.process import decrypt_summary, load_summary
+from app.services.inbound_mail.process import (
+    decrypt_summary,
+    load_matched_summary,
+    load_summary,
+)
 from app.services.inbound_mail.split_sandbox import split_isolated
 from app.services.malware import MalwareScanner, get_email_in_scanner
 from app.services.processing_names import processing_name
@@ -185,7 +189,7 @@ async def inbox_item(
     msg = await owned_item(session, family_id=family_id, user_id=current.user.id, item_id=item_id)
     if msg.status in TERMINAL_STATUSES:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "item not found")
-    summary = await load_summary(
+    summary = await load_matched_summary(
         session, msg, principal=current.principal, reason="read inbox item"
     )
     base = _item_out(msg, summary)
@@ -382,7 +386,15 @@ async def retry_inbox_item(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> InboxItemOut:
-    msg = await retry_item(session, family_id=family_id, user_id=current.user.id, item_id=item_id)
+    # Sealing a fresh copy for the worker decrypts the whole email, as an attachment does.
+    await admit_inbox_part(redis, family_id, current.user_id)
+    msg = await retry_item(
+        session,
+        family_id=family_id,
+        user_id=current.user.id,
+        item_id=item_id,
+        principal=current.principal,
+    )
     await session.commit()
     await _wake(redis)
     await publish_change(redis, family_id, "inbox")

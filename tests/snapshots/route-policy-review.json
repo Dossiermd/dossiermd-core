@@ -39056,10 +39056,6 @@
         [
           "capability",
           "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
-        ],
-        [
-          "limiter",
-          "No resolvable whole-operation admission binding in current limiter_registry. No whole-operation rate/concurrency limiter is called; existing body/store deadlines, locks, paging or one-use proofs are not admission."
         ]
       ],
       "authentication": [
@@ -39083,14 +39079,16 @@
             "regression_node": ""
           }
         ],
-        "reason": "Authenticated path-family member plus owner-only failed item; exact binding eligibility is checked under the family/item lock before enqueue. A denied receipt returns 409 and cannot restart paused staging. No inline parser or closed retry admission.",
+        "reason": "Authenticated path-family member plus owner-only failed item; exact binding eligibility is checked under the family/item lock before enqueue. A denied receipt returns 409 and cannot restart paused staging. The email is decrypted once and sealed to the worker, under the closed per-login and per-family Inbox budgets.",
         "role": "member",
         "scope": null,
-        "subject_rule": "Authenticated path-family member plus owner-only failed item; exact binding eligibility is checked under the family/item lock before enqueue. A denied receipt returns 409 and cannot restart paused staging. No inline parser or closed retry admission."
+        "subject_rule": "Authenticated path-family member plus owner-only failed item; exact binding eligibility is checked under the family/item lock before enqueue. A denied receipt returns 409 and cannot restart paused staging. The email is decrypted once and sealed to the worker, under the closed per-login and per-family Inbox budgets."
       },
       "capability": null,
       "cost": [
-        "bounded-db"
+        "bounded-db",
+        "decrypt",
+        "vendor"
       ],
       "endpoint": "app.api.inbox.retry_inbox_item",
       "exposure": "public",
@@ -39121,7 +39119,10 @@
         "owner_package": "admission-general",
         "reason": "bounded-db; missing closed-admission"
       },
-      "limiter_ids": [],
+      "limiter_ids": [
+        "inbox.part.user",
+        "inbox.part.family"
+      ],
       "overlap_reasons": [],
       "payload_bounds": [],
       "realm": "patient-session",

@@ -27,10 +27,11 @@ import {
   EMAIL_IN_PROCESSING_PAUSED_NOTE,
   includedPartIds,
   initialPartChoices,
-  initialProposalChoices,
+  proposalChoices,
   nothingToFile,
   trustNote,
   type InboxItemDetail,
+  type ProposalChoice,
   type RecordDraft,
 } from "@/lib/inbox";
 import { useKeepPrivateDefault } from "@/lib/useKeepPrivateDefault";
@@ -118,7 +119,8 @@ function FilingForm({
       ? { ...part, kind: "attachment" as const }
       : part),
   ));
-  const [proposals, setProposals] = useState(() => initialProposalChoices(item.proposals));
+  const [chosenProposals, setChosenProposals] = useState<Record<string, ProposalChoice>>({});
+  const proposals = proposalChoices(item.proposals, chosenProposals);
   const [records, setRecords] = useState<RecordDraft[]>([]);
 
   const partOrder = item.parts.map((p) => p.part_id);
@@ -241,7 +243,7 @@ function FilingForm({
                   proposal={p}
                   choice={effectivePrivate ? { ...proposals[p.proposal_id], action: "skip" } : proposals[p.proposal_id]}
                   disabled={effectivePrivate}
-                  onChange={(c) => setProposals((prev) => ({ ...prev, [p.proposal_id]: c }))}
+                  onChange={(c) => setChosenProposals((prev) => ({ ...prev, [p.proposal_id]: c }))}
                 />
               ))}
             </div>

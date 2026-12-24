@@ -301,7 +301,9 @@ def _extension_tables() -> list[str]:
 
 def _is_closed_family_read(request) -> bool:
     """The combined record → documents reverse read admits through a closed store (GET only), as does the
-    per-series newest and index reads."""
+    per-series newest and index reads, and reading a forwarded email again."""
+    if "/inbox/" in request.url.path and request.url.path.endswith("/retry"):
+        return True
     return request.method == "GET" and (
         request.url.path.endswith(
             ("/document-links", "/measurements/latest", "/measurements/index")

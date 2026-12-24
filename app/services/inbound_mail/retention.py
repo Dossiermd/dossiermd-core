@@ -39,8 +39,9 @@ async def clear_stale_staging(
     The terminal paths clear the envelope themselves; this is the sweep for whatever ended
     another way (a superseded claim, a crash between phases): an item no worker is reading
     any more, or an envelope past ``INBOUND_STAGING_TTL_SECONDS`` — its worker epoch key is
-    gone, so it opens nothing. The durable copy (``raw_ciphertext`` under ``pub_vault``) is
-    untouched. Caller commits.
+    gone, so it opens nothing. Its age counts from the item's last change, because an email
+    accepted or retried days after it arrived is sealed again then. The durable copy
+    (``raw_ciphertext`` under ``pub_vault``) is untouched. Caller commits.
     """
     from sqlalchemy import update
 
@@ -54,7 +55,7 @@ async def clear_stale_staging(
             InboundMessage.worker_staging_envelope.is_not(None),
             or_(
                 InboundMessage.status.not_in((InboundStatus.received, InboundStatus.processing)),
-                InboundMessage.received_at < expired,
+                InboundMessage.updated_at < expired,
             ),
         )
         .values(worker_staging_envelope=None)

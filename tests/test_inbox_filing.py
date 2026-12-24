@@ -315,7 +315,9 @@ async def test_a_cancellation_cancels_the_matched_event(client, monkeypatch):
         ctx,
         second,
         keep_email=False,
-        appointments=[{"proposal_id": proposal["proposal_id"], "action": "cancel"}],
+        appointments=[
+            {"proposal_id": proposal["proposal_id"], "action": "cancel", "event_id": event_id}
+        ],
     )
     assert resp.status_code == 200, resp.text
     async with _db.SessionLocal() as session:

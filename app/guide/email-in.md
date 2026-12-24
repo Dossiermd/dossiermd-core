@@ -149,7 +149,8 @@ Forward-to-ingest: each login gets a private address; forwarded mail waits in an
      every response; this is configuration, not health. Direct uploads keep `get_scanner()`.
      Scanner/extractor names are opaque, extension-preserving processing names, never display names.
   4. `person_match.py` suggests a person deterministically: name, date of birth and labels, never
-     AI. The default is the owner's own person.
+     AI. The default is the owner's own person. The worker can't read the names of a family that
+     holds its own keys, so there only a date of birth suggests someone else.
   5. `ics.py` and `appointments.py` propose events (`POST /extract-appointments` on the sidecar,
      same gate as the LLM second read).
      Without an account timezone, AI proposal times remain as written with `tz=None`.
@@ -162,12 +163,15 @@ Forward-to-ingest: each login gets a private address; forwarded mail waits in an
      date/time as an ICS proposal are dropped (including all-day); the ICS UID/provenance wins.
      Proposals match existing events by UID hash, else by date
      and title/location overlap; both paths are scoped to the suggested person and ±60 days.
+     Matching reads appointments, so it happens when the owner opens the item, never in the
+     worker (`load_matched_summary`); filing changes only the `event_id` the request names.
   6. The regex lab extractor counts hint values only.
   7. Encrypt the summary; finalisation re-locks/re-reads the item and its job claim so it cannot
      resurrect discarded, expired or account-closed mail.
 - **Inbox API** (`app/api/inbox.py`, `inbox_filing.py`, member role or higher):
   Authenticated owned history and normal filing/discard stay available while receiving is off;
-  accept/retry work still requires the current processor/consent gate.
+  accept/retry work still requires the current processor/consent gate. Both seal a fresh copy of
+  the email to the worker, which reads it as it reads a new delivery and never gets a family key.
   - Only the **owning login** sees an item, never family admins, until it is filed.
   - `POST …/file` has three phases: (1) family → item locks, validate/load/decrypt raw,
     commit read audits to release locks; (2) split, scan and prepare unlocked under the

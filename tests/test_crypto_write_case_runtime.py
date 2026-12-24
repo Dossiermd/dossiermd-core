@@ -1,5 +1,6 @@
 """Exercise each declared writer against real services; SQLite is no lock proof."""
 
+import inspect
 import sys
 from dataclasses import replace
 
@@ -55,7 +56,7 @@ async def test_inbound_store_adapter_uses_receiver_preflush_lock(db_session, mon
     acquisitions = []
 
     async def observe_lock(session, family_id, **kwargs):
-        assert sys._getframe(1).f_code is receive.receive_message.__code__
+        assert sys._getframe(1).f_code is inspect.unwrap(receive.receive_message).__code__
         acquisitions.append(family_id)
         return await real_lock(session, family_id, **kwargs)
 
