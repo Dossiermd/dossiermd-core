@@ -479,7 +479,7 @@ private struct PoliciesTab: View {
         }
         .toast(message: $toast)
         .onChange(of: fid) { _, _ in reminderWrites.removeAll() }
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in reminderWrites.removeAll() }
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in reminderWrites.removeAll() }
         // TWIN: web separate create/edit instances / Android owner-only CreateFormMemory.
         .background {
             PolicyDialog(

@@ -144,7 +144,7 @@ final class CreateSubmitStoreTests: XCTestCase {
         let (frozen, attempt) = try begin(store, owner("a"))
         store.settle(frozen, attempt: attempt, lost)
         store.hideSubject(owner("a"))
-        NotificationCenter.default.post(name: TokenStore.sessionBoundaryChanged, object: nil)
+        NotificationCenter.default.post(name: TokenStore.formBoundaryChanged, object: nil)
         let drained = expectation(description: "main queue drained")
         DispatchQueue.main.async { drained.fulfill() }
         wait(for: [drained], timeout: 2)
@@ -160,7 +160,7 @@ final class CreateSubmitStoreTests: XCTestCase {
         memory.dayRows["row"] = [DayRowDraft(id: "r1", time: "08:00", value: "71")]
         let posted = DispatchSemaphore(value: 0)
         DispatchQueue.global().async {
-            NotificationCenter.default.post(name: TokenStore.sessionBoundaryChanged, object: nil)
+            NotificationCenter.default.post(name: TokenStore.formBoundaryChanged, object: nil)
             posted.signal()
         }
         XCTAssertEqual(posted.wait(timeout: .now() + 5), .success, "the boundary waited for the main thread")

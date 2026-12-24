@@ -25,8 +25,8 @@ struct FormActionMessage: View {
                     Text(blockedReason)
                         .font(.footnote)
                         .foregroundStyle(Color.brandMutedFg)
-                        .onAppear { AccessibilityNotification.Announcement(blockedReason).post() }
-                        .onChange(of: blockedReason) { _, message in AccessibilityNotification.Announcement(message).post() }
+                        .onAppear { announce(blockedReason) }
+                        .onChange(of: blockedReason) { _, message in announce(message) }
                 }
                 if let onRetry { Button(retryLabel, action: onRetry).disabled(!retryEnabled).frame(minHeight: 44) }
                 if onStartNewAfterReview != nil {

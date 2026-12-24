@@ -113,7 +113,7 @@ struct RecordOnsetFields: View {
             if let message = onsetError(state) {
                 WriteErrorText(message: message)
                     .accessibilityAddTraits(.updatesFrequently)
-                    .onAppear { AccessibilityNotification.Announcement(message).post() }
+                    .onAppear { announce(message) }
             }
         }
     }

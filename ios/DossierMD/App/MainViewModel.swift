@@ -228,10 +228,18 @@ final class MainViewModel: ObservableObject {
     /// armed, or after the idle timeout). When true, AppRoot shows the lock screen.
     @Published private(set) var locked = false {
         didSet {
-            if locked { LocalPHI.clearDocuments() }
+            if locked { LocalPHI.clearDocuments() } else { lockedOverShell = false }
             reconcileRecovery()
+            lockCovers.allObjects.forEach { $0.sync() }
         }
     }
+    /// The lock covers signed-in screens. False on a cold start behind the lock.
+    @Published private(set) var lockedOverShell = false
+    /// Whether those screens stay in memory under it: not from the moment a duress PIN or "Use
+    /// password instead" starts ending the session. TWIN: Android `keepsShellBehindLock`.
+    var keepsShellBehindLock: Bool { lockedOverShell && !sessionEnding }
+    /// One for each window of the app (App/AppLockCover.swift).
+    let lockCovers = NSHashTable<AppLockCoverAnchor>.weakObjects()
     @Published private(set) var biometricEnabled = false
     var appLockEnabled: Bool { repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled() }
     @Published private(set) var biometricCapability: AppLock.Capability = .NO_HARDWARE
@@ -344,13 +352,13 @@ final class MainViewModel: ObservableObject {
         if !adopted, repo.tokens.requiresRefreshSignIn() { showRefreshSignIn() }
         return adopted
     }
-    @Published private var foreground = false
+    @Published private(set) var foreground = false
     /// Launcher shortcuts are labelled with condition names, so with an app lock armed they are
     /// published only while the app is unlocked and in front. DossierMDApp keys its shortcut
     /// task on it, which rebuilds them after the unlock or the return.
     /// TWIN: Android ui/MainViewModel.kt `launcherShortcutsAllowed`.
     var launcherShortcutsAllowed: Bool { !locked && (foreground || !appLockEnabled) }
-    private var sessionEnding = false {
+    @Published private var sessionEnding = false {
         didSet {
             if sessionEnding {
                 unlockLifecycle.lock()
@@ -489,6 +497,8 @@ final class MainViewModel: ObservableObject {
             guard let self, self.repo.tokens.displayGeneration() == generation else { return }
             self.sessionEnding = false
             self.auth = .Loading
+            self.lockedOverShell = false // Nothing is open behind the lock any more.
+            self.lockCovers.allObjects.forEach { $0.sync() }
             self.unlocking = false
             self.restoreError = "Couldn't restore your session. Try again."
             if self.locked { self.lockError = self.restoreError }
@@ -638,7 +648,7 @@ final class MainViewModel: ObservableObject {
 
     func settingsOwnerKey(family: Bool = false) -> String {
         guard !sessionEnding, case .LoggedIn(let session) = auth else { return "retired:\(repo.tokens.displayGeneration())" }
-        return "\(session.me.id):\(repo.tokens.displayGeneration()):\(family ? session.activeFamilyId : "account")"
+        return "\(session.me.id):\(repo.tokens.formEpoch()):\(family ? session.activeFamilyId : "account")"
     }
     private func freshSettingsProfile(_ owner: String, confirmFeatureFlags: Bool = false) async throws -> Me {
         for _ in 0..<2 {
@@ -941,8 +951,9 @@ final class MainViewModel: ObservableObject {
     }
 
     /// Current accepted owner for foreground callbacks. Loading/logout never borrow an old Session.
+    /// The screens an app lock covers keep theirs, or they would close behind it.
     func currentFeatureSession() -> Session? {
-        guard case .LoggedIn(let session) = auth, !sessionEnding, !locked else { return nil }
+        guard case .LoggedIn(let session) = auth, !sessionEnding, !locked || lockedOverShell else { return nil }
         return session
     }
 
@@ -1159,6 +1170,7 @@ final class MainViewModel: ObservableObject {
         }
         guard await credentialsUsable() else { return outcome }
         // A warm re-lock (idle timeout) still holds the session — nothing to fetch.
+        let warm = lockedOverShell
         if case .LoggedIn = auth {} else {
             var live: Session?
             // When the token mint already failed for network reasons, skip the session fetch
@@ -1220,6 +1232,8 @@ final class MainViewModel: ObservableObject {
         refreshPrivacyState()
         // Keys are usable again: a replay that stopped on a 428 for them runs now.
         repo.onVaultUnlocked()
+        // The screens that waited behind the lock read again, and show what they had meanwhile.
+        if warm { OfflineState.shared.refreshAfterUnlock() }
         // A warm unlock normally needs no /me read, but an accepted leave still needs adoption.
         if leaveSessionFamilyId != nil { refreshAfterLeave() } else { refreshAccessIfMissing() }
         return outcome
@@ -1785,10 +1799,15 @@ final class MainViewModel: ObservableObject {
                 let epoch = reminderLifecycleEpoch
                 await awaitReminderTeardown()
                 guard epoch == reminderLifecycleEpoch else { return }
+                // Where a notification, the add button or a connector left off belongs to the real
+                // account: the decoy must not open it.
+                PendingNav.shared.route = nil
+                PendingAdd.shared.target = nil
+                PendingOAuth.shared.clear()
+                auth = .LoggedOut
                 locked = false
                 pinError = nil
                 unlocking = false
-                auth = .LoggedOut
             case .REAL:
                 guard let plaintext = payload.map({ String(decoding: $0, as: UTF8.self) }) else {
                     pinError = "Unlock failed, please try again."
@@ -1860,6 +1879,8 @@ final class MainViewModel: ObservableObject {
         repo.tokens.clearMemory()
         unlocking = false // start each lock from a clean state so the prompt/button work
         pinError = nil
+        // An open reset link stands in front of everything, so no screens are up to come back to.
+        if !locked, PendingReset.shared.link == nil, case .LoggedIn = auth { lockedOverShell = true }
         locked = true
         // Condition-named launcher shortcuts go with the lock; back only after the unlock.
         HubLauncherShortcuts.removeLabels()
@@ -1961,9 +1982,9 @@ final class MainViewModel: ObservableObject {
         // TokenStore retirement already cleared the shade, including headless rejection.
         biometricEnabled = false
         pinLockEnabled = false
+        auth = .LoggedOut
         locked = false
         unlocking = false
-        auth = .LoggedOut
         sessionEnding = false
         return true
     }
@@ -2625,7 +2646,7 @@ final class MainViewModel: ObservableObject {
             // uploader can open the file while it is still being virus-checked. Before the message:
             // the Documents list re-reads when it changes, and must find the copy already there.
             // Never after this login ended: sign-out cleared these copies.
-            if !sessionEnding, repo.tokens.displayGeneration() == claim.owner.epoch,
+            if !sessionEnding, repo.tokens.formEpoch() == claim.owner.epoch,
                keepsLocalCopy(part.filename, docs, passwordSent: !password.isEmpty, contentType: part.contentType) {
                 PendingUploads.shared.put(docs[0].id, bytes: part.bytes, contentType: docs[0].content_type)
             }
@@ -2720,7 +2741,7 @@ final class MainViewModel: ObservableObject {
 
     private func uploadOwner(_ session: Session) -> UploadUiOwner {
         UploadUiOwner(accountId: session.me.id, familyId: session.activeFamilyId, selfMemberId: session.selfMemberId,
-                      role: session.role, editable: canEdit(session), epoch: repo.tokens.displayGeneration())
+                      role: session.role, editable: canEdit(session), epoch: repo.tokens.formEpoch())
     }
 
     /// Who an upload sheet belongs to, taken when it opens and frozen into its attempt.

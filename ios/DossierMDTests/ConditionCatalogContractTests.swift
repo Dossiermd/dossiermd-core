@@ -155,7 +155,7 @@ final class ConditionCatalogContractTests: XCTestCase {
         let source = try dialogSource()
         XCTAssertTrue(source.contains(".accessibilityLabel(\"Coding status\")"))
         XCTAssertTrue(source.contains(".accessibilityValue(codingStatus)"))
-        XCTAssertTrue(source.contains(".onChange(of: codingStatus) { _, new in AccessibilityNotification.Announcement(new).post() }"))
+        XCTAssertTrue(source.contains(".onChange(of: codingStatus) { _, new in announce(new) }"))
         XCTAssertTrue(source.contains("currentSelection.codeFor(preferredTaxonomy)"))
         XCTAssertTrue(source.contains("currentSelection.alternatives(catalog, taxonomy: preferredTaxonomy, retained: retainCode ? existing : nil)"),
                       "An exact canonical query must remain selectable until chosen")

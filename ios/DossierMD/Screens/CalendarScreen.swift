@@ -584,7 +584,7 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
         .onChange(of: fid) { _, _ in
             detail = nil; actionWrites.removeAll(); detailDrafts.removeAll(); capturedEvents.removeAll()
         }
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             detail = nil; actionWrites.removeAll(); detailDrafts.removeAll(); capturedEvents.removeAll()
         }
         .background {

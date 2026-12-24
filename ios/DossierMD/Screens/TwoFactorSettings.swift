@@ -12,7 +12,7 @@ func twofaEnableError(_ error: Error) -> String {
     if let message = authErrorMessage(error) { return message }
     if let notSaved = error as? ChangeNotSaved { return notSaved.message }
     if formWriteOutcomeUnknown(error) { return UNCONFIRMED_WRITE_MESSAGE }
-    if error is KnownOfflineError { return OFFLINE_WRITE_MESSAGE }
+    if error is KnownOfflineError { return isAppLocked(error) ? APP_LOCKED_WRITE_MESSAGE : OFFLINE_WRITE_MESSAGE }
     if let http = error as? ApiError {
         if http.status == 422 {
             return "Enter your current password and the 6-digit code from your app."
@@ -27,7 +27,7 @@ func twofaDisableError(_ error: Error) -> String {
     if let message = authErrorMessage(error) { return message }
     if let notSaved = error as? ChangeNotSaved { return notSaved.message }
     if formWriteOutcomeUnknown(error) { return UNCONFIRMED_WRITE_MESSAGE }
-    if error is KnownOfflineError { return OFFLINE_WRITE_MESSAGE }
+    if error is KnownOfflineError { return isAppLocked(error) ? APP_LOCKED_WRITE_MESSAGE : OFFLINE_WRITE_MESSAGE }
     if let http = error as? ApiError {
         if http.status == 422 {
             return "Enter the 6-digit code from your app or a recovery code."
@@ -57,12 +57,12 @@ struct TwoFactorSettings: View {
     @State private var refresh = 0
     @State private var status: LoadState<TwoFAStatus> = .loading
     @State private var setup: TwoFASetupResponse?
-    @State private var code = ""
-    @State private var password = ""
+    @UntilLock private var code = ""
+    @UntilLock private var password = ""
     // ↔ web lib/twoFactorRecovery.ts ↔ Android ui/TwoFactorRecovery.kt: codes and generation live
     // only here, after the replacement session published.
     @State private var recovery: RecoveryStep?
-    @State private var reissueCode = ""
+    @UntilLock private var reissueCode = ""
     @State private var acknowledging = false
     @State private var msg: String?
     @State private var messageFailure = false

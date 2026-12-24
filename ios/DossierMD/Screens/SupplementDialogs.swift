@@ -1487,7 +1487,7 @@ struct IntakeHeatmap: View {
             activeDate = dateGridFallback(activeDate ?? today, min(windowStart, today), today)
             if focusedDate != nil { focusedDate = activeDate }
             if accessibleDate != nil { accessibleDate = activeDate }
-            UIAccessibility.post(notification: .announcement, argument: "Visible dates: \(fmtDate(windowStart)) to \(fmtDate(today)). Active date: \(fmtDate(activeDate ?? today)).")
+            announce("Visible dates: \(fmtDate(windowStart)) to \(fmtDate(today)). Active date: \(fmtDate(activeDate ?? today)).")
         }
         .onChange(of: selection) { _, date in if let date { activeDate = dateGridFallback(date, min(windowStart, today), today) } }
         .onChange(of: focusReturn) { _, _ in focusedDate = activeDate; accessibleDate = activeDate }
@@ -1635,13 +1635,13 @@ struct SupplementHistoryDialog: View {
     /// Only confirmation supplies an id. Offline removal is never queued.
     private func removeEntry(_ id: String) {
         guard editable, !busy, !OfflineState.shared.offline, intakes.value != nil, refreshError == nil else { return }
-        let generation = repo.tokens.refreshOwner()?.generation
+        let generation = repo.tokens.formEpoch()
         busy = true; removalError = nil
         removalTask = Task { @MainActor in
             let result = await runFormWrite(key: id, failure: "Could not remove this entry. Try again.") { _ in
                 try await repo.api.deleteSupplementIntake(familyId, id)
             }
-            guard !Task.isCancelled, active, repo.tokens.refreshOwner()?.generation == generation else { return }
+            guard !Task.isCancelled, active, repo.tokens.formEpoch() == generation else { return }
             busy = false; removalError = result
             if result == nil { refresh += 1; onChanged() }
         }

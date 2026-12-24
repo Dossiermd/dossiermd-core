@@ -113,21 +113,28 @@ extension ResetHoldCancelRequest: OwnerAdmissionRequest {}
         !busy && (hasGrant || retries.canRetry(action))
     }
     // Explicit typed call-site scope; no request interception and no automatic replay.
+    // An app lock during the send retires the code, not the answer: the change may have happened, and
+    // the answer may hold the only copy of a new recovery phrase.
     func perform<T: OwnerAdmissionRequest, R>(_ repo: DossierMDRepository, _ body: T,
         operation: (T) async throws -> R) async throws -> R {
         guard !busy else { throw CancellationError() }
         let request = takeProof(repo).map { $0.applying(to: body) } ?? body
         let revision = identity, generation = repo.tokens.displayGeneration(), origin = Network.baseURL
+        let login = repo.tokens.formEpoch()
+        func current() -> Bool {
+            guard origin == Network.baseURL else { return false }
+            let now = repo.tokens.displayGeneration()
+            return now == generation ? identity == revision : repo.tokens.formEpoch() == login
+        }
         busy = true
         defer { if identity == revision { busy = false; nonce = nil; factorNonce = nil } }
         let result: R
         do { result = try await operation(request) }
         catch {
-            guard identity == revision, generation == repo.tokens.displayGeneration(), origin == Network.baseURL else { throw CancellationError() }
+            guard current() else { throw CancellationError() }
             throw error
         }
-        guard identity == revision, generation == repo.tokens.displayGeneration(), origin == Network.baseURL,
-              !Task.isCancelled else { throw CancellationError() }
+        guard current(), !Task.isCancelled else { throw CancellationError() }
         return result
     }
     func request(_ repo: DossierMDRepository, email: String?, stage: String, exchange: Bool) async {

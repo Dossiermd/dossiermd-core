@@ -382,7 +382,7 @@ struct ReportReview: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(RoundedRectangle(cornerRadius: 12).fill(toneTint(.OCHRE)))
                         // A polite status: announced once when the preview lands, never stealing focus.
-                        .onAppear { AccessibilityNotification.Announcement(ReportReviewCopy.NATIVE_RENDERER_HOLD).post() }
+                        .onAppear { announce(ReportReviewCopy.NATIVE_RENDERER_HOLD) }
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier(idPrefix.map { "\($0).renderer-hold" } ?? "")

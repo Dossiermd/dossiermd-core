@@ -2,7 +2,14 @@ import Foundation
 
 /// Rejected locally before dispatch. TWIN: Android data/offline/KnownOfflineApi.kt KnownOfflineException.
 /// An ordinary URLError (including failed refresh after a 401) cannot establish non-dispatch.
-struct KnownOfflineError: Error {}
+struct KnownOfflineError: Error {
+    /// Refused because the app lock covers the open login (``TokenStore/lockedInPlace``). It says
+    /// nothing about the connection: no saved copy answers for it and the app is not marked offline.
+    /// TWIN: Android `AppLockedException`.
+    var appLocked = false
+}
+
+func isAppLocked(_ error: Error?) -> Bool { (error as? KnownOfflineError)?.appLocked == true }
 
 /// DossierMD could not be reached, and the copy saved on this device is there but cannot be opened.
 /// Still "unreachable" to `OfflinePolicy.isTransportFailure`. TWIN: Android `SavedCopyUnreadableException`.
