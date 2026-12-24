@@ -98,7 +98,6 @@ jobs:
     uses: ./.github/workflows/ios.yml
 
   ios-tests:
-    # ADVISORY: `CI passed` does not need this lane yet (ios-tests.yml says why and when it will).
     name: iOS tests
     needs: changes
     if: needs.changes.outputs.ios != 'false'
@@ -168,7 +167,7 @@ jobs:
     uses: ./.github/workflows/clinical-correctness-gate.yml
 
   passed:
-    # THE required check. It needs every other job but the advisory `ios-tests` lane:
+    # THE required check. It needs every other job:
     # tests/test_workflow_scope_checks.py fails when a job is missing from this list.
     name: CI passed
     needs:
@@ -176,6 +175,7 @@ jobs:
       - backend
       - android
       - ios
+      - ios-tests
       - web
       - viewer
       - docs

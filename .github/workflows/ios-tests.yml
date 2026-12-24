@@ -1,13 +1,11 @@
 name: iOS tests
 
 # The iOS unit tests (DossierMDTests) on an installed iPhone simulator, with code coverage, called by
-# ci.yml as the `ios-tests` lane. The app build itself is ios.yml, which `CI passed` requires.
+# ci.yml as the `ios-tests` lane. The app build itself is ios.yml. `CI passed` requires both.
 #
-# NOT REQUIRED YET: `CI passed` does not need this lane until three full runs in a row show no random
-# failure (#1326); then add it there (tests/test_workflow_scope_checks.py ADVISORY_LANES). The run
-# fails on any failing test; its summary (scripts/ios_test_report.py) names failures that are not in
-# ios/known-test-failures.txt apart from the known ones, asks for a listed test that passes to be
-# taken off, and names any test that never ran.
+# The run fails on any failing test; its summary (scripts/ios_test_report.py) names failures that
+# are not in ios/known-test-failures.txt apart from the known ones, asks for a listed test that
+# passes to be taken off, and names any test that never ran.
 #
 # The UI tests (DossierMDUITests) need a live server and a disposable account, so they stay out.
 #
@@ -129,7 +127,9 @@ jobs:
             -enableCodeCoverage YES \
             -resultBundlePath UnitTests.xcresult \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
-            2>&1 | tee unit-tests.log | tail -60
+            2>&1 | tee unit-tests.log | tail -60 || echo $? > unit-tests-failed.txt
+          # Not the verdict yet: a test that ran out of time gets a second run below. The summary step
+          # accepts a failure here only when the report names such a test.
 
       # What the report below holds the run to: every test here must have a result.
       - name: List the tests in the bundle
@@ -219,6 +219,12 @@ jobs:
             if [ -s coverage.txt ]; then printf '\n```\n'; cat coverage.txt; printf '```\n'; fi
           } >> "$GITHUB_STEP_SUMMARY"
           cat unit-test-report.md
+          # A crash fails the job even when the tests it cut off pass in the second run.
+          if [ "$status" = 0 ] && [ -s unit-tests-failed.txt ] \
+            && ! grep -q "timed out once, passed on re-run" unit-test-report.md; then
+            echo "Every test passed in the end, but the first run failed (exit $(cat unit-tests-failed.txt)) and no time limit explains it. See unit-tests.log in the artifact." | tee -a "$GITHUB_STEP_SUMMARY"
+            status=1
+          fi
           exit "$status"
 
       - name: Surface the compile errors (on failure)

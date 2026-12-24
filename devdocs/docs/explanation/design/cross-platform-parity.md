@@ -213,8 +213,8 @@ The iOS app was ported from the Android sources and its Swift tests mirror the K
 reading the same fixtures. For each pull request that touches the iOS app, the
 [iOS gate](gh:.github/workflows/ios.yml) generates the Xcode project and compiles the app for the
 simulator on a macOS runner, and [the iOS test lane](gh:.github/workflows/ios-tests.yml) runs every
-XCTest in `DossierMDTests`, so all three halves of a twin run in CI. The test lane does not block a
-merge until three full runs in a row show no random failure.
+XCTest in `DossierMDTests`, so all three halves of a twin run in CI. Both lanes
+block a merge.
 
 ## Deliberate divergences
 
