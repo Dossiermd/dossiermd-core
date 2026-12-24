@@ -121,7 +121,6 @@ Some checks run in every environment: [`validate_startup_secrets`](gh:app/config
 | --- | --- | --- | --- |
 | `DM_KMS_BACKEND` | `local` \| `service` | `local` | Where the master key lives. `local`: in the API and worker processes. `service`: in the separate key service; `docker-compose.yml` sets this on the API and worker, and a `local` installation overrides it in `docker-compose.override.yml`. `local` and `service` share one wrap format, so switching between them needs no re-wrap. **Startup check:** any other value is refused, and `local` is refused unless `DM_ALLOW_LOCAL_KMS_IN_PROD=true`. See [Keep the master key in the KMS sidecar](../how-to/self-hosting/run-the-kms-sidecar.md). |
 | `DM_ALLOW_LOCAL_KMS_IN_PROD` | bool | `false` | Accepts the `local` backend in production. Reasonable for a single-household installation where the operator is the data subject. |
-| `DM_TNO_MODE` | `compat` \| `enforce` | `compat` | The key custody mode. `enforce`: the key service refuses to wrap or unwrap a family's key, and the API refuses the older paths that relied on it, so a family's keys reach the server only on its own members' requests. `compat`: families created before this mode keep working through the key service. The code's default is `compat`; `.env.example` and `docker-compose.yml` set `enforce`. Set the same value on the API, the worker and the key service. **Startup check:** must be `enforce`, and `DM_KMS_BACKEND=local` is then refused unless `DM_ALLOW_LOCAL_KMS_IN_PROD=true`. See [ADR-0059](/adr/0059-tno-zero-standing-key). |
 | `DM_KMS_SERVICE_URL` | string | `http://kms:8002` | URL of the key service. **Startup check (with `service`):** set, and on a private network: a hostname with dots must end in `.internal`. |
 | `DM_KMS_SERVICE_TIMEOUT_SECONDS` | float | `5.0` | Timeout for one key-service call. |
 
@@ -143,9 +142,8 @@ Read by the `kms` container ([`kms/main.py`](gh:kms/main.py)). It refuses to sta
 | `DM_KMS_API_SPREAD_ALERT` | int | `100` | Logs a `kms.alert` when the API unwraps keys for more than this many distinct families in one window. `0` turns it off. |
 | `DM_KMS_API_SPREAD_LIMIT` | int | `0` | Refuses unwraps for new families beyond this many in one window. `0` turns it off. Needs `DM_KMS_WORKER_TOKEN`, so the worker's nightly jobs are not throttled. It is one counter for all users; set it well above your busiest window. |
 | `DM_KMS_SPREAD_WINDOW_SECONDS` | int | `600` | The window for the two spread settings. |
-| `DM_KMS_CANARY_FAMILIES` | comma-separated | empty | Family ids created with `python -m app.cli create-canary`. Any unwrap of one logs `kms.alert canary`. Keep the list secret. |
+| `DM_KMS_CANARY_FAMILIES` | comma-separated | empty | Decoy family ids. Any unwrap of one logs `kms.alert canary`. Keep the list secret. |
 
-| `DM_TNO_MODE` | `compat` \| `enforce` | `compat` | With `enforce`, a wrap or unwrap in the `family` namespace is refused with `403`. Authenticator-app secrets, Email in address tokens and connector credentials are not family keys and are still served. The worker's ticket keys are given to the worker's own token only, so `enforce` needs `DM_KMS_WORKER_TOKEN` for background work on these families. |
 
 Compose blanks the master key, the worker token and the spread, rate and canary settings on the API and worker, so those processes never hold them.
 

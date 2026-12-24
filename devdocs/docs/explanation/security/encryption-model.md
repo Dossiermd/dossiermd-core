@@ -12,10 +12,10 @@ This page describes how DossierMD encrypts health data at rest, which keys exist
 :::warning[The server decrypts; how long it can depends on the custody mode]
 DossierMD encrypts data on the server. It is not end-to-end encrypted and it is not zero-knowledge: the server decrypts data to show it to you, to search it, to build reports and to run the optional AI features. What changes between the two custody modes is whether the server keeps a key between requests.
 
-- A family created while the server runs `DM_TNO_MODE=enforce` (the **zero-standing-key** custody mode, `tno_v3`) has no key stored on the server that opens its data. The server decrypts only while a key is in reach: during a member's request, a token's use, a background job's ticket or a recovery. See [Zero-standing-key families](#zero-standing-key-families) and [ADR-0059](/adr/0059-tno-zero-standing-key).
-- A family created under `compat` (the **legacy** mode, `legacy_kms`) has its key wrapped by the master key, so whoever controls the master key and the database can decrypt it at any time. See [Why the server holds the keys](#why-the-server-holds-the-keys) and [ADR-0005](/adr/0005-server-held-keys-not-end-to-end).
+- Every family is created in the **zero-standing-key** custody mode (`tno_v3`): it has no key stored on the server that opens its data. The server decrypts only while a key is in reach: during a member's request, a token's use, a background job's ticket or a recovery. See [Zero-standing-key families](#zero-standing-key-families) and [ADR-0059](/adr/0059-tno-zero-standing-key).
+- A **legacy** family (`legacy_kms`), which no current version creates, has its key wrapped by the master key, so whoever controls the master key and the database can decrypt it at any time. See [Why the server holds the keys](#why-the-server-holds-the-keys) and [ADR-0005](/adr/0005-server-held-keys-not-end-to-end).
 
-The custody mode belongs to the family and never changes; no command converts a legacy family. `.env.example` and `docker-compose.yml` set `enforce`, and production startup requires it, but the code's default is `compat` ([`DM_TNO_MODE`](../../reference/configuration.md#key-management)).
+The custody mode belongs to the family and never changes; no command converts a legacy family. The server opens a legacy family's key only during a restore.
 :::
 
 ## The key hierarchy
@@ -63,7 +63,7 @@ In a family in the `tno_v3` custody mode the server stores no key, wrapped or ot
 - For each person with a login, a copy of these keys encrypted to that login's own key pair ([`FamilyMemberKey`](gh:app/models/family_key.py)). The login's private key is in turn wrapped under a key the person's app derives from their password during an OPAQUE sign-in, so the server never sees the password or that key (see [Authentication, sessions and account recovery](authentication-and-sessions.md)).
 - A copy wrapped under the family's **recovery phrase** (Argon2id, time cost 2, 19 MiB, parallelism 1; AAD `dm-recovery-v4:<family-id>`). The phrase opens both keys, `DK_Private` included ([`wrap_recovery_v4`](gh:app/security/opaque.py#wrap_recovery_v4)).
 
-Each key opens the data of one family only. The key service refuses to wrap or unwrap any family key while `DM_TNO_MODE=enforce` ([`kms/main.py`](gh:kms/main.py#classify_aad)), and the API refuses to open a legacy family's master-key wrap in that mode, apart from an operator's recovery command ([`app/security/boundary.py`](gh:app/security/boundary.py#_acquire_family_cipher)).
+Each key opens the data of one family only. The key service refuses to wrap or unwrap any family key ([`kms/main.py`](gh:kms/main.py#classify_aad)), and the API refuses to open a legacy family's master-key wrap, apart from an operator's recovery command ([`app/security/boundary.py`](gh:app/security/boundary.py#_acquire_family_cipher)).
 
 ### How a key reaches the server
 

@@ -53,21 +53,14 @@ portable backup/restore possible without the original master key — see
 
 ## Zero-Standing-Key Custody (`CUSTODY_TNO_V3`)
 
-Production deployments run with `DM_TNO_MODE=enforce` (`Settings.validate_for_production`),
-eliminating standing per-family decryption keys from both PostgreSQL and the KMS:
+Every family is created with no standing decryption key in PostgreSQL or the KMS:
 
 - **Zero standing family DEKs (`custody_mode == "tno_v3"`):** `FamilyKey.wrapped_dek` is empty
-  (`b""`). Under `DM_TNO_MODE=enforce`, the KMS refuses to wrap or unwrap in the `family:`
+  (`b""`). The KMS refuses to wrap or unwrap in the `family:`
   namespace (403 `tno_enforce_forbids_family_dek`) and `open_family_cipher` refuses `legacy_kms`
-  families. The KMS still serves the other namespaces (`totp:` 2FA secrets, `inbound_address:`
+  families outside a restore. The KMS still serves the other namespaces (`totp:` 2FA secrets, `inbound_address:`
   Email-in tokens, `integration_cred:` connector credentials, the secops sensor probe): they are
   not family keys, and sign-in, mail receipt and wearable sync need them.
-  **One story for the setting:** the code default is `compat` (the unit suite and a bare
-  `uvicorn` run need no key service); `.env.example` and `docker-compose.yml`
-  set `enforce`, on the api, the worker AND the kms component, which reads the same variable.
-  **There is no conversion from `legacy_kms` to `tno_v3` yet:** an install that already holds
-  `legacy_kms` families cannot open them under `enforce` and must run `compat`, which
-  production/staging refuse (tracked as an issue).
   Worker ticket keys (`GET /worker-epochs`) are served to the worker's own KMS token only; the
   api (and the single shared token of an install without `DM_KMS_WORKER_TOKEN`) gets the public
   half (`/worker-epochs/public`). An install with one shared token therefore cannot run
@@ -1422,7 +1415,7 @@ already allowed. Mail subjects are "A password reset is waiting on your DossierM
 
 **Passkey as a second factor.** A password alone used to sign in to a passkey-only account. Now,
 when an account has a passkey and no TOTP and is not the demo, a correct password yields no
-session: `/auth/login` answers `PasskeyFactorChallengeOut{passkey_required, challenge}`, a signed
+session: `/auth/opaque/login/finish` answers `PasskeyFactorChallengeOut{passkey_required, challenge}`, a signed
 `passkey_factor` token with the `twofa` lifetime and jti rules, bound to `token_version`. It
 appears only after a correct password, like the TOTP challenge, so it is no account oracle.
 `POST /auth/passkey-factor/begin` and `/complete` run the assertion, limited to that user's
@@ -1441,12 +1434,10 @@ such an account comes from the passkey branch of `POST /auth/step-up`; its passw
 refused the same way. Someone who lost every passkey resets (held 72 hours) or uses the recovery
 phrase.
 
-**Reset hold.** `app/services/password_reset_hold.py`. A reset on an account with a passkey and
-no TOTP proves only the inbox, so it waits 72 hours. So does a reset after a rescue that removed
-a passkey or TOTP, until a password is set again. Both reset paths consume the token, store
-the new password's Argon2 hash in `password_reset_holds`, and change nothing else: no password
-write, session cut or passkey removal. The route answers 202 `PasswordResetHeldOut{held,
-release_at}`. A second reset swaps the hash and restarts the 72 hours, so the
+**Reset hold.** `app/services/password_reset_hold.py`. A reset link proves only the inbox, so every
+reset made with one waits 72 hours. The reset stages the whole next credential in
+`users.staged_credential` and changes nothing else: no credential write, session cut or passkey
+removal. The route answers 202. A second reset swaps the staged credential and restarts the 72 hours, so the
 password that will apply always gets the full notice (a late replacement cannot ride a hold about
 to release; the cost is that someone with the inbox can push back the owner's own reset, which the
 owner can cancel). The owner gets mail with a `reset_hold` link, a `security_reset_hold` bell
@@ -1474,19 +1465,16 @@ never told. This warns the owners of a stolen account; it does not stop the down
 compromised server can skip it.
 
 The minute `release_password_reset_holds` cron applies exactly what a reset applies, then mails
-the owner. It first rechecks the bindings: the user is active and not demo, has no TOTP, and the
-password and email fingerprints still match. If one no longer matches, the row goes and nothing
+the owner. It first rechecks the bindings: the user is active and not demo, and the credential and
+email fingerprints still match. If one no longer matches, the row goes and nothing
 applies. `password_reset_hold_cancelled` carries one fixed reason: `owner_cancelled`,
 `rescue_link`, `password_changed`, `email_changed`, `account_recovered` or `binding_changed`.
-Enabling TOTP does not delete a hold; the release check then cancels it. Accounts with TOTP stay
-immediate and a reset there strips passkeys at once, since password plus TOTP still gates
-sign-in.
 
 Known residual: during a hold an attacker-added passkey still works for an owner who has lost
-their own. `/auth/recover-account` deletes a hold and stays immediate, with no cooling-off,
-because the recovery phrase is not an inbox proof.
+their own. A phrase-only reset cancels a hold and is immediate, with no cooling-off, because the
+recovery phrase is not an inbox proof.
 
-An OPAQUE account (the password is never sent) recovers with only its phrase through
+An account recovers with only its phrase through
 `/auth/opaque/reset/start|finish` with `recovery_phrase` as the one authority. The same holder rule
 applies: the phrase must open a family wrap the login is still the undisclosed
 `recovery_holder_user_id` of, checked by unwrapping it on the server at start and rechecked (owner,
@@ -1558,8 +1546,8 @@ straight after authentication on `POST /auth/change-email`, `/auth/2fa/setup`, `
 `/auth/passkeys/register/begin`, `DELETE /auth/passkeys/{id}`, `POST /me/api-tokens` and
 `POST /units/{id}/recovery-phrase` and `POST /auth/strict-tno`, and on signing out another device
 (`POST /me/devices/{id}/revoke` for any device but the caller's own, and `/me/devices/revoke-all`),
-so a stolen password can't sign the owner out before they answer the alert. Change-password (both
-`/auth/change-password` and the OPAQUE `/auth/opaque/change-password/*`) is left out on purpose, so
+so a stolen password can't sign the owner out before they answer the alert. Change-password
+(`/auth/opaque/change-password/*`) is left out on purpose, so
 an owner can always respond; it asks for the enrolled second factor instead (a TOTP code, or the
 passkey on a passkey-only account), because an OPAQUE KE3 proves the password only. So do strict
 mode, the email change and the recovery-phrase reissue. A refusal is 403 `{code:"security_hold",message,retry_after_seconds}` and the session keeps
@@ -1613,10 +1601,10 @@ GitHub issues, which are the source of truth.
   zero-standing-key family's phrase is checked on the device against the family's recovery wrap
   (`GET …/recovery-phrase/wrap`) and is never sent; a legacy family's goes to
   `POST …/recovery-phrase/verify`. The encrypted backup is downloadable from both clients.
-  **Self-service account-recovery is wired end-to-end**: `POST /auth/recover-account` (web
-  `/recover`) resets the password for a user locked out of BOTH password and email — the phrase
-  only *authenticates* the request: it must unwrap a family DEK, name this login as
-  `FamilyKey.recovery_holder_user_id`, be undisclosed, and the login must still own that family.
+  **Self-service account recovery is wired end-to-end**: `/auth/opaque/reset/start|finish` (web
+  `/recover`) resets the credential of a user locked out of BOTH password and email with the
+  phrase: it must unwrap a family wrap whose `FamilyKey.recovery_holder_user_id` names this login,
+  be undisclosed, and the login must still own that family.
   The holder is Tier-0 policy metadata, never serialized or included in patient backups.
   Removal, leave, move-out, closure and owner demotion clear it inside the existing family-lock
   transaction; remaining owners receive a best-effort generic replacement email after commit
@@ -1634,9 +1622,8 @@ GitHub issues, which are the source of truth.
   contention during a candidate's lock returns the same 400. Reissue uses the same family lock.
   CLI rotation, restore and erasure drain committed notices before shutdown; rotation and restore
   explain that an owner must reissue for account recovery while backup recovery still works.
-  The password is not part of the key hierarchy, so nothing is re-keyed, `token_version` is
-  bumped, and the owner is emailed a security notice. Reset and recovery return 204 without
-  a session or device seeding (a held reset returns 202; see "Account takeover defences");
+  `token_version` is bumped, and the owner is emailed a security notice. Reset and recovery return
+  no session or device seeding;
   password sign-in with the new password still requires TOTP (or a 2FA recovery code) when enabled.
   On an account with no TOTP a passkey is the second factor at password sign-in, and passkey
   sign-in on its own stays a complete sign-in.
@@ -1650,15 +1637,12 @@ GitHub issues, which are the source of truth.
   verifier/Redis/database errors use fixed public restart copy and private class-only diagnostics.
   Passkey sign-in uses the same TOTP challenge step as password sign-in when enabled.
   Passkeys require user verification (options and both verifiers). Two-factor setup writes only
-  a pending secret (ten minutes, same KMS wrap); enable promotes it. In enforce
-  each matched TOTP step is spent once in `totp_used_steps` with the change it authorises
+  a pending secret (ten minutes, same KMS wrap); enable promotes it. Each matched TOTP step is spent once in `totp_used_steps` with the change it authorises
   (sign-in, PAT, passkey, factor change, closure; a reuse is 400 `totp_used`), and enabling,
   reissuing recovery codes or disabling 2FA signs out every session in the same transaction,
   records a durable security notice and returns the caller's replacement session.
-  Uniform errors, per-family framing-matched KDF work and per-IP/per-email rate limits guard
-  phrase guessing. Unknown/inactive/demo/malformed/no-wrap paths spend one current-framing
-  placeholder; timing and SELECT counts still vary with owned-family count/account existence
-  (tracked as an issue). The demo account is excluded. Still deferred: an optional archive outer-password
+  Uniform errors, at least three unwraps per check and per-IP/per-email rate limits guard
+  phrase guessing. The demo account is excluded. Still deferred: an optional archive outer-password
   (tracked as an issue).
 - **Capability tokens are hashed at rest**, including **invitation tokens**
   (raw returned once on create/resend); Email-in address tokens retain the narrow

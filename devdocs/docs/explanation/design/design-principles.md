@@ -55,8 +55,7 @@ We do not make a user invent a master key to get started. The local key backend 
 (`DM_KMS_BACKEND=local`), and `python -m app.cli gen-key` prints a key for the operator. The
 advanced path, a separate [KMS sidecar](../architecture/sidecars.md) (`service`), sits behind the same key interface in
 [`app/security/kms.py`](gh:app/security/kms.py). The data path does not change with the
-backend. The shipped `.env.example` and Compose file also set `DM_TNO_MODE=enforce`, so on a
-default install a new family's keys are made and held by its members' apps, with nothing for the
+backend. A new family's keys are made and held by its members' apps, with nothing for the
 user to set up ([zero-standing-key families](../security/encryption-model.md#zero-standing-key-families)).
 
 The safety net is at start-up rather than in the user's way. In production the server refuses

@@ -52,7 +52,6 @@ KMS_SETTINGS = (
     "DM_KMS_SERVICE_TOKEN",
     "DM_KMS_PROBE_TOKEN",
     "DM_ENVIRONMENT",
-    "DM_TNO_MODE",
 )
 EDGE_SETTINGS = ("DM_APP_ADDRESS", "DM_ADMIN_ADDRESS", "DM_EDGE_GLOBAL_OPTIONS")
 #: What every process keeps from the container's environment.

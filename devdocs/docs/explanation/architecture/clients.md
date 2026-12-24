@@ -46,8 +46,7 @@ short-lived bearer access token. They differ in how they keep a session:
   a biometric check or a PIN.
 
 All three sign in with OPAQUE, so the password never leaves the device, and all three hold the
-keys of a zero-standing-key family (one created under `DM_TNO_MODE=enforce`, the shipped
-setting). The app seals the family's standard key into an `X-Vault-Grant` header on each request
+keys of a zero-standing-key family. The app seals the family's standard key into an `X-Vault-Grant` header on each request
 that needs data, and sends the key for private items only when the server asks for it. The web
 app keeps the keys in the memory of a shared worker; the phones keep them under a device key or
 the app lock ([family keys on the device](../security/devices-and-offline-data.md#family-keys-on-the-device)).

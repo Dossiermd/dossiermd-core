@@ -18,9 +18,9 @@ DossierMD encrypts data on the server, and the server decrypts it to serve reque
 end-to-end encrypted. How far control of the host reaches depends on each family's custody mode
 ([the encryption model](encryption-model.md)):
 
-- **A legacy family** (created under `DM_TNO_MODE=compat`). Whoever controls the host, its
+- **A legacy family** (no current version creates one). Whoever controls the host, its
   environment and the key service can unwrap the family's data key and read everything.
-- **A zero-standing-key family** (created under `DM_TNO_MODE=enforce`). The server stores no key
+- **A zero-standing-key family** (every family the server creates). The server stores no key
   that opens it. Whoever controls the host reads its content only while a key is in reach: during
   a member's request, the use of a token, a background job's ticket of up to 30 minutes, or a
   recovery through the 72-hour escrow, whose seed an operator who runs that service holds. Its

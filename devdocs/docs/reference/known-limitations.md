@@ -1046,11 +1046,6 @@ item says what does not work or is simplified and, where there is one, the worka
 - The weekly summary email holds counts only (overdue, upcoming, unread) and no medical content.
   It is sent only when something is waiting.
 - Treatment-cycle writes are limited to 60 an hour per login, retries included.
-- `DM_TNO_MODE=compat` is for tests only. Every client signs in with the exchange that never sends
-  the password, so an account made with a password hash cannot sign in on any client. There is no
-  conversion from the older key model: a family created under it cannot be opened with
-  `DM_TNO_MODE=enforce`, which `.env.example` and Docker Compose set. See
-  [configuration](configuration.md).
 
 ## Security model boundaries
 

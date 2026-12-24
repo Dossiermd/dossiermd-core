@@ -9,7 +9,7 @@ description: "What each kind of attacker can and cannot read in DossierMD, the m
 
 This page lists who might try to read data in a DossierMD installation, what each of them can and cannot read, and which mechanism decides it. It ends with the limits the design accepts on purpose. It assumes the [encryption model](encryption-model.md) and the [data tiers](data-tiers.md).
 
-Many answers depend on the family's custody mode ([the encryption model](encryption-model.md)). A **legacy family**, created while the server ran `DM_TNO_MODE=compat`, has its key wrapped by the master key. A **zero-standing-key family**, created under `DM_TNO_MODE=enforce` (the setting `.env.example` and `docker-compose.yml` ship, and the one production startup requires), has no key stored on the server; its members' apps hand keys to the server for each request. Where the answer differs, the page says so.
+Many answers depend on the family's custody mode ([the encryption model](encryption-model.md)). A **legacy family**, which no current version creates, has its key wrapped by the master key. A **zero-standing-key family**, the only kind the server creates, has no key stored on the server; its members' apps hand keys to the server for each request. Where the answer differs, the page says so.
 
 The model covers the DossierMD software as you run it. Transport security (HTTPS), the host operating system, the database server's own access control and physical security belong to whoever operates the installation.
 

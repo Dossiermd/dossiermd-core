@@ -24,7 +24,7 @@ A server cannot search or summarise data it cannot read. DossierMD chose to keep
 server, narrow and audited, rather than make the server blind and give up these features
 ([ADR-0005](/adr/0005-server-held-keys-not-end-to-end)). Every decryption for an AI feature goes
 through the same audited boundary as any other read (see [the encryption model](encryption-model.md)).
-In a zero-standing-key family, created under `DM_TNO_MODE=enforce`, the server has no key of its
+In a zero-standing-key family the server has no key of its
 own to do this with. The assistant and search decrypt with the key the asking member's request
 carries, and indexing, document parsing and record explanations run in the worker with a ticket
 that a member's request left, valid for at most 30 minutes; with no ticket the job does not read

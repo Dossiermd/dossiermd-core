@@ -91,7 +91,7 @@ both are given.
 
 ## K
 
-**KMS (key management service).** Whatever holds the master key. It wraps and unwraps legacy families' keys and the server's own secrets; with `DM_TNO_MODE=enforce` it refuses family keys. The backend is chosen with `DM_KMS_BACKEND`: `local` (the key in the server's environment) or `service` (the KMS sidecar). See [configuration](configuration.md).
+**KMS (key management service).** Whatever holds the master key. It wraps and unwraps the server's own secrets and refuses family keys. The backend is chosen with `DM_KMS_BACKEND`: `local` (the key in the server's environment) or `service` (the KMS sidecar). See [configuration](configuration.md).
 
 **KMS sidecar.** An optional separate service that holds the master key, so the API process never holds it. See [Keep the master key in the KMS sidecar](../how-to/self-hosting/run-the-kms-sidecar.md).
 

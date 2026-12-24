@@ -1,9 +1,4 @@
 x-auth-env: &auth-env
-  # Zero-standing-key custody. This stack and .env.example both run `enforce`; the code's own
-  # default (`compat`) is for the unit suite and for running the app without a key service.
-  # The kms service below must carry the same value. An install that already holds families
-  # from before this mode cannot open them under `enforce`: set DM_TNO_MODE=compat in .env.
-  DM_TNO_MODE: ${DM_TNO_MODE:-enforce}
   # Extension packages the api and worker load (app/extensions.py). Empty runs the core.
   DM_EXTENSIONS: ${DM_EXTENSIONS-}
   DM_AUTH_DEPLOYMENT_EPOCH: ${DM_AUTH_DEPLOYMENT_EPOCH:-00000000-0000-0000-0000-000000000001}
@@ -161,7 +156,6 @@ services:
       # `readyz`, 60/min, nothing else).
       DM_KMS_PROBE_TOKEN: ${DM_KMS_PROBE_TOKEN:?run python3 scripts/make_env.py}
       DM_ENVIRONMENT: ${DM_ENVIRONMENT:-development}
-      DM_TNO_MODE: ${DM_TNO_MODE:-enforce}
       # The GLOBAL ceiling, 601..6000 (kms/budgets.py): 600/family, 540 identity, 60 probe.
       DM_KMS_RATE_LIMIT_PER_MIN: ${DM_KMS_RATE_LIMIT_PER_MIN:-6000}
       DM_KMS_API_SPREAD_ALERT: ${DM_KMS_API_SPREAD_ALERT:-100}

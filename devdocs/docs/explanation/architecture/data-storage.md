@@ -86,7 +86,7 @@ erDiagram
   and a second wrapping of the same key under the family's recovery phrase, which is what lets a
   backup be restored without the master key
   ([ADR-0010](/adr/0010-recovery-phrase-for-backups)). For a zero-standing-key family
-  (`tno_v3`), the kind created under `DM_TNO_MODE=enforce`, `wrapped_dek` is empty. The row
+  (`tno_v3`), the only kind the server creates, `wrapped_dek` is empty. The row
   holds the family's two public keys, the recovery-phrase wrapping of its standard and private
   keys and, where the 72-hour recovery service runs, the escrow copy of the standard keys.
   **`family_member_keys`** holds each login's copy of those keys, wrapped to that login's own key

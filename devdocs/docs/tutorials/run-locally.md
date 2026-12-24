@@ -60,7 +60,7 @@ secrets the server stores for itself derive from it or are wrapped by it. The **
 signs sign-in tokens.
 
 :::danger[The master key cannot be replaced]
-`.env.example` sets `DM_TNO_MODE=enforce`, so the family you create in this tutorial is a
+The family you create in this tutorial is a
 [zero-standing-key family](../explanation/security/encryption-model.md#zero-standing-key-families):
 its data keys are made in your browser, and the master key does not open them. The sign-in keys
 of every account do derive from the master key, so if you lose it nobody can sign in, and only a

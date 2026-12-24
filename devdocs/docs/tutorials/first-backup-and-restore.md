@@ -21,7 +21,7 @@ is the best way to trust your backups before you rely on them.
 You need the stack from [Run DossierMD on your computer](run-locally.md), with one account and
 at least one weight reading, and the recovery phrase you saved there.
 
-That stack runs with `DM_TNO_MODE=enforce`, so your family is a
+Your family is a
 [zero-standing-key family](../explanation/security/encryption-model.md#zero-standing-key-families):
 the server stores no key that opens it. Two steps below differ from a legacy family because of
 that, and each says so.

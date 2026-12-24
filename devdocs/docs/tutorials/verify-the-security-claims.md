@@ -17,7 +17,7 @@ least one weight reading, and the recovery phrase you saved there. Use a test in
 steps print decrypted test data to your terminal, and two of them put the recovery phrase on a
 command line.
 
-That stack runs with `DM_TNO_MODE=enforce`, so your family is a
+Your family is a
 [zero-standing-key family](../explanation/security/encryption-model.md#zero-standing-key-families).
 The expected results below are for that custody mode.
 
@@ -159,7 +159,7 @@ plain text ([what is encrypted, and what is not](../explanation/security/encrypt
 
    You see `api: []` and `worker: []`: the API and the worker have no master key. The `kms`
    container prints the length of its key, `44 characters` if you generated it as in the first
-   tutorial. With `DM_TNO_MODE=enforce` the `kms` container refuses to wrap or unwrap a family's
+   tutorial. The `kms` container refuses to wrap or unwrap a family's
    data key for anyone.
 
 ## Check that ciphertext opens only in its own row and family

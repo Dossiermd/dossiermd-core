@@ -31,8 +31,8 @@ Three things about the worker process matter:
   API needs.
 - **Its own key-service token.** The compose file gives the worker the value of
   `DM_KMS_WORKER_TOKEN` as its key-service token, different from the API's, so the key service
-  can tell the API and the worker apart ([sidecars](sidecars.md#kms-the-key-service)). Under
-  `DM_TNO_MODE=enforce` the key service gives the keys that open job tickets to that token only,
+  can tell the API and the worker apart ([sidecars](sidecars.md#kms-the-key-service)).
+  The key service gives the keys that open job tickets to that token only,
   so background work on zero-standing-key families needs it
   ([below](#jobs-and-zero-standing-key-families)).
 - **The same start-up checks.** `on_startup` runs the production settings check and installs the
@@ -74,8 +74,7 @@ sequenceDiagram
 
 ## Jobs and zero-standing-key families
 
-A family created under `DM_TNO_MODE=enforce`, the setting the shipped Compose file uses, has no
-key stored on the server, so the worker cannot open it on its own
+A zero-standing-key family, the only kind the server creates, has no key stored on the server, so the worker cannot open it on its own
 ([the encryption model](../security/encryption-model.md#how-a-key-reaches-the-server)). Three
 rules follow.
 

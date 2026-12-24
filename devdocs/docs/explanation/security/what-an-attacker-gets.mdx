@@ -15,9 +15,7 @@ This page is for auditors and self-hosters who want a precise answer to one ques
 The combined row is computed, not written by hand. The page states once what each compromise yields alone, and a short list of rules says what a combination adds: a database copy together with the master key, for example, or a family backup together with its recovery phrase. Ticking two rows keeps the stronger verdict for each kind of data and applies every rule whose parts are all ticked.
 
 :::note[What the matrix assumes]
-The verdicts describe the standard Compose install ([Install on a server](../../how-to/self-hosting/install-on-a-server.md)): `DM_TNO_MODE=enforce`, so every family is in the zero-standing-key custody mode and the server stores no key that opens its data ([the encryption model](encryption-model.md#zero-standing-key-families)); the master key in `.env`, read only by the `kms` container (`DM_KMS_BACKEND=service`); and uploaded files stored in PostgreSQL (`DM_BLOB_BACKEND=db`, the default).
-
-A legacy family, created while the server ran `DM_TNO_MODE=compat`, has its key wrapped by the master key instead. For such a family a database copy together with the master key opens everything, Keep private uses the same key as Tier 1, and code running in the API can ask the key service for its key at any time. The matrix does not model that mode.
+The verdicts describe the standard Compose install ([Install on a server](../../how-to/self-hosting/install-on-a-server.md)): every family is in the zero-standing-key custody mode and the server stores no key that opens its data ([the encryption model](encryption-model.md#zero-standing-key-families)); the master key in `.env`, read only by the `kms` container (`DM_KMS_BACKEND=service`); and uploaded files stored in PostgreSQL (`DM_BLOB_BACKEND=db`, the default).
 
 Three more settings change answers. With `DM_KMS_BACKEND=local` the master key is in the API's memory, so code running in the API has it. With `vault` the master key is not on the app host's disk. With `fs` or `s3` the files sit, as the same ciphertext, in a file store instead of the database, so a database copy does not contain them.
 :::
@@ -74,7 +72,7 @@ Connector credentials are the OAuth tokens and sign-ins the server keeps for clo
 
 <DataKind id="pw" short="Passwords" label="Login passwords">
 
-Under `DM_TNO_MODE=enforce` every account signs in with OPAQUE: the server never receives the password and keeps an OPAQUE record, which can be tested against a guessed password only with the server's OPRF key, derived from the master key ([`app/security/opaque.py`](gh:app/security/opaque.py)). The password unlocks the login's copy of its family's keys, so a guessed password opens that family's content, not only a sign-in. An account with a Client Secret Key cannot be guessed this way.
+Every account signs in with OPAQUE: the server never receives the password and keeps an OPAQUE record, which can be tested against a guessed password only with the server's OPRF key, derived from the master key ([`app/security/opaque.py`](gh:app/security/opaque.py)). The password unlocks the login's copy of its family's keys, so a guessed password opens that family's content, not only a sign-in. An account with a Client Secret Key cannot be guessed this way.
 
 </DataKind>
 
@@ -156,7 +154,7 @@ A recovery phrase is one family's 24 words. The server never stores it; it keeps
 
 <Yield rows="t0 t1 t2 files index secrets conn pw" verdict="none">
 
-A recovery phrase opens no stored data by itself. Under `DM_TNO_MODE=enforce` the route that let a phrase reset an owner's password with no inbox answers `409 opaque_required`; a reset also needs the reset link mailed to the account, and then waits 72 hours with a notice to the owner ([account recovery](authentication-and-sessions.md#recovery-under-opaque)). It reveals no login secret, connector credential or password.
+A recovery phrase opens no stored data by itself. No route lets a phrase reset an owner's password with no inbox; a reset also needs the reset link mailed to the account, and then waits 72 hours with a notice to the owner ([account recovery](authentication-and-sessions.md#recovery-under-opaque)). It reveals no login secret, connector credential or password.
 
 </Yield>
 

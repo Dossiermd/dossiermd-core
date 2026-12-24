@@ -91,7 +91,7 @@ The map puts the server on the left, inside a dashed boundary, and each destinat
 </EgressGroup>
 
 <EgressGroup label="Security">
-<EgressRow part="hibp" from="api" when="a new password is set" status="off" off="`DM_PASSWORD_HIBP_ENABLED=false`" label="Pwned Passwords" sub="api.pwnedpasswords.com">
+<EgressRow part="hibp" from="api" when="an operator sets a password" status="off" off="`DM_PASSWORD_HIBP_ENABLED=false`" label="Pwned Passwords" sub="api.pwnedpasswords.com">
 <Datum>5 characters of a hash</Datum>
 </EgressRow>
 <EgressRow part="feeds" from="worker" when="four times a day" status="off" off="`DM_SECOPS_ENABLED=false`" label="Threat lists" sub="abuse.ch, Spamhaus, Tor Project" shape="file">

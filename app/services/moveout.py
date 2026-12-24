@@ -471,18 +471,7 @@ async def move_out_member(
         try:
             # Relocation of the departing person's own record: seats and storage are
             # admitted on the destination, the daily new-person allowance is never spent.
-            if dest_bundle is not None:
-                with with_vault_bundle(dest_bundle):
-                    imported = await apply_portable_import(
-                        session,
-                        new_family.id,
-                        prepared.archive,
-                        principal,
-                        dispatcher=dispatcher,
-                        deferred_scans=prepared.scans,
-                        relocation=True,
-                    )
-            else:
+            with with_vault_bundle(dest_bundle):
                 imported = await apply_portable_import(
                     session,
                     new_family.id,
@@ -499,8 +488,7 @@ async def move_out_member(
                 "if it keeps happening.",
             ) from exc
     finally:
-        if dest_bundle is not None:
-            dest_bundle.zeroize()
+        dest_bundle.zeroize()
     imported_counts = imported.counts
     if target_user is None and actor_id != str(user.id):
         key = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == new_family.id))

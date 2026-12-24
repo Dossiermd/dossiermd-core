@@ -29,7 +29,7 @@ A healthy `api` therefore means the checks passed. The checks are in
 
 - a missing or weak `DM_JWT_SECRET`, or development key-service tokens
 - the development database password (set `DM_POSTGRES_PASSWORD`)
-- `DM_TNO_MODE` set to anything but `enforce`, and `DM_KMS_BACKEND=local` unless
+- `DM_KMS_BACKEND=local` unless
   `DM_ALLOW_LOCAL_KMS_IN_PROD=true`
 - a `DM_RECOVERY_HSM_TOKEN` shorter than 32 characters, or the published development token
 - `DM_MASTER_KEY` in the API's environment when the key service holds the key
@@ -46,7 +46,6 @@ setting.
 
 ## Families get no standing key on the server
 
-- [ ] `.env` sets `DM_TNO_MODE=enforce`, and `api`, `worker` and `kms` all see that value.
 - [ ] `DM_KMS_WORKER_TOKEN` is set, so background jobs can receive the keys a request hands them.
 - [ ] You decided whether to run the 72-hour recovery service. It stays off until
       `DM_RECOVERY_HSM_TOKEN`, `DM_RECOVERY_HSM_SEED` and real email are all set; if you turn it
@@ -134,7 +133,7 @@ installation](configure.md#the-terms-new-accounts-accept).
 - [ ] Each family that signs up knows to do the same.
 
 The phrase is shown once. It opens the family's encrypted backups, independently of the master
-key. Under `DM_TNO_MODE=enforce` it is also how a person who is the only holder of the family's
+key. It is also how a person who is the only holder of the family's
 keys gets back in after forgetting their password. The 72-hour recovery service covers that case
 too, in the web app only, on the browser that started the recovery. [Authentication, sessions and account
 recovery](../../explanation/security/authentication-and-sessions.md#account-recovery) explains what

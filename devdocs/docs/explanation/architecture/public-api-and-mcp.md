@@ -80,8 +80,7 @@ Minting asks the person to prove their current password, plus their second facto
 authenticator code or a passkey) if the account has one. A `viewer` in the family can only ever
 hold read scopes.
 
-For a zero-standing-key family (one created under `DM_TNO_MODE=enforce`, the shipped setting)
-the server has no key of its own to serve a script with. The request that mints the token carries
+For a zero-standing-key family the server has no key of its own to serve a script with. The request that mints the token carries
 the family's standard key, and the server stores a copy of it wrapped under a key derived from
 the token. Each API call opens that copy with the token it presents. The token never carries the
 key for private items, and revoking it deletes the wrapped copy. While the token exists, whoever

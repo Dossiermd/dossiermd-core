@@ -16,8 +16,8 @@ under it, wraps the new key with the master key and with a new recovery phrase, 
 phrase for this family. It is all or nothing: if anything fails, the family stays readable under
 its old key. The code is [`rotate_family_dek`](gh:app/security/rotation.py#rotate_family_dek).
 
-This works only for a family in the legacy custody mode. A family created under
-`DM_TNO_MODE=enforce` has no key on the server to rotate, and the command refuses it
+This works only for a family in the legacy custody mode. A zero-standing-key family,
+the only kind the server creates, has no key on the server to rotate, and the command refuses it
 ([`app/security/rotation.py`](gh:app/security/rotation.py#rotate_family_dek)). An owner of
 such a family changes its keys in the app instead, under **Security**, unless you turn off the
 feature flag `family_key_change` ([Changing the keys](../../explanation/security/encryption-model.md#changing-the-keys)).

@@ -89,7 +89,7 @@ installation over HTTPS first.
 - **Invitation and sign-in links** that open in the app go to the hosted service only. Open them
   in the browser.
 
-With `DM_TNO_MODE=enforce`, which production requires, accounts sign in without sending the
+Accounts sign in without sending the
 password to the server. The apps can sign in to such an account, but they cannot create one,
 change its password or sign-in email, manage its second factors, or complete an action that asks
 for the password again; they send the person to the web app. See [Authentication, sessions and

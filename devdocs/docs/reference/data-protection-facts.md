@@ -49,7 +49,7 @@ per-column list is in the [data tier reference](./data-tiers.md#plaintext-tier-0
 | Audit log | actor id, action, family, resource id, a fixed server-chosen reason, time, a client label, and the client IP address for verified requests | 0 |
 | Support and contact messages | subject, message text, and a guest's name and email address | 0 |
 | Forwarded email (Email in) | the raw message and its parsed summary | 1 |
-| Connector credentials | OAuth tokens for wearable services | encrypted. The key service still unwraps these with `DM_TNO_MODE=enforce`, so a connector can sync with no member present |
+| Connector credentials | OAuth tokens for wearable services | encrypted. The key service unwraps these, so a connector can sync with no member present |
 | Search index | text chunks and their embedding vectors | 1. Tier 2 is never indexed |
 
 ## Where data lives
@@ -79,12 +79,11 @@ describes what the phone apps keep.
 - Tier 1 and 2 fields are encrypted with AES-256-GCM under data keys unique to each family.
   The ciphertext is bound to its family and row
   ([The encryption model](../explanation/security/encryption-model.md)).
-- **A zero-standing-key family** (every family created with `DM_TNO_MODE=enforce`, which
-  `.env.example` and Docker Compose set and production requires) has a standard key and a
+- **A zero-standing-key family** (the only kind the server creates) has a standard key and a
   separate key for private items. Its members' devices hold them and send them sealed with each
   request. The server stores no key that opens the family on its own; it decrypts while a
   request, a token or a job ticket of at most 30 minutes supplies a key.
-- **A legacy family** (created with `DM_TNO_MODE=compat`) has one data key, wrapped by the master
+- **A legacy family** (no current version creates one) has one data key, wrapped by the master
   key, so the server can decrypt it at any time.
 - The master key lives in the API and worker processes (`local`) or in a separate key-service
   container (`service`, the Compose default).

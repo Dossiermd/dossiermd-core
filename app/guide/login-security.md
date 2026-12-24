@@ -45,27 +45,24 @@
   Mail copy: `_spawn_email_changed_notices`, the new-device mail. Web-only page copy, since the link
   opens in a browser on every platform.
 - **Passkey as a second factor** (`passkeys.passkey_is_only_factor`, `auth.py`): on the password
-  path of `/auth/login` a passkey with no TOTP yields `PasskeyFactorChallengeOut`, never a session
+  path of `/auth/opaque/login/finish` a passkey with no TOTP yields `PasskeyFactorChallengeOut`, never a session
   (signed `passkey_factor` token, `twofa` lifetime and jti rules). `POST /auth/passkey-factor/begin`
   → `/complete` (one attempt per ceremony; `begin_factor`/`verify_factor`/`consume_factor_assertion`)
   answers as `/2fa/verify` does and runs the shared tail. Failures spend the TOTP ledger. Only
-  `/auth/login` passes `password_path=True`: a new password-accepting session path must too. Passkey
+  the password sign-in passes `password_path=True`: a new password-accepting session path must too. Passkey
   sign-in never takes this branch. Old builds get the challenge with no access token
   (tracked as an issue).
 - **Password reset hold** (`app/models/password_reset_hold.py`, `app/services/password_reset_hold.py`):
-  `needs_reset_hold` = `passkey_is_only_factor`. Both reset paths then call `place_hold_locked`,
-  which stores the Argon2 hash and the password and email fingerprints, changes nothing else and
-  restarts `release_at` on a replacement (`RESET_HOLD_HOURS = 72`, amendment 2026-11-07); the route answers 202
-  `PasswordResetHeldOut`. `notify_hold_placed` writes the `security_reset_hold` bell and mails a
-  `reset_hold` rescue link after the commit. `apply_reset_locked` is the one definition of what a
-  reset applies. The minute `release_password_reset_holds` cron takes account then hold (`SKIP
+  every reset by mailed link is held. `stage_opaque_reset_locked` stages the whole next credential in
+  `users.staged_credential`, changes nothing else and restarts `release_at` on a replacement
+  (`RESET_HOLD_HOURS = 72`); the route answers 202. `notify_hold_placed` writes the
+  `security_reset_hold` bell and mails a
+  `reset_hold` rescue link after the commit. The minute `release_password_reset_holds` cron takes account then hold (`SKIP
   LOCKED`), one commit per hold, and rechecks `_still_bound`. `cancel_hold` audits one of the six
-  fixed reasons in `_FIXED_REASON_TEMPLATES`. Change-password, email change and
-  `/auth/recover-account` (immediate, not an inbox proof) cancel it; enabling TOTP leaves it for the
-  release check. `/me` carries `reset_hold_release_at`; `DELETE /auth/reset-hold` is the signed-in
+  fixed reasons in `_FIXED_REASON_TEMPLATES`. A password change, an email change and a
+  phrase-only reset (immediate, not an inbox proof) cancel it. `/me` carries `reset_hold_release_at`; `DELETE /auth/reset-hold` is the signed-in
   cancel. A release that cannot apply (sign-in settings changed, or a family's key did) goes through
-  `_refuse_release`: cancelled, and the owner is mailed. TOTP accounts stay immediate and strip
-  passkeys. A reset that leaves a member waiting for a family's key records its day in
+  `_refuse_release`: cancelled, and the owner is mailed. A reset that leaves a member waiting for a family's key records its day in
   `rekeyed_family_wraps`; `GET /units/{id}/member-keys/public` gives it to an owner or admin as
   `reset_on`, and web's `ShareFamilyKeyDialog` shows it. The bell row carries `reset_hold_kind`, so
   the phones' system notification names a recovery without reading `/me`.
@@ -224,14 +221,13 @@
   before expiry, so `refresh_expired` means
   the credential is otherwise valid — the one refusal the mobile clients answer by HOLDING the
   offline vault and queue for the same user — and an expired
-  token never stamps its device (`last_seen_at`/`last_ip`). `POST /auth/change-password`
-  answers 200 with a fresh session (N7; an older server's 204 is handled by the clients).
+  token never stamps its device (`last_seen_at`/`last_ip`). A password change
+  (`/auth/opaque/change-password/finish`) answers 200 with a fresh session.
   A client whose answer was lost refreshes with the `change_id` it sent and gets that session
   again for 24 h, or rules the change out (`_recover_change_locked`, ADR-0074). Two-factor changes and
   a Secret Key change take the same `change_id` (ADR-0079); recovery codes are never sent twice.
-  The password-reset mail (`/auth/request-reset`) and the recover-account notice
-  (`/auth/recover-account`) are spawned (`spawn_email`, labelled with the recipient), never
-  awaited.
+  The password-reset mail (`/auth/request-reset`) is spawned (`spawn_email`, labelled with the
+  recipient), never awaited.
 - **Other degraded-network rules (backend).** Break-glass keeps one pending request per
   grant by locking the grant row (`FOR UPDATE` in `app/services/breakglass.py`
   `create_request`), and the unique index `uq_break_glass_requests_pending_grant` holds the

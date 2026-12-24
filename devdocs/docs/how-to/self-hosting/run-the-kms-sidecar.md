@@ -12,8 +12,7 @@ of in the API. The API and the worker then hold only tokens that let them ask th
 an operation. If the API is compromised, the attacker gets the ability to
 ask, which the key service limits and logs, not the key itself.
 
-What they can ask for depends on `DM_TNO_MODE`. With `enforce`, which `.env.example` sets and
-production requires, the key service refuses to wrap or unwrap any family's data key. It still
+The key service refuses to wrap or unwrap any family's data key. It still
 wraps the server's own secrets (authenticator-app secrets, Email in address tokens, connector
 credentials), takes part in every sign-in, and issues the short-lived keys that
 [zero-standing-key families'](../../explanation/security/encryption-model.md#zero-standing-key-families)
@@ -132,13 +131,9 @@ The key service logs `kms.alert` lines that an attacker in the API cannot switch
 
 The defaults are in the [configuration reference](../../reference/configuration.md#key-service-sidecar).
 
-The spread settings and the canaries watch unwraps of family keys. With `DM_TNO_MODE=enforce` the
-key service refuses those requests before it counts them, so these four settings report nothing.
+The spread settings and the canaries watch unwraps of family keys. The key service refuses those requests before it counts them, so these four settings report nothing.
 
-A canary family is a decoy that no real person uses. Create one with
-`docker compose exec worker python -m app.cli create-canary`, add its id to
-`DM_KMS_CANARY_FAMILIES` and run `docker compose up -d`. Keep the list secret: anyone who knows it
-knows which family to avoid. Compose blanks these settings on the API and the worker, so only the
+Compose blanks these settings on the API and the worker, so only the
 key service can read them.
 
 ## Use another backend

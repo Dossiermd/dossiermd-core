@@ -79,9 +79,7 @@ gain privileges through a setuid binary. The
 routes fall into three groups:
 
 - `POST /wrap` and `POST /unwrap` for wrapped secrets: authenticator seeds, Email in address
-  tokens, connector credentials and, under `DM_TNO_MODE=compat`, legacy families' data keys.
-  With `DM_TNO_MODE=enforce`, the setting the shipped Compose file uses and production requires,
-  it refuses every wrap and unwrap of a family key with a 403.
+  tokens, and connector credentials. It refuses every wrap and unwrap of a family key with a 403.
 - The routes the zero-standing-key custody mode needs, each using a key derived from the master
   key: `POST /oprf/evaluate` for OPAQUE sign-in, `GET /grant-epochs` for the signed hourly keys
   that members' apps seal their family keys to, `POST /pub-vault/mac` for the tag that protects a
@@ -112,10 +110,6 @@ controls the API's own logs but not this process:
   families for the rest of the window. The spread alarm watches the API's token; the
   [threat model](../security/threat-model.md#attacker-running-code-in-the-api) explains the
   worker's position.
-- Canary families, created with `python -m app.cli create-canary` and listed in
-  `DM_KMS_CANARY_FAMILIES`, raise an alert if anything ever unwraps them. Under `enforce` a
-  family unwrap is refused before this check, so the family spread count and the canaries detect
-  nothing there.
 - Each family has a fair share of unwrap capacity, so one busy family cannot starve the rest. A
   refusal reaches the client as a retryable 503 `kms_busy`.
 

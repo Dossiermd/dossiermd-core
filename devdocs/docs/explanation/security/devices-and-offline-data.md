@@ -44,8 +44,7 @@ family key stays on the server, because the server is what decrypts (see
 
 ### Family keys on the device
 
-In a family created under `DM_TNO_MODE=enforce`, the server stores no key that opens the family's
-data. Each signed-in app keeps the family keys and sends them, sealed, with each request that needs
+The server stores no key that opens the family's data. Each signed-in app keeps the family keys and sends them, sealed, with each request that needs
 them. How the app keeps them depends on the app lock
 ([`VaultCustody.kt`](gh:android/app/src/main/java/com/dossiermd/security/VaultCustody.kt),
 [`VaultCustody.swift`](gh:ios/DossierMD/Security/VaultCustody.swift)):

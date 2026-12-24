@@ -32,7 +32,7 @@ server and the dumps, such as a password manager or a printed copy in a safe pla
 
 The master key does not open a
 [zero-standing-key family](../../explanation/security/encryption-model.md#zero-standing-key-families),
-the kind every installation with `DM_TNO_MODE=enforce` creates. Its keys are with its members'
+the only kind the server creates. Its keys are with its members'
 devices and its recovery phrase, so each family must keep its own phrase. You cannot do that for
 them.
 :::

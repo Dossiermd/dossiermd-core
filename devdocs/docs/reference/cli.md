@@ -40,7 +40,7 @@ The `api` and `worker` containers have a read-only root filesystem. Write output
 | Group | Commands |
 | --- | --- |
 | [Setting up a server](#setting-up-a-server) | `doctor`, `bootstrap-owner`, `claim-link`, `assign-owner`, `server-fingerprint` |
-| [Keys](#keys) | `gen-key`, `rewrap-master`, `rotate-dek`, `revoke-active-tno-window`, `create-canary` |
+| [Keys](#keys) | `gen-key`, `rewrap-master`, `rotate-dek`, `revoke-active-tno-window` |
 | [Backup and restore](#backup-and-restore) | `backup`, `restore`, `restore-status`, `reapply-erasures`, `erasure-ledger-index`, `regional-restore` |
 | [Export and archive](#export-and-archive) | `export`, `archive`, `import-archive` |
 | [Erasure](#erasure) | `erase`, `erase-closed-accounts`, `purge-extension` |
@@ -177,18 +177,6 @@ For use after a suspected compromise of the API or worker. It finds every family
 - writes a `security_alert` audit row with the reason `rotation_required`
 
 It rotates no key and decrypts nothing: the family's keys and data stay as they were. The owners must create new tokens, switch emergency access on again and set up recovery again. Prints the window, `flagged_count` and `flagged_families` as JSON, and a reminder of the above on standard error.
-
-### `create-canary`
-
-```bash
-python -m app.cli create-canary [--name <unit name>]
-```
-
-| Flag | Required | Meaning |
-| --- | --- | --- |
-| `--name` | no | The canary family's name. Default: a random ordinary surname |
-
-Creates an unused family whose key the key service alerts on if anything ever unwraps it. Prints `{"canary_family_id": "<id>"}`. Add the id to `DM_KMS_CANARY_FAMILIES` on the `kms` container and restart it. Canaries work only with `DM_KMS_BACKEND=service`: with `local`, an attacker who holds the master key never needs to ask for an unwrap.
 
 ## Backup and restore
 

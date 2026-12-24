@@ -12,27 +12,15 @@ passwords, second factors, sessions, the extra proof asked for before sensitive 
 two ways back into a locked account. It is written for people reviewing the design. Operators of
 the console use a separate system, described in [What an operator can see and do](operator-access.md).
 
-There are two kinds of account, and how much the password matters differs between them
-([the encryption model](encryption-model.md)):
-
-- An **OPAQUE account** never sends its password to the server. The password is what unlocks the
-  person's copy of their family's keys, so the server cannot screen it or reset it on its own,
-  and a reset has to carry the family keys from somewhere else. Every current client signs in
-  this way, and under `DM_TNO_MODE=enforce` it is the only kind of account the server creates.
-  See [OPAQUE sign-in](#opaque-sign-in).
-- A **password-hash account** (the legacy design) sends its password to the server, which keeps an
-  Argon2id hash. The password is not part of the key hierarchy: the server decrypts on the
-  patient's behalf with keys it holds, a forgotten password can be reset without losing data, and
-  the legacy sections below protect access rather than confidentiality at rest. Under
-  `DM_TNO_MODE=enforce` the server refuses these routes; `compat` is kept for tests and older data.
+An account never sends its password to the server. The password is what unlocks the person's
+copy of their family's keys ([the encryption model](encryption-model.md)), so the server cannot
+screen it or reset it on its own, and a reset has to carry the family keys from somewhere else.
 
 ## OPAQUE sign-in
 
-Under `DM_TNO_MODE=enforce` the password routes of the legacy design answer `409 opaque_required`:
-`/auth/register`, `/auth/login`, password change, password reset and `/auth/recover-account`. Their
-replacements are in [`app/api/opaque_auth.py`](gh:app/api/opaque_auth.py): registration (after the
-same email code), sign-in, re-authentication, password change, reset and invitation acceptance,
-each as a `start` and `finish` pair under `/auth/opaque/`.
+Registration (after the emailed code), sign-in, re-authentication, password change, reset and
+invitation acceptance are each a `start` and `finish` pair under `/auth/opaque/`
+([`app/api/opaque_auth.py`](gh:app/api/opaque_auth.py)). No route accepts the password itself.
 
 - **The protocol.** OPAQUE over P-256 with SHA-256, following RFC 9807, with Argon2id (time cost 2,
   19 MiB, parallelism 1) stretching the OPRF output on the person's device
@@ -43,13 +31,13 @@ each as a `start` and `finish` pair under `/auth/opaque/`.
   which opens that login's copy of the family keys. The server stores only the OPAQUE record and
   the wrapped keys.
 - **Second factors still apply.** An authenticator app or passkey is asked for after the OPAQUE
-  step, as for a legacy sign-in.
+  step.
 - **An email change rebuilds the credential.** The OPAQUE record is bound to the email, so the
   device sends a new record for the new address, with the user keys rewrapped and the same key
   pair, alongside the re-authentication proof. It applies only when the change does (after the
   emailed code when verification is on), and any credential change in between voids it.
 - **The password rule is length only, checked in the app.** The server never sees the password,
-  so the common-password list and the breach check below do not apply.
+  so it cannot compare it with a list of common or breached passwords.
 - **An optional Secret Key.** An account can add a 120-bit Client Secret Key
   (`DM3-…`), mixed into the OPRF input, which the person must enter on a new device. It makes
   guessing the password useless without it.
@@ -61,17 +49,13 @@ each as a `start` and `finish` pair under `/auth/opaque/`.
 ## Creating an account
 
 Email is verified before an account exists ([ADR-0038](/adr/0038-verify-email-before-signup)).
-The rules below describe `POST /auth/register`; an OPAQUE account finishes with the emailed code
-at `/auth/opaque/register/finish` instead, and its password never reaches the server.
-`POST /auth/register` answers the same `202` whether or not the address already has an account,
-so the form cannot be used to find out who is registered. The server then mails a six-digit code
-and a link; an address that already has an account is mailed a notice instead. The account is created only when one of them comes back, together with the signup
-password, which is checked against the hash stored with the pending signup.
+`POST /auth/opaque/register/start` answers the same whether or not the address already has an
+account, so the form cannot be used to find out who is registered. The server then mails a
+six-digit code; an address that already has an account is mailed a notice instead. The account is
+created only when the code comes back.
 
-- The code lasts 30 minutes and allows five wrong attempts, counting wrong codes and wrong signup
-  passwords together. It is stored as an HMAC keyed from
-  `DM_JWT_SECRET`; the link token is stored as a SHA-256 digest
-  ([`app/services/email_verification.py`](gh:app/services/email_verification.py)).
+- The code lasts 30 minutes and allows five wrong attempts. It is stored as an HMAC keyed from
+  `DM_JWT_SECRET` ([`app/services/email_verification.py`](gh:app/services/email_verification.py)).
 - Changing the sign-in address follows the same verify-first rule. The new address takes effect
   only after the new inbox answers. A completed change revokes personal access tokens and ends
   sessions.
@@ -87,38 +71,6 @@ password, which is checked against the hash stored with the pending signup.
 
 When the account is created, the server returns a 24-word recovery phrase once (see
 [Account recovery](#account-recovery) below).
-
-## Passwords
-
-This section describes password-hash accounts. OPAQUE accounts are described
-[above](#opaque-sign-in).
-
-Passwords are hashed with Argon2id through `argon2-cffi` at its default parameters (64 MiB of
-memory, three passes, four lanes), off the event loop so a hash never stalls other requests
-([`app/security/passwords.py`](gh:app/security/passwords.py)). Hashes made with older parameters
-are upgraded at the next successful password sign-in.
-
-Every new password, at signup, change, reset or recovery, goes through one screening path
-([`app/services/password_screening.py`](gh:app/services/password_screening.py),
-[ADR-0044](/adr/0044-breached-password-screening)):
-
-- Length must be 12 to 256 characters.
-- The password, normalised with NFKC and case folding, must not be in a packaged list of 97,746
-  common passwords
-  ([`validate_new_password`](gh:app/security/password_policy.py#validate_new_password)). The list is derived from the UK NCSC's published top 100,000, ships as sorted
-  SHA-256 digests, and is checked against a manifest of hashes at load, so a damaged or swapped
-  file stops the server rather than weakening the check
-  ([`app/security/password_policy.py`](gh:app/security/password_policy.py)).
-- A password made only of words from the person's own name or the local part of their email
-  address (runs of four or more letters or digits), the words "dossier" or "dossiermd", digits,
-  spaces and punctuation is refused.
-- A self-hosted server can also ask Have I Been Pwned (`DM_PASSWORD_HIBP_ENABLED`, off by
-  default). Only the first five hex characters of the password's SHA-1 leave the server, with
-  response padding requested, a two-second deadline and a pinned connection
-  ([`app/services/password_hibp.py`](gh:app/services/password_hibp.py)). If the service does not
-  answer, the password is accepted on the local checks. Hosted deployments refuse this setting.
-
-There is no expiry rule and no composition rule. Long passphrases are the advice shown to people.
 
 ## Second factors
 
@@ -141,7 +93,7 @@ existing passkey on an account whose only factor is a passkey. Both are audited 
 ([`app/api/passkeys.py`](gh:app/api/passkeys.py), [`app/services/passkeys.py`](gh:app/services/passkeys.py)).
 
 **A passkey as the second factor.** On an account that has a passkey and no authenticator app, a
-correct password alone no longer yields a session. `/auth/login` answers with a passkey challenge
+correct password alone yields no session. `/auth/opaque/login/finish` answers with a passkey challenge
 instead, and only a successful assertion against that account's own credentials completes the
 sign-in. The challenge appears only after a correct password, so it reveals nothing about
 accounts that do not exist.
@@ -154,9 +106,11 @@ sequenceDiagram
     participant A as API
     participant R as Redis
     participant D as Database
-    B->>A: POST /auth/login (email, password)
+    B->>A: POST /auth/opaque/login/start (email, blinded password)
     A->>R: Admit attempt (network, then account budget)
-    A->>D: Load account, verify Argon2id hash
+    A-->>B: OPAQUE response
+    B->>A: POST /auth/opaque/login/finish (proof)
+    A->>D: Load account, check the proof
     A-->>B: passkey_required + signed challenge
     B->>A: POST /auth/passkey-factor/begin
     A-->>B: WebAuthn options (this account's credentials)
@@ -181,7 +135,7 @@ in [`app/services/ratelimit.py`](gh:app/services/ratelimit.py), backed by Redis.
 - An exhausted budget answers `429` with `Retry-After`. If the security store is unavailable, the
   answer is `503` with `Retry-After: 5`. A missing Redis never becomes a way past the limits:
   a server with `DM_ENVIRONMENT` set to `production` or `staging` refuses to start without one.
-- Missing, inactive and demo accounts spend the same Argon2id verification as a real one.
+- Missing, inactive and demo accounts get the same shape of answer as a real one.
 
 If someone is guessing at an account, its delays would slow the owner as well. The owner can ask
 for a sign-in link or code by email (`POST /auth/signin-link/request`). It admits one password
@@ -298,7 +252,7 @@ creation is exempt, which covers the device that created it.
 
 Some actions ask for the password again even inside a live session. Leaving or erasing a family,
 moving out, deleting a person, closing the account, and minting a personal access token all take
-the current password, plus the TOTP code when the authenticator app is on, or a passkey assertion
+a fresh proof of the current password, plus the TOTP code when the authenticator app is on, or a passkey assertion
 on an account whose only factor is a passkey. Reissuing the recovery phrase takes the current
 password, and the passkey assertion on a passkey-only account, but not the TOTP code.
 
@@ -318,7 +272,7 @@ sequenceDiagram
     participant R as Redis
     C->>A: POST .../members/{id}/report-links
     A-->>C: 428 recent authentication required (purpose sharing)
-    C->>A: POST /auth/step-up (password, or passkey assertion)
+    C->>A: POST /auth/step-up (password proof, or passkey assertion)
     A->>R: Store receipt hash (5 minutes, bound to purpose, family, session)
     A-->>C: Step-up token
     C->>A: Retry once with X-Step-Up-Token
@@ -340,50 +294,6 @@ owner of that family, with a notification and an email
 nobody. It lets an owner notice a download they did not expect; it does not stop it.
 
 ## Account recovery
-
-There are two routes back into an account, and they prove different things. The two below are the
-routes for a password-hash account; an OPAQUE account recovers as described in
-[Recovery under OPAQUE](#recovery-under-opaque).
-
-**Password reset by email** proves control of the inbox. The link lasts 30 minutes and is single
-use. A successful reset issues no session. In one transaction it signs out every session,
-revokes personal access tokens and AI-assistant connections, and removes passkeys. It leaves the
-authenticator app in place. In `enforce` mode
-the link is also bound to the address it was mailed to, so a link sent before an email change no
-longer works after it ([`app/services/password_reset.py`](gh:app/services/password_reset.py)).
-
-On an account protected by a passkey and no authenticator app, the inbox is weaker than the
-factor it would replace. There, a reset is held for 72 hours
-([`app/services/password_reset_hold.py`](gh:app/services/password_reset_hold.py)). The same hold
-applies to an account without an authenticator app after a rescue removed a factor, until a new
-password is set. The new
-password's hash waits in a separate table and nothing else changes. The owner is emailed, sees a
-banner, and can cancel with the current password, an older passkey or the mailed link. A
-second reset during the hold restarts the 72 hours, so the password that finally applies always
-had the full notice period. When the hold releases, the server rechecks that nothing material
-changed before applying it: the password and address are the same, the authenticator app is still
-off, and the account is active ([`_still_bound`](gh:app/services/password_reset_hold.py#_still_bound)).
-If something did change, the reset is cancelled and the owner is emailed that it was, with what to
-do next. The account keeps its current password.
-
-**The recovery phrase** is the 24-word phrase shown when a family is created
-([`app/security/recovery.py`](gh:app/security/recovery.py)). It exists first to restore backups
-([ADR-0010](/adr/0010-recovery-phrase-for-backups)), and it can also authenticate
-[`POST /auth/recover-account`](gh:app/api/auth.py#recover_account) for someone who has lost their password
-and access to their inbox. The request carries the owner's email address, the phrase and a new
-password, and needs nothing from the inbox. The phrase must unwrap a family's key, the login must
-be the one recorded as holding that phrase, the login must still own that family, and the phrase
-must never have been shown to someone who was not an owner. Recovery is immediate: there is no
-hold like the one on an inbox reset. It sets the new password, signs out every session, revokes
-personal access tokens and AI-assistant connections, removes passkeys, cancels a held reset and
-leaves the authenticator app in place; a notice goes to the account's address afterwards. Wrong
-guesses get uniform answers, spend key-derivation work and are rate limited. The holder is cleared
-when an owner leaves, is removed, is demoted or closes the account. A phrase reissued by an owner
-names that owner; one reissued by an admin names no one, which turns account recovery off until an
-owner reissues. A former owner therefore cannot use an old phrase. Like a reset, recovery issues
-no session: the person then signs in with the new password and any second factor.
-
-### Recovery under OPAQUE
 
 Forgetting the password loses the key derived from it, so an OPAQUE reset carries a whole new
 credential: a new record, key pair and wrapped keys, and for each family the family keys wrapped to

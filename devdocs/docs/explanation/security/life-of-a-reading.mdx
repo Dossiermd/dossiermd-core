@@ -24,7 +24,7 @@ This page follows one measurement, a blood-pressure reading, from the phone wher
 
 A measurement has two parts. Its value (systolic and diastolic together), its note and its value converted to a standard unit are Tier 1, encrypted under the family's data key. Its type, unit, time and source are Tier 0, plaintext, so the server can sort and window a series without a key. A measurement has no "Keep private" flag, so it is never Tier 2 ([data tiers](data-tiers.md)).
 
-The steps below show a **legacy family**, created while the server ran `DM_TNO_MODE=compat`, whose data key is wrapped by the master key. A family created under `DM_TNO_MODE=enforce`, the setting `.env.example` and `docker-compose.yml` ship, is a **zero-standing-key family**: the same fields are plaintext and ciphertext at each step, but the key comes from somewhere else. [In a zero-standing-key family](#in-a-zero-standing-key-family) lists the differences step by step.
+The steps below show a **legacy family**, which no current version creates, whose data key is wrapped by the master key. Every family the server creates is a **zero-standing-key family**: the same fields are plaintext and ciphertext at each step, but the key comes from somewhere else. [In a zero-standing-key family](#in-a-zero-standing-key-family) lists the differences step by step.
 
 The diagram shows the eight steps. Select a step to read what happens there, or choose **Show all** to read every step in turn. The same text follows each step when scripting is off.
 

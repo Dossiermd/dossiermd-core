@@ -23,10 +23,9 @@ Android and iOS apps, the operator console, the public developer API and the ass
 connector. Sensitive fields are encrypted in the database with per-family keys, and the server
 decrypts them inside one audited boundary when a request needs them. That makes it server-side
 encryption, not end-to-end encryption. Where a family's keys are kept depends on its custody
-mode. A family created under `DM_TNO_MODE=enforce`, the setting the shipped `.env.example` and
-`docker-compose.yml` use, is a zero-standing-key family: its members' signed-in apps hold the keys
-and send them with each request, and the server stores none. A legacy family, created under
-`compat`, has its key wrapped by the installation's master key. The
+mode. Every family the server creates is a zero-standing-key family: its members' signed-in apps hold the keys
+and send them with each request, and the server stores none. A legacy family, which no current version creates,
+has its key wrapped by the installation's master key. The
 [encryption model](../security/encryption-model.md) explains exactly what each protects.
 
 ## The system on one map
@@ -280,8 +279,8 @@ counters. It is not a store of record, and the Compose file keeps no volume for 
 </Detail>
 <Detail part="kms" title="Key service">
 
-The key service holds the master key so that the API and the worker never do. With
-`DM_TNO_MODE=enforce` it refuses to wrap or unwrap any family key. It evaluates the per-user
+The key service holds the master key so that the API and the worker never do. It
+refuses to wrap or unwrap any family key. It evaluates the per-user
 function behind OPAQUE sign-in, issues the hourly keys that members' apps seal their family keys
 to, gives the worker the keys that open its job tickets, and wraps the secrets that are not
 family keys: authenticator-app secrets, Email in address tokens and connector credentials. Under
@@ -477,8 +476,8 @@ The outside systems, and when each one is contacted:
   trigger finder; each request names only a coarse grid cell, about 55 km across, never an
   address or any health data. An optional breached-password check (`DM_PASSWORD_HIBP_ENABLED`,
   off by default) sends the first five characters of a password's SHA-1 hash to the Pwned
-  Passwords range API. It can run only for the older password-hash accounts under
-  `DM_TNO_MODE=compat`; with OPAQUE sign-in the server never receives a password to check.
+  Passwords range API. It runs only when an operator sets their console password:
+  for everyone else the server never receives a password to check.
 - **An external AI provider.** By default every model runs inside the deployment, on a network
   with no internet access. An operator can point the assistant at an outside provider only by
   turning on `DM_AI_EXTERNAL_ENABLED` and configuring the provider
@@ -561,7 +560,7 @@ flowchart LR
 ```
 
 - **`kms`** holds the master key. In the compose layout the API and worker never do: they ask
-  it for the few operations that need it, which under `DM_TNO_MODE=enforce` no longer include
+  it for the few operations that need it, which do not include
   unwrapping a family's key. A deployment can instead keep the key in the API process
   (the `local` backend).
 - **`ai`** hosts the embedding, speech-to-text and chat models, and **`ollama`** serves the local

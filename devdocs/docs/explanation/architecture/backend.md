@@ -20,8 +20,7 @@ check that a path does what it should.
 
 1. It runs `Settings.validate_for_production()`, which refuses to start a production deployment
    with insecure defaults (a weak JWT secret, SQL echo on, a master key beside a remote
-   key service, and so on). Production and staging must also run `DM_TNO_MODE=enforce`, the
-   zero-standing-key custody mode. In every environment, development included, it refuses the
+   key service, and so on). In every environment, development included, it refuses the
    published default JWT secret and a degenerate master key, such as all zeros.
 2. With the `local` key backend, it checks that the master key loads. It installs the
    process-launch guard (`app/security/exec_guard.py`), which logs any child process the API
@@ -214,7 +213,7 @@ work. When the block ends, the key is dropped.
 Where the key comes from depends on the family's custody mode
 ([the encryption model](../security/encryption-model.md#zero-standing-key-families)):
 
-- **A zero-standing-key family** (created under `DM_TNO_MODE=enforce`). The server stores no key
+- **A zero-standing-key family** (every family the server creates). The server stores no key
   it can open. The boundary uses the key the caller supplied: the request's `X-Vault-Grant`
   header, the wrapped key inside a personal access token or connector token, or a worker job's
   ticket. With none, it raises a 428 with a code the client acts on: `vault_locked`,

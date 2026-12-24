@@ -38,8 +38,8 @@ An emergency (break-glass) release to a connected family is the only outward pat
 
 The tiers control what the software does with data. They do not control what the people who run the server can read. Tier 0 fields are plaintext in the database in every family. What the operator can do with Tier 1 and Tier 2 depends on how the family's keys are held:
 
-- In a family created while the server runs `DM_TNO_MODE=enforce` (the setting the Compose install ships), the server stores no key that opens the family's data. It decrypts only while a key is in reach: a member's request, a token in use, a background job, or the recovery escrow. Keep private uses a [second key](gh:app/security/envelope.py#_resolve_slot_key) that a member's device sends only when a request needs it.
-- In a family created under `compat`, the server holds the family key and can decrypt Tier 1 and Tier 2 alike, because Keep private falls back to that same key.
+- In a zero-standing-key family, the only kind the server creates, the server stores no key that opens the family's data. It decrypts only while a key is in reach: a member's request, a token in use, a background job, or the recovery escrow. Keep private uses a [second key](gh:app/security/envelope.py#_resolve_slot_key) that a member's device sends only when a request needs it.
+- In a legacy family, the server holds the family key and can decrypt Tier 1 and Tier 2 alike, because Keep private falls back to that same key.
 
 In both modes the data is not end-to-end encrypted: the server decrypts whenever a key is in reach. See [The encryption model](../explanation/security/encryption-model.md) and [What an operator can see and do](../explanation/security/operator-access.md).
 
