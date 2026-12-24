@@ -143,7 +143,7 @@ import SwiftUI
             do { _ = try await pending.value; XCTFail("late response must be discarded") }
             catch is CancellationError {} catch { XCTFail("\(error)") }
             XCTAssertFalse(state.hasGrant)
-            XCTAssertEqual(request.new_password, "new draft")
+            XCTAssertEqual(request.current_password, "current")
         }
     }
 
