@@ -435,7 +435,6 @@
       "capability": null,
       "cost": [
         "bounded-db",
-        "kdf",
         "decrypt",
         "vendor",
         "email"
@@ -450,7 +449,6 @@
       },
       "legacy_cost_debt": null,
       "limiter_ids": [
-        "kdf.process",
         "auth.passkey_enroll.account",
         "auth.passkey_enroll.user",
         "auth.passkey_enroll.session"
@@ -511,8 +509,7 @@
       },
       "capability": null,
       "cost": [
-        "bounded-db",
-        "kdf"
+        "bounded-db"
       ],
       "endpoint": "app.api.auth.cancel_reset_hold",
       "exposure": "public",
@@ -524,7 +521,6 @@
       },
       "legacy_cost_debt": null,
       "limiter_ids": [
-        "kdf.process",
         "auth.credential_change.account",
         "auth.credential_change.user",
         "auth.credential_change.session"
@@ -3187,7 +3183,6 @@
       "capability": null,
       "cost": [
         "bounded-db",
-        "kdf",
         "vendor",
         "email"
       ],
@@ -3201,8 +3196,6 @@
       },
       "legacy_cost_debt": null,
       "limiter_ids": [
-        "kdf.process",
-        "kdf.family",
         "auth.family_erase.account",
         "auth.family_erase.user",
         "auth.family_erase.session"
@@ -28765,12 +28758,11 @@
         "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks.",
         "role": null,
         "scope": null,
-        "subject_rule": "Closed factor-change admission and factor preflight precede credential locking. The optional protected owner attempt requires current password plus enrolled factor, with the password KDF under process admission. Confirmed completion and a locked credential/device snapshot recheck precede clearing factor state. It also requires the current password, spends the factor proof once (TOTP step in totp_used_steps, or the recovery hash) under the account lock, retires every session with one version bump, commits a twofa_disable notice and returns the caller's replacement session."
+        "subject_rule": "Closed factor-change admission and factor preflight precede credential locking. The optional protected owner attempt requires current password plus enrolled factor. Confirmed completion and a locked credential/device snapshot recheck precede clearing factor state. It also requires the current password, spends the factor proof once (TOTP step in totp_used_steps, or the recovery hash) under the account lock, retires every session with one version bump, commits a twofa_disable notice and returns the caller's replacement session."
       },
       "capability": null,
       "cost": [
         "bounded-db",
-        "kdf",
         "decrypt",
         "vendor"
       ],
@@ -28784,7 +28776,6 @@
       },
       "legacy_cost_debt": null,
       "limiter_ids": [
-        "kdf.process",
         "auth.factor_change.account",
         "auth.factor_change.user",
         "auth.factor_change.session"
@@ -28853,12 +28844,11 @@
         "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. Authenticated owner proves the current password and enrolled factor for enable or reissue. Shared factor-change admission and read-only proof precede the refreshed credential-user lock. Codes, hashes and a fresh generation are replaced atomically; acknowledgement clears without replacing the TOTP secret. Initial enable promotes only an unexpired pending setup proven by its own code; the factor proof is spent once under the account lock; every session is retired with one version bump, commits a twofa_enable or twofa_recovery_reissue notice and returns the caller's replacement session with the codes.",
         "role": null,
         "scope": null,
-        "subject_rule": "Closed factor-change admission and password/factor preflight precede the credential lock. Password KDF uses process admission; completion and locked snapshot recheck precede enabling TOTP and issuing recovery codes. Authenticated owner proves the current password and enrolled factor for enable or reissue. Shared factor-change admission and read-only proof precede the refreshed credential-user lock. Codes, hashes and a fresh generation are replaced atomically; acknowledgement clears without replacing the TOTP secret. Initial enable promotes only an unexpired pending setup proven by its own code; the factor proof is spent once under the account lock; every session is retired with one version bump, commits a twofa_enable or twofa_recovery_reissue notice and returns the caller's replacement session with the codes."
+        "subject_rule": "Closed factor-change admission and password/factor preflight precede the credential lock. Completion and locked snapshot recheck precede enabling TOTP and issuing recovery codes. Authenticated owner proves the current password and enrolled factor for enable or reissue. Shared factor-change admission and read-only proof precede the refreshed credential-user lock. Codes, hashes and a fresh generation are replaced atomically; acknowledgement clears without replacing the TOTP secret. Initial enable promotes only an unexpired pending setup proven by its own code; the factor proof is spent once under the account lock; every session is retired with one version bump, commits a twofa_enable or twofa_recovery_reissue notice and returns the caller's replacement session with the codes."
       },
       "capability": null,
       "cost": [
         "bounded-db",
-        "kdf",
         "decrypt",
         "vendor"
       ],
@@ -28872,7 +28862,6 @@
       },
       "legacy_cost_debt": null,
       "limiter_ids": [
-        "kdf.process",
         "auth.factor_change.account",
         "auth.factor_change.user",
         "auth.factor_change.session"
@@ -29014,12 +29003,11 @@
         "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks.",
         "role": null,
         "scope": null,
-        "subject_rule": "Closed factor-setup session/user/account admission and the shared five enrollment starts/hour complete before the credential lock, enabled check and user-AAD KMS wrapping of a new TOTP secret. Setup writes only a pending secret (ten minutes) and never the enabled factor; the current password (process KDF) is required before the lock."
+        "subject_rule": "Closed factor-setup session/user/account admission and the shared five enrollment starts/hour complete before the credential lock, enabled check and user-AAD KMS wrapping of a new TOTP secret. Setup writes only a pending secret (ten minutes) and never the enabled factor; the current password is required before the lock."
       },
       "capability": null,
       "cost": [
         "bounded-db",
-        "kdf",
         "vendor"
       ],
       "endpoint": "app.api.auth.twofa_setup",
@@ -29035,8 +29023,7 @@
         "auth.factor_setup.user",
         "auth.factor_setup.account",
         "auth.factor_setup.session",
-        "auth.enrollment.user",
-        "kdf.process"
+        "auth.enrollment.user"
       ],
       "overlap_reasons": [],
       "payload_bounds": [
@@ -29258,7 +29245,6 @@
       "capability": null,
       "cost": [
         "bounded-db",
-        "kdf",
         "email"
       ],
       "endpoint": "app.api.auth.change_email",
@@ -29271,7 +29257,6 @@
       },
       "legacy_cost_debt": null,
       "limiter_ids": [
-        "kdf.process",
         "auth.credential_change.account",
         "auth.credential_change.user",
         "auth.credential_change.session",
@@ -29302,92 +29287,6 @@
     {
       "absence_reasons": [
         [
-          "family",
-          "No patient family authority or medical family binding is granted by this operation. Any user, ticket or challenge subject is described in subject_rule."
-        ],
-        [
-          "capability",
-          "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
-        ],
-        [
-          "feature",
-          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
-        ]
-      ],
-      "authentication": [
-        {
-          "arguments": [],
-          "call_chain": [],
-          "callable": "app.deps.get_current_user",
-          "kind": "dependency",
-          "phase": "handler",
-          "regression_node": ""
-        }
-      ],
-      "authority": {
-        "enforcement": [
-          {
-            "arguments": [],
-            "call_chain": [],
-            "callable": "app.security.browser_transport.patient_replacement_guard",
-            "kind": "dependency",
-            "phase": "pre-lookup",
-            "regression_node": "tests/test_browser_sessions.py::test_issuer_guard_precedes_body_and_work[/auth/change-password]"
-          }
-        ],
-        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. The session is created and committed once, after the credential or factor proof and under the context and account locks. The operator guard stays closed until operator step-up ships.",
-        "role": null,
-        "scope": null,
-        "subject_rule": "Validated session/device, closed credential-change admission and bounded current-password proof precede new-password hashing outside credential locks. Confirmed completion and locked credential snapshot recheck precede version bump, PAT revocation, audit and replacement-session issuance. No family rewrap or email is performed."
-      },
-      "capability": null,
-      "cost": [
-        "bounded-db",
-        "kdf"
-      ],
-      "endpoint": "app.api.auth.change_password",
-      "exposure": "public",
-      "family_source": "none",
-      "feature_actions": [],
-      "key": {
-        "method": "POST",
-        "path": "/auth/change-password"
-      },
-      "legacy_cost_debt": null,
-      "limiter_ids": [
-        "kdf.process",
-        "auth.credential_change.account",
-        "auth.credential_change.user",
-        "auth.credential_change.session"
-      ],
-      "overlap_reasons": [],
-      "payload_bounds": [
-        {
-          "enforcement": {
-            "arguments": [],
-            "call_chain": [
-              "app.main.PublicBodyCapMiddleware",
-              "app.main._upload_cap_bytes"
-            ],
-            "callable": "app.main.PublicBodyCapMiddleware",
-            "kind": "middleware",
-            "phase": "middleware",
-            "regression_node": "tests/test_auth_admission_routes.py::test_all_auth_received_body_caps"
-          },
-          "maximum": 65536,
-          "requirement": "body-limit",
-          "unit": "bytes"
-        }
-      ],
-      "realm": "patient-session",
-      "session_adapter": {
-        "operation": "replace",
-        "realm": "user"
-      }
-    },
-    {
-      "absence_reasons": [
-        [
           "capability",
           "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
         ],
@@ -29411,12 +29310,11 @@
         "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. Every closure, including no-family and everything-stays choices, requires password and enrolled-factor proof in that request. The local close_account proof expires after 300 seconds and is revalidated under locks; bulk-egress receipts cannot substitute.",
         "role": null,
         "scope": null,
-        "subject_rule": "Validated session and closed account-close admission precede membership classification. Required password/factor proof uses bounded KDF admission and confirmed completion; sorted family/credential locks recheck the preflight membership signature and successor choices. Crypto preparation prepares survivor recovery material before domain mutation. Erasure is not subject to a creation quota. The post-commit erasure wake can run due-erasure vendor/mail side effects inline. Every closure, including no-family and everything-stays choices, requires password and enrolled-factor proof in that request. The local close_account proof expires after 300 seconds and is revalidated under locks; bulk-egress receipts cannot substitute."
+        "subject_rule": "Validated session and closed account-close admission precede membership classification. Required password/factor proof uses confirmed completion; sorted family/credential locks recheck the preflight membership signature and successor choices. Crypto preparation prepares survivor recovery material before domain mutation. Erasure is not subject to a creation quota. The post-commit erasure wake can run due-erasure vendor/mail side effects inline. Every closure, including no-family and everything-stays choices, requires password and enrolled-factor proof in that request. The local close_account proof expires after 300 seconds and is revalidated under locks; bulk-egress receipts cannot substitute."
       },
       "capability": null,
       "cost": [
         "bounded-db",
-        "kdf",
         "decrypt",
         "vendor",
         "email"
@@ -29431,8 +29329,6 @@
       },
       "legacy_cost_debt": null,
       "limiter_ids": [
-        "kdf.process",
-        "kdf.family",
         "auth.account_close.account",
         "auth.account_close.user",
         "auth.account_close.session"
@@ -29762,247 +29658,6 @@
     {
       "absence_reasons": [
         [
-          "feature",
-          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
-        ]
-      ],
-      "authentication": [
-        {
-          "arguments": [],
-          "call_chain": [
-            "app.api.auth.verify_invitation",
-            "app.api.auth._proof_invitation",
-            "app.services.invitations.get_valid_invitation_by_hash"
-          ],
-          "callable": "app.services.invitations.get_valid_invitation_by_hash",
-          "kind": "service-call",
-          "phase": "handler",
-          "regression_node": "tests/test_invitation_proof.py::test_pg_invitation_admission[graduation]"
-        }
-      ],
-      "authority": {
-        "enforcement": [
-          {
-            "arguments": [],
-            "call_chain": [
-              "app.api.auth.verify_invitation",
-              "app.api.auth._check_registration_proof",
-              "app.services.invitation_proof.check_invite_proof"
-            ],
-            "callable": "app.services.invitation_proof.check_invite_proof",
-            "kind": "service-call",
-            "phase": "handler",
-            "regression_node": "tests/test_invitation_proof.py::test_pg_invitation_admission[graduation]"
-          },
-          {
-            "arguments": [],
-            "call_chain": [],
-            "callable": "app.security.browser_transport.patient_issuer_guard",
-            "kind": "dependency",
-            "phase": "pre-lookup",
-            "regression_node": "tests/test_browser_sessions.py::test_issuer_guard_precedes_body_and_work[/auth/invitations/verify]"
-          }
-        ],
-        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. The session is created and committed once, after the credential or factor proof and under the context and account locks. The operator guard stays closed until operator step-up ships. Existing delivered inbox proof/credential commitment and lock protocol remain binding. Graduation explicitly uses still-authorized inviter as old-family proposer for pending bridge; inbox proof never accepts connection or confirms person.",
-        "role": null,
-        "scope": null,
-        "subject_rule": "Fresh inbox proof plus bound ceremony password; final locked offer/proof/policy revalidation and one durable consume before credentials or phrase."
-      },
-      "capability": {
-        "hash_resolver": {
-          "arguments": [],
-          "call_chain": [
-            "app.api.auth.verify_invitation",
-            "app.api.auth._proof_invitation",
-            "app.services.invitations.get_valid_invitation_by_hash"
-          ],
-          "callable": "app.services.invitations.get_valid_invitation_by_hash",
-          "kind": "service-call",
-          "phase": "handler",
-          "regression_node": "tests/test_invitation_proof.py::test_pg_invitation_admission[graduation]"
-        },
-        "stored_family_binding": true,
-        "token_kind": "graduation-invitation"
-      },
-      "cost": [
-        "bounded-db",
-        "decrypt",
-        "kdf",
-        "zip",
-        "parser",
-        "vendor",
-        "email"
-      ],
-      "endpoint": "app.api.auth.verify_invitation",
-      "exposure": "public",
-      "family_source": "stored-binding",
-      "feature_actions": [],
-      "key": {
-        "method": "POST",
-        "path": "/auth/invitations/verify"
-      },
-      "legacy_cost_debt": null,
-      "limiter_ids": [
-        "invitation.network",
-        "anonymous.global",
-        "invitation.verify",
-        "kdf.process",
-        "kdf.family",
-        "invitation.graduation.family",
-        "invitation.graduation.process",
-        "invitation.email.verify.hour",
-        "auth.work.process",
-        "auth.invitation_verify.network",
-        "auth.work.family"
-      ],
-      "overlap_reasons": [],
-      "payload_bounds": [
-        {
-          "enforcement": {
-            "arguments": [],
-            "call_chain": [
-              "app.api.auth.verify_invitation",
-              "app.services.moveout.prepare_move_out",
-              "app.export.portable.prepare_portable_import",
-              "app.export.portable._prepare_portable_import_zip",
-              "app.export.portable.validate_archive_sizes"
-            ],
-            "callable": "app.export.portable.validate_archive_sizes",
-            "kind": "service-call",
-            "phase": "handler",
-            "regression_node": "tests/test_invitation_proof.py::test_pg_invitation_admission[graduation]"
-          },
-          "maximum": 12884901888,
-          "requirement": "decoded-limit",
-          "unit": "bytes"
-        },
-        {
-          "enforcement": {
-            "arguments": [],
-            "call_chain": [
-              "app.main.PublicBodyCapMiddleware",
-              "app.main._upload_cap_bytes"
-            ],
-            "callable": "app.main.PublicBodyCapMiddleware",
-            "kind": "middleware",
-            "phase": "middleware",
-            "regression_node": "tests/test_auth_admission_routes.py::test_all_auth_received_body_caps"
-          },
-          "maximum": 65536,
-          "requirement": "body-limit",
-          "unit": "bytes"
-        }
-      ],
-      "realm": "capability",
-      "session_adapter": {
-        "operation": "issue",
-        "realm": "user"
-      }
-    },
-    {
-      "absence_reasons": [
-        [
-          "family",
-          "No patient family authority or medical family binding is granted by this operation. Any user, ticket or challenge subject is described in subject_rule."
-        ],
-        [
-          "capability",
-          "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
-        ],
-        [
-          "feature",
-          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
-        ]
-      ],
-      "authentication": [
-        {
-          "arguments": [],
-          "call_chain": [
-            "app.api.auth.login",
-            "app.security.passwords.verify_password"
-          ],
-          "callable": "app.security.passwords.verify_password",
-          "kind": "service-call",
-          "phase": "handler",
-          "regression_node": "tests/test_auth_admission_routes.py::test_route_enforcement"
-        }
-      ],
-      "authority": {
-        "enforcement": [
-          {
-            "arguments": [],
-            "call_chain": [
-              "app.api.auth.login",
-              "app.security.passwords.verify_password"
-            ],
-            "callable": "app.security.passwords.verify_password",
-            "kind": "service-call",
-            "phase": "handler",
-            "regression_node": "tests/test_auth_admission_routes.py::test_route_enforcement"
-          },
-          {
-            "arguments": [],
-            "call_chain": [],
-            "callable": "app.security.browser_transport.patient_issuer_guard",
-            "kind": "dependency",
-            "phase": "pre-lookup",
-            "regression_node": "tests/test_browser_sessions.py::test_issuer_guard_precedes_body_and_work[/auth/login]"
-          }
-        ],
-        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. The session is created and committed once, after the credential or factor proof and under the context and account locks. The operator guard stays closed until operator step-up ships.",
-        "role": null,
-        "scope": null,
-        "subject_rule": "Password proof (including bounded dummy verification for absent/inactive/demo accounts) and confirmed account admission precede device/session or factor challenge issuance."
-      },
-      "capability": null,
-      "cost": [
-        "bounded-db",
-        "kdf",
-        "email"
-      ],
-      "endpoint": "app.api.auth.login",
-      "exposure": "public",
-      "family_source": "none",
-      "feature_actions": [],
-      "key": {
-        "method": "POST",
-        "path": "/auth/login"
-      },
-      "legacy_cost_debt": null,
-      "limiter_ids": [
-        "auth.login.network",
-        "auth.login.account",
-        "anonymous.global",
-        "kdf.process"
-      ],
-      "overlap_reasons": [],
-      "payload_bounds": [
-        {
-          "enforcement": {
-            "arguments": [],
-            "call_chain": [
-              "app.main.PublicBodyCapMiddleware",
-              "app.main._upload_cap_bytes"
-            ],
-            "callable": "app.main.PublicBodyCapMiddleware",
-            "kind": "middleware",
-            "phase": "middleware",
-            "regression_node": "tests/test_auth_admission_routes.py::test_all_auth_received_body_caps"
-          },
-          "maximum": 65536,
-          "requirement": "body-limit",
-          "unit": "bytes"
-        }
-      ],
-      "realm": "anonymous",
-      "session_adapter": {
-        "operation": "issue",
-        "realm": "user"
-      }
-    },
-    {
-      "absence_reasons": [
-        [
           "family",
           "No patient family authority or medical family binding is granted by this operation. Any user, ticket or challenge subject is described in subject_rule."
         ],
@@ -30298,7 +29953,7 @@
             "regression_node": "tests/test_browser_sessions.py::test_issuer_guard_precedes_body_and_work[/auth/opaque/invitations/finish]"
           }
         ],
-        "reason": "OPAQUE twin of /auth/invitations/verify: the same admission order, proof check and _finish_proved_invitation, with the login created from the OPAQUE record and wrapped keys instead of a password hash (no password is screened or hashed). Closed invitation network, global and invitation_verify network admission and patient_issuer_guard precede the handle lookup; the per-invitation verify and inbox-mail budgets precede the proof check. A graduation runs inside the family and process graduation slots, with the move-out work slots, the recovery-wrap KDF (handed to prepare_move_out as recovery_kdf, admitted by run_kdf with the family lease) and the decoded archive bound. The session is issued once, after the proof, under the same locks as the password ceremony.",
+        "reason": "The invitation proof is checked before _finish_proved_invitation creates the login from the OPAQUE record and wrapped keys (no password reaches the server). Closed invitation network, global and invitation_verify network admission and patient_issuer_guard precede the handle lookup; the per-invitation verify and inbox-mail budgets precede the proof check. A graduation runs inside the family and process graduation slots, with the move-out work slots, the recovery-wrap KDF (handed to prepare_move_out as recovery_kdf, admitted by run_kdf with the family lease) and the decoded archive bound. The session is issued once, after the proof, under the credential locks.",
         "role": null,
         "scope": null,
         "subject_rule": "Fresh inbox proof plus the bound ceremony secret and login id; final locked offer/proof/policy revalidation and one durable consume before the credential, membership or recovery phrase exists. A joining member holds no family key until an owner/admin shares it."
@@ -30428,7 +30083,7 @@
             "regression_node": "tests/test_tno_opaque_auth.py::test_tno_route_admission_enforcement"
           }
         ],
-        "reason": "OPAQUE twin of /auth/register-and-accept and /auth/register-and-graduate. Closed invitation network, global and sign-up network admission precede the handle lookup; the hash-matched live invitation then spends the recipient, per-invitation start and inbox-mail budgets before the invite-bound challenge is issued and mailed. An unavailable invitation gets the same 202 with a dummy OPRF evaluation and nothing mailed.",
+        "reason": "The one start of a new-account join or graduation. Closed invitation network, global and sign-up network admission precede the handle lookup; the hash-matched live invitation then spends the recipient, per-invitation start and inbox-mail budgets before the invite-bound challenge is issued and mailed. An unavailable invitation gets the same 202 with a dummy OPRF evaluation and nothing mailed.",
         "role": null,
         "scope": null,
         "subject_rule": "Hash-matched live invitation of the requested kind starts an invite-bound inbox challenge carrying the new login's id; no account lookup, no account or family effect."
@@ -31519,7 +31174,6 @@
       "capability": null,
       "cost": [
         "bounded-db",
-        "kdf",
         "decrypt",
         "vendor"
       ],
@@ -31533,7 +31187,6 @@
       },
       "legacy_cost_debt": null,
       "limiter_ids": [
-        "kdf.process",
         "auth.passkey_enroll.account",
         "auth.passkey_enroll.user",
         "auth.passkey_enroll.session",
@@ -31669,94 +31322,6 @@
         }
       ],
       "realm": "patient-session",
-      "session_adapter": null
-    },
-    {
-      "absence_reasons": [
-        [
-          "capability",
-          "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
-        ],
-        [
-          "feature",
-          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
-        ]
-      ],
-      "authentication": [
-        {
-          "arguments": [],
-          "call_chain": [
-            "app.api.auth.recover_account",
-            "app.security.recovery.unwrap_dek_async"
-          ],
-          "callable": "app.security.recovery.unwrap_dek_async",
-          "kind": "service-call",
-          "phase": "handler",
-          "regression_node": "tests/test_auth_session_end.py::test_recover_account_does_not_wait_on_smtp"
-        }
-      ],
-      "authority": {
-        "enforcement": [
-          {
-            "arguments": [],
-            "call_chain": [
-              "app.api.auth.recover_account",
-              "app.security.recovery.unwrap_dek_async"
-            ],
-            "callable": "app.security.recovery.unwrap_dek_async",
-            "kind": "service-call",
-            "phase": "handler",
-            "regression_node": "tests/test_auth_session_end.py::test_recover_account_does_not_wait_on_smtp"
-          }
-        ],
-        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks.",
-        "role": null,
-        "scope": null,
-        "subject_rule": "Closed network/global/recipient admission precedes all proof work. Malformed/unknown/inactive/demo/no-wrap requests spend dummy recovery work; known owner candidates use process and known-family KDF admission for their real framing. Only an undisclosed holder proof permits new-password hashing and final locked credential/membership/holder/salt/wrap revalidation before revocation/version advancement. The account row is locked after the families and every session/device/refresh credential is retired with one version bump. Security mail follows commit."
-      },
-      "capability": null,
-      "cost": [
-        "bounded-db",
-        "kdf",
-        "decrypt",
-        "email"
-      ],
-      "endpoint": "app.api.auth.recover_account",
-      "exposure": "public",
-      "family_source": "stored-binding",
-      "feature_actions": [],
-      "key": {
-        "method": "POST",
-        "path": "/auth/recover-account"
-      },
-      "legacy_cost_debt": null,
-      "limiter_ids": [
-        "auth.recover.network",
-        "anonymous.global",
-        "kdf.process",
-        "kdf.family",
-        "auth.recover.recipient"
-      ],
-      "overlap_reasons": [],
-      "payload_bounds": [
-        {
-          "enforcement": {
-            "arguments": [],
-            "call_chain": [
-              "app.main.PublicBodyCapMiddleware",
-              "app.main._upload_cap_bytes"
-            ],
-            "callable": "app.main.PublicBodyCapMiddleware",
-            "kind": "middleware",
-            "phase": "middleware",
-            "regression_node": "tests/test_auth_admission_routes.py::test_all_auth_received_body_caps"
-          },
-          "maximum": 65536,
-          "requirement": "body-limit",
-          "unit": "bytes"
-        }
-      ],
-      "realm": "anonymous",
       "session_adapter": null
     },
     {
@@ -32009,292 +31574,6 @@
       "absence_reasons": [
         [
           "authentication",
-          "No existing full-session dependency on this admission surface. Validates account policy and country availability; network counter precedes DB, account counter only in verification-on mode. Both fail open. Always hashes password on verify-first taken/new branches and sends code/already-registered notice; verification-off creates User/personal unit and recovery-wrapped family key plus device. Shared KDF concurrency is absent, including the new known-family recovery-wrap phase; mail budget dependency the mail-budget work."
-        ],
-        [
-          "family",
-          "No patient family authority or medical family binding is granted by this operation. Any user, ticket or challenge subject is described in subject_rule."
-        ],
-        [
-          "capability",
-          "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
-        ],
-        [
-          "feature",
-          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
-        ]
-      ],
-      "authentication": [],
-      "authority": {
-        "enforcement": [
-          {
-            "arguments": [],
-            "call_chain": [],
-            "callable": "app.security.browser_transport.patient_issuer_guard",
-            "kind": "dependency",
-            "phase": "pre-lookup",
-            "regression_node": "tests/test_browser_sessions.py::test_issuer_guard_precedes_body_and_work[/auth/register]"
-          }
-        ],
-        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. The session is created and committed once, after the credential or factor proof and under the context and account locks. The operator guard stays closed until operator step-up ships.",
-        "role": null,
-        "scope": null,
-        "subject_rule": "Country/consent/password validation and recipient admission precede signup challenge or account creation; new recovery material is prepared under process KDF admission."
-      },
-      "capability": null,
-      "cost": [
-        "bounded-db",
-        "kdf",
-        "vendor",
-        "email"
-      ],
-      "endpoint": "app.api.auth.register",
-      "exposure": "public",
-      "family_source": "none",
-      "feature_actions": [],
-      "key": {
-        "method": "POST",
-        "path": "/auth/register"
-      },
-      "legacy_cost_debt": null,
-      "limiter_ids": [
-        "auth.register.network",
-        "anonymous.global",
-        "kdf.process",
-        "auth.register.recipient",
-        "auth.verification.cooldown"
-      ],
-      "overlap_reasons": [],
-      "payload_bounds": [
-        {
-          "enforcement": {
-            "arguments": [],
-            "call_chain": [
-              "app.main.PublicBodyCapMiddleware",
-              "app.main._upload_cap_bytes"
-            ],
-            "callable": "app.main.PublicBodyCapMiddleware",
-            "kind": "middleware",
-            "phase": "middleware",
-            "regression_node": "tests/test_auth_admission_routes.py::test_all_auth_received_body_caps"
-          },
-          "maximum": 65536,
-          "requirement": "body-limit",
-          "unit": "bytes"
-        }
-      ],
-      "realm": "anonymous",
-      "session_adapter": {
-        "operation": "issue",
-        "realm": "user"
-      }
-    },
-    {
-      "absence_reasons": [
-        [
-          "feature",
-          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
-        ]
-      ],
-      "authentication": [
-        {
-          "arguments": [],
-          "call_chain": [
-            "app.api.auth.register_and_accept",
-            "app.api.auth._start_invite_registration",
-            "app.services.invitations.get_valid_invitation_by_hash"
-          ],
-          "callable": "app.services.invitations.get_valid_invitation_by_hash",
-          "kind": "service-call",
-          "phase": "handler",
-          "regression_node": "tests/test_invitation_proof.py::test_pg_invitation_admission[join]"
-        }
-      ],
-      "authority": {
-        "enforcement": [
-          {
-            "arguments": [],
-            "call_chain": [
-              "app.api.auth.register_and_accept",
-              "app.api.auth._start_invite_registration",
-              "app.services.invitations.get_valid_invitation_by_hash"
-            ],
-            "callable": "app.services.invitations.get_valid_invitation_by_hash",
-            "kind": "service-call",
-            "phase": "handler",
-            "regression_node": "tests/test_invitation_proof.py::test_pg_invitation_admission[join]"
-          }
-        ],
-        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks.",
-        "role": null,
-        "scope": null,
-        "subject_rule": "Hash-matched live invitation starts an invite-bound inbox challenge; no account lookup or account/domain effects."
-      },
-      "capability": {
-        "hash_resolver": {
-          "arguments": [],
-          "call_chain": [
-            "app.api.auth.register_and_accept",
-            "app.api.auth._start_invite_registration",
-            "app.services.invitations.get_valid_invitation_by_hash"
-          ],
-          "callable": "app.services.invitations.get_valid_invitation_by_hash",
-          "kind": "service-call",
-          "phase": "handler",
-          "regression_node": "tests/test_invitation_proof.py::test_pg_invitation_admission[join]"
-        },
-        "stored_family_binding": true,
-        "token_kind": "invitation"
-      },
-      "cost": [
-        "bounded-db",
-        "email"
-      ],
-      "endpoint": "app.api.auth.register_and_accept",
-      "exposure": "public",
-      "family_source": "stored-binding",
-      "feature_actions": [],
-      "key": {
-        "method": "POST",
-        "path": "/auth/register-and-accept"
-      },
-      "legacy_cost_debt": null,
-      "limiter_ids": [
-        "invitation.network",
-        "anonymous.global",
-        "invitation.start",
-        "invitation.email.start.hour",
-        "invitation.email.start.day",
-        "auth.register_accept.network",
-        "auth.register_accept.recipient"
-      ],
-      "overlap_reasons": [],
-      "payload_bounds": [
-        {
-          "enforcement": {
-            "arguments": [],
-            "call_chain": [
-              "app.main.PublicBodyCapMiddleware",
-              "app.main._upload_cap_bytes"
-            ],
-            "callable": "app.main.PublicBodyCapMiddleware",
-            "kind": "middleware",
-            "phase": "middleware",
-            "regression_node": "tests/test_auth_admission_routes.py::test_all_auth_received_body_caps"
-          },
-          "maximum": 65536,
-          "requirement": "body-limit",
-          "unit": "bytes"
-        }
-      ],
-      "realm": "capability",
-      "session_adapter": null
-    },
-    {
-      "absence_reasons": [
-        [
-          "feature",
-          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
-        ]
-      ],
-      "authentication": [
-        {
-          "arguments": [],
-          "call_chain": [
-            "app.api.auth.register_and_graduate",
-            "app.api.auth._start_invite_registration",
-            "app.services.invitations.get_valid_invitation_by_hash"
-          ],
-          "callable": "app.services.invitations.get_valid_invitation_by_hash",
-          "kind": "service-call",
-          "phase": "handler",
-          "regression_node": "tests/test_invitation_proof.py::test_pg_invitation_admission[graduation]"
-        }
-      ],
-      "authority": {
-        "enforcement": [
-          {
-            "arguments": [],
-            "call_chain": [
-              "app.api.auth.register_and_graduate",
-              "app.api.auth._start_invite_registration",
-              "app.services.invitations.get_valid_invitation_by_hash"
-            ],
-            "callable": "app.services.invitations.get_valid_invitation_by_hash",
-            "kind": "service-call",
-            "phase": "handler",
-            "regression_node": "tests/test_invitation_proof.py::test_pg_invitation_admission[graduation]"
-          }
-        ],
-        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks.",
-        "role": null,
-        "scope": null,
-        "subject_rule": "Hash-matched live invitation starts an invite-bound inbox challenge; no account lookup or account/domain effects."
-      },
-      "capability": {
-        "hash_resolver": {
-          "arguments": [],
-          "call_chain": [
-            "app.api.auth.register_and_graduate",
-            "app.api.auth._start_invite_registration",
-            "app.services.invitations.get_valid_invitation_by_hash"
-          ],
-          "callable": "app.services.invitations.get_valid_invitation_by_hash",
-          "kind": "service-call",
-          "phase": "handler",
-          "regression_node": "tests/test_invitation_proof.py::test_pg_invitation_admission[graduation]"
-        },
-        "stored_family_binding": true,
-        "token_kind": "graduation-invitation"
-      },
-      "cost": [
-        "bounded-db",
-        "email"
-      ],
-      "endpoint": "app.api.auth.register_and_graduate",
-      "exposure": "public",
-      "family_source": "stored-binding",
-      "feature_actions": [],
-      "key": {
-        "method": "POST",
-        "path": "/auth/register-and-graduate"
-      },
-      "legacy_cost_debt": null,
-      "limiter_ids": [
-        "invitation.network",
-        "anonymous.global",
-        "invitation.start",
-        "invitation.email.start.hour",
-        "invitation.email.start.day",
-        "auth.register_graduate.network",
-        "auth.register_graduate.recipient"
-      ],
-      "overlap_reasons": [],
-      "payload_bounds": [
-        {
-          "enforcement": {
-            "arguments": [],
-            "call_chain": [
-              "app.main.PublicBodyCapMiddleware",
-              "app.main._upload_cap_bytes"
-            ],
-            "callable": "app.main.PublicBodyCapMiddleware",
-            "kind": "middleware",
-            "phase": "middleware",
-            "regression_node": "tests/test_auth_admission_routes.py::test_all_auth_received_body_caps"
-          },
-          "maximum": 65536,
-          "requirement": "body-limit",
-          "unit": "bytes"
-        }
-      ],
-      "realm": "capability",
-      "session_adapter": null
-    },
-    {
-      "absence_reasons": [
-        [
-          "authentication",
           "No existing full-session dependency on this admission surface. Verification configuration then fail-open per-address resend counter, pending challenge lookup/is_resendable, rotation/commit and spawned code mail. Unknown address is uniform 202; no network/global/shared mail admission. Auth admission remains the account-admission work; the mail-budget work owns outbound mail budgets where mail can run."
         ],
         [
@@ -32359,87 +31638,6 @@
       ],
       "realm": "anonymous",
       "session_adapter": null
-    },
-    {
-      "absence_reasons": [
-        [
-          "authentication",
-          "No existing full-session dependency on this admission surface. Checks verification configuration, then fail-open IP/email counters. Requires password before pending-signup lookup; proven code plus password KDF proceeds through _complete_signup/_create_account to create family/recovery key and device. Code/password misses persist shared challenge attempt count. Auth admission remains the account-admission work; the mail-budget work owns outbound mail budgets where mail can run."
-        ],
-        [
-          "family",
-          "No patient family authority or medical family binding is granted by this operation. Any user, ticket or challenge subject is described in subject_rule."
-        ],
-        [
-          "capability",
-          "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
-        ],
-        [
-          "feature",
-          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
-        ]
-      ],
-      "authentication": [],
-      "authority": {
-        "enforcement": [
-          {
-            "arguments": [],
-            "call_chain": [],
-            "callable": "app.security.browser_transport.patient_issuer_guard",
-            "kind": "dependency",
-            "phase": "pre-lookup",
-            "regression_node": "tests/test_browser_sessions.py::test_issuer_guard_precedes_body_and_work[/auth/register/verify]"
-          }
-        ],
-        "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks. the transport guard transport/realm guard and browser context admission remain. The session is created and committed once, after the credential or factor proof and under the context and account locks. The operator guard stays closed until operator step-up ships.",
-        "role": null,
-        "scope": null,
-        "subject_rule": "Verification configuration and closed signup-confirm network/global admission precede password-required and pending-signup lookup. Password verification and recovery preparation use process KDF admission before crypto/challenge locks; challenge revision, code and prepared proof are rechecked before account/family/device creation. Misses persist the shared challenge attempt count."
-      },
-      "capability": null,
-      "cost": [
-        "bounded-db",
-        "kdf",
-        "vendor"
-      ],
-      "endpoint": "app.api.auth_email.verify_signup",
-      "exposure": "public",
-      "family_source": "none",
-      "feature_actions": [],
-      "key": {
-        "method": "POST",
-        "path": "/auth/register/verify"
-      },
-      "legacy_cost_debt": null,
-      "limiter_ids": [
-        "anonymous.global",
-        "kdf.process",
-        "auth.signup_confirm.network"
-      ],
-      "overlap_reasons": [],
-      "payload_bounds": [
-        {
-          "enforcement": {
-            "arguments": [],
-            "call_chain": [
-              "app.main.PublicBodyCapMiddleware",
-              "app.main._upload_cap_bytes"
-            ],
-            "callable": "app.main.PublicBodyCapMiddleware",
-            "kind": "middleware",
-            "phase": "middleware",
-            "regression_node": "tests/test_auth_admission_routes.py::test_all_auth_received_body_caps"
-          },
-          "maximum": 65536,
-          "requirement": "body-limit",
-          "unit": "bytes"
-        }
-      ],
-      "realm": "anonymous",
-      "session_adapter": {
-        "operation": "issue",
-        "realm": "user"
-      }
     },
     {
       "absence_reasons": [
@@ -32769,7 +31967,6 @@
       "capability": null,
       "cost": [
         "bounded-db",
-        "kdf",
         "decrypt"
       ],
       "endpoint": "app.api.auth.step_up",
@@ -32786,9 +31983,7 @@
         "auth.bulk_step_up.session",
         "auth.bulk_step_up.user",
         "auth.work.process",
-        "bulk.passkey.state",
-        "kdf.family",
-        "kdf.process"
+        "bulk.passkey.state"
       ],
       "overlap_reasons": [],
       "payload_bounds": [
@@ -34578,109 +33773,6 @@
         {
           "arguments": [],
           "call_chain": [
-            "app.api.capabilities.reset_confirm",
-            "app.services.capabilities.confirm_reset_capability",
-            "app.services.capabilities.resolve_capability"
-          ],
-          "callable": "app.services.capabilities.resolve_capability",
-          "kind": "service-call",
-          "phase": "handler",
-          "regression_node": "tests/test_capability_reset.py::test_open_consumes_nothing_and_two_handles_reset_once"
-        }
-      ],
-      "authority": {
-        "enforcement": [
-          {
-            "arguments": [],
-            "call_chain": [
-              "app.api.capabilities.reset_confirm",
-              "app.services.capabilities.confirm_reset_capability",
-              "app.services.password_reset.resolve_reset_reference"
-            ],
-            "callable": "app.services.password_reset.resolve_reset_reference",
-            "kind": "service-call",
-            "phase": "handler",
-            "regression_node": "tests/test_capability_reset.py::test_open_consumes_nothing_and_two_handles_reset_once"
-          },
-          {
-            "arguments": [],
-            "call_chain": [
-              "app.api.capabilities.reset_confirm",
-              "app.services.capabilities.confirm_reset_capability",
-              "app.services.password_reset.confirm_reset_reference",
-              "app.services.password_reset.consume_reset_reference_locked"
-            ],
-            "callable": "app.services.password_reset.consume_reset_reference_locked",
-            "kind": "service-call",
-            "phase": "handler",
-            "regression_node": "tests/test_capability_reset.py::test_open_consumes_nothing_and_two_handles_reset_once"
-          }
-        ],
-        "reason": "The fixed global gate runs before the handle store or any SQL; the handle names only a typed reference (ids and stored hashes), and the domain resolver rechecks the stored row's current hash, expiry, revocation, role, privacy and erasure state on every use. Exchange is not consumption; final actions consume the original authority once in their own transaction. Unavailable authority is one no-store 404. Reset consumes through the same confirm_reset_reference.",
-        "role": null,
-        "scope": null,
-        "subject_rule": "Explicit click only. Global admission once per HTTP action precedes the handle store; the handle's reset row id AND stored token hash must still name a live, unconsumed row whose token version, address and password fingerprints match the CURRENT account. Screening and process KDF run outside locks; the shared the session-enforcement work transaction locks account, devices, sessions, refresh credentials, the reset row, PATs and passkeys, rechecks every binding, cuts all sessions with one version bump and consumes the row in the same commit. A reference gone stale before the preflight spends the ordinary reset network ceiling. No session is issued; stale authority rolls back and answers the uniform 404."
-      },
-      "capability": null,
-      "cost": [
-        "bounded-db",
-        "kdf"
-      ],
-      "endpoint": "app.api.capabilities.reset_confirm",
-      "exposure": "public",
-      "family_source": "none",
-      "feature_actions": [],
-      "key": {
-        "method": "POST",
-        "path": "/capabilities/reset/confirm"
-      },
-      "legacy_cost_debt": null,
-      "limiter_ids": [
-        "anonymous.global",
-        "kdf.process",
-        "auth.reset_password.network"
-      ],
-      "overlap_reasons": [],
-      "payload_bounds": [
-        {
-          "enforcement": {
-            "arguments": [],
-            "call_chain": [
-              "app.main.PublicBodyCapMiddleware",
-              "app.main._upload_cap_bytes"
-            ],
-            "callable": "app.main.PublicBodyCapMiddleware",
-            "kind": "middleware",
-            "phase": "middleware",
-            "regression_node": "tests/test_capability_policy.py::test_capability_bodies_are_capped_before_parsing"
-          },
-          "maximum": 65536,
-          "requirement": "body-limit",
-          "unit": "bytes"
-        }
-      ],
-      "realm": "capability",
-      "session_adapter": null
-    },
-    {
-      "absence_reasons": [
-        [
-          "family",
-          "No patient family authority or medical family binding is granted by this operation. Any user, ticket or challenge subject is described in subject_rule."
-        ],
-        [
-          "capability",
-          "No FAMILY capability applies. This is a non-family hash-bound capability; authentication/authority refs prove its actual stored subject."
-        ],
-        [
-          "feature",
-          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
-        ]
-      ],
-      "authentication": [
-        {
-          "arguments": [],
-          "call_chain": [
             "app.api.capabilities.sender_confirmation",
             "app.api.capabilities._reference",
             "app.services.capabilities.resolve_capability"
@@ -34862,7 +33954,7 @@
           "callable": "app.services.capabilities.resolve_capability",
           "kind": "service-call",
           "phase": "handler",
-          "regression_node": "tests/test_capability_actions.py::test_signup_link_handle_needs_the_signup_password_and_consumes_once"
+          "regression_node": "tests/test_email_verification.py::test_change_link_needs_no_session_or_password"
         }
       ],
       "authority": {
@@ -34876,26 +33968,17 @@
             "callable": "app.services.email_verification.challenge_for_link_hash",
             "kind": "service-call",
             "phase": "handler",
-            "regression_node": "tests/test_capability_actions.py::test_signup_link_handle_needs_the_signup_password_and_consumes_once"
-          },
-          {
-            "arguments": [],
-            "call_chain": [],
-            "callable": "app.security.browser_transport.patient_issuer_guard",
-            "kind": "dependency",
-            "phase": "pre-lookup",
-            "regression_node": "tests/test_browser_sessions.py::test_issuer_guard_precedes_body_and_work[/capabilities/verify_email/confirm]"
+            "regression_node": "tests/test_email_verification.py::test_change_link_needs_no_session_or_password"
           }
         ],
-        "reason": "The fixed global gate runs before the handle store or any SQL; the handle names only a typed reference (ids and stored hashes), and the domain resolver rechecks the stored row's current hash, expiry, revocation, role, privacy and erasure state on every use. Exchange is not consumption; final actions consume the original authority once in their own transaction. Unavailable authority is one no-store 404. Patient enforce issuance is open; the shared verify-link action creates and commits the session once, after the credential proof and under the context and account locks.",
+        "reason": "The fixed global gate runs before the handle store or any SQL; the handle names only a typed reference (ids and stored hashes), and the domain resolver rechecks the stored row's current hash, expiry, revocation, role, privacy and erasure state on every use. Exchange is not consumption; final actions consume the original authority once in their own transaction. Unavailable authority is one no-store 404. The confirmation issues no session.",
         "role": null,
         "scope": null,
-        "subject_rule": "Explicit confirmation only; the handle's challenge id and CURRENT link hash must still match. Signup still needs its password (process KDF admission outside locks); the shared verify-link action consumes once. A signup handle issues one committed session for its transport (native body, or browser cookie); a proven change also retires every session chain and retry envelope with its one version bump."
+        "subject_rule": "Explicit confirmation only; the handle's challenge id and CURRENT link hash must still match. The shared verify-link action consumes once and issues no session; a proven change also retires every session chain and retry envelope with its one version bump."
       },
       "capability": null,
       "cost": [
         "bounded-db",
-        "kdf",
         "vendor",
         "email"
       ],
@@ -34910,7 +33993,6 @@
       "legacy_cost_debt": null,
       "limiter_ids": [
         "anonymous.global",
-        "kdf.process",
         "auth.email_confirm.network"
       ],
       "overlap_reasons": [],
@@ -34933,10 +34015,7 @@
         }
       ],
       "realm": "capability",
-      "session_adapter": {
-        "operation": "issue",
-        "realm": "user"
-      }
+      "session_adapter": null
     },
     {
       "absence_reasons": [
@@ -40761,8 +39840,7 @@
       "capability": null,
       "cost": [
         "bounded-db",
-        "decrypt",
-        "kdf"
+        "decrypt"
       ],
       "endpoint": "app.api.family_key_change.request_family_key_change",
       "exposure": "public",
@@ -40779,8 +39857,6 @@
       },
       "legacy_cost_debt": null,
       "limiter_ids": [
-        "kdf.process",
-        "kdf.family",
         "auth.recovery_reissue.account",
         "auth.recovery_reissue.user",
         "auth.recovery_reissue.session"
@@ -42202,7 +41278,7 @@
             "regression_node": ""
           }
         ],
-        "reason": "Closed claim.mutation user budget (30/60 seconds, one-second deadline) precedes KDFs and family locks. Mint additionally uses the shared authentication failure ledger and process/family KDF admission. No bulk-egress receipt authorizes minting.",
+        "reason": "Closed claim.mutation user budget (30/60 seconds, one-second deadline) precedes the credential proof and family locks. Mint additionally uses the shared authentication failure ledger. No bulk-egress receipt authorizes minting.",
         "role": "owner|admin",
         "scope": null,
         "subject_rule": "Verified independent issuer and verified active member-or-higher claimant in the path family. Password/enrolled-factor proof is mandatory in this request and revalidated after the family and credential locks; issue a 24-hour hashed single-use grant, returning its secret once."
@@ -42210,7 +41286,6 @@
       "capability": null,
       "cost": [
         "bounded-db",
-        "kdf",
         "decrypt"
       ],
       "endpoint": "app.api.units.create_claim_grant",
@@ -42224,9 +41299,7 @@
       "legacy_cost_debt": null,
       "limiter_ids": [
         "claim.mutation",
-        "auth.claim_grant.account",
-        "kdf.process",
-        "kdf.family"
+        "auth.claim_grant.account"
       ],
       "overlap_reasons": [],
       "payload_bounds": [],
@@ -46516,12 +45589,11 @@
         "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks.",
         "role": null,
         "scope": null,
-        "subject_rule": "The optional body family selector must match current membership; otherwise the earliest stored membership is selected. Closed PAT-mint account/user/session admission and process/known-family KDF preflight precede sorted family/credential locks and fresh membership/proof recheck. mint_token recomputes the scope/read-only ceiling with user_can_write; audit/notification commit precedes credential alert mail. The route rechecks current public_api for the stored/selected family under the shared family freeze, before business work and last-used mutation; role-based write refusal is 404, genuine missing PAT scope is 403."
+        "subject_rule": "The optional body family selector must match current membership; otherwise the earliest stored membership is selected. Closed PAT-mint account/user/session admission and the credential preflight precede sorted family/credential locks and fresh membership/proof recheck. mint_token recomputes the scope/read-only ceiling with user_can_write; audit/notification commit precedes credential alert mail. The route rechecks current public_api for the stored/selected family under the shared family freeze, before business work and last-used mutation; role-based write refusal is 404, genuine missing PAT scope is 403."
       },
       "capability": null,
       "cost": [
         "bounded-db",
-        "kdf",
         "decrypt",
         "vendor",
         "email"
@@ -46541,8 +45613,6 @@
       },
       "legacy_cost_debt": null,
       "limiter_ids": [
-        "kdf.process",
-        "kdf.family",
         "auth.pat_mint.account",
         "auth.pat_mint.user",
         "auth.pat_mint.session"

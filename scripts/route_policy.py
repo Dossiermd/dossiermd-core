@@ -777,6 +777,21 @@ def _session_guard_realm(guard, realm, arguments=(), depth=0, *, issuing, replac
     return False
 
 
+# Reviewed: these operations were sealed as "kdf" because the server checked a password hash. A
+# password is now proved by an OPAQUE key exchange, so they derive no key. Source evidence still
+# refuses the smaller cost if a derivation comes back.
+PASSWORD_KDF_RETIRED = frozenset(
+    {
+        OperationKey("DELETE", "/auth/passkeys/{passkey_id}"),
+        OperationKey("POST", "/auth/2fa/enable"),
+        OperationKey("POST", "/auth/change-email"),
+        OperationKey("POST", "/auth/close-account"),
+        OperationKey("POST", "/auth/passkeys/register/begin"),
+        OperationKey("POST", "/me/api-tokens"),
+    }
+)
+
+
 def validate_policies(
     observed: tuple[RouteObservation, ...],
     policies: Mapping[OperationKey, OperationPolicy],
@@ -901,7 +916,10 @@ def validate_policies(
                 "Changed handler needs an independently reviewed baseline amendment",
             )
         evidenced = {cost for cost, _ in observation.cost_evidence}
-        if (base and not set(base.cost) <= set(policy.cost)) or not evidenced <= set(policy.cost):
+        sealed = set(base.cost) if base else set()
+        if key in PASSWORD_KDF_RETIRED:
+            sealed.discard("kdf")
+        if not (sealed | evidenced) <= set(policy.cost):
             fail(
                 "cost_downgrade",
                 key,

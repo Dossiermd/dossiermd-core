@@ -1848,7 +1848,6 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
     )
     # E1 prepares recovery material before crypto/credential locks. Registry paths
     # follow the actual preparation core rather than the retired unwrap-then-KDF path.
-    nested = []
     prepare_wrap = (
         "app.security.recovery.prepare_recovery_wrap",
         "app.security.recovery._prepare_async",
@@ -1872,12 +1871,9 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
             mutation_node,
         ),
     ):
-        nested.append(((*prefix, *prepare_wrap), regression))
-    for prefix, regression in nested:
-        chain = (*prefix, "app.services.cost_admission.run_kdf")
+        chain = (*prefix, *prepare_wrap, "app.services.cost_admission.run_kdf")
         bind_control("kdf.process", chain, regression)
-        if prefix[0] == "app.api.units.reissue_unit_recovery_phrase":
-            bind_control("kdf.family", chain, regression)
+        bind_control("kdf.family", chain, regression)
     # Every adopted mint hasher, public verifier and archive passphrase
     # derive runs in the shared lane — two per process, one per known family.
     mint_node = "tests/test_mint_kdf.py::test_every_mint_hasher_is_admitted_off_loop[{}]"

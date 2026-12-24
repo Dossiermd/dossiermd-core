@@ -600,12 +600,20 @@ def _ingress_sources(review, root):
     return sources
 
 
-# Retired link formats whose routes were deleted on purpose; their sealed rows stay as history.
+# Retired link formats and the password-era sign-in, sign-up, recovery and password change, whose
+# routes were deleted on purpose; their sealed rows stay as history.
 REMOVED_OWNED_OPERATIONS = frozenset(
     {
         OperationKey("GET", "/invitations/lookup"),
         OperationKey("POST", "/auth/email/verify-link"),
         OperationKey("POST", "/auth/reset-password"),
+        OperationKey("POST", "/auth/register"),
+        OperationKey("POST", "/auth/register/verify"),
+        OperationKey("POST", "/auth/register-and-accept"),
+        OperationKey("POST", "/auth/register-and-graduate"),
+        OperationKey("POST", "/auth/login"),
+        OperationKey("POST", "/auth/recover-account"),
+        OperationKey("POST", "/auth/change-password"),
     }
 )
 

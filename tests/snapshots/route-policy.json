@@ -389,136 +389,6 @@
       "operation": "GET /auth/account-policy"
     },
     {
-      "cost_evidence": [
-        "kdf: app.api.auth.register > app.security.passwords.hash_password_async"
-      ],
-      "credential_response": true,
-      "dependencies": [
-        "app.api.auth.register > app.security.browser_transport.patient_issuer_guard",
-        "app.api.auth.register > app.db.get_session",
-        "app.api.auth.register > app.deps.get_redis"
-      ],
-      "direct_calls": [
-        "app.api.auth._create_account",
-        "app.api.auth.admit_request",
-        "app.api.auth.reserve_auth_email",
-        "app.config.get_settings",
-        "app.extensions.signup_country_refusal",
-        "app.schemas.VerificationSentOut",
-        "app.security.passwords.hash_password_async",
-        "app.services.account_acceptance.require_open_signup",
-        "app.services.account_acceptance.validate_account_acceptance",
-        "app.services.account_rescue.email_reserved",
-        "app.services.email_budgets.MailIntent",
-        "app.services.email_verification.issue_challenge",
-        "app.services.email_verification.spawn_already_registered_mail",
-        "app.services.email_verification.spawn_code_mail",
-        "app.services.email_verification.verification_enabled",
-        "app.services.password_screening.screen_new_password",
-        "app.services.ratelimit.auth_store_transaction"
-      ],
-      "endpoint": "app.api.auth.register",
-      "middleware": 0,
-      "operation": "POST /auth/register"
-    },
-    {
-      "dependencies": [
-        "app.api.auth.register_and_accept > app.db.get_session",
-        "app.api.auth.register_and_accept > app.deps.get_redis"
-      ],
-      "direct_calls": [
-        "app.api.auth._start_invite_registration"
-      ],
-      "endpoint": "app.api.auth.register_and_accept",
-      "middleware": 0,
-      "operation": "POST /auth/register-and-accept"
-    },
-    {
-      "dependencies": [
-        "app.api.auth.register_and_graduate > app.db.get_session",
-        "app.api.auth.register_and_graduate > app.deps.get_redis",
-        "app.api.auth.register_and_graduate > app.deps.get_dispatcher"
-      ],
-      "direct_calls": [
-        "app.api.auth._start_invite_registration"
-      ],
-      "endpoint": "app.api.auth.register_and_graduate",
-      "middleware": 0,
-      "operation": "POST /auth/register-and-graduate"
-    },
-    {
-      "cost_evidence": [
-        "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.worker.current_sources > app.services.record_explanations.lifecycle.load_request > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.export_jobs.run_export_job > app.export.portable.apply_portable_import > app.security.boundary.family_cipher_scope",
-        "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.export_jobs.run_export_job > app.services.export_jobs._run_download_job > app.export.portable.build_portable_archive > app.export.portable._collect > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.export_jobs.run_export_job > app.services.export_jobs._run_download_job > app.services.export_jobs.store_artifact > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.export_jobs.run_export_job > app.services.export_jobs.open_artifact > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.file_scan.scan_stored_file > app.services.file_scan.apply_scan_verdict > app.services.file_scan._load > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.file_scan.scan_stored_file > app.services.file_scan.read_scan_snapshot > app.services.file_scan._load > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.propagation.propagate_record > app.services.sharing.share_record > app.services.sharing._encrypt_shared_record > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.tasks.run_record_share_refresh > app.services.sharing.refresh_record_shares > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.move_out_member > app.export.portable.apply_portable_import > app.security.boundary.family_cipher_scope",
-        "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.move_out_member > app.export.portable.apply_portable_import > app.services.records.import_record > app.services.records.create_record > app.security.boundary.family_cipher_scope",
-        "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.move_out_member > app.export.portable.apply_portable_import > app.services.sleep.create_sleep_entry > app.security.boundary.family_cipher_scope",
-        "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.move_out_member > app.export.portable.apply_portable_import > app.services.supplement.set_reminders > app.security.boundary.family_cipher_scope",
-        "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.move_out_member > app.export.portable.apply_portable_import > app.services.supplement.set_reminders > app.services.schedule.create_event > app.security.boundary.family_cipher_scope",
-        "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_join > app.services.invitations.apply_acceptance > app.services.profile_sync.backfill_user_measurements > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_join > app.services.invitations.apply_acceptance > app.services.profile_sync.backfill_user_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
-        "decrypt: app.api.auth.verify_invitation > app.services.moveout.prepare_move_out > app.export.portable.build_portable_archive > app.export.portable._collect > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.auth.verify_invitation > app.services.moveout.prepare_move_out > app.export.portable.build_portable_archive > app.export.portable._collect > app.services.file_snapshot.decrypt_file_snapshot > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.auth.verify_invitation > app.services.moveout.prepare_move_out > app.export.portable.build_portable_archive > app.export.portable._collect > app.services.meal_photo.read_meal_photo > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.auth.verify_invitation > app.services.moveout.prepare_move_out > app.export.portable.build_portable_archive > app.security.boundary.fold_pending_batches_for_read > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.auth.verify_invitation > app.services.moveout.prepare_move_out > app.security.boundary.fold_pending_batches_for_read > app.security.boundary.open_family_cipher",
-        "kdf: app.api.auth.verify_invitation > app.security.passwords.hash_password",
-        "parser: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.prepare_document_parse > app.services.documents.parse_document_isolated",
-        "parser: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.prepare_document_parse > app.services.extract_llm.second_read > app.services.parser_algorithms.second_read_candidates_isolated",
-        "parser: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.prepare_document_parse > app.services.parser_algorithms.extract_candidates_isolated",
-        "parser: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.documents.extract_text_isolated",
-        "parser: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._password_needed > app.services.documents.probe_protection_isolated",
-        "parser: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.parser_algorithms.extract_candidates_isolated"
-      ],
-      "credential_response": true,
-      "dependencies": [
-        "app.api.auth.verify_invitation > app.security.browser_transport.patient_issuer_guard",
-        "app.api.auth.verify_invitation > app.db.get_session",
-        "app.api.auth.verify_invitation > app.deps.get_redis",
-        "app.api.auth.verify_invitation > app.deps.get_dispatcher"
-      ],
-      "direct_calls": [
-        "app.api.auth._check_registration_proof",
-        "app.api.auth._finish_proved_invitation",
-        "app.api.auth._invitation_kdf",
-        "app.api.auth._proof_invitation",
-        "app.api.auth._require_legacy_password_signup",
-        "app.api.auth.admit_request",
-        "app.api.auth.graduation_keys",
-        "app.api.auth.invitation_proof_inputs",
-        "app.config.get_settings",
-        "app.security.passwords.hash_password",
-        "app.security.principal.Principal.worker",
-        "app.services.email_verification.consume",
-        "app.services.invitation_proof.check_graduation_lease",
-        "app.services.invitation_proof.invitation_engine",
-        "app.services.invitation_proof.invitation_graduation_slot",
-        "app.services.members.get_member",
-        "app.services.moveout.prepare_move_out",
-        "app.services.password_screening.screen_new_password",
-        "app.services.ratelimit.StoreBudget",
-        "app.services.ratelimit.auth_store_transaction",
-        "app.services.ratelimit.invitation_attempt_limit",
-        "app.services.ratelimit.network_rate_limit"
-      ],
-      "endpoint": "app.api.auth.verify_invitation",
-      "middleware": 0,
-      "operation": "POST /auth/invitations/verify"
-    },
-    {
       "dependencies": [
         "app.api.auth.signin_link_request > app.db.get_session",
         "app.api.auth.signin_link_request > app.deps.get_redis"
@@ -546,45 +416,6 @@
       "endpoint": "app.api.auth.signin_link_exchange",
       "middleware": 0,
       "operation": "POST /auth/signin-link/exchange"
-    },
-    {
-      "cost_evidence": [
-        "kdf: app.api.auth.login > app.security.passwords.hash_password",
-        "kdf: app.api.auth.login > app.security.passwords.verify_password"
-      ],
-      "credential_response": true,
-      "dependencies": [
-        "app.api.auth.login > app.security.browser_transport.patient_issuer_guard",
-        "app.api.auth.login > app.db.get_session",
-        "app.api.auth.login > app.deps.get_redis"
-      ],
-      "direct_calls": [
-        "app.api.auth._maybe_promote_superuser",
-        "app.api.auth._record_auth_signal",
-        "app.api.auth._signin_result",
-        "app.api.auth.claim_signin_grant",
-        "app.api.auth.owner_factor_challenge",
-        "app.config.get_settings",
-        "app.security.passwords.hash_password",
-        "app.security.passwords.needs_rehash",
-        "app.security.passwords.verify_password",
-        "app.services.api_key.lock_credential_user",
-        "app.services.auth_links.auth_credential_epoch",
-        "app.services.auth_links.invalidate_changed_auth_links",
-        "app.services.auth_links.recheck_owner",
-        "app.services.cost_admission.run_kdf",
-        "app.services.passkeys.passkey_is_only_factor",
-        "app.services.ratelimit.auth_account_key",
-        "app.services.ratelimit.auth_admit",
-        "app.services.ratelimit.auth_finish",
-        "app.services.ratelimit.client_identity",
-        "app.services.ratelimit.require_auth_admission",
-        "app.services.ratelimit.security_store_unavailable",
-        "app.services.secops.collector.emit"
-      ],
-      "endpoint": "app.api.auth.login",
-      "middleware": 0,
-      "operation": "POST /auth/login"
     },
     {
       "credential_response": true,
@@ -653,9 +484,6 @@
       "operation": "GET /auth/2fa/status"
     },
     {
-      "cost_evidence": [
-        "kdf: app.api.auth.twofa_setup > app.api.auth.prepare_reauth > app.api.auth.verify_reauth > app.security.passwords.verify_password_async"
-      ],
       "dependencies": [
         "app.api.auth.twofa_setup > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
@@ -680,9 +508,6 @@
       "operation": "POST /auth/2fa/setup"
     },
     {
-      "cost_evidence": [
-        "kdf: app.api.auth.twofa_enable > app.api.auth.prepare_reauth > app.api.auth.verify_reauth > app.security.passwords.verify_password_async"
-      ],
       "credential_response": true,
       "dependencies": [
         "app.api.auth.twofa_enable > app.security.browser_transport.patient_replacement_guard",
@@ -722,9 +547,6 @@
       "operation": "POST /auth/2fa/recovery/acknowledge"
     },
     {
-      "cost_evidence": [
-        "kdf: app.api.auth.twofa_disable > app.api.auth.prepare_reauth > app.api.auth.verify_reauth > app.security.passwords.verify_password_async"
-      ],
       "credential_response": true,
       "dependencies": [
         "app.api.auth.twofa_disable > app.security.browser_transport.patient_replacement_guard",
@@ -790,33 +612,6 @@
       "operation": "POST /auth/2fa/verify"
     },
     {
-      "cost_evidence": [
-        "kdf: app.api.auth.change_password > app.api.auth.prepare_reauth > app.api.auth.verify_reauth > app.security.passwords.verify_password_async",
-        "kdf: app.api.auth.change_password > app.security.passwords.hash_password_async"
-      ],
-      "credential_response": true,
-      "dependencies": [
-        "app.api.auth.change_password > app.security.browser_transport.patient_replacement_guard",
-        "app.api.auth.change_password > app.deps.get_current_user",
-        "app.deps.get_current_user > app.db.get_session",
-        "app.api.auth.change_password > app.db.get_session",
-        "app.api.auth.change_password > app.deps.get_redis"
-      ],
-      "direct_calls": [
-        "app.api.auth._enforced_password_replacement",
-        "app.api.auth.prepare_reauth",
-        "app.config.get_settings",
-        "app.security.passwords.hash_password_async",
-        "app.services.password_screening.screen_new_password"
-      ],
-      "endpoint": "app.api.auth.change_password",
-      "middleware": 0,
-      "operation": "POST /auth/change-password"
-    },
-    {
-      "cost_evidence": [
-        "kdf: app.api.auth.change_email > app.api.auth.prepare_reauth > app.api.auth.verify_reauth > app.security.passwords.verify_password_async"
-      ],
       "dependencies": [
         "app.api.auth.change_email > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
@@ -893,9 +688,6 @@
       "operation": "POST /auth/request-reset"
     },
     {
-      "cost_evidence": [
-        "kdf: app.api.auth.cancel_reset_hold > app.api.auth.prepare_reauth > app.api.auth.verify_reauth > app.security.passwords.verify_password_async"
-      ],
       "dependencies": [
         "app.api.auth.cancel_reset_hold > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
@@ -997,44 +789,6 @@
       "operation": "POST /auth/passkey-factor/complete"
     },
     {
-      "cost_evidence": [
-        "kdf: app.api.auth.recover_account > app.security.passwords.hash_password_async"
-      ],
-      "dependencies": [
-        "app.api.auth.recover_account > app.db.get_session",
-        "app.api.auth.recover_account > app.deps.get_redis"
-      ],
-      "direct_calls": [
-        "app.api.auth._burn_recovery_kdf",
-        "app.api.auth.admit_request",
-        "app.api.auth.kdf_family_options",
-        "app.audit.log.record_audit",
-        "app.config.get_settings",
-        "app.security.passwords.hash_password_async",
-        "app.security.principal.Principal.user",
-        "app.security.recovery.is_valid_recovery_code",
-        "app.security.recovery.unwrap_dek_async",
-        "app.services.api_key.lock_credential_user",
-        "app.services.api_key.revoke_all_for_user",
-        "app.services.auth_links.auth_credential_epoch",
-        "app.services.auth_links.invalidate_auth_links",
-        "app.services.cost_admission.family_kdf_engine",
-        "app.services.email.send_email",
-        "app.services.email.spawn_email",
-        "app.services.email_budgets.MailIntent",
-        "app.services.email_verification.discard_user_challenges",
-        "app.services.inbound_mail.retention.lock_user_inbound_families",
-        "app.services.passkeys.revoke_all_passkeys",
-        "app.services.password_reset_hold.cancel_hold",
-        "app.services.password_screening.screen_new_password",
-        "app.services.secops.collector.emit",
-        "app.services.sessions.revoke_user_sessions_locked"
-      ],
-      "endpoint": "app.api.auth.recover_account",
-      "middleware": 0,
-      "operation": "POST /auth/recover-account"
-    },
-    {
       "dependencies": [
         "app.api.auth.logout > app.api.browser_sessions.patient_refresh_guard",
         "app.api.auth.logout > app.db.get_session",
@@ -1054,9 +808,6 @@
       "operation": "POST /auth/logout"
     },
     {
-      "cost_evidence": [
-        "kdf: app.api.auth.close_account > app.api.auth.prepare_mutation_reauthentication > app.api.auth.verify_reauth > app.security.passwords.verify_password_async"
-      ],
       "dependencies": [
         "app.api.auth.close_account > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
@@ -1114,9 +865,6 @@
       "operation": "POST /auth/step-up/passkey/begin"
     },
     {
-      "cost_evidence": [
-        "kdf: app.api.auth.step_up > app.api.auth.prepare_reauth > app.api.auth.verify_reauth > app.security.passwords.verify_password_async"
-      ],
       "dependencies": [
         "app.api.auth.step_up > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
@@ -1161,7 +909,6 @@
       "direct_calls": [
         "app.api.auth.admit_request",
         "app.api.opaque_auth.VaultEpochOut",
-        "app.config.get_settings",
         "app.security.grant_context.GrantEpochStore.current_epoch",
         "app.security.grant_context.GrantEpochStore.sync_from_khs_if_needed",
         "app.security.opaque.b64u_encode",
@@ -1198,8 +945,7 @@
         "app.services.email_verification.verification_enabled",
         "app.services.owner_setup.check",
         "app.services.ratelimit.auth_store_transaction",
-        "app.services.recovery_hsm_client.get_recovery_hsm_client",
-        "app.services.secops.response.unusable_password_hash"
+        "app.services.recovery_hsm_client.get_recovery_hsm_client"
       ],
       "endpoint": "app.api.opaque_auth.opaque_register_start",
       "middleware": 0,
@@ -1387,8 +1133,6 @@
         "app.services.password_reset_hold.cancel_hold",
         "app.services.ratelimit.auth_finish",
         "app.services.ratelimit.security_store_unavailable",
-        "app.services.recent_auth.recheck_receipt_binding",
-        "app.services.recent_auth.require_recent_auth",
         "app.services.recovery_hsm_client.cancel_user_holds_or_503",
         "app.services.sessions.SessionRefusal",
         "app.services.sessions.refuse_abandoned_change",
@@ -1748,31 +1492,6 @@
       "operation": "POST /admin/auth/logout"
     },
     {
-      "cost_evidence": [
-        "kdf: app.api.auth_email.verify_signup > app.api.auth_email._prepare_signup > app.security.passwords.verify_password_async"
-      ],
-      "credential_response": true,
-      "dependencies": [
-        "app.api.auth_email.verify_signup > app.security.browser_transport.patient_issuer_guard",
-        "app.api.auth_email.verify_signup > app.db.get_session",
-        "app.api.auth_email.verify_signup > app.deps.get_redis"
-      ],
-      "direct_calls": [
-        "app.api.auth.admit_request",
-        "app.api.auth_email._complete_signup",
-        "app.api.auth_email._prepare_signup",
-        "app.api.auth_email._require_enabled",
-        "app.api.auth_email._signup_revision",
-        "app.security.locks.acquire_family_crypto_lock",
-        "app.services.email_verification.check_code",
-        "app.services.email_verification.is_live",
-        "app.services.email_verification.pending_signup"
-      ],
-      "endpoint": "app.api.auth_email.verify_signup",
-      "middleware": 0,
-      "operation": "POST /auth/register/verify"
-    },
-    {
       "dependencies": [
         "app.api.auth_email.resend_signup > app.db.get_session",
         "app.api.auth_email.resend_signup > app.deps.get_redis"
@@ -1862,9 +1581,6 @@
       "operation": "POST /auth/email/resend"
     },
     {
-      "cost_evidence": [
-        "kdf: app.api.passkeys.register_begin > app.api.auth.prepare_reauth > app.api.auth.verify_reauth > app.security.passwords.verify_password_async"
-      ],
       "dependencies": [
         "app.api.passkeys.register_begin > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
@@ -1929,9 +1645,6 @@
       "operation": "GET /auth/passkeys"
     },
     {
-      "cost_evidence": [
-        "kdf: app.api.passkeys.delete_passkey > app.api.auth.prepare_reauth > app.api.auth.verify_reauth > app.security.passwords.verify_password_async"
-      ],
       "dependencies": [
         "app.api.passkeys.delete_passkey > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
@@ -2068,9 +1781,6 @@
       "operation": "GET /me/api-tokens/scopes"
     },
     {
-      "cost_evidence": [
-        "kdf: app.api.developer.create_api_token > app.api.auth.prepare_reauth > app.api.auth.verify_reauth > app.security.passwords.verify_password_async"
-      ],
       "dependencies": [
         "app.api.developer.create_api_token > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
@@ -2400,9 +2110,6 @@
       "operation": "PATCH /units/{family_id}"
     },
     {
-      "cost_evidence": [
-        "kdf: app.api.units.create_new_unit > app.api.auth.prepare_reauth > app.api.auth.verify_reauth > app.security.passwords.verify_password_async"
-      ],
       "dependencies": [
         "app.api.units.create_new_unit > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
@@ -2416,7 +2123,6 @@
         "app.api.auth.reauth_passkey",
         "app.api.auth.recheck_owner_session",
         "app.api.auth.recheck_reauth",
-        "app.config.get_settings",
         "app.schemas.UnitCreated",
         "app.schemas.quota.quota_responses",
         "app.security.rotation.build_tno_family_key",
@@ -2431,9 +2137,6 @@
       "operation": "POST /units"
     },
     {
-      "cost_evidence": [
-        "kdf: app.api.units.reissue_unit_recovery_phrase > app.api.auth.prepare_reauth > app.api.auth.verify_reauth > app.security.passwords.verify_password_async"
-      ],
       "dependencies": [
         "app.api.units.reissue_unit_recovery_phrase > app.deps.require_family_admin",
         "app.deps.require_family_admin > app.deps.get_current_user",
@@ -2794,7 +2497,6 @@
         "decrypt: app.api.units.move_out > app.services.moveout.prepare_move_out > app.export.portable.build_portable_archive > app.export.portable._collect > app.services.meal_photo.read_meal_photo > app.security.boundary.open_family_cipher",
         "decrypt: app.api.units.move_out > app.services.moveout.prepare_move_out > app.export.portable.build_portable_archive > app.security.boundary.fold_pending_batches_for_read > app.security.boundary.open_family_cipher",
         "decrypt: app.api.units.move_out > app.services.moveout.prepare_move_out > app.security.boundary.fold_pending_batches_for_read > app.security.boundary.open_family_cipher",
-        "kdf: app.api.units.move_out > app.api.auth.prepare_reauth > app.api.auth.verify_reauth > app.security.passwords.verify_password_async",
         "parser: app.api.units.move_out > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.prepare_document_parse > app.services.documents.parse_document_isolated",
         "parser: app.api.units.move_out > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.prepare_document_parse > app.services.extract_llm.second_read > app.services.parser_algorithms.second_read_candidates_isolated",
         "parser: app.api.units.move_out > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.prepare_document_parse > app.services.parser_algorithms.extract_candidates_isolated",
@@ -2841,9 +2543,6 @@
       "operation": "POST /families/{family_id}/members/{member_id}/move-out"
     },
     {
-      "cost_evidence": [
-        "kdf: app.api.units.create_claim_grant > app.api.auth.prepare_mutation_reauthentication > app.api.auth.verify_reauth > app.security.passwords.verify_password_async"
-      ],
       "dependencies": [
         "app.api.units.create_claim_grant > app.deps.require_family_admin",
         "app.deps.require_family_admin > app.deps.get_current_user",
@@ -3005,9 +2704,6 @@
       "operation": "POST /family-claims/start"
     },
     {
-      "cost_evidence": [
-        "kdf: app.api.units.finish_family_claim > app.api.auth.prepare_reauth > app.api.auth.verify_reauth > app.security.passwords.verify_password_async"
-      ],
       "dependencies": [
         "app.api.units.finish_family_claim > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
@@ -3055,9 +2751,6 @@
       "operation": "GET /families/{family_id}/erase-preview"
     },
     {
-      "cost_evidence": [
-        "kdf: app.api.family_erase.erase > app.api.auth.prepare_reauth > app.api.auth.verify_reauth > app.security.passwords.verify_password_async"
-      ],
       "dependencies": [
         "app.api.family_erase.erase > app.api.family_erase.require_family_owner",
         "app.api.family_erase.require_family_owner > app.deps.get_current_user",
@@ -3112,8 +2805,7 @@
     },
     {
       "cost_evidence": [
-        "decrypt: app.api.family_key_change.request_family_key_change > app.services.key_change.start_key_change > app.services.key_change.run_key_change > app.services.key_change._change > app.security.rotation.rotate_tno_family_keys > app.security.boundary.open_family_cipher",
-        "kdf: app.api.family_key_change.request_family_key_change > app.api.auth.prepare_reauth > app.api.auth.verify_reauth > app.security.passwords.verify_password_async"
+        "decrypt: app.api.family_key_change.request_family_key_change > app.services.key_change.start_key_change > app.services.key_change.run_key_change > app.services.key_change._change > app.security.rotation.rotate_tno_family_keys > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
         "app.api.family_key_change.request_family_key_change > app.deps.require_flag.<locals>._dep(key='family_key_change')",
@@ -3748,9 +3440,6 @@
       "operation": "PATCH /families/{family_id}/members/{member_id}"
     },
     {
-      "cost_evidence": [
-        "kdf: app.api.members.delete_member > app.api.auth.prepare_reauth > app.api.auth.verify_reauth > app.security.passwords.verify_password_async"
-      ],
       "dependencies": [
         "app.api.members.delete_member > app.deps.require_family_admin",
         "app.deps.require_family_admin > app.deps.get_current_user",
@@ -13639,12 +13328,7 @@
       "operation": "POST /capabilities/invite/accept"
     },
     {
-      "cost_evidence": [
-        "kdf: app.api.capabilities.verify_email_confirm > app.api.auth_email.verify_email_link_action > app.api.auth_email._prepare_signup > app.security.passwords.verify_password_async"
-      ],
-      "credential_response": true,
       "dependencies": [
-        "app.api.capabilities.verify_email_confirm > app.security.browser_transport.patient_issuer_guard",
         "app.api.capabilities.verify_email_confirm > app.db.get_session",
         "app.api.capabilities.verify_email_confirm > app.deps.get_redis"
       ],
@@ -13661,22 +13345,6 @@
       "endpoint": "app.api.capabilities.verify_email_confirm",
       "middleware": 0,
       "operation": "POST /capabilities/verify_email/confirm"
-    },
-    {
-      "cost_evidence": [
-        "kdf: app.api.capabilities.reset_confirm > app.services.capabilities.confirm_reset_capability > app.services.password_reset.confirm_reset_reference > app.services.password_reset.prepare_reset_confirmation > app.security.passwords.hash_password_async"
-      ],
-      "dependencies": [
-        "app.api.capabilities.reset_confirm > app.db.get_session",
-        "app.api.capabilities.reset_confirm > app.deps.get_redis"
-      ],
-      "direct_calls": [
-        "app.api.auth.held_reset_response",
-        "app.services.capabilities.confirm_reset_capability"
-      ],
-      "endpoint": "app.api.capabilities.reset_confirm",
-      "middleware": 0,
-      "operation": "POST /capabilities/reset/confirm"
     },
     {
       "dependencies": [
@@ -14148,7 +13816,6 @@
         "decrypt: app.api.erasure.leave_family > app.services.moveout.prepare_move_out > app.export.portable.build_portable_archive > app.export.portable._collect > app.services.meal_photo.read_meal_photo > app.security.boundary.open_family_cipher",
         "decrypt: app.api.erasure.leave_family > app.services.moveout.prepare_move_out > app.export.portable.build_portable_archive > app.security.boundary.fold_pending_batches_for_read > app.security.boundary.open_family_cipher",
         "decrypt: app.api.erasure.leave_family > app.services.moveout.prepare_move_out > app.security.boundary.fold_pending_batches_for_read > app.security.boundary.open_family_cipher",
-        "kdf: app.api.erasure.leave_family > app.api.auth.prepare_reauth > app.api.auth.verify_reauth > app.security.passwords.verify_password_async",
         "parser: app.api.erasure.leave_family > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.prepare_document_parse > app.services.documents.parse_document_isolated",
         "parser: app.api.erasure.leave_family > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.prepare_document_parse > app.services.extract_llm.second_read > app.services.parser_algorithms.second_read_candidates_isolated",
         "parser: app.api.erasure.leave_family > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.prepare_document_parse > app.services.parser_algorithms.extract_candidates_isolated",
