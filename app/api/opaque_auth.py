@@ -2601,7 +2601,7 @@ async def opaque_invitation_finish(
     # shared helpers (the proof check and ``_finish_proved_invitation`` hold every authority
     # rule). Only the credential differs: nothing is screened or hashed.
     secret = req.ceremony_secret
-    ch = await auth_api._check_registration_proof(session, invitation, proof, secret, opaque=True)
+    ch = await auth_api._check_registration_proof(session, invitation, proof, secret)
     # No account lookup before valid independent proof and its ceremony commitment.
     if await session.scalar(select(User.id).where(User.email == invitation.email)) is not None:
         ev.consume(ch)
@@ -2656,7 +2656,6 @@ async def opaque_invitation_finish(
                         offer,
                         proof,
                         secret,
-                        password_hash="",
                         prepared=prepared,
                         redis=redis,
                         dispatcher=dispatcher,
@@ -2688,7 +2687,6 @@ async def opaque_invitation_finish(
         offer,
         proof,
         secret,
-        password_hash="",
         prepared=None,
         redis=redis,
         dispatcher=dispatcher,

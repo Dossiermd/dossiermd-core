@@ -12,7 +12,6 @@ import uuid
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from functools import partial
 from typing import Annotated, Any, Literal, cast
 from uuid import uuid4
 
@@ -29,7 +28,7 @@ from fastapi import (
     status,
 )
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError, SQLAlchemyError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
@@ -59,8 +58,7 @@ from app.models.auth_session import (
 )
 from app.models.device import UserDevice
 from app.models.email_challenge import EmailChallenge
-from app.models.family import FamilyMember, Invitation, InvitationStatus, Membership, Role
-from app.models.family_key import FamilyKey
+from app.models.family import FamilyMember, Invitation, InvitationStatus, Membership
 from app.models.passkey import WebauthnCredential
 from app.models.password_reset_hold import PasswordResetHold
 from app.models.schedule import Notification
@@ -75,7 +73,6 @@ from app.schemas import (
     AttemptGrantOut,
     ChangeEmailRequest,
     ChangeEmailStartOut,
-    ChangePasswordRequest,
     CloseAccountConflictOut,
     CloseAccountErrorOut,
     CloseAccountRequest,
@@ -83,18 +80,11 @@ from app.schemas import (
     CloseAccountValidationErrorOut,
     CountryAvailabilityCheckOut,
     CountryCode,
-    InvitationProofSentOut,
-    InvitationVerifyRequest,
-    LoginRequest,
     OwnerProofRequest,
     PasswordPolicyErrorOut,
     PasswordResetHeldOut,
-    RecoverAccountRequest,
     RecoveryCodesReplacedError,
     RefreshRequest,
-    RegisterAndAcceptRequest,
-    RegisterAndGraduateRequest,
-    RegisterRequest,
     RequestResetRequest,
     ResetHoldCancelRequest,
     SigninLinkExchangeRequest,
@@ -108,7 +98,6 @@ from app.schemas import (
     TwoFASetupResponse,
     TwoFAStatus,
     TwoFAVerifyRequest,
-    VerificationSentOut,
 )
 from app.schemas.recent_auth import (
     STEP_UP_RESPONSES,
@@ -123,26 +112,20 @@ from app.schemas.sessions import (
     BrowserInvitationGraduatedOut,
     BrowserLogoutRequest,
     BrowserRefreshRequest,
-    BrowserRegisterResponse,
     BrowserSessionOut,
     NativeInvitationAcceptedOut,
     NativeInvitationGraduatedOut,
     NativeLogoutRequest,
     NativeRefreshRequest,
-    NativeRegisterResponse,
     NativeSessionOut,
     PasskeyFactorBeginRequest,
     PasskeyFactorChallengeOut,
     PasskeyFactorCompleteRequest,
     PasskeyFactorOptionsOut,
-    SessionInvitationVerifiedOut,
     SessionOut,
     TwofaChallengeOut,
 )
-from app.security import recovery
-from app.security import recovery as recovery_lib
 from app.security import totp as totp_lib
-from app.security.boundary import prepared_recovery_wrap
 from app.security.browser_transport import (
     context_epoch,
     context_secret,
@@ -153,15 +136,6 @@ from app.security.browser_transport import (
     session_error,
 )
 from app.security.kms import KMSBusy, get_kms, is_integrity_failure
-from app.security.locks import acquire_family_crypto_lock
-from app.security.password_policy import PASSWORD_POLICY_VERSION
-from app.security.passwords import (
-    hash_password,
-    hash_password_async,
-    needs_rehash,
-    verify_password,
-    verify_password_async,
-)
 from app.security.principal import Principal
 from app.security.tokens import create_token, decode_token
 from app.services import auth_links, passkeys, password_reset, security_alerts
@@ -176,7 +150,6 @@ from app.services.account_acceptance import (
     current_account_policy,
     record_account_acceptance,
     require_adult_account,
-    require_open_signup,
     validate_account_acceptance,
 )
 from app.services.account_rescue import (
@@ -186,7 +159,7 @@ from app.services.account_rescue import (
     rescue_url,
 )
 from app.services.api_key import lock_credential_user, revoke_all_for_user
-from app.services.cost_admission import family_kdf_engine, run_kdf
+from app.services.cost_admission import run_kdf
 from app.services.device_hold import require_settled_device
 from app.services.email import (
     MailIntent,
@@ -227,21 +200,17 @@ from app.services.moveout import (
     PreparedMoveOut,
     dispatch_move_out_scans,
     move_out_member,
-    prepare_move_out,
     validate_move_out_source,
 )
 from app.services.passkeys import (
     VerifiedStepUpPasskey,
     has_passkey,
     passkey_is_only_factor,
-    revoke_all_passkeys,
 )
-from app.services.password_screening import check_new_password, screen_new_password
 from app.services.ratelimit import (
     AuthOutcome,
     AuthPurpose,
     AuthReservation,
-    StoreBudget,
     auth_account_admit,
     auth_account_key,
     auth_admit,
@@ -254,8 +223,6 @@ from app.services.ratelimit import (
     auth_store_transaction,
     client_identity,
     identity_ip_line,
-    invitation_attempt_limit,
-    network_rate_limit,
     require_auth_admission,
     security_store_unavailable,
 )
@@ -267,7 +234,7 @@ from app.services.retry_errors import (
 from app.services.secops import SignalKind, emit
 from app.services.secops.response import unusable_password_hash
 from app.services.sharing import revoke_shares_by_user
-from app.services.units import create_unit, has_surviving_owner
+from app.services.units import has_surviving_owner
 from app.tasks import TaskDispatcher, wake_erasure_safely
 
 logger = logging.getLogger("dossiermd.auth")
@@ -374,10 +341,6 @@ def _passkey_factor_challenge(user: User, *, owner_attempt: bool = False) -> str
         jti=uuid.uuid4().hex,
         **claims,
     )
-
-
-_pw_fingerprint = reset_hold.password_fingerprint
-_email_fingerprint = reset_hold.email_fingerprint
 
 
 router = APIRouter(prefix="/auth", tags=["auth"], responses=AUTH_RESPONSES)
@@ -736,14 +699,6 @@ async def recheck_owner_session(
     await auth_links.recheck_owner_session(session, current)
 
 
-def kdf_family_options(session: AsyncSession, family_id: uuid.UUID | None) -> dict[str, Any]:
-    # SQLite is process-only test execution; only PG can claim a cross-process lease.
-    engine = family_kdf_engine(session)
-    if family_id is not None and engine is not None:
-        return {"family_id": family_id, "family_engine": engine}
-    return {}
-
-
 async def admit_authenticated(
     redis: Any,
     current: CurrentUser,
@@ -795,7 +750,6 @@ async def admit_authenticated(
 async def verify_reauth(
     redis: Any,
     user: User,
-    password: str | None,
     factor_code: str | None,
     *,
     reservation: AuthReservation,
@@ -803,8 +757,6 @@ async def verify_reauth(
     refusal_status: int = 400,
     require_factor: bool | None = None,
     enrollment: bool = False,
-    family_id: uuid.UUID | None = None,
-    family_engine: AsyncEngine | None = None,
     mail_intent: MailIntent | None = None,
     factor_source: FactorSource = "enabled",
     opaque: ReauthOpaque | None = None,
@@ -814,11 +766,9 @@ async def verify_reauth(
     ``factor_source="pending"`` checks the code against an unexpired pending setup (initial
     enable) instead of the enabled factor; recovery codes never prove a pending one.
 
-    On a zero-knowledge account the password requirement is met by ``opaque`` (never by
-    ``password``, which no server-side hash can check). Its start already charged the
+    The password requirement is met only by ``opaque``. Its start already charged the
     account's failure budget for this ceremony: a bad proof adds no second failure, and a
     good one clears the ledger as a completed sign-in does."""
-    opaque_account = user.opaque_record is not None
     factor_needed = user.totp_enabled if require_factor is None else require_factor
     if reservation.protected and user.totp_enabled:
         factor_needed = True
@@ -841,23 +791,15 @@ async def verify_reauth(
         opaque_record=user.opaque_record,
         opaque_cred_version=user.opaque_cred_version,
     )
-    if require_password and opaque_account and opaque is None:
+    if require_password and opaque is None:
         if not await auth_finish(redis, reservation, outcome="cancelled"):
             raise security_store_unavailable()
         raise HTTPException(400, OPAQUE_PROOF_REQUIRED)
-    opaque_proof = opaque if require_password and opaque_account else None
-    missing = (require_password and not password and opaque_proof is None) or (
-        factor_needed and not factor_code
-    )
-    if missing:
+    opaque_proof = opaque if require_password else None
+    if factor_needed and not factor_code:
         if not await auth_finish(redis, reservation, outcome="cancelled"):
             raise security_store_unavailable()
-        raise HTTPException(
-            400,
-            "two-factor code is required"
-            if factor_needed and not factor_code
-            else "current password is required",
-        )
+        raise HTTPException(400, "two-factor code is required")
     valid_password = True
     if opaque_proof is not None:
         from app.api.opaque_auth import check_credential_proof
@@ -869,10 +811,6 @@ async def verify_reauth(
         except HTTPException:
             await auth_finish(redis, reservation, outcome="cancelled")
             raise
-    elif require_password:
-        valid_password = await verify_password_async(
-            password or "", proof.password_hash, family_id=family_id, family_engine=family_engine
-        )
     valid_factor, recovery_hash, factor_proof = (True, None, None)
     if valid_password and factor_needed:
         factor_proof = check_factor(
@@ -966,10 +904,8 @@ async def prepare_reauth(
     request: Request,
     session: AsyncSession,
     purpose: AuthPurpose,
-    password: str | None,
     factor_code: str | None,
     *,
-    family_id: uuid.UUID | None = None,
     enrollment: bool = False,
     require_password: bool = True,
     require_factor: bool | None = None,
@@ -991,13 +927,10 @@ async def prepare_reauth(
         request,
         purpose,
         owner_proof=owner_proof,
-        charged_at_start=require_password
-        and current.user.opaque_record is not None
-        and reauth_opaque(owner_proof) is not None,
+        charged_at_start=require_password and reauth_opaque(owner_proof) is not None,
     )
     if reservation.protected:
         require_password = True
-        password = password or getattr(owner_proof, "current_password", None)
         factor_code = factor_code or getattr(owner_proof, "totp_code", None)
     verified_passkey = None
     if passkey is None and passkey_factor and await passkey_is_only_factor(session, current.user):
@@ -1009,24 +942,19 @@ async def prepare_reauth(
             session, redis, current, request, reservation, passkey
         )
     if (
-        not reservation.protected  # protection needs the password proof on every account
-        and current.user.opaque_record is not None
+        not reservation.protected  # protection needs the password proof
         and verified_passkey is not None
         and reauth_opaque(owner_proof) is None
     ):
         require_password = False  # a KE3 that is sent is always checked
-    family = kdf_family_options(session, family_id)
     proof = await verify_reauth(
         redis,
         current.user,
-        password,
         factor_code,
         reservation=reservation,
         require_password=require_password,
         require_factor=require_factor,
         enrollment=enrollment,
-        family_id=family.get("family_id"),
-        family_engine=family.get("family_engine"),
         factor_source=factor_source,
         opaque=reauth_opaque(owner_proof),
         mail_intent=mail_intent,
@@ -1146,12 +1074,10 @@ async def prepare_mutation_reauthentication(
     current: CurrentUser,
     *,
     request: Request,
-    password: str | None,
     totp_code: str | None,
     purpose: Literal["claim_grant", "close_account"],
     redis: Any,
     redis_degraded: bool,
-    family_id: uuid.UUID | None = None,
     owner_proof: OwnerProofRequest | None = None,
     passkey: ReauthPasskey | None = None,
 ) -> MutationReauthProof:
@@ -1162,7 +1088,7 @@ async def prepare_mutation_reauthentication(
         raise session_refused("revoked", "session expired, please sign in again")
     if redis_degraded:
         raise security_store_unavailable()
-    opaque_proof = reauth_opaque(owner_proof) if user.opaque_record is not None else None
+    opaque_proof = reauth_opaque(owner_proof)
     reservation = await admit_authenticated(
         redis,
         current,
@@ -1174,11 +1100,10 @@ async def prepare_mutation_reauthentication(
     # Outside protection a passkey stands in for an unsent KE3; protection needs the proof.
     passkey_for_proof = (
         not reservation.protected
-        and user.opaque_record is not None
         and passkey is not None
         and opaque_proof is None
     )
-    if not password and opaque_proof is None and not passkey_for_proof:
+    if opaque_proof is None and not passkey_for_proof:
         if not await auth_finish(redis, reservation, outcome="cancelled"):
             raise security_store_unavailable()
         raise HTTPException(
@@ -1199,11 +1124,9 @@ async def prepare_mutation_reauthentication(
     verified = await verify_reauth(
         redis,
         user,
-        password,
         totp_code,
         reservation=reservation,
         require_password=not passkey_for_proof,
-        **kdf_family_options(session, family_id),
         opaque=opaque_proof,
     )
     return MutationReauthProof(
@@ -1302,91 +1225,6 @@ async def account_policy() -> AccountPolicyOut:
     return current_account_policy()
 
 
-async def _create_account(
-    session: AsyncSession,
-    request: Request,
-    *,
-    email: str,
-    password_hash: str,
-    display_name: str,
-    family_name: str,
-    country: str,
-    acceptance: AccountAcceptanceRequest,
-    accepted_at: datetime | None = None,
-    verified: bool,
-    prepared: recovery.PreparedRecoveryWrap | None = None,
-    response: Response,
-) -> NativeRegisterResponse | BrowserRegisterResponse:
-    """Create the User, their personal unit and device, and mint the first session. Shared
-    by instant signup (verification off) and every verify-first completion (code or link),
-    so the two can never drift. Commits before the tokens are minted."""
-    family_id = prepared.family_id if prepared else uuid4()
-    async with prepared_recovery_wrap(session, family_id, prepared) as prepared:
-        await acquire_family_crypto_lock(session, family_id, blocking=True)
-        context = None
-        # Family lock, then this tab's context, then the new account.
-        async with _session_refusals(session):
-            context = await _signin_context(session, request, purpose="signin")
-        user = User(
-            email=email,
-            password_hash=password_hash,
-            display_name=display_name,
-            country=country,
-            email_verified_at=datetime.now(UTC) if verified else None,
-            date_style="auto",
-            time_style="auto",
-        )
-        _maybe_promote_superuser(user)
-        session.add(user)
-        await session.flush()  # assign user.id
-
-        # The personal unit is a family of one: it includes the user as their own
-        # "self" person record (their node in the future health tree).
-        _family, recovery_code = await create_unit(
-            session,
-            owner=user,
-            name=family_name,
-            is_personal=True,
-            self_member_name=display_name,
-            family_id=family_id,
-            prepared=prepared,
-        )
-        await record_account_acceptance(session, user, acceptance, accepted_at=accepted_at)
-        # Commit BEFORE handing out the token. get_session otherwise commits in dependency
-        # teardown, leaving a brief window where the client has a valid token but the user row
-        # isn't yet visible to an immediate GET /me (→ a spurious 401 / "registered then bounced
-        # to login"). Committing here makes the account durable before the token is usable.
-        # Seed the registering install as a KNOWN device without alerting — the user's
-        # first login on the device they just signed up from is not news.
-        device, _ = await security_alerts.resolve_device(
-            session,
-            user,
-            device_id=request.headers.get("x-device-id", ""),
-            device_name=request.headers.get("x-device-name", ""),
-            platform=request.headers.get("x-client", ""),
-            user_agent=request.headers.get("user-agent", ""),
-            identity=client_identity(request),
-        )
-        async with _session_refusals(session):
-            out, _ = await _issue_session(
-                session, request, response, user=user, context=context, device=device
-            )
-        _emit_first_session(request, user.id)
-        return _with_recovery(out, recovery_code)
-
-
-def _with_recovery(
-    out: NativeSessionOut | BrowserSessionOut, recovery_code: str
-) -> NativeRegisterResponse | BrowserRegisterResponse:
-    """The first session plus the one-time recovery phrase, in the transport's envelope."""
-    envelope = (
-        BrowserRegisterResponse if isinstance(out, BrowserSessionOut) else NativeRegisterResponse
-    )
-    return envelope(
-        **out.model_dump(), recovery_code=recovery_code, recovery_message=RECOVERY_MESSAGE
-    )
-
-
 type _InvitationSessionOut = (
     NativeInvitationAcceptedOut
     | BrowserInvitationAcceptedOut
@@ -1410,130 +1248,6 @@ def _session_json(response: Response, out: BaseModel, *, status_code: int) -> JS
     return reply
 
 
-@router.post(
-    "/register",
-    response_model=Annotated[
-        NativeRegisterResponse | BrowserRegisterResponse, Field(discriminator="transport")
-    ],
-    status_code=status.HTTP_201_CREATED,
-    responses={
-        **SESSION_ERROR_RESPONSES,
-        422: {
-            "model": PasswordPolicyErrorOut,
-            "description": "Refused: password policy, account policy or request validation",
-        },
-        202: {
-            "model": VerificationSentOut,
-            "description": (
-                "Verification on: a code was sent if the address can register; "
-                "identical either way."
-            ),
-        },
-    },
-    dependencies=[Depends(patient_issuer_guard)],
-    response_description="Successful sign-in flow result.",
-)
-async def register(
-    req: RegisterRequest,
-    request: Request,
-    response: Response,
-    session: AsyncSession = Depends(get_session),
-    redis=Depends(get_redis),
-) -> NativeRegisterResponse | BrowserRegisterResponse | JSONResponse:
-    if get_settings().tno_mode == "enforce":
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            {
-                "code": "opaque_required",
-                "message": "OPAQUE registration is required.",
-            },
-        )
-    require_open_signup()
-    validate_account_acceptance(req.acceptance)
-    async with auth_store_transaction():
-        await admit_request(redis, request, "register", email=req.email)
-        reservation = None
-        if ev.verification_enabled():
-            try:
-                reservation = await reserve_auth_email(
-                    MailIntent("verification", req.email, str(uuid4())), redis=redis
-                )
-            except HTTPException as exc:
-                if exc.status_code != 429:
-                    raise
-                return JSONResponse(status_code=202, content=VerificationSentOut().model_dump())
-    # Market availability is checked BEFORE the duplicate-email lookup. Answering "that
-    # email is taken" to someone we won't serve anyway would turn the gate into an
-    # account-existence oracle for any country we happen to block.
-    refusal = await signup_country_refusal(session, req.country)
-    if refusal is not None:
-        # 451, deliberately not 403: the mobile clients treat 401/403 as "the server
-        # ended this session" and clear tokens + wipe the offline vault
-        # (OfflinePolicy.kt / OfflinePolicy.swift). A signup refusal must never do that.
-        raise HTTPException(
-            status.HTTP_451_UNAVAILABLE_FOR_LEGAL_REASONS,
-            {
-                "code": "country_unavailable",
-                "country": req.country,
-                "message": refusal,
-            },
-        )
-    if ev.verification_enabled():
-        await screen_new_password(
-            req.password, email=req.email, display_name=req.display_name, field="password"
-        )
-        # Always hash: the taken-address branch must cost the same as the new one.
-        password_hash = await hash_password_async(req.password)
-        existing = (
-            await session.execute(select(User).where(User.email == req.email))
-        ).scalar_one_or_none()
-        if existing is None and not await email_reserved(session, req.email):
-            issued = await ev.issue_challenge(
-                session,
-                purpose=ev.ChallengePurpose.signup,
-                reservation=reservation,
-                email=req.email,
-                payload={
-                    "password_hash": password_hash,
-                    "password_policy_version": PASSWORD_POLICY_VERSION,
-                    "display_name": req.display_name,
-                    "family_name": req.family_name,
-                    "country": req.country,
-                    # Recorded when the account is created; re-checked against the policy
-                    # then, so a superseded policy is never stored as accepted.
-                    "acceptance": req.acceptance.model_dump(),
-                    "submitted_at": datetime.now(UTC).isoformat(),
-                },
-            )
-            await session.commit()
-            ev.spawn_code_mail(issued)
-        elif existing is not None and not existing.is_demo:
-            ev.spawn_already_registered_mail(existing.email, reservation=reservation)
-        return JSONResponse(
-            status_code=status.HTTP_202_ACCEPTED, content=VerificationSentOut().model_dump()
-        )
-    await screen_new_password(
-        req.password, email=req.email, display_name=req.display_name, field="password"
-    )
-    exists = (
-        await session.execute(select(User).where(User.email == req.email))
-    ).scalar_one_or_none()
-    if exists is not None or await email_reserved(session, req.email):
-        raise HTTPException(status.HTTP_409_CONFLICT, "email already registered")
-    return await _create_account(
-        session,
-        request,
-        email=req.email,
-        password_hash=await hash_password_async(req.password),
-        display_name=req.display_name,
-        family_name=req.family_name,
-        country=req.country,
-        acceptance=req.acceptance,
-        verified=False,
-        response=response,
-    )
-
-
 _INVITE_RESPONSES: dict[int | str, dict[str, Any]] = {
     code: {"description": description}
     for code, description in {
@@ -1552,7 +1266,6 @@ _INVITE_PASSWORD_RESPONSES = {
         "description": "Refused: password policy, account policy or request validation",
     },
 }
-_INVITE_SENT = "If the invitation is available, inbox proof has been requested"
 OPAQUE_REQUIRED = {
     "code": "opaque_required",
     "message": "OPAQUE registration is required.",
@@ -1565,7 +1278,7 @@ CEREMONY_MISMATCH = {
 
 @dataclass(frozen=True)
 class OpaqueAccount:
-    """A new login's zero-knowledge credential, in place of a password hash: the OPAQUE
+    """A new login's zero-knowledge credential: the OPAQUE
     record, the public keys, and the private keys wrapped under the password-derived key.
     ``user_id`` is the id the OPRF key and the wraps were bound to at the ceremony's start."""
 
@@ -1589,17 +1302,6 @@ class OpaqueAccount:
             "wrapped_user_keys": self.wrapped_user_keys,
             "wrapped_vk_journal": self.wrapped_vk_journal,
         }
-
-
-def _new_login_credential(password_hash: str, opaque: OpaqueAccount | None) -> dict[str, Any]:
-    return opaque.columns() if opaque is not None else {"password_hash": password_hash}
-
-
-def _require_legacy_password_signup() -> None:
-    """Enforce custody: a password never reaches the server, so no route that would hash
-    one creates an account. The ``/auth/opaque/...`` twin is the only way in."""
-    if get_settings().tno_mode == "enforce":
-        raise HTTPException(status.HTTP_409_CONFLICT, OPAQUE_REQUIRED)
 
 
 _INVITE_UNAVAILABLE = {
@@ -1675,134 +1377,6 @@ async def invitation_offer_input(redis: Any, *, handle: str | None) -> caps.Offe
     return caps.offer_reference(reference)
 
 
-async def _start_invite_registration(
-    req: RegisterAndAcceptRequest | RegisterAndGraduateRequest,
-    request: Request,
-    session: AsyncSession,
-    redis: Any,
-    *,
-    kind: Literal["join", "graduation"],
-    handle: str | None = None,
-) -> InvitationProofSentOut:
-    _require_legacy_password_signup()
-    budget = StoreBudget()
-    async with auth_store_transaction(budget=budget):
-        await network_rate_limit(
-            redis, request, "invitation", limit=60, window_seconds=60, fail_closed=True
-        )
-        await admit_request(
-            redis, request, "register_accept" if kind == "join" else "register_graduate"
-        )
-    validate_account_acceptance(req.acceptance)
-    offer = await invitation_offer_input(redis, handle=handle)
-    try:
-        if offer is None:
-            raise HTTPException(404, "invitation not found or already used")
-        invitation = await get_valid_invitation_by_hash(
-            session, offer.token_hash, invitation_id=offer.invitation_id, lock=False
-        )
-    except HTTPException:
-        return InvitationProofSentOut(challenge_id=uuid.uuid4())
-    if invitation.kind != kind:
-        return InvitationProofSentOut(challenge_id=uuid.uuid4())
-    display_name = getattr(req, "display_name", None)
-    if invitation.member_id is not None:
-        try:
-            member = await get_member(session, invitation.family_id, invitation.member_id)
-        except HTTPException:
-            return InvitationProofSentOut(challenge_id=uuid.uuid4())
-        display_name = member.display_name
-    if kind == "join" and not (display_name or "").strip():
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "a name is required")
-    await screen_new_password(
-        req.password, email=invitation.email, display_name=display_name or "", field="password"
-    )
-    async with auth_store_transaction(budget=budget):
-        await auth_recipient_admit(
-            redis,
-            purpose="register_accept" if kind == "join" else "register_graduate",
-            email=invitation.email,
-        )
-        await invitation_attempt_limit(redis, invitation.id, stage="start", email=invitation.email)
-    registration = {
-        "display_name": getattr(req, "display_name", None),
-        "country": req.country,
-        "acceptance": req.acceptance.model_dump(mode="json"),
-        "submitted_at": datetime.now(UTC).isoformat(),
-    }
-    try:
-        issued = await ip.issue_invite_challenge(
-            session,
-            invitation,
-            password=req.password,
-            registration=registration,
-            admission_deadline=budget.deadline(),
-            offer_hash=offer.token_hash,
-        )
-    except HTTPException as exc:
-        if exc.status_code not in (429, 503):
-            raise
-        # The caller sees the same 202 either way, so the log is the only trace of a start that
-        # mailed nothing. Status and code only: no address, token or invitation id.
-        detail = exc.detail if isinstance(exc.detail, dict) else {}
-        logger.warning(
-            "invite start suppressed status=%s code=%s kind=%s",
-            exc.status_code,
-            detail.get("code"),
-            kind,
-        )
-        return InvitationProofSentOut(
-            challenge_id=await ip.pending_invite_challenge_id(session, invitation)
-        )
-    inviter, family_id = invitation.invited_by_user_id, invitation.family_id
-    await session.commit()
-    ip.spawn_invite_proof_mail(
-        issued,
-        inviter_user_id=cast(uuid.UUID, inviter),
-        family_id=family_id,
-    )
-    return InvitationProofSentOut(challenge_id=issued.challenge.id)
-
-
-@router.post(
-    "/register-and-accept",
-    response_model=InvitationProofSentOut,
-    status_code=202,
-    response_description=_INVITE_SENT,
-    responses=_INVITE_PASSWORD_RESPONSES,
-)
-async def register_and_accept(
-    req: RegisterAndAcceptRequest,
-    request: Request,
-    session: AsyncSession = Depends(get_session),
-    redis: Any = Depends(get_redis),
-    x_capability_handle: CapabilityHandle = None,
-) -> InvitationProofSentOut:
-    return await _start_invite_registration(
-        req, request, session, redis, kind="join", handle=x_capability_handle
-    )
-
-
-@router.post(
-    "/register-and-graduate",
-    response_model=InvitationProofSentOut,
-    status_code=202,
-    response_description=_INVITE_SENT,
-    responses=_INVITE_PASSWORD_RESPONSES,
-)
-async def register_and_graduate(
-    req: RegisterAndGraduateRequest,
-    request: Request,
-    session: AsyncSession = Depends(get_session),
-    redis: Any = Depends(get_redis),
-    dispatcher: TaskDispatcher = Depends(get_dispatcher),
-    x_capability_handle: CapabilityHandle = None,
-) -> InvitationProofSentOut:
-    return await _start_invite_registration(
-        req, request, session, redis, kind="graduation", handle=x_capability_handle
-    )
-
-
 @dataclass(frozen=True)
 class InviteProofInput:
     """One inbox proof: a body code, or the link hash of an internally resolved proof handle.
@@ -1867,13 +1441,10 @@ async def _check_registration_proof(
     session: AsyncSession,
     invitation: Invitation,
     proof: InviteProofInput,
-    password: str,
-    *,
-    opaque: bool = False,
+    ceremony_secret: str,
 ) -> EmailChallenge:
-    """``opaque``: the zero-knowledge ceremony. ``password`` is then the client-held
-    ceremony secret the start committed to, and only a challenge that start issued (it
-    names the new login's id) is accepted; a password ceremony never accepts one of those."""
+    """``ceremony_secret`` is the client-held secret the start committed to. Only a challenge
+    that start issued is accepted: it names the new login's id."""
     ch = await session.scalar(
         select(EmailChallenge)
         .where(
@@ -1903,17 +1474,22 @@ async def _check_registration_proof(
             else ev.link_matches(ch, cast(str, proof.presented_hash()))
         )
     )
-    if isinstance(ch.payload, dict) and ("opaque_user_id" in ch.payload) != opaque:
+    if isinstance(ch.payload, dict) and "opaque_user_id" not in ch.payload:
         raise HTTPException(400, ev.CODE_INVALID)
     proved = (
         ip.check_invite_proof_reference(
-            ch, invitation, password=password, user=None, code=None, proof_hash=proof.proof_hash
+            ch,
+            invitation,
+            password=ceremony_secret,
+            user=None,
+            code=None,
+            proof_hash=proof.proof_hash,
         )
         if proof.proof_hash is not None
         else ip.check_invite_proof(
             ch,
             invitation,
-            password=password,
+            password=ceremony_secret,
             user=None,
             code=proof.code,
             proof_token=None,
@@ -1927,19 +1503,8 @@ async def _check_registration_proof(
             and ch.user_id is None
         )
         await session.commit()
-        if mismatch and opaque:
-            raise HTTPException(400, CEREMONY_MISMATCH)
         if mismatch:
-            raise HTTPException(
-                400,
-                {
-                    "code": "password_mismatch",
-                    "message": (
-                        "That password doesn't match this invitation. "
-                        "Check it, or start again to get a new code."
-                    ),
-                },
-            )
+            raise HTTPException(400, CEREMONY_MISMATCH)
         raise HTTPException(400, ev.CODE_INVALID)
     return ch
 
@@ -1949,25 +1514,17 @@ async def _finish_proved_invitation(
     request: Request,
     offer: str | caps.OfferReference,
     proof: InviteProofInput,
-    password: str,
+    ceremony_secret: str,
     *,
-    password_hash: str,
     prepared: PreparedMoveOut | None,
     redis: Any,
     dispatcher: TaskDispatcher,
     subject_proof: tuple[object, ...] | None = None,
-    screening_policy: tuple[bool, str] | None = None,
     response: Response,
-    opaque: OpaqueAccount | None = None,
+    opaque: OpaqueAccount,
 ) -> JSONResponse:
-    """``opaque`` (the zero-knowledge ceremony): ``password`` is the ceremony secret and the
-    login is created from ``opaque`` instead of ``password_hash``."""
+    """Consume the proved invitation and create its login from ``opaque``."""
     try:
-        if screening_policy is not None and screening_policy != (
-            get_settings().password_hibp_enabled,
-            get_settings().deployment_kind,
-        ):
-            raise HTTPException(409, "Password settings changed. Please try again.")
         if prepared is not None:
             # Include the prepared destination before invitation/credential row locks.
             from app.services.inbound_mail.retention import lock_user_inbound_families
@@ -2011,9 +1568,7 @@ async def _finish_proved_invitation(
         if locked_invitation is None:
             raise HTTPException(400, _INVITE_UNAVAILABLE)
         invitation = locked_invitation
-        ch = await _check_registration_proof(
-            session, invitation, proof, password, opaque=opaque is not None
-        )
+        ch = await _check_registration_proof(session, invitation, proof, ceremony_secret)
         existing = await session.scalar(select(User).where(User.email == invitation.email))
         if existing is not None or await email_reserved(session, invitation.email):
             ev.consume(ch)
@@ -2025,15 +1580,11 @@ async def _finish_proved_invitation(
                 else _SIGN_IN_REQUIRED,
             )
         payload = cast(dict[str, Any], ch.payload)
-        if opaque is not None and payload.get("opaque_user_id") != str(opaque.user_id):
+        if payload.get("opaque_user_id") != str(opaque.user_id):
             raise HTTPException(400, ev.CODE_INVALID)
         # The completion consumes the resolved invitation; no raw offer is reconstructed.
-        registration: dict[str, Any] = {
-            "password": password,
-            "country": payload["country"],
-            "acceptance": payload["acceptance"],
-        }
-        validate_account_acceptance(AccountAcceptanceRequest.model_validate(payload["acceptance"]))
+        acceptance = AccountAcceptanceRequest.model_validate(payload["acceptance"])
+        validate_account_acceptance(acceptance)
         result: _InvitationSessionOut
         if invitation.kind == "join":
             result = await _complete_invite_join(
@@ -2041,10 +1592,7 @@ async def _finish_proved_invitation(
                 invitation,
                 request=request,
                 challenge=ch,
-                registration=RegisterAndAcceptRequest(
-                    **registration, display_name=payload["display_name"]
-                ),
-                password_hash=password_hash,
+                acceptance=acceptance,
                 response=response,
                 opaque=opaque,
             )
@@ -2058,8 +1606,7 @@ async def _finish_proved_invitation(
                 redis=redis,
                 dispatcher=dispatcher,
                 challenge=ch,
-                registration=RegisterAndGraduateRequest(**registration),
-                password_hash=password_hash,
+                acceptance=acceptance,
                 prepared=prepared,
                 response=response,
                 opaque=opaque,
@@ -2070,9 +1617,7 @@ async def _finish_proved_invitation(
         # A concurrent ordinary registration can win the unique email constraint.
         # Recheck the real proof under the same locks before terminally consuming it.
         invitation = await _proof_invitation(session, offer, lock=True)
-        ch = await _check_registration_proof(
-            session, invitation, proof, password, opaque=opaque is not None
-        )
+        ch = await _check_registration_proof(session, invitation, proof, ceremony_secret)
         if await session.scalar(select(User.id).where(User.email == invitation.email)) is None:
             raise
         ev.consume(ch)
@@ -2099,190 +1644,35 @@ async def _invitation_kdf[T](
     return await run_kdf(operation, family_id=family_id, family_engine=engine)
 
 
-@router.post(
-    "/invitations/verify",
-    response_model=SessionInvitationVerifiedOut,
-    status_code=201,
-    responses={
-        **SESSION_ERROR_RESPONSES,
-        **{
-            code: {**SESSION_ERROR_RESPONSES.get(code, SESSION_ERROR_RESPONSES[400]), **declaration}
-            for code, declaration in _INVITE_PASSWORD_RESPONSES.items()
-        },
-    },
-    dependencies=[Depends(patient_issuer_guard)],
-    response_description="Invitation completed after inbox proof",
-)
-async def verify_invitation(
-    req: InvitationVerifyRequest,
-    request: Request,
-    response: Response,
-    session: AsyncSession = Depends(get_session),
-    redis: Any = Depends(get_redis),
-    dispatcher: TaskDispatcher = Depends(get_dispatcher),
-    x_capability_handle: CapabilityHandle = None,
-) -> JSONResponse:
-    # Enforce custody: this route would create a password-hash login nobody could sign in
-    # to. ``/auth/opaque/invitations/finish`` completes the same invitation.
-    _require_legacy_password_signup()
-    budget = StoreBudget()
-    async with auth_store_transaction(budget=budget):
-        await network_rate_limit(
-            redis, request, "invitation", limit=60, window_seconds=60, fail_closed=True
-        )
-        await admit_request(redis, request, "invitation_verify")
-    offer, proof = await invitation_proof_inputs(
-        redis,
-        handle=x_capability_handle,
-        challenge_id=req.challenge_id,
-        code=req.code,
-        mode="create",
-    )
-    if proof is None:
-        raise HTTPException(400, ev.CODE_INVALID)
-    invitation = await _proof_invitation(session, offer, lock=False)
-    async with auth_store_transaction(budget=budget):
-        await invitation_attempt_limit(redis, invitation.id, stage="verify", email=invitation.email)
-    ch = await _check_registration_proof(session, invitation, proof, req.password)
-    # No account lookup before valid independent proof and its password commitment.
-    if await session.scalar(select(User.id).where(User.email == invitation.email)) is not None:
-        ev.consume(ch)
-        await session.commit()
-        raise HTTPException(
-            409,
-            _GRADUATION_SIGN_IN_REQUIRED if invitation.kind == "graduation" else _SIGN_IN_REQUIRED,
-        )
-    subject_proof = None
-    display_name = cast(dict[str, Any], ch.payload).get("display_name")
-    if invitation.member_id is not None:
-        try:
-            member = await get_member(session, invitation.family_id, invitation.member_id)
-        except HTTPException:
-            raise HTTPException(400, _INVITE_UNAVAILABLE) from None
-        display_name = member.display_name
-        subject_proof = (
-            member.id,
-            member.display_name,
-            member.user_id,
-            member.birth_date,
-            member.birth_year,
-        )
-    await screen_new_password(
-        req.password, email=invitation.email, display_name=display_name or "", field="password"
-    )
-    screening_policy = (get_settings().password_hibp_enabled, get_settings().deployment_kind)
-    family_id, member_id, kind = invitation.family_id, invitation.member_id, invitation.kind
-    await session.commit()  # Release the short challenge-only transaction before any KDF.
-    engine = ip.invitation_engine(session)
-    kdf = partial(_invitation_kdf, family_id=family_id, engine=engine)
-    if kind == "graduation":
-        if member_id is None:
-            raise HTTPException(400, _INVITE_UNAVAILABLE)
-        async with (
-            ip.invitation_graduation_slot(engine, family_id),
-            graduation_keys(invitation, request),
-        ):
-            password_hash = await _invitation_kdf(
-                lambda: hash_password(req.password), family_id=family_id, engine=engine
-            )
-            try:
-                async with prepare_move_out(
-                    session,
-                    family_id=family_id,
-                    member_id=member_id,
-                    principal=Principal.worker("graduation"),
-                    lock_families=None,
-                    recovery_kdf=kdf,
-                ) as prepared:
-                    await ip.check_graduation_lease()
-                    return await _finish_proved_invitation(
-                        session,
-                        request,
-                        offer,
-                        proof,
-                        req.password,
-                        password_hash=password_hash,
-                        prepared=prepared,
-                        redis=redis,
-                        dispatcher=dispatcher,
-                        subject_proof=subject_proof,
-                        screening_policy=screening_policy,
-                        response=response,
-                    )
-            except (ValueError, MoveOutError) as exc:
-                if (
-                    isinstance(exc, ValueError)
-                    and str(exc) == "archive is too large when decompressed"
-                ) or (isinstance(exc, MoveOutError) and exc.status_code == 413):
-                    raise HTTPException(
-                        413,
-                        {
-                            "code": "invitation_record_too_large",
-                            "message": (
-                                "This record is too large to hand over in one step. "
-                                "Ask the person who invited you for help."
-                            ),
-                        },
-                    ) from None
-                if isinstance(exc, MoveOutError):
-                    raise HTTPException(exc.status_code, exc.detail) from exc
-                raise
-    password_hash = await _invitation_kdf(
-        lambda: hash_password(req.password), family_id=family_id, engine=engine
-    )
-    return await _finish_proved_invitation(
-        session,
-        request,
-        offer,
-        proof,
-        req.password,
-        password_hash=password_hash,
-        prepared=None,
-        redis=redis,
-        dispatcher=dispatcher,
-        subject_proof=subject_proof,
-        screening_policy=screening_policy,
-        response=response,
-    )
-
-
 async def _complete_invite_join(
     session: AsyncSession,
     invitation: Invitation,
     *,
     request: Request,
     challenge: EmailChallenge,
-    registration: RegisterAndAcceptRequest,
-    password_hash: str,
+    acceptance: AccountAcceptanceRequest,
     response: Response,
-    opaque: OpaqueAccount | None = None,
+    opaque: OpaqueAccount,
 ) -> NativeInvitationAcceptedOut | BrowserInvitationAcceptedOut:
     payload = cast(dict[str, Any], challenge.payload)
     # When the invite claims a managed person, that person already has a name — the
     # invitee inherits it rather than setting their own, unless the family's devices alone
     # can read it. Otherwise a name is required.
-    display_name: str | None = registration.display_name
+    display_name: str | None = payload["display_name"]
     if invitation.member_id is not None:
         member = await get_member(session, invitation.family_id, invitation.member_id, named=False)
         display_name = readable_name(member) or display_name
     if not display_name or not display_name.strip():
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "a name is required")
-    if opaque is None:
-        check_new_password(
-            registration.password,
-            email=invitation.email,
-            display_name=display_name,
-            field="password",
-        )
     context = await _invitation_context(session, request)
     user = User(
         email=invitation.email,
-        **_new_login_credential(password_hash, opaque),
+        **opaque.columns(),
         email_verified_at=datetime.now(UTC),
         display_name=display_name.strip(),
         # Recorded, never gated: an invitee joining an existing customer's family is a
         # cross-border family, not a new market.
-        country=registration.country,
+        country=payload["country"],
         date_style="auto",
         time_style="auto",
     )
@@ -2295,13 +1685,13 @@ async def _complete_invite_join(
         session,
         invitation,
         user,
-        tz=registration.acceptance.timezone,
+        tz=acceptance.timezone,
         underage_message=UNDERAGE_SIGNUP_MESSAGE,
     )
     await record_account_acceptance(
         session,
         user,
-        registration.acceptance,
+        acceptance,
         accepted_at=datetime.fromisoformat(payload["submitted_at"]),
     )
     # Seed the accepting install as a known device (no alert — this IS their first device).
@@ -2376,34 +1766,26 @@ async def _complete_invite_graduation(
     redis: Any,
     dispatcher: TaskDispatcher,
     challenge: EmailChallenge,
-    registration: RegisterAndGraduateRequest,
-    password_hash: str,
+    acceptance: AccountAcceptanceRequest,
     prepared: PreparedMoveOut,
     response: Response,
-    opaque: OpaqueAccount | None = None,
+    opaque: OpaqueAccount,
 ) -> NativeInvitationGraduatedOut | BrowserInvitationGraduatedOut:
     payload = cast(dict[str, Any], challenge.payload)
     if invitation.member_id is None:
         raise HTTPException(400, _INVITE_UNAVAILABLE)
     member = await get_member(session, invitation.family_id, invitation.member_id)
-    require_adult_account(member, tz=registration.acceptance.timezone)
-    if opaque is None:
-        check_new_password(
-            registration.password,
-            email=invitation.email,
-            display_name=member.display_name,
-            field="password",
-        )
+    require_adult_account(member, tz=acceptance.timezone)
     await validate_move_out_source(session, invitation.family_id, prepared)
     context = await _invitation_context(session, request)
     user = User(
         email=invitation.email,
-        **_new_login_credential(password_hash, opaque),
+        **opaque.columns(),
         email_verified_at=datetime.now(UTC),
         display_name=member.display_name,
         # Recorded, never gated: refusing a graduate would strand them from records that
         # are already theirs.
-        country=registration.country,
+        country=payload["country"],
         date_style="auto",
         time_style="auto",
     )
@@ -2431,7 +1813,7 @@ async def _complete_invite_graduation(
     await record_account_acceptance(
         session,
         user,
-        registration.acceptance,
+        acceptance,
         accepted_at=datetime.fromisoformat(payload["submitted_at"]),
     )
     # Mark this handoff terminal before the cut revokes live invitation capabilities.
@@ -2661,116 +2043,6 @@ async def owner_factor_challenge(
     if passkey:
         return PasskeyFactorChallengeOut(challenge=challenge)
     return TwofaChallengeOut(challenge=challenge)
-
-
-@router.post(
-    "/login",
-    response_model=SessionOut | TwofaChallengeOut | PasskeyFactorChallengeOut,
-    responses=SESSION_ERROR_RESPONSES,
-    dependencies=[Depends(patient_issuer_guard)],
-    response_description="Successful sign-in flow result.",
-)
-async def login(
-    req: LoginRequest,
-    request: Request,
-    response: Response,
-    session: AsyncSession = Depends(get_session),
-    redis=Depends(get_redis),
-) -> TwofaChallengeOut | PasskeyFactorChallengeOut | NativeSessionOut | BrowserSessionOut:
-    if get_settings().tno_mode == "enforce":
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            {
-                "code": "opaque_required",
-                "message": "OPAQUE login is required.",
-            },
-        )
-    owner = None
-    if req.attempt_grant is not None and req.preauth_nonce is not None:
-        user, owner = await claim_signin_grant(
-            session,
-            redis,
-            request,
-            email=req.email,
-            grant=req.attempt_grant,
-            nonce=req.preauth_nonce,
-        )
-        reservation = owner.reservation
-    else:
-        reservation = require_auth_admission(
-            await auth_admit(
-                redis,
-                purpose="login",
-                identity=client_identity(request),
-                account_key=auth_account_key(req.email),
-            )
-        )
-        user = await session.scalar(select(User).where(User.email == req.email))
-    account_id = user.id if user is not None else None
-    is_demo = user is not None and user.is_demo
-    # Missing, inactive, demo and OPAQUE accounts spend the same bounded dummy verification.
-    if user is not None and (user.is_demo or not user.is_active or user.opaque_record is not None):
-        user = None
-    placeholder = "$argon2id$v=19$m=65536,t=3,p=4$" + "A" * 22 + "$" + "A" * 43
-    valid = await run_kdf(
-        lambda: verify_password(req.password, user.password_hash if user else placeholder)
-    )
-    if user is None or not valid:
-        if not is_demo:
-            emit(
-                SignalKind.LOGIN_FAILED,
-                request=request,
-                user_id=account_id,
-                subject=None if account_id else req.email,
-            )
-        finished = await auth_finish(redis, reservation, outcome="failed")
-        await _record_auth_signal(
-            session, AuditAction.login_failed, user.id if user else None, email=req.email
-        )
-        if not finished:
-            raise security_store_unavailable()
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid credentials")
-    password_before, version_before = user.password_hash, user.token_version
-    factor_before = (user.totp_enabled, user.totp_secret)
-    # Decided once here for the ledger and the owner lane; ``_signin_result`` rechecks it
-    # under the account lock, so a passkey added meanwhile still gates the session.
-    passkey_factor = await passkey_is_only_factor(session, user)
-    second_factor = user.totp_enabled or passkey_factor
-    replacement = (
-        await run_kdf(lambda: hash_password(req.password))
-        if needs_rehash(password_before) and not (owner and second_factor)
-        else None
-    )
-    owner_challenge = None
-    if owner is not None and second_factor:
-        owner_challenge = await owner_factor_challenge(redis, user, owner, passkey=passkey_factor)
-    elif not await auth_finish(
-        redis, reservation, outcome="passed" if second_factor else "complete"
-    ):
-        raise security_store_unavailable()
-    user = await lock_credential_user(session, user.id, token_version=version_before)
-    if owner is not None:
-        auth_links.recheck_owner(user, owner)
-    if (
-        user.password_hash != password_before
-        or not user.is_active
-        or user.is_demo
-        or (user.totp_enabled, user.totp_secret) != factor_before
-    ):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid credentials")
-    link_epoch = auth_links.auth_credential_epoch(user)
-    if replacement is not None:
-        user.password_hash = replacement
-    _maybe_promote_superuser(user)
-    if owner_challenge is not None:
-        await session.commit()
-        return owner_challenge
-    user_id = user.id
-    result = await _signin_result(session, redis, request, user, response, password_path=True)
-    await auth_links.invalidate_changed_auth_links(
-        redis, cast(User, await session.get(User, user_id, populate_existing=True)), link_epoch
-    )
-    return result
 
 
 @router.post(
@@ -3464,142 +2736,6 @@ async def twofa_verify(
     return out
 
 
-@router.post(
-    "/change-password",
-    response_model=SessionOut,
-    responses={
-        **SESSION_ERROR_RESPONSES,
-        422: {
-            "model": PasswordPolicyErrorOut,
-            "description": "Refused: password policy, account policy or request validation",
-        },
-    },
-    dependencies=[Depends(patient_replacement_guard)],
-    response_description="Successful sign-in flow result.",
-)
-async def change_password(
-    req: ChangePasswordRequest,
-    request: Request,
-    response: Response,
-    current: CurrentUser = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
-    redis=Depends(get_redis),
-) -> NativeSessionOut | BrowserSessionOut:
-    """Change the signed-in user's password after verifying the current one.
-
-    Auth-only: the password is not part of the key hierarchy, so nothing
-    encrypted is re-wrapped. Bumping token_version invalidates every existing
-    access & refresh token, so a password change logs out all other sessions.
-
-    The CALLER gets a fresh pair to keep this signed-in session: the bump kills its own
-    tokens too, and its next 401 would otherwise read as the server ending the session —
-    which on mobile signs out and wipes the offline vault and queue.
-    """
-    if get_settings().tno_mode == "enforce" or current.user.opaque_record is not None:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            {
-                "code": "opaque_required",
-                "message": "This account uses OPAQUE authentication.",
-            },
-        )
-    proof = await prepare_reauth(
-        redis,
-        current,
-        request,
-        session,
-        "credential_change",
-        req.current_password,
-        None,
-        require_factor=False,
-        owner_proof=req,
-    )
-    await screen_new_password(
-        req.new_password,
-        email=current.user.email,
-        display_name=current.user.display_name,
-        field="new_password",
-    )
-    password_hash = await hash_password_async(req.new_password)
-    return await _enforced_password_replacement(
-        session, redis, request, response, current, proof, req, password_hash
-    )
-
-
-async def _enforced_password_replacement(
-    session: AsyncSession,
-    redis: Any,
-    request: Request,
-    response: Response,
-    current: CurrentUser,
-    proof: VerifiedReauth,
-    req: ChangePasswordRequest,
-    password_hash: str,
-) -> NativeSessionOut | BrowserSessionOut:
-    """Enforce password replacement: the KDF ran before any lock. Then this tab's active
-    context → the account; recheck the proof and the caller's own session; retire every
-    chain and envelope with ONE version bump; publish one replacement session for the
-    calling device. One commit; nothing credential-bearing leaves before it."""
-    await session.rollback()  # release the reads above; locks start in the shared order
-    async with _session_refusals(session):
-        context = await _signin_context(session, request, purpose="replace")
-        if (context.id if context is not None else None) != current.browser_context_id:
-            raise core.SessionRefusal(409, "auth_context_superseded")
-        user = await lock_credential_user(
-            session, current.user_id, token_version=current.token_version
-        )
-        await recheck_current_session(session, current)
-        await core.refuse_abandoned_change(
-            session, session_id=current.session_id, change_id=req.change_id
-        )
-        link_epoch = auth_links.auth_credential_epoch(user)
-        await recheck_owner_session(session, current, proof)
-        await recheck_reauth(session, user, proof)
-        check_new_password(
-            req.new_password, email=user.email, display_name=user.display_name, field="new_password"
-        )
-        await core.revoke_user_sessions_locked(
-            session,
-            user=user,
-            now=datetime.now(UTC),
-            reason="password_change",
-            replacement_device_id=current.device_id,
-        )
-        user.password_hash = password_hash
-        await reset_hold.cancel_hold(
-            session, user.id, reason=reset_hold.CANCELLED_BY_PASSWORD_CHANGE
-        )
-        await ev.discard_user_challenges(session, user.id)  # a pending email change ends
-        # PATs aren't covered by token_version; passkeys stay.
-        await revoke_all_for_user(
-            session, user.id, principal=current.principal, reason="password change"
-        )
-        await record_audit(
-            session,
-            actor_type=ActorType.user,
-            actor_id=str(user.id),
-            action=AuditAction.password_change,
-        )
-        email = user.email
-        device = (
-            await session.get(UserDevice, current.device_id)
-            if current.device_id is not None
-            else None
-        )
-        out, _ = await _issue_session(
-            session,
-            request,
-            response,
-            user=user,
-            context=context,
-            device=device,
-            replaces=current.session_id,
-            change_id=req.change_id,
-        )
-    await auth_links.invalidate_auth_links(redis, email=email, credential_epoch=link_epoch)
-    return out
-
-
 def _spawn_email_changed_notices(
     old_email: str, new_email: str, user_id: object, rescue_token: str
 ) -> None:
@@ -4179,216 +3315,6 @@ async def passkey_factor_complete(
         redis, cast(User, await session.get(User, user_id, populate_existing=True)), link_epoch
     )
     return out
-
-
-# A fixed dummy recovery wrap spends Argon2id time on unknown/inactive/demo/malformed/no-wrap
-# paths. Family attempts use their actual framing. This placeholder is well-framed (version
-# byte 1), reaching the KDF then failing at GCM — matching the two
-# KDFs a real *wrong-phrase* attempt burns (versioned attempt + legacy-framing fallback).
-_RECOVERY_TIMING_SALT = b"\x00" * 16
-_RECOVERY_TIMING_WRAP = bytes([1]) + b"\x00" * 12 + b"\x00" * 48
-_RECOVERY_TIMING_FAMILY = uuid.UUID(int=0)
-
-
-async def _burn_recovery_kdf(code: str, wrapped: bytes = _RECOVERY_TIMING_WRAP) -> None:
-    """Spend placeholder unwrap work without authorizing a recovery request."""
-    try:
-        await recovery_lib.unwrap_dek_async(
-            wrapped, code, _RECOVERY_TIMING_SALT, _RECOVERY_TIMING_FAMILY
-        )
-    except HTTPException:
-        raise
-    except Exception:  # noqa: BLE001,S110 — a dummy GCM failure is expected
-        pass
-
-
-@router.post(
-    "/recover-account",
-    status_code=status.HTTP_204_NO_CONTENT,
-    responses={
-        422: {
-            "model": PasswordPolicyErrorOut,
-            "description": "Refused: password policy, account policy or request validation",
-        }
-    },
-)
-async def recover_account(
-    req: RecoverAccountRequest,
-    request: Request,
-    session: AsyncSession = Depends(get_session),
-    redis=Depends(get_redis),
-) -> None:
-    """Last-resort account recovery for a user locked out of BOTH password and email.
-
-    The recovery phrase already wraps a second copy of each family DEK; here we use it only
-    to **authenticate** the request — if its recorded holder still OWNS the family and the
-    undisclosed phrase unwraps its DEK, we reset that holder's password. The DEK/data are untouched
-    (password reset never re-keys), and ``token_version`` is bumped so any lingering sessions die.
-    No session is issued: sign in separately with the new password and any enrolled factor.
-    Uniform errors + strict rate limiting keep this from becoming a phrase-guessing oracle."""
-    await admit_request(redis, request, "recover", email=req.email)
-    if get_settings().tno_mode == "enforce":
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            {
-                "code": "opaque_required",
-                "message": "This account uses OPAQUE authentication.",
-            },
-        )
-    fail = HTTPException(
-        status.HTTP_400_BAD_REQUEST, "email and recovery phrase don't match an account"
-    )
-    if not recovery_lib.is_valid_recovery_code(req.recovery_code):
-        await _burn_recovery_kdf("abandon " * 23 + "art")
-        raise fail
-    user = (await session.execute(select(User).where(User.email == req.email))).scalar_one_or_none()
-    # The demo account has no password path: treat it as no account, so a
-    # widely-seeded demo recovery phrase can never reset it.
-    if user is not None and user.is_demo:
-        user = None
-    if user is None or not user.is_active:
-        # Missing/inactive accounts spend one current-framing placeholder unwrap.
-        await _burn_recovery_kdf(req.recovery_code)
-        raise fail
-    if user.opaque_record is not None:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            {
-                "code": "opaque_required",
-                "message": "This account uses OPAQUE authentication.",
-            },
-        )
-    # Verify without locks: an incorrect phrase must never block on family mutations.
-    user_id = user.id
-    keys = (
-        await session.scalars(
-            select(FamilyKey)
-            .join(Membership, Membership.family_id == FamilyKey.family_id)
-            .where(Membership.user_id == user_id, Membership.role == Role.owner)
-        )
-    ).all()
-    candidate: tuple[uuid.UUID, bytes, bytes] | None = None
-    attempts = 0
-    for key in keys:
-        wrapped, salt = key.recovery_wrapped_dek, key.recovery_salt
-        if wrapped is None or salt is None:
-            continue
-        attempts += 1
-        try:
-            # Always attempt the real wrap, including disclosed/other-holder keys, so refusals
-            # spend that family's KDF framing. The result never reaches the response and
-            # cannot authorize recovery unless the independent holder/disclosure checks pass.
-            await recovery_lib.unwrap_dek_async(
-                wrapped,
-                req.recovery_code,
-                salt,
-                key.family_id,
-                family_engine=family_kdf_engine(session),
-            )
-        except HTTPException:
-            raise
-        except Exception:  # noqa: BLE001,S112 — GCM refusal; continue the per-family work
-            continue
-        if (
-            candidate is None
-            and not key.recovery_phrase_disclosed
-            and key.recovery_holder_user_id == user_id
-        ):
-            candidate = (key.family_id, salt, wrapped)
-    if candidate is None:
-        if attempts == 0:
-            await _burn_recovery_kdf(req.recovery_code)
-        raise fail
-
-    link_epoch = auth_links.auth_credential_epoch(user)
-    credential_proof = (user.password_hash, user.token_version, user.email, user.display_name)
-    await screen_new_password(
-        req.new_password, email=user.email, display_name=user.display_name, field="new_password"
-    )
-    password_hash = await hash_password_async(
-        req.new_password, **kdf_family_options(session, candidate[0])
-    )
-    screening_policy = (get_settings().password_hibp_enabled, get_settings().deployment_kind)
-    await session.rollback()
-    # Only a verified candidate may freeze the sorted family set, then the login row.
-    # Reissue/departure while verification ran must invalidate the pre-lock snapshot.
-    family_id, verified_salt, verified_wrap = candidate
-    try:
-        await lock_user_inbound_families(session, user_id)
-        user = await lock_credential_user(session, user_id)
-        locked_key = await session.scalar(
-            select(FamilyKey)
-            .where(FamilyKey.family_id == family_id)
-            .execution_options(populate_existing=True)
-        )
-        membership = await session.scalar(
-            select(Membership)
-            .where(Membership.family_id == family_id, Membership.user_id == user_id)
-            .execution_options(populate_existing=True)
-        )
-        if (
-            user is None
-            or not user.is_active
-            or user.is_demo
-            or user.email != req.email
-            or credential_proof
-            != (user.password_hash, user.token_version, user.email, user.display_name)
-            or screening_policy
-            != (get_settings().password_hibp_enabled, get_settings().deployment_kind)
-            or membership is None
-            or membership.role != Role.owner
-            or locked_key is None
-            or locked_key.recovery_holder_user_id != user_id
-            or locked_key.recovery_phrase_disclosed
-            or locked_key.recovery_salt != verified_salt
-            or locked_key.recovery_wrapped_dek != verified_wrap
-        ):
-            raise fail
-    except (LookupError, HTTPException, SQLAlchemyError):
-        await session.rollback()
-        raise fail from None
-    user.password_hash = password_hash
-    # Families, then the account (both held), then every device/session/credential:
-    # one version bump retires every chain and envelope. No session is issued.
-    await core.revoke_user_sessions_locked(
-        session, user=user, now=datetime.now(UTC), reason="account_recovery"
-    )
-    await revoke_all_for_user(
-        session,
-        user.id,
-        principal=Principal.user(str(user.id)),
-        reason="recovery-phrase reset",
-    )
-    await revoke_all_passkeys(session, user.id)
-    await reset_hold.cancel_hold(session, user.id, reason=reset_hold.CANCELLED_BY_RECOVERY)
-    await ev.discard_user_challenges(session, user.id)  # a pending email change ends
-    await record_audit(
-        session,
-        actor_type=ActorType.user,
-        actor_id=str(user.id),
-        action=AuditAction.password_change,
-        reason="recovery-phrase reset",
-    )
-    await session.commit()
-    emit(SignalKind.RECOVERY_USED, request=request, user_id=user.id)
-    await auth_links.invalidate_auth_links(redis, email=user.email, credential_epoch=link_epoch)
-    # Best-effort security notification, so a malicious phrase-driven reset is visible to the owner.
-    # Spawned AFTER the commit, not awaited: an awaited send held the response past the
-    # client's deadline, so a recovery that had gone through read as a failure.
-    email = user.email
-    spawn_email(
-        send_email(
-            MailIntent("security", email, str(uuid4()), user.id, None),
-            subject="Your DossierMD password was reset",
-            text=(
-                "Your DossierMD password was just reset using your account recovery phrase.\n\nIf "
-                "this was you, you can ignore this email. If it wasn't, someone may have your "
-                "recovery phrase — sign in now, reissue a new phrase from Settings → Security, and "
-                "consider rotating your family key."
-            ),
-        ),
-        label="recovery-reset",
-    )
 
 
 async def _native_refresh_logout(session: AsyncSession, request: Request, presented: str) -> None:
