@@ -24,10 +24,15 @@ import com.dossiermd.ui.design.UndoQueue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** TWIN: iOS UNDO_FAILED. */
+internal const val UNDO_FAILED = "Could not undo this dose. It may still be saved."
 
 /**
  * The one dose transaction, shared by Regimen and Today (one concept, one component).
@@ -35,7 +40,8 @@ import kotlinx.coroutines.withContext
  * and reached through [rememberDoseLog], so a dose ticked on Today is the same dose on the regimen
  * its row opens: the same guard, the same undo window and the same outcome.
  *
- * A tick arms a five-second undo window in [undo] and nothing is written until it closes. Writes
+ * A tick arms a five-second undo window in [undo] and nothing is sent until it closes. The dose is
+ * already on disk meanwhile, held back ([onTick]), so the process dying does not lose it. Writes
  * are tracked PER REGIMEN: a window open on one row must not lock the others, and the same regimen
  * is guarded so a double tap cannot log two doses. A second regimen displaces the first window,
  * whose write commits on [commitScope] (the ViewModel scope) so leaving the screen cannot cancel
@@ -67,6 +73,14 @@ internal class DoseLogState(
      *  dose's own attempt with the frozen snapshot and its sender (MainViewModel.doseLogFor), so
      *  Retry resends exactly that attempt. Defaults to [onSend] through the same runner. */
     dispatch: ((attempt: FormWriteState, frozen: WriteSnapshot, onSuccess: (QuickLogOutcome) -> Unit) -> Unit)? = null,
+    /** Puts ticked doses on disk, unsent, while Undo is open (repository `holdTicked`), so a process
+     *  that dies inside the window still files them. True once they are there. */
+    private val onTick: suspend (List<com.dossiermd.data.offline.OfflineQueue.PendingWrite>, Long?) -> Boolean = { _, _ -> false },
+    /** Takes them off again on Undo (repository `undoTicked`). */
+    private val onUndo: suspend (Set<String>) -> Unit = {},
+    /** Leaves a stored dose whose own send never took it to the queue (repository `releaseTicked`).
+     *  True when the queue now has it to send. */
+    private val onRelease: (Set<String>) -> Boolean = { false },
 ) {
     private val dispatch: (FormWriteState, WriteSnapshot, (QuickLogOutcome) -> Unit) -> Unit = dispatch
         ?: { attempt, frozen, onSuccess -> attempt.runKeyed(frozen, write = requireNotNull(onSend) { "a dose sender" }, onSuccess = onSuccess) }
@@ -152,7 +166,7 @@ internal class DoseLogState(
 
     /** The write itself. Callers go through [defer] or [logNow], which hold the per-regimen guard.
      *  Each dose is its own keyed attempt; a held one is not counted here — it settles on Retry. */
-    suspend fun logDoses(doses: List<Pair<SupplementOut, Int>>, captured: String) {
+    suspend fun logDoses(doses: List<Pair<SupplementOut, Int>>, captured: String, ticked: Deferred<Boolean>? = null) {
         val ids = doses.map { it.first.id }.toSet()
         val captures = provisional.entries.filter { it.value.captured == captured }
             .groupBy({ it.value.regimen.id }, { it.key to it.value })
@@ -164,11 +178,18 @@ internal class DoseLogState(
         // non-null field null, so hashing the whole row can throw (TWIN: iOS DoseLogState `settled`).
         val settled = LinkedHashMap<String, SupplementOut>()
         try {
+            // The tick's own save first, so it can never come after this one and hold a dose already sent.
+            ticked?.join()
             doses.forEach { (regimen, count) ->
                 repeat(count) { index ->
                     val (key, dose) = captures[regimen.id]?.getOrNull(index)
                         ?: (newCreateKey() to provisionalDose(regimen, captured, null))
-                    val (sent, end) = sendDose(regimen, WriteSnapshot(ownerOf(regimen), dose.bodyJson, key, dose.capturedAtMs))
+                    val (sent, sendEnd) = sendDose(regimen, WriteSnapshot(ownerOf(regimen), dose.bodyJson, key, dose.capturedAtMs))
+                    var end = sendEnd
+                    if (end == DoseEnd.HELD && onRelease(setOf(key))) {
+                        // The queue sends the stored dose, so there is nothing to retry here.
+                        held = held - sent; sent.outcome = QuickLogOutcome.CAPTURED; end = DoseEnd.LANDED
+                    }
                     // A direct/test writer can settle without a durable projection; a held or refused
                     // dose retracts its echo (the held row stays guarded by its attempt).
                     if (end != DoseEnd.LANDED || sent.outcome == QuickLogOutcome.SYNCED) provisional = provisional - key
@@ -188,6 +209,8 @@ internal class DoseLogState(
             // A batch whose every dose is held settles nothing yet: each settles on its Retry.
             if (settled.isNotEmpty()) settle(counts, settled.values)
         } finally {
+            // Cut off (the session ended, the app is closing): what was never sent is the queue's now.
+            onRelease(captures.values.flatten().map { it.first }.toSet())
             inflightIds = inflightIds - ids
         }
     }
@@ -295,7 +318,19 @@ internal class DoseLogState(
         val label = if (doses.size == 1 && count == 1) "${doses.single().first.name} marked taken" else "$count doses marked taken"
         val next = doses.flatMap { (regimen, count) -> List(count) { newCreateKey() to provisionalDose(regimen, captured, body) } }.toMap()
         provisional = provisional + next
-        val displaced = undo.arm(PendingWrite(label, onDiscard = { provisional = provisional - next.keys }) { logDoses(doses, captured) })
+        val owners = next.values.map { ownerOf(it.regimen) }
+        val ticked = commitScope.async(start = CoroutineStart.UNDISPATCHED) {
+            onTick(next.entries.zip(owners) { (key, dose), owner ->
+                com.dossiermd.data.offline.OfflineQueue.PendingWrite(key, "supplement_intake", owner.familyId,
+                    owner.endpoint, dose.bodyJson, dose.capturedAtMs)
+            }, owners.first().epoch)
+        }
+        val discard = {
+            provisional = provisional - next.keys
+            commitScope.launch(start = CoroutineStart.UNDISPATCHED) { if (ticked.await()) onUndo(next.keys) }
+            Unit
+        }
+        val displaced = undo.arm(PendingWrite(label, onDiscard = discard) { logDoses(doses, captured, ticked) })
         armedIds = ids
         // UNDISPATCHED: the displaced regimen's guard (inflightIds, set synchronously at the top
         // of logDoses) must be visible to blockedFor the instant this call returns, not after the

@@ -148,6 +148,69 @@ class QuickLogCaptureTest {
         scope.coroutineContext[kotlinx.coroutines.Job]!!.join()
     }
 
+    /** The dose on disk from the tick is the one the closing Undo window sends: one entry, one POST. */
+    @Test fun aHeldTickIsSentOnceWhenItsWindowClosesAndNeverForAnotherOwner() = runSessionIo {
+        val wrapper = frozenWrappers.single { it.kind == "supplement_intake" }
+        val sent = java.util.concurrent.CopyOnWriteArrayList<String?>()
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                if (request.method == "POST") sent.add(request.getHeader("Idempotency-Key"))
+                return MockResponse().setResponseCode(503)
+            }
+        }
+        val epoch = repo.tokens.formEpoch.value
+        val dose = com.dossiermd.data.offline.OfflineQueue.PendingWrite("held-tick-1", wrapper.kind, FAMILY, wrapper.path, wrapper.json, clock.wall)
+        assertFalse(repo.holdTicked(listOf(dose), epoch + 1))
+        assertFalse(repo.holdTicked(listOf(dose.copy(familyId = "another-family")), epoch))
+        assertTrue(repo.holdTicked(listOf(dose), epoch))
+        val queue = repo.offlineQueue()!!
+        assertTrue(queue.snapshot().isEmpty()); assertTrue(sent.isEmpty())
+        val identity = com.dossiermd.data.offline.CaptureIdentity(dose.idempotencyKey, capturedAtEpochMs = clock.wall,
+            ownerGeneration = epoch, frozenBodyJson = wrapper.json, userId = "user-1", familyId = FAMILY, endpoint = wrapper.path)
+        kotlinx.coroutines.withContext(identity) { assertEquals(QuickLogOutcome.CAPTURED, wrapper.call(repo)) }
+        awaitSender { sent.size == 1 && OfflineState.offline }
+        assertEquals(dose.idempotencyKey, sent.single())
+        assertEquals(listOf(dose.idempotencyKey), queue.snapshot().map { it.idempotencyKey })
+
+        val undone = dose.copy(idempotencyKey = "held-tick-2")
+        assertTrue(repo.holdTicked(listOf(undone), epoch))
+        repo.undoTicked(setOf(undone.idempotencyKey))
+        assertEquals("only the saved dose is left", listOf(dose.idempotencyKey),
+            (queue.open() as com.dossiermd.data.offline.QueueOpen.Entries).entries.map { it.idempotencyKey })
+        assertEquals(1, sent.size)
+
+        val cutOff = dose.copy(idempotencyKey = "held-tick-3")
+        var drains = 0
+        repo.scheduleUserRetry = { drains++ }
+        assertTrue(repo.holdTicked(listOf(cutOff), epoch))
+        assertTrue("its own save never ran", repo.releaseTicked(setOf(cutOff.idempotencyKey)))
+        assertFalse(repo.releaseTicked(setOf(cutOff.idempotencyKey, dose.idempotencyKey)))
+        assertEquals(1, drains)
+        assertTrue(queue.snapshot().any { it.idempotencyKey == cutOff.idempotencyKey })
+    }
+
+    /** An unsent entry is replaced only while nothing is being sent: the one on its way stays as it is. */
+    @Test fun aCycleDayOnItsWayIsNotReplaced() = runSessionIo {
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest) = MockResponse().setResponseCode(503)
+        }
+        val queue = repo.offlineQueue()!!
+        val first = com.dossiermd.data.offline.OfflineQueue.PendingWrite("cycle-day-1", "cycle_log", FAMILY, "cycle-logs",
+            """{"member_id":"mem-1","logged_on":"2026-10-16","notes":"First"}""", clock.wall)
+        queue.enqueue(first)
+        val newer = CycleLogCreate("mem-1", "2026-10-16", notes = "Second")
+        queue.sendMutex.lock()
+        try {
+            assertTrue(runCatching { repo.logCycleDay(FAMILY, newer, "cycle-day-2", replaces = first.idempotencyKey) }
+                .exceptionOrNull() is com.dossiermd.data.offline.UnsentEntryGone)
+        } finally { queue.sendMutex.unlock() }
+        assertEquals(listOf(first), queue.snapshot())
+        repo.logCycleDay(FAMILY, newer, "cycle-day-2", replaces = first.idempotencyKey)
+        assertEquals("cycle-day-2", queue.snapshot().single().idempotencyKey)
+        awaitSender { OfflineState.offline }
+        queue.sendMutex.lock(); queue.sendMutex.unlock()
+    }
+
     @Test fun everyWrapperKeepsMalformedSuccessReplayableWithoutInventingARefusal() = runSessionIo {
         for ((index, wrapper) in frozenWrappers.withIndex()) {
             OfflineState.markOnline()

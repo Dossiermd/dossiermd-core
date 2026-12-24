@@ -151,6 +151,9 @@ class OfflineQueue(
          *  build's queue: cannot open, never rewritten. Bump it when the shape changes and migrate
          *  the older versions in [decode]. */
         const val QUEUE_SCHEMA_VERSION = 1
+
+        /** Far longer than the Undo window: a hold nobody ended is over after this, so none lasts for ever. */
+        private const val HOLD_MS = 60_000L
         private val REQUIRED_FIELDS = listOf("idempotencyKey", "kind", "familyId", "pathSuffix", "bodyJson")
     }
 
@@ -172,6 +175,10 @@ class OfflineQueue(
     private data class AgeAnchor(val age: Long, val wall: Long, val mono: Long)
     private val ageAnchors = mutableMapOf<String, AgeAnchor>()
     private val receipts = LinkedHashMap<String, PendingWrite>()
+    /** Ticked doses whose Undo window is still open ([holdNow]): key to when the hold ends by itself,
+     *  on the monotonic clock. In memory only, so after the process dies nothing is held and the next
+     *  drain sends the dose. Survives [forget]: a lock does not close the window. */
+    private val holds = HashMap<String, Long>()
     @Volatile private var unreconciledKeys: Set<String> = emptySet()
     @Volatile private var opened: List<PendingWrite>? = null
 
@@ -300,13 +307,20 @@ class OfflineQueue(
     }
 
     private fun publishMemory() {
-        unreconciledKeys = entries.map { it.idempotencyKey }.toSet()
-        opened = (receipts + entries.associateBy { it.idempotencyKey }).values.toList()
+        val shown = entries.filterNot(::isHeld)
+        unreconciledKeys = shown.map { it.idempotencyKey }.toSet()
+        opened = (receipts + shown.associateBy { it.idempotencyKey }).values.toList()
+    }
+
+    private fun isHeld(write: PendingWrite): Boolean {
+        val until = holds[write.idempotencyKey] ?: return false
+        return retryClock.monotonicMs() in 0 until until
     }
 
     private fun publish(next: List<PendingWrite>, confirmed: List<PendingWrite> = emptyList()) {
         persist(next)
         entries.clear(); entries.addAll(next)
+        holds.keys.retainAll(next.map { it.idempotencyKey }.toSet())
         confirmed.forEach { receipts[it.idempotencyKey] = it }
         publishMemory()
         changes.value++
@@ -314,7 +328,7 @@ class OfflineQueue(
 
     /** Called synchronously before vault wipe/scope change; stale writers cannot recreate files. */
     fun invalidate() = synchronized(lock) {
-        valid = false; undecodable.clear(); entries.clear(); receipts.clear(); ageAnchors.clear(); loaded = true; publishMemory(); changes.value++
+        valid = false; undecodable.clear(); entries.clear(); receipts.clear(); ageAnchors.clear(); holds.clear(); loaded = true; publishMemory(); changes.value++
     }
 
     /** Drop the decrypted pending writes held in memory, leaving the encrypted file untouched.
@@ -349,8 +363,10 @@ class OfflineQueue(
      *  key. A refusal commits no server receipt for the key (the reservation rolls back with the
      *  refused request), so the corrected body replaces the parked one and sends once. Only an
      *  unconfirmed, unblocked refusal of the same route is replaced; anything else still throws.
-     *  TWIN: iOS OfflineQueue.enqueueNow(replaceRefused:). */
-    internal fun enqueueNow(entry: PendingWrite, replaceRefused: Boolean = false) = synchronized(lock) {
+     *  [replaces]: the key of an unsent entry this one takes the place of, in one write. The caller
+     *  holds [sendMutex], so that entry is not on its way; [UnsentEntryGone] when it no longer waits.
+     *  TWIN: iOS OfflineQueue.enqueueNow(replaceRefused:replaces:). */
+    internal fun enqueueNow(entry: PendingWrite, replaceRefused: Boolean = false, replaces: String? = null) = synchronized(lock) {
         if (!valid) throw IOException("This offline queue is no longer active")
         ensureLoaded()
         val refused = if (replaceRefused) entries.firstOrNull { it.idempotencyKey == entry.idempotencyKey } else null
@@ -376,6 +392,13 @@ class OfflineQueue(
             if (existing.failureStatus != null && existing.retryBlockedReason == null && existing.confirmedId == null) {
                 publish(entries.map { if (it.idempotencyKey == entry.idempotencyKey) it.copy(failureStatus = null, failureBody = null, serverFailures = 0) else it })
             }
+            // The Undo window closed and the dose is being saved for good: it may be sent now.
+            if (holds.remove(entry.idempotencyKey) != null) { publishMemory(); changes.value++ }
+        } else if (replaces != null) {
+            if (entries.none { it.idempotencyKey == replaces && it.willReplay }) throw UnsentEntryGone()
+            publish(entries.map { if (it.idempotencyKey == replaces) entry else it })
+            ageAnchors.remove(replaces)
+            observeAge(entry)
         } else {
             try { publish(entries + entry) } catch (error: VaultKeyCannotOpenException) {
                 if (!onlyKeyDamaged()) throw error
@@ -384,6 +407,48 @@ class OfflineQueue(
             }
             observeAge(entry)
         }
+    }
+
+    /**
+     * Put [ticked] doses on disk while their Undo window is open, in one write. Until [enqueueNow]
+     * saves the same key for good, [discardHeld] undoes it, or [HOLD_MS] passes, they are not sent and
+     * no reader sees them but [open], which sign-out asks what it would delete. A key that is already
+     * here is left as it is. Blocking, like [enqueue]. TWIN: iOS OfflineQueue.holdNow.
+     */
+    internal fun holdNow(ticked: List<PendingWrite>) = synchronized(lock) {
+        if (!valid) throw IOException("This offline queue is no longer active")
+        ensureLoaded()
+        val now = retryClock.monotonicMs()
+        if (now < 0) throw IOException("No clock to hold an entry by")
+        val fresh = ticked.filter { new -> new.idempotencyKey !in receipts && entries.none { it.idempotencyKey == new.idempotencyKey } }
+        fresh.forEach { holds[it.idempotencyKey] = now + HOLD_MS }
+        try { publish(entries + fresh) } catch (error: Exception) {
+            fresh.forEach { holds.remove(it.idempotencyKey) }
+            throw error
+        }
+        fresh.forEach(::observeAge)
+    }
+
+    /** Undo: remove held entries. False when one may still be sent: it is no longer held, or the file
+     *  could not be rewritten. Blocking, like [enqueue]. TWIN: iOS OfflineQueue.discardHeld. */
+    internal fun discardHeld(keys: Set<String>): Boolean = synchronized(lock) {
+        ensureLoaded()
+        if (entries.any { it.idempotencyKey in keys && !isHeld(it) }) return@synchronized false
+        val next = entries.filterNot { it.idempotencyKey in keys }
+        try { publish(next); true } catch (_: Exception) {
+            // Gone from memory all the same, and the next save drops it from the file. Until then a
+            // reopened queue reads it back, which is why the person is told it may still be saved.
+            entries.clear(); entries.addAll(next); publishMemory(); changes.value++
+            false
+        }
+    }
+
+    /** The held dose's own save never reached this queue: end the hold, so a drain sends it like any
+     *  other entry. False when none of [keys] was held. TWIN: iOS OfflineQueue.releaseHeld. */
+    internal fun releaseHeld(keys: Set<String>): Boolean = synchronized(lock) {
+        val released = holds.keys.removeAll(keys)
+        if (released) { if (loaded) publishMemory(); changes.value++ }
+        released
     }
 
     // TWIN: iOS observeAge. Count the first lease/offline wait, never renew an existing origin.
@@ -399,7 +464,7 @@ class OfflineQueue(
     suspend fun prepareForSend(idempotencyKey: String, nowEpochMs: Long): PendingWrite? = synchronized(lock) {
         if (!valid) throw IOException("This offline queue is no longer active")
         ensureLoaded()
-        val entry = entries.firstOrNull { it.idempotencyKey == idempotencyKey && it.willReplay }
+        val entry = entries.firstOrNull { it.idempotencyKey == idempotencyKey && it.willReplay && !isHeld(it) }
             ?: return@synchronized null
         val mono = retryClock.monotonicMs()
         val anchor = ageAnchors[idempotencyKey]
@@ -416,7 +481,7 @@ class OfflineQueue(
 
     suspend fun peek(familyId: String? = null): PendingWrite? = synchronized(lock) {
         ensureLoaded()
-        entries.firstOrNull { it.willReplay && (familyId == null || it.familyId == familyId) }
+        entries.firstOrNull { it.willReplay && !isHeld(it) && (familyId == null || it.familyId == familyId) }
     }
 
     suspend fun removeFirst(): PendingWrite? = synchronized(lock) {
@@ -576,7 +641,7 @@ class OfflineQueue(
     /** A detached read-only view; observing the queue never consumes a replayable write. */
     suspend fun snapshot(): List<PendingWrite> = synchronized(lock) {
         ensureLoaded()
-        entries.filter { it.confirmedId == null }
+        entries.filter { it.confirmedId == null && !isHeld(it) }
     }
 
     /** Already-open memory only: mounted reads must see captures before a delayed observer. */
@@ -587,11 +652,11 @@ class OfflineQueue(
 
     suspend fun projectionSnapshot(): List<PendingWrite> = synchronized(lock) {
         ensureLoaded()
-        (receipts + entries.associateBy { it.idempotencyKey }).values.toList()
+        (receipts + entries.filterNot(::isHeld).associateBy { it.idempotencyKey }).values.toList()
     }
 
     suspend fun size(): Int = synchronized(lock) {
         ensureLoaded()
-        entries.count { it.confirmedId == null }
+        entries.count { it.confirmedId == null && !isHeld(it) }
     }
 }

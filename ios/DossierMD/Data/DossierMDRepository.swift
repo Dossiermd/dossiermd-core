@@ -2170,16 +2170,51 @@ final class DossierMDRepository: @unchecked Sendable {
 
     // TWIN: Android enqueueCaptured. Synchronous queue core stays inside the scope/wipe boundary.
     private func enqueueCaptured(_ queue: OfflineQueue, _ entry: OfflineQueue.PendingWrite, _ user: String,
-                                 _ generation: Int, _ publication: VaultRefreshGuard, replaceRefused: Bool = false) throws {
+                                 _ generation: Int?, _ publication: VaultRefreshGuard, replaceRefused: Bool = false, replaces: String? = nil) throws {
+        try publishCapture(queue, user, entry.familyId, generation, publication) {
+            try queue.enqueueNow(entry, replaceRefused: replaceRefused, replaces: replaces)
+        }
+    }
+
+    /// Puts ticked doses on disk while Undo is still open, so the app closing cannot lose one
+    /// (`OfflineQueue.holdNow`). True once they are there. A failure says nothing here: the dose is
+    /// saved again, and a failure reported, when the window closes (`logSupplementIntake`).
+    /// TWIN: Android holdTicked.
+    func holdTicked(_ doses: [OfflineQueue.PendingWrite], generation: Int?) async -> Bool {
+        guard let queue = offlineQueue(), let owner = offlineScope(), let generation,
+              doses.allSatisfy({ $0.familyId == owner.family }) else { return false }
+        let publication = withSweepState { vaultPublication }
+        return await Task.detached { [self] in
+            (try? publishCapture(queue, owner.user, owner.family, generation, publication) { try queue.holdNow(doses) }) != nil
+        }.value
+    }
+
+    /// A ticked dose whose own save never ran or was cut off (the app
+    /// locked): the queue sends the stored one. True when it does. TWIN: Android releaseTicked.
+    func releaseTicked(_ keys: Set<String>) -> Bool {
+        guard offlineQueue()?.releaseHeld(keys) == true else { return false }
+        scheduleUserRetry()
+        return true
+    }
+
+    /// Undo of `holdTicked`. TWIN: Android undoTicked.
+    func undoTicked(_ keys: Set<String>) async {
+        guard let queue = offlineQueue() else { return }
+        let undone = await Task.detached { queue.discardHeld(keys) }.value
+        if !undone { await MainActor.run { OfflineState.shared.toast = UNDO_FAILED } }
+    }
+
+    private func publishCapture(_ queue: OfflineQueue, _ user: String, _ familyId: String, _ generation: Int?,
+                                _ publication: VaultRefreshGuard, _ write: () throws -> Void) throws {
         var result: Result<Void, Error> = .failure(CancellationError())
         // The session store's lock first (see `withSessionLock`): a claim of held data holds it when
         // it asks for the guard and the vault, and the other order would lock both up.
         tokens.withSessionLock {
             publication.publish {
-                _ = self.vault?.publishForQueue(queue, user, entry.familyId) {
+                _ = self.vault?.publishForQueue(queue, user, familyId) {
                     result = Result {
                         guard self.tokens.formEpoch() == generation else { throw CancellationError() }
-                        try queue.enqueueNow(entry, replaceRefused: replaceRefused)
+                        try write()
                     }
                 }
             }
@@ -2196,6 +2231,7 @@ final class DossierMDRepository: @unchecked Sendable {
         idempotencyKey explicitKey: String? = nil,
         observeSend: Bool = false,
         sealedEntryId: String? = nil,
+        replaces: String? = nil,
         _ attempt: @escaping @Sendable (OfflineQueue.PendingWrite) async throws -> String
     ) async throws -> QuickLogOutcome {
         try Task.checkCancellation()
@@ -2231,8 +2267,17 @@ final class DossierMDRepository: @unchecked Sendable {
         // Disk capture outlives the editor, but never its original owner or publication epoch.
         // A keyed form's correction after a live refusal replaces the refused capture.
         let replaceRefused = explicitKey != nil
-        do { try await Task.detached { [self] in try enqueueCaptured(queue, entry, user, generation, publication, replaceRefused: replaceRefused) }.value }
+        // An entry is replaced only under the sender lease: never while it is on its way.
+        if replaces != nil {
+            guard await queue.sender.tryAcquire() else { throw UnsentEntryGone() }
+        }
+        let captured = await Task.detached { [self] in
+            Result { try enqueueCaptured(queue, entry, user, generation, publication, replaceRefused: replaceRefused, replaces: replaces) }
+        }.value
+        if replaces != nil { await queue.sender.release() }
+        do { try captured.get() }
         catch is CancellationError { throw CancellationError() }
+        catch let gone as UnsentEntryGone { throw gone }
         catch {
             throw CaptureStorageError()
         }
@@ -2599,8 +2644,9 @@ final class DossierMDRepository: @unchecked Sendable {
     }
 
     /// Log a cycle day; offline-capturable.
-    func logCycleDay(_ familyId: String, _ body: CycleLogCreate, idempotencyKey: String? = nil) async throws -> QuickLogOutcome {
-        try await quickLog(familyId, "cycle_log", "cycle-logs", body, idempotencyKey: idempotencyKey) { [api] captured in
+    /// `replaces`: the unsent save of the day this one takes the place of.
+    func logCycleDay(_ familyId: String, _ body: CycleLogCreate, idempotencyKey: String? = nil, replaces: String? = nil) async throws -> QuickLogOutcome {
+        try await quickLog(familyId, "cycle_log", "cycle-logs", body, idempotencyKey: idempotencyKey, replaces: replaces) { [api] captured in
             return try await api.logCycle(familyId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.bodyJson).verifiedId()
         }
     }

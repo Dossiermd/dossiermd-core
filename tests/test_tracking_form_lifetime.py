@@ -60,13 +60,14 @@ def test_cycle_keeps_the_private_whole_day_body_when_the_date_owner_changes():
     swift = (ROOT / "ios/DossierMD/Screens/CycleScreen.swift").read_text()
     assert 'rememberCreateFormMemory(repo, fid, listOf(memberId, "cycle-day"))' in android
     assert (
-        'dayWrite.runKeyed(dayWrite.snapshotFor(repo, fid, memberId, "cycle-logs", body)' in android
+        'val attempt = dayWrite.snapshotFor(repo, fid, memberId, "cycle-logs", body)\n'
+        "                    dayWrite.runKeyed(attempt, write" in android
     )
     assert "onSelectDate = { dayMemory.resetFields(); dayWrite.clear(); date = it" in android
     assert "onStartNewAfterReview" in android
     assert "let frozen = write.begin(snapshot: proposal)" in swift
     assert (
-        "repo.logCycleDay(snapshot.owner.familyId, try snapshot.decoded(CycleLogCreate.self), idempotencyKey: snapshot.key)"
+        "repo.logCycleDay(snapshot.owner.familyId, try snapshot.decoded(CycleLogCreate.self), idempotencyKey: snapshot.key, replaces: replaces)"
         in swift
     )
     editor = swift.split("private struct DayEditorCard", 1)[1].split(

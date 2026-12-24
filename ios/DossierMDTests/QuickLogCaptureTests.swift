@@ -635,6 +635,74 @@ final class QuickLogCaptureTests: XCTestCase {
         XCTAssertFalse(offline, "a headless capture latched the whole process known-offline")
     }
 
+    /// An unsent entry is replaced only while nothing is being sent. TWIN: Android aCycleDayOnItsWayIsNotReplaced.
+    func testACycleDayOnItsWayIsNotReplaced() async throws {
+        RepoStubURLProtocol.respond { _ in .init(status: 503, contentType: "text/html", body: "<h1>Service Unavailable</h1>") }
+        let queue = try XCTUnwrap(repo.offlineQueue())
+        let first = OfflineQueue.PendingWrite(idempotencyKey: "cycle-day-1", kind: "cycle_log", familyId: "family-1",
+            pathSuffix: "cycle-logs", bodyJson: #"{"member_id":"m","logged_on":"2026-10-16","notes":"First"}"#, capturedAtEpochMs: clock.wall)
+        try await queue.enqueue(first)
+        var newer = CycleLogCreate(member_id: "m", logged_on: "2026-10-16")
+        newer.notes = "Second"
+        await queue.sender.acquire()
+        do {
+            _ = try await repo.logCycleDay("family-1", newer, idempotencyKey: "cycle-day-2", replaces: first.idempotencyKey)
+            XCTFail("the entry was on its way")
+        } catch is UnsentEntryGone { }
+        await queue.sender.release()
+        var rows = await queued()
+        XCTAssertEqual(rows, [first])
+        _ = try await repo.logCycleDay("family-1", newer, idempotencyKey: "cycle-day-2", replaces: first.idempotencyKey)
+        rows = await queued()
+        XCTAssertEqual(rows.map(\.idempotencyKey), ["cycle-day-2"])
+        try await awaitSender { await self.isOffline() }
+        await queue.sender.acquire(); await queue.sender.release()
+    }
+
+    /// The dose on disk from the tick is the one the closing Undo window sends: one entry, one POST.
+    /// TWIN: Android aHeldTickIsSentOnceWhenItsWindowClosesAndNeverForAnotherOwner.
+    func testAHeldTickIsSentOnceWhenItsWindowClosesAndNeverForAnotherOwner() async throws {
+        RepoStubURLProtocol.respond { _ in .init(status: 503, contentType: "text/html", body: "<h1>Service Unavailable</h1>") }
+        let epoch = tokens.formEpoch(), body = SupplementIntakeCreate(taken_at: "2026-10-16T08:15:00Z")
+        func dose(_ key: String, _ family: String = "family-1") throws -> OfflineQueue.PendingWrite {
+            OfflineQueue.PendingWrite(idempotencyKey: key, kind: "supplement_intake", familyId: family,
+                pathSuffix: "supplements/s/log", bodyJson: try captureBodyJson(body), capturedAtEpochMs: clock.wall)
+        }
+        let stale = await repo.holdTicked([try dose("held-tick-1")], generation: epoch + 1)
+        let foreign = await repo.holdTicked([try dose("held-tick-1", "another-family")], generation: epoch)
+        let stored = await repo.holdTicked([try dose("held-tick-1")], generation: epoch)
+        XCTAssertFalse(stale); XCTAssertFalse(foreign); XCTAssertTrue(stored)
+        var rows = await queued()
+        XCTAssertTrue(rows.isEmpty)
+        let outcome = try await repo.logSupplementIntake("family-1", "s", body, idempotencyKey: "held-tick-1")
+        XCTAssertEqual(outcome, .CAPTURED)
+        try await awaitSender { !RepoStubURLProtocol.requests(pathSuffix: "/supplements/s/log").isEmpty }
+        rows = await queued()
+        XCTAssertEqual(rows.map(\.idempotencyKey), ["held-tick-1"])
+
+        let second = await repo.holdTicked([try dose("held-tick-2")], generation: epoch)
+        XCTAssertTrue(second)
+        await repo.undoTicked(["held-tick-2"])
+        guard case .entries(let left, _) = await repo.offlineQueue()!.open() else { return XCTFail("the saved dose is gone") }
+        XCTAssertEqual(left.map(\.idempotencyKey), ["held-tick-1"], "only the saved dose is left")
+        let sent = RepoStubURLProtocol.requests(pathSuffix: "/supplements/s/log")
+            .compactMap { $0.request.value(forHTTPHeaderField: "Idempotency-Key") }
+        XCTAssertEqual(sent, ["held-tick-1"])
+
+        // Its own save never ran: the app locked first.
+        final class Drains: @unchecked Sendable { var count = 0 }
+        let drains = Drains()
+        repo.scheduleUserRetry = { drains.count += 1 }
+        let third = await repo.holdTicked([try dose("held-tick-3")], generation: epoch)
+        XCTAssertTrue(third)
+        tokens.clearMemory()
+        XCTAssertTrue(repo.releaseTicked(["held-tick-3"]))
+        XCTAssertFalse(repo.releaseTicked(["held-tick-3", "held-tick-1"]))
+        XCTAssertEqual(drains.count, 1)
+        rows = await queued()
+        XCTAssertTrue(rows.contains { $0.idempotencyKey == "held-tick-3" })
+    }
+
     /// A network that accepts the connection and never answers: the write is captured at
     /// `OfflinePolicy.writeDeadline`, not after the socket timeout, and under the key it was sent with.
     func testAStalledSenderCannotDelayTheDurableCapture() async throws {

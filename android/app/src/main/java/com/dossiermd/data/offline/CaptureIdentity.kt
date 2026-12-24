@@ -11,6 +11,10 @@ class CaptureIdentity(val idempotencyKey: String, val notificationId: String? = 
 /** Enqueue failed before dispatch; a form may correct its retained draft. TWIN: Swift CaptureStorageError. */
 class CaptureStorageException(message: String = "Could not save on this device. Your details are still here.") : Exception(message)
 
+/** The unsent entry a new one was to replace is being sent, or has gone out. Nothing was stored.
+ *  TWIN: iOS UnsentEntryGone. */
+internal class UnsentEntryGone : java.io.IOException("The entry to replace is no longer waiting")
+
 /** The enqueue failure a form shows: that and the queue's own line when it cannot be opened, what to do when
  *  nothing is waiting but the vault key is damaged for good, else the default. */
 internal fun captureStorageFailure(cause: Throwable): CaptureStorageException {
