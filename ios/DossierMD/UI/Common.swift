@@ -977,8 +977,11 @@ struct WriteErrorText: View {
         Text(message)
             .font(.footnote)
             .foregroundStyle(Color.brandDestructive)
-            .onAppear { announce(message, overLock: overLock) }
-            .onChange(of: message) { _, new in announce(new, overLock: overLock) }
+            // The sign-in form can appear with its reason just before the app lock's cover lifts: say it then.
+            .task(id: message) {
+                if !overLock { guard (try? await HiddenShell.awaitShown()) != nil else { return } }
+                announce(message, overLock: overLock)
+            }
     }
 }
 

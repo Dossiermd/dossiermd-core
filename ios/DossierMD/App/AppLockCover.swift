@@ -15,6 +15,7 @@ struct AppLockCover: UIViewRepresentable {
     func makeUIView(context: Context) -> AppLockCoverAnchor { AppLockCoverAnchor(vm: vm) }
 
     func updateUIView(_ view: AppLockCoverAnchor, context: Context) {
+        view.noteShell()
         view.showsShell = showsShell
         view.sync()
     }
@@ -33,6 +34,9 @@ final class AppLockCoverAnchor: UIView {
     /// The last window this view was in: UIKit takes the view out of it while a full-screen page
     /// (a scan, the workout editor) covers the shell, and the lock must cover that page.
     private weak var home: UIWindow?
+    /// The signed-in pages the cover went over: UIKit holds a page stack beside `ShellMark`, not in it.
+    private let pages = NSHashTable<UINavigationController>.weakObjects()
+    private var lifting = false
     private var keptAwake = false
     private var keyTaken: NSObjectProtocol?
     private let vm: MainViewModel
@@ -70,6 +74,8 @@ final class AppLockCoverAnchor: UIView {
         cover.accessibilityViewIsModal = true
         self.cover = cover
         covered = window
+        pages.removeAllObjects()
+        noteShell()
         // Closes the keyboard, then takes touch, VoiceOver and the hardware keyboard away.
         window.endEditing(true)
         window.isUserInteractionEnabled = false
@@ -92,18 +98,45 @@ final class AppLockCoverAnchor: UIView {
     /// After an unlock the same screens are still there. After a duress PIN or a sign-out they, and
     /// any sheet they had open, must be gone first.
     private func lift() {
-        if showsShell {
-            // AppRoot has not dropped the screens yet: its next update calls `sync` again.
-            guard case .LoggedIn = vm.auth else { return }
-        } else if let root = covered?.rootViewController, let sheet = root.presentedViewController {
-            if !sheet.isBeingDismissed { root.dismiss(animated: false) }
-            Task { [weak self] in
-                try? await Task.sleep(nanoseconds: 50_000_000)
-                self?.sync()
+        if showsShell, case .LoggedIn = vm.auth { return hide() }
+        // Never from inside AppRoot's update: UIKit can still hold the screens it just dropped.
+        guard !lifting else { return }
+        noteShell()
+        lifting = true
+        Task { [weak self] in
+            while let self, self.cover != nil, !(self.vm.locked && self.vm.lockedOverShell) {
+                var signedIn = false
+                if self.showsShell, case .LoggedIn = self.vm.auth { signedIn = true }
+                if signedIn || self.screensAreGone() { self.hide(); break }
+                try? await Task.sleep(nanoseconds: 16_000_000)
             }
-            return
+            self?.lifting = false
         }
-        hide()
+    }
+
+    /// Asks the window itself, not `showsShell`, which only says what AppRoot last asked for.
+    private func screensAreGone() -> Bool {
+        guard let root = covered?.rootViewController else { return true }
+        if let sheet = root.presentedViewController {
+            if !sheet.isBeingDismissed { root.dismiss(animated: false) }
+            return false
+        }
+        root.view.setNeedsLayout()
+        root.view.layoutIfNeeded()
+        let held: [UIView] = ShellMarkView.all.allObjects + pages.allObjects.compactMap(\.viewIfLoaded)
+        return !held.contains { $0.isDescendant(of: root.view) }
+    }
+
+    /// Again before AppRoot drops the shell: a resized window can have built a new page stack
+    /// behind the lock.
+    func noteShell() {
+        guard cover != nil, showsShell, let root = covered?.rootViewController else { return }
+        notePages(root)
+    }
+
+    private func notePages(_ controller: UIViewController) {
+        if let page = controller as? UINavigationController { pages.add(page) }
+        controller.children.forEach(notePages)
     }
 
     func hide() {
@@ -119,6 +152,25 @@ final class AppLockCoverAnchor: UIView {
         cover.windowScene = nil
         UIAccessibility.post(notification: .screenChanged, argument: nil)
     }
+}
+
+/// Placed behind the signed-in screens: its view is in the window for as long as UIKit holds them.
+struct ShellMark: UIViewRepresentable {
+    func makeUIView(context: Context) -> ShellMarkView { ShellMarkView() }
+    func updateUIView(_ view: ShellMarkView, context: Context) {}
+}
+
+final class ShellMarkView: UIView {
+    static let all = NSHashTable<ShellMarkView>.weakObjects()
+
+    init() {
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        isAccessibilityElement = false
+        Self.all.add(self)
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { nil }
 }
 
 private struct AppLockCoverContent: View {
