@@ -782,27 +782,22 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
         with another password is refused as finishing on another device is."""
         return b64u_encode(hashlib.sha256(password.encode()).digest())
 
-    async def _finish_join(self, request: httpx.Request, body: dict[str, Any]) -> httpx.Response:
+    async def join_credential(self, challenge_id: str, password: str) -> tuple[str, dict[str, Any]]:
+        """The address of a started join, and the login its device builds for it."""
         from sqlalchemy import select
 
         from app import db
         from app.models.email_challenge import EmailChallenge
         from tests.test_tno_account_support import new_credential
 
-        password = body["password"]
-        kept = self.joins.get(body.get("challenge_id"), self.join)
-        if kept is None:
-            return await self._send_sealed(request)
-        blind, start = kept
+        blind, start = self.joins[challenge_id]
         # The invitation shows its address; the test's device reads it from the challenge.
         async with db.SessionLocal() as session:
             email = await session.scalar(
-                select(EmailChallenge.email).where(
-                    EmailChallenge.id == uuid.UUID(start["challenge_id"])
-                )
+                select(EmailChallenge.email).where(EmailChallenge.id == uuid.UUID(challenge_id))
             )
         email = email or "nobody@example.com"
-        credential = new_credential(
+        return email, new_credential(
             password,
             email=email,
             user_id=start["user_id"],
@@ -810,6 +805,14 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
             evaluated_element=start["evaluated_element"],
             server_public_key=start["server_public_key"],
         )
+
+    async def _finish_join(self, request: httpx.Request, body: dict[str, Any]) -> httpx.Response:
+        password = body["password"]
+        kept = self.joins.get(body.get("challenge_id"), self.join)
+        if kept is None:
+            return await self._send_sealed(request)
+        start = kept[1]
+        email, credential = await self.join_credential(start["challenge_id"], password)
         finished = await self._call(
             request,
             "POST",

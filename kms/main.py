@@ -34,7 +34,7 @@ the stable marker ``kms.alert`` for an operator's log alerting to match:
   serves every tenant, so enough legitimate (or mass-registered) families active in one window
   would trip it for everyone. Each window's totals are logged (``kms.window``) so an operator
   can set the numbers, with headroom, from their own baseline.
-* **Canaries.** ``DM_KMS_CANARY_FAMILIES`` lists units nobody uses (``dossiermd create-canary``).
+* **Canaries.** ``DM_KMS_CANARY_FAMILIES`` lists units nobody uses.
   Any unwrap of one is an alert. Canaries never refuse: ``rewrap-master`` legitimately unwraps
   every family, and a refusal would abort it; a canary's key protects nothing anyway.
 * **Fair admission.** Every wrap/unwrap is charged, under one lock, to bounded

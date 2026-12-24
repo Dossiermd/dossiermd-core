@@ -20,7 +20,7 @@ from pydantic import PrivateAttr
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api import auth, units
+from app.api import auth, opaque_auth, units
 from app.api import capabilities as capability_api
 from app.deps import CurrentUser
 from app.models.audit import AuditAction, AuditLog
@@ -30,15 +30,12 @@ from app.models.family_key import FamilyKey
 from app.models.user import User
 from app.schemas import (
     CapabilityInvitationAcceptRequest,
-    InvitationVerifyRequest,
     MembershipUpdate,
 )
 from app.security.locks import acquire_family_crypto_lock
-from app.security.passwords import hash_password
 from app.security.principal import Principal
 from app.security.recovery import PreparedRecoveryWrap
 from app.services import capabilities as caps
-from app.services import cost_admission
 from app.services.invitations import get_valid_invitation_by_hash
 from app.services.moveout import PreparedMoveOut, prepare_move_out
 from app.tasks import InlineDispatcher
@@ -53,21 +50,22 @@ from tests.pg_races import PgRaceHarness
 _PG_PASSWORD = "recipient chooses a scratch invitation password"
 
 
-class PgInviteProof(InvitationVerifyRequest):
+class PgInviteProof(opaque_auth.OpaqueInviteFinishIn):
     """A delivered invitation proof as the browser holds it now that tokens ride only fragments: the
-    ``/auth/invitations/verify`` body plus, out of band, the opened offer handle (sent as
+    ``/auth/opaque/invitations/finish`` body plus, out of band, the opened offer handle (sent as
     ``X-Capability-Handle``) and the offer reference that handle names (for the direct
     handler-core races). ``model_dump`` yields only the wire body."""
 
     _handle: str = PrivateAttr()
     _offer: caps.OfferReference = PrivateAttr()
+    _user_id: uuid.UUID = PrivateAttr()
 
     def headers(self) -> dict[str, str]:
         return {HANDLE: self._handle}
 
     def with_code(self, code: str) -> PgInviteProof:
         copy = self.model_copy(update={"code": code})
-        copy._handle, copy._offer = self._handle, self._offer
+        copy._handle, copy._offer, copy._user_id = self._handle, self._offer, self._user_id
         return copy
 
 
@@ -176,6 +174,7 @@ async def start_pg_invite(
     mailed_before = len(case["mail"].to(email))
     path = "/auth/register-and-graduate" if kind == "graduation" else "/auth/register-and-accept"
     handle, offer = await opened_offer(client, invitation["token"])
+    key = invitation["token"].partition("&gk=")[2].encode()
     response = await client.post(
         path,
         headers={HANDLE: handle},
@@ -196,15 +195,24 @@ async def start_pg_invite(
         if (hit := re.search(r"code: (\d{6})\b", message["subject"]))
     ]
     assert codes, "no proof code was mailed for this start"
+    challenge_id = response.json()["challenge_id"]
+    device = client._transport
+    _, credential = await device.join_credential(challenge_id, _PG_PASSWORD)
     proof = PgInviteProof(
-        challenge_id=response.json()["challenge_id"], password=_PG_PASSWORD, code=codes[-1]
+        challenge_id=challenge_id,
+        code=codes[-1],
+        ceremony_secret=device._join_secret(_PG_PASSWORD),
+        **credential["body"],
     )
     proof._handle, proof._offer = handle, offer
+    proof._user_id = uuid.UUID(device.joins[challenge_id][1]["user_id"])
     return {
         "kind": kind,
         "email": email,
         "invite_id": uuid.UUID(invitation["id"]),
         "proof": proof,
+        # A graduation link carries the inviting family's keys, half on the page.
+        "request": Request({**case["request"].scope, "headers": [(b"x-graduation-key", key)]}),
     }
 
 
@@ -249,7 +257,7 @@ async def seed_pg_invitation_case(
             {
                 "type": "http",
                 "method": "POST",
-                "path": "/auth/invitations/verify",
+                "path": "/auth/opaque/invitations/finish",
                 "headers": [],
                 "client": (str(ipaddress.IPv6Address(uuid.UUID(suffix).int)), 12345),
                 "scheme": "http",
@@ -276,31 +284,29 @@ class HeldDispatcher(InlineDispatcher):
         return None
 
 
-def proof_parts(req: PgInviteProof) -> tuple[caps.OfferReference, auth.InviteProofInput, str]:
-    """The (offer, proof, password) triple ``invitation_proof_inputs`` hands the handler core
-    for an offer handle plus the emailed code."""
+def proof_parts(
+    req: PgInviteProof,
+) -> tuple[caps.OfferReference, auth.InviteProofInput, str, auth.OpaqueAccount]:
+    """What the finish route hands the handler core for an offer handle plus the emailed code."""
     proof = auth.InviteProofInput(req.challenge_id, code=req.code)
-    return req._offer, proof, req.password
+    account = opaque_auth._credential(req, req._user_id)
+    return req._offer, proof, req.ceremony_secret, account
 
 
 @asynccontextmanager
 async def _prepared_final(
     case: dict[str, Any], actor: dict[str, Any]
-) -> AsyncIterator[tuple[str, PreparedMoveOut | None]]:
+) -> AsyncIterator[PreparedMoveOut | None]:
     # The same proof check and admitted KDF as HTTP, completed before domain locks.
     # Keep each real preparation alive, but prepare sequentially: two HTTP
     # graduation requests cannot both pass the one-family admission lease.
     async with AsyncSession(bind=case["engine"], expire_on_commit=False) as session:
-        req = actor["proof"]
-        invitation = await auth._proof_invitation(session, req._offer, lock=False)
-        _, proof, password = proof_parts(req)
-        await auth._check_registration_proof(session, invitation, proof, password)
+        offer, proof, secret, _ = proof_parts(actor["proof"])
+        invitation = await auth._proof_invitation(session, offer, lock=False)
+        await auth._check_registration_proof(session, invitation, proof, secret)
         await session.commit()
-        password_hash = await auth._invitation_kdf(
-            lambda: hash_password(req.password), family_id=case["family_id"], engine=case["engine"]
-        )
         if actor["kind"] == "join":
-            yield password_hash, None
+            yield None
         else:
 
             async def recovery_kdf(
@@ -310,16 +316,19 @@ async def _prepared_final(
                     operation, family_id=case["family_id"], engine=case["engine"]
                 )
 
-            async with prepare_move_out(
-                session,
-                family_id=case["family_id"],
-                member_id=case["member_id"],
-                principal=Principal.worker("graduation"),
-                lock_families=None,
-                recovery_kdf=recovery_kdf,
-            ) as prepared:
+            async with (
+                auth.graduation_keys(invitation, actor["request"]),
+                prepare_move_out(
+                    session,
+                    family_id=case["family_id"],
+                    member_id=case["member_id"],
+                    principal=Principal.worker("graduation"),
+                    lock_families=None,
+                    recovery_kdf=recovery_kdf,
+                ) as prepared,
+            ):
                 case["prepared_ids"].append(prepared.wrapping.family_id)
-                yield password_hash, prepared
+                yield prepared
 
 
 async def invitation_committed_state(race: PgRaceHarness, case: dict[str, Any]) -> dict[str, Any]:
@@ -415,7 +424,7 @@ async def invitation_committed_state(race: PgRaceHarness, case: dict[str, Any]) 
         for key in new_keys:
             assert key.recovery_phrase_disclosed is False
             assert key.recovery_holder_user_id in user_ids
-            assert key.recovery_wrapped_dek and key.recovery_salt and key.wrapped_dek
+            assert key.recovery_wrapped_dek and key.recovery_salt and key.wrapped_dek == b""
         result = {
             "new_users": len(users),
             "new_user_ids": user_ids,
@@ -579,24 +588,21 @@ async def run_invite_race(
                     )
                     statuses[name] = 200
                     return
-                prepared_context = proof_context if name == "proof" else other_context
-                assert prepared_context is not None
-                password_hash, prepared = prepared_context
+                prepared = proof_context if name == "proof" else other_context
                 try:
-                    offer, proof, password = proof_parts(
-                        (case if name == "proof" else other)["proof"]
-                    )
+                    joining = case if name == "proof" else other
+                    offer, proof, secret, account = proof_parts(joining["proof"])
                     result = await auth._finish_proved_invitation(
                         session,
-                        case["request"],
+                        joining["request"],
                         offer,
                         proof,
-                        password,
-                        password_hash=password_hash,
+                        secret,
                         prepared=prepared,
                         redis=case["redis"],
                         dispatcher=HeldDispatcher(),
                         response=Response(),
+                        opaque=account,
                     )
                     results.append(json.loads(result.body))
                     statuses[name] = 201
@@ -635,7 +641,7 @@ async def run_invite_guess_race(
     offer_proof: PgInviteProof = known["proof"]
     handle = offer_proof.headers()
     req: PgInviteProof | CapabilityInvitationAcceptRequest = offer_proof
-    path = "/auth/invitations/verify"
+    path = "/auth/opaque/invitations/finish"
     if authenticated:
         response = await case["client"].post(
             "/invitations/accept/start", headers={**case["headers"], **handle}, json={}
@@ -737,7 +743,7 @@ async def run_invite_guess_race(
                     )
                     statuses[name] = 200
                 else:
-                    await auth.verify_invitation(
+                    await opaque_auth.opaque_invitation_finish(
                         miss if name == "miss" else req,
                         case["request"],
                         Response(),
@@ -803,20 +809,18 @@ async def run_invite_admission_race(
     case: dict[str, Any],
     *,
     first: Literal["proof", "other"],
-    resource: Literal["slot", "kdf"],
 ) -> dict[str, Any]:
-    if resource == "slot":
-        # Its own address: the join already spent part of that recipient's invitation-mail
-        # budget (3/hour, invite emails and proof codes together).
-        case.update(
-            await start_pg_invite(
-                case,
-                kind="graduation",
-                email=f"pg-graduate-{uuid.uuid4().hex}@example.com",
-                member_id=case["member_id"],
-            )
+    # Its own address: the join already spent part of that recipient's invitation-mail
+    # budget (3/hour, invite emails and proof codes together).
+    case.update(
+        await start_pg_invite(
+            case,
+            kind="graduation",
+            email=f"pg-graduate-{uuid.uuid4().hex}@example.com",
+            member_id=case["member_id"],
         )
-        case["emails"].append(case["email"])
+    )
+    case["emails"].append(case["email"])
     holder = pg_race.checkpoint("holder-under-real-admission-lease")
     waiter = pg_race.checkpoint("waiter-before-admission-attempt")
     holder.start.set()
@@ -825,22 +829,18 @@ async def run_invite_admission_race(
     second = "other" if first == "proof" else "proof"
     statuses: dict[str, int] = {}
     pids: dict[str, int] = {}
-    work_module, work_name = (
-        (auth, "_invitation_kdf") if resource == "slot" else (cost_admission, "_thread_work")
-    )
-    original_work = getattr(work_module, work_name)
+    original_work = opaque_auth.prepare_move_out
     paused = False
 
-    async def checked_work(operation: Callable[[], Any], **kwargs: Any) -> Any:
+    @asynccontextmanager
+    async def checked_work(*args: Any, **kwargs: Any) -> AsyncIterator[Any]:
         nonlocal paused
-        result = await original_work(operation, **kwargs)
         if name_in_context.get() == first and not paused:
             paused = True
-            # Hold the resource being tested before source/destination preparation.
-            # Graduation pauses after KDF cleanup: two actors + the graduation
-            # holder leave a connection for the loser's real lease attempt.
+            # The graduation slot is held and nothing is prepared yet.
             await holder.pause()
-        return result
+        async with original_work(*args, **kwargs) as prepared:
+            yield prepared
 
     async def actor(name: str) -> None:
         token = name_in_context.set(name)
@@ -854,15 +854,14 @@ async def run_invite_admission_race(
                         await waiter.pause()
                         # This actor has a distinct PG connection; probe the real lease
                         # without spending another checkout from the bounded pool.
-                        key = "dm_invite_graduation" if resource == "slot" else "dm_kdf"
                         assert (
                             await participant.session.scalar(
                                 text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"),
-                                {"key": f"{key}:{case['family_id']}"},
+                                {"key": f"dm_invite_graduation:{case['family_id']}"},
                             )
                             is False
                         )
-                    result = await auth.verify_invitation(
+                    result = await opaque_auth.opaque_invitation_finish(
                         case["proof"],
                         case["request"],
                         Response(),
@@ -878,9 +877,7 @@ async def run_invite_admission_race(
                     statuses[name] = exc.status_code
                     if name == second:
                         assert exc.status_code == 503
-                        assert exc.detail["code"] == (
-                            "resource_busy" if resource == "slot" else "kdf_busy"
-                        )
+                        assert exc.detail["code"] == "resource_busy"
                         assert exc.headers and exc.headers.get("Retry-After")
                 finally:
                     if name == second:
@@ -890,10 +887,10 @@ async def run_invite_admission_race(
 
     # Admission is deliberately nonblocking: its loser must return 503, so no
     # pg_blocking_pids edge is claimed here. The actual lease is checked above.
-    with patch.object(work_module, work_name, checked_work):
+    with patch.object(opaque_auth, "prepare_move_out", checked_work):
         await pg_race.run(lambda: actor("proof"), lambda: actor("other"))
     response = await case["client"].post(
-        "/auth/invitations/verify",
+        "/auth/opaque/invitations/finish",
         json=case["proof"].model_dump(mode="json", exclude_unset=True),
         headers=case["proof"].headers(),
     )

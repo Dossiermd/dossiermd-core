@@ -587,9 +587,6 @@ function productionRound(v: View, file: Env, component: Component): Problem[] {
   if (databasePassword(v.str("DM_DATABASE_URL")) === "dossiermd") {
     add("DM_DATABASE_URL", "uses the published development database password.", `Set DM_POSTGRES_PASSWORD in .env; Compose builds the address from it. Generate one: ${GENERATE_TOKEN}`);
   }
-  if (v.str("DM_TNO_MODE") !== "enforce") {
-    add("DM_TNO_MODE", "is not enforce. Production and staging keep no standing family key on the server.", "Set DM_TNO_MODE=enforce, or remove the line under Compose, which uses enforce.");
-  }
   const recoveryToken = v.str("DM_RECOVERY_HSM_TOKEN").trim();
   if (recoveryToken && ([...recoveryToken].length < 32 || recoveryToken.startsWith("dev-only"))) {
     add("DM_RECOVERY_HSM_TOKEN", "is shorter than 32 characters or the published development value.", `Generate one: ${GENERATE_TOKEN}. Leave it empty to keep 72-hour recovery off.`);

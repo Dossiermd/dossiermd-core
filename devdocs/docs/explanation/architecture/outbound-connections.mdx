@@ -348,7 +348,7 @@ The API and the worker send each document they need read to the parser runner at
 </Detail>
 <Detail part="hibp" title="Pwned Passwords">
 
-With `DM_PASSWORD_HIBP_ENABLED` on, the API checks each new password against the Have I Been Pwned range API when someone sets one. It sends only the first five hexadecimal characters of the password's SHA-1 hash and compares the answer locally. The built-in list of common and breached passwords is always checked, with no network call. Neither check applies to an account that signs in with OPAQUE, because that password never reaches the server; see [Authentication and sessions](../security/authentication-and-sessions.md).
+With `DM_PASSWORD_HIBP_ENABLED` on, the API checks an operator's new console password against the Have I Been Pwned range API. It sends only the first five hexadecimal characters of the password's SHA-1 hash and compares the answer locally. The built-in list of common and breached passwords is always checked, with no network call. Neither check applies to a patient account, because its password never reaches the server; see [Authentication and sessions](../security/authentication-and-sessions.md).
 
 <Facts>
 
@@ -477,7 +477,7 @@ In the development Compose file, the `web` and `admin` containers run `npm insta
 | Installation backup bucket and heartbeat | worker | nightly | encrypted backup sets; a ping | off | `DM_REGIONAL_BACKUP_BUCKET` empty |
 | Audit copy bucket | worker | every minute | audit rows, unencrypted | off | `DM_AUDIT_SINK_S3_BUCKET` empty |
 | Parser runner, the sidecar or a host on your private network | api, worker | a document is read | the decrypted document | off (on under `compose.selfhost.yml`) | `DM_PARSER_RUNNER_URL` empty |
-| Pwned Passwords range API | api | a new password is set | the first 5 hex characters of its SHA-1 hash | off | `DM_PASSWORD_HIBP_ENABLED=false` |
+| Pwned Passwords range API | api | an operator sets a console password | the first 5 hex characters of its SHA-1 hash | off | `DM_PASSWORD_HIBP_ENABLED=false` |
 | abuse.ch, Spamhaus and Tor Project lists | worker | four times a day | nothing from the installation | off | `DM_SECOPS_ENABLED=false` |
 | Security operations webhook and heartbeat | worker | new alerts; each detection run | alert counts, severities, titles or rule names, a console link; a ping | off | `DM_SECOPS_WEBHOOK_URL` and `DM_SECOPS_HEARTBEAT_URL` empty |
 | ClamAV signature mirrors | clamav-update | while the scanner runs | nothing from the installation | off (`scan` profile) | no DossierMD setting |

@@ -339,13 +339,13 @@ export const OPERATOR: { cells: Record<StateKey, string>; cites: Cite[] } = {
   cells: {
     meta: "Plaintext in the database. Anyone with database access reads it directly, no key needed.",
     metaPrivate: "Plaintext, private or not. The flag is plaintext too, so the operator can see that a record is private, though not what it says.",
-    content: "Encrypted. In a family created under DM_TNO_MODE=enforce the server stores no key: the operator can read it only while one is in reach, during a member's request, a token in use, a worker job up to 30 minutes old, or with the recovery escrow. The export command runs there only with the family's recovery phrase. In an older family under compat, the server holds the key and the export command decrypts it.",
-    contentPrivate: "In a family created under enforce, Keep private uses a second key that a member's device sends only when a request needs it; tokens, the escrow and worker jobs other than an export never hold it. In an older family under compat, it falls back to the family key and hides nothing from the operator.",
+    content: "Encrypted. The server stores no family key: the operator can read it only while one is in reach, during a member's request, a token in use, a worker job up to 30 minutes old, or with the recovery escrow. The export command runs there only with the family's recovery phrase.",
+    contentPrivate: "Keep private uses a second key that a member's device sends only when a request needs it; tokens, the escrow and worker jobs other than an export never hold it.",
   },
   cites: [
     { path: "app/models/record.py", symbol: "MedicalRecord.exclude_from_processing", contains: "exclude_from_processing: Mapped[bool]" },
     { path: "app/security/envelope.py", symbol: "FamilyCipher._resolve_slot_key", contains: "if not self.strict_versioned:" },
-    { path: "app/security/boundary.py", symbol: "_acquire_family_cipher", contains: "legacy KMS unwrap refused while DM_TNO_MODE=enforce" },
+    { path: "app/security/boundary.py", symbol: "_acquire_family_cipher", contains: "legacy KMS unwrap refused outside a restore" },
     { path: "app/security/grant_context.py", symbol: "_resolve_raw_bundle", contains: "if not ctx.grant_header:" },
     { path: "app/security/worker_ticket.py", symbol: "VAULT_TICKET_TTL_SECONDS", contains: "VAULT_TICKET_TTL_SECONDS = 1800" },
     { path: "app/security/worker_ticket.py", symbol: "seal_vault_ticket", contains: "allow_private is restricted to exports and key changes" },

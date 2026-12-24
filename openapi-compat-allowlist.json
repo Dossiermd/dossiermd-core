@@ -291,6 +291,56 @@
       "change": "operation-removed POST /families/{family_id}/integrations/libreview",
       "reason": "It was off by default, and the server refused it for every family that holds its own keys. No released app calls it: the phone apps read LibreView on the phone, and the web app imports the CSV file.",
       "added": "2026-12-23"
+    },
+    {
+      "change": "operation-removed POST /auth/change-password",
+      "reason": "Accounts sign in with OPAQUE only. A server in enforce mode, the default for every deployment, already refused this route, and every released app uses the /auth/opaque/ routes there.",
+      "added": "2026-12-24"
+    },
+    {
+      "change": "operation-removed POST /auth/invitations/verify",
+      "reason": "Accounts sign in with OPAQUE only. A server in enforce mode, the default for every deployment, already refused this route, and every released app uses the /auth/opaque/ routes there.",
+      "added": "2026-12-24"
+    },
+    {
+      "change": "operation-removed POST /auth/login",
+      "reason": "Accounts sign in with OPAQUE only. A server in enforce mode, the default for every deployment, already refused this route, and every released app uses the /auth/opaque/ routes there.",
+      "added": "2026-12-24"
+    },
+    {
+      "change": "operation-removed POST /auth/recover-account",
+      "reason": "Accounts sign in with OPAQUE only. A server in enforce mode, the default for every deployment, already refused this route, and every released app uses the /auth/opaque/ routes there.",
+      "added": "2026-12-24"
+    },
+    {
+      "change": "operation-removed POST /auth/register",
+      "reason": "Accounts sign in with OPAQUE only. A server in enforce mode, the default for every deployment, already refused this route, and every released app uses the /auth/opaque/ routes there.",
+      "added": "2026-12-24"
+    },
+    {
+      "change": "operation-removed POST /auth/register-and-accept",
+      "reason": "Accounts sign in with OPAQUE only. A server in enforce mode, the default for every deployment, already refused this route, and every released app uses the /auth/opaque/ routes there.",
+      "added": "2026-12-24"
+    },
+    {
+      "change": "operation-removed POST /auth/register-and-graduate",
+      "reason": "Accounts sign in with OPAQUE only. A server in enforce mode, the default for every deployment, already refused this route, and every released app uses the /auth/opaque/ routes there.",
+      "added": "2026-12-24"
+    },
+    {
+      "change": "operation-removed POST /auth/register/verify",
+      "reason": "Accounts sign in with OPAQUE only. A server in enforce mode, the default for every deployment, already refused this route, and every released app uses the /auth/opaque/ routes there.",
+      "added": "2026-12-24"
+    },
+    {
+      "change": "operation-removed POST /capabilities/reset/confirm",
+      "reason": "Accounts sign in with OPAQUE only. A server in enforce mode, the default for every deployment, already refused this route, and every released app uses the /auth/opaque/ routes there.",
+      "added": "2026-12-24"
+    },
+    {
+      "change": "request-field-removed POST /capabilities/verify_email/confirm body.password",
+      "reason": "The password was read only for a sign-up link from before OPAQUE, which no server sends any more. An app that still sends the field is answered as before.",
+      "added": "2026-12-24"
     }
   ]
 }

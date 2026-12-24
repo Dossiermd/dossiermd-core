@@ -25,7 +25,6 @@ CAPABILITY_ROUTES = {
     "/capabilities/invite/preview": "invite_preview",
     "/capabilities/invite/accept": "invite_accept",
     "/capabilities/verify_email/confirm": "verify_email_confirm",
-    "/capabilities/reset/confirm": "reset_confirm",
     "/capabilities/signin/exchange": "signin_exchange",
     "/capabilities/intake/meta": "intake_meta",
     "/capabilities/intake/catalog": "intake_catalog",
@@ -43,10 +42,7 @@ if _hosted_routes is not None:  # the hosted extension's handlers, by dotted nam
     CAPABILITY_ROUTES |= _hosted_routes.CAPABILITY_ROUTES
 # Existing operations that gained an X-Capability-Handle alternative (same endpoints).
 HANDLE_ALTERNATIVES = {
-    "/auth/register-and-accept": "app.api.auth.register_and_accept",
-    "/auth/register-and-graduate": "app.api.auth.register_and_graduate",
     "/invitations/accept/start": "app.api.units.start_accept_invitation",
-    "/auth/invitations/verify": "app.api.auth.verify_invitation",
 }
 
 

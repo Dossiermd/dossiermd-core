@@ -40,7 +40,7 @@ serialized — clients get only `FamilyMemberOut.journal_sealed`) is stamped by 
 `@validates("user_id")` hook the first time a login is linked and never cleared on detach.
 A journal whose author is not the person's current login is **SEALED**: closed to everyone,
 the author included, and any `family` share lapses, until that same account is linked again.
-**Every claim path** (invite accept incl. register-and-accept, claim-self) goes through
+**Every claim path** (invite accept, claim-self) goes through
 `claim_journal_for`; direct claim-self additionally consumes a hashed, 24-hour, single-use
 grant issued for that person and claimant by a different verified owner/admin, under the
 family lock with current authority and stored adult-age evidence rechecked. Invitation

@@ -112,7 +112,7 @@ Some checks run in every environment: [`validate_startup_secrets`](gh:app/config
 | `DM_WEBAUTHN_RP_ID` | string | `localhost` | The patient passkey relying party: your registrable domain, without scheme or port. Passkeys are bound to it, so changing it later invalidates them. **Startup check (production):** not `localhost`. |
 | `DM_WEBAUTHN_RP_NAME` | string | `DossierMD` | The name shown in passkey prompts. |
 | `DM_WEBAUTHN_ORIGINS` | comma-separated | `http://localhost:7401,http://localhost:7400` | Origins allowed in patient passkey ceremonies. Android app origins use the form `android:apk-key-hash:<hash>`. **Startup check (production):** public HTTPS origins only. |
-| `DM_PASSWORD_HIBP_ENABLED` | bool | `false` | Also checks new passwords against the Have I Been Pwned range API. The built-in list of common and breached passwords is always checked. |
+| `DM_PASSWORD_HIBP_ENABLED` | bool | `false` | Also checks new operator console passwords against the Have I Been Pwned range API. The built-in list of common and breached passwords is always checked. |
 | `DM_SUPERUSER_EMAILS` | comma-separated | empty | Legacy. A login with one of these emails gets the patient `is_superuser` flag once a code has verified its address, even with `DM_EMAIL_VERIFICATION=false`. The operator console does not use it. |
 
 ## Key management
@@ -143,7 +143,6 @@ Read by the `kms` container ([`kms/main.py`](gh:kms/main.py)). It refuses to sta
 | `DM_KMS_API_SPREAD_LIMIT` | int | `0` | Refuses unwraps for new families beyond this many in one window. `0` turns it off. Needs `DM_KMS_WORKER_TOKEN`, so the worker's nightly jobs are not throttled. It is one counter for all users; set it well above your busiest window. |
 | `DM_KMS_SPREAD_WINDOW_SECONDS` | int | `600` | The window for the two spread settings. |
 | `DM_KMS_CANARY_FAMILIES` | comma-separated | empty | Decoy family ids. Any unwrap of one logs `kms.alert canary`. Keep the list secret. |
-
 
 Compose blanks the master key, the worker token and the spread, rate and canary settings on the API and worker, so those processes never hold them.
 

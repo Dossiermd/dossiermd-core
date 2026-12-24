@@ -136,7 +136,7 @@ what it sends. Inbound requests, such as people opening a share link, are not li
 | USDA FoodData Central, Open Food Facts | an operator starts a catalogue import; once imported, a daily release check; with `DM_OFF_SYNC_ENABLED`, a daily download of Open Food Facts changes | nothing from the installation | off until an operator imports; `DM_CATALOG_RELEASE_CHECK_ENABLED=false` turns the daily release check off |
 | NIH Dietary Supplement Label Database | an operator starts an import with a URL | nothing from the installation | off |
 | Open-Meteo, or `DM_WEATHER_API_URL` | `DM_WEATHER_SYNC_ENABLED`, for people who opted in | each opted-in person's coarse location cell | off |
-| Have I Been Pwned range API | `DM_PASSWORD_HIBP_ENABLED`, when someone sets a new password on an account with a password hash. Never for an account that signs in with OPAQUE | the first 5 hex characters of the password's SHA-1 hash | off |
+| Have I Been Pwned range API | `DM_PASSWORD_HIBP_ENABLED`, when an operator sets a console password. Never for a patient account | the first 5 hex characters of the password's SHA-1 hash | off |
 | Withings, Oura, Fitbit, Dexcom, Polar | an operator sets the OAuth app settings, and a person connects | OAuth tokens and data requests; health data flows in. Connecting Polar registers the person with Polar under DossierMD's internal identifier for that person, a random UUID, as Polar's member id | off |
 | An outside AI provider | `DM_AI_EXTERNAL_ENABLED` and a provider chosen by an operator | questions with record excerpts, audio, or a meal photo | off. See [AI features and where data goes](../explanation/security/ai-and-data-egress.md) |
 | A vision OCR endpoint | `DM_AI_OCR_BASE_URL` | page images of documents being read | off |

@@ -7,7 +7,7 @@ import pytest
 from app.config import Settings
 from scripts.generate_route_policy import load_baseline, load_debt, load_review, reviewed_policies
 from scripts.limiter_policy import limiter_registry
-from scripts.route_policy import OperationKey, missing_budget_controls
+from scripts.route_policy import PASSWORD_KDF_RETIRED, OperationKey, missing_budget_controls
 
 pytestmark = pytest.mark.security_foundation
 
@@ -27,25 +27,18 @@ OWNED_OPERATIONS = frozenset(
                 "/auth/2fa/setup",
                 "/auth/2fa/verify",
                 "/auth/change-email",
-                "/auth/change-password",
                 "/auth/close-account",
                 "/auth/demo-session",
                 "/auth/email/confirm",
                 "/auth/email/resend",
                 "/auth/email/verify",
-                "/auth/login",
                 "/auth/logout",
                 "/auth/passkeys/login/begin",
                 "/auth/passkeys/login/complete",
                 "/auth/passkeys/register/begin",
                 "/auth/passkeys/register/complete",
-                "/auth/recover-account",
                 "/auth/refresh",
-                "/auth/register",
-                "/auth/register-and-accept",
-                "/auth/register-and-graduate",
                 "/auth/register/resend",
-                "/auth/register/verify",
                 "/auth/request-reset",
                 "/families/{family_id}/erase",
                 "/families/{family_id}/leave",
@@ -56,12 +49,20 @@ OWNED_OPERATIONS = frozenset(
 )
 
 
-# Terminal refusals of retired token routes among the sealed account-admission operations.
+# Retired token routes and the password-based sign-in, sign-up and recovery among the sealed
+# account-admission operations.
 REMOVED = frozenset(
     {
         OperationKey("GET", "/invitations/lookup"),
         OperationKey("POST", "/auth/email/verify-link"),
         OperationKey("POST", "/auth/reset-password"),
+        OperationKey("POST", "/auth/change-password"),
+        OperationKey("POST", "/auth/login"),
+        OperationKey("POST", "/auth/recover-account"),
+        OperationKey("POST", "/auth/register"),
+        OperationKey("POST", "/auth/register-and-accept"),
+        OperationKey("POST", "/auth/register-and-graduate"),
+        OperationKey("POST", "/auth/register/verify"),
     }
 )
 
@@ -79,7 +80,7 @@ def test_live_cost_debt_is_retired():
 def test_every_sealed_owned_operation_is_controlled_or_removed():
     debt = load_debt(DIRECTORY / "route-policy-legacy-debt.json")
     baseline = load_baseline(DIRECTORY / "route-policy-baseline.json")
-    assert len(OWNED_OPERATIONS) == 32
+    assert len(OWNED_OPERATIONS) == 25
     assert not REMOVED & reviewed_policies().keys()
     assert OWNED_OPERATIONS | REMOVED == {
         k for k, d in debt.items() if d.owner_package == "account-admission"
@@ -90,20 +91,10 @@ def test_every_sealed_owned_operation_is_controlled_or_removed():
         assert key in reviewed_policies(), key
         policy = review[key]
         assert policy.legacy_cost_debt is None, key
-        # The sealed baseline moves invitation KDF/copy work from the two
-        # starters to inbox-proof completion; the retired debt stays historical.
         expected_cost = baseline[key].cost
-        if key == OperationKey("POST", "/auth/2fa/disable"):
-            # The reauth grant binds the same authenticated user/session and covers
-            # password+factor in that mutation only.
-            # The owner-gate fix records this addition; retain every sealed cost.
-            expected_cost = ("bounded-db", "kdf", "decrypt", "vendor")
-            assert set(baseline[key].cost) < set(expected_cost)
-        elif key == OperationKey("POST", "/auth/2fa/setup"):
-            # Enrollment spends the same password reauth proof (a KDF verification). Only
-            # that KDF is added to the sealed cost.
-            expected_cost = ("bounded-db", "kdf", "vendor")
-            assert set(baseline[key].cost) < set(expected_cost)
+        if key in PASSWORD_KDF_RETIRED:
+            # The OPAQUE proof replaced the server-side password hash.
+            expected_cost = tuple(cost for cost in expected_cost if cost != "kdf")
         assert policy.cost == expected_cost, key
         assert not missing_budget_controls(
             policy, tuple(budgets[i] for i in policy.limiter_ids), policy.payload_bounds
@@ -162,14 +153,14 @@ def test_reviewed_owned_operations_have_exact_bounded_bindings():
     assert budgets["auth.work.process"].maximum_concurrency == 2
     assert budgets["auth.work.family"].maximum_concurrency == 1
     # Invitation proofs moved graduation work from the 202 starter to proof completion.
-    for path in ("/auth/invitations/verify", "/families/{family_id}/leave"):
+    for path in ("/auth/opaque/invitations/finish", "/families/{family_id}/leave"):
         assert "auth.work.family" in review[OperationKey("POST", path)].limiter_ids
 
 
 def test_invitation_completion_keeps_both_starters_expensive_costs():
     debt = load_debt(DIRECTORY / "route-policy-legacy-debt.json")
     review, _ = load_review(DIRECTORY / "route-policy-review.json")
-    completion = review[OperationKey("POST", "/auth/invitations/verify")]
+    completion = review[OperationKey("POST", "/auth/opaque/invitations/finish")]
     for path in ("/auth/register-and-accept", "/auth/register-and-graduate"):
         assert set(debt[OperationKey("POST", path)].cost) <= set(completion.cost)
     assert {"kdf.process", "kdf.family", "auth.work.process", "auth.work.family"} <= set(
@@ -212,25 +203,3 @@ def test_passkey_decoded_field_evidence_binds_http_denial(ceremony, route):
         "tests/test_auth_admission_routes.py::test_passkey_wire_fields_deny_before_verifier"
         f"[field-size-overwritten-{ceremony}]"
     )
-
-
-@pytest.mark.parametrize("handler", ["verify_signup"])
-def test_signup_preparation_has_both_current_kdf_bindings(handler):
-    from scripts.route_policy import enforcement_matches
-    from tests.shared_inventory import registered_inventory
-
-    endpoint = f"app.api.auth_email.{handler}"
-    observation = next(row for row in registered_inventory() if row.endpoint == endpoint)
-    refs = limiter_registry(Settings())["kdf.process"].enforcement
-    # The email-link handler reaches signup preparation through the shared action.
-    action = ("app.api.auth_email.verify_email_link_action",) if handler == "verify_link" else ()
-    prefix = (endpoint, *action, "app.api.auth_email._prepare_signup")
-    for work in (
-        ("app.security.passwords.verify_password_async",),
-        ("app.security.recovery.prepare_recovery_wrap", "app.security.recovery._prepare_async"),
-    ):
-        chain = (*prefix, *work, "app.services.cost_admission.run_kdf")
-        assert any(
-            ref.call_chain == chain and enforcement_matches(ref, observation, budget=True)
-            for ref in refs
-        ), chain

@@ -336,7 +336,6 @@
         "DM_MASTER_KEY": "TestOnlyConfigLabMasterKeyNotARealSecret000=",
         "DM_KHS_SEED": "",
         "DM_ALLOW_LOCAL_KMS_IN_PROD": "false",
-        "DM_TNO_MODE": "enforce",
         "DM_MIN_CLIENT_VERSION_WEB": "",
         "DM_MIN_CLIENT_VERSION_ANDROID": "",
         "DM_MIN_CLIENT_VERSION_IOS": "",
@@ -492,7 +491,6 @@
         "DM_MASTER_KEY": "TestOnlyConfigLabMasterKeyNotARealSecret000=",
         "DM_KHS_SEED": "",
         "DM_ALLOW_LOCAL_KMS_IN_PROD": "false",
-        "DM_TNO_MODE": "enforce",
         "DM_MIN_CLIENT_VERSION_WEB": "",
         "DM_MIN_CLIENT_VERSION_ANDROID": "",
         "DM_MIN_CLIENT_VERSION_IOS": "",
@@ -649,7 +647,6 @@
         "DM_MASTER_KEY": "TestOnlyConfigLabMasterKeyNotARealSecret000=",
         "DM_KHS_SEED": "",
         "DM_ALLOW_LOCAL_KMS_IN_PROD": "true",
-        "DM_TNO_MODE": "enforce",
         "DM_MIN_CLIENT_VERSION_WEB": "",
         "DM_MIN_CLIENT_VERSION_ANDROID": "",
         "DM_MIN_CLIENT_VERSION_IOS": "",
@@ -804,7 +801,6 @@
         "DM_MASTER_KEY": "TestOnlyConfigLabMasterKeyNotARealSecret000=",
         "DM_KHS_SEED": "",
         "DM_ALLOW_LOCAL_KMS_IN_PROD": "false",
-        "DM_TNO_MODE": "enforce",
         "DM_MIN_CLIENT_VERSION_WEB": "",
         "DM_MIN_CLIENT_VERSION_ANDROID": "",
         "DM_MIN_CLIENT_VERSION_IOS": "",
@@ -1336,7 +1332,6 @@
       "base": "server-production",
       "run": "direct",
       "set": {
-        "DM_TNO_MODE": "enforce",
         "DM_DATABASE_URL": "postgresql+asyncpg://dossiermd:TestOnly_ConfigLab_DbPassword@localhost:5432/dossiermd"
       },
       "unset": [
@@ -1469,18 +1464,6 @@
       ]
     },
     {
-      "id": "tno-compat",
-      "title": "Custody mode left at compat",
-      "base": "server-production",
-      "run": "compose",
-      "set": {
-        "DM_TNO_MODE": "compat"
-      },
-      "fail": [
-        "DM_TNO_MODE"
-      ]
-    },
-    {
       "id": "recovery-token-short",
       "title": "Recovery service token too short",
       "base": "server-production",
@@ -1542,8 +1525,7 @@
       "base": "server-local-key",
       "run": "compose-local",
       "set": {
-        "DM_ALLOW_LOCAL_KMS_IN_PROD": "false",
-        "DM_TNO_MODE": "enforce"
+        "DM_ALLOW_LOCAL_KMS_IN_PROD": "false"
       },
       "fail": [
         "DM_KMS_BACKEND"
@@ -1688,7 +1670,6 @@
       "run": "direct",
       "set": {
         "DM_KMS_BACKEND": "service",
-        "DM_TNO_MODE": "enforce",
         "DM_DATABASE_URL": "postgresql+asyncpg://dossiermd:TestOnly_ConfigLab_DbPassword@localhost:5432/dossiermd"
       },
       "fail": [

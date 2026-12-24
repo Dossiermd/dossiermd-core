@@ -37,8 +37,8 @@ owner's password in such a family (see [account recovery](authentication-and-ses
 
 In a zero-standing-key family the server refuses journal text for a person with a login unless
 the client has already encrypted it
-([`app/api/journal.py`](gh:app/api/journal.py#put_entry)), and an OPAQUE account recovers as
-described in [recovery under OPAQUE](authentication-and-sessions.md#recovery-under-opaque). The
+([`app/api/journal.py`](gh:app/api/journal.py#put_entry)), and an account recovers as
+described in [account recovery](authentication-and-sessions.md#account-recovery). The
 mood and factors of an entry stay under the family's private-slot key, which a restore with the
 phrase can read.
 

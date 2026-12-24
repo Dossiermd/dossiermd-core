@@ -170,8 +170,7 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   showed to a non-owner can't reset the owner's password** (
   `FamilyKey.recovery_phrase_disclosed`, never serialized): set by
   a historical admin-run move-out (now refused; see Move-out below) and by an
-  admin's reissue, cleared by an owner's reissue; `/auth/recover-account` refuses a flagged family (uniform 400,
-  same per-family KDF work). **Account recovery is bound to one login** (
+  admin's reissue, cleared by an owner's reissue; the phrase-only `/auth/opaque/reset` refuses a flagged family (uniform 400). **Account recovery is bound to one login** (
   `FamilyKey.recovery_holder_user_id`, Tier-0 and never
   serialized): the login shown the phrase must still be a confirmed owner. Registration,
   unit creation, graduation and self move-out name that login; admin reissue,
