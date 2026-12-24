@@ -29,6 +29,7 @@ from app.models.sleep import SleepEntry
 from app.models.stand_test import StandTest
 from app.schemas import DoseLogOut, EventOut, OrthostaticSummaryOut, TriggerAnalysisOut
 from app.schemas.hubs import CarbDay, TileDetail, TileResult
+from app.security.tno_metadata import hydrate_documents_with_cipher, index_values_with_cipher
 from app.services.condition_pack_catalog import (
     SRC_CHECKIN_SCALE,
     SRC_CHECKIN_TOGGLE,
@@ -287,7 +288,11 @@ async def assessment(ctx: ResolveContext, tile: Any, win: Win) -> TileResult:
                 .where(
                     Assessment.family_id == ctx.family_id,
                     Assessment.member_id == ctx.member_id,
-                    Assessment.questionnaire_key == tile.questionnaire_key,
+                    Assessment.questionnaire_key.in_(
+                        index_values_with_cipher(
+                            ctx.cipher, "questionnaire_key", tile.questionnaire_key
+                        )
+                    ),
                     Assessment.taken_on >= start_d,
                     Assessment.taken_on <= end_d,
                 )
@@ -362,6 +367,7 @@ async def documents(ctx: ResolveContext, tile: Any, win: Win) -> TileResult:
             Document.scan_status != ScanStatus.blocked,
         )
     docs = list((await ctx.session.execute(stmt)).scalars()) if doc_ids else []
+    hydrate_documents_with_cipher(ctx.cipher, docs)
     links = await _links_by_document(ctx.session, [d.id for d in docs])
     if ctx.mode == "egress":
         linked_ids = {rid for values in links.values() for rid in values}
@@ -382,7 +388,7 @@ async def documents(ctx: ResolveContext, tile: Any, win: Win) -> TileResult:
             else set()
         )
         links = {did: [rid for rid in ids if rid in public] for did, ids in links.items()}
-    out = [_to_out(d, links.get(d.id, [])) for d in docs]  # metadata only (Tier-0)
+    out = [_to_out(d, links.get(d.id, [])) for d in docs]  # metadata only
     if ctx.mode == "egress":
         out = [d.model_copy(update={"tags": []}) for d in out]
     return envelope(tile, win, "ok" if out else "empty", documents=out)

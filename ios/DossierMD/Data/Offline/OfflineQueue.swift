@@ -45,6 +45,10 @@ enum QueueOpen {
     case cannotOpen(damage: QueueDamage? = nil)
 }
 
+/// The unsent entry a new one was to replace is being sent, or has gone out. Nothing was stored.
+/// TWIN: Android UnsentEntryGone.
+struct UnsentEntryGone: Error {}
+
 /// What can never be read again, and so what `OfflineQueue.discardUnreadable` may delete.
 /// TWIN: Android `QueueDamage`, whose `KEY` has no counterpart: the Keychain item is the key itself.
 enum QueueDamage: Equatable {
@@ -178,6 +182,17 @@ final class OfflineQueue {
     private struct AgeAnchor { let age: Int64; let wall: Int64; let mono: Int64 }
     private var ageAnchors: [String: AgeAnchor] = [:]
     private var receipts: [String: PendingWrite] = [:]
+    /// Ticked doses whose Undo window is still open (`holdNow`): key to when the hold ends by itself,
+    /// on the monotonic clock. In memory only, so after the process dies nothing is held and the next
+    /// drain sends the dose. TWIN: Android OfflineQueue.holds.
+    private var holds: [String: Int64] = [:]
+    /// Far longer than the Undo window: a hold nobody ended is over after this, so none lasts for ever.
+    private static let HOLD_MS: Int64 = 60_000
+    private func isHeld(_ write: PendingWrite) -> Bool {
+        guard let until = holds[write.idempotencyKey] else { return false }
+        let now = retryClock.monotonicMs()
+        return now >= 0 && now < until
+    }
     private let lock = NSLock()
     // This lock protects only a reference copy, never file/key work.
     private let memoryLock = NSLock()
@@ -191,7 +206,7 @@ final class OfflineQueue {
     }
 
     func invalidate() {
-        locked { valid = false; entries = []; kept = []; cannotOpen = false; damage = nil; receipts = [:]; ageAnchors = [:]; loaded = true; publishMemory() }
+        locked { valid = false; entries = []; kept = []; cannotOpen = false; damage = nil; receipts = [:]; ageAnchors = [:]; holds = [:]; loaded = true; publishMemory() }
         DispatchQueue.main.async { NotificationCenter.default.post(name: Self.didChange, object: nil) }
     }
 
@@ -295,17 +310,19 @@ final class OfflineQueue {
     }
 
     private func publishMemory() {
+        let shown = entries.filter { !isHeld($0) }
         var all = receipts
-        for item in entries { all[item.idempotencyKey] = item }
+        for item in shown { all[item.idempotencyKey] = item }
         let snapshot = Array(all.values)
         let unreadable = UnreadableQueue(cannotOpen: cannotOpen, entries: kept.map { UnreadableEntry($0) },
                                          damage: kept.isEmpty ? damage : .entries)
-        memoryLock.lock(); unreconciledKeys = Set(entries.map(\.idempotencyKey)); opened = snapshot; openedUnreadable = unreadable; memoryLock.unlock()
+        memoryLock.lock(); unreconciledKeys = Set(shown.map(\.idempotencyKey)); opened = snapshot; openedUnreadable = unreadable; memoryLock.unlock()
     }
 
     private func publish(_ next: [PendingWrite], confirmed: [PendingWrite] = []) throws {
         try persist(next)
         entries = next
+        if !holds.isEmpty { let keys = Set(next.map(\.idempotencyKey)); holds = holds.filter { keys.contains($0.key) } }
         for item in confirmed { receipts[item.idempotencyKey] = item }
         publishMemory()
         DispatchQueue.main.async { NotificationCenter.default.post(name: Self.didChange, object: nil) }
@@ -318,7 +335,10 @@ final class OfflineQueue {
     /// key. A refusal commits no server receipt for the key (the reservation rolls back with the
     /// refused request), so the corrected body replaces the parked one and sends once. Only an
     /// unconfirmed, unblocked refusal of the same route is replaced; anything else still throws.
-    func enqueueNow(_ entry: PendingWrite, replaceRefused: Bool = false) throws {
+    /// `replaces`: the key of an unsent entry this one takes the place of, in one write. The caller
+    /// holds `sender`, so that entry is not on its way; `UnsentEntryGone` when it no longer waits.
+    /// TWIN: Android OfflineQueue.enqueueNow(replaces).
+    func enqueueNow(_ entry: PendingWrite, replaceRefused: Bool = false, replaces: String? = nil) throws {
         try locked {
             guard valid else { throw CocoaError(.fileWriteNoPermission) }
             ensureLoaded()
@@ -340,6 +360,11 @@ final class OfflineQueue {
                     existing.method == entry.method else {
                     throw CocoaError(.fileWriteUnknown)
                 }
+                // The Undo window closed and the dose is being saved for good: it may be sent now.
+                if holds.removeValue(forKey: entry.idempotencyKey) != nil {
+                    publishMemory()
+                    DispatchQueue.main.async { NotificationCenter.default.post(name: Self.didChange, object: nil) }
+                }
                 // Re-capturing a write the server REFUSED clears its failure status. Since
                 // [applyReplayResponse] retains a refused entry, the flag that marks it also makes
                 // [peek] step over it — so without this the editor would re-save the same draft
@@ -354,10 +379,64 @@ final class OfflineQueue {
                         return next
                     })
                 }
+            } else if let replaces {
+                guard entries.contains(where: { $0.idempotencyKey == replaces && $0.willReplay }) else { throw UnsentEntryGone() }
+                try publish(entries.map { $0.idempotencyKey == replaces ? entry : $0 })
+                ageAnchors[replaces] = nil
+                observeAge(entry)
             } else {
                 try publish(entries + [entry])
                 observeAge(entry)
             }
+        }
+    }
+
+    /// Put `ticked` doses on disk while their Undo window is open, in one write. Until `enqueueNow`
+    /// saves the same key for good, `discardHeld` undoes it, or `HOLD_MS` passes, they are not sent
+    /// and no reader sees them but `open`, which sign-out asks what it would delete. A key that is
+    /// already here is left as it is. TWIN: Android OfflineQueue.holdNow.
+    func holdNow(_ ticked: [PendingWrite]) throws {
+        try locked {
+            guard valid else { throw CocoaError(.fileWriteNoPermission) }
+            ensureLoaded()
+            let now = retryClock.monotonicMs()
+            guard now >= 0 else { throw CocoaError(.fileWriteUnknown) } // no clock to hold an entry by
+            let fresh = ticked.filter { new in receipts[new.idempotencyKey] == nil && !entries.contains { $0.idempotencyKey == new.idempotencyKey } }
+            for item in fresh { holds[item.idempotencyKey] = now + Self.HOLD_MS }
+            do { try publish(entries + fresh) } catch {
+                for item in fresh { holds[item.idempotencyKey] = nil }
+                throw error
+            }
+            fresh.forEach(observeAge)
+        }
+    }
+
+    /// Undo: remove held entries. False when one may still be sent: it is no longer held, or the file
+    /// could not be rewritten. TWIN: Android OfflineQueue.discardHeld.
+    func discardHeld(_ keys: Set<String>) -> Bool {
+        locked {
+            ensureLoaded()
+            if entries.contains(where: { keys.contains($0.idempotencyKey) && !isHeld($0) }) { return false }
+            let next = entries.filter { !keys.contains($0.idempotencyKey) }
+            do { try publish(next); return true } catch {
+                // Gone from memory all the same, and the next save drops it from the file. Until then a
+                // reopened queue reads it back, which is why the person is told it may still be saved.
+                entries = next; publishMemory()
+                DispatchQueue.main.async { NotificationCenter.default.post(name: Self.didChange, object: nil) }
+                return false
+            }
+        }
+    }
+
+    /// The held dose's own save never reached this queue: end the hold, so a drain sends it like any
+    /// other entry. False when none of `keys` was held. TWIN: Android OfflineQueue.releaseHeld.
+    func releaseHeld(_ keys: Set<String>) -> Bool {
+        locked {
+            guard holds.keys.contains(where: keys.contains) else { return false }
+            holds = holds.filter { !keys.contains($0.key) }
+            if loaded { publishMemory() }
+            DispatchQueue.main.async { NotificationCenter.default.post(name: Self.didChange, object: nil) }
+            return true
         }
     }
 
@@ -374,7 +453,7 @@ final class OfflineQueue {
         try locked {
             guard valid else { throw CocoaError(.fileWriteNoPermission) }
             ensureLoaded()
-            guard let entry = entries.first(where: { $0.idempotencyKey == id && $0.willReplay }) else { return nil }
+            guard let entry = entries.first(where: { $0.idempotencyKey == id && $0.willReplay && !isHeld($0) }) else { return nil }
             let mono = retryClock.monotonicMs(), anchor = ageAnchors[id]
             var elapsed: Int64?
             if mono < 0 { elapsed = -1 }
@@ -399,7 +478,7 @@ final class OfflineQueue {
     }
 
     func peek(_ familyId: String? = nil) async -> PendingWrite? {
-        locked { ensureLoaded(); return entries.first { $0.willReplay && (familyId == nil || $0.familyId == familyId) } }
+        locked { ensureLoaded(); return entries.first { $0.willReplay && !isHeld($0) && (familyId == nil || $0.familyId == familyId) } }
     }
 
     func removeFirst() async throws -> PendingWrite? {
@@ -458,7 +537,7 @@ final class OfflineQueue {
         }
     }
 
-    func snapshot() async -> [PendingWrite] { locked { ensureLoaded(); return entries.filter { $0.confirmedId == nil } } }
+    func snapshot() async -> [PendingWrite] { locked { ensureLoaded(); return entries.filter { $0.confirmedId == nil && !isHeld($0) } } }
 
     // TWIN: Android openedProjection. Read already-open memory during a render, never files/crypto.
     // TWIN: Android awaitingHistory. No disk access during shell rendering.
@@ -476,7 +555,7 @@ final class OfflineQueue {
         locked {
             ensureLoaded()
             var all = receipts
-            for item in entries { all[item.idempotencyKey] = item }
+            for item in entries where !isHeld(item) { all[item.idempotencyKey] = item }
             return Array(all.values)
         }
     }
@@ -600,7 +679,7 @@ final class OfflineQueue {
     }
 
     func size() async -> Int {
-        locked { ensureLoaded(); return entries.filter { $0.confirmedId == nil }.count }
+        locked { ensureLoaded(); return entries.filter { $0.confirmedId == nil && !isHeld($0) }.count }
     }
 }
 

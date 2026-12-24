@@ -29,11 +29,14 @@ from app.models.sleep import SleepEntry
 from app.models.supplement import Supplement, SupplementIntake
 from app.schemas.hubs import HubSeriesOut, SeriesRef
 from app.security.envelope import FamilyCipher
+from app.security.tno_metadata import index_values_with_cipher
+from app.services import questionnaire_catalog
 from app.services.checkin import decrypt_checkin
 from app.services.hubs.context import DecryptBudget, TileError
+from app.services.hubs.labs import analyte_names
 from app.services.hubs.metrics import is_cumulative_metric, metric_label
 from app.services.hubs.series import nutrient_unit
-from app.services.measurement import chunks_available
+from app.services.measurement import chunks_available, sealed_series_names
 from app.services.supplement import decrypt_payload as decrypt_supplement
 
 MACRO_KEYS = ("calories", "protein_g", "carbs_g", "fat_g", "fiber_g", "sugar_g", "sodium_mg")
@@ -71,10 +74,15 @@ def _out(
     )
 
 
-async def _measurements(session: Any, family_id: Any, member_id: Any) -> list[HubSeriesOut]:
+async def _measurements(
+    session: Any, cipher: FamilyCipher, family_id: Any, member_id: Any
+) -> list[HubSeriesOut]:
+    # A custom series is stored under a blind index of its name.
+    names = await sealed_series_names(session, family_id, member_id, cipher)
     agg: dict[tuple[MetricType, str | None], list[Any]] = {}
 
     def merge(metric: Any, custom: Any, n: Any, first: Any, last: Any, unit: Any) -> None:
+        custom = names.get(custom, custom)
         promoted = promoted_metric_for(custom) if metric == MetricType.other else None
         key = (promoted, None) if promoted else (metric, custom)
         cur = agg.setdefault(key, [0, None, None, None])
@@ -152,10 +160,11 @@ async def list_series(
     journal_readable: bool,
     budget: DecryptBudget,
 ) -> list[HubSeriesOut]:
-    out = await _measurements(session, family_id, member_id)
+    out = await _measurements(session, cipher, family_id, member_id)
     own = (Supplement.family_id == family_id, Supplement.member_id == member_id)
 
-    for analyte, n, first, last in (
+    names = await analyte_names(session, cipher, family_id, member_id)
+    for stored, n, first, last in (
         await session.execute(
             select(
                 LabResult.analyte,
@@ -167,6 +176,8 @@ async def list_series(
             .group_by(LabResult.analyte)
         )
     ).all():
+        if (analyte := names.get(stored)) is None:
+            continue
         out.append(
             _out(
                 "lab",
@@ -434,7 +445,12 @@ async def list_series(
     except TileError:
         pass
 
-    for key, n, first, last in (
+    questionnaires = {
+        stored: key
+        for key in questionnaire_catalog.CATALOG
+        for stored in index_values_with_cipher(cipher, "questionnaire_key", key)
+    }
+    for stored, n, first, last in (
         await session.execute(
             select(
                 Assessment.questionnaire_key,
@@ -446,6 +462,8 @@ async def list_series(
             .group_by(Assessment.questionnaire_key)
         )
     ).all():
+        if (key := questionnaires.get(stored)) is None:
+            continue
         out.append(
             _out("assessment", key, "score", key.upper(), None, "reading", False, n, first, last)
         )

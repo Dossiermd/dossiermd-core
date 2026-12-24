@@ -2483,16 +2483,46 @@ class DossierMDRepository(
 
     /** TWIN: iOS enqueueCaptured. Owner checks and disk publication share the vault boundary. */
     private fun enqueueCaptured(queue: OfflineQueue, entry: OfflineQueue.PendingWrite, user: String,
-        generation: Long, publication: VaultRefreshGuard, replaceRefused: Boolean = false) {
+        generation: Long, publication: VaultRefreshGuard, replaceRefused: Boolean = false, replaces: String? = null) =
+        publishCapture(queue, user, entry.familyId, generation, publication) { queue.enqueueNow(entry, replaceRefused, replaces) }
+
+    private fun publishCapture(queue: OfflineQueue, user: String, familyId: String, generation: Long,
+        publication: VaultRefreshGuard, write: () -> Unit) {
         var captured = false
         publication.publish {
-            vault?.publishForQueue(queue, user, entry.familyId) {
+            vault?.publishForQueue(queue, user, familyId) {
                 if (tokens.formEpoch.value != generation) throw kotlinx.coroutines.CancellationException("Capture owner changed")
-                queue.enqueueNow(entry, replaceRefused)
+                write()
                 captured = true
             }
         }
         if (!captured) throw kotlinx.coroutines.CancellationException("Capture owner changed")
+    }
+
+    /** Puts ticked doses on disk while Undo is still open, so the app closing cannot lose one
+     *  ([OfflineQueue.holdNow]). True once they are there. A failure says nothing here: the dose is
+     *  saved again, and a failure reported, when the window closes ([logSupplementIntake]).
+     *  TWIN: iOS holdTicked. */
+    internal suspend fun holdTicked(doses: List<OfflineQueue.PendingWrite>, generation: Long?): Boolean {
+        val queue = offlineQueue() ?: return false
+        val (user, familyId) = offlineScope() ?: return false
+        val publication = synchronized(vaultSweepLock) { vaultPublication }
+        if (generation == null || doses.any { it.familyId != familyId }) return false
+        return withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+            runCatching { publishCapture(queue, user, familyId, generation, publication) { queue.holdNow(doses) } }.isSuccess
+        }
+    }
+
+    /** A ticked dose whose own save never ran or was cut off: the queue sends the stored one. True
+     *  when it does. TWIN: iOS releaseTicked. */
+    internal fun releaseTicked(keys: Set<String>): Boolean =
+        (offlineQueue()?.releaseHeld(keys) == true).also { if (it) scheduleUserRetry() }
+
+    /** Undo of [holdTicked]. TWIN: iOS undoTicked. */
+    internal suspend fun undoTicked(keys: Set<String>) {
+        val queue = offlineQueue() ?: return
+        val undone = withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { runCatching { queue.discardHeld(keys) }.getOrDefault(false) }
+        if (!undone) appContext?.let { headlessToast(it, com.dossiermd.ui.UNDO_FAILED) }
     }
 
     /** Durably capture first, publish the local result, then send on the repository scope.
@@ -2513,6 +2543,7 @@ class DossierMDRepository(
         observeSend: Boolean = false,
         awaitSync: Boolean = false,
         sealedEntryId: String? = null,
+        replaces: String? = null,
         attempt: suspend (captured: OfflineQueue.PendingWrite) -> Any,
     ): QuickLogOutcome {
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -2554,11 +2585,14 @@ class DossierMDRepository(
         }
         withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
             // A keyed form's correction after a live refusal replaces the refused capture.
-            try { enqueueCaptured(queue, entry, user, generation, publication, replaceRefused = explicitKey != null) }
+            // An entry is replaced only under the sender lease: never while it is on its way.
+            if (replaces != null && !queue.sendMutex.tryLock()) throw com.dossiermd.data.offline.UnsentEntryGone()
+            try { enqueueCaptured(queue, entry, user, generation, publication, replaceRefused = explicitKey != null, replaces = replaces) }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (gone: com.dossiermd.data.offline.UnsentEntryGone) { throw gone }
             catch (failure: Exception) {
                 throw com.dossiermd.data.offline.captureStorageFailure(failure)
-            }
+            } finally { if (replaces != null) queue.sendMutex.unlock() }
             val sending = vaultScope.launch {
                 queue.sendMutex.lock()
                 try {
@@ -2795,9 +2829,10 @@ class DossierMDRepository(
         }
     }
 
-    /** Log a cycle day; offline-capturable. The only cycle-day create (the health import is headless). */
-    suspend fun logCycleDay(familyId: String, body: CycleLogCreate, idempotencyKey: String? = null): QuickLogOutcome =
-        quickLog(familyId, "cycle_log", "cycle-logs", body, explicitKey = idempotencyKey) { captured -> api.logCycle(familyId, captured.idempotencyKey, captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() } }
+    /** Log a cycle day; offline-capturable. The only cycle-day create (the health import is headless).
+     *  [replaces]: the unsent save of the day this one takes the place of. */
+    suspend fun logCycleDay(familyId: String, body: CycleLogCreate, idempotencyKey: String? = null, replaces: String? = null): QuickLogOutcome =
+        quickLog(familyId, "cycle_log", "cycle-logs", body, explicitKey = idempotencyKey, replaces = replaces) { captured -> api.logCycle(familyId, captured.idempotencyKey, captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() } }
 
     /** Log a newborn feed / pump / nappy; offline-capturable. */
     suspend fun logNewborn(familyId: String, body: NewbornLogCreate, idempotencyKey: String? = null): QuickLogOutcome =

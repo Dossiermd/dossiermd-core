@@ -29,7 +29,8 @@ import kotlinx.coroutines.launch
 /**
  * The undo window. `android/CLAUDE.md` (UI conventions): five seconds, and **the timer is the transaction**.
  *
- * Nothing is written when the user swipes. The write happens when this window closes, so an
+ * Nothing is sent when the user swipes (a dose is only put on the phone's own disk, held back, so a
+ * crash cannot lose it). The write happens when this window closes, so an
  * undo leaves no trace in the record at all — not an entry plus a compensating delete. That
  * distinction is the whole point on a medication: a dose that was logged and then deleted is
  * still an audit-log event and still a row someone can find, and neither is true of a dose the
@@ -162,7 +163,7 @@ class UndoQueue {
  * screen leaving composition (`onDispose` — of the last screen showing [queue]), or the app being
  * backgrounded (`ON_STOP`) — the last one exists because Android can kill a *stopped* process
  * outright, and a stopped activity never disposes its composition, so without it a task-swipe or
- * memory pressure inside the window would lose the dose with no trace.
+ * memory pressure inside the window would leave the dose unsent until the app is next opened.
  */
 @Composable
 fun UndoHost(
@@ -197,11 +198,11 @@ fun UndoHost(
         }
     }
 
-    // Backgrounding the app: Android can kill a stopped process outright, and this write
-    // lives nowhere but memory until it settles. `onDispose` above only fires if the screen
+    // Backgrounding the app: Android can kill a stopped process outright, and this write is not
+    // sent until it settles. `onDispose` above only fires if the screen
     // itself leaves composition, which does not happen on ON_STOP — the activity just stops with
-    // the composition intact, so a dose the user swiped and was told was "taken" could vanish
-    // with no queue entry and nothing to recover. Flush at ON_STOP too; `claim` being
+    // the composition intact, so a dose the user swiped and was told was "taken" would wait,
+    // unsent, for the next launch. Flush at ON_STOP too; `claim` being
     // exactly-once means this races the timer/dispose safely, same as they race each other.
     //
     // It is the ACTIVITY's stop that is watched, on the activity's own lifecycle. Inside the

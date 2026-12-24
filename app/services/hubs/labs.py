@@ -5,9 +5,11 @@ counted; flags come from ``resolve_flag`` (via ``result_out``), never re-derived
 from __future__ import annotations
 
 import datetime
+import uuid
 from typing import Any, cast
 
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.lab import LabPanel, LabResult
 from app.schemas.hubs import (
@@ -18,6 +20,12 @@ from app.schemas.hubs import (
     TileDetail,
     TileResult,
 )
+from app.security.envelope import (
+    FamilyCipher,
+    LockedPrivateEpochError,
+    PrivateSlotUnavailableError,
+)
+from app.security.tno_metadata import index_values_with_cipher
 from app.services import lab_catalog
 from app.services.history_pages import DerivedHistoryTooLarge, preflight_rows
 from app.services.hubs.context import ResolveContext, TileError, envelope
@@ -43,6 +51,38 @@ def analyte_label(analyte: str) -> str:
     return str(entry.get("label") or analyte.replace("_", " ").capitalize())
 
 
+async def analyte_names(
+    session: AsyncSession, cipher: FamilyCipher, family_id: uuid.UUID, member_id: uuid.UUID
+) -> dict[str, str]:
+    """The test behind each stored analyte of one person. The column holds a blind index, so one
+    result of each names it; a test with only private results this reader can't open is left out."""
+    ranked = (
+        select(
+            LabResult.id,
+            func.row_number()
+            .over(
+                partition_by=LabResult.analyte,
+                order_by=(LabPanel.exclude_from_processing, LabResult.id),
+            )
+            .label("n"),
+        )
+        .join(LabPanel, LabResult.panel_id == LabPanel.id)
+        .where(LabResult.family_id == family_id, LabResult.member_id == member_id)
+        .subquery()
+    )
+    rows = await session.scalars(
+        select(LabResult).join(ranked, ranked.c.id == LabResult.id).where(ranked.c.n == 1)
+    )
+    names: dict[str, str] = {}
+    for row in rows:
+        try:
+            data = decrypt_result(cipher, row, hydrate_orm=False)
+        except (PrivateSlotUnavailableError, LockedPrivateEpochError):
+            continue
+        names[row.analyte] = str(data.get("analyte") or row.analyte)
+    return names
+
+
 async def lab_rows(
     ctx: ResolveContext, analyte: str, win: Win
 ) -> list[tuple[LabResult, dict[str, Any]]]:
@@ -58,7 +98,7 @@ async def lab_rows(
             LabResult.member_id == ctx.member_id,
             LabPanel.family_id == ctx.family_id,
             LabPanel.member_id == ctx.member_id,
-            LabResult.analyte == analyte,
+            LabResult.analyte.in_(index_values_with_cipher(ctx.cipher, "analyte", analyte)),
             LabResult.collected_on >= start_d,
             LabResult.collected_on <= end_d,
         )
@@ -86,7 +126,15 @@ async def lab_rows(
     except DerivedHistoryTooLarge:
         raise TileError("unavailable", "too_much_data") from None
     ctx.budget.charge(len(rows))
-    out = [(r, decrypt_result(ctx.cipher, r)) for r in rows]
+    out = []
+    for r in rows:
+        try:
+            out.append((r, decrypt_result(ctx.cipher, r)))
+        except LockedPrivateEpochError:
+            continue
+        except PrivateSlotUnavailableError:
+            if ctx.cipher._dk_private is not None:
+                raise
     ctx.memo[key] = out
     return out
 

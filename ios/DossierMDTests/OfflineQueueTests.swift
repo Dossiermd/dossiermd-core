@@ -276,6 +276,110 @@ final class OfflineQueueTests: XCTestCase {
         )
     }
 
+    // TWIN: Android aReplacementTakesTheUnsentEntrysPlaceInOneWrite / onlyAnEntryThatStillWaitsIsReplaced.
+    func testAReplacementTakesTheUnsentEntrysPlaceInOneWrite() async throws {
+        let q = queue(), newer = entry(4)
+        for n in 1...3 { try await q.enqueue(entry(n)) }
+        try q.enqueueNow(newer, replaces: entry(2).idempotencyKey)
+        let rows = await q.snapshot(), stored = await queue().snapshot()
+        XCTAssertEqual(rows, [entry(1), newer, entry(3)]); XCTAssertEqual(stored, rows)
+        try q.enqueueNow(newer, replaces: entry(2).idempotencyKey)
+        let count = await q.size()
+        XCTAssertEqual(count, 3, "the same save again changes nothing")
+    }
+
+    func testOnlyAnEntryThatStillWaitsIsReplaced() async throws {
+        let q = queue()
+        try await q.enqueue(entry(1)); try await q.enqueue(entry(2, kind: "journal_entry"))
+        try await q.setFailure(entry(1).idempotencyKey, 422)
+        try await q.acknowledge(entry(2).idempotencyKey, "sent")
+        // The snapshot's order is not fixed.
+        func stored() async -> [OfflineQueue.PendingWrite] {
+            await queue().projectionSnapshot().sorted { $0.idempotencyKey < $1.idempotencyKey }
+        }
+        let before = await stored()
+        XCTAssertEqual(before.count, 2)
+        for gone in [entry(1).idempotencyKey, entry(2).idempotencyKey, "never-queued"] {
+            XCTAssertThrowsError(try q.enqueueNow(entry(3), replaces: gone)) { XCTAssertTrue($0 is UnsentEntryGone) }
+        }
+        let after = await stored()
+        XCTAssertEqual(after, before)
+    }
+
+    // The held doses below are the TWINs of Android OfflineQueueTest's.
+    /// A dose is on disk from the tick, but nothing sends or shows it while Undo is open.
+    func testAHeldDoseIsOnDiskButNeitherSentNorShown() async throws {
+        let clock = MutableRetryClock()
+        func makeQueue() -> OfflineQueue { OfflineQueue(baseDir: tmp, key: { [key] in key }, userId: "held", retryClock: clock.clock) }
+        let q = makeQueue(), doses = [entry(1, kind: "supplement_intake"), entry(2, kind: "supplement_intake")]
+        try q.holdNow(doses)
+        let next = await q.peek(), prepared = try await q.prepareForSend(doses[0].idempotencyKey, clock.wall)
+        XCTAssertNil(next); XCTAssertNil(prepared)
+        let shown = await q.snapshot(), projected = await q.projectionSnapshot(), count = await q.size()
+        XCTAssertTrue(shown.isEmpty); XCTAssertTrue(projected.isEmpty); XCTAssertEqual(count, 0)
+        XCTAssertTrue((q.openedProjection() ?? []).isEmpty)
+        guard case .entries(let waiting, _) = await q.open() else { return XCTFail("sign-out still counts them") }
+        XCTAssertEqual(waiting, doses)
+        // The process died inside the window: nothing is held in the next one, and the drain sends it.
+        let reopened = makeQueue()
+        let rows = await reopened.snapshot(), first = await reopened.peek()
+        XCTAssertEqual(rows, doses); XCTAssertEqual(first, doses[0])
+    }
+
+    func testSavingAHeldDoseForGoodReleasesIt() async throws {
+        let clock = MutableRetryClock()
+        let q = OfflineQueue(baseDir: tmp, key: { [key] in key }, userId: "held", retryClock: clock.clock)
+        let dose = OfflineQueue.PendingWrite(idempotencyKey: "key-1-aaaaaaaa", kind: "supplement_intake", familyId: "family-1",
+            pathSuffix: "supplements/s1/log", bodyJson: "{}", capturedAtEpochMs: clock.wall)
+        try q.holdNow([dose]); try await q.enqueue(dose)
+        let next = await q.peek()
+        XCTAssertEqual(next, dose); XCTAssertEqual(q.openedProjection(), [dose])
+        let prepared = try await q.prepareForSend(dose.idempotencyKey, clock.wall)
+        XCTAssertEqual(prepared?.bodyJson, dose.bodyJson)
+        XCTAssertFalse(q.discardHeld([dose.idempotencyKey]), "too late to undo")
+        try q.holdNow([dose])
+        let late = await q.peek(), count = await q.size()
+        XCTAssertEqual(late?.idempotencyKey, dose.idempotencyKey, "a late tick never holds a saved dose"); XCTAssertEqual(count, 1)
+    }
+
+    func testUndoingAHeldDoseLeavesNothingOnDisk() async throws {
+        let q = queue(), dose = entry(1, kind: "supplement_intake")
+        try await q.enqueue(entry(2)); try q.holdNow([dose])
+        XCTAssertTrue(q.discardHeld([dose.idempotencyKey]))
+        let rows = await q.snapshot(), stored = await queue().snapshot()
+        XCTAssertEqual(rows, [entry(2)]); XCTAssertEqual(stored, [entry(2)])
+    }
+
+    func testAHoldNobodyEndedLapsesByItself() async throws {
+        let clock = MutableRetryClock()
+        let q = OfflineQueue(baseDir: tmp, key: { [key] in key }, userId: "held", retryClock: clock.clock)
+        let dose = entry(1, kind: "supplement_intake")
+        try q.holdNow([dose])
+        clock.mono += 59_999
+        let held = await q.peek()
+        XCTAssertNil(held)
+        clock.mono += 1
+        let lapsed = await q.peek()
+        XCTAssertEqual(lapsed, dose)
+        XCTAssertFalse(q.discardHeld([dose.idempotencyKey]))
+    }
+
+    func testAFailedHoldOrUndoNeverLeavesTheDoseSendable() async throws {
+        var available = true
+        let q = OfflineQueue(baseDir: tmp, key: { [key] in available ? key : nil }, userId: "user-1")
+        let dose = entry(1, kind: "supplement_intake"), undone = entry(2, kind: "supplement_intake")
+        try await q.enqueue(entry(3)); try q.holdNow([undone])
+        available = false
+        XCTAssertThrowsError(try q.holdNow([dose]))
+        XCTAssertFalse(q.discardHeld([undone.idempotencyKey]), "the person is told it may still be saved")
+        available = true
+        let kept = await q.snapshot()
+        XCTAssertEqual(kept, [entry(3)])
+        try await q.enqueue(dose)
+        let stored = await queue().snapshot()
+        XCTAssertEqual(stored, [entry(3), dose], "the next save drops the undone dose from the file")
+    }
+
     // TWIN: Android IntimacyQuickLogTest.reopeningFindsTheStoredRefusalAndReviewsOnlyThisPersonsOriginalDraft.
     func testStoredIntimacyRefusalRemainsScopedToItsOriginalPerson() async throws {
         let original = OfflineQueue.PendingWrite(idempotencyKey: "intimacy-review", kind: "intimacy", familyId: "family-1",

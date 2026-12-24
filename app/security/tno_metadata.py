@@ -33,6 +33,7 @@ from app.models.family import FamilyMember
 from app.models.family_key import FamilyKey
 from app.security.envelope import (
     FamilyCipher,
+    LockedPrivateEpochError,
     PrivateSlotUnavailableError,
 )
 from app.security.grant_context import (
@@ -268,6 +269,13 @@ def hydrate_document_names_with_cipher(cipher: FamilyCipher, doc: Document) -> N
     set_committed_value(doc, "display_name", raw.get("display_name"))
 
 
+def hydrate_documents_with_cipher(cipher: FamilyCipher, docs: Iterable[Document]) -> None:
+    """Restore each file's name in memory; one this reader can't open keeps its stand-in."""
+    for doc in docs:
+        with contextlib.suppress(PrivateSlotUnavailableError, LockedPrivateEpochError, KeyError):
+            hydrate_document_names_with_cipher(cipher, doc)
+
+
 async def hydrate_document_names(
     session: AsyncSession, family_id: uuid.UUID, docs: Iterable[Document]
 ) -> None:
@@ -296,9 +304,7 @@ async def hydrate_document_names(
         return
     cipher = await open_tno_grant_cipher(session, family_id)
     try:
-        for d in encrypted:
-            with contextlib.suppress(PrivateSlotUnavailableError, KeyError):
-                hydrate_document_names_with_cipher(cipher, d)
+        hydrate_documents_with_cipher(cipher, encrypted)
         for d in pending_scans:
             assert d.wrapped_file_dek is not None  # noqa: S101
             with contextlib.suppress(PrivateSlotUnavailableError, KeyError):
@@ -364,9 +370,14 @@ async def hydrate_custom_metrics(
 
 def custom_metric_values_with_cipher(cipher: FamilyCipher, name: str) -> list[str]:
     """:func:`custom_metric_lookup_values` for a caller that holds the family cipher."""
+    return index_values_with_cipher(cipher, "custom_metric", name)
+
+
+def index_values_with_cipher(cipher: FamilyCipher, domain: str, value: str) -> list[str]:
+    """:func:`index_lookup_values` for a caller that holds the family cipher."""
     if not cipher.strict_versioned:
-        return [name]
-    return candidate_index_tokens(cipher, "custom_metric", name)
+        return [value]
+    return candidate_index_tokens(cipher, domain, value)
 
 
 async def custom_metric_lookup_values(

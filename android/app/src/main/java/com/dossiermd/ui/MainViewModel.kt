@@ -3150,6 +3150,9 @@ class MainViewModel(
                         sending.decoded<SupplementIntakeCreate>(), idempotencyKey = sending.key)
                 }, onSuccess = onSuccess)
             },
+            onTick = repo::holdTicked,
+            onUndo = repo::undoTicked,
+            onRelease = repo::releaseTicked,
         ).also { heldDoseLog = owner to it }
     }
 
