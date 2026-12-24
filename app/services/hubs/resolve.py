@@ -75,7 +75,7 @@ async def resolve_tile(
 async def resolve_tiles(
     ctx: ResolveContext, tiles: list[Any], default_window: HubWindow
 ) -> HubDataOut:
-    ref_errors = await tile_ref_errors(ctx.session, ctx.family_id, ctx.member_id, tiles)
+    ref_errors = await tile_ref_errors(ctx.session, ctx.family_id, ctx.member_id, tiles, ctx.cipher)
     results = [await resolve_tile(ctx, t, default_window, ref_errors) for t in tiles]
     top = resolve_window(default_window, ctx.tz, ctx.now)
     return HubDataOut(window=top.resolved(), tz=ctx.tz.key, generated_at=ctx.now, tiles=results)

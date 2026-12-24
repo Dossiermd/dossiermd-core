@@ -37,7 +37,7 @@ from app.models.sleep import SleepEntry
 from app.models.supplement import Supplement, SupplementIntake
 from app.schemas.hubs import SeriesPayload, SeriesPoint, SeriesRef
 from app.schemas.measurement_summary import SeriesSummaryOut
-from app.security.tno_metadata import custom_metric_values_with_cipher
+from app.security.tno_metadata import custom_metric_values_with_cipher, index_values_with_cipher
 from app.services.checkin import decrypt_checkin
 from app.services.day_total_sources import counted_in_day_total
 from app.services.hubs import grain as grain_mod
@@ -1019,7 +1019,9 @@ async def _assessment(ctx: ResolveContext, ref: SeriesRef, win: Win) -> DaySerie
                 .where(
                     Assessment.family_id == ctx.family_id,
                     Assessment.member_id == ctx.member_id,
-                    Assessment.questionnaire_key == ref.key,
+                    Assessment.questionnaire_key.in_(
+                        index_values_with_cipher(ctx.cipher, "questionnaire_key", ref.key)
+                    ),
                     Assessment.taken_on >= start_d,
                     Assessment.taken_on <= end_d,
                 )

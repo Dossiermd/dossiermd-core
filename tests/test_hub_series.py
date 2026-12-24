@@ -24,7 +24,17 @@ from app.services.hubs.series import (
     timed_efficiency,
 )
 from app.services.hubs.windows import resolve_window
-from tests.hub_helpers import add_login, add_reading, add_supplement, auth, ctx, resolve_ctx
+from tests.hub_helpers import (
+    add_login,
+    add_reading,
+    add_supplement,
+    auth,
+    ctx,
+    enable_flag,
+    hub_data,
+    resolve_ctx,
+)
+from tests.test_hub_share import make_hub
 
 TODAY = datetime.datetime.now(tz=datetime.UTC).date()
 
@@ -300,6 +310,53 @@ async def test_hub_series_lists_what_the_person_has(client):
         await client.get(f"/families/{fid}/members/{me}/hub-series", headers=auth(member))
     ).json()
     assert not any(s["ref"]["domain"] == "mood" for s in theirs)  # journal is private to its author
+
+
+@pytest.mark.asyncio
+async def test_labs_and_questionnaires_are_found_by_name(client):
+    """Their names are stored as a blind index: the lists still name them, and a tile that asks
+    for one by name still finds its results."""
+    token, fid, me = await ctx(client, "cat-names@example.com")
+    await enable_flag("hub_builder")
+    base = f"/families/{fid}"
+    panel = {
+        "member_id": str(me),
+        "panel_type": "custom",
+        "panel_name": "Bloods",
+        "collected_on": day(2).isoformat(),
+        "results": [
+            {"analyte": "hba1c", "value": 5.4, "unit": "%"},
+            {"analyte": "clinic_marker", "value": 12, "unit": "U/L"},
+        ],
+    }
+    assessment = {
+        "member_id": str(me),
+        "questionnaire_key": "mrc",
+        "taken_on": day(1).isoformat(),
+        "answers": {"q1": 2},
+    }
+    for path, body in (("lab-panels", panel), ("assessments", assessment)):
+        made = await client.post(f"{base}/{path}", json=body, headers=auth(token))
+        assert made.status_code == 201, made.text
+
+    got = (await client.get(f"{base}/members/{me}/hub-series", headers=auth(token))).json()
+    named = {(s["ref"]["domain"], s["ref"]["key"]): s["count"] for s in got}
+    assert named == {("lab", "hba1c"): 1, ("lab", "clinic_marker"): 1, ("assessment", "mrc"): 1}
+
+    tiles = [
+        {"id": "known", "kind": "lab_trend", "analyte": "hba1c"},
+        {"id": "own", "kind": "lab_trend", "analyte": "clinic_marker"},
+        {"id": "never", "kind": "lab_trend", "analyte": "not_recorded"},
+        {"id": "score", "kind": "stat", "ref": {"domain": "assessment", "key": "mrc"}},
+    ]
+    out = await hub_data(client, token, fid, me, tiles)
+    assert [p["v"] for p in out["known"]["series"]["series"][0]["points"]] == [5.4]
+    assert [p["v"] for p in out["own"]["series"]["series"][0]["points"]] == [12]
+    assert out["never"]["reason"] == "reference_missing"
+    assert out["score"]["status"] == "ok"
+
+    saved = await make_hub(client, token, fid, me, tiles[:2])
+    assert [t["analyte"] for t in saved["tiles"]] == ["hba1c", "clinic_marker"]
 
 
 @pytest.mark.asyncio

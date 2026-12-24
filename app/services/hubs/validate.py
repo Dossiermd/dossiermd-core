@@ -22,6 +22,8 @@ from app.models.nutrition import NUTRIENTS
 from app.models.record import MedicalRecord, RecordType
 from app.models.supplement import Supplement
 from app.schemas.hubs import MAX_HUBS_PER_MEMBER, MAX_PAYLOAD_BYTES, HubPayload, SeriesRef
+from app.security.envelope import FamilyCipher
+from app.security.tno_metadata import index_lookup_values, index_values_with_cipher
 from app.services import condition_pack_catalog, lab_catalog, questionnaire_catalog
 from app.services.hubs.templates import CONDITION_HUBS
 from app.services.triggers import _measurement_spec
@@ -123,9 +125,21 @@ def _tile_error(tile: Any, owned: set[uuid.UUID], analytes: set[str]) -> str | N
     return None
 
 
+def _uncatalogued_analytes(tile: Any) -> set[str]:
+    keys = {ref.key for ref in series_refs(tile) if ref.domain == "lab"}
+    if tile.kind == "lab_trend":
+        keys.add(tile.analyte)
+    return {k for k in keys if k not in lab_catalog.CATALOG and k not in TEMPLATE_ANALYTES}
+
+
 async def tile_ref_errors(
-    session: AsyncSession, family_id: uuid.UUID, member_id: uuid.UUID, tiles: list[Any]
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    tiles: list[Any],
+    cipher: FamilyCipher | None = None,
 ) -> dict[str, str]:
+    """``cipher``: the family's, for a caller that already holds it."""
     wanted = {sid for t in tiles for sid in _supplement_ids(t)}
     owned: set[uuid.UUID] = set()
     if wanted:
@@ -140,15 +154,24 @@ async def tile_ref_errors(
                 )
             ).scalars()
         )
-    analytes = set(
-        (
-            await session.execute(
-                select(LabResult.analyte)
-                .where(LabResult.family_id == family_id, LabResult.member_id == member_id)
-                .distinct()
+    analytes: set[str] = set()
+    for key in {k for t in tiles for k in _uncatalogued_analytes(t)}:
+        # The column holds a blind index of the name.
+        stored = (
+            index_values_with_cipher(cipher, "analyte", key)
+            if cipher is not None
+            else await index_lookup_values(session, family_id, "analyte", key)
+        )
+        if await session.scalar(
+            select(LabResult.id)
+            .where(
+                LabResult.family_id == family_id,
+                LabResult.member_id == member_id,
+                LabResult.analyte.in_(stored),
             )
-        ).scalars()
-    )
+            .limit(1)
+        ):
+            analytes.add(key)
     errors: dict[str, str] = {}
     for tile in tiles:
         if (err := _tile_error(tile, owned, analytes)) is not None:

@@ -20,9 +20,10 @@ from app.models.schedule import CalendarEvent, EventStatus, EventType
 from app.models.supplement import Supplement
 from app.schemas.hubs import DroppedItem
 from app.security.envelope import FamilyCipher
+from app.security.tno_metadata import REDACTED_FILENAME, hydrate_documents_with_cipher
 from app.services.hubs.analysis import fallback_label
 from app.services.hubs.glance import public_event_filters
-from app.services.hubs.labs import analyte_label
+from app.services.hubs.labs import analyte_label, analyte_names
 from app.services.hubs.screening import EVENT_TYPES, matches
 from app.services.private_egress import EgressPurpose, source_predicate
 from app.services.schedule import reminder_event_sql
@@ -87,7 +88,7 @@ class SharePlan:
 class _Private:
     supplements: dict[str, tuple[str, str, bool]]  # id -> (name, kind, active)
     analytes: set[str]
-    documents: list[str]  # filenames linked to the hub's condition
+    documents: list[str | None]  # filenames linked to the hub's condition; None: can't be read
     events: list[tuple[str, datetime.date, EventStatus, EventType]]
 
 
@@ -120,7 +121,7 @@ async def _private_facts(
         )
         for s in supps
     }
-    analytes = set(
+    stored = set(
         (
             await session.execute(
                 select(LabResult.analyte)
@@ -141,12 +142,14 @@ async def _private_facts(
             )
         ).scalars()
     )
-    documents: list[str] = []
+    names = await analyte_names(session, cipher, family_id, member_id) if stored else {}
+    analytes = {names[a] for a in stored if a in names}
+    documents: list[str | None] = []
     if record_id is not None:
-        documents = list(
+        docs = list(
             (
                 await session.execute(
-                    select(Document.filename)
+                    select(Document)
                     .join(RecordDocumentLink, RecordDocumentLink.document_id == Document.id)
                     .where(
                         Document.family_id == family_id,
@@ -156,6 +159,8 @@ async def _private_facts(
                 )
             ).scalars()
         )
+        hydrate_documents_with_cipher(cipher, docs)
+        documents = [d.filename if d.filename != REDACTED_FILENAME else None for d in docs]
     events = []
     if include_events:
         rows = (

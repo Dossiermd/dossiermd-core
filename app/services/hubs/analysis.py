@@ -297,7 +297,7 @@ RESOLVERS = {"correlation": resolve_correlation}
 async def validate_series_ref(ctx: ResolveContext, ref: SeriesRef) -> None:
     # Reuse the write validator per series so one stale/foreign reference can be omitted.
     probe = StatTileConfig(id="ref", kind="stat", ref=ref)
-    if await tile_ref_errors(ctx.session, ctx.family_id, ctx.member_id, [probe]):
+    if await tile_ref_errors(ctx.session, ctx.family_id, ctx.member_id, [probe], ctx.cipher):
         raise TileError("unavailable", "reference_missing")
 
 
