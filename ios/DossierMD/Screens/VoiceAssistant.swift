@@ -775,10 +775,17 @@ final class SpeechCapture: ObservableObject {
     /// The live transcript while listening.
     @Published var partial = ""
 
-    // One for the life of the app. Releasing a recogniser waits on the main thread for the system's
-    // speech service, so a closing app shell froze the screen while that service was slow to start.
-    private static let sharedRecognizer = SFSpeechRecognizer(locale: Locale.current)
-    private let recognizer = SpeechCapture.sharedRecognizer
+    // One per locale, kept for the life of the app. Releasing a recogniser waits on the main thread
+    // for the system's speech service, so a closing app shell froze while that was slow to start.
+    private static var recognizers: [String: SFSpeechRecognizer] = [:]
+    private static func recognizer(for locale: Locale) -> SFSpeechRecognizer? {
+        if let kept = recognizers[locale.identifier] { return kept }
+        let made = SFSpeechRecognizer(locale: locale)
+        recognizers[locale.identifier] = made
+        return made
+    }
+
+    private let recognizer = SpeechCapture.recognizer(for: .current)
     private let engine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
