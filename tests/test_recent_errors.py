@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from app.main import create_app
 from app.observability import recent_errors as module
 from app.observability.recent_errors import note_error, recent_errors, server_version
+from app.services.erasure.restore import RestoreGateBusyError
 
 pytestmark = pytest.mark.asyncio
 
@@ -96,6 +97,10 @@ async def test_a_refusal_with_a_server_status_names_where_it_was_raised(app_and_
     async def refused():
         raise HTTPException(503, "private words")
 
+    @app.get("/__restoring")
+    async def restoring():
+        raise RestoreGateBusyError
+
     @app.get("/__missing")
     async def missing():
         raise HTTPException(404)
@@ -103,7 +108,10 @@ async def test_a_refusal_with_a_server_status_names_where_it_was_raised(app_and_
     async with _client(app) as client:
         await client.get("/__refused")
         await client.get("/__missing")
-    [error] = await recent_errors(store)
+        await client.get("/__restoring")
+    gate, error = await recent_errors(store)
+    assert (gate.status, gate.error) == (503, "RestoreGateBusyError")
+    assert gate.frames[-1].endswith(" in restoring")
     assert (error.status, error.error) == (503, "HTTPException")
     assert error.frames[-1].endswith(" in refused")
     assert "private words" not in str(store.hashes)
@@ -128,6 +136,31 @@ async def test_an_error_in_an_extension_is_marked(monkeypatch):
     )
     [error] = await recent_errors(store)
     assert error.extension is True
+
+
+async def test_a_one_file_extension_does_not_claim_what_lies_beside_it(monkeypatch):
+    monkeypatch.setattr(module, "_extension_modules", lambda: ["tests.conftest"])
+    try:
+        raise RuntimeError
+    except RuntimeError as exc:
+        assert module.describe(exc).extension is False
+
+
+async def test_a_refusal_by_a_route_of_an_extension_is_marked(monkeypatch):
+    store = Store()
+    monkeypatch.setattr(module, "_extension_modules", lambda: ["acme.dossier"])
+
+    def ours(): ...
+
+    def theirs(): ...
+
+    ours.__module__, theirs.__module__ = "acme.dossiers", "acme.dossier.api"
+    for route, endpoint in (("/ours", ours), ("/theirs", theirs)):
+        await note_error(
+            store, method="GET", route=route, status=503, request_id="1", endpoint=endpoint
+        )
+    marked = {error.route: error.extension for error in await recent_errors(store)}
+    assert marked == {"/ours": False, "/theirs": True}
 
 
 async def test_the_count_is_of_the_last_seven_days(monkeypatch):

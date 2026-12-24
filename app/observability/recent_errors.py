@@ -78,10 +78,7 @@ def describe(exc: BaseException) -> Failure:
     cause = _first_cause(exc)
     name = exception_class(exc) + (f" from {exception_class(cause)}" if cause else "")
     stack = _below_the_route(exc) + (_below_the_route(cause) if cause else [])
-    roots = [
-        Path(str(importlib.import_module(module).__file__)).parent
-        for module in _extension_modules()
-    ]
+    roots = [_source(module) for module in _extension_modules()]
     # A database driver alone puts more than a screen of its frames below ours, so ours come
     # first and only the innermost of what follows them are kept.
     own = [i for i, frame in enumerate(stack) if _is_own(Path(frame.filename), roots)]
@@ -96,6 +93,13 @@ def describe(exc: BaseException) -> Failure:
             Path(frame.filename).is_relative_to(root) for frame in stack for root in roots
         ),
     )
+
+
+def _source(module: str) -> Path:
+    """An extension's own files: its folder, or the one file it is."""
+    loaded = importlib.import_module(module)
+    file = Path(str(loaded.__file__))
+    return file.parent if hasattr(loaded, "__path__") else file
 
 
 def _first_cause(exc: BaseException) -> BaseException | None:
@@ -151,7 +155,7 @@ async def note_error(
     if redis is None:
         return
     try:
-        owner = str(getattr(endpoint, "__module__", "")).partition(".")[0]
+        owner = f"{getattr(endpoint, '__module__', '')}."
         entry = RecentError(
             last_at=datetime.datetime.now(datetime.UTC),
             version=server_version(),
@@ -161,7 +165,8 @@ async def note_error(
             request_id=request_id,
             error=failure.error if failure else None,
             frames=failure.frames if failure else [],
-            extension=(failure is not None and failure.extension) or owner in _extension_modules(),
+            extension=(failure is not None and failure.extension)
+            or any(owner.startswith(f"{module}.") for module in _extension_modules()),
         )
         same = json.dumps([method, route, status, entry.error, failure and failure.place])
         key = hashlib.sha256(same.encode()).hexdigest()

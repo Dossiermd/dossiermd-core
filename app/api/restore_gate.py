@@ -26,6 +26,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.observability.recent_errors import describe
 from app.services.erasure.restore import (
     RESTORE_GATE_BUSY_MESSAGE,
     RESTORE_REPLAY_MESSAGE,
@@ -60,6 +61,7 @@ def restore_refusal_response(path: str, exc: BaseException) -> JSONResponse:
 
 
 async def restore_refusal_handler(request: Request, exc: Exception) -> JSONResponse:
+    request.state.failure = describe(exc)
     return restore_refusal_response(request.url.path, exc)
 
 
@@ -90,6 +92,7 @@ class RestoreGateMiddleware:
                 raise
             from app.main import _stamp_security_headers
 
+            scope.setdefault("state", {})["failure"] = describe(exc)
             path = scope.get("path", "")
             response = restore_refusal_response(path, exc)
             _stamp_security_headers(response.headers, path, status_code=response.status_code)
