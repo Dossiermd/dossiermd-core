@@ -9,7 +9,7 @@ description: "Why the LibreView pull runs on the phone, so the user's LibreView 
 
 # ADR-0027: LibreView is pulled on the phone, so the password stays there
 
-- **Status:** Accepted
+- **Status:** Accepted (the remaining server-side pull is gone since [ADR-0086](/adr/0086-no-server-side-libreview))
 - **Date:** 2026-07-10
 - **Deciders:** Project maintainers
 
@@ -101,9 +101,6 @@ uses its own HTTP client, never the one that attaches DossierMD credentials.
   `CgmSyncWorker`
 - [`app/services/integration_registry.py`](gh:app/services/integration_registry.py#INTEGRATIONS):
   LibreView listed for Android and iOS only
-- [`app/services/libreview.py`](gh:app/services/libreview.py) and
-  [`app/config.py`](gh:app/config.py#Settings.libreview_enabled): the server-side connector and its off-by-default
-  switch
 - [`tests/test_libreview_client_policy.py`](gh:tests/test_libreview_client_policy.py) and
   [`tests/test_ondevice_cgm.py`](gh:tests/test_ondevice_cgm.py): no password screens, and the
   device ingest contract

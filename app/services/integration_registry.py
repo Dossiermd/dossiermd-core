@@ -167,8 +167,8 @@ _POLAR_ENDPOINTS: dict[str, tuple[str, ...]] = {
 
 
 # The functional union across the three integration mechanisms (OAuth server-pull,
-# LibreView CGM, on-device platform sync + file import). Adding a new integration is one
-# entry here + (for a real connector) the underlying service.
+# LibreView CGM on the phone, on-device platform sync + file import). Adding a new integration
+# is one entry here + (for a real connector) the underlying service.
 INTEGRATIONS: list[IntegrationDef] = [
     IntegrationDef(
         "withings",
@@ -375,8 +375,8 @@ def integration_configured(defn: IntegrationDef) -> bool:
     (Enabling the flag is availability/targeting; this is the config the connector needs.)"""
     if defn.provider and defn.provider in oauth_health.PROVIDERS:
         return oauth_health.is_enabled(defn.provider)
-    # LibreView pulls on the phone, independently of the legacy server-pull switch.
-    # Platform sync + file import need no operator credentials — configured iff shipped.
+    # LibreView on the phone, platform sync + file import need no operator credentials —
+    # configured iff shipped.
     return is_available(defn)
 
 

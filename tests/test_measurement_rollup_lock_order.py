@@ -7,9 +7,6 @@ import pytest
 from sqlalchemy import event
 
 from app import db
-from app.models.integration import Integration
-from app.security.principal import Principal
-from app.services import libreview
 from app.services import measurement as svc
 from tests.connector_policy_support import configured_connectors  # noqa: F401
 from tests.quota_cases import legacy_create_unit
@@ -131,25 +128,6 @@ async def test_primary_and_mirror_lock_all_families_before_refresh(rclient, monk
     assert list(dict.fromkeys(locked)) == families
     locked.clear()
     assert (await put(integration_id, [sample(at, 65)])).updated == 1
-    assert list(dict.fromkeys(locked)) == families
-
-    integration_id = await _make_integration(
-        family,
-        member,
-        {"email": "test", "password": "test"},
-        "libreview",
-        connected_by_user_id=await _creator_user_id(family),
-    )
-
-    async def fetch(*args, **kwargs):  # the sync passes before_request= (grant recheck)
-        return [libreview.GlucoseReading(at, 180.182)], "eu", "pat-1"
-
-    monkeypatch.setattr(libreview, "fetch_glucose", fetch)
-    locked.clear()
-    async with db.SessionLocal() as session:
-        integration = await session.get(Integration, integration_id)
-        assert await libreview.sync_integration(session, integration, Principal.worker("test")) == 1
-        await session.commit()
     assert list(dict.fromkeys(locked)) == families
     reading = {"member_id": member, "metric_type": "heart_rate", "unit": "bpm", "value": 61}
     for path, body in [

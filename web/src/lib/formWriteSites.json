@@ -222,7 +222,6 @@
       "POST /families/{family_id}/inbox/{item_id}/discard": "X-inbound",
       "POST /families/{family_id}/inbox/{item_id}/file": "X-inbound",
       "POST /families/{family_id}/inbox/{item_id}/retry": "X-inbound",
-      "POST /families/{family_id}/integrations/libreview": "X-ingest",
       "POST /families/{family_id}/integrations/oauth/{provider}/complete": "X-ingest",
       "POST /families/{family_id}/integrations/{integration_id}/sync": "X-ingest",
       "POST /families/{family_id}/key-change": "X-security",

@@ -3,15 +3,12 @@ import Foundation
 
 /// On-device LibreLinkUp (Abbott LibreView) CGM client.
 ///
-/// This is the **primary** LibreView path: the pull runs on the
+/// This is the **only** LibreView live path: the pull runs on the
 /// user's own phone, from their own IP, and their LibreView password never leaves the device
 /// (sealed in the Keychain — see [CgmCredentialStore]). Readings are POSTed to our backend via
-/// the ordinary `/measurements/batch` seam. Contrast the *server-pull* connector
-/// (`app/services/libreview.py`) which stores the credentials server-side and pulls from a
-/// single server IP — the reason on-device exists.
+/// the ordinary `/measurements/batch` seam. The server has no LibreView connection (ADR-0027).
 ///
-/// This is a **1:1 port of `app/services/libreview.py`** (via the Android
-/// `data/LibreLinkUpClient.kt`) — keep the three in lockstep: the login → version-920
+/// This is a **1:1 twin of Android `data/LibreLinkUpClient.kt`** — keep the two in lockstep: the login → version-920
 /// handshake → regional-redirect → account-id → connections → graph flow, the
 /// FactoryTimestamp-is-UTC / Timestamp-is-local rule, and the `[a-z0-9]{2,10}` region
 /// guard (SSRF defence: the region is interpolated into the request host).
@@ -46,8 +43,8 @@ struct GlucosePull {
 // Which followed patient a connection imports. A LibreLinkUp account lists EVERY patient it
 // follows (a parent following two children is ordinary), so taking the first one filed one
 // person's glucose under another person. A connection pins the patient it was made for and
-// refuses to guess. Byte-identical twins: `app/services/libreview.py` (NOT_FOLLOWING,
-// PATIENT_AMBIGUOUS, PATIENT_GONE, select_patient) and Android `data/LibreLinkUpClient.kt`.
+// refuses to guess. NOT_FOLLOWING, PATIENT_AMBIGUOUS, PATIENT_GONE and
+// selectPatient are byte-identical twins of Android `data/LibreLinkUpClient.kt`.
 let NOT_FOLLOWING =
     "Connected to LibreView, but this account isn't following any Libre patient. "
     + "LibreLinkUp only shares data with followers: in the LibreLink (patient) app, go to "
@@ -94,7 +91,7 @@ private let REGION_RE = "^[a-z0-9]{2,10}$"
 
 /// Build the regional API host, refusing any region that isn't a bare lowercase-alnum token —
 /// so a value interpolated into the host (from the user OR Abbott's redirect) can't inject a
-/// different authority/path. Mirrors `app/services/libreview.py:_host_for_region`.
+/// different authority/path.
 func hostForRegion(_ region: String?) throws -> String {
     guard let region, !region.isEmpty else { return DEFAULT_HOST }
     guard region.range(of: REGION_RE, options: .regularExpression) != nil else {
@@ -147,8 +144,7 @@ private let ISO_INSTANT: ISO8601DateFormatter = {
     return fmt
 }()
 
-/// Convert a LibreLinkUp pull into `/measurements/batch` drafts, mirroring the storage rules in
-/// `app/services/libreview.py:sync_integration` ↔ Android data/LibreLinkUpClient.kt:
+/// Convert a LibreLinkUp pull into `/measurements/batch` drafts (↔ Android data/LibreLinkUpClient.kt):
 ///  - dedupe by **minute** (the "current" reading normally repeats the last graph point), and
 ///    **truncate the timestamp to the minute** so the batch endpoint's EXACT-timestamp `overwrite`
 ///    match agrees with our minute-level dedup — a re-post (watermark reset / reinstall) then
@@ -162,8 +158,7 @@ private let ISO_INSTANT: ISO8601DateFormatter = {
 ///  - retain original mg/dL without rounding; the server alone derives canonical mmol/L;
 ///  - `overwrite = true` so a re-post is idempotent (delete-then-insert the same minute row).
 ///
-/// Pure (clock injected via [nowMillis]) so it's unit-tested without a device. Twin of the backend
-/// dedup/original-value logic. Canonical conversion: app/services/measurement.py write_measurement_value.
+/// Pure (clock injected via [nowMillis]) so it's unit-tested without a device. Canonical conversion: app/services/measurement.py write_measurement_value.
 func buildGlucoseDrafts(
     readings: [GlucoseReading],
     memberId: String,

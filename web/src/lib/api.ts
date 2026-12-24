@@ -3663,9 +3663,6 @@ export const api = {
   // --- integrations (server-pulled sources) ---
   listIntegrations: (familyId: string) =>
     request<Integration[]>(`/families/${seg(familyId)}/integrations`),
-  // There is deliberately NO LibreView connect binding here. The endpoint exists, but the web app
-  // must never collect those credentials: that pull belongs on the user's own device, from their
-  // own IP (enforced by tests/test_libreview_client_policy.py).
   // The sync handler still runs the vendor pull INLINE (app/api/integrations.py) — a backfill is
   // many upstream HTTP calls plus encrypted writes, well past the default deadline.
   syncIntegration: (familyId: string, id: string) =>

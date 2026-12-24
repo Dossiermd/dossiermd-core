@@ -9763,53 +9763,6 @@
       "operation": "GET /families/{family_id}/integrations"
     },
     {
-      "cost_evidence": [
-        "decrypt: app.api.integrations.connect_libreview > app.services.integrations.sync_integration > app.services.libreview.sync_integration > app.services.integrations.read_sync_grant > app.services.oauth_health._load_bundle > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.integrations.connect_libreview > app.services.integrations.sync_integration > app.services.libreview.sync_integration > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
-        "decrypt: app.api.integrations.connect_libreview > app.services.integrations.sync_integration > app.services.libreview.sync_integration > app.services.measurement.open_chunk_reading_keys > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.integrations.connect_libreview > app.services.integrations.sync_integration > app.services.libreview.sync_integration > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
-        "decrypt: app.api.integrations.connect_libreview > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.connector_ingest.persist_pulled_samples > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.integrations.connect_libreview > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.connector_ingest.persist_pulled_samples > app.services.connector_ingest._persist_batch > app.services.connector_ingest._replaceable_mirror_keys > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.integrations.connect_libreview > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.connector_ingest.persist_pulled_samples > app.services.connector_ingest._persist_batch > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
-        "decrypt: app.api.integrations.connect_libreview > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.connector_ingest.persist_pulled_samples > app.services.connector_ingest._persist_batch > app.services.measurement.recompute_rollups > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.integrations.connect_libreview > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.oauth_health._persist_pulled_activities > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.integrations.connect_libreview > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.oauth_health._persist_pulled_activities > app.services.oauth_health._persist_one > app.services.connector_activity.upsert_pulled_night > app.security.boundary.family_cipher_scope",
-        "decrypt: app.api.integrations.connect_libreview > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.oauth_health._persist_pulled_activities > app.services.oauth_health._persist_one > app.services.connector_activity.upsert_pulled_night > app.services.sleep.create_sleep_entry > app.security.boundary.family_cipher_scope",
-        "decrypt: app.api.integrations.connect_libreview > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.oauth_health._persist_pulled_activities > app.services.oauth_health._persist_one > app.services.connector_activity.upsert_pulled_night > app.services.sleep.update_sleep_entry > app.security.boundary.family_cipher_scope",
-        "decrypt: app.api.integrations.connect_libreview > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.oauth_health._persist_pulled_activities > app.services.oauth_health._persist_one > app.services.connector_activity.upsert_pulled_workout > app.services.exercise.create_workout_session > app.security.boundary.family_cipher_scope",
-        "decrypt: app.api.integrations.connect_libreview > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.oauth_health._persist_pulled_activities > app.services.oauth_health._persist_one > app.services.connector_activity.upsert_pulled_workout > app.services.exercise.create_workout_session > app.services.exercise._decrypt_session > app.security.boundary.family_cipher_scope",
-        "decrypt: app.api.integrations.connect_libreview > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.oauth_health._persist_pulled_activities > app.services.oauth_health._persist_one > app.services.connector_activity.upsert_pulled_workout > app.services.exercise.pulled_replay_state > app.security.boundary.family_cipher_scope",
-        "decrypt: app.api.integrations.connect_libreview > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.oauth_health._persist_pulled_activities > app.services.oauth_health._persist_one > app.services.connector_activity.upsert_pulled_workout > app.services.exercise.replace_workout_session > app.security.boundary.family_cipher_scope",
-        "decrypt: app.api.integrations.connect_libreview > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.oauth_health.store_bundle > app.services.oauth_health.seal_bundle > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.integrations.connect_libreview > app.services.libreview.encrypt_credentials > app.security.boundary.open_family_cipher"
-      ],
-      "dependencies": [
-        "app.api.integrations.connect_libreview > app.api.integrations._require_connector_admin",
-        "app.api.integrations._require_connector_admin > app.deps.get_current_user",
-        "app.deps.get_current_user > app.db.get_session",
-        "app.api.integrations._require_connector_admin > app.db.get_session",
-        "app.api.integrations.connect_libreview > app.db.get_session",
-        "app.api.integrations.connect_libreview > app.deps.get_redis"
-      ],
-      "direct_calls": [
-        "app.api.integrations._initial_sync",
-        "app.api.integrations._names",
-        "app.api.integrations._out",
-        "app.api.integrations._reauthorize",
-        "app.config.get_settings",
-        "app.models.integration.Integration",
-        "app.realtime.publish_change",
-        "app.services.integration_registry.integration_enabled_for",
-        "app.services.integrations.sync_integration",
-        "app.services.libreview.encrypt_credentials",
-        "app.services.members.get_member",
-        "app.services.profile_sync.lock_profile_families"
-      ],
-      "endpoint": "app.api.integrations.connect_libreview",
-      "middleware": 0,
-      "operation": "POST /families/{family_id}/integrations/libreview"
-    },
-    {
       "dependencies": [
         "app.api.integrations.oauth_authorize > app.api.integrations._require_connector_admin",
         "app.api.integrations._require_connector_admin > app.deps.get_current_user",
@@ -9882,15 +9835,12 @@
     },
     {
       "cost_evidence": [
-        "decrypt: app.api.integrations.sync_now > app.services.integrations.sync_integration > app.services.libreview.sync_integration > app.services.integrations.read_sync_grant > app.services.oauth_health._load_bundle > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.integrations.sync_now > app.services.integrations.sync_integration > app.services.libreview.sync_integration > app.services.libreview.encrypt_credentials > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.integrations.sync_now > app.services.integrations.sync_integration > app.services.libreview.sync_integration > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
-        "decrypt: app.api.integrations.sync_now > app.services.integrations.sync_integration > app.services.libreview.sync_integration > app.services.measurement.open_chunk_reading_keys > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.integrations.sync_now > app.services.integrations.sync_integration > app.services.libreview.sync_integration > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.integrations.sync_now > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.connector_ingest.persist_pulled_samples > app.security.boundary.open_family_cipher",
         "decrypt: app.api.integrations.sync_now > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.connector_ingest.persist_pulled_samples > app.services.connector_ingest._persist_batch > app.services.connector_ingest._replaceable_mirror_keys > app.security.boundary.open_family_cipher",
         "decrypt: app.api.integrations.sync_now > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.connector_ingest.persist_pulled_samples > app.services.connector_ingest._persist_batch > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.integrations.sync_now > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.connector_ingest.persist_pulled_samples > app.services.connector_ingest._persist_batch > app.services.measurement.recompute_rollups > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.integrations.sync_now > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.connector_ingest.persist_pulled_samples > app.services.connector_ingest._persist_batch > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
+        "decrypt: app.api.integrations.sync_now > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.integrations.read_sync_grant > app.services.oauth_health._load_bundle > app.security.boundary.open_family_cipher",
         "decrypt: app.api.integrations.sync_now > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.oauth_health._persist_pulled_activities > app.security.boundary.open_family_cipher",
         "decrypt: app.api.integrations.sync_now > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.oauth_health._persist_pulled_activities > app.services.oauth_health._persist_one > app.services.connector_activity.upsert_pulled_night > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.integrations.sync_now > app.services.integrations.sync_integration > app.services.oauth_health.sync_oauth_integration > app.services.oauth_health._persist_pulled_activities > app.services.oauth_health._persist_one > app.services.connector_activity.upsert_pulled_night > app.services.sleep.create_sleep_entry > app.security.boundary.family_cipher_scope",

@@ -596,11 +596,11 @@ async def test_an_unavailable_provider_definition_covers_nothing(client, monkeyp
 async def test_missing_operator_credentials_cover_nothing(client, monkeypatch):
     from app.config import get_settings
     from app.services import device_precedence as dp
-    from app.services.integrations import provider_enabled
+    from app.services.oauth_health import is_enabled
 
     _, unit, member = await _ctx(client, "coverage-no-server-credentials@example.com")
     await connect(unit, member, "oura")
-    monkeypatch.setattr(dp, "provider_enabled", provider_enabled)
+    monkeypatch.setattr(dp, "provider_enabled", is_enabled)
     monkeypatch.setattr(get_settings(), "oura_client_id", None)
     monkeypatch.setattr(get_settings(), "oura_client_secret", None)
     assert await coverage_for(unit, member) == {}

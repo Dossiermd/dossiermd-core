@@ -13,7 +13,6 @@ pytestmark = pytest.mark.security_foundation
     [
         "connector-oauth-store",
         "connector-oauth-seal",
-        "connector-libreview-credentials",
         "connector-samples",
         "connector-samples-correction",
         "connector-night",

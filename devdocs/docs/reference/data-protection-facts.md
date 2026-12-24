@@ -49,7 +49,7 @@ per-column list is in the [data tier reference](./data-tiers.md#plaintext-tier-0
 | Audit log | actor id, action, family, resource id, a fixed server-chosen reason, time, a client label, and the client IP address for verified requests | 0 |
 | Support and contact messages | subject, message text, and a guest's name and email address | 0 |
 | Forwarded email (Email in) | the raw message and its parsed summary | 1 |
-| Connector credentials | OAuth tokens for wearable services, a LibreView password | encrypted. The key service still unwraps these with `DM_TNO_MODE=enforce`, so a connector can sync with no member present |
+| Connector credentials | OAuth tokens for wearable services | encrypted. The key service still unwraps these with `DM_TNO_MODE=enforce`, so a connector can sync with no member present |
 | Search index | text chunks and their embedding vectors | 1. Tier 2 is never indexed |
 
 ## Where data lives
@@ -139,7 +139,6 @@ what it sends. Inbound requests, such as people opening a share link, are not li
 | Open-Meteo, or `DM_WEATHER_API_URL` | `DM_WEATHER_SYNC_ENABLED`, for people who opted in | each opted-in person's coarse location cell | off |
 | Have I Been Pwned range API | `DM_PASSWORD_HIBP_ENABLED`, when someone sets a new password on an account with a password hash. Never for an account that signs in with OPAQUE | the first 5 hex characters of the password's SHA-1 hash | off |
 | Withings, Oura, Fitbit, Dexcom, Polar | an operator sets the OAuth app settings, and a person connects | OAuth tokens and data requests; health data flows in. Connecting Polar registers the person with Polar under DossierMD's internal identifier for that person, a random UUID, as Polar's member id | off |
-| LibreView | `DM_LIBREVIEW_ENABLED`, and a person connects | the person's LibreView email and password | off |
 | An outside AI provider | `DM_AI_EXTERNAL_ENABLED` and a provider chosen by an operator | questions with record excerpts, audio, or a meal photo | off. See [AI features and where data goes](../explanation/security/ai-and-data-egress.md) |
 | A vision OCR endpoint | `DM_AI_OCR_BASE_URL` | page images of documents being read | off |
 | An AI assistant's client document | the `mcp_connector` flag is on anywhere on the installation, and an assistant starts its OAuth sign-in naming an `https` client id | a request for the document at that address; nothing from the installation | off |

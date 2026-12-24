@@ -28,7 +28,7 @@ from app.security.field_aad import field_aad
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.security.rotation import rotate_family_dek
-from app.services import libreview, oauth_health
+from app.services import oauth_health
 from app.services.health_import import ImportedSample
 from tests.crypto_write_cases import PRINCIPAL, seed_crypto_family, write_record
 from tests.test_connector_crypto_phases import AT, seed_integration
@@ -36,7 +36,6 @@ from tests.test_connector_crypto_phases import AT, seed_integration
 PREPARATION_CASES = (
     "oauth_fetch",
     "oauth_token_refresh",
-    "libreview",
     "rag_record_embedding",
     "rag_document_embedding",
     "document_parse_extract",
@@ -47,7 +46,7 @@ PREPARATION_VARIANTS = (
     *((kind, "rotation") for kind in PREPARATION_CASES),
     *(
         (kind, change)
-        for kind in ("oauth_fetch", "oauth_token_refresh", "libreview")
+        for kind in ("oauth_fetch", "oauth_token_refresh")
         for change in ("reconnect", "disabled", "deleted")
     ),
     *(
@@ -142,7 +141,7 @@ async def _connector(harness, kind):
     if change not in {"rotation", "reconnect", "disabled", "deleted"}:
         raise ValueError(f"unsupported connector change: {change}")
     async with db.observer() as setup:
-        row = await seed_integration(setup, "libreview" if kind == "libreview" else "oura")
+        row = await seed_integration(setup)
         row_id, family_id = row.id, row.family_id
         baseline_unwraps = await _unwrap_ids(setup, family_id, PRINCIPAL)
     prepared = await _prepare_rotation(db, family_id) if change == "rotation" else None
@@ -156,7 +155,7 @@ async def _connector(harness, kind):
             async def park():
                 # A pull after a token refresh follows the committed seal of the rotated
                 # bundle (two more attributed unwraps: the locked grant check and the seal); the
-                # refresh itself and LibreView do not.
+                # refresh itself does not.
                 unwraps = 3 if kind == "oauth_fetch" else 1
                 observed.append(
                     await _available(
@@ -181,23 +180,15 @@ async def _connector(harness, kind):
             async def fetch(*args, **kwargs):
                 if kind != "oauth_token_refresh":
                     await park()
-                if kind == "libreview":
-                    return [libreview.GlucoseReading(AT, 108)], "eu", "pat-1"
                 return oauth_health.FetchResult(
                     [ImportedSample(MetricType.heart_rate, 66, None, "bpm", AT, None, None)], []
                 )
 
             patch.setattr(oauth_health, "ensure_fresh", refresh)
             patch.setattr(oauth_health, "fetch_readings", fetch)
-            patch.setattr(libreview, "fetch_glucose", fetch)
 
             async def sync():
-                operation = (
-                    libreview.sync_integration
-                    if kind == "libreview"
-                    else oauth_health.sync_oauth_integration
-                )
-                result = await operation(session, row, PRINCIPAL)
+                result = await oauth_health.sync_oauth_integration(session, row, PRINCIPAL)
                 await session.commit()
                 return result
 
@@ -251,12 +242,7 @@ async def _connector(harness, kind):
                             context=measurement.aad_context("value_ciphertext"),
                         )
                     )
-                    if kind == "libreview":
-                        assert measurement.unit == "mg/dL"
-                    assert payload == {
-                        "value": 108.0 if kind == "libreview" else 66.0,
-                        "value2": None,
-                    }
+                    assert payload == {"value": 66.0, "value2": None}
                 grant = await observer.get(Integration, row_id)
                 if grant is not None:
                     credentials = json.loads(
@@ -265,7 +251,7 @@ async def _connector(harness, kind):
                             context=grant.aad_context("credentials_ciphertext"),
                         )
                     )
-                    if not stale and kind != "libreview":
+                    if not stale:
                         assert credentials["access_token"] == "fresh"
                     if change == "reconnect":
                         assert credentials == {"access_token": "replacement"}
@@ -436,7 +422,7 @@ async def run_parked_preparation(harness, kind):
         raise ValueError(f"unsupported preparation kind: {kind}")
     with harness.monkeypatch.context() as patch:
         scoped = PreparationHarness(harness.db, patch, harness.change, harness.fail)
-        if kind in {"oauth_fetch", "oauth_token_refresh", "libreview"}:
+        if kind in {"oauth_fetch", "oauth_token_refresh"}:
             return await _connector(scoped, kind)
         if kind.startswith("rag_"):
             return await _rag(scoped, kind)

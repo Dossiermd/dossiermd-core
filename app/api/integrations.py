@@ -1,8 +1,8 @@
-"""Integrations: server-pulled external data sources (today: LibreView CGM).
+"""Integrations: external data sources the server pulls over OAuth.
 
-Configuring an integration stores the third-party credentials encrypted under the
-family DEK; a manual "sync now" and the worker cron then pull readings in. Admin-only
-(it sets up automated pulls for the unit). Credentials are never returned.
+Configuring an integration stores the provider's tokens encrypted; a manual "sync now" and the
+worker cron then pull readings in. Admin-only (it sets up automated pulls for the unit).
+Credentials are never returned.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
 from app.db import get_session
 from app.deps import (
     CurrentUser,
@@ -32,7 +31,6 @@ from app.models.integration import Integration
 from app.realtime import publish_change
 from app.schemas import (
     IntegrationOut,
-    LibreViewConnect,
     OAuthAuthorizeOut,
     OAuthComplete,
     ValidationErrorResponse,
@@ -47,7 +45,6 @@ from app.services.integration_registry import (
     is_switched_off,
 )
 from app.services.integrations import sync_integration
-from app.services.libreview import encrypt_credentials
 from app.services.members import get_member
 
 logger = logging.getLogger("dossiermd.integrations")
@@ -78,9 +75,9 @@ async def _initial_sync(
     session: AsyncSession, integration: Integration, sync: Coroutine[Any, Any, int]
 ) -> int:
     """The optional first pull after a COMMITTED connect. A key-service refusal must
-    not turn the durable connect into a failed answer the person repeats (a second LibreView
-    connect would add a second row): roll back the pull's phase and answer the connected row;
-    the scheduled sweep pulls it once the key service has room (``last_attempt_at`` unset)."""
+    not turn the durable connect into a failed answer the person repeats: roll back
+    the pull's phase and answer the connected row; the scheduled sweep pulls it once the key
+    service has room (``last_attempt_at`` unset)."""
     try:
         return await sync
     except KMSBusy:
@@ -151,67 +148,6 @@ async def _require_connector_admin(
 ) -> CurrentUser:
     await _require_current_connector_admin(session, family_id, current)
     return current
-
-
-@router.post(
-    "/integrations/libreview", response_model=IntegrationOut, status_code=status.HTTP_201_CREATED
-)
-async def connect_libreview(
-    family_id: uuid.UUID,
-    req: LibreViewConnect,
-    current: CurrentUser = Depends(_require_connector_admin),
-    session: AsyncSession = Depends(get_session),
-    redis=Depends(get_redis),
-) -> IntegrationOut:
-    if not get_settings().libreview_enabled:
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND,
-            "This connection isn't set up on this server.",
-        )
-    # Operator can also disable/target the integration for a user cohort (admin Integrations
-    # page). Off ⇒ 404 (the feature-flag convention — a disabled integration looks absent).
-    if not await integration_enabled_for(session, "libreview", current.user, family_id=family_id):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "feature not available")
-    await get_member(session, family_id, req.member_id)
-
-    from app.services.profile_sync import lock_profile_families
-
-    await lock_profile_families(
-        session, source_family_ids={family_id}, acting_user_id=current.user_id
-    )
-    await _reauthorize(session, current, family_id, req.member_id)
-    if not await integration_enabled_for(session, "libreview", current.user, family_id=family_id):
-        raise HTTPException(404, "feature not available")
-    integration = Integration(
-        id=uuid.uuid4(),
-        connected_by_user_id=current.user_id,
-        family_id=family_id,
-        member_id=req.member_id,
-        provider="libreview",
-        region=req.region,
-        status="active",
-        credentials_ciphertext=b"",
-    )
-    session.add(integration)
-    await encrypt_credentials(
-        session, integration, {"email": req.email, "password": req.password}, current.principal
-    )
-    # Validate + seed by doing an initial sync. A bad login marks status=error
-    # (surfaced in the response) rather than raising, so the row is still saved.
-    await session.commit()
-
-    async def reauthorize() -> None:
-        await _reauthorize(session, current, family_id, req.member_id)
-
-    await _initial_sync(
-        session,
-        integration,
-        sync_integration(session, integration, current.principal, reauthorize=reauthorize),
-    )
-    await session.commit()
-    await publish_change(redis, family_id, "measurements")
-    names = await _names(session, family_id)
-    return _out(integration, names.get(integration.member_id))
 
 
 def _require_oauth_provider(provider: str) -> None:

@@ -16,13 +16,9 @@ from __future__ import annotations
 import re
 from typing import Any
 
-# LibreLinkUp serves each account from a regional host that Abbott names at sign-in
-# (app/services/libreview.py builds `api-<region>.libreview.io`). These are the regions known.
-_LIBREVIEW_REGIONS = ("ae", "ap", "au", "ca", "de", "eu", "eu2", "fr", "jp", "la", "us")
-
 FIXED_HOSTS: frozenset[str] = frozenset(
     {
-        # Wearable and sensor connectors (app/services/oauth_health.py, libreview.py).
+        # Wearable and sensor connectors (app/services/oauth_health.py).
         "api.dexcom.com",
         "sandbox-api.dexcom.com",
         "wbsapi.withings.net",
@@ -31,8 +27,6 @@ FIXED_HOSTS: frozenset[str] = frozenset(
         "www.strava.com",
         "polarremote.com",
         "www.polaraccesslink.com",
-        "api.libreview.io",
-        *(f"api-{region}.libreview.io" for region in _LIBREVIEW_REGIONS),
         # Breached-password check (app/services/password_hibp.py; never on hosted).
         "api.pwnedpasswords.com",
         # Threat feeds (app/services/secops/feeds.py).

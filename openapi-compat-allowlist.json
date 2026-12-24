@@ -286,6 +286,11 @@
       "change": "response-nullable POST /families/{family_id}/documents/{document_id}/lab-extract 200 candidates[].value",
       "reason": "A result printed only as a limit (\"< 0.5\") now comes back as text with no number. Before, the line was skipped without a word. The web app ships with its server. The v0.2.0 Android app reads the missing number as 0 in the review form, so update the app together with the server.",
       "added": "2026-12-23"
+    },
+    {
+      "change": "operation-removed POST /families/{family_id}/integrations/libreview",
+      "reason": "It was off by default, and the server refused it for every family that holds its own keys. No released app calls it: the phone apps read LibreView on the phone, and the web app imports the CSV file.",
+      "added": "2026-12-23"
     }
   ]
 }

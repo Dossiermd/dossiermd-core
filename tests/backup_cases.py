@@ -129,7 +129,7 @@ class BackupCase:
         from app.main import app
         from app.models.family import Membership, Role
         from app.models.user import User
-        from app.services import integrations, libreview, oauth_health
+        from app.services import integrations, oauth_health
         from app.worker.main import integrations_sync, sync_one_integration
         from tests.session_cases import issue_access
 
@@ -137,7 +137,6 @@ class BackupCase:
         for entry in (
             integrations.sync_integration,
             oauth_health.sync_oauth_integration,
-            libreview.sync_integration,
         ):
             total += await entry(self.destination, row, PRINCIPAL)
         await self.destination.commit()
@@ -216,7 +215,7 @@ REVIEWED_AT = datetime.datetime(2026, 10, 16, 10, tzinfo=datetime.UTC)
 @pytest_asyncio.fixture
 async def backup_case(client, db_session, monkeypatch, tmp_path):
     from app.security import boundary
-    from app.services import libreview, oauth_health
+    from app.services import oauth_health
     from app.worker import main as worker
 
     async with db.SessionLocal() as source:
@@ -277,7 +276,6 @@ async def backup_case(client, db_session, monkeypatch, tmp_path):
     monkeypatch.setattr(worker, "SessionLocal", factory)
     vendor = AsyncMock(side_effect=AssertionError("restored grant contacted vendor"))
     monkeypatch.setattr(oauth_health, "fetch_readings", vendor)
-    monkeypatch.setattr(libreview, "fetch_glucose", vendor)
     monkeypatch.setattr(oauth_health, "is_enabled", lambda _: True)
     monkeypatch.setattr(worker, "provider_enabled", lambda _: True)
     # Reserve a foreign destination PK used by the destination_id attack.

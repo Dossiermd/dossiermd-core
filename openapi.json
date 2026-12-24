@@ -23014,48 +23014,6 @@
         "title": "LegacySessionValidationOut",
         "type": "object"
       },
-      "LibreViewConnect": {
-        "description": "Configure a LibreView (LibreLinkUp) CGM pull for a person. Credentials are\nstored encrypted under the family DEK and never returned.",
-        "properties": {
-          "email": {
-            "format": "email",
-            "title": "Email",
-            "type": "string"
-          },
-          "member_id": {
-            "format": "uuid",
-            "title": "Member Id",
-            "type": "string"
-          },
-          "password": {
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Password",
-            "type": "string"
-          },
-          "region": {
-            "anyOf": [
-              {
-                "maxLength": 10,
-                "pattern": "^[a-z0-9]{2,10}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "e.g. eu, us; auto-detected if omitted",
-            "title": "Region"
-          }
-        },
-        "required": [
-          "member_id",
-          "email",
-          "password"
-        ],
-        "title": "LibreViewConnect",
-        "type": "object"
-      },
       "LinkCandidateOut": {
         "description": "A member of the *other* connected unit, offered (Tier-0 only) so the\nproposer can pick / suggest who to link to. Deliberately leaner than\nFamilyMemberOut \u2014 no cross-tenant login/photo leakage.",
         "properties": {
@@ -80065,69 +80023,6 @@
           }
         },
         "summary": "List Integrations",
-        "tags": [
-          "integrations"
-        ]
-      }
-    },
-    "/families/{family_id}/integrations/libreview": {
-      "post": {
-        "operationId": "connect_libreview_families__family_id__integrations_libreview_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "family_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Family Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "Authorization",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LibreViewConnect"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IntegrationOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Connect Libreview",
         "tags": [
           "integrations"
         ]

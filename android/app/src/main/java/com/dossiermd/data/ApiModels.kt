@@ -3778,7 +3778,7 @@ data class WorkoutPlanCreate(
     val days: List<WorkoutPlanDayDto> = emptyList(),
 )
 
-// --- integrations (server-pulled sources, e.g. LibreView CGM) ------------
+// --- integrations (server-pulled sources, e.g. Withings) ------------
 
 data class IntegrationOut(
     val id: String,
@@ -3792,13 +3792,6 @@ data class IntegrationOut(
     val reading_count: Int = 0,
     val beta: Boolean = false,
     val unavailable: List<String>? = null,
-)
-
-data class LibreViewConnect(
-    val member_id: String,
-    val email: String,
-    val password: String,
-    val region: String? = null,
 )
 
 data class OAuthAuthorizeOut(val provider: String, val authorize_url: String)
