@@ -363,6 +363,7 @@ def additional_write_cases(WriteCase):
             ("app.security.rotation._reencrypt_model", "app.security.rotation._rewrap_shared_ceks"),
             rotate_writer,
             prepare_rotation,
+            races_key_change=False,
         ),
         WriteCase("document-store", ("app.services.documents.store_documents",), document_store),
         WriteCase(
@@ -388,13 +389,14 @@ def additional_write_cases(WriteCase):
                 partial(assistant_write, operation=operation),
                 partial(prepare_assistant, existing=existing),
                 owns_commit=True,
-                race_phase=2 if operation.startswith("chat") else 1,
+                race_phase=phase,
             )
-            for operation, callable_name, existing in (
-                ("create", "create_thread", False),
-                ("rename", "rename_thread", True),
-                ("chat", "_persist_exchange", False),
-                ("chat/stream", "_persist_exchange", False),
+            # A chat freezes the family for each check on the way; the race pauses at the save.
+            for operation, callable_name, existing, phase in (
+                ("create", "create_thread", False, 1),
+                ("rename", "rename_thread", True, 1),
+                ("chat", "_persist_exchange", False, 4),
+                ("chat/stream", "_persist_exchange", False, 5),
             )
         ),
     )

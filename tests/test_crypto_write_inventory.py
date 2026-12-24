@@ -110,7 +110,7 @@ CONSTRUCTORS = {
         "binds current key to the owning root transaction"
     ),
     "app.security.rotation.rotate_family_dek": "new DEK bound to the locked root transaction",
-    # Client-supplied next-epoch keys for a tno_v3 family. Not wired to any endpoint, CLI or job yet.
+    # Client-supplied next-epoch keys for a tno_v3 family, run by the key-change job.
     "app.security.rotation.rotate_tno_family_keys": (
         "new client-supplied vault keys bound to the locked root transaction"
     ),
@@ -152,11 +152,9 @@ SPECIAL_WRITERS = {
     "app.services.recovery.registry._disconnect_integrations": (
         "tests/test_recovery_registry.py::test_invalidation_kills_restored_authority_and_keeps_health_data",
     ),
-    # Zero-standing-key (tno_v3) writers. The common harness seeds a server-key family and races
-    # rotate_family_dek. A client-key family has neither: the server holds no DEK, a write needs
-    # the request's grant (or seals one-way to the public vault key), and
-    # rotate_tno_family_keys is not wired. Each writer has its own executed scenario instead,
-    # which opens what it stored with the family's own keys.
+    # Writers that seal one-way to the family's public vault key, or that run before the family's
+    # keys are in use. Each has its own executed scenario, which opens what it stored with the
+    # family's own keys.
     "app.api.connections._preserve_other_unit_members": (
         "tests/test_disconnect_keep.py::test_kept_people_have_a_name_and_a_sealing_family_never_stores_it_in_clear",
     ),
@@ -554,7 +552,6 @@ def discover_orchestration_hazards(root=ROOT):
 
 
 REVIEWED_ORCHESTRATION_EXCLUSIONS = {
-    "app.api.auth.change_password": "auth-only credential locking/KDF policy lives in the auth flow",
     "app.worker.main.bulk_food_import_job": "catalog-only vendor ingest, no family cipher",
     "app.worker.main.bulk_code_import_job": "catalog-only vendor ingest, no family cipher",
     "app.worker.main.bulk_supplement_import_job": "catalog-only vendor ingest, no family cipher",

@@ -222,11 +222,9 @@ ORCHESTRATION_CASES = (
     ),
     OrchestrationCase(
         (
-            "app.security.boundary.provision_family_key",
             "app.security.boundary.rewrap_from_recovery",
             "app.security.boundary.reissue_recovery_phrase",
             "app.security.rotation.rotate_family_dek",
-            "app.services.canary.create_canary_unit",
             "app.services.units.create_unit",
         ),
         ("kdf",),
@@ -308,15 +306,9 @@ ORCHESTRATION_CASES = (
         ("tests/test_measurement_compaction.py::test_compaction_is_lossless_and_read_equivalent",),
     ),
     OrchestrationCase(
-        (
-            "app.api.auth.register",
-            "app.api.auth._create_account",
-            "app.api.auth_email._prepare_signup",
-            "app.api.auth_email._complete_signup",
-            "app.api.auth_email.verify_signup",
-        ),
+        ("app.api.opaque_auth.opaque_register_finish",),
         ("kdf", "challenge", "row_lock"),
-        "prepare destination and password before challenge/user writes; refresh single-use proof",
+        "the device prepares the password and the family's keys; refresh single-use proof",
         (
             "tests/test_auth_flow.py::test_register_creates_personal_unit_with_recovery_code",
             "tests/test_email_verification.py::test_verify_creates_a_verified_account_with_a_recovery_phrase",
@@ -329,8 +321,6 @@ ORCHESTRATION_CASES = (
             "app.api.auth._complete_invite_graduation",
             "app.api.auth._finish_proved_invitation",
             "app.api.capabilities.invite_accept",
-            "app.api.auth.register_and_accept",
-            "app.api.auth.register_and_graduate",
             "app.services.invitations.get_valid_invitation_by_hash",
             "app.services.invitations.apply_acceptance",
         ),
@@ -347,7 +337,6 @@ ORCHESTRATION_CASES = (
             "app.api.units.create_new_unit",
             "app.api.units.reissue_unit_recovery_phrase",
             "app.api.units.verify_unit_recovery_phrase",
-            "app.api.auth.recover_account",
         ),
         ("kdf", "row_lock", "session_proof"),
         "prepare before locked authorization; compare original password/session/recovery proof",
@@ -565,7 +554,6 @@ ORCHESTRATION_CASES = (
         ("multi_family", "kms", "row_lock"),
         "one refreshed family under its crypto lock per commit; verify new wraps and resume after failure",
         (
-            "tests/test_family_crypto_transactions.py::test_master_rewrap_refuses_a_family_discovered_after_lock_selection",
             "tests/test_rotation_rewrap.py::test_many_families_commit_with_only_one_crypto_lock",
             "tests/test_rotation_rewrap.py::test_interrupted_rewrap_resumes_and_verifies_completed_families",
             "tests/test_scaling_crypto.py::test_rewrap_master_rewraps_totp",

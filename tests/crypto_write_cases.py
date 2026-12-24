@@ -1354,6 +1354,9 @@ class WriteCase:
     nonblocking: bool = False
     race_phase: int = 1
     multi_family: bool = False
+    # False for a write that takes no family key, and for the key change itself
+    # (test_family_key_change.py::test_a_second_request_waits_for_the_first).
+    races_key_change: bool = True
 
 
 @dataclass(frozen=True)

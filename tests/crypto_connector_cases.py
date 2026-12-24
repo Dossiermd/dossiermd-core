@@ -268,12 +268,14 @@ def connector_write_cases(WriteCase):
             ("app.services.oauth_health.store_bundle", "app.services.oauth_health.seal_bundle"),
             write_oauth_store,
             prepare_grant,
+            races_key_change=False,  # sealed by the key service, not under a family key
         ),
         WriteCase(
             "connector-oauth-seal",
             ("app.services.oauth_health.seal_bundle",),
             write_oauth_seal,
             prepare_grant,
+            races_key_change=False,
         ),
         WriteCase(
             "connector-samples",

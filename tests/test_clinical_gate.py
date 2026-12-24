@@ -250,21 +250,24 @@ async def test_the_seed_cli_refuses_without_the_stack_flag(monkeypatch):
 def _vault_grant(token: str, family) -> dict:
     """A grant sealed exactly as the e2e process's ``grantHeaders`` seals one for the CLI.
 
-    The test family is server-custody (``legacy_kms``), so the bundle's key is never used for
-    plaintext; the grant itself still goes through the real seal and the seed's real open
-    (epoch keyring, bearer binding, method/path binding, family check).
+    A family no test device holds gets made-up keys, for the refusals.
     """
     import os
     import time
 
     from app.security.grant_context import EPOCH_STORE
     from app.security.vault_grant import VaultKeyBundle, seal_vault_grant
+    from tests.device_transport import _family_devices
 
+    family_id = uuid.UUID(str(family))
+    device = _family_devices.get(family_id)
     path = f"/families/{family}/measurements"
     header = seal_vault_grant(
         epoch=EPOCH_STORE.current_epoch(),
-        bundle=VaultKeyBundle(
-            family_id=uuid.UUID(str(family)),
+        bundle=device.bundle(family_id)
+        if device
+        else VaultKeyBundle(
+            family_id=family_id,
             key_epoch=1,
             dk_standard=bytearray(os.urandom(32)),
             priv_vault_seed=None,
