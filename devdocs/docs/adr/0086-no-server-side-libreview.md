@@ -52,10 +52,11 @@ server's LibreLinkUp client are gone. A value left in `.env` is ignored.
 
 ## Consequences
 
-- The server never holds a LibreView password and never calls LibreView.
+- The server never asks for a LibreView password and never calls LibreView.
 - The LibreLinkUp protocol code exists twice, on Android and iOS, instead of three times.
-- A connection that an earlier installation made no longer syncs. Deleting it through the API
-  removes the stored password.
+- Only a family whose keys the server held could ever connect, so no family that holds its own
+  keys has a stored LibreView password. An older installation's connection no longer syncs.
+  Deleting it through the API removes the stored password.
 - Live glucose from LibreView still needs a phone app.
 
 ## Where it lives
