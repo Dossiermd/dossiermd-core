@@ -295,7 +295,7 @@ class IntimacyQuickLogTest {
         val body = """{"member_id":"mem-1","logged_on":"${today()}","sexual_activity":"unprotected"}"""
         val queue = repo.offlineQueue()!!
         val original = OfflineQueue.PendingWrite("expired-intimacy", "intimacy", FAMILY_ID, "intimacy-log",
-            body, clock.wall - 364L * 86_400_000, failureStatus = 422,
+            body, clock.wall - 358L * 86_400_000, failureStatus = 422,
             failureBody = """{"detail":"Review this date"}""")
         runBlocking { queue.enqueue(original) }
         queue.forget()

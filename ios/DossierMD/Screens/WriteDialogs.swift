@@ -85,7 +85,9 @@ struct CreateSubmit {
             phase = .PARKED; error = KEYED_WRITE_EXPIRED; failureRevision += 1
             return nil
         }
-        lastWall = now; saving = true; error = nil; lastFailure = nil; phase = .SUBMITTING; attempt += 1
+        // Never earlier than the last one: a clock set back a little must not read as an unknown clock.
+        lastWall = max(lastWall ?? snapshot?.capturedAtEpochMs ?? now, now)
+        saving = true; error = nil; lastFailure = nil; phase = .SUBMITTING; attempt += 1
         return snapshot
     }
 
@@ -470,7 +472,7 @@ struct AddEventDialog: View {
                     let childOwner = WriteOwner(epoch: writeOwner.epoch, userId: writeOwner.userId,
                         familyId: writeOwner.familyId, subjectId: id, endpoint: writeOwner.endpoint)
                     childAttempts[id] = WriteSnapshot(owner: previous?.owner ?? childOwner,
-                        bodyJson: String(decoding: try JSONEncoder().encode(childBody), as: UTF8.self),
+                        bodyJson: try captureBodyJson(childBody),
                         key: previous?.key ?? UUID().uuidString, capturedAtEpochMs: previous?.capturedAtEpochMs ?? capturedAt)
                 }
             }

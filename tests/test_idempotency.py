@@ -516,6 +516,36 @@ async def test_prune_retains_every_queue_kind(client):
     assert sorted(kept) == sorted(queue_endpoint(k, family_id) for k in QUEUE_KINDS)
 
 
+def test_phones_stop_resending_before_the_receipt_is_pruned():
+    """A phone that resends an entry after its receipt is gone saves it twice."""
+    import inspect
+    import pathlib
+    import re
+
+    from app.services.idempotency import QUEUE_RETENTION_DAYS, prune_idempotency_keys
+
+    root = pathlib.Path(__file__).parent.parent
+    day = 86_400_000
+    form_days = inspect.signature(prune_idempotency_keys).parameters["older_than_days"].default
+
+    def limit(path: str, name: str) -> int:
+        found = re.search(rf"\b{name}(?:: Int64)? = ([\d_L* ]+)", (root / path).read_text())
+        assert found, f"{name} not found in {path}"
+        product = 1
+        for factor in found.group(1).replace("L", "").split("*"):
+            product *= int(factor)
+        return product
+
+    for path in (
+        "android/app/src/main/java/com/dossiermd/data/offline/OfflinePolicy.kt",
+        "ios/DossierMD/Data/Offline/OfflinePolicy.swift",
+    ):
+        # An age can come out too low by the clock step the phones allow.
+        slack = limit(path, "CLOCK_STEP_BACK_MS")
+        assert limit(path, "QUEUE_RETRY_MAX_AGE_MS") + slack < QUEUE_RETENTION_DAYS * day
+        assert limit(path, "FORM_RETRY_MAX_AGE_MS") + slack <= form_days * day
+
+
 @pytest.mark.asyncio
 async def test_prune_bounds_queue_receipts_at_a_year(client):
     """The long window is a BOUND, not free retention.

@@ -44,7 +44,7 @@ enum class ReplayTrigger(val policy: ExistingWorkPolicy) {
     /** A session just became usable (recovery succeeded, or the app came to the foreground). */
     SESSION_READY(ExistingWorkPolicy.REPLACE),
 
-    /** The user tapped "Retry sync" on a refused entry. The same reasoning as [SESSION_READY]
+    /** The user tapped "Retry sync" on a refused entry, or corrected it and saved it again. The same reasoning as [SESSION_READY]
      *  for a different reason: a person is waiting and watching that row, and a backoff measured
      *  in hours is not an answer to a tap. `KEEP` hands the tap to the instance that is already
      *  backing off, so the row reads "Queued" for ever with nothing having happened. */
@@ -369,6 +369,7 @@ private const val SYNC_FAILED_NOTIF_ID = 48_0043
  *
  * Same voice as [com.dossiermd.ui.REFUSED_ENTRY_RECEIPT], which is what the row itself says.
  */
+// TWIN: iOS ReplayWorker.swift, word for word.
 internal fun refusedSyncNotificationTitle(count: Int): String =
     if (count == 1) "The server wouldn't accept an entry" else "The server wouldn't accept $count entries"
 

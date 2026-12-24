@@ -700,13 +700,15 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
 }
 
 /// Runs [work] one at a time and coalesces every request made while a run is in flight into ONE
-/// more run after it — `OfflineReplay.schedule`'s single flight, plus the rerun. A request means
+/// more run after it. A request means
 /// "something changed", so a run that STARTS after it answers it and one already running may not;
-/// a request made before its run has started is served by that run. Used by [Reminders.pollNow].
+/// a request made before its run has started is served by that run. Used by [Reminders.pollNow] and,
+/// for a person's own retry, by [OfflineReplay].
 @MainActor
 final class CoalescedRun {
     private let work: @Sendable () async -> Void
     private var running: Task<Void, Never>?
+    var isRunning: Bool { running != nil }
     private var epoch: UInt64 = 0
     private var rerun: (@Sendable () async -> Void)?
 

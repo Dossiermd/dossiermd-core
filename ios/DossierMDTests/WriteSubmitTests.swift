@@ -46,7 +46,7 @@ final class WriteSubmitTests: XCTestCase {
     }
 
     func testUploadAgeParkingAndClearRetainCanonicalSemantics() throws {
-        for age: Int64 in [0, -1, 6 * 86_400_000] {
+        for age: Int64 in [0, -2 * 86_400_000, 6 * 86_400_000] {
             let clock = MutableRetryClock()
             let original = WriteSnapshot(owner: snapshot(clock).owner, bodyJson: "{}", key: "upload-key-0001",
                 capturedAtEpochMs: age == 0 ? 0 : clock.wall,
@@ -189,6 +189,20 @@ final class WriteSubmitTests: XCTestCase {
         }
     }
 
+    /// TWIN: Android aKeyedRetrySurvivesSmallClockCorrections.
+    func testAKeyedRetrySurvivesSmallClockCorrections() {
+        let clock = MutableRetryClock(), original = snapshot(MutableRetryClock())
+        var submit = CreateSubmit()
+        XCTAssertNotNil(submit.begin(snapshot: original, clock: clock.clock))
+        submit.end(outcome: nil, error: URLError(.networkConnectionLost))
+        for _ in 0..<3 {
+            clock.wall -= 1_000; clock.mono += 5_000
+            XCTAssertEqual(submit.begin(snapshot: original, clock: clock.clock), original)
+            submit.end(outcome: nil, error: URLError(.networkConnectionLost))
+        }
+        XCTAssertTrue(submit.canRetry)
+    }
+
     func testKeyedDurableHandoffAndAgeParking() throws {
         let clock = MutableRetryClock(), original = snapshot(MutableRetryClock())
         for outcome in [QuickLogOutcome.CAPTURED, .SAVED_OFFLINE] {
@@ -203,7 +217,7 @@ final class WriteSubmitTests: XCTestCase {
             var submit = CreateSubmit()
             _ = submit.begin(snapshot: original, clock: clock.clock)
             submit.end(outcome: nil, error: URLError(.networkConnectionLost))
-            if rollback { clock.wall -= 1 } else { clock.wall += 6 * 86_400_000; clock.mono += 6 * 86_400_000 }
+            if rollback { clock.wall -= 2 * 86_400_000 } else { clock.wall += 6 * 86_400_000; clock.mono += 6 * 86_400_000 }
             XCTAssertNil(submit.begin(snapshot: original, clock: clock.clock))
             XCTAssertEqual(submit.phase, .PARKED)
             XCTAssertFalse(submit.canRetry)

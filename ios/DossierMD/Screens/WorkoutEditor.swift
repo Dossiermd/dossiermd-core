@@ -1125,7 +1125,7 @@ struct AddWorkoutDialog: View {
                 guard await captureStillCurrent() else { throw CancellationError() }
                 draftSuppressed = true
                 // Unlocked fields replace a corrected body whose own draft could not be written.
-                if submissionBody == nil || (sessionSubmit.snapshot != nil && !sessionSubmit.editsLocked) { submissionBody = String(data: try JSONEncoder().encode(body), encoding: .utf8) }
+                if submissionBody == nil || (sessionSubmit.snapshot != nil && !sessionSubmit.editsLocked) { submissionBody = try captureBodyJson(body) }
                 // Await the draft/key hand-off before sending: a crash/reopen cannot mint a new key.
                 guard let submissionBody, let json = WorkoutDraftStore.toJson(draftData()) else { throw CocoaError(.fileWriteUnknown) }
                 try WorkoutDraftStore.save(json, generation: phiGeneration)

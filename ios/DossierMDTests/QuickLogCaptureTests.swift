@@ -223,7 +223,7 @@ final class QuickLogCaptureTests: XCTestCase {
     func testDirectCaptureAndWorkoutRespectAgeBeforeEveryHttpWrite() async throws {
         let generation = try XCTUnwrap(tokens.refreshOwner()).generation
         let q = try XCTUnwrap(repo.offlineQueue())
-        for (index, age) in [Int64(364 * 86_400_000), Int64(365 * 86_400_000 + 1)].enumerated() {
+        for (index, age) in [Int64(358 * 86_400_000), Int64(365 * 86_400_000 + 1)].enumerated() {
             let captured = clock.wall - age, key = "aged-reading-\(index)"
             _ = try await CaptureIdentity.$ownerGeneration.withValue(generation) {
                 try await CaptureIdentity.$capturedAtEpochMs.withValue(captured) {
@@ -245,7 +245,7 @@ final class QuickLogCaptureTests: XCTestCase {
             XCTAssertNotNil(tokens.refreshOwner())
         }
         RepoStubURLProtocol.respond { _ in .init(status: 201, contentType: "application/json", body: #"{"id":"saved-workout","idempotent_replay":true}"#) }
-        let outcome = try await CaptureIdentity.$capturedAtEpochMs.withValue(clock.wall - 364 * 86_400_000 + 1) {
+        let outcome = try await CaptureIdentity.$capturedAtEpochMs.withValue(clock.wall - 358 * 86_400_000 + 1) {
             try await repo.logWorkout("family-1", #"{"member_id":"m"}"#, "safe-workout-key")
         }
         XCTAssertEqual(outcome, .SYNCED)
