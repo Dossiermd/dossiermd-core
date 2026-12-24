@@ -18,27 +18,30 @@ _ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 _keys: dict[str, seal.PasswordKeys] = {}
 
 
+def sealed_keys(password: str) -> tuple[dict[str, str], seal.PasswordKeys]:
+    """What the server is told of a password, and the keys that stay on the device."""
+    salt = os.urandom(16)
+    keys = seal.password_keys(password, salt)
+    wrapped = seal.wrap_under_family_key(
+        os.urandom(32), slot=seal.SLOT_STANDARD, secret=keys.pw_root, aad=b"test"
+    )
+    return {
+        "kdf_salt": seal.b64u(salt),
+        "kdf_params": seal.KDF_PARAMS,
+        "auth_verifier": seal.b64u(keys.verifier),
+        "wrapped_schedule_key": seal.b64u(wrapped),
+    }, keys
+
+
 async def set_schedule_password(
     client: Any, headers: dict[str, str], family_id: str, schedule_id: str
 ) -> tuple[str, dict[str, Any]]:
     """Make a password on the device and send its keys: ``(password, schedule)``."""
     password = "".join(secrets.choice(_ALPHABET) for _ in range(12))
-    salt = os.urandom(16)
-    keys = seal.password_keys(password, salt)
+    body, keys = sealed_keys(password)
     answer = await client.patch(
         f"/families/{family_id}/report-schedules/{schedule_id}",
-        json={
-            "sealed_keys": {
-                "kdf_salt": seal.b64u(salt),
-                "kdf_params": seal.KDF_PARAMS,
-                "auth_verifier": seal.b64u(keys.verifier),
-                "wrapped_schedule_key": seal.b64u(
-                    seal.wrap_under_family_key(
-                        os.urandom(32), slot=seal.SLOT_STANDARD, secret=keys.pw_root, aad=b"test"
-                    )
-                ),
-            }
-        },
+        json={"sealed_keys": body},
         headers=headers,
     )
     assert answer.status_code == 200, answer.text

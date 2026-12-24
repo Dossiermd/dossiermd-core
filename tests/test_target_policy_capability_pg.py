@@ -38,7 +38,7 @@ pytestmark = [
     pytest.mark.security_foundation,
     pytest.mark.asyncio,
     # A reviewed mint needs an enforced session.
-    pytest.mark.usefixtures("enforced_mode"),
+    pytest.mark.usefixtures("enforced_mode", "hub_copies"),
 ]
 _current_name = ContextVar("capability_participant", default=None)
 _current_session = ContextVar("capability_session", default=None)

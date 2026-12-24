@@ -2,6 +2,7 @@
 
 import datetime
 import uuid
+from dataclasses import replace
 
 import pytest
 from fastapi import HTTPException
@@ -34,6 +35,7 @@ from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fix
     mint_report_link,
     post_link,
 )
+from tests.schedule_helpers import prepare_run, sealed_keys
 from tests.target_policy_helpers import hosted_billing_on
 from tests.test_share_links import _auth, _ctx, _upload
 from tests.test_share_password_email import _schedule
@@ -73,7 +75,7 @@ async def prepare_capability(client, kind, *, with_record=False):
         endpoint = f"collections/{response.json()['id']}/share-links"
     else:
         endpoint = f"members/{mid}/{'intake' if kind == 'intake' else 'report'}-links"
-    body = {"password_protect": True, "sections": sections}
+    body = {"password_protect": True, **({"sections": sections} if kind == "report" else {})}
     if kind == "hub":
         from tests.hub_helpers import enable_flag
         from tests.test_hub_share import make_hub
@@ -298,8 +300,8 @@ async def test_allowed_capability_reaches_real_read_or_submission(
                 client, case["raw"], {"answers": {}}, password=case["password"]
             )
             assert response.status_code == 200, response.text
-        assert effects.boundary_opens > 0
-        assert effects.kms_unwraps > 0
+        # A device sealed the copy, and an answer is sealed to the family: neither needs its keys.
+        assert (effects.boundary_opens, effects.kms_unwraps) == (0, 0)
     async with db.SessionLocal() as session:
         row = await session.get(case["model"], case["id"])
         assert (row.token_hash if kind == "intake" else row.token) == share_link.hash_token(
@@ -372,6 +374,7 @@ async def test_schedule_policy_pause_is_durable_and_unsent_link_is_retired(
         f"/families/{fid}/report-schedules/{sid}", json={"active": True}, headers=_auth(token)
     )
     assert resumed.status_code == 200, resumed.text
+    await prepare_run(client, _auth(token), fid, created["id"])
     async with db.SessionLocal() as restarted:
         row = await restarted.get(ReportSchedule, sid)
         resumed_at = report_schedule._aware(row.next_run_at)
@@ -627,6 +630,7 @@ async def test_stored_family_not_another_allowed_membership_selects_policy(
         effects.assert_zero()
 
 
+@pytest.mark.usefixtures("patient_hsm")
 @pytest.mark.parametrize("reason", ["grant_off", "owner_demoted", "connection_ended"])
 async def test_released_bridge_retains_current_grant_authority(client, monkeypatch, reason):
     from app.models.breakglass import BreakGlassGrant
@@ -674,7 +678,7 @@ async def test_report_mint_denial_precedes_hub_decrypt(client, monkeypatch):
 
 
 @pytest.mark.parametrize("action", ["create", "password", "resume"])
-async def test_schedule_admission_off_precedes_hash_or_reservation(client, monkeypatch, action):
+async def test_schedule_admission_off_precedes_a_reservation(client, monkeypatch, action):
     from app.api import reports
 
     token, fid, mid = await _ctx(client, f"admission-{uuid.uuid4().hex}@example.com")
@@ -683,19 +687,12 @@ async def test_schedule_admission_off_precedes_hash_or_reservation(client, monke
         session.add(FeatureFlag(key="reports", default_enabled=False, rules={}))
         await session.commit()
     calls = []
-    # Schedule passwords are hashed through the admitted async share-password lane.
-    original_hash = reports.hash_share_password_async
     original_reserve = reports.reserve
-
-    async def hashed(*args, **kwargs):
-        calls.append("hash")
-        return await original_hash(*args, **kwargs)
 
     async def reserved(*args, **kwargs):
         calls.append("reserve")
         return await original_reserve(*args, **kwargs)
 
-    monkeypatch.setattr(reports, "hash_share_password_async", hashed)
     monkeypatch.setattr(reports, "reserve", reserved)
     path = f"/families/{fid}/report-schedules"
     if action == "create":
@@ -705,12 +702,15 @@ async def test_schedule_admission_off_precedes_hash_or_reservation(client, monke
                 "template_id": created["template_id"],
                 "recipient_email": "clinician@example.com",
                 "cadence": "weekly",
-                "shows_password": True,
             },
             headers=_auth(token),
         )
     elif action == "password":
-        response = await client.post(f"{path}/{created['id']}/password", headers=_auth(token))
+        response = await client.patch(
+            f"{path}/{created['id']}",
+            json={"sealed_keys": sealed_keys("PQRSTUVWXYZ2")[0]},
+            headers=_auth(token),
+        )
     else:
         response = await client.patch(
             f"{path}/{created['id']}", json={"active": True}, headers=_auth(token)
@@ -739,10 +739,10 @@ async def test_new_capability_is_retired_if_policy_changes_before_mail(client, m
             else f"members/{case['member_id']}/{'intake' if kind == 'intake' else 'report'}-links"
         )
     commit = AsyncSession.commit
-    flipped = False
+    flipped, before = False, None
 
     async def flip(session):
-        nonlocal flipped
+        nonlocal flipped, before
         minted = any(
             isinstance(row, case["model"])
             and row.family_id == case["family_id"]
@@ -753,6 +753,7 @@ async def test_new_capability_is_retired_if_policy_changes_before_mail(client, m
         if minted and not flipped:
             flipped = True
             await deny_capability(case, "departed_actor" if kind == "intake" else "flag_off")
+            before = replace(effects)
 
     monkeypatch.setattr(AsyncSession, "commit", flip)
     with no_policy_effects(monkeypatch) as effects:
@@ -764,18 +765,22 @@ async def test_new_capability_is_retired_if_policy_changes_before_mail(client, m
         )
         assert flipped
         assert response.status_code == 404, response.text
-        # The mint generated and hashed its password before its commit flipped the policy;
-        # nothing after the flip (mail body, send, decrypt) may run.
-        assert (effects.tokens, effects.password_work) == (1, 1)
-        effects.tokens = effects.password_work = 0
-        effects.assert_zero()
+        # The mint read what it shares, or made its password, before its commit flipped the policy;
+        # nothing after the flip (token, mail body, send, decrypt) may run. The owner's device
+        # still reads its own file, to seal it, before the server refuses the copy.
+        own_read = int(kind in ("document", "collection"))
+        assert effects == replace(before, boundary_opens=before.boundary_opens + own_read)
     async with db.SessionLocal() as session:
         newly_minted = await session.scalar(
             select(case["model"]).where(
                 case["model"].family_id == case["family_id"], case["model"].id != case["id"]
             )
         )
-        assert newly_minted is not None and newly_minted.revoked_at is not None
+        assert newly_minted is not None
+        if kind == "intake":
+            assert newly_minted.revoked_at is not None
+        else:
+            assert newly_minted.activated_at is None
 
 
 @pytest.mark.parametrize(
@@ -855,76 +860,3 @@ async def test_capability_discovery_does_not_flush_stale_rows(client, kind):
             await session.rollback()
     async with db.SessionLocal() as observer:
         assert getattr(await observer.get(case["model"], case["id"]), attr) == 0
-
-
-@pytest.mark.parametrize("operation", ["create", "retry", "password"])
-@pytest.mark.parametrize("cut_during_hash", [False, True])
-async def test_schedule_password_preparation_precedes_family_lock_and_rechecks_policy(
-    client, monkeypatch, operation, cut_during_hash
-):
-    from app.api import reports
-
-    token, fid, mid = await _ctx(client, f"schedule-kdf-{uuid.uuid4().hex}@example.com")
-    created = await _schedule(client, token, fid, mid, key="schedule-kdf-fixture-0001")
-    locked = False
-    hashed = False
-    lock, hash_password, reserve = (
-        reports.acquire_family_crypto_lock,
-        reports.hash_share_password_async,
-        reports.reserve,
-    )
-    reservations = []
-
-    async def freeze(*args, **kwargs):
-        nonlocal locked
-        assert hashed, "password preparation must finish before the family lock"
-        locked = True
-        return await lock(*args, **kwargs)
-
-    async def prepare(*args, **kwargs):
-        nonlocal hashed
-        assert not locked
-        value = await hash_password(*args, **kwargs)
-        hashed = True
-        if cut_during_hash:
-            async with db.SessionLocal() as session:
-                session.add(FeatureFlag(key="reports", default_enabled=False, rules={}))
-                await session.commit()
-        return value
-
-    async def reserved(*args, **kwargs):
-        reservations.append(True)
-        return await reserve(*args, **kwargs)
-
-    monkeypatch.setattr(reports, "acquire_family_crypto_lock", freeze)
-    monkeypatch.setattr(reports, "hash_share_password_async", prepare)
-    monkeypatch.setattr(reports, "reserve", reserved)
-    path = f"/families/{fid}/report-schedules"
-    if operation == "password":
-        response = await client.post(f"{path}/{created['id']}/password", headers=_auth(token))
-    else:
-        response = await client.post(
-            path,
-            json={
-                "template_id": created["template_id"],
-                "recipient_email": "clinician@example.com",
-                "cadence": "weekly",
-                "shows_password": True,
-            },
-            headers={
-                **_auth(token),
-                "Idempotency-Key": "schedule-kdf-fixture-0001"
-                if operation == "retry"
-                else "schedule-kdf-new-0001",
-            },
-        )
-    assert hashed and locked
-    assert response.status_code == (
-        404 if cut_during_hash else 200 if operation == "password" else 201
-    ), response.text
-    if cut_during_hash:
-        assert reservations == []
-        async with db.SessionLocal() as session:
-            rows = list(await session.scalars(select(ReportSchedule)))
-            assert len(rows) == 1 and rows[0].id == uuid.UUID(created["id"])
-            assert share_link.check_share_password(rows[0].password_hash, created["password"])
