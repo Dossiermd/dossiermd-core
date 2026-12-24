@@ -1,6 +1,7 @@
 """Fictional, independently observed session fixtures; no implicit database selection."""
 
 import base64
+import os
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -24,6 +25,7 @@ from app.models import (
     UserDevice,
 )
 from app.models.audit import ActorType, AuditAction
+from app.security.xwing import xwing_keygen_derand
 from app.services import sessions as core
 
 # The harness's fictional installation namespace. Patient and operator tokens are separate
@@ -407,15 +409,15 @@ async def session_case(
     )
     try:
         async with harness.observer() as session:
-            cls = User if realm == "user" else AdminUser
-            session.add(
-                cls(
-                    id=principal_id,
-                    email=f"session-{principal_id.hex}@example.com",
-                    password_hash="fictional-unused-password-hash",
-                    display_name="Test",
-                )
+            principal = (User if realm == "user" else AdminUser)(
+                id=principal_id,
+                email=f"session-{principal_id.hex}@example.com",
+                password_hash="fictional-unused-password-hash",
+                display_name="Test",
             )
+            if realm == "user":
+                principal.pub_user_kem = xwing_keygen_derand(os.urandom(32)).public_key
+            session.add(principal)
             await session.flush()
             if realm == "user":
                 session.add(Family(id=family_id, name="Synthetic session test"))

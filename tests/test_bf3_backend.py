@@ -48,7 +48,9 @@ async def _assert_delete(client, source, private):
     engine = db.SessionLocal.kw["bind"].sync_engine
 
     def capture(connection, cursor, statement, parameters, context, executemany):
-        if statement.lstrip().lower().startswith("update calendar_events"):
+        text = statement.lstrip().lower()
+        # A title sealed for the family is filed under its key by the first request that has it.
+        if text.startswith("update calendar_events") and "title_ciphertext" not in text:
             updates.append(statement)
 
     event.listen(engine, "before_cursor_execute", capture)

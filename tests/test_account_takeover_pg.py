@@ -132,20 +132,15 @@ async def test_one_link_has_exactly_one_winner(pg_client, pg_race, mail, enforce
 async def test_a_hold_places_cancels_and_releases(pg_client, pg_race, mail, enforced_mode):
     email = _email()
     await _held(pg_client, mail, email)
-    user = await account(email)
     link = await rescue_token_for(mail, email)
     assert (await pg_client.post("/auth/rescue", json={"token": link})).json() == {
         "outcome": "reset_cancelled"
     }
     assert (await pg_client.post("/auth/rescue", json={"token": link})).status_code == 400
-    await add_passkey(email, age_hours=48)
-    async with db.SessionLocal() as session:
-        row = await session.get(User, user.id)
-        await holds.place_hold_locked(
-            session, row, password_hash=row.password_hash, now=datetime.now(UTC)
-        )
-        await session.commit()
-    await _due(user.id)
+    # Another account's hold runs its course.
+    email = _email()
+    await _held(pg_client, mail, email)
+    await _due((await account(email)).id)
     async with db.SessionLocal() as session:
         assert await holds.release_due_holds(session) >= 1
     assert await passkey_ids(email) == set()

@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import app.db as db
 from app.main import app
 from app.models.assessment import Assessment
+from tests.device_transport import DeviceTransport
 from tests.test_assessments import _auth, _ctx
 
 
@@ -36,8 +37,9 @@ async def _rows(family_id: str) -> int:
 
 
 class LostResponse(httpx.AsyncBaseTransport):
-    def __init__(self):
-        self.inner = httpx.ASGITransport(app=app)
+    def __init__(self, client):
+        self.inner = DeviceTransport(app=app)
+        self.inner.logins = client._transport.logins
         self.first: dict | None = None
 
     async def handle_async_request(self, request):
@@ -59,7 +61,7 @@ async def _lost_response_replay(client):
     )
     url = f"/families/{family_id}/assessments"
     headers = {**_auth(token), "Idempotency-Key": "assessment-lost-response-0001"}
-    transport = LostResponse()
+    transport = LostResponse(client)
     async with httpx.AsyncClient(transport=transport, base_url=client.base_url) as lossy:
         with pytest.raises(httpx.ReadError, match="after commit"):
             await lossy.post(url, json=_body(member_id), headers=headers)

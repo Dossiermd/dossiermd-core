@@ -14,6 +14,7 @@ from app.models.api_key import PersonalAccessToken
 from app.models.audit import AuditAction, AuditLog
 from app.models.family import FamilyMember
 from app.models.measurement import Measurement, MeasurementChunk
+from app.security.capability_wrap import wrap_dk_for_pat
 from app.services.share_link import hash_token
 from tests.quota_cases import legacy_create_unit
 from tests.test_measurement_compaction import (
@@ -366,6 +367,8 @@ async def test_overwrite_with_a_new_value_is_stored_and_reaches_the_other_unit(
 async def test_identical_batch_overwrite_leaves_the_mirrored_copy_untouched(mirror_client):
     client = mirror_client
     token, (unit_id, member_id), _, day, _, mirror_id = await _two_units(client)
+    # The copy arrives sealed for the family; the first read with its key files it.
+    await _fetch_all(client, token, unit_id, member_id)
     async with _db.SessionLocal() as session:
         before = (await session.get(Measurement, uuid.UUID(mirror_id))).value_ciphertext
     new = _item(member_id, day, measured_at=_at(day, 7))
@@ -517,6 +520,9 @@ async def test_a_token_that_may_only_write_learns_nothing_about_a_mirrored_value
     raw = "dmk_" + secrets.token_urlsafe(32)
     async with _db.SessionLocal() as session:
         member = await session.get(FamilyMember, uuid.UUID(member_id))
+        _epoch, vk = client._transport._device_with(str(member.user_id)).families[
+            uuid.UUID(unit_id)
+        ]
         session.add(
             PersonalAccessToken(
                 user_id=member.user_id,
@@ -527,7 +533,12 @@ async def test_a_token_that_may_only_write_learns_nothing_about_a_mirrored_value
                 scopes=["measurements:write"] + ["measurements:read"] * read,
                 read_only=False,
                 write_only=False,
-                wrapped_dk_standard=None,
+                wrapped_dk_standard=wrap_dk_for_pat(
+                    raw,
+                    family_id=uuid.UUID(unit_id),
+                    dk_standard=vk[:32],
+                    priv_vault_seed=vk[32:64],
+                ),
             )
         )
         await session.commit()
