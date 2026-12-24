@@ -1,3 +1,4 @@
+import Speech
 import XCTest
 @testable import DossierMD
 
@@ -433,5 +434,15 @@ final class VoiceCardTests: XCTestCase {
 
     func testTheSilenceTimerMatchesAndroid() {
         XCTAssertEqual(SILENCE_STOP_SECONDS, 1.6)
+    }
+
+    /// The app shell always holds a `SpeechCapture`. If that alone made a recogniser, closing the
+    /// shell would freeze the screen until the system's speech service answered.
+    @MainActor func testNoRecogniserExistsUntilVoiceIsUsed() {
+        let speech = SpeechCapture()
+        speech.cancel()
+        let held = Mirror(reflecting: speech).children
+        XCTAssertFalse(held.isEmpty)
+        XCTAssertFalse(held.contains { $0.value is SFSpeechRecognizer })
     }
 }
