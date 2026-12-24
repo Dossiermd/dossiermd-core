@@ -1325,7 +1325,7 @@ async def test_grantee_refusals_never_tell_erasure_from_revocation(client, monke
     assert granted.json() == []
     polled = await _poll(client, world["g_tok"], world["conn"])
     row = {
-        "member_name": "",  # a device-held name is never shown to the other family
+        "member_name": None,  # a device-held name is never shown to the other family
         "sections": [],
         "include_private": False,
         "reason": None,

@@ -117,7 +117,8 @@ neutral copy neutral. A dose still waiting for its time keeps its sound and bann
 - **The lock covers the screens, it does not remove them** (`App/AppLockCover.swift`: one window per
   app window, above every sheet, alert and menu and below the app switcher's cover). The covered window
   takes no touch, focus or VoiceOver. Duress, "Use password instead" and every sign-out drop the
-  screens and their sheets before the cover lifts (`MainViewModel.keepsShellBehindLock`). Pinned by
+  screens and their sheets before the cover lifts (`MainViewModel.keepsShellBehindLock`): the cover
+  waits until the window no longer holds their pages or their `ShellMark`. Pinned by
   `AppLockKeepsPlaceTests`. Twin: Android `ui/HiddenShell.kt`.
   - Typed text, drafts and retry keys follow the login: `tokens.formEpoch()` and
     `TokenStore.formBoundaryChanged`, which an app lock does not move. A typed password or code is

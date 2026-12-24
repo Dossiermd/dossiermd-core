@@ -36,6 +36,8 @@ from app.models.supplement import Supplement
 from app.schemas import SearchHit, SearchResults
 from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_read_lock
+from app.security.tno_metadata import hydrate_member_display_names
+from app.services.members import family_names
 from app.services.private_egress import PROCESSING_SOURCES, source_predicate
 from app.services.search_index import (
     FamilySearchIndex,
@@ -246,14 +248,8 @@ async def _revalidate_regimen_hits(
 
     public_hits = [hit for hit in public_hits if hit.kind != "supplement" or allowed(hit, False)]
     private_hits = [hit for hit in private_hits if allowed(hit, True)]
-    names = dict(
-        (
-            await session.execute(
-                select(FamilyMember.id, FamilyMember.display_name).where(
-                    FamilyMember.family_id == family_id
-                )
-            )
-        ).all()
+    names = await family_names(
+        session, family_id, {hit.member_id for hit in private_hits if hit.member_id}
     )
     for hit in private_hits:
         label = "Medication" if hit.regimen_kind == "medication" else "Supplement"
@@ -311,6 +307,7 @@ async def search(
             )
         ).scalars()
     )
+    await hydrate_member_display_names(session, family_id, members, skip_damaged=True)
     names = {m.id: m.display_name for m in members}
 
     def who(mid: uuid.UUID | None) -> str:

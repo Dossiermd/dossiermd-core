@@ -753,7 +753,8 @@ async def test_search_sentinels_absent_from_audit_and_logs(client, monkeypatch, 
         assert all(
             r.actor_id == str(case.user_id) and r.family_id == uuid.UUID(case.family) for r in rows
         )
-        assert {r.reason for r in rows} == {"1 key unwrap", AUDIT_FIXED_REASON}
+        # The people's names, the private search, and the names again under its lock.
+        assert {r.reason for r in rows} == {"3 key unwraps", AUDIT_FIXED_REASON}
         assert all("Zinnia" not in str((r.reason, r.resource)) for r in rows)
     assert "Zinnia sentinel" not in caplog.text
 

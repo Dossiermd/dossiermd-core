@@ -29,6 +29,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from cryptography.exceptions import InvalidTag
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -420,7 +421,10 @@ async def _member_name(
     m = await session.get(FamilyMember, member_id)
     if m is None:
         return None
-    hydrate_member_names_with_cipher(cipher, m)
+    try:
+        hydrate_member_names_with_cipher(cipher, m)
+    except InvalidTag:  # a damaged name must not take the conversations with it
+        return None
     return m.display_name
 
 

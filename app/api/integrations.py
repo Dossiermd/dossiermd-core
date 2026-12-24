@@ -45,7 +45,7 @@ from app.services.integration_registry import (
     is_switched_off,
 )
 from app.services.integrations import sync_integration
-from app.services.members import get_member
+from app.services.members import family_names, get_member
 
 logger = logging.getLogger("dossiermd.integrations")
 
@@ -58,17 +58,6 @@ async def _reauthorize(
     await refresh_current_user(session, current)
     await _require_current_connector_admin(session, family_id, current)
     await get_member(session, family_id, member_id)
-
-
-async def _names(session: AsyncSession, family_id: uuid.UUID) -> dict[uuid.UUID, str]:
-    rows = (
-        await session.execute(
-            select(FamilyMember.id, FamilyMember.display_name).where(
-                FamilyMember.family_id == family_id
-            )
-        )
-    ).all()
-    return {mid: name for mid, name in rows}
 
 
 async def _initial_sync(
@@ -121,7 +110,7 @@ async def list_integrations(
             await session.execute(select(Integration).where(Integration.family_id == family_id))
         ).scalars()
     )
-    names = await _names(session, family_id)
+    names = await family_names(session, family_id, {i.member_id for i in rows})
     return [_out(i, names.get(i.member_id)) for i in rows]
 
 
@@ -331,7 +320,7 @@ async def oauth_complete(
     await session.commit()
     for resource in oauth_health.sync_resources(integration, created):
         await publish_change(redis, family_id, resource)
-    names = await _names(session, family_id)
+    names = await family_names(session, family_id, {integration.member_id}, work_done=True)
     return _out(integration, names.get(integration.member_id))
 
 
@@ -375,7 +364,7 @@ async def sync_now(
     await session.commit()
     for resource in oauth_health.sync_resources(integration, created):
         await publish_change(redis, family_id, resource)
-    names = await _names(session, family_id)
+    names = await family_names(session, family_id, {integration.member_id}, work_done=True)
     return _out(integration, names.get(integration.member_id))
 
 

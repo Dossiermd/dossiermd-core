@@ -18,10 +18,12 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import uuid
 from collections.abc import Iterable
 from typing import Any
 
+from cryptography.exceptions import InvalidTag
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -43,6 +45,8 @@ from app.security.grant_context import (
     vault_private_key_required_exception,
 )
 from app.security.principal import Principal
+
+logger = logging.getLogger(__name__)
 
 BLIND_PREFIX = "h1:"
 REDACTED_FILENAME = "redacted.bin"
@@ -207,9 +211,16 @@ def hydrate_member_names_with_cipher(cipher: FamilyCipher, member: FamilyMember)
 
 
 async def hydrate_member_display_names(
-    session: AsyncSession, family_id: uuid.UUID, members: Iterable[FamilyMember]
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    members: Iterable[FamilyMember],
+    *,
+    skip_damaged: bool = False,
 ) -> None:
-    """Decrypt ``display_name_ciphertext`` in-memory without dirtying ORM rows."""
+    """Decrypt ``display_name_ciphertext`` in-memory without dirtying ORM rows.
+
+    ``skip_damaged`` leaves a name that fails its integrity check empty, for an answer that only
+    labels something with it; a caller that copies the name on must let that fail."""
     from app.security.grant_context import is_blind_ingest_request
 
     if is_blind_ingest_request():
@@ -222,11 +233,18 @@ async def hydrate_member_display_names(
     try:
         for m in encrypted:
             assert m.display_name_ciphertext is not None  # noqa: S101
-            with contextlib.suppress(PrivateSlotUnavailableError, KeyError):
+            try:
                 name = cipher.decrypt_str(
                     m.display_name_ciphertext, context=m.aad_context("display_name_ciphertext")
                 )
-                set_committed_value(m, "display_name", name)
+            except (PrivateSlotUnavailableError, KeyError):
+                continue
+            except InvalidTag:
+                if not skip_damaged:
+                    raise
+                logger.warning("a person's name could not be opened: member=%s", m.id)
+                continue
+            set_committed_value(m, "display_name", name)
     finally:
         cipher.close()
 
