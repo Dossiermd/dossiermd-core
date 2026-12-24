@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import os
 import uuid
@@ -14,7 +15,7 @@ from sqlalchemy import event, select
 from app import db
 from app.models.family_key import FamilyKey
 from app.models.user import User
-from app.security.envelope import wrap_key_to_xwing
+from app.security.envelope import FamilyCipher, wrap_key_to_xwing
 from app.security.grant_context import with_vault_bundle
 from app.security.opaque import wrap_recovery_v4
 from app.security.recovery import generate_recovery_code
@@ -114,7 +115,8 @@ async def change_family_keys(
     fresh, args = await asyncio.to_thread(
         new_keys, old, epoch=epoch + 1, holders=dict(pubs.tuples().all()), phrase=phrase
     )
-    await rotate_tno_family_keys(session, family_id, **args)
+    with with_vault_bundle(device.bundle(family_id)):  # the device's own request
+        await rotate_tno_family_keys(session, family_id, **args)
 
     @event.listens_for(session.sync_session, "before_commit", once=True)
     def use_the_new_keys(_session: Any) -> None:
@@ -122,6 +124,28 @@ async def change_family_keys(
             device.families[family_id] = (epoch + 1, _raw(fresh))
 
     return phrase
+
+
+def backup_cipher(manifest: dict, family_id: uuid.UUID, phrase: str) -> FamilyCipher:
+    """What the family's recovery phrase opens in an encrypted backup."""
+    from app.backup.archive import _unwrap_v3_recovery_sync
+
+    key = manifest["key"]
+    raw = {k: base64.b64decode(key[k]) for k in ("pub_vault", "pub_vault_private")}
+    bundle = _unwrap_v3_recovery_sync(
+        family_id,
+        phrase,
+        b"",
+        base64.b64decode(key["recovery_wrapped_dek"]),
+        raw | {"key_epoch": key["key_epoch"]},
+    )
+    return FamilyCipher(
+        str(family_id),
+        bundle.dk_standard,
+        key_epoch=bundle.key_epoch,
+        _dk_private=bundle.dk_private,
+        strict_versioned=True,
+    )
 
 
 async def change_keys(reg: dict, args: dict) -> int:

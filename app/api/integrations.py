@@ -74,13 +74,15 @@ async def _names(session: AsyncSession, family_id: uuid.UUID) -> dict[uuid.UUID,
 async def _initial_sync(
     session: AsyncSession, integration: Integration, sync: Coroutine[Any, Any, int]
 ) -> int:
-    """The optional first pull after a COMMITTED connect. A key-service refusal must
-    not turn the durable connect into a failed answer the person repeats: roll back
-    the pull's phase and answer the connected row; the scheduled sweep pulls it once the key
-    service has room (``last_attempt_at`` unset)."""
+    """The optional first pull after a COMMITTED connect. A key-service refusal, or a request for
+    fresh family keys (428: they changed during the pull), must not turn the durable connect into a
+    failed answer the person repeats: the vendor's code works once. Roll back the pull's phase and
+    answer the connected row; the scheduled sweep pulls it (``last_attempt_at`` unset)."""
     try:
         return await sync
-    except KMSBusy:
+    except (KMSBusy, HTTPException) as refused:
+        if isinstance(refused, HTTPException) and refused.status_code != 428:
+            raise
         await session.rollback()
         await session.refresh(integration)
         return 0

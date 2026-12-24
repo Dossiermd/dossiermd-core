@@ -214,6 +214,9 @@ async def test_inline_connect_exchange_and_initial_pull_release_their_locks(
             )
             await change_family_keys(probe, family_id, PRINCIPAL, prepared=prepared)
             await probe.commit()
+        return await one_reading()
+
+    async def one_reading(*args, **kwargs):
         return oauth_health.FetchResult(
             [ImportedSample(MetricType.heart_rate, 66, None, "bpm", AT, None, None)], []
         )
@@ -232,4 +235,11 @@ async def test_inline_connect_exchange_and_initial_pull_release_their_locks(
     )
     assert result.status_code == 201, result.text
     assert observations == [True, True]
-    assert result.json()["reading_count"] == 1
+    # The keys changed during the first pull. The connection stands, because the vendor's code
+    # works only once, and the scheduled sweep brings the readings.
+    assert result.json()["reading_count"] == 0
+    assert result.json()["status"] == "active"
+    async with pg_race.observer() as sweep:
+        row = await sweep.scalar(select(Integration).where(Integration.family_id == family_id))
+        monkeypatch.setattr(oauth_health, "fetch_readings", one_reading)
+        assert await oauth_health.sync_oauth_integration(sweep, row, PRINCIPAL) == 1

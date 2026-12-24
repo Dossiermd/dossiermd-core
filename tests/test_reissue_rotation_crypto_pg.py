@@ -1,5 +1,6 @@
-"""Recovery reissue and DEK rotation witness both real transaction lock orders."""
+"""Recovery reissue and a key change witness both real transaction lock orders."""
 
+import asyncio
 import hmac
 from uuid import uuid4
 
@@ -11,9 +12,10 @@ from app.models.family import Membership, Role
 from app.models.family_key import FamilyKey
 from app.models.user import User
 from app.security import recovery
-from app.security.boundary import _aad, reissue_recovery_phrase
-from app.security.kms import get_kms
+from app.security.boundary import reissue_recovery_phrase
+from app.security.opaque import unwrap_recovery_v4
 from tests.crypto_write_cases import WriteCase, run_write_rotation_race
+from tests.device_transport import _family_devices
 
 pytestmark = [pytest.mark.pg, pytest.mark.pg_race]
 
@@ -80,8 +82,6 @@ async def test_reissue_serializes_with_rotation(pg_race, first, outcome):
             snapshot = (
                 await observer.execute(
                     select(
-                        FamilyKey.wrapped_dek,
-                        FamilyKey.recovery_salt,
                         FamilyKey.recovery_wrapped_dek,
                         FamilyKey.key_version,
                         FamilyKey.recovery_holder_user_id,
@@ -89,33 +89,24 @@ async def test_reissue_serializes_with_rotation(pg_race, first, outcome):
                     ).where(FamilyKey.family_id == family_id)
                 )
             ).one()
-        # Recovery derivation and KMS comparison occur after the snapshot Session
-        # has ended, with no retained transaction, target row lock or family lock.
         rotation_committed = first == "writer" or outcome == "commit"
         assert snapshot.key_version == (2 if rotation_committed else 1)
-        assert snapshot.recovery_salt is not None and snapshot.recovery_wrapped_dek is not None
+        assert snapshot.recovery_wrapped_dek is not None
         if first == "rotation":
             assert snapshot.recovery_holder_user_id == state["actor_id"]
             assert not snapshot.recovery_phrase_disclosed
-            recovered = await recovery.unwrap_dek_async(
-                snapshot.recovery_wrapped_dek,
-                state["phrase"],
-                snapshot.recovery_salt,
-                family_id,
+            opened = await asyncio.to_thread(
+                unwrap_recovery_v4, family_id, state["phrase"], snapshot.recovery_wrapped_dek
             )
-            operational = await get_kms().unwrap_async(snapshot.wrapped_dek, aad=_aad(family_id))
-            matches = hmac.compare_digest(recovered, operational)
-            del recovered, operational
-            assert matches, "recovery and KMS envelopes must wrap the same final DEK"
+            _, current = _family_devices[family_id].families[family_id]
+            # The phrase opens the keys the family uses now.
+            assert hmac.compare_digest(opened, current)
         else:
             # A rolled-back reissue never installs its phrase. A committed first
             # reissue is likewise superseded by the later committed rotation.
             with pytest.raises(InvalidTag):
-                await recovery.unwrap_dek_async(
-                    snapshot.recovery_wrapped_dek,
-                    state["phrase"],
-                    snapshot.recovery_salt,
-                    family_id,
+                await asyncio.to_thread(
+                    unwrap_recovery_v4, family_id, state["phrase"], snapshot.recovery_wrapped_dek
                 )
     finally:
         if material := state.get("material"):
