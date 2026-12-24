@@ -64,7 +64,7 @@ import { inboxAttentionCount, waitingLabel } from "@/lib/inbox";
 import { FamilyKeyGate } from "@/components/FamilyKeyGate";
 import { useUnitCapabilities } from "@/lib/capabilities";
 import { useFeatureFlags } from "@/lib/featureFlags";
-import { NAV_GROUPS, navItemRoutes, primaryNavGroups, type NavItem } from "@/lib/nav";
+import { MENU_GROUPS, navItemRoutes, primaryNavGroups, type NavItem } from "@/lib/nav";
 import { getNavCollapsed, setNavCollapsed } from "@/lib/prefs";
 import { useUnitRole } from "@/lib/roles";
 import { cn, today } from "@/lib/utils";
@@ -78,7 +78,7 @@ import { eeWeb } from "#extension/web";
 
 const COLLAPSE_KEY = "mm-nav-collapsed";
 const GROUPS_KEY = "mm-nav-open-groups";
-const ALL_GROUP_TITLES = NAV_GROUPS.map((g) => g.title).filter((t): t is string => !!t);
+const ALL_GROUP_TITLES = MENU_GROUPS.map((g) => g.title).filter((t): t is string => !!t);
 
 function readCollapsed(): boolean {
   try {
@@ -140,19 +140,29 @@ function navigationClick(onNavigate?: () => void) {
   };
 }
 
+/** Brings the current page's row into view, so a page low in the menu still shows as selected. */
+function KeepInView() {
+  const mark = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    // jsdom has no scrollIntoView.
+    mark.current?.parentElement?.scrollIntoView?.({ block: "nearest" });
+  }, []);
+  return <span ref={mark} className="hidden" />;
+}
+
 export function NavRow({
   item,
   collapsed,
   count,
   onNavigate,
-  indent = false,
+  child = false,
 }: {
   item: NavItem;
   collapsed: boolean;
   count: number;
   onNavigate?: () => void;
-  /** Hub children sit slightly inset under their caption. */
-  indent?: boolean;
+  /** A hub's page: no icon of its own, set on the hub's guide line. */
+  child?: boolean;
 }) {
   const { icon: Icon, label } = item;
   const tone = BADGE_TONE[item.to] ?? "clay";
@@ -167,21 +177,24 @@ export function NavRow({
       aria-label={collapsed ? `${label}${count > 0 ? `, ${countLabel}` : ""}` : undefined}
       className={({ isActive }) =>
         cn(
-          // Icon inherits the row's text colour (no separate ghosted icon tint), so each row
-          // reads as one unit. Active = a soft teal wash + teal text/icon (the colour carries
-          // state — no left-bar, no bold). Hover = a faint teal tint.
-          "nav-row min-h-[44px] min-w-[44px] relative flex items-center gap-3 rounded-xl text-sm font-medium transition-colors",
-          collapsed ? "justify-center p-2.5" : "px-3 py-2",
-          indent && "ml-3",
+          // The current page is a raised paper row (a teal wash in dark mode) with teal, bolder
+          // text. The other rows stay in ink, with quieter icons.
+          "nav-row group/row min-w-[44px] relative flex scroll-my-10 items-center gap-3 rounded-xl text-sm transition-colors",
+          collapsed ? "justify-center p-2" : "px-3 py-1.5",
           isActive
-            ? "bg-accent text-primary dark:bg-primary/20"
-            : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+            ? "bg-card font-semibold text-primary shadow-card dark:bg-primary/20 dark:shadow-none"
+            : cn("font-medium hover:bg-accent/60 hover:text-foreground", child ? "text-muted-foreground" : "text-foreground"),
         )
       }
     >
-      <Icon className="size-4 shrink-0" />
-      {!collapsed && <span className="flex-1 truncate">{label}</span>}
-      <CountBadge n={count} collapsed={collapsed} tone={tone} />
+      {({ isActive }) => (
+        <>
+          {isActive && <KeepInView />}
+          {!child && <Icon className={cn("size-4 shrink-0", !isActive && "text-muted-foreground")} />}
+          {!collapsed && <span className="flex-1 truncate">{label}</span>}
+          <CountBadge n={count} collapsed={collapsed} tone={tone} />
+        </>
+      )}
     </NavLink>
   );
 }
@@ -213,7 +226,7 @@ function HubGroup({
 
   if (collapsed) {
     return (
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-0.5">
         {children.map((c) => (
           <NavRow
             key={c.to}
@@ -235,18 +248,18 @@ function HubGroup({
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         className={cn(
-          "nav-row min-h-[44px] min-w-[44px] flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors",
+          "nav-row min-w-[44px] flex w-full items-center gap-3 rounded-xl px-3 py-1.5 text-sm font-medium transition-colors",
           childActive
             ? "text-primary"
-            : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+            : "text-foreground hover:bg-accent/60",
         )}
       >
-        <Icon className="size-4 shrink-0" />
+        <Icon className={cn("size-4 shrink-0", !childActive && "text-muted-foreground")} />
         <span className="flex-1 truncate text-left">{label}</span>
         <ChevronDown className={cn("size-3.5 shrink-0 opacity-60 transition", !open && "-rotate-90")} />
       </button>
       {open && (
-        <div className="mt-1 flex flex-col gap-1">
+        <div className="ml-5 mt-0.5 flex flex-col gap-0.5 border-l border-foreground/15 pl-2">
           {children.map((c) => (
             <NavRow
               key={c.to}
@@ -254,7 +267,7 @@ function HubGroup({
               collapsed={false}
               count={counts[c.to] ?? 0}
               onNavigate={onNavigate}
-              indent
+              child
             />
           ))}
         </div>
@@ -282,7 +295,7 @@ function NavItems({
   // (the /people route itself redirects to the self person page — see PeoplePage).
   const capabilities = useUnitCapabilities();
   return (
-    <nav className="flex flex-col gap-1" aria-label="Primary">
+    <nav className="flex flex-col gap-0.5" aria-label="Primary">
       {primaryNavGroups(flag, capabilities).map((group, gi) => {
         const items = group.items;
         if (items.length === 0) return null;
@@ -296,7 +309,7 @@ function NavItems({
           <Fragment key={group.title ?? `g${gi}`}>
           <div
             className={cn(
-              group.title && !collapsed && "mt-3",
+              group.title && !collapsed && "mt-4",
               collapsed && gi > 0 && "mt-1 border-t border-border pt-1",
             )}
           >
@@ -305,7 +318,7 @@ function NavItems({
                 type="button"
                 onClick={() => onToggleGroup(group.title!)}
                 aria-expanded={open}
-                className="group/h min-h-[44px] min-w-[44px] flex w-full items-center justify-between px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground transition-colors hover:text-foreground"
+                className="nav-heading group/h min-w-[44px] flex w-full items-center justify-between px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground transition-colors hover:text-foreground"
               >
                 {/* Label flush-left to the icon column; the caret is hidden when expanded
                     (revealed on hover) and shown rotated when collapsed, so it's not a
@@ -320,7 +333,7 @@ function NavItems({
               </button>
             )}
             {open && (
-              <div className="flex flex-col gap-1">
+              <div className="flex flex-col gap-0.5">
                 {items.map((item) =>
                   item.hub ? (
                     // A hub is a collapsible sub-menu — one tidy parent row that expands to its
@@ -391,11 +404,11 @@ function FavoriteHubsGroup({ collapsed, onNavigate }: { collapsed: boolean; onNa
     .filter((r): r is { key: string; to: string; label: string } => !!r);
   if (rows.length === 0) return null;
   return (
-    <div className={cn(!collapsed && "mt-3", collapsed && "mt-1 border-t border-border pt-1")}>
+    <div className={cn(!collapsed && "mt-4", collapsed && "mt-1 border-t border-border pt-1")}>
       {!collapsed && (
         <p className="px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-3">Shortcuts</p>
       )}
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-0.5">
         {rows.map((r) => (
           <NavRow key={r.key} item={{ to: r.to, label: r.label, icon: Star }} collapsed={collapsed} count={0} onNavigate={onNavigate} />
         ))}
@@ -424,46 +437,47 @@ function Brand({ collapsed = false, onNavigate }: { collapsed?: boolean; onNavig
   );
 }
 
-/** Pinned sidebar footer: Settings + Help shortcuts and an "Encrypted" reassurance chip. */
+/** Pinned sidebar footer: labelled Settings, Help and Features shortcuts over the encryption note. */
 function NavFooter({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
-  const iconBtn = ({ isActive }: { isActive: boolean }) =>
-    cn(
-      "flex size-11 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg transition-colors",
-      isActive
-        ? "bg-accent text-accent-foreground"
-        : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-    );
+  const { pathname, hash } = useLocation();
+  const onFeatures = pathname === "/settings" && hash === "#features";
+  const items = [
+    { to: "/settings", name: "Settings", label: "Settings", icon: Settings, active: pathname.startsWith("/settings") && !onFeatures },
+    { to: "/help", name: "Help center", label: "Help", icon: BookOpen, active: pathname.startsWith("/help") },
+    { to: "/settings#features", name: "More features", label: "Features", icon: LayoutGrid, active: onFeatures },
+  ];
   return (
-    <div
-      className={cn(
-        "mt-2 border-t border-border pt-2",
-        collapsed ? "flex flex-col items-center gap-1.5" : "flex flex-wrap items-center gap-1.5",
-      )}
-    >
-      <NavLink data-standalone-target to="/settings" title="Settings" aria-label="Settings" className={iconBtn} onClick={navigationClick(onNavigate)}>
-        <Settings className="size-[18px]" />
-      </NavLink>
-      <NavLink data-standalone-target to="/help" title="Help center" aria-label="Help center" className={iconBtn} onClick={navigationClick(onNavigate)}>
-        <BookOpen className="size-[18px]" />
-      </NavLink>
-      <NavLink data-standalone-target to="/settings#features" title="More features" aria-label="More features" className={iconBtn} onClick={navigationClick(onNavigate)}>
-        <LayoutGrid className="size-[18px]" />
-      </NavLink>
-      {/* Push the status chip to the right edge (expanded); in the collapsed rail it just
-          stacks under the utility icons. */}
-      {!collapsed && <span className="flex-1" />}
-      {/* Status chip (not a control) — same teal scale as the active item, so the rail uses
-          one accent at two intensities. */}
+    <div className="mt-2 border-t border-foreground/10 pt-2">
+      <div className={collapsed ? "flex flex-col items-center gap-0.5" : "grid grid-cols-3 gap-1"}>
+        {items.map(({ to, name, label, icon: Icon, active }) => (
+          <Link
+            key={to}
+            data-standalone-target
+            to={to}
+            title={collapsed ? name : undefined}
+            aria-label={name}
+            aria-current={active ? "page" : undefined}
+            onClick={navigationClick(onNavigate)}
+            className={cn(
+              "flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-1 rounded-xl text-xs transition-colors",
+              !collapsed && "py-1.5",
+              active
+                ? "bg-card font-semibold text-primary shadow-card dark:bg-primary/20 dark:shadow-none"
+                : "font-medium text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+            )}
+          >
+            <Icon className="size-[18px]" />
+            {!collapsed && label}
+          </Link>
+        ))}
+      </div>
       <Link
         data-standalone-target
         to="/help/how-encryption-works"
         onClick={navigationClick(onNavigate)}
         title="Encrypted with a key unique to your family. Learn how DossierMD accesses your data."
         aria-label="Encrypted with a key unique to your family. Learn how DossierMD accesses your data."
-        className={cn(
-          "inline-flex items-center gap-1.5 rounded-full bg-accent font-semibold text-primary",
-          collapsed ? "size-9 justify-center" : "px-2.5 py-1 text-[11px]",
-        )}
+        className="mt-1 flex min-h-8 items-center justify-center gap-1.5 rounded-xl text-xs font-medium text-primary transition-colors hover:bg-accent/60"
       >
         <Lock className="size-3.5" />
         {!collapsed && "Encrypted"}

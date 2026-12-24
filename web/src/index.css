@@ -248,6 +248,19 @@
   .high-contrast :focus-visible {
     @apply ring-[3px];
   }
+  /* Menu rows: finger-sized on touch, tighter where there is a mouse. */
+  .nav-row,
+  .nav-heading {
+    min-height: 44px;
+  }
+  @media (pointer: fine) {
+    .nav-row {
+      min-height: 34px;
+    }
+    .nav-heading {
+      min-height: 28px;
+    }
+  }
   .high-contrast * {
     border-color: hsl(var(--border)) !important;
   }
