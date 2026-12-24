@@ -54,9 +54,9 @@ struct ClaimGrantDialog: View {
     @State private var refresh = 0
     @State private var retrySeconds = 0.0
     @State private var login = ""
-    @State private var password = ""
+    @UntilLock private var password = ""
     @StateObject private var ownerCode = SigninLinkState()
-    @State private var code = ""
+    @UntilLock private var code = ""
     @State private var result: ClaimGrantOut?
     @State private var recipient = ""
     @State private var cancelling = false

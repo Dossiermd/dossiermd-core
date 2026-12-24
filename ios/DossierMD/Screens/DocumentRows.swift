@@ -1047,6 +1047,10 @@ extension View {
                 }.padding()
             }
         }
+        // The lock deletes the file, so there is nothing left to save or share.
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged).receive(on: DispatchQueue.main)) { _ in
+            file.wrappedValue = nil
+        }
     }
 }
 

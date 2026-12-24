@@ -77,8 +77,8 @@ func captureWorkout(
             try checkOwner()
             guard OfflinePolicy.isUnreachable(error), queue != nil else { throw error }
             // Known-offline from here, as a quick-log capture does: the next save goes straight to the
-            // queue instead of paying the deadline again. The recovery loop clears it.
-            await MainActor.run { if isCurrent() { OfflineState.shared.markOffline(nil) } }
+            // queue instead of paying the deadline again. The recovery loop clears it. An app lock is not offline.
+            if !isAppLocked(error) { await MainActor.run { if isCurrent() { OfflineState.shared.markOffline(nil) } } }
             return .SAVED_OFFLINE
         }
         try checkOwner()

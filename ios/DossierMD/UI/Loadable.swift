@@ -52,17 +52,24 @@ extension LoadState {
     /// `OfflineFallbackApi`'s own attempt (`OfflinePolicy.vaultAttemptDeadline`) is shorter; this
     /// outer bound is for everything else, and for work that ignores cancellation, which
     /// `withDeadline` abandons rather than awaits.
+    ///
+    /// Behind the app lock (`HiddenShell`) a read waits for the unlock, and one the lock refused is
+    /// read again then: its failure is not an answer for the screen to come back to.
     static func bounded(
         within deadline: TimeInterval = OfflinePolicy.readDeadline,
         _ operation: @escaping () async throws -> T
     ) async -> LoadState<T>? {
         do {
+            try await HiddenShell.awaitShown()
             guard let value = try await OfflinePolicy.withDeadline(deadline, { try await operation() }) else {
                 return Task.isCancelled ? nil : .failed(timedOutMessage)
             }
             return Task.isCancelled ? nil : .loaded(value)
         } catch is CancellationError {
             return nil
+        } catch where isAppLocked(error) {
+            guard await HiddenShell.pauseForLock() else { return nil }
+            return await bounded(within: deadline, operation)
         } catch {
             return Task.isCancelled ? nil : .failed(friendlyError(error))
         }
@@ -116,6 +123,7 @@ private struct RecoveryLoadModifier<T, ID: Equatable>: ViewModifier {
     func body(content: Content) -> some View {
         let key = RecoveryLoadKey(id: id, recoveryVersion: offline.recoveryVersion)
         content.task(id: key) {
+            guard (try? await HiddenShell.awaitShown()) != nil else { return }
             if previousKey?.id != id { state.wrappedValue = .loading }
             previousKey = key
             // nil: the view left (or the key moved on) — keep whatever state we had.
@@ -201,6 +209,7 @@ private struct FeatureLoadModifier<T, ID: Equatable>: ViewModifier {
         let current = suppliedCurrentSession ?? acceptedSession
         let key = FeatureLoadKey(id: id, scope: session?.featureReadKey(flags) ?? "unavailable", recovery: offline.recoveryVersion)
         content.task(id: key) {
+            guard (try? await HiddenShell.awaitShown()) != nil else { return }
             let request = UUID(); ticket = request
             if previousKey?.scope != key.scope || previousKey?.id != id { state.wrappedValue = .loading }
             previousKey = key

@@ -34,8 +34,8 @@ struct ChangePasswordDialog: View {
     @StateObject private var reauth = ReauthPasskeyState()
     @State private var twoFactorEnabled: Bool?
 
-    @State private var current = ""
-    @State private var next = ""
+    @UntilLock private var current = ""
+    @UntilLock private var next = ""
     @State private var error: String?
     @State private var passwordError: String?
     @FocusState private var passwordFocused: Bool
@@ -43,7 +43,7 @@ struct ChangePasswordDialog: View {
     @State private var busy = false
     @StateObject private var retries = AuthRetryState()
     @StateObject private var ownerCode = SigninLinkState()
-    @State private var factorCode = ""
+    @UntilLock private var factorCode = ""
     // A 204: the change is done and nothing here can be sent again. Only signing in again is left.
     @State private var signInAgain = false
     @State private var askSignOut = false
@@ -111,6 +111,8 @@ struct ChangePasswordDialog: View {
             passwordError = nil
             // Unstructured, so dismissing the sheet cannot cancel the change half-way.
             // The repository keeps the session on the change's new pair.
+            // Read once: a lock empties the fields while this runs.
+            let (current, next, code) = (current, next, factorCode)
             Task {
                 do {
                     if VaultCustody.isZeroKnowledgeSession() {
@@ -118,13 +120,13 @@ struct ChangePasswordDialog: View {
                         // rides the finish.
                         let email: String
                         if let known = me?.email { email = known } else { email = try await repo.api.me().email }
-                        let (api, reauth, familyId, code) = (repo.api, reauth, familyId, factorCode)
+                        let (api, reauth, familyId) = (repo.api, reauth, familyId)
                         try await repo.changeOpaquePassword(email: email, current: current, next: next) {
                             try await reauth.secondFactor(api, familyId: familyId, totpCode: code)
                         }
                     } else {
                         let request = ChangePasswordRequest(current_password: current, new_password: next,
-                            totp_code: factorCode.isEmpty ? nil : factorCode)
+                            totp_code: code.isEmpty ? nil : code)
                         try await ownerCode.perform(repo, request) { try await repo.changePassword($0) }
                     }
                     busy = false
@@ -145,7 +147,7 @@ struct ChangePasswordDialog: View {
                         passwordError = issue.message
                         passwordFocused = true
                         passwordAccessibilityFocused = true
-                        UIAccessibility.post(notification: .announcement, argument: issue.message)
+                        announce(issue.message)
                     } else {
                         self.error = changePasswordFailureMessage(error)
                     }
@@ -224,7 +226,7 @@ struct EmailCodeField: View {
     var onIssued: () -> Void = {}
 
     @ObservedObject private var offline = OfflineState.shared
-    @State private var code = ""
+    @UntilLock private var code = ""
     @State private var busy = false
     @State private var error: String?
     @State private var cooldown = false
@@ -302,7 +304,7 @@ struct EmailCodeField: View {
             cooldown = false
         }
         .onChange(of: sent) { _, sent in
-            if sent { UIAccessibility.post(notification: .announcement, argument: "Sent.") }
+            if sent { announce("Sent.") }
         }
     }
 }
@@ -357,13 +359,13 @@ struct ChangeEmailDialog: View {
     @StateObject private var reauth = ReauthPasskeyState()
     @State private var twoFactorEnabled: Bool?
     @State private var email = ""
-    @State private var current = ""
+    @UntilLock private var current = ""
     @State private var error: String?
     @State private var busy = false
     @State private var pending: String?
     @StateObject private var retries = AuthRetryState()
     @StateObject private var ownerCode = SigninLinkState()
-    @State private var factorCode = ""
+    @UntilLock private var factorCode = ""
 
     init(
         repo: DossierMDRepository, unsentWarning: String?, onChanged: @escaping () -> Void,
@@ -609,6 +611,12 @@ struct CloseAccountChoices {
         return false
     }
 
+    /// The unconfirmed request holds the password, so after an app lock the person confirms again.
+    mutating func appLocked() {
+        submitted = nil
+        submittedMembership = nil
+    }
+
     mutating func receivePreview(_ preview: ClosePreviewOut) {
         guard submitted != nil, error != nil, closeMembership(preview) != submittedMembership else { return }
         submitted = nil
@@ -632,10 +640,10 @@ struct CloseAccountDialog: View {
     @State private var preview: LoadState<ClosePreviewOut> = .loading
     @State private var previewRefresh = 0
     @State private var state = CloseAccountChoices()
-    @State private var password = ""
+    @UntilLock private var password = ""
     @StateObject private var ownerCode = SigninLinkState()
     @StateObject private var reauth = ReauthPasskeyState()
-    @State private var totpCode = ""
+    @UntilLock private var totpCode = ""
     @State private var totpStatus: LoadState<TwoFAStatus> = .loading
     @State private var factorInFlight = true
     @State private var factorRefresh = 0
@@ -768,6 +776,8 @@ struct CloseAccountDialog: View {
             // when that write becomes ambiguous too (Android's LaunchedEffect twin).
             if ambiguous, let value = preview.value { state.receivePreview(value) }
         }
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens)
+            .receive(on: DispatchQueue.main)) { _ in state.appLocked() }
     }
 
     @ViewBuilder private var credentials: some View {
@@ -849,11 +859,11 @@ struct DeleteFamilyDialog: View {
     @State private var totpEnabled = false
     /// The 2FA status as read (nil when the read failed), for `passkeyNeededUpFront`.
     @State private var twoFactorEnabled: Bool?
-    @State private var password = ""
+    @UntilLock private var password = ""
     @StateObject private var ownerCode = SigninLinkState()
     @StateObject private var retries = AuthRetryState()
     @StateObject private var reauth = ReauthPasskeyState()
-    @State private var totpCode = ""
+    @UntilLock private var totpCode = ""
     @State private var typed = ""
     @State private var busy = false
     @State private var error: String?

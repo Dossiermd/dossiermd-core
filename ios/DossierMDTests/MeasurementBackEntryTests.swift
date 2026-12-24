@@ -70,7 +70,7 @@ final class MeasurementBackEntryTests: XCTestCase {
         XCTAssertEqual(memory.dayRows[aliceKey]?.first?.outcome, .SYNCED)
         XCTAssertNil(memory.dayRows[CreateSubmitStore.slot(bob, row: "day-sheet")])
         XCTAssertNil(memory.dispositions[CreateSubmitStore.slot(bob)])
-        NotificationCenter.default.post(name: TokenStore.sessionBoundaryChanged, object: nil)
+        NotificationCenter.default.post(name: TokenStore.formBoundaryChanged, object: nil)
         let erased = expectation(description: "boundary erases")
         DispatchQueue.main.async {
             XCTAssertTrue(memory.dayRows.isEmpty)

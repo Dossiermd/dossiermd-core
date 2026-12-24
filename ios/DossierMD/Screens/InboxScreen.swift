@@ -375,7 +375,7 @@ func inboxWriteFailureMessage(_ error: Error) -> String {
 }
 
 private func inboxScopeKey(_ repo: DossierMDRepository, _ session: Session) -> String {
-    "\(ObjectIdentifier(repo))|\(repo.tokens.refreshOwner()?.generation ?? -1)|\(session.featureReadKey)"
+    "\(ObjectIdentifier(repo))|\(repo.tokens.formEpoch())|\(session.featureReadKey)"
 }
 
 /// "Deletes in N days" for an ISO `expires_at`; nil when it won't parse.
@@ -605,6 +605,13 @@ private struct InboxItemContent: View {
                 }
             }
         }
+        // Typed passwords go at the app lock; the rest of the form waits for the unlock.
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens)
+            .receive(on: DispatchQueue.main)) { _ in
+                itemState.passwords = [:]
+                // The lock deleted the opened original: read it again after the unlock.
+                if case .share = itemState.previewLoad, let part = itemState.previewPart { loadPartPreview(part) }
+            }
         .onChange(of: itemState.previewPart) { _, part in
             if part == nil {
                 itemState.previewTask?.cancel()
@@ -1153,7 +1160,7 @@ private struct InboxItemContent: View {
         onSuccess: @escaping @MainActor () -> Void = {}
     ) {
         guard !busy, visible, canEdit(session) else { return }
-        let owner = repo.tokens.refreshOwner()?.generation
+        let owner = repo.tokens.formEpoch()
         busy = true
         error = nil
         Task { @MainActor in
@@ -1164,12 +1171,12 @@ private struct InboxItemContent: View {
             }
             do {
                 try await boundedFormWrite(deadline: deadline, operation)
-                guard visible, repo.tokens.refreshOwner()?.generation == owner else {
+                guard visible, repo.tokens.formEpoch() == owner else {
                     return
                 }
                 onSuccess()
             } catch {
-                guard visible, repo.tokens.refreshOwner()?.generation == owner else {
+                guard visible, repo.tokens.formEpoch() == owner else {
                     return
                 }
                 self.error = inboxWriteFailureMessage(error)
@@ -1191,7 +1198,7 @@ private struct InboxItemContent: View {
         itemState.previewTask?.cancel()
         itemState.previewLoad = .loading
         let fid = session.activeFamilyId
-        let owner = repo.tokens.refreshOwner()?.generation
+        let owner = repo.tokens.formEpoch()
         let generation = LocalPHI.documentsGeneration
         itemState.previewTask = Task { @MainActor in
             let result = await boundedRead(DOCUMENT_PREVIEW_DEADLINE, { [repo, itemId] in
@@ -1199,9 +1206,11 @@ private struct InboxItemContent: View {
                 return try await repo.api.inboxPart(fid, itemId, p.part_id)
             })
             guard session.permitsCurrentRead(currentSession: currentSession), visible, itemState.previewPart?.part_id == p.part_id,
-                  repo.tokens.refreshOwner()?.generation == owner else { return }
+                  repo.tokens.formEpoch() == owner else { return }
             switch result {
             case .loaded(let download):
+                // The app locked meanwhile, so this copy can't be kept: read it again.
+                guard generation == LocalPHI.documentsGeneration else { return loadPartPreview(p) }
                 itemState.previewLoad = prepareInboxPartPreview(p, itemId: itemId, download: download, generation: generation)
             case .failed(let error): itemState.previewLoad = .failed(inboxPreviewFailureMessage(error))
             case .cancelled: break
