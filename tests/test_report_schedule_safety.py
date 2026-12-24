@@ -1,8 +1,7 @@
-"""Schedule creates recover lost passwords; cron sends only committed, current links."""
+"""A create retry keeps its one schedule; cron sends only committed, current links."""
 
 import asyncio
 import datetime
-import threading
 import uuid
 
 import pytest
@@ -15,19 +14,21 @@ from app.models.family import Family, FamilyMember
 from app.models.idempotency import IdempotencyKey
 from app.models.report import ProfileShareLink, ReportSchedule
 from app.security.locks import FamilyKeyChangeRunning
-from app.services import report_schedule, share_link
+from app.services import report_schedule
 from app.services.instance_settings import DEMO_KEY, set_setting
 from app.services.units import ACCESS_PAUSED_STATUS
 from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fixture
     enforced_mode,
     reviewed_template,
 )
+from tests.schedule_helpers import prepare_run, ready_to_send, set_schedule_password
 from tests.test_breakglass import _connect, _register
 from tests.test_share_links import _auth, _ctx
 from tests.test_share_password_email import _run, _schedule
 
 pytestmark = pytest.mark.usefixtures("enforced_mode")
 
+PASSWORD_SET = "Password set. Future links use the new password."  # noqa: S105 — UI copy
 PAUSED = "Set a password to resume sending this schedule."
 
 
@@ -82,7 +83,7 @@ async def test_cron_freezes_connected_families_before_schedule_mutation(client, 
         link = (await session.scalars(select(ProfileShareLink))).one()
         schedule = await session.get(ReportSchedule, uuid.UUID(created["id"]))
         assert link.family_id == uuid.UUID(fid) and link.member_id == uuid.UUID(mid)
-        assert link.password_hash == schedule.password_hash
+        assert link.password_hash is None and link.auth_verifier == schedule.auth_verifier
         assert schedule.last_status == "sent"
         assert schedule.last_run_at is not None
         assert report_schedule._aware(schedule.next_run_at) > report_schedule._aware(
@@ -122,7 +123,7 @@ async def test_cron_continues_after_retryable_family_freeze_timeout(
         assert failed and not session.in_transaction()
     async with db.SessionLocal() as session:
         schedules = list((await session.scalars(select(ReportSchedule))).all())
-        assert sorted(row.last_status for row in schedules) == ["", "sent"]
+        assert sorted(row.last_status for row in schedules) == [PASSWORD_SET, "sent"]
         assert len((await session.scalars(select(ProfileShareLink))).all()) == 1
         # The skipped occurrence remains due and can send on the next sweep.
         assert await report_schedule.send_due_report_schedules(session) == 1
@@ -130,17 +131,16 @@ async def test_cron_continues_after_retryable_family_freeze_timeout(
     assert len(mail.to("recipient@example.com")) == 2
 
 
-@pytest.mark.parametrize("flag", [None, False])
-async def test_old_client_create_is_paused_without_minting_links(client, mail, monkeypatch, flag):
+async def test_a_new_schedule_sends_nothing_before_it_has_a_password(client, mail, monkeypatch):
     monkeypatch.setattr("app.services.email.get_email_sender", lambda: mail)
     token, fid, mid = await _ctx(client, "old-schedule@example.com")
-    created = await _schedule(client, token, fid, mid, shows_password=flag)
+    created = await _schedule(client, token, fid, mid, ready=False)
     assert created["password"] is None
     assert created["password_set"] is False
     assert created["last_status"] == PAUSED
     async with db.SessionLocal() as session:
         row = await session.get(ReportSchedule, uuid.UUID(created["id"]))
-        assert row.password_hash is None
+        assert row.password_hash is None and row.auth_verifier is None
     await mail.flush()
     mail.sent.clear()
     assert await _run(created["id"]) == 0
@@ -175,7 +175,7 @@ async def test_schedule_output_has_one_server_pause_explanation(
 ):
     token, fid, mid = await _ctx(client, "pause-explanation@example.com")
     created = await _schedule(
-        client, token, fid, mid, shows_password=password_set, key="pause-explanation-0001"
+        client, token, fid, mid, ready=password_set, key="pause-explanation-0001"
     )
     async with db.SessionLocal() as session:
         row = await session.get(ReportSchedule, uuid.UUID(created["id"]))
@@ -285,47 +285,28 @@ async def test_failed_create_rolls_back_schedule_reservation(client, monkeypatch
     assert corrected.status_code == 201, corrected.text
 
 
-@pytest.mark.parametrize("flag", [None, True])
-async def test_create_retry_recovers_one_schedule_and_reissues_only_known_passwords(client, flag):
+async def test_a_create_retry_returns_the_same_schedule_and_keeps_its_password(client):
     token, fid, mid = await _ctx(client, "retry-schedule@example.com")
-    created = await _schedule(client, token, fid, mid, shows_password=flag, key="report-retry-0001")
-    body = {
-        "template_id": created["template_id"],
-        "recipient_email": "changed-retry@example.com",
-        "cadence": "weekly",
-        # A changed opt-in on a retry cannot activate a formerly paused schedule.
-        "shows_password": True,
-    }
+    created = await _schedule(client, token, fid, mid, key="report-retry-0001")
+    async with db.SessionLocal() as session:
+        before = (await session.get(ReportSchedule, uuid.UUID(created["id"]))).auth_verifier
     replay = await client.post(
         f"/families/{fid}/report-schedules",
-        json=body,
+        json={
+            "template_id": created["template_id"],
+            "recipient_email": "changed-retry@example.com",
+            "cadence": "weekly",
+        },
         headers={**_auth(token), "Idempotency-Key": "report-retry-0001"},
     )
     assert replay.status_code == 201, replay.text
     replayed = replay.json()
-    assert created["password_set"] is bool(flag)
-    assert replayed["password_set"] is bool(flag)
-    assert replayed["id"] == created["id"]
+    assert replayed["id"] == created["id"] and replayed["password"] is None
+    assert replayed["password_set"] is True
     assert replayed["recipient_email"] == created["recipient_email"]
     async with db.SessionLocal() as session:
-        schedules = (await session.scalars(select(ReportSchedule))).all()
-        assert len(schedules) == 1
-        if flag:
-            assert replayed["password"] and replayed["password"] != created["password"]
-            assert share_link.check_share_password(schedules[0].password_hash, replayed["password"])
-            assert not share_link.check_share_password(
-                schedules[0].password_hash, created["password"]
-            )
-            audit = (
-                await session.scalars(
-                    select(AuditLog).where(AuditLog.action == AuditAction.report_schedule_update)
-                )
-            ).one()
-            assert audit.reason == "Action recorded."
-        else:
-            assert replayed["password"] is None
-            assert replayed["last_status"] == PAUSED
-            assert schedules[0].password_hash is None
+        schedule = (await session.scalars(select(ReportSchedule))).one()
+        assert schedule.auth_verifier == before
 
 
 async def test_deleted_schedule_retry_does_not_create_another(client):
@@ -347,14 +328,14 @@ async def test_deleted_schedule_retry_does_not_create_another(client):
     assert (await client.get(url, headers=_auth(token))).json() == []
 
 
-@pytest.mark.parametrize("change", ["password_hash", "active", "next_run_at"])
+@pytest.mark.parametrize("change", ["auth_verifier", "active", "next_run_at"])
 async def test_cron_refreshes_changes_after_due_query(client, monkeypatch, change):
     token, fid, mid = await _ctx(client, "refresh-schedule@example.com")
     created = await _schedule(client, token, fid, mid)
     await _make_due(created["id"])
-    new_hash = share_link.hash_password("replacement-password")
+    new_verifier = b"\x02" * 32
     values = {
-        "password_hash": new_hash,
+        "auth_verifier": new_verifier,
         "active": False,
         "next_run_at": datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=7),
     }
@@ -381,14 +362,14 @@ async def test_cron_refreshes_changes_after_due_query(client, monkeypatch, chang
 
         monkeypatch.setattr(session, "execute", after_due_query)
         assert await report_schedule.send_due_report_schedules(session) == (
-            change == "password_hash"
+            change == "auth_verifier"
         )
         await session.commit()
     async with db.SessionLocal() as session:
         links = (await session.scalars(select(ProfileShareLink))).all()
-        if change == "password_hash":
+        if change == "auth_verifier":
             assert len(links) == 1
-            assert links[0].password_hash == new_hash
+            assert links[0].auth_verifier == new_verifier
         else:
             assert links == []
 
@@ -473,6 +454,8 @@ async def test_a_refused_address_stops_retrying_and_moves_to_the_next_date(clien
     assert row.last_status == report_schedule.DELIVERY_SKIPPED_STATUS
     _, _, links = await _daily_sweep(created["id"], monkeypatch, now + day, _refused)
     assert len(links) == 3, "a skipped run must not be tried again"
+    # A device seals a new copy for the next date.
+    await prepare_run(client, _auth(token), fid, created["id"])
     # The next date starts a fresh set of attempts, and a delivery clears the count.
     _, row, _ = await _daily_sweep(created["id"], monkeypatch, next_at, _refused)
     assert row.last_status == report_schedule.DELIVERY_RETRY_STATUS and row.delivery_failures == 1
@@ -504,9 +487,9 @@ async def test_editing_a_schedule_gives_its_email_fresh_attempts(client, monkeyp
     url = f"/families/{fid}/report-schedules/{created['id']}"
     if edit == "cadence":
         edited = await client.patch(url, json={"cadence": "monthly"}, headers=_auth(token))
+        assert edited.status_code == 200, edited.text
     else:
-        edited = await client.post(f"{url}/password", headers=_auth(token))
-    assert edited.status_code == 200, edited.text
+        await set_schedule_password(client, _auth(token), fid, created["id"])
     async with db.SessionLocal() as session:
         row = await session.get(ReportSchedule, uuid.UUID(created["id"]))
         assert row.delivery_failures == 0
@@ -678,7 +661,7 @@ async def test_lock_error_rolls_back_one_schedule_and_continues(
         first = await session.get(ReportSchedule, ids[0])
         second = await session.get(ReportSchedule, ids[1])
         assert first.last_status == (
-            "" if stage == "mint" else "Link created; email delivery unconfirmed."
+            PASSWORD_SET if stage == "mint" else "Link created; email delivery unconfirmed."
         )
         assert (first.last_run_at is None) == (stage == "mint")
         assert (
@@ -694,12 +677,12 @@ async def test_lock_error_rolls_back_one_schedule_and_continues(
 @pytest.mark.parametrize("has_password", [True, False])
 async def test_demo_schedule_cron_leaves_everything_unchanged(client, monkeypatch, has_password):
     token, fid, mid = await _ctx(client, "demo-schedule-cron@example.com")
-    created = await _schedule(client, token, fid, mid, shows_password=has_password)
+    created = await _schedule(client, token, fid, mid, ready=has_password)
     await _make_due(created["id"])
     async with db.SessionLocal() as session:
         await set_setting(session, DEMO_KEY, {"family_ids": [fid]})
         row = await session.get(ReportSchedule, uuid.UUID(created["id"]))
-        before = (row.next_run_at, row.last_run_at, row.last_status, row.password_hash, row.active)
+        before = (row.next_run_at, row.last_run_at, row.last_status, row.auth_verifier, row.active)
         await session.commit()
 
     async def no_email(**kwargs):
@@ -720,7 +703,7 @@ async def test_demo_schedule_cron_leaves_everything_unchanged(client, monkeypatc
             row.next_run_at,
             row.last_run_at,
             row.last_status,
-            row.password_hash,
+            row.auth_verifier,
             row.active,
         ) == before
 
@@ -797,79 +780,6 @@ async def test_cut_between_mint_and_dispatch_keeps_its_pause_status(client, monk
         assert (schedule.active, schedule.last_status) == (False, SUBJECT_DELETING_STATUS)
 
 
-async def test_schedule_hashing_runs_off_event_loop(client, monkeypatch):
-    token, fid, mid = await _ctx(client, "thread-schedule@example.com")
-    from app.security import passwords
-
-    loop_thread = threading.get_ident()
-    hasher = passwords.hash_password
-    threads = []
-
-    def off_loop(password):
-        # The shared admitted KDF lane's own worker, never the loop or default pool.
-        assert threading.get_ident() != loop_thread
-        threads.append(threading.current_thread().name)
-        return hasher(password)
-
-    monkeypatch.setattr(passwords, "hash_password", off_loop)
-    created = await _schedule(client, token, fid, mid, key="thread-retry-0001")
-    replaced = await client.post(
-        f"/families/{fid}/report-schedules/{created['id']}/password", headers=_auth(token)
-    )
-    assert replaced.status_code == 200, replaced.text
-    replay = await client.post(
-        f"/families/{fid}/report-schedules",
-        json={
-            "template_id": created["template_id"],
-            "recipient_email": "recipient@example.com",
-            "cadence": "weekly",
-            "shows_password": True,
-        },
-        headers={**_auth(token), "Idempotency-Key": "thread-retry-0001"},
-    )
-    assert replay.status_code == 201, replay.text
-    assert threads and all(name.startswith("security-kdf") for name in threads)
-
-
-async def test_passwords_are_hashed_before_locking_the_schedule(client, monkeypatch):
-    from app.api import reports
-    from app.security import passwords
-
-    token, fid, mid = await _ctx(client, "hash-before-lock@example.com")
-    created = await _schedule(client, token, fid, mid, key="before-lock-0001")
-    hashed = False
-    hasher, lock = passwords.hash_password, reports._locked_schedule
-
-    def hash_first(password):
-        nonlocal hashed
-        result = hasher(password)
-        hashed = True
-        return result
-
-    async def lock_after_hash(*args):
-        assert hashed, "Argon2 must finish before the schedule row lock"
-        return await lock(*args)
-
-    monkeypatch.setattr(passwords, "hash_password", hash_first)
-    monkeypatch.setattr(reports, "_locked_schedule", lock_after_hash)
-    response = await client.post(
-        f"/families/{fid}/report-schedules/{created['id']}/password", headers=_auth(token)
-    )
-    assert response.status_code == 200, response.text
-    hashed = False
-    replay = await client.post(
-        f"/families/{fid}/report-schedules",
-        json={
-            "template_id": created["template_id"],
-            "recipient_email": "recipient@example.com",
-            "cadence": "weekly",
-            "shows_password": True,
-        },
-        headers={**_auth(token), "Idempotency-Key": "before-lock-0001"},
-    )
-    assert replay.status_code == 201, replay.text
-
-
 @pytest.mark.parametrize(
     "recipient,changed",
     [("new-recipient@example.com", True), ("RECIPIENT@EXAMPLE.COM", False), (None, False)],
@@ -880,7 +790,7 @@ async def test_recipient_change_pauses_until_a_new_password(
     token, fid, mid = await _ctx(client, "recipient-change@example.com")
     created = await _schedule(client, token, fid, mid)
     async with db.SessionLocal() as session:
-        original_hash = (await session.get(ReportSchedule, uuid.UUID(created["id"]))).password_hash
+        original = (await session.get(ReportSchedule, uuid.UUID(created["id"]))).auth_verifier
     response = await client.patch(
         f"/families/{fid}/report-schedules/{created['id']}",
         json={"recipient_email": recipient} if recipient else {"cadence": "monthly"},
@@ -892,7 +802,7 @@ async def test_recipient_change_pauses_until_a_new_password(
     assert listed[0]["password_set"] is not changed
     async with db.SessionLocal() as session:
         schedule = await session.get(ReportSchedule, uuid.UUID(created["id"]))
-        assert schedule.password_hash == (None if changed else original_hash)
+        assert schedule.auth_verifier == (None if changed else original)
         assert schedule.last_status == (
             "Recipient changed. Set a new password to resume sending."
             if changed
@@ -913,10 +823,7 @@ async def test_recipient_change_pauses_until_a_new_password(
             assert schedule.last_status == (
                 "Recipient changed. Set a new password to resume sending."
             )
-        response = await client.post(
-            f"/families/{fid}/report-schedules/{created['id']}/password", headers=_auth(token)
-        )
-        assert response.status_code == 200, response.text
+        await ready_to_send(client, _auth(token), fid, created["id"])
         listed = (
             await client.get(f"/families/{fid}/report-schedules", headers=_auth(token))
         ).json()
@@ -1009,24 +916,6 @@ def observe_password_replacement_lock(monkeypatch):
     return install
 
 
-async def test_password_replacement_lock_observer_reaches_the_handler(
-    client, observe_password_replacement_lock
-):
-    token, fid, mid = await _ctx(client, "password-lock-observer@example.com")
-    created = await _schedule(client, token, fid, mid)
-    observed = []
-
-    async def observe(session, family_id):
-        observed.append(family_id)
-
-    observe_password_replacement_lock(observe)
-    response = await client.post(
-        f"/families/{fid}/report-schedules/{created['id']}/password", headers=_auth(token)
-    )
-    assert response.status_code == 200, response.text
-    assert observed == [uuid.UUID(fid)]
-
-
 @pytest.mark.pg
 @pytest.mark.pg_race
 async def test_password_replacement_does_not_wait_for_an_authorized_send(
@@ -1064,14 +953,9 @@ async def test_password_replacement_does_not_wait_for_an_authorized_send(
         try:
             await asyncio.wait_for(sending.wait(), 5)
             # While the send is parked in SMTP the replacement completes without waiting.
-            response = await asyncio.wait_for(
-                pg_client.post(
-                    f"/families/{fid}/report-schedules/{created['id']}/password",
-                    headers=_auth(token),
-                ),
-                5,
+            await asyncio.wait_for(
+                set_schedule_password(pg_client, _auth(token), fid, created["id"]), 5
             )
-            assert response.status_code == 200, response.text
             assert replacing.is_set()
             release.set()
             assert await asyncio.wait_for(task, 5) == 1
@@ -1243,7 +1127,7 @@ async def test_mail_budget_rejection_mints_no_scheduled_link(client, mail, monke
     from fastapi import HTTPException
 
     token, fid, mid = await _ctx(client, "budget-schedule@example.com")
-    created = await _schedule(client, token, fid, mid, shows_password=True)
+    created = await _schedule(client, token, fid, mid)
     monkeypatch.setattr(
         report_schedule,
         "reserve_email",
@@ -1265,7 +1149,7 @@ async def test_throttled_schedule_preserves_weekly_anchor(client, mail, monkeypa
     from fastapi import HTTPException
 
     token, fid, mid = await _ctx(client, "cadence-budget@example.com")
-    created = await _schedule(client, token, fid, mid, shows_password=True)
+    created = await _schedule(client, token, fid, mid)
     anchor = datetime.datetime(2026, 10, 16, 12, tzinfo=datetime.UTC)
     async with db.SessionLocal() as session:
         row = await session.get(ReportSchedule, uuid.UUID(created["id"]))
