@@ -39,14 +39,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** Fallback copy, byte-identical to web RegisterPage / EmailCodeStep. */
 const val SIGNUP_FAILED = "Could not create your account."
 
-/** A code that no longer works because a newer sign-up for the address replaced this one.
- *  TWIN: web pages/RegisterPage.tsx ↔ iOS Screens/SignUpScreen.swift. */
-const val SIGNUP_REPLACED =
-    "A newer sign-up for this address replaced yours, so that code no longer works. Select Create account to get a new code."
-
-/** Shown under the password after a code step refused it. Byte-identical to web. */
-const val SIGNUP_RESTART_HINT = "Choose a different password, then restart signup to get a new code."
-
 /** After the recovery phrase of an account this device could not keep signed in. TWIN: iOS
  *  Screens/SignUpScreen.swift `SIGNUP_SIGN_IN_AFTER`. */
 const val SIGNUP_SIGN_IN_AFTER = "Your account was created. Sign in to continue."
@@ -57,12 +49,10 @@ const val SIGNUP_SIGN_IN_AFTER = "Your account was created. Sign in to continue.
  * `onSubmit` and the form's `onSubmit`) ↔ iOS Screens/SignUpScreen.swift `signUpFailure`.
  */
 internal data class SignUpFailure(
-    /** The form-level line, or null when the failure belongs to a field. */
-    val message: String?,
+    /** The form-level line. */
+    val message: String,
     /** The pending sign-up is spent or no longer this form's: back to the form, keys wiped. */
     val restart: Boolean = false,
-    /** A refused password: shown under the password field. */
-    val passwordIssue: String? = null,
     /** The terms changed since the form loaded them: read them again before another try. */
     val reloadPolicy: Boolean = false,
 )
@@ -80,11 +70,9 @@ internal fun signUpFailure(error: Throwable, atCodeStep: Boolean): SignUpFailure
         ?: return SignUpFailure(if (OfflinePolicy.isUnreachable(error)) CANNOT_REACH else SIGNUP_FAILED)
     val detail = com.dossiermd.data.peekErrorDetail(http)
     val code = com.dossiermd.data.errorDetailCode(http)
-    AuthMessages.passwordPolicyError(error)?.let { return SignUpFailure(null, restart = atCodeStep, passwordIssue = it.message) }
     if (OfflinePolicy.isUnreachable(error)) return SignUpFailure(CANNOT_REACH)
     if (http.code() == 400) when (code) {
         "account_policy_changed" -> return SignUpFailure(detailMessage(detail) ?: SIGNUP_FAILED, restart = atCodeStep, reloadPolicy = true)
-        "password_mismatch" -> return SignUpFailure(SIGNUP_REPLACED, restart = true)
         "signup_unavailable", "email_code_required" -> return SignUpFailure(detailMessage(detail) ?: SIGNUP_FAILED, restart = true)
     }
     if (atCodeStep) return SignUpFailure(codeErrorMessage(error) ?: SIGNUP_FAILED)
@@ -131,7 +119,6 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var passwordIssue by remember { mutableStateOf<String?>(null) }
-    var restartHint by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
     var resent by remember { mutableStateOf(false) }
 
@@ -156,7 +143,6 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
     fun apply(failure: SignUpFailure) {
         if (failure.restart) back()
         if (failure.reloadPolicy) policyRead++
-        failure.passwordIssue?.let { passwordIssue = it; restartHint = vm.signupPending == null && failure.restart }
         error = failure.message
     }
 
@@ -243,7 +229,6 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
                 Text(passwordIssue ?: AuthMessages.PASSWORD_HINT, style = MaterialTheme.typography.bodySmall,
                     color = if (passwordIssue != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                if (restartHint) MutedText(SIGNUP_RESTART_HINT)
                 AcceptanceRow(terms0.age_statement, age, !busy) { age = it }
                 AcceptanceRow(terms0.terms_statement, terms, !busy) { terms = it }
                 AcceptanceRow(terms0.health_consent_statement, health, !busy) { health = it }
@@ -259,16 +244,16 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
                     enabled = ready && !busy && !vm.signupFinishing && retries.canRetry("register", retryNow),
                     onClick = {
                         val accepted = acceptance ?: return@Button
+                        passwordIssue = AuthMessages.newPasswordLengthError(password)
+                        if (passwordIssue != null) return@Button
                         busy = true
                         error = null
-                        passwordIssue = null
                         scope.launch {
                             try {
                                 val started = withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) {
                                     vm.repo.startSignup(email, password, name, space, country, accepted)
                                 } ?: throw java.io.InterruptedIOException("sign-up timed out")
                                 retries.clear("register")
-                                restartHint = false
                                 if (started.needsCode) {
                                     vm.signupPending = started
                                 } else {
@@ -290,7 +275,7 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
                     },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("signup.submit"),
                     shape = RoundedCornerShape(12.dp),
-                ) { Text(retries.label("register", if (restartHint) "Restart signup" else "Create account", retryNow)) }
+                ) { Text(retries.label("register", "Create account", retryNow)) }
             }
         }
         TextButton(enabled = !busy && !vm.signupFinishing, onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Already have an account? Sign in") }

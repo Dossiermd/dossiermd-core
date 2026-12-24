@@ -232,8 +232,6 @@ fun formatAuthRetryDeadline(retry: AuthRetry): String = fmtInstant((retry.deadli
 
 // TWIN: web/src/lib/authMessages.ts ↔ ios/DossierMD/UI/AuthMessages.swift.
 // Copy/interpretation only: the server owns password screening.
-data class PasswordPolicyIssue(val field: String, val message: String)
-
 object AuthMessages {
     // Whole-input, ASCII-only Crockford encoding. Admission codes are never factor codes.
     fun normalizeSigninCode(input: String): String? {
@@ -243,25 +241,10 @@ object AuthMessages {
     }
 
     const val PASSWORD_HINT = "Use at least 12 characters. Several unrelated words work well. Avoid common passwords and personal details."
-    const val PASSWORD_PREDICTABLE_MESSAGE = "Choose a less predictable password. Avoid common passwords, your name, your email address and DossierMD."
     const val PASSWORD_LENGTH_MESSAGE = "Use 12 to 256 characters."
 
-    fun passwordPolicyError(status: Int, detail: Any?): PasswordPolicyIssue? {
-        if (status != 422 || detail !is JSONObject) return null
-        val field = detail.opt("field")
-        val code = detail.opt("code")
-        if (field != "password" && field != "new_password") return null
-        if (code != "password_too_common" && code != "password_contains_context" && code != "password_length") return null
-        return PasswordPolicyIssue(field as String, if (code == "password_length") PASSWORD_LENGTH_MESSAGE else PASSWORD_PREDICTABLE_MESSAGE)
-    }
-
-    // Adapt the HTTP body once; the dialog passes this result to the fallback copy helper.
-    fun passwordPolicyError(error: Throwable): PasswordPolicyIssue? {
-        val http = error as? HttpException ?: return null
-        if (http.code() != 422) return null
-        return runCatching {
-            val body = http.response()?.errorBody()?.string() ?: return null
-            passwordPolicyError(http.code(), JSONObject(body).opt("detail"))
-        }.getOrNull()
-    }
+    /** The length rule for a new password, checked here because the server never sees one. Null
+     *  when it passes. TWIN: web `opaqueAccount.ts` ↔ iOS `RecoveryEscrowScreen.swift`, same name. */
+    fun newPasswordLengthError(password: String): String? =
+        if (password.length in 12..256) null else PASSWORD_LENGTH_MESSAGE
 }

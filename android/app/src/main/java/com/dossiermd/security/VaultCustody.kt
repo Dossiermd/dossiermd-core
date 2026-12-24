@@ -54,7 +54,6 @@ object VaultCustody {
     private const val FLOOR_PREFS_NAME = "dm_tno_key_epoch_floor_v1"
     private const val PREF_HW_BLOB = "hw_sealed_bundles"
     private const val PREF_PINNED_ISSUER = "pinned_issuer_pk"
-    private const val PREF_ZERO_KNOWLEDGE = "zero_knowledge_account"
     private const val PREF_ORIGIN_PIN_PREFIX = "origin_pin:"
     private const val MAX_CLOCK_SKEW_SEC = 900L
     private const val MAX_EPOCH_ROLLBACK_SEC = 3_600L
@@ -136,8 +135,6 @@ object VaultCustody {
     @Volatile
     private var bundledPinsOverrideForTest: Map<String, ServerKeyPin?>? = null
     private var clockSkewSec: Long = 0L
-    @Volatile
-    private var zeroKnowledgeAccount = false
     private val gson = AppGson
     private val rng = SecureRandom()
 
@@ -1034,35 +1031,6 @@ object VaultCustody {
         return entry.copy(text = plain)
     }
 
-    /**
-     * Record that the signed-in account is a password-never-sent one: its session came from the OPAQUE
-     * sign-in or sign-up this app performs, so its password must never be sent to the server.
-     * Kept with the custody prefs: it survives an app lock and is cleared on sign-out ([clearAll]).
-     */
-    fun markZeroKnowledgeAccount(context: Context? = null) {
-        zeroKnowledgeAccount = true
-        if (context == null) return
-        synchronized(ioLock) {
-            runCatching {
-                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit().putBoolean(PREF_ZERO_KNOWLEDGE, true).apply()
-            }
-        }
-    }
-
-    /** Whether the signed-in account is a password-never-sent one ([markZeroKnowledgeAccount]). */
-    fun isZeroKnowledgeAccount(context: Context? = null): Boolean {
-        if (zeroKnowledgeAccount) return true
-        if (context == null) return false
-        val stored = synchronized(ioLock) {
-            runCatching {
-                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(PREF_ZERO_KNOWLEDGE, false)
-            }.getOrDefault(false)
-        }
-        if (stored) zeroKnowledgeAccount = true
-        return stored
-    }
-
     /** Zeroize RAM keys when Biometric App Lock engages (leaves no standing keys in heap). */
     fun lockInMemory() {
         synchronized(lock) {
@@ -1079,9 +1047,7 @@ object VaultCustody {
 
     /** Full sign-out wipe: zeroize RAM + delete Keystore key + clear vault custody prefs. Server-key pins survive logout.
      *  A new sign-in sets [newSignIn]. It keeps the server's epoch and clock offset, just checked:
-     *  storing the new keys needs the offset on a phone with a wrong clock. It keeps the
-     *  password-never-sent mark too: every sign-in sets it, and if this one's credential can't be
-     *  written, the account still on the phone needs it. */
+     *  storing the new keys needs the offset on a phone with a wrong clock. */
     fun clearAll(context: Context? = null, newSignIn: Boolean = false) {
         synchronized(lock) {
             bundles.values.forEach { wipeBundle(it) }
@@ -1097,16 +1063,13 @@ object VaultCustody {
                 clockSkewSec = 0L
             }
         }
-        if (!newSignIn) zeroKnowledgeAccount = false
         if (context != null) {
             synchronized(ioLock) {
                 runCatching {
                     KeyStore.getInstance(KEYSTORE).apply { load(null) }.deleteEntry(HW_KEY_ALIAS)
                 }
                 runCatching {
-                    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear()
-                        .apply { if (newSignIn && zeroKnowledgeAccount) putBoolean(PREF_ZERO_KNOWLEDGE, true) }
-                        .apply()
+                    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
                 }
             }
         }

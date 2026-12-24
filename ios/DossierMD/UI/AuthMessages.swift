@@ -307,12 +307,6 @@ func authHTTPError(_ response: HTTPURLResponse, _ data: Data,
 }
 
 // TWIN: web/src/lib/authMessages.ts ↔ Android ui/AuthMessages.kt.
-// Copy/interpretation only: the server owns password screening.
-struct PasswordPolicyIssue {
-    let field: String
-    let message: String
-}
-
 enum AuthMessages {
     // TWIN: web authMessages.ts / Android AuthMessages.kt; whole-input ASCII only.
     static func normalizeSigninCode(_ input: String) -> String? {
@@ -334,21 +328,5 @@ enum AuthMessages {
     }
 
     static let PASSWORD_HINT = "Use at least 12 characters. Several unrelated words work well. Avoid common passwords and personal details."
-    static let PASSWORD_PREDICTABLE_MESSAGE = "Choose a less predictable password. Avoid common passwords, your name, your email address and DossierMD."
     static let PASSWORD_LENGTH_MESSAGE = "Use 12 to 256 characters."
-
-    static func passwordPolicyError(_ status: Int, _ detail: Any?) -> PasswordPolicyIssue? {
-        guard status == 422, let detail = detail as? [String: Any],
-              let field = detail["field"] as? String, ["password", "new_password"].contains(field),
-              let code = detail["code"] as? String,
-              ["password_too_common", "password_contains_context", "password_length"].contains(code) else { return nil }
-        return PasswordPolicyIssue(field: field, message: code == "password_length" ? PASSWORD_LENGTH_MESSAGE : PASSWORD_PREDICTABLE_MESSAGE)
-    }
-
-    static func passwordPolicyError(_ error: Error) -> PasswordPolicyIssue? {
-        guard let http = error as? ApiError, http.status == 422,
-              let data = http.body.data(using: .utf8),
-              let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        return passwordPolicyError(http.status, body["detail"])
-    }
 }

@@ -38,9 +38,6 @@ interface ApiService {
     @GET("families/{fid}/record-explanations/cache-status")
     suspend fun explanationCacheStatus(@Path("fid") familyId: String, @Query("ids") ids: List<String>): List<CacheStatusOut>
 
-    @POST("auth/login")
-    suspend fun login(@Body body: LoginRequest): LoginResult
-
     @GET("auth/vault-epoch")
     suspend fun vaultEpoch(): VaultEpochOut
 
@@ -1534,13 +1531,6 @@ interface ApiService {
         @Path("tokenId") tokenId: String,
         @Query("days") days: Int = 30,
     ): ApiUsageOut
-
-    // Answers a fresh pair: the change bumps token_version, which kills this device's own tokens
-    // too. Publish it through [DossierMDRepository.changePassword], never discard it. Response<>
-    // because a server from before the pair answers 204 with no body, which a plain TokenPair turned
-    // into a KotlinNullPointerException: the password HAD changed, and the dialog blamed it.
-    @POST("auth/change-password")
-    suspend fun changePassword(@Body body: ChangePasswordRequest): retrofit2.Response<TokenPair>
 
     @POST("auth/change-email")
     suspend fun changeEmail(@Body body: ChangeEmailRequest): retrofit2.Response<ChangeEmailStartOut>

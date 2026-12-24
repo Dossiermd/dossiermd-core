@@ -27,8 +27,6 @@ struct ChangePasswordDialog: View {
     /// Any family of the caller, for the passkey ceremony; the assertion is account-level.
     var familyId: String? = nil
     var me: Me? = nil
-    /// The password changed but this phone's sign-in ended with it: sign out to the sign-in screen.
-    let onSignInAgain: () -> Void
     let onDismiss: () -> Void
 
     @StateObject private var reauth = ReauthPasskeyState()
@@ -42,11 +40,7 @@ struct ChangePasswordDialog: View {
     @AccessibilityFocusState private var passwordAccessibilityFocused: Bool
     @State private var busy = false
     @StateObject private var retries = AuthRetryState()
-    @StateObject private var ownerCode = SigninLinkState()
     @UntilLock private var factorCode = ""
-    // A 204: the change is done and nothing here can be sent again. Only signing in again is left.
-    @State private var signInAgain = false
-    @State private var askSignOut = false
 
     var body: some View {
         let valid = !current.trimmingCharacters(in: .whitespaces).isEmpty && !next.isEmpty
@@ -58,7 +52,6 @@ struct ChangePasswordDialog: View {
                         Field("Authenticator or recovery code (if enabled)", text: $factorCode)
                             .textContentType(.oneTimeCode)
                         ReauthPasskeyNote(reauth: reauth)
-                        SigninCodeEntry(repo: repo, state: ownerCode, disabled: busy)
                         SecureInput("New password", text: $next)
                             .textContentType(.newPassword)
                             .focused($passwordFocused)
@@ -78,34 +71,31 @@ struct ChangePasswordDialog: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    if !signInAgain {
-                        Button("Cancel") { ownerCode.clear(); onDismiss() }
-                    }
+                    Button("Cancel") { onDismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    if signInAgain {
-                        Button("Sign in again") { askSignOut = true }
-                            .fontWeight(.semibold)
-                    } else {
-                        saveButton(valid: valid)
-                    }
+                    saveButton(valid: valid)
                 }
             }
         }
-        // Asks first when entries are waiting to be sent, because signing out deletes them.
-        .signOutConfirm($askSignOut) { onSignInAgain() }
-        .interactiveDismissDisabled(signInAgain)
         .presentationDetents([.medium, .large])
         .task(id: me?.mfa_enrolled == true) {
             if me?.mfa_enrolled == true { twoFactorEnabled = (try? await repo.api.twofaStatus())?.enabled }
         }
         .reauthPasskeyUpFront(reauth, me: me, twoFactorEnabled: twoFactorEnabled)
-        .onDisappear { ownerCode.clear(); current = ""; factorCode = "" }
+        .onDisappear { current = ""; factorCode = "" }
     }
 
     private func saveButton(valid: Bool) -> some View {
         Button(retries.label("password", "Save")) {
-            guard !busy, ownerCode.canSubmit(retries, "password") else { return }
+            guard !busy, retries.canRetry("password") else { return }
+            if let short = newPasswordLengthError(next) {
+                passwordError = short
+                passwordFocused = true
+                passwordAccessibilityFocused = true
+                announce(short)
+                return
+            }
             busy = true
             error = nil
             passwordError = nil
@@ -115,47 +105,27 @@ struct ChangePasswordDialog: View {
             let (current, next, code) = (current, next, factorCode)
             Task {
                 do {
-                    if VaultCustody.isZeroKnowledgeSession() {
-                        // Proven by an exchange on this device; the enrolled factor
-                        // rides the finish.
-                        let email: String
-                        if let known = me?.email { email = known } else { email = try await repo.api.me().email }
-                        let (api, reauth, familyId) = (repo.api, reauth, familyId)
-                        try await repo.changeOpaquePassword(email: email, current: current, next: next) {
-                            try await reauth.secondFactor(api, familyId: familyId, totpCode: code)
-                        }
-                    } else {
-                        let request = ChangePasswordRequest(current_password: current, new_password: next,
-                            totp_code: code.isEmpty ? nil : code)
-                        try await ownerCode.perform(repo, request) { try await repo.changePassword($0) }
+                    // Proven by an exchange on this device; the enrolled factor rides the finish.
+                    let email: String
+                    if let known = me?.email { email = known } else { email = try await repo.api.me().email }
+                    let (api, reauth, familyId) = (repo.api, reauth, familyId)
+                    try await repo.changeOpaquePassword(email: email, current: current, next: next) {
+                        try await reauth.secondFactor(api, familyId: familyId, totpCode: code)
                     }
                     busy = false
                     retries.clear("password")
                     onDismiss()
                 } catch is CancellationError { busy = false; return
-                } catch is PasswordChangedWithoutTokens {
-                    busy = false
-                    retries.clear("password")
-                    error = PASSWORD_CHANGED_SIGN_IN_AGAIN
-                    signInAgain = true
-                    askSignOut = true
                 } catch {
                     busy = false
                     retries.record("password", error)
                     reauth.learn(error)
-                    if let issue = AuthMessages.passwordPolicyError(error) {
-                        passwordError = issue.message
-                        passwordFocused = true
-                        passwordAccessibilityFocused = true
-                        announce(issue.message)
-                    } else {
-                        self.error = changePasswordFailureMessage(error)
-                    }
+                    self.error = changePasswordFailureMessage(error)
                 }
             }
         }
         .fontWeight(.semibold)
-        .disabled(!valid || busy || !ownerCode.canSubmit(retries, "password"))
+        .disabled(!valid || busy || !retries.canRetry("password"))
     }
 }
 
@@ -173,9 +143,6 @@ func outcomeUnknown(_ error: Error) -> Bool {
 /// TWIN: web `PASSWORD_NOT_CHANGED` (shared browserSession.ts) ↔ Android `PASSWORD_NOT_CHANGED`.
 let passwordNotChangedMessage = "Your password wasn't changed. Check your connection and try again."
 
-/// TWIN: Android ui/Screens.kt `PASSWORD_CHANGED_SIGN_IN_AGAIN`.
-let PASSWORD_CHANGED_SIGN_IN_AGAIN = "Your password was changed. Sign in again with your new password."
-
 /// What a failed password change says. "Check your current one" only when
 /// DossierMD refused the change; a lost answer may have changed the password.
 func changePasswordFailureMessage(_ error: Error) -> String {
@@ -183,12 +150,7 @@ func changePasswordFailureMessage(_ error: Error) -> String {
     if let refusal = error as? OpaqueAccount.Refusal { return refusal.message }
     if let refusal = error as? ReauthPasskeyRefusal { return refusal.message }
     if let factor = reauthFactorMessage(error) { return factor }
-    if let issue = AuthMessages.passwordPolicyError(error) { return issue.message }
     if let message = authErrorMessage(error) { return message }
-    // An older server's 204: it changed the password and revoked this phone's tokens.
-    if error is PasswordChangedWithoutTokens {
-        return PASSWORD_CHANGED_SIGN_IN_AGAIN
-    }
     if outcomeUnknown(error) {
         return "We couldn't confirm the change. If you get signed out, sign in with your new password; " +
             "otherwise try again."
@@ -448,14 +410,11 @@ struct ChangeEmailDialog: View {
                                         sending.passkey_assertion = proof?.assertion
                                         return try await ownerCode.perform(repo, sending) { body in
                                             try await boundedFormWrite {
-                                                // A login whose password is never sent proves it and
-                                                // rebuilds its record under the new address here.
-                                                if VaultCustody.isZeroKnowledgeSession() {
-                                                    let current: String
-                                                    if let known = me?.email { current = known } else { current = try await repo.api.me().email }
-                                                    return try await repo.opaqueEmailChange(email: current, body)
-                                                }
-                                                return try await repo.api.changeEmail(body)
+                                                // Proves the password and rebuilds the login's record
+                                                // under the new address on this device.
+                                                let current: String
+                                                if let known = me?.email { current = known } else { current = try await repo.api.me().email }
+                                                return try await repo.opaqueEmailChange(email: current, body)
                                             }
                                         }
                                     }

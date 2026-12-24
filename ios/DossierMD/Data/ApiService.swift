@@ -103,14 +103,6 @@ enum ApiError: Error, LocalizedError {
     var errorDescription: String? { detail ?? "HTTP \(status)" }
 }
 
-/// `ApiService.changePassword` was answered 204: a self-hosted DossierMD that predates the pair.
-/// It sends 204 only AFTER changing the password and revoking this
-/// phone's tokens, so the change took and the user must sign in again with the new password.
-/// Its own error because every other failure means the outcome is unknown or the change was
-/// refused, and "changed" read off the wrong one sends the user to sign in with a password that
-/// never took.
-struct PasswordChangedWithoutTokens: Error {}
-
 /// Pull the FastAPI `{"detail": "..."}` message out of an HTTP error response, if present.
 func httpDetail(_ e: ApiError) -> String? {
     guard case .http(_, let raw, _, _, _) = e.httpError, let data = raw.data(using: .utf8) else { return nil }
@@ -700,20 +692,17 @@ class ApiService: @unchecked Sendable {
         }
     }
 
-    /// Encodes a JSON body. A session opened by OPAQUE never sends the account password
-    /// (`AccountPasswordBody`): the password runs an OPAQUE exchange with
+    /// Encodes a JSON body. The account password is never sent (`AccountPasswordBody`): the password runs an OPAQUE exchange with
     /// `POST /auth/opaque/reauth/start` on this device and the body carries the proof
     /// (`opaque_ceremony_id` + `opaque_ke3`) where the password was, the field sent empty or left
     /// out. A wrong password is found here and reads as the server's own 400. Nothing protected is
-    /// sent for the legacy password and email changes (the forms run `changeOpaquePassword` /
+    /// sent for an email change that still carries the password (the form runs
     /// `opaqueEmailChange`) or a Secret Key account, which the app cannot ask for mid-form yet.
     /// TWIN: Android data/Network.kt `OpaquePasswordProofInterceptor` ↔ web lib/opaqueAccount.ts
     /// `passwordProofFields`.
     private func encodeBody<B: Encodable>(_ body: B) async throws -> Data {
         let encoded = try encoder.encode(body)
-        guard let carrier = body as? AccountPasswordBody, let password = carrier.accountPassword, !password.isEmpty,
-              VaultCustody.isZeroKnowledgeSession() else { return encoded }
-        if carrier is ChangePasswordRequest { throw OpaqueAccount.Refusal(message: OpaqueAccount.passwordChangeNotPrepared) }
+        guard let carrier = body as? AccountPasswordBody, let password = carrier.accountPassword, !password.isEmpty else { return encoded }
         if carrier is ChangeEmailRequest { throw OpaqueAccount.Refusal(message: OpaqueAccount.emailChangeNotPrepared) }
         let keys = try await vaultKeys()
         if keys.has_secret_key { throw OpaqueAccount.Refusal(message: OpaqueAccount.secretKeyUnavailable) }
@@ -2242,21 +2231,6 @@ class ApiService: @unchecked Sendable {
     }
 
     // Account / password.
-
-    /// The pair the server minted for THIS session; the caller must save it.
-    /// The change bumps `token_version`, revoking every token the phone holds: kept, the old pair's
-    /// next 401 refreshed into a JSON refusal, and that rejection signs the user out and wipes the
-    /// offline vault and the unsent queue. Deliberately not `@discardableResult` — dropping the
-    /// pair IS that bug. A server that predates the pair answers 204 after the password has
-    /// changed: that throws `PasswordChangedWithoutTokens`. Any other 2xx that is not the pair
-    /// throws `DecodingError`, and it is NOT a change: a reverse-proxy auth gate's 200 sign-in
-    /// page is one, and the POST never reached DossierMD.
-    func changePassword(_ body: ChangePasswordRequest) async throws -> TokenPair {
-        let encoded = try await encodeBody(body)
-        let (data, response) = try await execute(makeRequest("POST", "auth/change-password", query: [], bodyData: encoded, contentType: "application/json", headers: [:]))
-        if response.statusCode == 204 { throw PasswordChangedWithoutTokens() }
-        return try decodeBody(data)
-    }
 
     func changeEmail(_ body: ChangeEmailRequest) async throws -> ChangeEmailStartOut? {
         let encoded = try await encodeBody(body)

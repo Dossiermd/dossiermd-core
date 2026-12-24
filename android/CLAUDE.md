@@ -637,17 +637,15 @@ Code: `security/VaultCustody.kt`, `security/TnoCrypto.kt`, the sign-in block of
   `VaultUnlockFailedException` (`VAULT_UNLOCK_FAILED`, the same string on iOS and web);
   `signInKeyFailure` sends the second step back to the password form. Never `runCatching` an
   unlock. The second step's unlock key lives five minutes (`PENDING_TWOFA_TTL_MS`).
-- **The account password is never sent.** A session opened by the OPAQUE sign-in or sign-up is
-  marked (`VaultCustody.markZeroKnowledgeAccount`, cleared by `clearAll`). Then
-  `OpaquePasswordProofInterceptor` (`data/Network.kt`, the first interceptor) turns any request
-  whose JSON carries `password` / `current_password` / `new_password` into the web's proof: it
+- **The account password is never sent.** `OpaquePasswordProofInterceptor` (`data/Network.kt`, the first interceptor) turns any request
+  whose JSON carries `password` / `current_password` into the web's proof: it
   runs `POST /auth/opaque/reauth/start` with the typed password on this device
   (`security/OpaqueAccount.kt` `reauthProof`) and sends `opaque_ceremony_id` + `opaque_ke3` with
   the password field emptied (dropped for `/auth/step-up` and the held-reset cancel). A wrong
   password is caught on the device and answers as the server's 400 "current password is
   incorrect". Change password (`repo.changeOpaquePassword`, `/auth/opaque/change-password/*`)
   and change email (`repo.opaqueEmailChange`, with `opaque_rebind`) have their own flows; the
-  interceptor refuses their legacy bodies. An account with a Secret Key is refused with
+  interceptor refuses an email change that still carries the password. An account with a Secret Key is refused with
   `SECRET_KEY_UNAVAILABLE` (the app cannot ask for it yet). A new password-bearing request needs no
   registration: the interceptor reads the body.
 - **Sign-up** is `ui/SignUpScreen.kt` (twin: web `pages/RegisterPage.tsx`, iOS
@@ -684,7 +682,7 @@ Code: `security/VaultCustody.kt`, `security/TnoCrypto.kt`, the sign-in block of
   day's WHOLE sealed prose (`sealDictatedNotes`: a live read of the day, opened, the note added),
   because the server replaces sealed prose; with no key or an unreadable day it is refused.
 - **Tests sign in through `ui/OpaqueSignInFixture.kt`** (`FakeApi.onOpaqueSignIn`, a real OPAQUE
-  responder). The app never posts to the legacy `auth/login`; a fixture that stubs it signs nobody in.
+  responder). A fixture that stubs `auth/login` signs nobody in.
   A test that sets `vm.twofaChallenge` itself must also leave what the password step leaves (a
   confirmed pin and `VaultCustody.stashPendingTwofaMuk`), or the second step sends nothing. The
   password round stretches a key in real time: wait for the saved tokens on an unscaled clock

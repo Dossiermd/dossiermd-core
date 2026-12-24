@@ -23,9 +23,7 @@ protocol OwnerAdmissionRequest {
     var preauth_nonce: String? { get set }
     var attempt_grant: String? { get set }
 }
-extension LoginRequest: OwnerAdmissionRequest {}
 extension OpaqueLoginStartIn: OwnerAdmissionRequest {}
-extension ChangePasswordRequest: OwnerAdmissionRequest {}
 extension ChangeEmailRequest: OwnerAdmissionRequest {}
 extension TwoFAEnableRequest: OwnerAdmissionRequest {}
 extension TwoFACodeRequest: OwnerAdmissionRequest {}

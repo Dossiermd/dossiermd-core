@@ -8,69 +8,6 @@ import Foundation
 // strings (the API's format); nullable where the server may omit them. Property names
 // are the JSON keys verbatim (snake_case, no CodingKeys) — see ios/PORTING.md "DTOs".
 
-// TWIN: Android data/ApiModels.kt PasswordPolicyErrorOut; every OpenAPI 422 alternative.
-struct PasswordPolicyDetail: Codable, Hashable {
-    var code: String
-    var field: String
-    var message: String
-}
-
-struct AccountPolicyChangedDetail: Codable, Hashable {
-    var code: String
-    var message: String
-}
-
-struct ValidationIssue: Codable, Hashable {
-    var loc: [JSONValue]
-    var msg: String
-    var type: String
-    var ctx: [String: JSONValue]?
-}
-
-enum PasswordPolicyErrorDetail: Codable, Hashable {
-    case policy(PasswordPolicyDetail)
-    case accountPolicy(AccountPolicyChangedDetail)
-    case message(String)
-    case validation([ValidationIssue])
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        if let issues = try? container.decode([ValidationIssue].self) {
-            self = .validation(issues)
-        } else if let message = try? container.decode(String.self) {
-            self = .message(message)
-        } else {
-            let detail = try container.decode(AccountPolicyChangedDetail.self)
-            if ["password_too_common", "password_contains_context", "password_length"].contains(detail.code) {
-                self = .policy(try container.decode(PasswordPolicyDetail.self))
-            } else {
-                self = .accountPolicy(detail)
-            }
-        }
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.singleValueContainer()
-        switch self {
-        case .policy(let value): try container.encode(value)
-        case .accountPolicy(let value): try container.encode(value)
-        case .message(let value): try container.encode(value)
-        case .validation(let issues): try container.encode(issues)
-        }
-    }
-}
-
-struct PasswordPolicyErrorOut: Codable, Hashable {
-    var detail: PasswordPolicyErrorDetail
-}
-
-struct LoginRequest: Codable, Hashable {
-    var email: String
-    var password: String
-    var preauth_nonce: String? = nil
-    var attempt_grant: String? = nil
-}
-
 // TWIN: Android TokenPair/LoginResult validation in data/NativeCredentials.kt.
 // Auth defaults cover absent/null fields only; malformed types must remain decoding errors.
 @propertyWrapper
@@ -192,31 +129,6 @@ struct TwofaChallengeOut: Codable, Hashable {
     var totp_required: Bool? = nil
 }
 
-struct NativeRegisterResponse: Codable, Hashable {
-    var access_token: String
-    var idle_expires_at: String
-    var recovery_code: String
-    var recovery_message: String
-    var refresh_generation: Int64
-    var refresh_token: String
-    var session_expires_at: String
-    var session_id: String
-    var token_type: String? = nil
-    var transport: String? = nil
-}
-
-struct BrowserRegisterResponse: Codable, Hashable {
-    var access_token: String
-    var idle_expires_at: String
-    var recovery_code: String
-    var recovery_message: String
-    var refresh_generation: Int64
-    var session_expires_at: String
-    var session_id: String
-    var token_type: String? = nil
-    var transport: String? = nil
-}
-
 struct NativeInvitationAcceptedOut: Codable, Hashable {
     var access_token: String
     var idle_expires_at: String
@@ -270,35 +182,6 @@ struct BrowserInvitationGraduatedOut: Codable, Hashable {
 struct EmailNonIssuingOut: Codable, Hashable {
     var email: String
     var purpose: String
-}
-
-struct NativeSignupLinkOut: Codable, Hashable {
-    var access_token: String
-    var email: String
-    var idle_expires_at: String
-    var purpose: String? = nil
-    var recovery_code: String
-    var recovery_message: String
-    var refresh_generation: Int64
-    var refresh_token: String
-    var session_expires_at: String
-    var session_id: String
-    var token_type: String? = nil
-    var transport: String? = nil
-}
-
-struct BrowserSignupLinkOut: Codable, Hashable {
-    var access_token: String
-    var email: String
-    var idle_expires_at: String
-    var purpose: String? = nil
-    var recovery_code: String
-    var recovery_message: String
-    var refresh_generation: Int64
-    var session_expires_at: String
-    var session_id: String
-    var token_type: String? = nil
-    var transport: String? = nil
 }
 
 /// Login outcome: tokens when no 2FA, else `totp_required` + a `challenge` for the OTP step.
@@ -950,15 +833,6 @@ struct InvitationCreate: Codable, Hashable {
     @DefaultEmptyString var role: String = "member"
     var member_id: String?
     var name: String?
-}
-
-struct ChangePasswordRequest: Codable, Hashable {
-    var current_password: String
-    var new_password: String
-    var preauth_nonce: String? = nil
-    var attempt_grant: String? = nil
-    var totp_code: String? = nil
-    var change_id: String? = nil
 }
 
 struct ChangeEmailRequest: Codable, Hashable {
@@ -1688,7 +1562,7 @@ struct AccountPolicyOut: Codable, Hashable {
 // MARK: - Accounts opened by OPAQUE never send the account password
 
 /// A request body that can carry the ACCOUNT password (never a document, share-link or LibreView
-/// one). From a password-never-sent session `ApiService.encodeBody` turns that password into its
+/// one). `ApiService.encodeBody` turns that password into its
 /// proof on the device (`OpaqueAccount.reauthProof`), so no form sends it.
 protocol AccountPasswordBody {
     var accountPassword: String? { get }
@@ -1700,7 +1574,6 @@ extension AccountPasswordBody {
     var omitsPasswordBesideProof: Bool { false }
 }
 
-extension LoginRequest: AccountPasswordBody { var accountPassword: String? { password } }
 extension TwoFACodeRequest: AccountPasswordBody { var accountPassword: String? { current_password } }
 extension TwoFAEnableRequest: AccountPasswordBody { var accountPassword: String? { current_password } }
 extension TwoFASetupRequest: AccountPasswordBody { var accountPassword: String? { current_password } }
@@ -1708,7 +1581,6 @@ extension ApiTokenCreate: AccountPasswordBody { var accountPassword: String? { c
 extension CloseAccountRequest: AccountPasswordBody { var accountPassword: String? { password } }
 extension LeaveFamilyRequest: AccountPasswordBody { var accountPassword: String? { password } }
 extension FamilyEraseRequest: AccountPasswordBody { var accountPassword: String? { password } }
-extension ChangePasswordRequest: AccountPasswordBody { var accountPassword: String? { current_password } }
 extension ChangeEmailRequest: AccountPasswordBody { var accountPassword: String? { current_password } }
 extension RecoveryReissueRequest: AccountPasswordBody { var accountPassword: String? { password } }
 extension MoveOutRequest: AccountPasswordBody { var accountPassword: String? { password } }

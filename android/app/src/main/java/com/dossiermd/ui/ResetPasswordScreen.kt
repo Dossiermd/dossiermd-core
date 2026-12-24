@@ -63,8 +63,6 @@ internal const val RESET_HELD_TITLE = "Your password hasn't changed yet"
 internal const val RESET_HELD_CANCEL = "We've emailed you about this. If you didn't ask for it, use the link in that email to cancel it."
 internal const val RESET_OUTCOME_UNKNOWN =
     "We couldn't confirm the reset. It may already be waiting: check your email for the date it takes effect. Until then your current password works. If no email arrives, request a new link."
-/** A login from before the app's kind of password: only the web page can reset it. */
-internal const val RESET_OPEN_IN_BROWSER = "If you've only just asked for this link, open it in your browser instead. This server may need it opened there."
 /** The way back to a waiting recovery starts on the sign-in screen, which a signed-in app hides. */
 internal const val RESET_RECOVERY_SIGNED_IN =
     "To finish the recovery on this device, sign out, then choose Continue the recovery on the sign-in screen."
@@ -95,7 +93,6 @@ internal class ResetLink(val token: String, val env: ApiEnv?) {
     var noPhrase by mutableStateOf(false)
     var busy by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
-    var openInBrowser by mutableStateOf(false)
     var done by mutableStateOf<ResetDone?>(null)
     var recovering by mutableStateOf(false)
     /** Why starting the 72-hour recovery with this link failed, and whether it needs a new link. */
@@ -203,14 +200,10 @@ private fun restartReset(link: ResetLink, message: String?) {
 // Both steps run in the view model's scope: turning the phone must not drop an answer.
 private fun beginReset(vm: MainViewModel, link: ResetLink) {
     if (link.busy || !link.retries.canRetry("start")) return
-    if (link.password.length < 12 || link.password.length > 256) {
-        link.passwordError = AuthMessages.PASSWORD_LENGTH_MESSAGE
-        return
-    }
+    link.passwordError = AuthMessages.newPasswordLengthError(link.password)
+    if (link.passwordError != null) return
     link.busy = true
     link.error = null
-    link.openInBrowser = false
-    link.passwordError = null
     val email = link.email
     val newPassword = link.password
     vm.viewModelScope.launch {
@@ -229,20 +222,10 @@ private fun beginReset(vm: MainViewModel, link: ResetLink) {
         } catch (e: Exception) {
             if (link.retries.record("start", e)) return@launch
             link.error = resetErrorMessage(e, RECOVERY_NO_ANSWER)
-            if (resetRefusalCode(e) == "reset_unavailable") link.openInBrowser = needsBrowserReset(vm)
         } finally {
             link.busy = false
         }
     }
-}
-
-/** Whether this server still has logins that only its web page can reset (`tno_mode` compat). */
-private suspend fun needsBrowserReset(vm: MainViewModel): Boolean = try {
-    vm.repo.rawApi.vaultEpoch().tno_mode == "compat"
-} catch (e: CancellationException) {
-    throw e
-} catch (_: Exception) {
-    false
 }
 
 private fun finishReset(vm: MainViewModel, link: ResetLink, current: OpaqueResetCeremony) {
@@ -343,7 +326,6 @@ internal fun ResetPasswordScreen(vm: MainViewModel, link: ResetLink, onClose: ()
                 WriteError(link.passwordError)
                 MutedText(RECOVERY_PASSWORD_NOT_SENT)
                 WriteError(retries.message("start", retryNow) ?: link.error)
-                if (link.openInBrowser) MutedText(RESET_OPEN_IN_BROWSER)
                 Button(
                     enabled = !link.busy && link.email.isNotBlank() && link.password.isNotEmpty() && retries.canRetry("start", retryNow),
                     onClick = { beginReset(vm, link) },

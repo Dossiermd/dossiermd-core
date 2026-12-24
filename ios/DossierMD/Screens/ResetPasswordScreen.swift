@@ -20,8 +20,6 @@ let RESET_HELD_CANCEL = "We've emailed you about this. If you didn't ask for it,
 let RESET_OUTCOME_UNKNOWN =
     "We couldn't confirm the reset. It may already be waiting: check your email for the date it takes effect. Until then your current password works. If no email arrives, request a new link."
 let RESET_NO_ANSWER = "DossierMD didn't answer. Nothing was changed. Try again."
-/// A login from before the app's kind of password: only the web page can reset it.
-let RESET_OPEN_IN_BROWSER = "If you've only just asked for this link, open it in your browser instead. This server may need it opened there."
 /// The way back to a waiting recovery starts on the sign-in screen, which a signed-in app hides.
 let RESET_RECOVERY_SIGNED_IN =
     "To finish the recovery on this device, sign out, then choose Continue the recovery on the sign-in screen."
@@ -138,7 +136,6 @@ struct ResetPasswordScreen: View {
     @State private var noPhrase = false
     @State private var busy = false
     @State private var error: String?
-    @State private var openInBrowser = false
     @State private var outcome: Outcome?
     @State private var recovering = false
     @State private var pendingPin: VaultCustody.ServerPinStatus?
@@ -223,7 +220,6 @@ struct ResetPasswordScreen: View {
             MutedText("Your new password is used on this device only. It is not sent to us.")
             AuthRetryNotice(state: retry, action: "start")
             if !retry.showsRetry("start"), let error { WriteErrorText(message: error) }
-            if openInBrowser { MutedText(RESET_OPEN_IN_BROWSER) }
             Button { begin() } label: {
                 Text(busy ? "Checking…" : retry.label("start", "Continue")).frame(maxWidth: .infinity)
             }
@@ -294,7 +290,6 @@ struct ResetPasswordScreen: View {
         busy = true
         PendingReset.shared.started = true
         error = nil
-        openInBrowser = false
         passwordError = nil
         let newPassword = password, address = email, token = link.token
         Task { @MainActor in
@@ -321,10 +316,6 @@ struct ResetPasswordScreen: View {
             } catch {
                 if retry.record("start", error) { return }
                 self.error = resetErrorMessage(error, unknown: RESET_NO_ANSWER)
-                // A server that still has logins only its web page can reset (`tno_mode` compat).
-                if (error as? ApiError)?.structuredDetail?["code"] as? String == "reset_unavailable" {
-                    openInBrowser = (try? await vm.repo.rawApi.vaultEpoch().tno_mode) == "compat"
-                }
             }
         }
     }

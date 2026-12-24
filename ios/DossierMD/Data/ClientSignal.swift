@@ -167,14 +167,13 @@ struct ServerNeedsNewerAppError: LocalizedError, Equatable {
 
 /// The server's sign-in mode as this build understands it.
 enum TnoMode: Equatable {
-    case compat, enforce, updateRequired
+    case enforce, updateRequired
 }
 
-/// Anything but the exact strings "compat" / "enforce" (unknown, blank, missing, not a string)
+/// Anything but the exact string "enforce" (unknown, blank, missing, not a string)
 /// is `.updateRequired`: a mode this build does not know is never treated as an older one.
 func tnoModeOf(_ value: Any?) -> TnoMode {
     switch value as? String {
-    case "compat": return .compat
     case "enforce": return .enforce
     default: return .updateRequired
     }

@@ -264,7 +264,7 @@ struct RepositoryError: Error, LocalizedError {
     var errorDescription: String? { message }
 }
 
-/// "compat" and "enforce" pass; anything else (a `tno_mode` this build does not know, blank or
+/// "enforce" passes; anything else (a `tno_mode` this build does not know, blank or
 /// missing) raises ``ClientUpgradeState`` and refuses with `SERVER_NEEDS_NEWER_APP`. Guessing a
 /// mode could send a credential the wrong way, so the ceremony stops before anything is sent.
 /// TWIN: Android `requireKnownTnoMode` (data/DossierMDRepository.kt), ADR-0062.
@@ -636,7 +636,7 @@ final class DossierMDRepository: @unchecked Sendable {
         // TWIN: Android `finishSignup`.
         var mine: Int?
         do {
-            let saved = try saveSignIn(pair, login: login)
+            let saved = try tokens.save(pair, login: login)
             mine = saved
             let epochOut = try? await rawApi.vaultEpoch()
             let epoch = epochOut.flatMap { VaultCustody.parseEpochDict($0.epoch) }
@@ -699,13 +699,6 @@ final class DossierMDRepository: @unchecked Sendable {
     /// KE2 of tests/fixtures/tno_crypto_vectors_v1.json. Compiled out of release builds.
     static var opaqueLoginRandomnessForTest: (blind: TnoCrypto.BigUInt, nonce: Data, ephPriv: TnoCrypto.BigUInt)?
     #endif
-
-    /// Every sign-in and sign-up is saved here. Its password must never be sent, and that is
-    /// recorded first, so no saved session is ever without the mark. TWIN: Android `saveSignIn`.
-    private func saveSignIn(_ pair: TokenPair, login: Int) throws -> Int {
-        VaultCustody.markZeroKnowledgeSession()
-        return try tokens.save(pair, login: login)
-    }
 
     /// Fetch and unlock this login's key bundle. A failure is thrown, not swallowed: the session
     /// would otherwise open with every family request locked and nothing saying why. `login` is the
@@ -979,7 +972,7 @@ final class DossierMDRepository: @unchecked Sendable {
             VaultCustody.stashPendingTwofaMuk(fin.muk, challenge: challenge)
             return .passkey(challenge: challenge)
         }
-        try await unlockVault(muk: fin.muk, login: saveSignIn(r.tokenPair(), login: login))
+        try await unlockVault(muk: fin.muk, login: tokens.save(r.tokenPair(), login: login))
         return .ok(session: try await loadSession())
     }
 
@@ -989,7 +982,7 @@ final class DossierMDRepository: @unchecked Sendable {
         guard let pendingMuk = VaultCustody.consumePendingTwofaMuk(challenge: challenge) else {
             throw VaultUnlockError(underlying: nil)
         }
-        try await unlockVault(muk: pendingMuk, login: saveSignIn(pair, login: login))
+        try await unlockVault(muk: pendingMuk, login: tokens.save(pair, login: login))
     }
 
     /// Second login step: exchange the challenge + an OTP/recovery code for a session.
@@ -1370,35 +1363,6 @@ final class DossierMDRepository: @unchecked Sendable {
         return true
     }
 
-
-    /// Change the password and keep this session on the pair the change minted.
-    ///
-    /// The change bumps `token_version`, so from the moment it commits any request still in flight
-    /// under the old access token gets a JSON 401 and its refresh is refused `revoked`. The fence
-    /// ([TokenStore.beginCredentialChange]) holds that refusal back until the pair is published, so
-    /// it cannot sign the user out and wipe the vault and the unsent queue first; the request fails
-    /// as unreachable instead. A change that published nothing (refused, lost, timed out) applies
-    /// the held refusal on the way out. Bounded as a form write: a stalled answer throws
-    /// `URLError(.timedOut)`, an unknown outcome. `deadline` is a test seam. The change runs in its
-    /// own task: a dismissed sheet must not cancel it half-way.
-    ///
-    /// One change at a time: the fence holds one slot per login, and the dialog can be dismissed and
-    /// reopened while a change is still on the wire. A second change reset the first's fence and,
-    /// failing, applied a refusal the first's pair was about to make stale, wiping the session and its
-    /// unsent work. Each change now waits for the one before it to end (bounded by its deadline).
-    /// Twin: Android `DossierMDRepository.changePassword` / `changePasswordLock`.
-    func changePassword(_ body: ChangePasswordRequest, deadline: TimeInterval = OfflinePolicy.formWriteDeadline) async throws {
-        try await runCredentialChange { [self] in
-            // An earlier change with no known outcome first: a second one would replace its ID.
-            guard await settlePendingChange() else { throw URLError(.notConnectedToInternet) }
-            try await sendPasswordChange(deadline: deadline) { [api] id in
-                var sent = body
-                sent.change_id = id
-                return try await api.changePassword(sent)
-            }
-        }
-    }
-
     /// The committing strict-mode change. Tokens in its answer go through the same fence as a password
     /// change's pair, so an app lock stays on. A new Secret Key goes through ``activateSecretKey``.
     /// Twin: Android `DossierMDRepository.setStrictTno`.
@@ -1421,31 +1385,41 @@ final class DossierMDRepository: @unchecked Sendable {
     /// on this device proves `current`, the record is rebuilt for `next` and the SAME keys are
     /// wrapped again (`OpaqueAccount.changePasswordFinish`); neither password leaves the device.
     /// `secondFactor` gives the enrolled factor right before the finish, which answers with this
-    /// device's replacement pair (published through the fence, as `changePassword`). A
+    /// device's replacement pair (published through the fence, see `sendPasswordChange`). A
     /// `stale_credential_version` refusal runs the exchange once more. Afterwards the vault is
     /// opened again with the new wraps; a failure there leaves the unlock prompt, never an error.
     /// TWIN: Android DossierMDRepository.changeOpaquePassword ↔ web lib/opaqueAccount.ts `changeOpaquePassword`.
     func changeOpaquePassword(
-        email: String, current: String, next: String,
+        email: String, current: String, next: String, deadline: TimeInterval = OfflinePolicy.formWriteDeadline,
         secondFactor: @escaping @Sendable () async throws -> SecondFactor
     ) async throws {
         try await runCredentialChange { [self] in
             // An earlier change with no known outcome first: a second one would replace its ID.
             guard await settlePendingChange() else { throw URLError(.notConnectedToInternet) }
             do {
-                try await changeOpaquePasswordNow(email: email, current: current, next: next, secondFactor: secondFactor)
+                try await changeOpaquePasswordNow(email: email, current: current, next: next, deadline: deadline, secondFactor: secondFactor)
             } catch let error as ApiError {
                 guard case .http(409, _, _, _, _) = error, errorDetailCode(error) == "stale_credential_version" else { throw error }
-                try await changeOpaquePasswordNow(email: email, current: current, next: next, secondFactor: secondFactor)
+                try await changeOpaquePasswordNow(email: email, current: current, next: next, deadline: deadline, secondFactor: secondFactor)
             }
         }
     }
 
+    private typealias PreparedPasswordChange = (VaultKeysOut, OpaqueChangePasswordFinishIn, OpaqueAccount.Credential)
+
+    #if DEBUG
+    /// Test seam: a change already built, for the tests of how it is sent. Compiled out of release builds.
+    var preparedPasswordChangeForTest: (VaultKeysOut, OpaqueChangePasswordFinishIn, OpaqueAccount.Credential)?
+    #endif
+
     private func changeOpaquePasswordNow(
-        email: String, current: String, next: String,
+        email: String, current: String, next: String, deadline: TimeInterval,
         secondFactor: () async throws -> SecondFactor
     ) async throws {
-        let (vaultKeys, built, credential) = try await beforeChange(OpaqueAccount.passwordChangeNotPrepared) { [api] () async throws -> (VaultKeysOut, OpaqueChangePasswordFinishIn, OpaqueAccount.Credential) in
+        let (vaultKeys, built, credential) = try await beforeChange(OpaqueAccount.passwordChangeNotPrepared) { [self, api] () async throws -> PreparedPasswordChange in
+            #if DEBUG
+            if let prepared = preparedPasswordChangeForTest { return prepared }
+            #endif
             let vaultKeys = try await api.vaultKeys()
             if vaultKeys.has_secret_key { throw OpaqueAccount.Refusal(message: OpaqueAccount.secretKeyUnavailable) }
             let (built, credential) = try await OpaqueAccount.changePasswordFinish(
@@ -1461,7 +1435,7 @@ final class DossierMDRepository: @unchecked Sendable {
         finish.passkey_handle = factor.passkey?.handle
         finish.passkey_assertion = factor.passkey?.assertion
         let body = finish
-        try await sendPasswordChange(deadline: OfflinePolicy.formWriteDeadline) { [api] id in
+        try await sendPasswordChange(deadline: deadline) { [api] id in
             var sent = body
             sent.change_id = id
             return try await api.opaqueChangePasswordFinish(sent)
@@ -1640,6 +1614,22 @@ final class DossierMDRepository: @unchecked Sendable {
         }
     }
 
+    /// Change the password and keep this session on the pair the change minted.
+    ///
+    /// The change bumps `token_version`, so from the moment it commits any request still in flight
+    /// under the old access token gets a JSON 401 and its refresh is refused `revoked`. The fence
+    /// ([TokenStore.beginCredentialChange]) holds that refusal back until the pair is published, so
+    /// it cannot sign the user out and wipe the vault and the unsent queue first; the request fails
+    /// as unreachable instead. A change that published nothing (refused, lost, timed out) applies
+    /// the held refusal on the way out. Bounded as a form write: a stalled answer throws
+    /// `URLError(.timedOut)`, an unknown outcome. `deadline` is a test seam. The change runs in its
+    /// own task: a dismissed sheet must not cancel it half-way.
+    ///
+    /// One change at a time: the fence holds one slot per login, and the dialog can be dismissed and
+    /// reopened while a change is still on the wire. A second change reset the first's fence and,
+    /// failing, applied a refusal the first's pair was about to make stale, wiping the session and its
+    /// unsent work. Each change now waits for the one before it to end (bounded by its deadline).
+    /// Twin: Android `DossierMDRepository.sendPasswordChange` / `changePasswordLock`.
     private func sendPasswordChange(
         deadline: TimeInterval, _ send: @escaping @Sendable (_ changeId: String) async throws -> TokenPair
     ) async throws {

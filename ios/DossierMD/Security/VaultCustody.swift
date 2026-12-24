@@ -92,8 +92,6 @@ enum VaultCustody {
     /// How long the key of a password sign-in waits for its second factor. TWIN: web
     /// `vaultCustody.ts` (5 minutes) ↔ Android `VaultCustody.kt`.
     static let pendingTwofaLifetimeSec: TimeInterval = 300
-    /// UserDefaults marker (no key material): this session was opened by the OPAQUE protocol.
-    private static let zeroKnowledgeSessionKey = "dm_tno_zero_knowledge_session_v1"
     private static var currentEpoch: TnoCrypto.SignedGrantEpochWire?
     private static var pinnedIssuerPublicKey: Data?
     private static var serverPins: [String: ServerKeyPin] = [:]
@@ -744,18 +742,6 @@ enum VaultCustody {
         }
     }
 
-    /// This session was opened by the OPAQUE protocol, so the account is a password-never-sent one: the
-    /// server holds no password for it and the app never sends one (`AccountPasswordBody`). Kept
-    /// across restarts and dropped at session end (`clearAll`). A session that predates the
-    /// protocol never sets it and keeps the legacy password forms. TWIN: Android `VaultCustody.kt`.
-    static func markZeroKnowledgeSession() {
-        UserDefaults.standard.set(true, forKey: zeroKnowledgeSessionKey)
-    }
-
-    static func isZeroKnowledgeSession() -> Bool {
-        UserDefaults.standard.bool(forKey: zeroKnowledgeSessionKey)
-    }
-
     static func clearPendingTwofaMuk() {
         lock.withLock {
             pendingTwofaMuk = nil
@@ -937,7 +923,6 @@ enum VaultCustody {
         _ = SecItemDelete(hwKeyQuery() as CFDictionary)
         KeychainStore.remove(hwBlobAccount)
         UserDefaults.standard.removeObject(forKey: hwBlobAccount)
-        if !newSignIn { UserDefaults.standard.removeObject(forKey: zeroKnowledgeSessionKey) }
         ioLock.unlock()
     }
 

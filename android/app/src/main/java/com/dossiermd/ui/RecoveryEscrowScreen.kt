@@ -294,10 +294,8 @@ internal fun RecoveryEscrowScreen(
     }
     fun finish() {
         if (busy || !retries.canRetry("recovery-finish")) return
-        if (password.length < 12 || password.length > 256) {
-            passwordError = AuthMessages.PASSWORD_LENGTH_MESSAGE
-            return
-        }
+        passwordError = AuthMessages.newPasswordLengthError(password)
+        if (passwordError != null) return
         busy = true
         error = null
         passwordError = null

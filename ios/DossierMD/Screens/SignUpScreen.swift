@@ -3,14 +3,6 @@ import SwiftUI
 /// Fallback copy, byte-identical to web RegisterPage / EmailCodeStep and Android SignUpScreen.kt.
 let SIGNUP_FAILED = "Could not create your account."
 
-/// A code that no longer works because a newer sign-up for the address replaced this one.
-/// TWIN: web pages/RegisterPage.tsx ↔ Android ui/SignUpScreen.kt.
-let SIGNUP_REPLACED =
-    "A newer sign-up for this address replaced yours, so that code no longer works. Select Create account to get a new code."
-
-/// Shown under the password after a code step refused it. Byte-identical to web.
-let SIGNUP_RESTART_HINT = "Choose a different password, then restart signup to get a new code."
-
 /// After the recovery phrase of an account this device could not keep signed in. TWIN: Android
 /// ui/SignUpScreen.kt `SIGNUP_SIGN_IN_AFTER`.
 let SIGNUP_SIGN_IN_AFTER = "Your account was created. Sign in to continue."
@@ -19,12 +11,9 @@ let SIGNUP_SIGN_IN_AFTER = "Your account was created. Sign in to continue."
 /// refusal by `detail.code`, never by its words. TWIN: web pages/RegisterPage.tsx ↔ Android
 /// ui/SignUpScreen.kt `signUpFailure`.
 struct SignUpFailure: Equatable {
-    /// The form-level line, or nil when the failure belongs to a field.
-    var message: String?
+    var message: String
     /// The pending sign-up is spent or no longer this form's: back to the form.
     var restart = false
-    /// A refused password: shown under the password field.
-    var passwordIssue: String? = nil
     /// The terms changed since the form loaded them: read them again before another try.
     var reloadPolicy = false
 }
@@ -41,16 +30,11 @@ func signUpFailure(_ error: Error, atCodeStep: Bool) -> SignUpFailure {
     guard let http = (error as? ApiError)?.httpError else {
         return SignUpFailure(message: OfflinePolicy.isUnreachable(error) ? MainViewModel.cannotReach : SIGNUP_FAILED)
     }
-    if let issue = AuthMessages.passwordPolicyError(error) {
-        return SignUpFailure(message: nil, restart: atCodeStep, passwordIssue: issue.message)
-    }
     if OfflinePolicy.isUnreachable(error) { return SignUpFailure(message: MainViewModel.cannotReach) }
     if http.status == 400 {
         switch errorDetailCode(http) {
         case "account_policy_changed":
             return SignUpFailure(message: detailMessage(http) ?? SIGNUP_FAILED, restart: atCodeStep, reloadPolicy: true)
-        case "password_mismatch":
-            return SignUpFailure(message: SIGNUP_REPLACED, restart: true)
         case "signup_unavailable", "email_code_required":
             return SignUpFailure(message: detailMessage(http) ?? SIGNUP_FAILED, restart: true)
         default: break
@@ -84,7 +68,6 @@ struct SignUpScreen: View {
     @State private var busy = false
     @State private var error: String?
     @State private var passwordIssue: String?
-    @State private var restartHint = false
     @State private var pending: DossierMDRepository.PendingSignup?
     @State private var code = ""
     @State private var resent = false
@@ -181,7 +164,6 @@ struct SignUpScreen: View {
             Text(passwordIssue ?? AuthMessages.PASSWORD_HINT)
                 .font(.footnote)
                 .foregroundStyle(passwordIssue != nil ? Color.red : Color.brandMutedFg)
-            if restartHint { MutedText(SIGNUP_RESTART_HINT) }
         }
         .disabled(busy)
         Toggle(policy.age_statement, isOn: $age).disabled(busy)
@@ -205,7 +187,7 @@ struct SignUpScreen: View {
         Button {
             if let acceptance { submit(acceptance) }
         } label: {
-            Text(retries.label("register", restartHint ? "Restart signup" : "Create account")).frame(maxWidth: .infinity)
+            Text(retries.label("register", "Create account")).frame(maxWidth: .infinity)
         }
         .buttonStyle(.brandProminent)
         .disabled(!ready || busy || !retries.canRetry("register"))
@@ -239,14 +221,11 @@ struct SignUpScreen: View {
     private func apply(_ failure: SignUpFailure) {
         if failure.restart { back() }
         if failure.reloadPolicy { policyRead += 1 }
-        if let issue = failure.passwordIssue {
-            passwordIssue = issue
-            restartHint = failure.restart
-        }
         error = failure.message
     }
 
     private func submit(_ acceptance: AccountAcceptanceRequest) {
+        if let short = newPasswordLengthError(password) { passwordIssue = short; return }
         busy = true
         error = nil
         passwordIssue = nil
@@ -258,7 +237,6 @@ struct SignUpScreen: View {
                 let started = try await vm.repo.startSignup(email: email, password: password, displayName: name,
                                                             familyName: space, country: country, acceptance: acceptance)
                 retries.clear("register")
-                restartHint = false
                 if started.needsCode {
                     pending = started
                 } else {

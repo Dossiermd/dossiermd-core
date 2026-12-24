@@ -211,8 +211,7 @@ Twin: Android `data/DossierMDRepository.kt` / `security/VaultCustody.kt`, web `l
   bundle unreadable, failed verification, or a second factor that outlived its 5-minute pending
   key) is handled by `MainViewModel.vaultUnlockFailed`: the saved session is abandoned and the form
   says why. Never `try?` around an unlock.
-- **Accounts opened by OPAQUE never send the account password.** A session opened by OPAQUE sets
-  `VaultCustody.markZeroKnowledgeSession()` (cleared by `clearAll`). `ApiService.encodeBody` turns
+- **The account password is never sent.** `ApiService.encodeBody` turns
   any `AccountPasswordBody` carrying a password into the web's proof
   (`Security/OpaqueAccount.swift`, `POST /auth/opaque/reauth/start` run on the device;
   `opaque_ceremony_id` + `opaque_ke3`, the password emptied, or dropped where
@@ -300,7 +299,7 @@ a test-bundle resource read by `ClientSignalTests.swift`.
   check (`AppRoot`'s `.task`, at launch and on each return to the foreground, through
   `DossierMDRepository.checkClientPolicy`: public `GET /client-policy`, no Authorization, bounded by
   `OfflinePolicy.sessionDeadline`, any failure does nothing) and by `requireKnownTnoMode`
-  (`checkServerKeyPin`: a `tno_mode` other than "compat" / "enforce" refuses the sign-in round with
+  (`checkServerKeyPin`: a `tno_mode` other than "enforce" refuses the sign-in round with
   `SERVER_NEEDS_NEWER_APP` before a credential is sent).
 - **The screen.** `Screens/UpdateRequiredScreen.swift` is the one canonical view; `AppRoot` shows it
   INSTEAD of everything else (lock screen included) while the state is set. "Check again" re-reads

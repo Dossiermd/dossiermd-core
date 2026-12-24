@@ -91,7 +91,6 @@ import com.dossiermd.data.AppLock
 import com.dossiermd.data.BackgroundLevel
 import com.dossiermd.data.BillingStatusOut
 import com.dossiermd.data.ChangeEmailRequest
-import com.dossiermd.data.ChangePasswordRequest
 import com.dossiermd.data.ConfirmEmailRequest
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.EventCreate
@@ -1062,20 +1061,11 @@ fun SecurityScreen(
         ZeroKnowledgeCustodyCard(repo, session.activeFamilyId, session.me.email, canReissue, offline, session.me)
         FamilyKeyChangeCard(repo, session, offline) { vm.reloadSession() }
     }
-    // A change that ended this phone's sign-in signs out, asking first when entries are waiting to
-    // be sent. TWIN: iOS SecurityScreen.swift / ChangePasswordDialog.
-    val signOutQueue = remember(vm) { runCatching { repo.offlineQueue() }.getOrNull() }
-    val queuedOnSignOut = rememberQueuedWriteCount(signOutQueue)
-    var confirmSignInAgain by remember { mutableStateOf(false) }
-    val signInAgain = { changePwOpen = false; vm.logout(PASSWORD_CHANGED_SIGN_IN_AGAIN) }
     if (changePwOpen) ChangePasswordDialog(
         repo,
         familyId = session.activeFamilyId,
         me = session.me,
-        onSignInAgain = { if (queuedOnSignOut.needsSignOutConfirm) confirmSignInAgain = true else signInAgain() },
     ) { changePwOpen = false }
-    if (confirmSignInAgain) SignOutConfirmDialog(vm, queuedOnSignOut,
-        onDismiss = { confirmSignInAgain = false }, onConfirm = signInAgain)
     if (changeEmailOpen) {
         ChangeEmailDialog(
             repo,
@@ -1943,19 +1933,11 @@ internal fun outcomeUnknown(e: Throwable): Boolean =
 /** TWIN: web `PASSWORD_NOT_CHANGED` (shared browserSession.ts) ↔ iOS `passwordNotChangedMessage`. */
 internal const val PASSWORD_NOT_CHANGED = "Your password wasn't changed. Check your connection and try again."
 
-/** TWIN: iOS AccountDialogs.swift `PASSWORD_CHANGED_SIGN_IN_AGAIN`. */
-internal const val PASSWORD_CHANGED_SIGN_IN_AGAIN =
-    "Your password was changed. Sign in again with your new password."
-
 /** What a failed password change says. "Check your current one" only
  *  when DossierMD refused the change; a lost answer may have changed the password. */
-internal fun changePasswordFailureMessage(e: Throwable, policyError: PasswordPolicyIssue? = AuthMessages.passwordPolicyError(e)): String = when {
-    policyError != null -> policyError.message
+internal fun changePasswordFailureMessage(e: Throwable): String = when {
     authRetryMessage(e) != null -> authRetryMessage(e)!!
     e is com.dossiermd.data.ChangeNotSaved -> e.message!!
-    // An older server's 204: it changed the password and revoked this device's tokens.
-    e is com.dossiermd.data.PasswordChangedWithoutTokens ->
-        PASSWORD_CHANGED_SIGN_IN_AGAIN
     outcomeUnknown(e) ->
         "We couldn't confirm the change. If you get signed out, sign in with your new password; " +
             "otherwise try again."
@@ -1973,18 +1955,12 @@ fun ChangePasswordDialog(
     repo: DossierMDRepository,
     familyId: String? = null,
     me: com.dossiermd.data.Me? = null,
-    onSignInAgain: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
-    val owner = rememberSigninCodeState(repo)
-    // A login whose password is never sent proves it with an exchange on this device; the
-    // enrolled factor (a code, or the passkey) rides the finish.
+    // An exchange on this device proves the current password; the enrolled factor (a code, or the
+    // passkey) rides the finish.
     val totpStatus by load(Unit) { repo.api.twofaStatus() }
     val reauth = rememberReauthPasskey(repo.api, me = me, twoFactorEnabled = totpStatus?.getOrNull()?.enabled)
-    // A 204: the change is done and nothing here can be sent again. Only signing in again is left.
-    var signInAgain by remember { mutableStateOf(false) }
-    val latestSignInAgain by rememberUpdatedState(onSignInAgain)
-    val dismissOwner: () -> Unit = { if (!signInAgain) { owner.clear(); onDismiss() } }
     val retries = rememberAuthRetryState(formEpoch(repo))
     val retryNow = authRetryNow()
     val scope = rememberCoroutineScope()
@@ -1994,9 +1970,6 @@ fun ChangePasswordDialog(
     var passwordError by remember { mutableStateOf<String?>(null) }
     val passwordFocus = remember { FocusRequester() }
     var busy by remember { mutableStateOf(false) }
-    // A password-never-sent login enters its authenticator code here; the sign-in-code entry
-    // below is the legacy path's.
-    val opaque = remember(repo) { repo.zeroKnowledgeAccount() }
     var factorCode by rememberUntilLock { "" }
     val valid = current.isNotBlank() && next.isNotEmpty()
     LaunchedEffect(passwordError) {
@@ -2006,13 +1979,14 @@ fun ChangePasswordDialog(
     // The canonical form dialog: the platform's wrap-content width re-measures floating
     // text-field labels without end (design/FormDialog.kt).
     com.dossiermd.ui.design.FormDialog(
-        onDismissRequest = dismissOwner,
+        onDismissRequest = onDismiss,
         confirmButton = {
-            if (signInAgain) TextButton(onClick = onSignInAgain) { Text("Sign in again") }
-            else TextButton(
-                enabled = valid && !busy && !owner.busy && (owner.ready || retries.canRetry("password", retryNow)),
+            TextButton(
+                enabled = valid && !busy && retries.canRetry("password", retryNow),
                 onClick = {
-                    if (busy || owner.busy || (!owner.ready && !retries.canRetry("password"))) return@TextButton
+                    if (busy || !retries.canRetry("password")) return@TextButton
+                    passwordError = AuthMessages.newPasswordLengthError(next)
+                    if (passwordError != null) return@TextButton
                     // Read once: a lock empties the fields while this runs.
                     val oldPassword = current
                     val newPassword = next
@@ -2020,41 +1994,29 @@ fun ChangePasswordDialog(
                     busy = true
                     scope.launch {
                         error = null
-                        passwordError = null
                         // Through the repository, which publishes the pair the change answers
                         // with: the change kills this device's own tokens too.
                         val r = runCatching {
-                            if (opaque) {
-                                val email = me?.email ?: repo.api.me().email
-                                repo.changeOpaquePassword(email, oldPassword, newPassword) { reauth.secondFactor(familyId, code) }
-                            } else {
-                                owner.attempt { proof -> repo.changePassword(ChangePasswordRequest(oldPassword, newPassword, preauth_nonce = proof?.nonce, attempt_grant = proof?.grant, totp_code = owner.factor.ifBlank { null })) }
-                            }
+                            val email = me?.email ?: repo.api.me().email
+                            repo.changeOpaquePassword(email, oldPassword, newPassword) { reauth.secondFactor(familyId, code) }
                         }
                         val failure = r.exceptionOrNull()
                         if (failure is kotlinx.coroutines.CancellationException) throw failure
                         busy = false
-                        if (failure == null) dismissOwner()
-                        else if (failure is com.dossiermd.data.PasswordChangedWithoutTokens) {
-                            retries.clear("password")
-                            error = PASSWORD_CHANGED_SIGN_IN_AGAIN
-                            signInAgain = true
-                            latestSignInAgain()
-                        } else {
+                        if (failure == null) onDismiss()
+                        else {
                             retries.record("password", failure)
                             reauth.learn(failure)
-                            val issue = AuthMessages.passwordPolicyError(failure)
-                            if (issue != null) passwordError = issue.message
-                            else error = (failure as? com.dossiermd.security.OpaqueAccount.Refusal)?.message
+                            error = (failure as? com.dossiermd.security.OpaqueAccount.Refusal)?.message
                                 ?: (failure as? ReauthPasskeyRefusal)?.message
                                 ?: (failure as? retrofit2.HttpException)?.let(::reauthFactorMessage)
-                                ?: changePasswordFailureMessage(failure, issue)
+                                ?: changePasswordFailureMessage(failure)
                         }
                     }
                 },
             ) { Text(retries.label("password", "Save", retryNow)) }
         },
-        dismissButton = { if (!signInAgain) TextButton(onClick = dismissOwner) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         title = { Text("Change password") },
         text = {
             // TWIN: iOS AccountDialogs.ChangePasswordDialog uses a ScrollView.
@@ -2080,12 +2042,7 @@ fun ChangePasswordDialog(
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth().focusRequester(passwordFocus),
                 )
-                if (opaque) {
-                    SecondFactorFields(totpStatus?.getOrNull()?.enabled == true, factorCode, { factorCode = it }, reauth, !busy)
-                } else {
-                    SigninCodeEntry(repo, owner, enabled = !busy)
-                    if (reauth.needed) Text(REAUTH_PASSKEY_NOTE, style = MaterialTheme.typography.bodySmall)
-                }
+                SecondFactorFields(totpStatus?.getOrNull()?.enabled == true, factorCode, { factorCode = it }, reauth, !busy)
                 error?.let { Text(retries.errorMessage(it, retryNow, "password"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         },
@@ -2264,9 +2221,9 @@ fun ChangeEmailDialog(
                             val response = reauth.send(familyId) { passkey -> owner.attempt { proof ->
                                 val body = ChangeEmailRequest(email.trim(), password, preauth_nonce = proof?.nonce, attempt_grant = proof?.grant, totp_code = owner.factor.ifBlank { null },
                                     passkey_handle = passkey?.handle, passkey_assertion = passkey?.assertion)
-                                // A login whose password is never sent proves it and rebuilds its
-                                // record under the new address on this device.
-                                (if (repo.zeroKnowledgeAccount()) repo.opaqueEmailChange(me?.email ?: repo.api.me().email, body) else repo.api.changeEmail(body)).also {
+                                // Proves the password and rebuilds the record under the new address
+                                // on this device.
+                                repo.opaqueEmailChange(me?.email ?: repo.api.me().email, body).also {
                                     if (!it.isSuccessful) throw retrofit2.HttpException(it)
                                 }
                             } }

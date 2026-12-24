@@ -237,15 +237,15 @@ private fun localAnswer(request: Request, code: Int, detail: String): Response =
     .build()
 
 /**
- * The guarantee behind every password-confirmed form: a signed-in account whose password is never
- * sent proves it instead. A request whose JSON body carries the account password is turned, here
+ * The guarantee behind every password-confirmed form: the password is never sent, it is proven
+ * instead. A request whose JSON body carries the account password is turned, here
  * and before anything else sees it, into the web's proof: the password runs an OPAQUE exchange
  * with `POST /auth/opaque/reauth/start` on this device, and the request goes out with
  * `opaque_ceremony_id` + `opaque_ke3` where the password was (the field sent empty, or left out for
  * step-up and cancelling a held reset). A wrong password is found on the device and answered as
  * the server's own 400, so the forms' copy is unchanged. Nothing protected is sent when:
- * - the body is the legacy password or email change, which such a login never sends (the forms use
- *   [com.dossiermd.security.OpaqueAccount.changePasswordFinish] / `emailChange`): a local 409;
+ * - the body is an email change with the password still in it (the form uses
+ *   [com.dossiermd.security.OpaqueAccount.emailChange]): a local 409;
  * - the account uses a Secret Key, which the app cannot ask for mid-form yet: a local 409 with
  *   [com.dossiermd.security.OpaqueAccount.SECRET_KEY_UNAVAILABLE];
  * - the exchange could not run: the server's own refusal of the start, or a transport failure.
@@ -255,7 +255,6 @@ private fun localAnswer(request: Request, code: Int, detail: String): Response =
  * lib/opaqueAccount.ts `passwordProofFields`.
  */
 internal class OpaquePasswordProofInterceptor(
-    private val zeroKnowledge: () -> Boolean,
     private val baseUrl: String,
     private val send: (Request) -> Response,
 ) : Interceptor {
@@ -265,14 +264,10 @@ internal class OpaquePasswordProofInterceptor(
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         val fields = accountPasswordBody(request)
-        if (fields == null || !zeroKnowledge()) return chain.proceed(request)
+        if (fields == null) return chain.proceed(request)
         val path = request.url.encodedPath
-        val legacyChange = fields.get("new_password")?.takeIf { it.isJsonPrimitive }?.asString?.isNotEmpty() == true ||
-            path.endsWith("/auth/change-password") || path.endsWith("/auth/change-email")
-        if (legacyChange) {
-            val copy = if (path.endsWith("/auth/change-email")) com.dossiermd.security.OpaqueAccount.EMAIL_CHANGE_NOT_PREPARED
-            else com.dossiermd.security.OpaqueAccount.PASSWORD_CHANGE_NOT_PREPARED
-            return localAnswer(request, 409, copy)
+        if (path.endsWith("/auth/change-email")) {
+            return localAnswer(request, 409, com.dossiermd.security.OpaqueAccount.EMAIL_CHANGE_NOT_PREPARED)
         }
         val password = com.dossiermd.security.OpaqueAccount.passwordIn(fields) ?: return chain.proceed(request)
         // Any surprise in the exchange (an HTML page from a proxy, a JSON body without `ke2`) is a
@@ -864,7 +859,6 @@ object Network {
             // First: an account password is turned into its proof before anything else reads the body.
             .addInterceptor(
                 OpaquePasswordProofInterceptor(
-                    zeroKnowledge = { com.dossiermd.security.VaultCustody.isZeroKnowledgeAccount(tokens.appContext) },
                     baseUrl = baseUrl,
                     send = { proofClient!!.newCall(it).execute() },
                 ),

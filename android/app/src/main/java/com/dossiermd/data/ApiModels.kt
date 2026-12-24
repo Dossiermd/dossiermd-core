@@ -12,50 +12,6 @@ import com.google.gson.annotations.SerializedName
  * omission uses app/services/private_egress.py creation_private; genetics stays private.
  */
 
-// TWIN: iOS Data/ApiModelsCore.swift PasswordPolicyErrorOut; every OpenAPI 422 alternative.
-data class PasswordPolicyDetail(val code: String, val field: String, val message: String)
-data class AccountPolicyChangedDetail(val code: String, val message: String)
-data class ValidationIssue(
-    val loc: List<com.google.gson.JsonElement>,
-    val msg: String,
-    val type: String,
-    val ctx: Map<String, com.google.gson.JsonElement>? = null,
-)
-
-@com.google.gson.annotations.JsonAdapter(PasswordPolicyErrorDetailAdapter::class)
-sealed class PasswordPolicyErrorDetail {
-    data class Policy(val value: PasswordPolicyDetail) : PasswordPolicyErrorDetail()
-    data class AccountPolicy(val value: AccountPolicyChangedDetail) : PasswordPolicyErrorDetail()
-    data class Message(val value: String) : PasswordPolicyErrorDetail()
-    data class Validation(val issues: List<ValidationIssue>) : PasswordPolicyErrorDetail()
-}
-
-data class PasswordPolicyErrorOut(val detail: PasswordPolicyErrorDetail)
-
-class PasswordPolicyErrorDetailAdapter : com.google.gson.JsonDeserializer<PasswordPolicyErrorDetail>,
-    com.google.gson.JsonSerializer<PasswordPolicyErrorDetail> {
-    override fun deserialize(json: com.google.gson.JsonElement, type: java.lang.reflect.Type,
-        context: com.google.gson.JsonDeserializationContext): PasswordPolicyErrorDetail =
-        when {
-            json.isJsonArray -> PasswordPolicyErrorDetail.Validation(json.asJsonArray.map {
-                context.deserialize<ValidationIssue>(it, ValidationIssue::class.java)
-            })
-            json.isJsonPrimitive && json.asJsonPrimitive.isString -> PasswordPolicyErrorDetail.Message(json.asString)
-            json.asJsonObject.get("code")?.asString in setOf(
-                "password_too_common", "password_contains_context", "password_length",
-            ) -> PasswordPolicyErrorDetail.Policy(context.deserialize(json, PasswordPolicyDetail::class.java))
-            else -> PasswordPolicyErrorDetail.AccountPolicy(context.deserialize(json, AccountPolicyChangedDetail::class.java))
-        }
-
-    override fun serialize(src: PasswordPolicyErrorDetail, type: java.lang.reflect.Type,
-        context: com.google.gson.JsonSerializationContext): com.google.gson.JsonElement = when (src) {
-            is PasswordPolicyErrorDetail.Policy -> context.serialize(src.value)
-            is PasswordPolicyErrorDetail.AccountPolicy -> context.serialize(src.value)
-            is PasswordPolicyErrorDetail.Message -> context.serialize(src.value)
-            is PasswordPolicyErrorDetail.Validation -> context.serialize(src.issues)
-        }
-}
-
 // TWIN: iOS ApiModelsNutrition.swift; dose/class refusals and pre-existing string/list 422s.
 data class RegimenClassInvalidDetail(val code: String)
 data class RegimenDoseInvalidDetail(val code: String, val message: String)
@@ -74,8 +30,6 @@ data class RegimenConflictResponse(val detail: com.google.gson.JsonElement)
 data class IntakeRegimenConflictResponse(val detail: com.google.gson.JsonElement)
 data class IntakeRegimenValidationResponse(val detail: com.google.gson.JsonElement)
 data class RegimenClassInvalidResponse(val detail: com.google.gson.JsonElement)
-
-data class LoginRequest(val email: String, val password: String, val preauth_nonce: String? = null, val attempt_grant: String? = null)
 
 // TWIN: ios Data/ApiModelsCore.swift.
 @com.google.gson.annotations.JsonAdapter(NativeCredentialResponseAdapter::class)
@@ -167,31 +121,6 @@ data class TwofaChallengeOut(
     val totp_required: Boolean? = null,
 )
 
-data class NativeRegisterResponse(
-    val access_token: String,
-    val idle_expires_at: String,
-    val recovery_code: String,
-    val recovery_message: String,
-    val refresh_generation: Long,
-    val refresh_token: String,
-    val session_expires_at: String,
-    val session_id: String,
-    val token_type: String? = null,
-    val transport: String? = null,
-)
-
-data class BrowserRegisterResponse(
-    val access_token: String,
-    val idle_expires_at: String,
-    val recovery_code: String,
-    val recovery_message: String,
-    val refresh_generation: Long,
-    val session_expires_at: String,
-    val session_id: String,
-    val token_type: String? = null,
-    val transport: String? = null,
-)
-
 data class NativeInvitationAcceptedOut(
     val access_token: String,
     val idle_expires_at: String,
@@ -245,35 +174,6 @@ data class BrowserInvitationGraduatedOut(
 data class EmailNonIssuingOut(
     val email: String,
     val purpose: String,
-)
-
-data class NativeSignupLinkOut(
-    val access_token: String,
-    val email: String,
-    val idle_expires_at: String,
-    val purpose: String? = null,
-    val recovery_code: String,
-    val recovery_message: String,
-    val refresh_generation: Long,
-    val refresh_token: String,
-    val session_expires_at: String,
-    val session_id: String,
-    val token_type: String? = null,
-    val transport: String? = null,
-)
-
-data class BrowserSignupLinkOut(
-    val access_token: String,
-    val email: String,
-    val idle_expires_at: String,
-    val purpose: String? = null,
-    val recovery_code: String,
-    val recovery_message: String,
-    val refresh_generation: Long,
-    val session_expires_at: String,
-    val session_id: String,
-    val token_type: String? = null,
-    val transport: String? = null,
 )
 
 /** Login outcome: tokens when no 2FA, else `totp_required` + a `challenge` for the OTP step. */
@@ -2715,8 +2615,6 @@ data class BreakGlassRequestOut(
 )
 
 data class BreakGlassRequestCreate(val member_id: String, val reason: String? = null)
-data class ChangePasswordRequest(val current_password: String, val new_password: String, val preauth_nonce: String? = null, val attempt_grant: String? = null, val totp_code: String? = null, val change_id: String? = null)
-
 data class ChangeEmailRequest(
     val new_email: String, val current_password: String, val preauth_nonce: String? = null, val attempt_grant: String? = null, val totp_code: String? = null, val passkey_handle: String? = null, val passkey_assertion: com.google.gson.JsonObject? = null,
     // A password-never-sent account: the proof of the current password (with
