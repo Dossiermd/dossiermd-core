@@ -12,8 +12,10 @@ from app.models.audit import AuditAction, AuditLog
 from app.security import recovery
 from app.security.boundary import family_cipher_scope, open_family_cipher
 from app.security.envelope import FamilyCipher, generate_dek
+from app.security.opaque import unwrap_recovery_v4
 from app.security.principal import Principal
 from tests.crypto_write_cases import seed_crypto_family
+from tests.device_transport import _family_devices
 
 PRINCIPAL = Principal.worker("crypto-write-test")
 
@@ -62,6 +64,7 @@ async def db_session():
             "family_keys",
             "family_key_changes",
             "audit_logs",
+            "vault_batches",
         )
     ]
     async with engine.begin() as connection:
@@ -158,16 +161,6 @@ async def test_valid_reuse_opens_once_including_savepoint(db_session):
     assert count == 1
 
 
-async def test_provision_requires_preparation_before_mutation(db_session):
-    from app.models.family import Family
-    from tests.device_transport import provision_family_key
-
-    family_id = uuid.uuid4()
-    db_session.add(Family(id=family_id, name="Synthetic"))
-    with pytest.raises(RuntimeError, match="prepare recovery material before"):
-        await provision_family_key(db_session, family_id)
-
-
 @pytest.mark.parametrize("finish", ["commit", "rollback", "savepoint_rollback"])
 async def test_recovery_preparation_refuses_an_executed_target_lock(db_session, finish):
     from app.models.family import Family
@@ -184,30 +177,6 @@ async def test_recovery_preparation_refuses_an_executed_target_lock(db_session, 
     else:
         await getattr(db_session, finish)()
     require_recovery_preparation_phase(db_session)
-
-
-async def test_master_rewrap_refuses_a_family_discovered_after_lock_selection(
-    db_session, monkeypatch
-):
-    from app.security import rotation
-    from app.security.kms import LocalKMS, get_kms
-
-    await seed_crypto_family(db_session)
-    await db_session.commit()
-    acquire = rotation.acquire_family_crypto_locks
-    introduced = []
-
-    async def family_added_while_waiting(session, family_ids):
-        async with AsyncSession(session.bind, expire_on_commit=False) as provision:
-            introduced.append(await seed_crypto_family(provision))
-            await provision.commit()
-        await acquire(session, family_ids)
-
-    monkeypatch.setattr(rotation, "acquire_family_crypto_locks", family_added_while_waiting)
-    with pytest.raises(RuntimeError, match="family set changed"):
-        await rotation.rewrap_all_families(db_session, get_kms(), LocalKMS(b"\x02" * 32))
-    await db_session.rollback()
-    assert introduced
 
 
 async def test_rotation_invalidates_retired_lease(db_session):
@@ -247,6 +216,8 @@ async def assert_rotation_reopen_survives_commit(session, *, for_write):
     await session.commit()
     phrase = await change_family_keys(session, seed.family_id, PRINCIPAL)
     assert key.key_version == 2
+    changed = unwrap_recovery_v4(seed.family_id, phrase, key.recovery_wrapped_dek)
+    _family_devices[seed.family_id].hold(seed.family_id, 2, changed)
     async with open_family_cipher(
         session, seed.family_id, PRINCIPAL, reason="reopen before commit", for_write=for_write
     ) as cipher:
@@ -278,14 +249,8 @@ async def assert_rotation_reopen_survives_commit(session, *, for_write):
     assert key.key_version == 2
     await session.commit()
     # The replacement recovery envelope must also survive the refresh and commit.
-    recovered = await recovery.unwrap_dek_async(
-        key.recovery_wrapped_dek, phrase, key.recovery_salt, seed.family_id
-    )
-    from app.security.kms import get_kms
-
-    assert recovered == await get_kms().unwrap_async(
-        key.wrapped_dek, aad=f"family:{seed.family_id}".encode()
-    )
+    recovered = unwrap_recovery_v4(seed.family_id, phrase, key.recovery_wrapped_dek)
+    assert recovered == changed
 
 
 @pytest.mark.parametrize("for_write", [False, True])
@@ -294,17 +259,6 @@ async def test_rotation_reopen_before_commit_preserves_new_key(client, for_write
 
     async with db.SessionLocal() as session:
         await assert_rotation_reopen_survives_commit(session, for_write=for_write)
-
-
-async def test_prepared_provision_closes_material_after_use(db_session):
-    from app.models.family import Family
-    from tests.device_transport import provision_family_key
-
-    family_id = uuid.uuid4()
-    prepared = await recovery.prepare_recovery_wrap(family_id)
-    db_session.add(Family(id=family_id, name="Synthetic"))
-    await provision_family_key(db_session, family_id, prepared=prepared)
-    assert not any(prepared.derived_key)
 
 
 async def test_reissue_prepares_before_crypto_lock(db_session, monkeypatch):

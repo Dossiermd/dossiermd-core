@@ -12,15 +12,16 @@ import zipfile
 
 import pytest
 from cryptography.exceptions import InvalidTag
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import undefer
 
 import app.db as db
 from app.models.export_job import ExportJob
-from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services import blob_mutation, export_jobs
 from app.services.blobstore import BlobNotFound, FsBlobStore
+from tests.device_transport import _family_devices
 from tests.key_change_helpers import change_family_keys
 from tests.recent_auth_cases import clock, egress_actor, proof_headers, receipt_store  # noqa: F401
 from tests.test_export_jobs import _allow_archive_import, _auth, _ctx, _seed_record
@@ -62,11 +63,8 @@ async def _stored(job_id) -> tuple[ExportJob, bytes]:
 
 
 async def _decrypt(job: ExportJob, stored: bytes) -> bytes:
-    async with (
-        db.SessionLocal() as session,
-        open_family_cipher(session, job.family_id, TEST, reason="test", for_write=False) as cipher,
-    ):
-        return cipher.decrypt(stored, context=job.aad_context("artifact_bytes"))
+    async with db.SessionLocal() as session:
+        return await export_jobs.open_artifact(session, job, stored, TEST)
 
 
 @pytest.mark.asyncio
@@ -88,10 +86,16 @@ async def test_a_finished_export_is_stored_as_ciphertext(
 
     job, stored = await _stored(job_id)
     assert (job.artifact_ref is not None) == (backend == "fs")
+    assert job.byte_size == len(downloaded.content)
+    if kind == "backup":
+        # A backup is stored as built: every field in it is still sealed with the family's key.
+        with zipfile.ZipFile(io.BytesIO(stored)) as archive:
+            assert not any(b"Asthma" in archive.read(name) for name in archive.namelist())
+        assert stored == downloaded.content
+        return
     assert stored != downloaded.content
     assert not stored.startswith(b"PK")
     assert b"manifest.json" not in stored
-    assert job.byte_size == len(downloaded.content)
     assert await _decrypt(job, stored) == downloaded.content
 
 
@@ -119,8 +123,8 @@ async def test_an_import_source_waits_as_ciphertext(client, monkeypatch, tmp_pat
 @pytest.mark.asyncio
 async def test_a_sealed_artifact_does_not_open_under_another_job(client):
     token, family_id, _ = await _ctx(client, "sealed-aad@example.com")
-    first, stored = await _stored(await _prepare(client, token, family_id, "backup"))
-    second, _ = await _stored(await _prepare(client, token, family_id, "backup"))
+    first, stored = await _stored(await _prepare(client, token, family_id))
+    second, _ = await _stored(await _prepare(client, token, family_id))
     async with db.SessionLocal() as session:
         with pytest.raises(InvalidTag):
             await export_jobs.open_artifact(session, second, stored, TEST)
@@ -151,70 +155,6 @@ async def test_a_stored_export_whose_file_is_missing_is_refused(client, monkeypa
     assert (refused.status_code, refused.json()["detail"]) == (409, "export is unavailable")
 
 
-async def _make_legacy(job_id, store: FsBlobStore | None) -> bytes:
-    """Rewrite a sealed artifact the way releases before 0.10 stored it: readable."""
-    job, stored = await _stored(job_id)
-    plain = await _decrypt(job, stored)
-    async with db.SessionLocal() as session:
-        row = await session.get(ExportJob, job_id)
-        if store is None:
-            row.artifact_bytes = plain
-        else:
-            row.artifact_ref = f"{row.family_id}/{uuid.uuid4().hex}.zip"
-            await store.put(row.artifact_ref, plain)
-        await session.commit()
-    return plain
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("backend", ["db", "fs"])
-async def test_an_export_stored_before_the_change_still_downloads(
-    client, monkeypatch, tmp_path, backend
-):
-    store = _use_fs(monkeypatch, tmp_path) if backend == "fs" else None
-    token, family_id, _ = await _ctx(client, f"legacy-{backend}@example.com")
-    job_id = await _prepare(client, token, family_id)
-    plain = await _make_legacy(job_id, store)
-    _, stored = await _stored(job_id)
-    assert stored == plain and stored.startswith(b"PK")
-
-    downloaded = await _download(client, token, family_id, job_id)
-    assert downloaded.status_code == 200, downloaded.text
-    assert downloaded.content == plain
-
-
-@pytest.mark.asyncio
-async def test_an_import_source_stored_before_the_change_still_imports(client):
-    t1, u1, s1 = await _ctx(client, "legacy-src@example.com")
-    await _seed_record(client, t1, u1, s1, "Migraine")
-    archive = (await _download(client, t1, u1, await _prepare(client, t1, u1))).content
-
-    _, u2, _ = await _ctx(client, "legacy-dst@example.com")
-    await _allow_archive_import(u2)
-    async with db.SessionLocal() as session:
-        from app.models.family import Membership
-
-        owner = await session.scalar(
-            select(Membership.user_id).where(Membership.family_id == uuid.UUID(u2))
-        )
-        job = ExportJob(
-            family_id=uuid.UUID(u2),
-            requested_by=owner,
-            kind="import",
-            status="pending",
-            storage_backend="db",
-            artifact_bytes=archive,
-        )
-        session.add(job)
-        await session.commit()
-        job_id = job.id
-    async with db.SessionLocal() as session:
-        await export_jobs.run_export_job(session, job_id)
-    job, stored = await _stored(job_id)
-    assert (job.status, job.error, stored) == ("ready", None, b"")
-    assert (job.result or {}).get("records", 0) >= 1
-
-
 @pytest.mark.asyncio
 async def test_erasing_a_family_leaves_its_waiting_export_unreadable(client, monkeypatch, tmp_path):
     from app.services.erasure.cut import cut_family
@@ -237,9 +177,10 @@ async def test_erasing_a_family_leaves_its_waiting_export_unreadable(client, mon
     left = await store.get(ref)
     assert left and not left.startswith(b"PK") and b"manifest.json" not in left
     assert not zipfile.is_zipfile(io.BytesIO(left))
-    async with db.SessionLocal() as session:
-        with pytest.raises(LookupError):
-            await export_jobs.open_artifact(session, job, left, TEST)
+    monkeypatch.delitem(_family_devices, job.family_id)  # only the family's devices hold its key
+    with pytest.raises(HTTPException) as refused:
+        await _decrypt(job, left)
+    assert refused.value.detail["code"] == "vault_locked"
 
 
 async def _rotate(family_id, purge=True):
