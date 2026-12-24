@@ -334,21 +334,21 @@ INBOX_PART_FAMILY_LIMIT = 60
 
 async def admit_inbox_part(redis: RedisScriptClient | None, family_id: UUID, user_id: UUID) -> None:
     """Closed per-login (30/minute) and per-family (60/minute) budgets for opening an Inbox
-    attachment, after authorization and before any decrypt or split. The shared demo login is
-    one login, so every demo visitor shares its budget."""
+    attachment or reading an email again, after authorization and before any decrypt or split.
+    The shared demo login is one login, so every demo visitor shares its budget."""
     await _admit_closed(
         redis,
         key=f"rl:inbox-part:user:{user_id}",
         limiter_id="inbox.part.user",
         limit=INBOX_PART_USER_LIMIT,
-        unavailable="Attachments are temporarily unavailable. Try again.",
+        unavailable="Your Inbox is temporarily unavailable. Try again.",
     )
     await _admit_closed(
         redis,
         key=f"rl:inbox-part:family:{family_id}",
         limiter_id="inbox.part.family",
         limit=INBOX_PART_FAMILY_LIMIT,
-        unavailable="Attachments are temporarily unavailable. Try again.",
+        unavailable="Your Inbox is temporarily unavailable. Try again.",
     )
 
 

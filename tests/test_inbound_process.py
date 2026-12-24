@@ -549,17 +549,10 @@ async def test_accepted_mail_skips_trust_and_replaces_held_bell(client, monkeypa
     await drain()
     msg = await only_item(ctx.user_id)
     assert msg.status == InboundStatus.held
-    async with _db.SessionLocal() as session:
-        row = await session.get(InboundMessage, msg.id)
-        row.status = InboundStatus.received
-        row.accepted_at = datetime.datetime.now(datetime.UTC)
-        await ai_queue.enqueue_ai_job(
-            session,
-            family_id=row.family_id,
-            kind="inbound_mail",
-            payload={"message_id": str(row.id)},
-        )
-        await session.commit()
+    accepted = await client.post(
+        f"/families/{ctx.unit_id}/inbox/{msg.id}/accept", json={}, headers=auth(ctx.token)
+    )
+    assert accepted.status_code == 200, accepted.text
     monkeypatch.setattr(inbound_process, "classify", _never_async)
     await drain()
     msg = await only_item(ctx.user_id)

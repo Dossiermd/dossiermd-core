@@ -326,9 +326,8 @@ async def _apply_appointments(
             event.external_uid_hash = uid_hash
             ids.append(event.id)
             continue
-        target_id = action.event_id or proposal.match_event_id
         # Every target is locked and validated before any documents are stored.
-        target = targets[cast(uuid.UUID, target_id)]
+        target = targets[cast(uuid.UUID, action.event_id)]
         if action.action == "cancel":
             target.status = EventStatus.cancelled
         else:  # update
@@ -520,9 +519,7 @@ async def file_item(
     # Resolve every update/cancel before external writes. SQL rollback cannot undo
     # blob-store writes; a stale or cross-person target must write nothing.
     target_ids = {
-        action.event_id or proposal.match_event_id
-        for proposal, action in wanted
-        if action.action in {"update", "cancel"}
+        action.event_id for _proposal, action in wanted if action.action in {"update", "cancel"}
     }
     targets = {}
     if target_ids:
