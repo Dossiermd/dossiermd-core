@@ -124,8 +124,7 @@ import XCTest
         }
     }
 
-    /// TWIN: Android aStoredDoseItsSendNeverTookIsLeftToTheQueue. The app locking starts a new session
-    /// generation, which refuses the dose's own save.
+    /// TWIN: Android aStoredDoseItsSendNeverTookIsLeftToTheQueue. A lock can cut the dose's own save off.
     func testAStoredDoseItsSendNeverTookIsLeftToTheQueue() async {
         for queued in [true, false] {
             let state = DoseLogState()
