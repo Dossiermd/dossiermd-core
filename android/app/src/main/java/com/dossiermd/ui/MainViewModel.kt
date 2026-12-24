@@ -1378,12 +1378,17 @@ class MainViewModel(
      *  just changed underneath it. This unconditionally installs the fresh read instead. */
     suspend fun adoptErasedFamilySession() {
         stopRecovery()
+        pauseLeaveRecovery() // Its next read would end this one, which has no retry of its own.
         val epoch = reminderLifecycleEpoch
         val identity = repo.tokens.reminderAdoptionIdentity()
         val fresh = repo.loadSession()
         currentCoroutineContext().ensureActive()
         if (sessionEnding || epoch != reminderLifecycleEpoch || identity != repo.tokens.reminderAdoptionIdentity()) return
-        adoptReminderSession(fresh)
+        if (!adoptReminderSession(fresh)) return
+        // This newer read settles a pending leave too. Its receipt, with the phrase, stays.
+        leaveSessionFamilyId = null
+        leaveSessionDestinationFamilyId = null
+        leaveSessionRefreshFailed = false
     }
 
     /** Recover an accepted leave through the normal guarded /me read, never another leave POST.

@@ -978,12 +978,17 @@ final class MainViewModel: ObservableObject {
     /// Twin: Android `MainViewModel.adoptErasedFamilySession`.
     func adoptErasedFamilySession() async throws {
         stopRecovery()
+        pauseLeaveRecovery() // Its next read would end this one, which has no retry of its own.
         let identity = repo.tokens.reminderAdoptionIdentity()
         let epoch = reminderLifecycleEpoch
         let fresh = try await repo.loadSession()
         guard !Task.isCancelled, !sessionEnding, epoch == reminderLifecycleEpoch,
               identity == repo.tokens.reminderAdoptionIdentity() else { return }
-        await adoptReminderSession(fresh)
+        guard await adoptReminderSession(fresh) else { return }
+        // This newer read settles a pending leave too. Its receipt, with the phrase, stays.
+        leaveSessionFamilyId = nil
+        leaveSessionDestinationFamilyId = nil
+        leaveSessionRefreshFailed = false
     }
 
     /// The offline banner's Retry: the user asked, so lift the exit dwell and the known-offline
