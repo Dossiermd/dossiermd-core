@@ -36,7 +36,7 @@ final class PeopleOfflineActionGateTests: XCTestCase {
         let create = try XCTUnwrap(tree.range(of: "try await repo.api.createMember(fid, idempotencyKey: memberKey, bodyJson: try formWriteBody(member))"))
         let form = String(tree[create.upperBound...])
         XCTAssertFalse(form.contains("repo.api.createMember("), "One keyed create, so a retry replays the same person")
-        XCTAssertTrue(form.contains("addOpen = false\n                    addMembers = nil"), "The form closes only once the person is saved")
+        XCTAssertTrue(form.contains("addFinished = true\n                    addOpen = false"), "The form closes only once the person is saved")
         let add = try screen("PeopleDialogs.swift").components(separatedBy: "struct AddMemberDialog: View {")[1]
             .components(separatedBy: "struct EditMemberDialog: View {")[0]
         XCTAssertTrue(add.contains("valid: valid && !offline.offline"))

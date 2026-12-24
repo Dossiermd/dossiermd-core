@@ -41,9 +41,18 @@ import XCTest
         let host = try open(deceased: true, doses: #"[{"id":"d1","member_id":"member-1","vaccine_code":"hepb","dose_number":1,"given_on":"2019-01-02"}]"#)
         defer { host.close() }
         try await host.waitFor { self.has(host, "Robert has died.") && self.has(host, "Hepatitis B · dose 1") }
-        for gone in ["Overdue", "Due now", "Upcoming", "Needs attention", "Full schedule", "Mark given today", "general routine guide"] {
+        for gone in ["Overdue", "Due now", "Upcoming", "Needs attention", "Full schedule", "as given", "Next:", "general routine guide"] {
             XCTAssertFalse(has(host, gone), gone)
         }
+    }
+
+    func testAScheduledDoseSaysWhenItIsDueAndARecordedOneWhoGaveIt() async throws {
+        let host = try open(deceased: false, doses: #"[{"id":"d1","member_id":"member-1","vaccine_code":"hepb","dose_number":1,"given_on":"2019-01-02","provider":"City Clinic","lot":"A12","site":"left arm"}]"#)
+        defer { host.close() }
+        let due = fmtDate("2019-02-01")
+        try await host.waitFor { self.has(host, "Next: Hepatitis B dose 2, due \(due)") }
+        XCTAssertTrue(has(host, "1–2 months · due \(due)"))
+        XCTAssertTrue(has(host, "City Clinic · lot A12 · left arm"))
     }
 
     func testSomeoneWhoHasDiedIsNeverOfferedTheFirstRunCard() async throws {

@@ -640,6 +640,26 @@ final class CreateFormWriteRetryTests: XCTestCase {
         }) { window, repo in CreateRetryFixtures.make(spec, id: spec.ids[0], window: window, repo: repo) }
     }
 
+    @MainActor func testClinicalMarkGivenSendsTheChosenDate() async throws {
+        var spec = try XCTUnwrap(CreateRetryFixtures.specs.first { $0.ids.contains("ios:ios/DossierMD/Screens/ImmunizationsScreen.swift:ImmunizationsScreen:markGiven:1") })
+        spec.prepare = [.tap(spec.submit), .tap("Date given")]
+        spec.submitActions = [.tap("Record dose")]
+        try await runCase(journey: { window, _, site in
+            try await self.waitFor { self.descendant(window, UIDatePicker.self) != nil }
+            let picker = try XCTUnwrap(self.descendant(window, UIDatePicker.self))
+            XCTAssertLessThan(try XCTUnwrap(picker.maximumDate), Date().addingTimeInterval(86_400), "A future date must not be offered")
+            picker.setDate(Date(timeIntervalSince1970: 1_767_268_800), animated: false)
+            picker.sendActions(for: .valueChanged)
+            try await CreateRetryFixtures.perform([.tap("OK")], in: window)
+            XCTAssertEqual(site.wire().count, 0, "Nothing is saved before the date is confirmed")
+            site.lossAfterCommit(); try await site.submit(); try await site.retry()
+            XCTAssertEqual(site.wire().first, site.wire().last)
+            let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(site.wire().first).body) as? [String: Any])
+            XCTAssertEqual(sent["vaccine_code"] as? String, "hepb")
+            XCTAssertEqual(sent["given_on"] as? String, "2026-01-01")
+        }) { window, repo in CreateRetryFixtures.make(spec, id: spec.ids[0], window: window, repo: repo) }
+    }
+
     @MainActor func testClinicalLabSuccessReopensAsAFreshEntry() async throws {
         var spec = try XCTUnwrap(CreateRetryFixtures.specs.first { $0.ids.contains("ios:ios/DossierMD/Screens/LabsScreen.swift:LabsScreen:createLabPanel:1") })
         spec.fill += [.toggle("Keep private"), .toggle("Fasting sample"), .text("Lab / provider (optional)", "Fixture lab"), .text("Notes (optional)", "Completed notes")]

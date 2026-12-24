@@ -346,6 +346,32 @@ describe("QuickDoseDialog", () => {
     expect(keys[2]).not.toBe(keys[0]);
   });
 
+  it("asks before closing over a dose whose answer never arrived, and closes at once without one", async () => {
+    state.logSupplement.mockReset();
+    state.logSupplement.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ id: "intake" });
+    const { onOpenChange } = open();
+    fireEvent.click(within(await items()).getByRole("radio", { name: /Metformin/ }));
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Log a dose" }), { key: "Escape" });
+    expect(onOpenChange).toHaveBeenCalledTimes(1); // Nothing was sent, so nothing to ask about.
+    onOpenChange.mockClear();
+
+    fireEvent.click(logButton());
+    await screen.findByRole("button", { name: "Retry" });
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Log a dose" }), { key: "Escape" });
+    fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Leave form" })).toBeNull());
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+    expect(state.logSupplement).toHaveBeenCalledTimes(1);
+    // The host still shows it here: the same attempt is there to retry, under its own key.
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(state.logSupplement).toHaveBeenCalledTimes(2));
+    expect(state.logSupplement.mock.calls[1][3]).toEqual(state.logSupplement.mock.calls[0][3]);
+  });
+
   it("sends the edited dose when it differs from the standard one", async () => {
     open();
     const group = await items();

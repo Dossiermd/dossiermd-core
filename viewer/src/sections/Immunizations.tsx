@@ -14,7 +14,9 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
 import { hasDiedLine } from "@/lib/age";
 import {
   ageInMonths,
+  doseDueOn,
   doseStatusLabel,
+  nextDoseLine,
   scheduleStatus,
   summarize,
   vaccineName,
@@ -160,6 +162,7 @@ function Schedule({
   const shown = schedule.filter(
     (dose) => dose.status !== "upcoming" && dose.status !== "not_applicable",
   );
+  const next = nextDoseLine(schedule, member.birth_date);
   const id = `schedule-${member.id}`;
 
   return (
@@ -173,6 +176,7 @@ function Schedule({
           {summary.due} due · {summary.overdue} overdue
           {exportedOn ? `, as of ${formatDate(exportedOn)}` : ""}.
         </p>
+        {next && <p className="mt-1 text-sm font-medium">{next}.</p>}
         {member.birth_date == null && (
           <p className="mt-1 text-sm text-muted-foreground">
             This archive records no full date of birth for {member.display_name}, so the
@@ -191,6 +195,7 @@ function Schedule({
                 <TH>Vaccine</TH>
                 <TH>Dose</TH>
                 <TH align="right">Usual age</TH>
+                <TH>Due</TH>
                 <TH>Status</TH>
                 <TH>Given</TH>
               </TR>
@@ -201,6 +206,7 @@ function Schedule({
                   <TD>{dose.vaccine.name}</TD>
                   <TD className="tabular-nums">{dose.dose.dose}</TD>
                   <TD align="right">{dose.dose.label}</TD>
+                  <TD>{formatDate(doseDueOn(dose, member.birth_date)) || "—"}</TD>
                   <TD>
                     <StatusPill className={STATUS_TONE[dose.status]}>
                       {doseStatusLabel(dose)}

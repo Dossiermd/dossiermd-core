@@ -541,12 +541,12 @@ enum CreateRetryFixtures {
                 return editable ? "the fields are editable again: \(fields.map(\.0))" : nil
             }
             // The first control of that name is the one tapped (tap's index 0): a list with a row
-            // button per item ("Mark given today") keeps the other rows enabled throughout.
+            // button per item ("Record … as given") keeps the other rows enabled throughout.
             let label = spec.successLabel ?? spec.submit
             // A control, not a text of the same name beside it ("Remind me to check in daily"
             // labels both its row text and its switch).
             // The first SHOWN one: SwiftUI can keep a hidden copy of a control, while a label that
-            // repeats per row ("Mark given today") must be judged by the row that was sent.
+            // repeats per row ("Record … as given") must be judged by the row that was sent.
             if let control = all.first(where: { $0.accessibilityLabel == label &&
                 ($0.accessibilityTraits.contains(.button) || $0 is UISwitch) &&
                 (($0 as? UIView).map(isShown) ?? true) }) {
