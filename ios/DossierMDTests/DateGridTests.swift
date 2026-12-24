@@ -111,6 +111,8 @@ final class DateGridTests: XCTestCase {
                 today: try XCTUnwrap(LocalDate.parse("2026-09-09")), onEventClick: { _ in })
                 .environment(\.dynamicTypeSize, .large).environment(\.colorScheme, .light))
             let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 700))
+            // The signed-out test host is dark: without this the light text lies on a black window.
+            window.overrideUserInterfaceStyle = .light
             defer { window.isHidden = true }
             window.rootViewController = host; window.makeKeyAndVisible(); host.view.layoutIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(0.3))

@@ -424,7 +424,6 @@ final class SigninLinkApiTests: XCTestCase {
 
 private final class CoverFlag: ObservableObject {
     @Published var shown = true
-    var scheme: ColorScheme?
 }
 
 private struct CoverThemeProbe: View {
@@ -432,33 +431,25 @@ private struct CoverThemeProbe: View {
 
     var body: some View {
         // As AppRoot does: dark while the sign-in cover shows, then the person's own choice.
-        Inner(cover: cover).dossierMDTheme(mode: cover.shown ? .DARK : .SYSTEM)
-    }
-
-    private struct Inner: View {
-        let cover: CoverFlag
-        @Environment(\.colorScheme) private var scheme
-
-        var body: some View {
-            Color.brandBackground
-                .onAppear { cover.scheme = scheme }
-                .onChange(of: scheme) { _, now in cover.scheme = now }
-        }
+        Color.brandBackground.dossierMDTheme(mode: cover.shown ? .DARK : .SYSTEM)
     }
 }
 
 /// The sign-in cover is dark on every phone; the app behind it must follow the phone again.
 @MainActor final class SignInCoverThemeTests: XCTestCase {
     func testTheAppFollowsThePhoneAgainWhenTheCoverLeaves() async throws {
-        let phone: ColorScheme = UIScreen.main.traitCollection.userInterfaceStyle == .dark ? .dark : .light
-        try XCTSkipIf(phone == .dark, "The simulator is dark, so the change can't be seen.")
         let cover = CoverFlag()
-        let host = DecimalFormHost(CoverThemeProbe(cover: cover), inScene: true)
-        defer { host.close() }
-        for _ in 0..<100 where cover.scheme != .dark { try await Task.sleep(nanoseconds: 20_000_000) }
-        XCTAssertEqual(cover.scheme, .dark)
+        let controller = UIHostingController(rootView: CoverThemeProbe(cover: cover))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        defer { window.isHidden = true }
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        // The style the root asks for, not the one it ends up with: the test host is signed out, so its
+        // own cover makes the whole scene dark.
+        for _ in 0..<100 where controller.overrideUserInterfaceStyle != .dark { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(controller.overrideUserInterfaceStyle, .dark)
         cover.shown = false
-        for _ in 0..<100 where cover.scheme != .light { try await Task.sleep(nanoseconds: 20_000_000) }
-        XCTAssertEqual(cover.scheme, .light)
+        for _ in 0..<100 where controller.overrideUserInterfaceStyle != .unspecified { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(controller.overrideUserInterfaceStyle, .unspecified)
     }
 }
