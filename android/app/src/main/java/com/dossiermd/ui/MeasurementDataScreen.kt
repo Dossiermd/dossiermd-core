@@ -137,8 +137,8 @@ fun MeasurementDataScreen(
         } else SectionCard("${rows.size} reading${if (rows.size == 1) "" else "s"}") {
             // Each row judged on its OWN canonical values against the delivered server
             // policy of a summary covering its series' visible span (web table Status column).
-            val rowPolicy = rememberReadingPolicies(repo, fid, rows)
             val documents = rememberReadingDocuments(repo, session, rows)
+            val rowPolicy = rememberReadingPolicies(repo, fid, rows)
             if (rows.isEmpty()) {
                 MutedText("No readings.")
             } else {

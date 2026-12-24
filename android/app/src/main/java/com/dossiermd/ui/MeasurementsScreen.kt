@@ -1002,8 +1002,8 @@ private fun MeasurementsContent(
             // Newest first by instant: the same readings as `recentReadings`, whose last is the hero's.
             val feed = recentReadings.asReversed()
             // Each row judged on its OWN canonical values against a covering server policy.
-            val rowPolicy = rememberReadingPolicies(repo, fid, feed.take(4))
             val documents = rememberReadingDocuments(repo, session, feed.take(4))
+            val rowPolicy = rememberReadingPolicies(repo, fid, feed.take(4))
             ListState(
                 displayedRecent,
                 empty = "No recent readings in this window.",
