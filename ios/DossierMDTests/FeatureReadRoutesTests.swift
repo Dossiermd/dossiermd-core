@@ -960,7 +960,7 @@ import XCTest
             offline: false, pending: false, refreshKey: "", onDenied: {})) }
         let oldRetry = try await shell.retainedAction("Retry original")
         owner.session.featureFlags["documents"] = false
-        for _ in 0..<40 { await Task.yield() }
+        try await shell.assertText("Checking access…") // The change is on screen before it is undone.
         _ = oldRetry()
         for _ in 0..<40 { await Task.yield() }
         XCTAssertEqual(RecoveryURLProtocol.count(path), 1)

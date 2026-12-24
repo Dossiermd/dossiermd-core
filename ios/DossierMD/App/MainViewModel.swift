@@ -977,6 +977,17 @@ final class MainViewModel: ObservableObject {
     /// family just changed underneath it. This unconditionally installs the fresh read instead.
     /// Twin: Android `MainViewModel.adoptErasedFamilySession`.
     func adoptErasedFamilySession() async throws {
+        if leaveSessionFamilyId != nil {
+            // A pending leave's refresh also adopts a changed family, and retries. Start it afresh, so
+            // it reads after the erase; two reads at once would end each other. The caller waits one
+            // read's time at most, and the refresh goes on behind it.
+            pauseLeaveRecovery()
+            refreshAfterLeave()
+            if let refresh = leaveSessionJob {
+                _ = try await OfflinePolicy.withDeadline(deadlines.leaveRead) { await refresh.value }
+            }
+            return
+        }
         stopRecovery()
         let identity = repo.tokens.reminderAdoptionIdentity()
         let epoch = reminderLifecycleEpoch
@@ -1408,7 +1419,13 @@ final class MainViewModel: ObservableObject {
                     guard current() else { return }
                     // loadSession performs the vaultFamilyStillMember compare-and-wipe
                     // and durable export-cleanup retry. Never wipe the vault here.
-                    let fresh = try await self.readRecoverySession(callDeadline: self.deadlines.leaveRead, current: current, preferredFamilyId: preferredFamilyId)
+                    var fresh: Session?
+                    do {
+                        fresh = try await self.readRecoverySession(callDeadline: self.deadlines.leaveRead, current: current, preferredFamilyId: preferredFamilyId)
+                    } catch is CancellationError {
+                        // Another session read ended this one, as in requestRecovery: read again, so
+                        // the refresh never stops without an answer or its Retry.
+                    }
                     try Task.checkCancellation()
                     guard current() else { return }
                     if let fresh, fresh.me.id == userId {
