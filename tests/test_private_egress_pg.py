@@ -26,7 +26,7 @@ from tests.capability_client import (
     report_content,
     report_meta,
 )
-from tests.policy_assertions import row_of
+from tests.policy_assertions import is_name, row_of
 from tests.private_egress_helpers import prepare_egress_case
 from tests.record_share_helpers import read_share
 from tests.report_review_cases import enforced_mode  # noqa: F401 — a fixture
@@ -36,7 +36,7 @@ pytestmark = [
     pytest.mark.pg,
     pytest.mark.pg_race,
     pytest.mark.asyncio,
-    pytest.mark.usefixtures("enforced_mode"),
+    pytest.mark.usefixtures("enforced_mode", "patient_hsm", "hub_copies"),
 ]
 _actor = ContextVar("private_release_racer", default=None)
 
@@ -227,7 +227,7 @@ async def run_private_release_race(
     decrypt = FamilyCipher.decrypt
 
     def counted(cipher, *args, **kwargs):
-        if _actor.get() == "operation":
+        if _actor.get() == "operation" and not is_name(kwargs.get("context")):
             decrypts.append(kwargs.get("context"))
         return decrypt(cipher, *args, **kwargs)
 
@@ -1020,13 +1020,14 @@ async def test_auto_propagation_serializes(
 
 @pytest.mark.parametrize("privacy_first", [False, True])
 @pytest.mark.parametrize("mutation", ["private", "delete"])
-async def test_scheduled_mint_serializes_and_keeps_broad_report_filtered(
+async def test_a_prepared_report_is_not_sent_once_its_source_is_private(
     pg_race, pg_client, monkeypatch, mail, frozen_app_clock, privacy_first, mutation
 ):
     import datetime
 
     from app.models.report import ProfileShareLink, ReportSchedule
-    from app.services import report_schedule, report_share
+    from app.services import report_schedule
+    from tests.schedule_helpers import ready_to_send
     from tests.test_share_password_email import _schedule
 
     case = await prepare_egress_case(pg_client, operation="report_mint", state="public")
@@ -1036,6 +1037,9 @@ async def test_scheduled_mint_serializes_and_keeps_broad_report_filtered(
         schedule = await session.get(ReportSchedule, uuid.UUID(made["id"]))
         schedule.next_run_at = now
         await session.commit()
+    await ready_to_send(
+        pg_client, {"Authorization": f"Bearer {case.token}"}, str(case.family_id), made["id"]
+    )
 
     async def send():
         async with db.SessionLocal() as session:
@@ -1060,7 +1064,7 @@ async def test_scheduled_mint_serializes_and_keeps_broad_report_filtered(
         operation=send,
         mutation=mutate,
     )
-    assert sent == 1  # Broad reports keep their public-only filtering contract.
+    assert sent == (0 if privacy_first else 1)
     await mail.flush()
     async with db.SessionLocal() as session:
         links = list(
@@ -1068,9 +1072,9 @@ async def test_scheduled_mint_serializes_and_keeps_broad_report_filtered(
                 select(ProfileShareLink).where(ProfileShareLink.family_id == case.family_id)
             )
         )
-        assert len(links) == 1
-        report = await report_share.build_report(session, links[0])
-        assert report.records == []
+    # The device sealed the record into this copy, so a link that went out first ends too.
+    assert len(links) == sent
+    assert all(link.revoked_at is not None for link in links)
 
 
 @pytest.mark.parametrize("privacy_first", [False, True])

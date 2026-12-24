@@ -626,9 +626,9 @@ the original lists both values until it is corrected there. ALL ingest paths mir
 manual/companion paths (`log`/`batch`/`import`) AND the server-pull connectors
 (`oauth_health.sync_oauth_integration`, mirrored on the
 stored `Integration.connected_by_user_id` actor, rechecked before credentials/vendor work
-and again before persistence); `POST .../profile-sync` backfills currently readable history
-(idempotent), surfaced as Settings → "Your profile across units" (`ProfileSyncCard`,
-shown only for >1 co-membership). **One `measurements` event per family per write:** the mirror
+and again before persistence); `POST .../profile-sync` copies the caller's history in the family it
+names to their other families (idempotent; a request carries the keys of one family, so a client
+calls it once per family). **One `measurements` event per family per write:** the mirror
 fan-out `publish_member_families(..., skip=family_id)` skips the writing unit, which already got
 its own publish (single create, batch, one-shot import, import commit); profile-sync passes no
 `skip`, because its backfill can write into the calling unit too. The web client's own-write echo

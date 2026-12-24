@@ -10,7 +10,6 @@ mark the invitation accepted. Kept here so the two paths can never diverge.
 from __future__ import annotations
 
 import datetime
-import logging
 import uuid
 
 from fastapi import HTTPException, status
@@ -27,15 +26,11 @@ from app.models.family import (
     Role,
 )
 from app.models.user import User
-from app.security.principal import Principal
 from app.services.account_acceptance import UNDERAGE_CLAIM_MESSAGE, require_adult_account
 from app.services.erasure.guard import pending_login_erasure
 from app.services.inbound_mail.retention import lock_user_inbound_families
 from app.services.journal import claim_journal_for
-from app.services.profile_sync import backfill_user_measurements
 from app.services.quota import ensure_user_seat, quota_refusal
-
-logger = logging.getLogger("dossiermd.invitations")
 
 
 def can_manage_invitation(actor_role: Role | None, invitation_role: Role) -> bool:
@@ -287,13 +282,5 @@ async def apply_acceptance(
     if family is None:  # FK guarantees this; keep the type-checker happy
         raise HTTPException(status.HTTP_404_NOT_FOUND, "unit no longer exists")
 
-    # Unify this user's history across the units they now co-own — automatically, so
-    # readings recorded before the link appear everywhere with no manual "sync" step.
-    # Idempotent + best-effort: a hiccup here must never block joining the family.
     await session.flush()
-    try:
-        await backfill_user_measurements(session, user.id, Principal.user(str(user.id)))
-    except Exception:  # noqa: BLE001 — backfill is best-effort
-        logger.warning("profile backfill after join failed for user %s", user.id, exc_info=True)
-
     return family

@@ -2794,16 +2794,18 @@ async def sync_profile(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> dict[str, int]:
-    """One-off: mirror the current user's existing readings across all the units
-    they belong to, so their profile matches everywhere. New readings sync
-    automatically; this unifies the history. Idempotent."""
+    """One-off: mirror the current user's existing readings in this unit to the other
+    units they belong to. New readings sync automatically; called once per unit, this
+    unifies the history. Idempotent."""
     sources = await profile_source_family_ids(session, current.user_id)
     await lock_profile_families(
         session, source_family_ids=sources | {family_id}, acting_user_id=current.user_id
     )
     await refresh_current_user(session, current)
     await require_profile_source_write(session, family_id=family_id, acting_user_id=current.user_id)
-    mirrored = await backfill_user_measurements(session, current.user_id, current.principal)
+    mirrored = await backfill_user_measurements(
+        session, family_id, current.user_id, current.principal
+    )
     await session.commit()
     if mirrored:
         await publish_change(redis, family_id, "measurements")

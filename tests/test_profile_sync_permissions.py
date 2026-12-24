@@ -119,7 +119,9 @@ async def test_backfill_rejects_forged_principal(client, monkeypatch, frozen_app
     opened = track_opens(monkeypatch)
     async with db.SessionLocal() as session:
         with pytest.raises(HTTPException) as error:
-            await profile_sync.backfill_user_measurements(session, uid, Principal.worker("sync"))
+            await profile_sync.backfill_user_measurements(
+                session, fid, uid, Principal.worker("sync")
+            )
     assert error.value.status_code in (404, 409)
     assert opened == []
 
@@ -146,7 +148,9 @@ async def test_backfill_skips_departed_source_before_decrypt(client, monkeypatch
     opened = track_opens(monkeypatch)
     async with db.SessionLocal() as session:
         assert (
-            await profile_sync.backfill_user_measurements(session, uid, Principal.user(str(uid)))
+            await profile_sync.backfill_user_measurements(
+                session, fid, uid, Principal.user(str(uid))
+            )
             == 0
         )
     assert fid not in opened
@@ -242,7 +246,8 @@ async def test_stale_destination_self_is_refreshed(client, monkeypatch, frozen_a
             await changed.commit()
         opened = track_opens(monkeypatch)
         assert (
-            await profile_sync.backfill_user_measurements(stale, uid, Principal.user(str(uid))) == 0
+            await profile_sync.backfill_user_measurements(stale, fid, uid, Principal.user(str(uid)))
+            == 0
         )
     assert dst not in opened
     assert await measurement_count(dst) == 0
@@ -519,7 +524,9 @@ async def test_backfill_can_read_viewer_source_for_writable_destination(client, 
         await session.commit()
     async with db.SessionLocal() as session:
         assert (
-            await profile_sync.backfill_user_measurements(session, uid, Principal.user(str(uid)))
+            await profile_sync.backfill_user_measurements(
+                session, fid, uid, Principal.user(str(uid))
+            )
             == 1
         )
         await session.commit()
@@ -585,11 +592,13 @@ async def test_batch_overwrite_preserves_an_untouched_other_writer_mirror(
 
 @pytest.mark.asyncio
 async def test_missing_actor_refuses_locally_before_decrypt(client, monkeypatch, frozen_app_clock):
-    uid = uuid.uuid4()
+    uid = fid = uuid.uuid4()
     opened = track_opens(monkeypatch)
     async with db.SessionLocal() as session:
         with pytest.raises(HTTPException) as error:
-            await profile_sync.backfill_user_measurements(session, uid, Principal.user(str(uid)))
+            await profile_sync.backfill_user_measurements(
+                session, fid, uid, Principal.user(str(uid))
+            )
         assert error.value.status_code in (404, 409)
     assert opened == []
 

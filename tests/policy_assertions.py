@@ -28,6 +28,15 @@ class EffectCounts:
         assert self == EffectCounts()
 
 
+# A name a signed-in person's own request shows. Families that hold their own keys seal it, so
+# opening it is a decrypt; it is not the content these tests guard.
+_NAME_COLUMNS = (b"filename_ciphertext", b"display_name_ciphertext")
+
+
+def is_name(context):
+    return isinstance(context, bytes) and context.rpartition(b"|")[2] in _NAME_COLUMNS
+
+
 def row_of(context):
     """The row part (``label:id``) of a column-bound field context (``label:id|column``):
     a forbidden row stays forbidden whichever of its columns a decrypt names."""
@@ -104,8 +113,11 @@ def no_policy_effects(monkeypatch, *, forbidden_contexts=(), only_when=None):
         decrypt = FamilyCipher.decrypt
 
         def decrypted(self, *args, **kwargs):
-            if row_of(kwargs.get("context")) in forbidden_contexts and (
-                only_when is None or only_when()
+            context = kwargs.get("context")
+            if (
+                row_of(context) in forbidden_contexts
+                and not is_name(context)
+                and (only_when is None or only_when())
             ):
                 counts.forbidden_decrypts += 1
             return decrypt(self, *args, **kwargs)

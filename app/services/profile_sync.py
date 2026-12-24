@@ -433,10 +433,11 @@ async def profile_source_family_ids(session: AsyncSession, user_id: uuid.UUID) -
 
 
 async def backfill_user_measurements(
-    session: AsyncSession, user_id: uuid.UUID, principal: Principal
+    session: AsyncSession, family_id: uuid.UUID, user_id: uuid.UUID, principal: Principal
 ) -> int:
-    """Mirror all of a user's existing PRIMARY measurements into their other
-    units' selves (one-off unify of history; idempotent). Returns mirrors made."""
+    """Mirror a user's existing PRIMARY measurements in ``family_id`` into their other units'
+    selves (one-off unify of history; idempotent). Returns mirrors made. One family at a time:
+    a request carries the keys of the family it names, and the copies are sealed without keys."""
     if principal.actor_type != ActorType.user or principal.actor_id != str(user_id):
         raise HTTPException(404, "profile not found")
     sources = await profile_source_family_ids(session, user_id)
@@ -461,7 +462,7 @@ async def backfill_user_measurements(
     await lock_rollup_families(session, {member.family_id for member in selves})
     total = 0
     mirror = aliased(Measurement)
-    for member in selves:
+    for member in (m for m in selves if m.family_id == family_id):
         destinations = [
             dest.family_id
             for dest in selves

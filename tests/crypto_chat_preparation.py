@@ -13,7 +13,6 @@ from app.models.family_key import FamilyKey
 from app.models.record import MedicalRecord
 from app.models.user import User
 from app.rag.embeddings import StubEmbedder
-from app.security import recovery
 from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
 from tests.crypto_write_cases import PRINCIPAL
@@ -56,11 +55,11 @@ class ChatPreparationResult:
     context_unwraps_while_embedder_parked: int
     thread_writes_while_parked: int
     message_writes_while_parked: int
-    rotation_committed_while_parked: bool
+    change_committed_while_parked: bool
     query_embed_calls: int
     private_or_deleted_citations: int
     stale_authority_writes: int
-    committed_messages_use_current_key: bool
+    committed_messages_are_readable: bool
 
 
 async def run_parked_chat_embedding(harness, *, endpoint, existing_thread, change):
@@ -117,7 +116,6 @@ async def _run_parked_chat(harness, *, endpoint, existing_thread, change, phase)
         from uuid import UUID
 
         thread_id = UUID(response.json()["id"])
-    prepared = await recovery.prepare_recovery_wrap(seed.family_id, family_engine=pg.engine)
     entered, release = asyncio.Event(), asyncio.Event()
     embed_calls = []
     model_sources = []
@@ -172,8 +170,8 @@ async def _run_parked_chat(harness, *, endpoint, existing_thread, change, phase)
 
     async with pg.observer() as before:
         before_counts = await counts(before)
-        old_version = await before.scalar(
-            select(FamilyKey.key_version).where(FamilyKey.family_id == seed.family_id)
+        old_epoch = await before.scalar(
+            select(FamilyKey.key_epoch).where(FamilyKey.family_id == seed.family_id)
         )
     body = {"question": "Synthetic parked question", "member_id": str(seed.member_id)}
     if thread_id:
@@ -253,28 +251,29 @@ async def _run_parked_chat(harness, *, endpoint, existing_thread, change, phase)
                     )
                 )
             await change_session.commit()
-        async with pg.observer() as rotation:
-            await change_family_keys(rotation, seed.family_id, PRINCIPAL, prepared=prepared)
-            await rotation.commit()
+        if change == "rotation":
+            async with pg.observer() as rotation:
+                await change_family_keys(rotation, seed.family_id)
+                await rotation.commit()
         async with pg.observer() as observe:
-            current_version = await observe.scalar(
-                select(FamilyKey.key_version).where(FamilyKey.family_id == seed.family_id)
+            current_epoch = await observe.scalar(
+                select(FamilyKey.key_epoch).where(FamilyKey.family_id == seed.family_id)
             )
-            rotated_while_parked = (
-                entered.is_set() and not release.is_set() and current_version == old_version + 1
-            )
+            assert current_epoch == old_epoch + (change == "rotation")
+        changed_while_parked = entered.is_set() and not release.is_set()
         release.set()
         response = await asyncio.wait_for(task, 15)
     finally:
         release.set()
-        prepared.close()
         if not task.done():
             task.cancel()
         await asyncio.gather(task, return_exceptions=True)
-    refused = change in {"thread_deleted", "member_deleted", "membership_revoked"}
+    # A question carries the keys its device had: once the family changes them, the answer can't be
+    # saved and the person asks again.
+    refused = change in {"rotation", "thread_deleted", "member_deleted", "membership_revoked"}
     if refused:
         assert (
-            response.status_code in {403, 404}
+            response.status_code in ({428} if change == "rotation" else {403, 404})
             if endpoint == "/chat"
             else '"type": "error"' in response.text
         )
@@ -318,7 +317,7 @@ async def _run_parked_chat(harness, *, endpoint, existing_thread, change, phase)
         during_counts[0] - before_counts[0] if phase == "embedding" else 0,
         during_counts[1] - before_counts[1],
         during_counts[2] - before_counts[2],
-        rotated_while_parked,
+        changed_while_parked,
         len(embed_calls),
         private_citations,
         len(messages) if refused else 0,

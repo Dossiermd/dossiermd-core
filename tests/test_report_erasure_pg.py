@@ -33,6 +33,7 @@ from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fix
     mint_report_link,
     reviewed_template,
 )
+from tests.schedule_helpers import ready_to_send
 from tests.test_breakglass import _add_co_member, _connect, _register
 
 pytestmark = [
@@ -51,7 +52,6 @@ OPERATIONS = (
     "lazy_release",
     "reissue",
     "schedule_dispatch",
-    "spawned_dispatch",
 )
 
 
@@ -90,6 +90,15 @@ class ReportCutRaceResult:
 
 def _auth(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
+
+
+async def _send_due():
+    from app.services.report_schedule import send_due_report_schedules
+
+    async with db.SessionLocal() as session:
+        sent = await send_due_report_schedules(session)
+        await session.commit()
+        return sent
 
 
 async def _world(client, *, scope: str, operation: str, mail):
@@ -146,7 +155,6 @@ async def _world(client, *, scope: str, operation: str, mail):
             "template_id": template.json()["id"],
             "recipient_email": "gp@example.org",
             "cadence": "weekly",
-            "shows_password": True,
         },
         headers=_auth(owner_tok),
     )
@@ -211,6 +219,7 @@ async def _world(client, *, scope: str, operation: str, mail):
                 .values(next_run_at=_ELAPSED)
             )
             await session.commit()
+        await ready_to_send(client, _auth(owner_tok), fid, world["schedule"])
     return world
 
 
@@ -313,7 +322,7 @@ async def run_report_cut_race(
 
     _alias_all(monkeypatch, create, counted_create)
     parked_send = None
-    if operation in ("schedule_dispatch", "spawned_dispatch"):
+    if operation == "schedule_dispatch":
         arrived, mail_release, bodies, sends = parked_mail(monkeypatch)
         marked = email_service.mark_email_body
 
@@ -332,31 +341,7 @@ async def run_report_cut_race(
         monkeypatch.setattr(email_service, "get_email_sender", lambda: ObservedRelay())
         token = _actor.set("operation")
         try:
-            if operation == "spawned_dispatch":
-                monkeypatch.setattr("app.api.members.EMAIL_WAIT_S", 0.01)
-                parked_send = asyncio.create_task(
-                    mint_report_link(
-                        pg_client,
-                        world["fid"],
-                        world["mid"],
-                        {
-                            "sections": ["records"],
-                            "password_protect": True,
-                            "recipient_email": "gp@example.org",
-                        },
-                        _auth(world["owner_tok"]),
-                    )
-                )
-            else:
-                from app.services.report_schedule import send_due_report_schedules
-
-                async def scheduled():
-                    async with db.SessionLocal() as session:
-                        sent = await send_due_report_schedules(session)
-                        await session.commit()
-                        return sent
-
-                parked_send = asyncio.create_task(scheduled())
+            parked_send = asyncio.create_task(_send_due())
         finally:
             _actor.reset(token)
         # Setup: the admitted send is parked after begin_email, holding no row/advisory lock.
@@ -368,10 +353,9 @@ async def run_report_cut_race(
             await locked.wait()
         token = _actor.set("operation")
         try:
-            if operation in ("schedule_dispatch", "spawned_dispatch"):
+            if operation == "schedule_dispatch":
                 mail_release.set()
-                # The admitted send's guard holds the family lock through transport; the
-                # spawned response already returned, so wait for the send itself.
+                # The admitted send's guard holds the family lock through transport.
                 await email_service.drain_spawned_emails(timeout=10)
                 return await asyncio.wait_for(asyncio.shield(parked_send), timeout=10)
             if operation == "mint":
@@ -496,7 +480,7 @@ async def run_report_cut_race(
             assert outcome.status_code in (200, 404), outcome.text
             if outcome.status_code == 200 and operation == "public_read":
                 assert [r["title"] for r in outcome.json()["records"]] == ["Asthma"]
-        elif operation in ("schedule_dispatch", "spawned_dispatch"):
+        elif operation == "schedule_dispatch":
             assert (permitted["sends"], permitted["bodies"]) in {(1, 1), (0, 0)}
         else:
             # An explicit status set per operation, so a 5xx can no longer pass: a mint is
@@ -659,28 +643,22 @@ async def test_erasure_committed_while_mail_awaits_admission(
 ):
     """No lock edge is claimed across the earlier commit: the cut finishes while the
     admitted send waits, and the send's own guard then refuses before any body."""
-    from app.services import email as email_service
 
-    world = await _world(pg_client, scope="person", operation="spawned_dispatch", mail=mail)
+    world = await _world(pg_client, scope="person", operation="schedule_dispatch", mail=mail)
     arrived, mail_release, bodies, sends = parked_mail(monkeypatch)
-    monkeypatch.setattr("app.api.members.EMAIL_WAIT_S", 0.01)
-    minted = await mint_report_link(
-        pg_client,
-        world["fid"],
-        world["mid"],
-        {"sections": ["records"], "password_protect": True, "recipient_email": "gp@example.org"},
-        _auth(world["owner_tok"]),
-    )
-    assert minted.status_code == 201 and minted.json()["emailed"] is False
+    send = asyncio.create_task(_send_due())
     await asyncio.wait_for(arrived.wait(), timeout=10)
     await _cut(pg_client, world, "person")  # completes: the parked send holds nothing
     mail_release.set()
-    await email_service.drain_spawned_emails(timeout=10)
+    await asyncio.wait_for(send, timeout=10)
     assert bodies == [] and sends == []
-    response = await report_content(
-        pg_client, minted.json()["token"], password=minted.json()["password"]
-    )
-    assert response.status_code == 404
+    async with db.SessionLocal() as session:
+        assert not await session.scalar(
+            select(ProfileShareLink.id).where(
+                ProfileShareLink.family_id == uuid.UUID(world["fid"]),
+                ProfileShareLink.revoked_at.is_(None),
+            )
+        )
 
 
 @pytest.mark.parametrize("read_first", [True, False])

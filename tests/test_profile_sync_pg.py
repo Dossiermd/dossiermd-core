@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import datetime
 import uuid
 from contextvars import ContextVar
@@ -23,10 +24,12 @@ from app.models.integration import Integration
 from app.models.measurement import Measurement
 from app.models.user import User
 from app.schemas import MembershipUpdate
+from app.security.grant_context import with_vault_bundle
 from app.security.principal import Principal
 from app.services.inbound_mail import retention
 from app.services.measurement_import import commit_import
 from tests.connector_policy_support import configured_connectors  # noqa: F401
+from tests.device_transport import _family_devices, open_families_on_the_server
 from tests.quota_cases import legacy_create_unit
 from tests.test_measurement_import_service import _limits, _samples, _stage
 from tests.test_measurements import _auth, _ctx
@@ -189,11 +192,8 @@ async def test_demotion_serializes_with_mirror(
     )
     assert result.blocking_edge_observed
     assert result.mirrors_committed == (0 if authority_change_first else 1)
-    assert (
-        (result.destination_unwraps == 0)
-        if authority_change_first
-        else (result.destination_unwraps > 0)
-    )
+    # The copy is sealed to the destination without its keys, which this request does not carry.
+    assert result.destination_unwraps == 0
     assert result.primary_readings_committed == 1
     assert result.current_destination_role == Role.viewer
 
@@ -475,7 +475,7 @@ async def test_departure_serializes_with_backfill(
     )
 
     async def write():
-        response = await pg_client.post(f"/families/{dst}/profile-sync", headers=_auth(token))
+        response = await pg_client.post(f"/families/{fid}/profile-sync", headers=_auth(token))
         assert response.status_code == 200, response.text
         assert response.json()["mirrored"] == (0 if authority_change_first else 1)
 
@@ -515,6 +515,7 @@ async def test_reciprocal_import_commits_freeze_complete_family_set(
     entry,
 ):
     token, fid, mid, dst, uid = await mirror_case(pg_client)
+    open_families_on_the_server(monkeypatch.setattr)  # the import service is called directly
     async with db.SessionLocal() as session:
         dest_member = await session.scalar(
             select(FamilyMember.id).where(
@@ -760,13 +761,16 @@ async def test_connector_persistence_serializes_with_revoke_or_readonly_correcti
             # The delete-first case can load no row; a queued sync likewise returns zero.
             if row is None:
                 return
-            counts = await persist_pulled_samples(
-                participant.session,
-                integration=row,
-                principal=Principal.worker("integrations"),
-                provider="oura",
-                samples=[sample(at, 65)],
-            )
+            # Only a pull with the family's keys ("Sync now") replaces a stored reading.
+            keys = _family_devices[fid].bundle(fid)
+            with with_vault_bundle(keys) if correction else contextlib.nullcontext():
+                counts = await persist_pulled_samples(
+                    participant.session,
+                    integration=row,
+                    principal=Principal.worker("integrations"),
+                    provider="oura",
+                    samples=[sample(at, 65)],
+                )
             if authority_change_first:
                 assert counts.created == counts.updated == 0
             else:
@@ -1102,7 +1106,7 @@ async def test_backfill_locks_historical_destination_before_source_open(
     async with pg_race.participant("historical-family-busy") as holder:
         assert await acquire_family_crypto_lock(holder.session, third, blocking=True)
         task = asyncio.create_task(
-            pg_client.post(f"/families/{dst}/profile-sync", headers=_auth(token))
+            pg_client.post(f"/families/{fid}/profile-sync", headers=_auth(token))
         )
         try:
             async with asyncio.timeout(pg_race.watchdog_seconds):

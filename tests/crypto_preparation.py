@@ -153,10 +153,7 @@ async def _connector(harness, kind):
             row = await session.get(Integration, row_id)
 
             async def park():
-                # A pull after a token refresh follows the committed seal of the rotated
-                # bundle (two more attributed unwraps: the locked grant check and the seal); the
-                # refresh itself does not.
-                unwraps = 3 if kind == "oauth_fetch" else 1
+                # The connection's tokens are sealed for the worker: no family key is opened.
                 observed.append(
                     await _available(
                         db,
@@ -166,7 +163,7 @@ async def _connector(harness, kind):
                         row_id,
                         PRINCIPAL,
                         baseline_unwraps,
-                        unwraps,
+                        0,
                     )
                 )
                 entered.set()
@@ -245,12 +242,8 @@ async def _connector(harness, kind):
                     assert payload == {"value": 66.0, "value2": None}
                 grant = await observer.get(Integration, row_id)
                 if grant is not None:
-                    credentials = json.loads(
-                        cipher.decrypt_str(
-                            grant.credentials_ciphertext,
-                            context=grant.aad_context("credentials_ciphertext"),
-                        )
-                    )
+                    credentials = await oauth_health._load_bundle(observer, grant, PRINCIPAL)
+                    credentials.pop("_dedup_hmac_key", None)
                     if not stale:
                         assert credentials["access_token"] == "fresh"
                     if change == "reconnect":

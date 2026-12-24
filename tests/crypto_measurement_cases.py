@@ -661,7 +661,7 @@ async def write_profile_backfill(session, seed):
 
     assert (
         await backfill_user_measurements(
-            session, seed.rows["actor"], Principal.user(str(seed.rows["actor"]))
+            session, seed.family_id, seed.rows["actor"], Principal.user(str(seed.rows["actor"]))
         )
         == 1
     )
