@@ -3300,6 +3300,11 @@ def join_kms_credential(wrapped: bytes, sealed: bytes) -> bytes:
     return _KMS_CRED_MAGIC + len(wrapped).to_bytes(2, "big") + wrapped + sealed
 
 
+#: Names pulled samples in the dedup ledger. It belongs to the connection, not to a token, so a
+#: refreshed or reconnected grant keeps it: under a new one every known sample looks new.
+DEDUP_KEY = "_dedup_hmac_key"
+
+
 async def seal_bundle(
     session: AsyncSession, integration: Integration, bundle: dict[str, Any], principal: Principal
 ) -> bytes:
@@ -3313,10 +3318,10 @@ async def seal_bundle(
         select(FamilyKey.custody_mode).where(FamilyKey.family_id == integration.family_id)
     )
     if custody == CUSTODY_TNO_V3:
-        if bundle and "_dedup_hmac_key" not in bundle:
+        if bundle and DEDUP_KEY not in bundle:
             import os
 
-            bundle = {**bundle, "_dedup_hmac_key": b64u_encode(os.urandom(32))}
+            bundle = {**bundle, DEDUP_KEY: b64u_encode(os.urandom(32))}
         await session.flush()
         import os
 
@@ -3639,6 +3644,8 @@ async def sync_oauth_integration(
             # A refresh response that doesn't echo the grant keeps the recorded scopes, which
             # decide which scope-optional endpoints are requested (_scope_missing).
             new_bundle["scope"] = bundle["scope"]
+        if DEDUP_KEY in bundle:
+            new_bundle[DEDUP_KEY] = bundle[DEDUP_KEY]
         if provider == "polar":
             registered = bundle.get("polar_registered_user_id")
             if same_polar_user(new_bundle.get("x_user_id"), registered):

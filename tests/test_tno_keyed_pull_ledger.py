@@ -197,3 +197,44 @@ async def test_a_conflicting_sample_is_recorded_so_a_keyless_pull_never_adds_it(
     keyless = await _pull(integ_id, [_weight(154.0, "lb"), _hr(62.0, T1)])
     assert (keyless.created, keyless.unchanged) == (0, 2)
     assert len(await _rows(fid)) == 2
+
+
+async def test_refreshed_tokens_keep_the_ledger_key(client, monkeypatch):
+    """A new token once came with a new ledger key: the sync that refreshed it took its own
+    connection for a replaced one and stored nothing, and a later pull added every reading again."""
+    reg, integ_id = await _oura(client, monkeypatch, "oura-refresh@example.com")
+    fid = reg["family_id"]
+    issued = iter(range(1, 10))
+
+    def tokens() -> dict:
+        n = next(issued)
+        # Expired at once, so every sync refreshes.
+        return {"access_token": f"AT{n}", "refresh_token": f"RT{n}", "expires_at": 0}
+
+    async def refresh(_client, _provider, _refresh_token, _x_user_id=None):
+        return tokens()
+
+    async def fetch(_client, _provider, _token, _since, _until, *, scopes=None):
+        return oauth_health.FetchResult([_hr(62.0, T1), _hr(65.0, T2)], [])
+
+    monkeypatch.setattr(oauth_health, "refresh_tokens", refresh)
+    monkeypatch.setattr(oauth_health, "fetch_readings", fetch)
+    async with _appdb.SessionLocal() as session:
+        integ = await session.get(Integration, integ_id)
+        await oauth_health.store_bundle(session, integ, tokens(), Principal.worker("test"))
+        await session.commit()
+
+    async def sync() -> int:
+        async with _appdb.SessionLocal() as session:
+            integ = await session.get(Integration, integ_id)
+            stored = await oauth_health.sync_oauth_integration(
+                session, integ, Principal.worker("oauth-sync")
+            )
+            await session.commit()
+            assert (integ.status, integ.last_error) == ("active", None)
+            assert integ.last_synced_at is not None
+        return stored
+
+    assert await sync() == 2
+    assert await sync() == 0
+    assert len(await _rows(fid)) == 2 == await _ledger(integ_id)
