@@ -59,7 +59,7 @@ describe("Inbox navigation", () => {
     const link = screen.getByRole("link", { name: "Inbox" });
     expect(link.getAttribute("aria-current")).toBe("page");
     expect(link.classList.contains("nav-row")).toBe(true);
-    expect(link.classList.contains("bg-accent")).toBe(true);
+    expect(link.classList.contains("bg-card")).toBe(true);
     expect(link.classList.contains("text-primary")).toBe(true);
     expect(link.classList.contains("dark:bg-primary/20")).toBe(true);
   });
@@ -331,6 +331,56 @@ it("NavLink selects descendants, clears inactive links and follows Back without 
   expect(strength.hasAttribute("aria-current")).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "Back" }));
   expect(strength.getAttribute("aria-current")).toBe("page");
+});
+
+it("scrolls the menu to the current page, a sub-page that opens its hub included", async () => {
+  const scrolled: (string | null)[] = [];
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this.textContent); };
+  try {
+    renderShell(demoUnit.role, "/your-data");
+    expect(scrolled).toEqual(["Your data"]);
+    cleanup();
+    renderShell(demoUnit.role, "/exercise/strength");
+    await screen.findByRole("link", { name: "Strength" });
+    expect(scrolled).toEqual(["Your data", "Strength"]);
+  } finally {
+    Element.prototype.scrollIntoView = original;
+  }
+});
+
+it("scrolls only the first of two current rows, so a shortcut just clicked stays put", () => {
+  const scrolled: (string | null)[] = [];
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this.textContent); };
+  try {
+    const hubs = NAV_GROUPS.flatMap((g) => g.items).find((i) => i.to === "/hubs")!;
+    render(
+      <MemoryRouter initialEntries={["/hubs/h1"]}>
+        <nav>
+          <NavRow item={{ ...hubs, to: "/hubs/h1", label: "Migraine" }} count={0} collapsed={false} />
+          <NavRow item={hubs} count={0} collapsed={false} />
+        </nav>
+      </MemoryRouter>,
+    );
+    expect(scrolled).toEqual(["Migraine"]);
+  } finally {
+    Element.prototype.scrollIntoView = original;
+  }
+});
+
+it("opens Sharing and data for someone whose saved sections predate it", () => {
+  localStorage.setItem("mm-nav-open-groups", JSON.stringify(["Track", "Sharing", "Data"]));
+  renderShell();
+  expect(screen.getByRole("button", { name: "Sharing and data" }).getAttribute("aria-expanded")).toBe("true");
+});
+
+it.each([
+  ["/settings", "Settings"], ["/settings#features", "More features"], ["/help", "Help center"],
+])("footer marks only the current page at %s", (path, current) => {
+  renderShell(demoUnit.role, path);
+  const names = ["Settings", "More features", "Help center"];
+  expect(names.filter(name => screen.getByRole("link", { name }).getAttribute("aria-current") === "page")).toEqual([current]);
 });
 
 describe("encryption badge", () => {
