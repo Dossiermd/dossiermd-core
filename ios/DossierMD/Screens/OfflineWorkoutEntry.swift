@@ -114,7 +114,7 @@ struct PendingWorkouts: View {
                                     guard let current = await q.snapshot().first(where: { $0.idempotencyKey == receipt.id }),
                                         current.retryBlockedReason == nil, current.confirmedId == nil else { return }
                                     try await q.setFailure(receipt.id, nil)
-                                    if try await q.prepareForSend(receipt.id, q.retryClock.wallMs()) != nil { OfflineReplay.schedule() }
+                                    if try await q.prepareForSend(receipt.id, q.retryClock.wallMs()) != nil { OfflineReplay.schedule(userRetry: true) }
                                 } }
                             }
                             Button("Discard", role: .destructive) { discard = receipt.id }

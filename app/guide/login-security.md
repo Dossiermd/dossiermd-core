@@ -197,7 +197,8 @@
   `app/services/idempotency.py` (`idempotency_keys`, ids-only, discriminator
   `<kind>:<family hex>`; **every queue kind's receipt keeps a year-long window**
   (`QUEUE_RETENTION_DAYS`) because the queue has no expiry — a bound, not permanent
-  retention, since every quick-log writes a receipt (the key rides the online call too);
+  retention, since every quick-log writes a receipt (the key rides the online call too); the phones
+  stop resending a week earlier (`QUEUE_RETRY_MAX_AGE_MS`) and hold the entry for review;
   the 7-day prune cron is only for what is left over; replay answers
   `{id, idempotent_replay}`). The vault is wiped on logout/duress/env-switch and
   holds no tokens/DEKs. If you add a quick-log write path, stamp capture-time timestamps

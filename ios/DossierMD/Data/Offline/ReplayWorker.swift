@@ -8,24 +8,24 @@ import UserNotifications
 // next trigger retries".
 
 /// Schedules the offline-queue replay: single-flight (unique KEEP parity — an in-flight drain
-/// isn't restarted). Called on app start, on foreground, and after every offline capture
+/// isn't restarted), except that a person's own retry always gets a drain that starts after the tap
+/// (Android `ReplayTrigger.USER_RETRY`): the one in flight may be past that entry already.
+/// Called on app start, on foreground, and after every offline capture
 /// ([DossierMDRepository]'s quick-log path). Resolves the shared repository via
 /// [Reminders.repository] (the iOS analogue of Android's `DossierMDApp.repository`).
 enum OfflineReplay {
-    @MainActor private static var running: Task<Void, Never>?
+    @MainActor static var runner = CoalescedRun {
+        guard let repo = Reminders.repository else { return }
+        // The queue holds captures a person made on a screen. A drain asked for from inside a
+        // background run must not inherit that run's keyless scope (ApiService.backgroundWrite).
+        await ApiService.$backgroundWrite.withValue(false) {
+            await ReplayWorker.drain(repo)
+        }
+    }
 
-    static func schedule() {
+    static func schedule(userRetry: Bool = false) {
         Task { @MainActor in
-            guard let repo = Reminders.repository else { return }
-            if running != nil { return } // KEEP: an in-flight drain isn't restarted
-            running = Task {
-                // The queue holds captures a person made on a screen. A drain asked for from inside a
-                // background run must not inherit that run's keyless scope (ApiService.backgroundWrite).
-                await ApiService.$backgroundWrite.withValue(false) {
-                    await ReplayWorker.drain(repo)
-                }
-                await MainActor.run { OfflineReplay.running = nil }
-            }
+            if userRetry || !runner.isRunning { runner.request() }
         }
     }
 }
@@ -237,18 +237,23 @@ enum ReplayWorker {
     /// ONE collapsed notification for entries the server REFUSED during replay. If
     /// notification permission was never granted the add is a silent no-op (the Android
     /// permission-check parity).
-    ///
-    /// The copy says the entry is KEPT. It used to say it "was discarded", which is now simply
-    /// false — `applyReplayResponse` retains every refused entry — and telling someone their
-    /// medical entry is gone when it is still on the device is the worse of the two lies.
     private static func notifySyncFailed(_ count: Int, publication: ReminderPublication, lease: ReminderLease) async {
         let content = UNMutableNotificationContent()
-        content.title = "Some entries couldn't sync"
-        content.body = count == 1
-            ? "The server wouldn't accept an entry you saved offline. It's still on this device and won't send on its own."
-            : "The server wouldn't accept \(count) entries you saved offline. They're still on this device and won't send on their own."
+        content.title = refusedSyncNotificationTitle(count)
+        content.body = refusedSyncNotificationBody(count)
         content.sound = .default
         let request = UNNotificationRequest(identifier: SYNC_FAILED_NOTIF_ID, content: content, trigger: nil)
         _ = await publication.publish(request, lease: lease, recordShown: false)
     }
+}
+
+// TWIN: Android ReplayWorker.kt, word for word.
+func refusedSyncNotificationTitle(_ count: Int) -> String {
+    count == 1 ? "The server wouldn't accept an entry" : "The server wouldn't accept \(count) entries"
+}
+
+func refusedSyncNotificationBody(_ count: Int) -> String {
+    count == 1
+        ? "It's still saved on this device. Open DossierMD to retry it or discard it."
+        : "They're still saved on this device. Open DossierMD to retry them or discard them."
 }

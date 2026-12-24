@@ -310,7 +310,8 @@ internal class FormWriteState(
             phase = WritePhase.PARKED; error = KEYED_WRITE_EXPIRED; failureRevision++
             return
         }
-        lastWall = now
+        // Never earlier than the last one: a clock set back a little must not read as an unknown clock.
+        lastWall = maxOf(lastWall ?: attempt.capturedAtEpochMs, now)
         busy = true; phase = WritePhase.SUBMITTING; error = null; lastFailure = null
         val flight = version
         fun current() = version == flight && isCurrent(attempt.owner)

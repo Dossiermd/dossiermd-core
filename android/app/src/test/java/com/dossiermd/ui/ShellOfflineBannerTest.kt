@@ -105,7 +105,7 @@ class ShellOfflineBannerTest {
         vault.setActiveScope(session.me.id, FAMILY_ID)
         runBlocking {
             val queue = vault.queue(session.me.id)
-            queue.enqueue(entry(1).copy(capturedAtEpochMs = clock.wall - 364L * 86_400_000))
+            queue.enqueue(entry(1).copy(capturedAtEpochMs = clock.wall - 358L * 86_400_000))
             queue.prepareForSend(entry(1).idempotencyKey, clock.wall)
         }
         OfflineState.markOffline(savedAt)

@@ -42,7 +42,7 @@ class WorkoutSubmissionTest {
             }
             kotlinx.coroutines.withTimeout(5000) { while (q.snapshot().isEmpty()) kotlinx.coroutines.delay(1) }
             assertEquals(0, sends)
-            clock.wall += 364L * 86_400_000 + offset
+            clock.wall += 358L * 86_400_000 + offset
             q.sendMutex.unlock()
             val outcome = waiting.await()
             assertEquals(if (offset == 0L) 0 else 1, sends)
@@ -63,8 +63,8 @@ class WorkoutSubmissionTest {
             var sends = 0
             val waiting = async { captureWorkout(q, entry, true, { true }) { sends++; 201 } }
             kotlinx.coroutines.withTimeout(5000) { while (q.snapshot().isEmpty()) kotlinx.coroutines.delay(1) }
-            fixed.wall += if (rollback) -1 else 3_600_000
-            fixed.mono += 364L * 86_400_000
+            fixed.wall += if (rollback) -2 * 86_400_000L else 3_600_000
+            fixed.mono += 358L * 86_400_000
             q.sendMutex.unlock()
             assertEquals(QuickLogOutcome.SAVED_OFFLINE, waiting.await())
             assertEquals(0, sends)
@@ -113,7 +113,7 @@ class WorkoutSubmissionTest {
     }
 
     @Test fun workout_clock_or_parking_io_failure_never_dispatches() = runBlocking {
-        for (capture in listOf(0L, clock.wall + 1)) {
+        for (capture in listOf(0L, clock.wall + 2 * 86_400_000L)) {
             val q = OfflineQueue(tmp.newFolder(), { key }, "u", retryClock = clock)
             var sends = 0
             val result = captureWorkout(q, entry.copy(capturedAtEpochMs = capture), true, { true }) { sends++; 201 }
@@ -125,7 +125,7 @@ class WorkoutSubmissionTest {
         var sends = 0
         val waiting = async { runCatching { captureWorkout(q, entry, true, { true }) { sends++; 201 } } }
         kotlinx.coroutines.withTimeout(5000) { while (q.snapshot().isEmpty()) kotlinx.coroutines.delay(1) }
-        clock.wall += 364L * 86_400_000
+        clock.wall += 358L * 86_400_000
         q.dataKey.onUse = { throw IOException("seal unavailable") }
         q.sendMutex.unlock()
         assertTrue(waiting.await().exceptionOrNull() is IOException)

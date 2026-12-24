@@ -16,14 +16,24 @@ import kotlin.coroutines.coroutineContext
 object OfflinePolicy {
     // TWIN: iOS OfflinePolicy.retryBlockReason; elapsed milliseconds, never medical dates.
     const val FORM_RETRY_MAX_AGE_MS = 6L * 86_400_000
-    const val QUEUE_RETRY_MAX_AGE_MS = 364L * 86_400_000
+    /** A week inside the year the server keeps a queued kind's receipt (`QUEUE_RETENTION_DAYS`,
+     *  app/services/idempotency.py): resent after that, an entry whose answer was lost would be saved
+     *  twice. Pinned by tests/test_idempotency.py. */
+    const val QUEUE_RETRY_MAX_AGE_MS = 358L * 86_400_000
+
+    /** How far the phone's clock may step back and the entry still be sent. A network time correction
+     *  between two attempts is ordinary; parking an entry for it would stop a dose from ever being sent.
+     *  An age can come out too low by at most this, which both limits above leave room for. */
+    const val CLOCK_STEP_BACK_MS = 86_400_000L
 
     fun retryBlockReason(capturedAtEpochMs: Long?, lastObservedAtEpochMs: Long?, nowEpochMs: Long,
         elapsedAgeMs: Long? = null, maxAgeMs: Long = QUEUE_RETRY_MAX_AGE_MS): String? {
-        if (capturedAtEpochMs == null || capturedAtEpochMs <= 0 || nowEpochMs < capturedAtEpochMs ||
-            (lastObservedAtEpochMs != null && (lastObservedAtEpochMs < capturedAtEpochMs || nowEpochMs < lastObservedAtEpochMs)) ||
+        if (capturedAtEpochMs == null || capturedAtEpochMs <= 0 ||
+            (lastObservedAtEpochMs != null && lastObservedAtEpochMs < capturedAtEpochMs) ||
             (elapsedAgeMs != null && elapsedAgeMs < 0)) return "clock"
-        return if (maxOf(nowEpochMs - capturedAtEpochMs, elapsedAgeMs ?: 0) >= maxAgeMs) "expired" else null
+        val latest = lastObservedAtEpochMs ?: capturedAtEpochMs
+        if (nowEpochMs < latest - CLOCK_STEP_BACK_MS) return "clock"
+        return if (maxOf(nowEpochMs - capturedAtEpochMs, latest - capturedAtEpochMs, elapsedAgeMs ?: 0) >= maxAgeMs) "expired" else null
     }
 
     // TWIN: iOS OfflinePolicy.withDeadline. Cancel the work, never wait for its unwind.

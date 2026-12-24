@@ -610,14 +610,16 @@ async def record_audit(
                 sink_pending=sink_pending,
             )
             session.add(row)
-            buf[key] = [row, increment]
+            buf[key] = [row, increment, set(fields.evidence_ids)]
         else:
-            merged = set(entry[0].evidence_ids) | set(fields.evidence_ids)
+            # The count and the evidence IDs come from the buffer, never from the row: a replayed
+            # create expires every loaded row, and reading one here would lazy-load it.
+            merged = entry[2] | set(fields.evidence_ids)
             if len(merged) > MAX_AUDIT_EVIDENCE_IDS:
                 raise ValueError("Too many audit evidence IDs.")
             count = entry[1] + increment
             AuditDetails(count=count)
-            entry[1] = count
+            entry[1:] = [count, merged]
             entry[0].reason = _unwrap_reason(count)
             entry[0].evidence_ids = sorted(merged)
         row = buf[key][0]
