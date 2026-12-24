@@ -1,6 +1,7 @@
 """Real lock probes while erasure's recovery derivation is parked."""
 
 import asyncio
+import os
 import threading
 import uuid
 
@@ -15,6 +16,7 @@ from app.models.user import User
 from app.security import recovery
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
+from app.security.xwing import xwing_keygen_derand
 from app.services.erasure.cut import MembershipChangedError, cut_family, cut_person
 from app.services.units import detach_login
 from tests.crypto_write_cases import assert_cells_current, seed_crypto_family, write_record
@@ -32,7 +34,10 @@ async def test_erasure_kdf_releases_crypto_and_target_rows_and_fences_candidates
         seed = await seed_crypto_family(session)
         cells = await write_record(session, seed)
         user = User(
-            email=f"{uuid.uuid4()}@example.com", password_hash="unused", display_name="Synthetic"
+            email=f"{uuid.uuid4()}@example.com",
+            password_hash="unused",
+            display_name="Synthetic",
+            pub_user_kem=xwing_keygen_derand(os.urandom(32)).public_key,
         )
         session.add(user)
         await session.flush()

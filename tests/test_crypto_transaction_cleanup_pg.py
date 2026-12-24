@@ -14,6 +14,7 @@ from app.models.record import MedicalRecord
 from app.security.boundary import open_family_cipher
 from tests.crypto_write_cases import (
     PRINCIPAL,
+    EncryptedCell,
     assert_cells_current,
     seed_crypto_family,
     write_record,
@@ -104,29 +105,31 @@ async def test_failed_writer_releases_family_lock_and_leaves_no_partial_rows(pg_
 
 WORKER = """
 import asyncio, os, sys, uuid
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
-from app.models.record import RecordType
-from app.security.boundary import open_family_cipher
-from app.security.principal import Principal
-from app.services.records import create_record
+from app.models.family_key import FamilyKey
+from app.models.record import MedicalRecord, RecordType
+from app.security.boundary import open_public_family_cipher
 
 async def main():
     engine = create_async_engine(os.environ['DM_TEST_DATABASE_URL'])
     try:
         async with async_sessionmaker(engine, expire_on_commit=False)() as session:
             family_id, member_id = map(uuid.UUID, sys.argv[1:3])
-            row = await create_record(
-                session, family_id=family_id, member_id=member_id,
-                record_type=RecordType.note, title='Synthetic restarted worker',
-                body='Synthetic durable worker body',
-                principal=Principal.worker('crypto-write-process'),
+            row = MedicalRecord(
+                id=uuid.uuid4(), family_id=family_id, member_id=member_id,
+                record_type=RecordType.note,
             )
-            async with open_family_cipher(
-                session, family_id, Principal.worker('crypto-write-process'),
-                reason='worker generation receipt',
+            async with open_public_family_cipher(
+                session, family_id, member_id=member_id,
             ) as cipher:
-                version = cipher.key_version
+                row.title_ciphertext = cipher.encrypt_str(
+                    'Synthetic restarted worker', context=row.aad_context('title_ciphertext')
+                )
+            session.add(row)
+            version = await session.scalar(
+                select(FamilyKey.key_version).where(FamilyKey.family_id == family_id)
+            )
             pid = await session.scalar(text('SELECT pg_backend_pid()'))
             await session.commit()
             print(f'committed {row.id} {version} {pid}', flush=True)
@@ -164,7 +167,7 @@ async def test_committed_worker_terminate_rotate_restart_opens_current_lease(pg_
             assert await asyncio.wait_for(process.stdout.readline(), 60) == b"ready\n"
             if expected_version == 2:
                 # The replacement process is alive before rotation, but its next
-                # actual write must open a fresh generation rather than cache a DEK.
+                # actual write must seal to the new public key rather than a cached one.
                 async with pg_race.observer() as session:
                     await change_family_keys(session, seed.family_id, PRINCIPAL)
                     await session.commit()
@@ -191,18 +194,16 @@ async def test_committed_worker_terminate_rotate_restart_opens_current_lease(pg_
                 raise
         assert process.returncode is not None
     async with pg_race.observer() as observer:
-        stored = (
-            await observer.scalars(select(MedicalRecord).where(MedicalRecord.id.in_(rows)))
-        ).all()
-        assert len(stored) == 2
-        async with open_family_cipher(
-            observer, seed.family_id, PRINCIPAL, reason="restart current-key proof", for_write=False
-        ) as cipher:
-            assert cipher.key_version == 2
-            for row in stored:
-                assert cipher.decrypt_str(
-                    row.title_ciphertext, context=row.aad_context("title_ciphertext")
-                ) == ("Synthetic restarted worker")
-                assert cipher.decrypt_str(
-                    row.body_ciphertext, context=row.aad_context("body_ciphertext")
-                ) == ("Synthetic durable worker body")
+        # The first process sealed to the keys the family had then, the second to its new ones.
+        assert len(rows) == 2
+        cells = [
+            EncryptedCell(
+                MedicalRecord,
+                row_id,
+                "title_ciphertext",
+                MedicalRecord(id=row_id).aad_context("title_ciphertext"),
+                b"Synthetic restarted worker",
+            )
+            for row_id in rows
+        ]
+        await assert_cells_current(observer, seed.family_id, cells)

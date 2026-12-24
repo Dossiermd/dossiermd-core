@@ -99,7 +99,7 @@ async def test_more_rows_than_one_fetch_are_each_reencrypted_once(pg_race, monke
     async with pg_race.observer() as session:
         await change_family_keys(session, family_id, PRINCIPAL)
         await session.commit()
-    assert reasons[-1].startswith(f"family DEK rotated: {ROWS + 1} fields re-encrypted")
+    assert reasons[-1].startswith(f"tno family keys rotated: {ROWS + 1} fields re-encrypted")
     assert await _read_all(pg_race, family_id) == (EXPECTED, b"staged", 2)
 
 
