@@ -86,6 +86,26 @@ def new_credential(
     }
 
 
+async def seed_opaque_login(user: Any, password: str) -> None:
+    """Give a row the test inserted itself the login its device would have registered."""
+    from app.security.khs_client import get_khs_client
+
+    blind_scalar, blinded = oprf_blind(password)
+    evaluation = await get_khs_client().evaluate_oprf(
+        user_ref=str(user.id), cred_version=1, blinded_element=blinded, is_dummy=False
+    )
+    credential = new_credential(
+        password,
+        email=user.email,
+        user_id=user.id,
+        blind_scalar=blind_scalar,
+        evaluated_element=b64u_encode(evaluation.evaluated_element),
+        server_public_key=b64u_encode(evaluation.server_public_key),
+    )
+    user.opaque_record = b64u_decode(credential["body"]["opaque_record"])
+    user.opaque_cred_version = 1
+
+
 def wrap_family_key(
     credential: dict[str, Any],
     *,

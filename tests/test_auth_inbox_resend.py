@@ -147,7 +147,6 @@ async def test_reset_evidence_fields_are_exclusive_and_bounded(client):
 
 
 async def test_a_signed_reset_token_without_its_stored_row_opens_nothing(client, mail):
-    from app.api.auth import _pw_fingerprint
     from app.security.tokens import create_token
 
     await _register(client, EMAIL)
@@ -157,9 +156,7 @@ async def test_a_signed_reset_token_without_its_stored_row_opens_nothing(client,
     token = re.search(r"/reset[?#]token=([^\s&]+)", mail.sent[-1]["text"])[1]
     async with db.SessionLocal() as session:
         user = await session.scalar(select(User).where(User.email == EMAIL))
-        unrecorded = create_token(
-            str(user.id), "reset", token_version=0, pwf=_pw_fingerprint(user.password_hash)
-        )
+        unrecorded = create_token(str(user.id), "reset", token_version=0)
         await session.commit()
     refused = await reset_password(client, unrecorded, "replacement password phrase in tests")
     assert refused.status_code == 404, refused.text

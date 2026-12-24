@@ -982,18 +982,6 @@ async def test_protected_reservation_does_not_claim_bypassed_policy_evidence(
     }
 
 
-async def test_password_rehash_retires_old_owner_mail(client, mail, monkeypatch):
-    from app.api import auth
-    from app.services import auth_links
-
-    await _register(client, EMAIL)
-    token, _ = await issued(client, mail)
-    monkeypatch.setattr(auth, "needs_rehash", lambda _: True)
-    response = await client.post("/auth/login", json={"email": EMAIL, "password": PASSWORD})
-    assert response.status_code == 200, response.text
-    assert await auth_links._lookup(None, token=token) is None
-
-
 async def test_signin_code_parser_matches_client_fixture():
     from pathlib import Path
 
@@ -1031,7 +1019,6 @@ async def test_protection_keeps_the_password_proof_beside_a_passkey(monkeypatch,
     monkeypatch.setattr(auth_api, "admit_authenticated", AsyncMock(return_value=reservation))
     monkeypatch.setattr(auth_api, "_verify_reauth_passkey", AsyncMock(return_value=object()))
     monkeypatch.setattr(auth_api, "verify_reauth", verify)
-    monkeypatch.setattr(auth_api, "kdf_family_options", lambda *_: {})
     current = SimpleNamespace(user=SimpleNamespace(opaque_record=b"record"))
 
     await auth_api.prepare_reauth(
@@ -1040,7 +1027,6 @@ async def test_protection_keeps_the_password_proof_beside_a_passkey(monkeypatch,
         object(),
         object(),
         "factor_change",
-        None,
         None,
         passkey=object(),
     )
@@ -1072,7 +1058,6 @@ async def test_closing_or_claiming_keeps_the_password_proof_under_protection(
     monkeypatch.setattr(auth_api, "passkey_is_only_factor", AsyncMock(return_value=True))
     monkeypatch.setattr(auth_api, "_verify_reauth_passkey", AsyncMock(return_value=object()))
     monkeypatch.setattr(auth_api, "verify_reauth", verify)
-    monkeypatch.setattr(auth_api, "kdf_family_options", lambda *_: {})
     user = SimpleNamespace(id=uuid.uuid4(), token_version=1, opaque_record=b"record")
     current = SimpleNamespace(user=user, user_id=user.id, token_version=1)
     proof = SimpleNamespace(opaque_ceremony_id="c" * 32, opaque_ke3="k") if with_ke3 else None

@@ -302,6 +302,8 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
             "content-type", ""
         ):
             return None
+        if not isinstance(request.stream, httpx.ByteStream):
+            return None  # a test of the raw body, which the server must cut off by itself
         await request.aread()
         try:
             body = json.loads(request.content)

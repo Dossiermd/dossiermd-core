@@ -14,15 +14,16 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from starlette.requests import Request
 from starlette.responses import Response
 
-from app.api import auth
+from app.api import auth, opaque_auth
 from app.deps import CurrentUser
 from app.models.passkey import WebauthnCredential
 from app.models.user import User
 from app.security import totp
-from app.security.passwords import hash_password_async
+from app.security.opaque import b64u_encode
 from app.security.principal import Principal
 from app.services import passkeys, ratelimit
 from app.services.api_key import lock_credential_user
+from tests.test_tno_account_support import proof_finish, proof_start, seed_opaque_login
 
 pytestmark = [pytest.mark.pg_race, pytest.mark.asyncio]
 PASSWORD = "a dedicated race test password"
@@ -33,17 +34,17 @@ async def credential_user_id(pg_race):
     user_id = uuid.uuid4()
     sessions = async_sessionmaker(pg_race.engine, expire_on_commit=False)
     async with sessions() as session:
-        session.add(
-            User(
-                id=user_id,
-                email=f"admission-{user_id.hex}@example.com",
-                display_name="Admission race",
-                password_hash=await hash_password_async(PASSWORD),
-                totp_enabled=True,
-                totp_secret=totp.generate_secret(),
-                totp_recovery=json.dumps([totp.hash_recovery_code("race-recovery-code")]),
-            )
+        user = User(
+            id=user_id,
+            email=f"admission-{user_id.hex}@example.com",
+            display_name="Admission race",
+            password_hash="",  # no password reaches the server,
+            totp_enabled=True,
+            totp_secret=totp.generate_secret(),
+            totp_recovery=json.dumps([totp.hash_recovery_code("race-recovery-code")]),
         )
+        await seed_opaque_login(user, PASSWORD)
+        session.add(user)
         await session.commit()
     try:
         yield user_id
@@ -64,6 +65,8 @@ def proof_for(user, *, recovery=False):
         user.totp_enabled,
         user.totp_secret,
         totp.hash_recovery_code("race-recovery-code") if recovery else None,
+        opaque_record=user.opaque_record,
+        opaque_cred_version=user.opaque_cred_version,
     )
 
 
@@ -129,7 +132,7 @@ async def test_two_verified_recovery_consumers_have_one_success(pg_race, credent
     assert sorted(await pg_race.run(lambda: consume(True), lambda: consume(False))) == [200, 400]
 
 
-@pytest.mark.parametrize("field", ["password_hash", "totp_secret"])
+@pytest.mark.parametrize("field", ["opaque_record", "totp_secret"])
 async def test_verified_snapshot_change_rejects_without_effects(pg_race, credential_user_id, field):
     checkpoint = pg_race.checkpoint("snapshot")
     checkpoint.start.set()
@@ -149,7 +152,8 @@ async def test_verified_snapshot_change_rejects_without_effects(pg_race, credent
         await checkpoint.arrived.wait()
         async with pg_race.participant("mutate") as p:
             user = await lock_credential_user(p.session, credential_user_id)
-            setattr(user, field, "concurrently changed")
+            changed = "concurrently changed"
+            setattr(user, field, changed.encode() if field == "opaque_record" else changed)
             await p.session.commit()
         checkpoint.release.set()
 
@@ -303,7 +307,7 @@ async def test_moveout_source_family_lease_refuses_before_transport_and_releases
             pass
 
 
-@pytest.mark.parametrize("field", ["password_hash", "totp_secret", "totp_recovery"])
+@pytest.mark.parametrize("field", ["opaque_record", "totp_secret", "totp_recovery"])
 @pytest.mark.parametrize("stage", ["password", "challenge", "factor", "enrollment"])
 async def test_owner_completion_rechecks_credential_epoch_under_lock(
     pg_race, credential_user_id, memory_auth_policy, monkeypatch, field, stage
@@ -312,7 +316,6 @@ async def test_owner_completion_rechecks_credential_epoch_under_lock(
     import secrets
 
     from app.schemas import (
-        LoginRequest,
         PasskeyRegisterBeginRequest,
         SigninLinkExchangeRequest,
         TwoFAVerifyRequest,
@@ -362,30 +365,44 @@ async def test_owner_completion_rechecks_credential_epoch_under_lock(
             else None,
         )
         await session.commit()
-        login = LoginRequest(
-            email=email,
-            password=PASSWORD,
-            attempt_grant=grant.attempt_grant,
-            preauth_nonce=nonce,
-        )
+        state = proof_start(PASSWORD, email)
+        ke1 = b64u_encode(state.ke1)
+        if stage == "enrollment":
+            begun = await opaque_auth.opaque_reauth_start(
+                opaque_auth.OpaqueProofStartIn(ke1=ke1), request, current, redis
+            )
+        else:
+            begun = await opaque_auth.opaque_login_start(
+                opaque_auth.OpaqueLoginStartIn(
+                    email=email, ke1=ke1, attempt_grant=grant.attempt_grant, preauth_nonce=nonce
+                ),
+                request,
+                session,
+                redis,
+            )
+        ke3 = proof_finish(state, begun.ke2)
+        login = opaque_auth.OpaqueLoginFinishIn(ceremony_id=begun.ceremony_id, ke3=ke3)
         if stage == "factor":
-            started = await auth.login(login, request, Response(), session, None)
+            started = await opaque_auth.opaque_login_finish(
+                login, request, Response(), session, redis
+            )
             assert started.totp_required
             challenge = started.challenge
         elif stage == "enrollment":
             body = PasskeyRegisterBeginRequest(
-                current_password=PASSWORD,
+                current_password="",
+                opaque_ceremony_id=begun.ceremony_id,
+                opaque_ke3=ke3,
                 totp_code="race-recovery-code",
                 attempt_grant=grant.attempt_grant,
                 preauth_nonce=nonce,
             )
             proof = await auth.prepare_reauth(
-                None,
+                redis,
                 current,
                 request,
                 session,
                 "passkey_enroll",
-                PASSWORD,
                 body.totp_code,
                 enrollment=True,
                 owner_proof=body,
@@ -420,6 +437,8 @@ async def test_owner_completion_rechecks_credential_epoch_under_lock(
         monkeypatch.setattr(auth_links, "advance_owner_factor", paused)
     elif stage == "enrollment":
         monkeypatch.setattr(ratelimit, "auth_finish", paused)
+    elif stage == "password":
+        monkeypatch.setattr(opaque_auth, "auth_finish", paused)
     else:
         monkeypatch.setattr(auth, "auth_finish", paused)
     finalized = AsyncMock()
@@ -449,7 +468,9 @@ async def test_owner_completion_rechecks_credential_epoch_under_lock(
                         False,
                     )
                 else:
-                    await auth.login(login, request, Response(), p.session, None)
+                    await opaque_auth.opaque_login_finish(
+                        login, request, Response(), p.session, redis
+                    )
             assert caught.value.status_code == 400
             finalized.assert_not_awaited()
             assert (
@@ -465,7 +486,8 @@ async def test_owner_completion_rechecks_credential_epoch_under_lock(
         await checkpoint.arrived.wait()
         async with pg_race.participant("change-owner-epoch") as p:
             user = await lock_credential_user(p.session, credential_user_id)
-            setattr(user, field, "changed while password proof was in flight")
+            changed = "changed while password proof was in flight"
+            setattr(user, field, changed.encode() if field == "opaque_record" else changed)
             await p.session.commit()
         checkpoint.release.set()
 

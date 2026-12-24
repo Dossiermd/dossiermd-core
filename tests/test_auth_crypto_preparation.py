@@ -10,45 +10,6 @@ from tests.test_assistant import _auth, _ctx
 pytestmark = pytest.mark.security_foundation
 
 
-async def test_invitation_password_hash_precedes_locked_invitation(client, monkeypatch, mail):
-    token, family, _ = await _ctx(client, "kdf-inviter@example.com")
-    invitation = await client.post(
-        f"/units/{family}/invitations",
-        headers=_auth(token),
-        json={"email": "kdf-invitee@example.com", "role": "member", "name": "Synthetic"},
-    )
-    assert invitation.status_code == 201
-    locked = False
-    real_get = auth.get_valid_invitation_by_hash
-    real_hash = auth.hash_password
-
-    async def get(*args, **kwargs):
-        nonlocal locked
-        locked |= kwargs.get("lock", True)
-        return await real_get(*args, **kwargs)
-
-    def hash_password(password):
-        assert not locked, "password KDF ran after locking the invitation/family"
-        return real_hash(password)
-
-    monkeypatch.setattr(auth, "get_valid_invitation_by_hash", get)
-    monkeypatch.setattr(auth, "hash_password", hash_password)
-    from tests.invitation_helpers import complete_invite_signup
-
-    response = await complete_invite_signup(
-        client,
-        mail,
-        path="/auth/register-and-accept",
-        body={
-            "acceptance": valid_acceptance(),
-            "token": invitation.json()["token"],
-            "password": "correct horse battery staple",
-            "country": "GB",
-        },
-    )
-    assert response.status_code == 201, response.text
-
-
 async def test_email_change_refuses_membership_drift_during_password_verification(
     client, monkeypatch
 ):

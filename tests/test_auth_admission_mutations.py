@@ -12,7 +12,6 @@ from app.api import auth
 from app.models.user import User
 from app.security.tokens import decode_token
 from app.services import ratelimit as limits
-from scripts.limiter_policy import limiter_registry
 from tests.archive_helpers import archive_manifest
 from tests.test_devices import PASSWORD, _auth, _register
 from tests.test_twofa import _code
@@ -148,10 +147,10 @@ async def test_mutation_proofs_are_read_only_and_paced(
     r = await client.request(method, path, headers=h, json=body)
     assert r.status_code == 400, r.text
     account = limits.auth_account_key("proof-consumer@example.com")
-    if proof_kind == "missing":
-        assert account not in memory_auth_policy.failures
-    else:
-        assert memory_auth_policy.failures[account]["count"] == 1
+    # Starting a proof counts one attempt; a right password gives it back only with the whole
+    # proof. A wrong code counts one more.
+    charged = 2 if proof_kind == "factor" else 1
+    assert memory_auth_policy.failures[account]["count"] == charged
     async with db.SessionLocal() as session:
         user = (await session.execute(select(User))).scalar_one()
         assert (user.password_hash, user.token_version, user.totp_recovery) == before
@@ -646,47 +645,6 @@ async def test_mutation_operation_enforcement(client, monkeypatch, memory_auth_p
     await _exercise_mutation_operation(client, monkeypatch, target, policy=memory_auth_policy)
 
 
-@pytest.mark.security_foundation
-async def test_change_email_kdf_has_reviewed_executed_binding(
-    client, monkeypatch, memory_auth_policy
-):
-    from pathlib import Path
-
-    from app.main import create_app
-    from scripts.generate_route_policy import inventory_app, load_review
-    from scripts.route_policy import OperationKey, enforcement_matches
-    from tests.route_policy_evidence import AdmissionEvidence, regression_node
-
-    evidence = AdmissionEvidence()
-    evidence.install(monkeypatch)
-    node = "tests/test_auth_admission_mutations.py::test_real_redis_mutation_enforcement"
-    token = regression_node.set(node)
-    try:
-        await _exercise_mutation_operation(client, monkeypatch, "email", policy=memory_auth_policy)
-    finally:
-        regression_node.reset(token)
-    key = OperationKey("POST", "/auth/change-email")
-    policies, _ = load_review(Path(__file__).parent / "snapshots/route-policy-review.json")
-    assert "kdf.process" in policies[key].limiter_ids
-    observed = next(row for row in inventory_app(create_app()) if row.key == key)
-    refs = limiter_registry(auth.get_settings())["kdf.process"].enforcement
-    assert any(
-        enforcement_matches(ref, observed, budget=True)
-        and ref.call_chain
-        == (
-            "app.api.auth.change_email",
-            "app.api.auth.prepare_reauth",
-            "app.api.auth.verify_reauth",
-            "app.security.passwords.verify_password_async",
-            "app.services.cost_admission.run_kdf",
-        )
-        and ref.regression_node == node
-        for ref in refs
-    )
-    assert ("api", "kdf.process", key) in evidence.observations[node]
-    assert not evidence.violations
-
-
 @pytest.mark.foundation_redis
 @pytest.mark.pg_race
 async def test_real_redis_mutation_enforcement(
@@ -845,21 +803,25 @@ async def test_passkey_enrollment_body_limit(client):
     assert r.status_code == 413, r.text
 
 
-async def test_legacy_session_bucket_uses_validated_token_not_bearer_spelling(client):
-    from tests.test_auth_step_up import _pat_factor
+async def test_session_bucket_uses_validated_token_not_bearer_spelling(client):
+    import uuid
 
     reg = await _register(client, "bearer-spelling@example.com", device=None)
     headers = _auth(reg["access_token"])
-    await _pat_factor(client, headers)
+    # A made-up proof is refused without counting against the account's password budget.
+    body = {
+        "name": "Test",
+        "current_password": "",
+        "opaque_ceremony_id": uuid.uuid4().hex,
+        "opaque_ke3": "A" * 43,
+    }
     for _ in range(10):
-        r = await client.post(
-            "/me/api-tokens", headers=headers, json={"name": "Test", "current_password": PASSWORD}
-        )
+        r = await client.post("/me/api-tokens", headers=headers, json=body)
         assert r.status_code == 400, r.text
     r = await client.post(
         "/me/api-tokens",
         headers={"Authorization": "bearer " + headers["Authorization"].removeprefix("Bearer ")},
-        json={"name": "Test", "current_password": PASSWORD},
+        json=body,
     )
     assert r.status_code == 429, r.text
 
@@ -877,7 +839,6 @@ async def test_enrollment_store_stages_share_one_absolute_deadline(client, monke
     reg = await _register(client, "enrollment-deadline@example.com")
     h = _auth(reg["access_token"])
     monkeypatch.setattr(limits, "_REDIS_TIMEOUT_S", 0.08)
-    monkeypatch.setattr(auth, "verify_password_async", AsyncMock(return_value=True))
     phase_started = None
     if operation == "begin":
         original = auth.auth_finish
@@ -908,7 +869,11 @@ async def test_enrollment_store_stages_share_one_absolute_deadline(client, monke
         method = None
         body = {"credential": {}}
 
+    stored = store.set
+
     async def stalled(*args, **kwargs):
+        if phase_started is None:  # the proof's own start comes first
+            return await stored(*args, **kwargs)
         await asyncio.Future()
 
     if method is None:
@@ -963,25 +928,6 @@ async def test_password_and_recovery_wrappers_refuse_before_actual_kdf(monkeypat
     assert caught.value.headers["Retry-After"] == "1"
     for spy in calls:
         spy.assert_not_called()
-
-
-def test_known_family_kdf_options_normalize_connection_bind():
-    import uuid
-    from types import SimpleNamespace
-
-    from sqlalchemy.ext.asyncio import create_async_engine
-
-    from app.api.auth import kdf_family_options
-
-    engine = create_async_engine("postgresql+asyncpg://")
-    family_id = uuid.uuid4()
-    for bind in (engine, engine.connect()):
-        # No connection is opened: this checks bind normalization, not PG locking.
-        session = SimpleNamespace(bind=bind)
-        assert kdf_family_options(session, family_id) == {
-            "family_id": family_id,
-            "family_engine": engine,
-        }
 
 
 async def _exercise_closure_survivors(client, monkeypatch, redis=None, *, mail):

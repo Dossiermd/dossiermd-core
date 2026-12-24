@@ -12,7 +12,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 import app.db as db
-from app.api import auth
+from app.api import auth, opaque_auth
 from app.models.passkey import WebauthnCredential
 from app.models.user import User
 from app.security.tokens import create_token
@@ -29,20 +29,10 @@ pytestmark = pytest.mark.asyncio
 
 def _password_work_spies(monkeypatch):
     spies = []
-    for name, mock_type in (
-        ("run_kdf", AsyncMock),
-        ("verify_password", Mock),
-        ("hash_password", Mock),
-        ("verify_password_async", AsyncMock),
-        ("hash_password_async", AsyncMock),
-    ):
-        spy = mock_type(side_effect=AssertionError(f"{name} ran before admission"))
-        monkeypatch.setattr(auth, name, spy)
-        spies.append(spy)
     from app.security import passwords, recovery
     from app.services import cost_admission
 
-    for module in (passwords, recovery, cost_admission):
+    for module in (auth, passwords, recovery, cost_admission):
         spy = AsyncMock(side_effect=AssertionError("actual KDF runner ran before admission"))
         monkeypatch.setattr(module, "run_kdf", spy)
         spies.append(spy)
@@ -69,7 +59,7 @@ async def test_login_network_refusal_never_checks_a_password(
     client, monkeypatch, password_work_spies
 ):
     admitted = AsyncMock(return_value=limits.AuthDecision(None, 2, "security_check"))
-    monkeypatch.setattr(auth, "auth_admit", admitted)
+    monkeypatch.setattr(opaque_auth, "auth_admit", admitted)
     response = await client.post(
         "/auth/login", json={"email": "unknown@example.com", "password": "fictional password"}
     )
@@ -157,7 +147,7 @@ async def test_login_finish_loss_publishes_no_session_or_factor(client, monkeypa
             user.totp_enabled = totp
             await session.commit()
         monkeypatch.setattr(
-            auth,
+            opaque_auth,
             "auth_finish",
             AsyncMock(
                 return_value=False,
@@ -435,11 +425,10 @@ async def test_route_enforcement(client, monkeypatch, request):
     finally:
         regression_node.reset(token)
     expected = {
-        "/auth/login": {
+        "/auth/opaque/login/start": {
             "anonymous.global",
             "auth.login.network",
             "auth.login.account",
-            "kdf.process",
         },
         "/auth/2fa/verify": {
             "anonymous.global",
@@ -919,30 +908,47 @@ async def test_passkey_claim_cannot_be_stolen_or_released_by_an_expired_owner(me
     assert (await passkeys._authentication_state(None, handle, mode="consume", reservation_id=b))[0]
 
 
+# Well-formed bodies for refusals that must come before anything is looked at.
+_CREDENTIAL = {
+    "opaque_record": "AAAA",
+    "pub_user_kem": "AAAA",
+    "pub_user_sign": "AAAA",
+    "wrapped_user_keys": "AAAA",
+}
+_INVITE_START = {
+    "kind": "join",
+    "blinded_element": "AAAA",
+    "ceremony_secret": "A" * 43,
+    "display_name": "Test",
+    "country": "GB",
+}
+_INVITE_FINISH = {
+    **_CREDENTIAL,
+    "challenge_id": str(uuid.uuid4()),
+    "code": "123456",
+    "ceremony_secret": "A" * 43,
+}
+_SIGNUP_FINISH = {
+    **_CREDENTIAL,
+    **dict.fromkeys(("pub_vault", "pub_vault_private", "wrapped_vk", "recovery_wrapped"), "AAAA"),
+    **dict.fromkeys(("kc_std", "kc_priv"), "AAAA"),
+    "ceremony_id": "A" * 32,
+    "email_code": "123456",
+}
+
+
 @pytest.mark.parametrize(
     "endpoint,body,purpose",
     [
         ("/auth/register", None, "register"),
-        (
-            "/auth/register-and-accept",
-            {"password": PASSWORD, "display_name": "Test", "country": "GB"},
-            "register_accept",
-        ),
-        (
-            "/auth/register-and-graduate",
-            {"password": PASSWORD, "country": "GB"},
-            "register_graduate",
-        ),
-        (
-            "/auth/register/verify",
-            {"email": "test@example.com", "code": "123456", "password": PASSWORD},
-            "signup_confirm",
-        ),
+        ("/auth/opaque/invitations/start", _INVITE_START, "register"),
+        ("/auth/opaque/invitations/finish", _INVITE_FINISH, "invitation_verify"),
+        ("/auth/opaque/register/finish", _SIGNUP_FINISH, "signup_confirm"),
         ("/auth/register/resend", {"email": "test@example.com"}, "signup_resend"),
         ("/auth/request-reset", {"email": "test@example.com"}, "request_reset"),
         (
-            "/auth/recover-account",
-            {"email": "test@example.com", "recovery_code": "wrong", "new_password": PASSWORD},
+            "/auth/recovery-escrow/start",
+            {"email": "test@example.com", "pub_client_rec": "AAAA"},
             "recover",
         ),
         ("/capabilities/verify_email/confirm", {}, "email_confirm"),
@@ -962,7 +968,7 @@ async def test_signup_reset_network_refusal_precedes_work(
             "family_name": "Test",
             "country": "GB",
         }
-    if purpose.startswith("register"):
+    if purpose == "register":
         body = {**body, "acceptance": valid_acceptance()}
     identity = limits.ClientIdentity("127.0.0.1", "direct", True)
     key = f"auth:v1:network:{purpose}:{limits.network_bucket(identity)}"
@@ -987,9 +993,7 @@ PUBLIC_OPERATIONS = [
     "email_verify",
     "email_resend",
     "email_confirm",
-    "link",
     "request_reset",
-    "recover",
     "rescue",
     "demo",
     "country",
@@ -1060,15 +1064,15 @@ async def _exercise_public_operation(client, monkeypatch, mail, target, redis=No
             body = {}
             purpose = "invitation_lookup"
         else:
+            # The test's device runs this as /auth/opaque/invitations/start.
             path = "/auth/register-and-" + ("graduate" if target == "graduate" else "accept")
-            purpose = "register_graduate" if target == "graduate" else "register_accept"
             body = {
                 "password": PASSWORD,
                 "display_name": "Test",
                 "country": "GB",
                 "acceptance": valid_acceptance(),
             }
-    elif target in {"signup_confirm", "signup_resend", "link", "capability_link"}:
+    elif target in {"signup_confirm", "signup_resend"}:
         monkeypatch.setattr(settings, "email_verification", True)
         started = await client.post("/auth/register", json=body)
         assert started.status_code == 202, started.text
@@ -1078,21 +1082,10 @@ async def _exercise_public_operation(client, monkeypatch, mail, target, redis=No
             purpose = "signup_confirm"
             path = "/auth/register/verify"
             body = {"email": address, "code": mail.last_code(address), "password": PASSWORD}
-        elif target == "signup_resend":
+        else:
             purpose = "signup_resend"
             path = "/auth/register/resend"
             body = {"email": address}
-        else:
-            # The mailed link only works through the handle adapter.
-            purpose = "email_confirm"
-            opened = await client.post(
-                "/capabilities/open",
-                json={"purpose": "verify_email", "token": mail.last_link_token(address)},
-            )
-            assert opened.status_code == 200, opened.text
-            path = "/capabilities/verify_email/confirm"
-            headers = {"X-Capability-Handle": opened.json()["handle"]}
-            body = {"password": PASSWORD}
     elif target in {"email_verify", "email_resend", "email_confirm"}:
         monkeypatch.setattr(settings, "email_verification", True)
         headers = h
@@ -1122,14 +1115,6 @@ async def _exercise_public_operation(client, monkeypatch, mail, target, redis=No
         path = "/auth/request-reset"
         purpose = "request_reset"
         body = {"email": email}
-    elif target == "recover":
-        path = "/auth/recover-account"
-        purpose = "recover"
-        body = {
-            "email": email,
-            "recovery_code": reg["recovery_code"],
-            "new_password": PASSWORD + " recovered",
-        }
     elif target == "rescue":
         path = "/auth/rescue"
         purpose = "rescue"
@@ -1157,11 +1142,6 @@ async def _exercise_public_operation(client, monkeypatch, mail, target, redis=No
         method, path, headers=headers, **({"json": body} if body is not None else {})
     )
     assert first.status_code in {200, 201, 202, 204, 404}, first.text
-    if target == "recover":
-        unknown = await client.post(
-            path, json={**body, "email": f"unknown-{uuid.uuid4().hex}@example.com"}
-        )
-        assert unknown.status_code == 400, unknown.text
     dimension = "user" if target == "status" else "network"
     identity = limits.ClientIdentity(ip, "direct", True)
     key = f"auth:v1:{dimension}:{purpose}:{limits.auth_account_key(email) if dimension == 'user' else limits.network_bucket(identity)}"
