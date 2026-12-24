@@ -53,8 +53,8 @@ struct MoveOutDialog: View {
     @State private var stays = "full_copy"
     @State private var error: String?
     @State private var busy = false
-    @State private var password = ""
-    @State private var totpCode = ""
+    @UntilLock private var password = ""
+    @UntilLock private var totpCode = ""
     @State private var totpStatus: LoadState<TwoFAStatus> = .loading
     @StateObject private var ownerCode = SigninLinkState()
     @StateObject private var reauth = ReauthPasskeyState()

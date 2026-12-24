@@ -24,6 +24,7 @@ struct BarcodeScannerDialog: View {
 
     @State private var authorization = AVCaptureDevice.authorizationStatus(for: .video)
     @State private var manual = ""
+    @State private var behindLock = false
     @Environment(\.openURL) private var openURL
 
     init(onDetected: @escaping (String) -> Void, onDismiss: @escaping () -> Void, connectionCode: Bool = false) {
@@ -43,7 +44,7 @@ struct BarcodeScannerDialog: View {
             ScrollView {
                 ContentColumn {
                     VStack(alignment: .leading, spacing: 8) {
-                        if hasCamera {
+                        if hasCamera && !behindLock {
                             CameraScannerPreview(connectionCode: connectionCode, onBarcode: { onDetected($0) })
                                 .aspectRatio(4.0 / 3.0, contentMode: .fit)
                                 .frame(maxWidth: .infinity)
@@ -54,7 +55,7 @@ struct BarcodeScannerDialog: View {
                                 )
                                 .accessibilityLabel(connectionCode ? "Camera viewfinder — point at a connection QR code" : "Camera viewfinder — point at a product barcode")
                             MutedText(connectionCode ? CONNECTION_COPY["scanAlternative"]! : "Point the camera at a product barcode, or type it below.")
-                        } else {
+                        } else if !hasCamera {
                             MutedText(connectionCode ? CONNECTION_COPY["scanAlternative"]! : "Camera unavailable — enter the barcode number manually.")
                             Button {
                                 enableCamera()
@@ -90,6 +91,7 @@ struct BarcodeScannerDialog: View {
         .onAppear {
             if authorization == .notDetermined { requestCameraAccess() }
         }
+        .tracksAppLock($behindLock)
     }
 
     private func requestCameraAccess() {

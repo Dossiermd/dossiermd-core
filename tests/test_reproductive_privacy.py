@@ -287,11 +287,12 @@ async def test_privacy_flip_retitles_existing_reminders_including_history(client
 async def test_privacy_flip_publishes_event_refresh_after_commit(client, monkeypatch):
     from app.deps import get_redis
     from app.main import app
-    from tests.test_family_realtime import _Bus, _committed_before_first_publish, _track_commits
+    from tests.recording_bus import RecordingBus
+    from tests.test_family_realtime import _committed_before_first_publish, _track_commits
 
     token, fid, mid, _ = await _ctx(client, "reminder-refresh@example.com")
     item = await _reminder_item(client, token, fid, mid, private=False)
-    bus = _Bus()
+    bus = RecordingBus()
     _track_commits(monkeypatch, bus)
     app.dependency_overrides[get_redis] = lambda: bus
     try:

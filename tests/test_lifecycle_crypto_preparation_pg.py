@@ -13,7 +13,7 @@ from dataclasses import dataclass
 import pytest
 import pytest_asyncio
 from fastapi import Request
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -96,7 +96,7 @@ async def lifecycle_client_context(pg_race, monkeypatch, tmp_path):
     """Real router/auth/dispatcher, separate database connections and a unique peer IP."""
     from redis.asyncio import Redis
 
-    from tests.conftest import _INVITATION_PATHS
+    from tests.conftest import _INVITATION_PATHS, _client_transport
     from tests.test_auth_step_up import MemoryRedis
 
     factory = async_sessionmaker(pg_race.engine, expire_on_commit=False)
@@ -135,7 +135,7 @@ async def lifecycle_client_context(pg_race, monkeypatch, tmp_path):
 
     await reindex_shared_history(factory)
     peer = uuid.uuid4().int
-    transport = ASGITransport(app=app, client=(f"198.18.{peer % 256}.{peer // 256 % 256}", 1234))
+    transport = _client_transport(client=(f"198.18.{peer % 256}.{peer // 256 % 256}", 1234))
     try:
         async with AsyncClient(transport=transport, base_url="http://test") as client:
             yield client

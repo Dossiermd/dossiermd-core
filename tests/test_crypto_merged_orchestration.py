@@ -212,6 +212,7 @@ async def test_merged_owner_locks_families_before_target_rows(client, operation)
         await case.check(observer, refused=False)
 
 
+@pytest.mark.usefixtures("patient_hsm")
 @pytest.mark.pg
 @pytest.mark.pg_race
 @pytest.mark.parametrize("operation", OPERATIONS)

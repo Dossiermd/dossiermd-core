@@ -21,8 +21,9 @@ from starlette.requests import Request
 from app.security import outward_seal as seal
 from app.services import cost_admission as costs
 from tests.outward_helpers import Device, device_member, sealed_report
+from tests.recovery_service import hsm  # noqa: F401
 from tests.report_review_cases import enforced_mode  # noqa: F401
-from tests.test_outward_emergency import Owner, _pair, hsm  # noqa: F401
+from tests.test_outward_emergency import Owner, _pair
 from tests.test_outward_links import SCOPE, _upload_doc
 from tests.test_outward_schedules import _schedule
 from tests.test_share_links import DOC

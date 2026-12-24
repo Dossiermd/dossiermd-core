@@ -59,10 +59,10 @@ async def test_email_change_refuses_membership_drift_during_password_verificatio
     from app.models.family import Membership
 
     token, family, _ = await _ctx(client, "email-membership-fence@example.com")
-    real_verify = auth.verify_password_async
+    real_prepare = auth.prepare_reauth
 
-    async def verify(*args, **kwargs):
-        result = await real_verify(*args, **kwargs)
+    async def prepare(*args, **kwargs):
+        result = await real_prepare(*args, **kwargs)
         async with db.SessionLocal() as competing:
             await competing.execute(
                 delete(Membership).where(Membership.family_id == uuid.UUID(family))
@@ -70,7 +70,7 @@ async def test_email_change_refuses_membership_drift_during_password_verificatio
             await competing.commit()
         return result
 
-    monkeypatch.setattr(auth, "verify_password_async", verify)
+    monkeypatch.setattr(auth, "prepare_reauth", prepare)
     response = await client.post(
         "/auth/change-email",
         headers=_auth(token),

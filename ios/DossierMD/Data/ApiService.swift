@@ -192,7 +192,7 @@ class ApiService: @unchecked Sendable {
         try await request("GET", "families/\(p(familyId))/record-explanations/cache-status", query: ids.map { ("ids", $0) })
     }
 
-    private let tokens: TokenStore
+    let tokens: TokenStore
     private let session: URLSession
     // TWIN: Android Network.refresh client. Streams can still hold their 401 connection while
     // awaiting refresh, so every entry point sends this POST through an independent session.
@@ -320,6 +320,9 @@ class ApiService: @unchecked Sendable {
         switch tokens.credentialState() {
         case let .present(owner), let .refreshOnly(owner): return owner
         case .unavailable: throw URLError(.notConnectedToInternet)
+        // The screens behind the app lock stay mounted. Without this their requests would go out with
+        // no session, and the refusals would replace what the person was doing.
+        case .locked where tokens.lockedInPlace: throw KnownOfflineError(appLocked: true)
         default: return nil
         }
     }

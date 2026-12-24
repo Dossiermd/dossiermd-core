@@ -14,6 +14,7 @@ invitation. Only the test's request is translated: the server sees the ceremony 
 from __future__ import annotations
 
 import base64
+import contextlib
 import functools
 import hashlib
 import inspect
@@ -33,10 +34,11 @@ from app.security.envelope import (
     encrypt_journal_prose,
     unwrap_key_from_xwing,
 )
-from app.security.opaque import b64u_encode, wrap_recovery_v4
+from app.security.opaque import b64u_decode, b64u_encode, wrap_recovery_v4
 from app.security.recovery import generate_recovery_code
 from app.security.vault_grant import VaultKeyBundle
-from app.security.xwing import xwing_keygen_derand
+from app.security.xwing import xwing_decaps, xwing_keygen_derand
+from tests.device_sharing import SharingDevice
 
 # The keys each family's devices hold in this test, for code that opens a family directly.
 _family_devices: dict[uuid.UUID, Device] = {}
@@ -58,6 +60,7 @@ _REAUTH_FORMS = {
 _BLANK_PASSWORD = re.compile(
     r"/auth/(2fa/enable|passkeys/.+)|/families/.*|/units.*|/family-claims.*|/me/api-tokens"
 )
+INVITED_NAME = "Named On Joining"  # typed by an invited person whose name is sealed
 _INVITE_STARTS = {"/auth/register-and-accept": "join", "/auth/register-and-graduate": "graduation"}
 
 
@@ -71,6 +74,8 @@ class Device:
     xwing_seed: bytes
     ed_seed: bytes
     vk_journal: bytes = field(default_factory=lambda: os.urandom(32))
+    # A reset waits out its hold: the new password and keys it will switch to.
+    staged: tuple[str, bytes, bytes] | None = None
     families: dict[uuid.UUID, tuple[int, bytes]] = field(default_factory=dict)
 
     def bundle(self, family_id: uuid.UUID) -> VaultKeyBundle:
@@ -204,21 +209,57 @@ def forget_devices() -> None:
     _family_devices.clear()
 
 
-class DeviceTransport(httpx.ASGITransport):
+class DeviceTransport(SharingDevice, httpx.ASGITransport):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.logins: dict[str, Device] = {}
         self.joins: dict[str, tuple[int, dict[str, Any]]] = {}
         self.join: tuple[int, dict[str, Any]] | None = None
+        self.sign_ups: dict[str, tuple[int, dict[str, Any], str]] = {}
+        self.links: dict[str, str] = {}  # an opened handle, and the link it came from
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/capabilities/open":
+            return await self._open_link(request)
+        if (key := self._handle_link(request).partition("&gk=")[2]) and (
+            "x-graduation-key" not in request.headers
+        ):
+            request.headers["x-graduation-key"] = key
         answer = await self._as_a_ceremony(request)
         if answer is None:
             answer = await self._send_sealed(request)
+        if answer.status_code == 409:
+            answer = await self._share(request, answer) or answer
+        if request.url.path.startswith("/capabilities/"):
+            return await self._as_recipient(request, answer)
         device = self._device(request)
         if device is not None and request.url.path.endswith("/journal-entries"):
             return await self._journal(request, answer, device)
+        if device is not None and "break-glass" in request.url.path:
+            answer = await self._grant_saved(request, answer, device)
+            return await self._released(request, answer, device)
         return answer
+
+    def _handle_link(self, request: httpx.Request) -> str:
+        return self.links.get(request.headers.get("x-capability-handle", ""), "")
+
+    async def _open_link(self, request: httpx.Request) -> httpx.Response:
+        """Open a link as its page does: a graduation's key stays on the page."""
+        await request.aread()
+        try:
+            body = json.loads(request.content)
+            link = str(body["token"])
+        except (KeyError, TypeError, ValueError):
+            return await self._send_sealed(request)
+        if "&gk=" in link:
+            headers = {k: v for k, v in request.headers.items() if k != "content-length"}
+            body["token"] = link.partition("&gk=")[0]
+            request = httpx.Request(request.method, request.url, headers=headers, json=body)
+        answer = await self._send_sealed(request)
+        if answer.status_code == 200:
+            await answer.aread()
+            self.links[answer.json()["handle"]] = link
+        return await self._as_recipient(request, answer)
 
     async def _journal(
         self, request: httpx.Request, answer: httpx.Response, device: Device
@@ -280,15 +321,21 @@ class DeviceTransport(httpx.ASGITransport):
             return await (self._register if path == "/auth/register" else self._login)(
                 request, body
             )
+        if path == "/auth/register/verify" and {"email", "code", "password"} <= body.keys():
+            return await self._finish_sign_up(request, body)
         if path in _INVITE_STARTS and isinstance(body.get("password"), str):
             return await self._start_join(request, body, _INVITE_STARTS[path])
         if path == "/auth/invitations/verify" and isinstance(body.get("password"), str):
             return await self._finish_join(request, body)
+        if path == "/capabilities/reset/confirm" and isinstance(body.get("new_password"), str):
+            return await self._reset(request, body["new_password"])
         device = self._device(request)
         if device is None:
             return None
         if path == "/auth/change-password" and {"current_password", "new_password"} <= body.keys():
             return await self._change_password(request, body, device)
+        if path == "/auth/change-email" and body.get("current_password") and body.get("new_email"):
+            return await self._change_email(request, body, device)
         for name, forms in _REAUTH_FORMS.items():
             if isinstance(body.get(name), str) and body[name] and forms.fullmatch(path):
                 return await self._prove(request, body, name, device)
@@ -296,8 +343,11 @@ class DeviceTransport(httpx.ASGITransport):
 
     def _device(self, request: httpx.Request) -> Device | None:
         """The device of the login a session token names, however the token was issued."""
+        return self._device_named(self._bearer(request))
+
+    def _device_named(self, token: str) -> Device | None:
         try:
-            claims = self._bearer(request).split(".")[1]
+            claims = token.split(".")[1]
             subject = json.loads(base64.urlsafe_b64decode(claims + "=" * (-len(claims) % 4)))["sub"]
         except (IndexError, KeyError, TypeError, ValueError):
             return None  # no session: signed out, an API token or a made-up one
@@ -310,8 +360,7 @@ class DeviceTransport(httpx.ASGITransport):
     async def _send_sealed(self, request: httpx.Request) -> httpx.Response:
         device = self._device(request)
         if device is not None and "x-vault-grant" not in request.headers:
-            match = _FAMILY_IN_PATH.search(request.url.path)
-            family_id = uuid.UUID(match[1]) if match else next(iter(device.families), None)
+            family_id = await self._family_named_in(request) or next(iter(device.families), None)
             if family_id is not None and family_id not in device.families:
                 await self._find_keys(device, family_id)
             if family_id in device.families:
@@ -319,13 +368,32 @@ class DeviceTransport(httpx.ASGITransport):
         return await super().handle_async_request(request)
 
     @staticmethod
+    async def _family_named_in(request: httpx.Request) -> uuid.UUID | None:
+        """The family a request is about: in its path, its query or its JSON body."""
+        if match := _FAMILY_IN_PATH.search(request.url.path):
+            return uuid.UUID(match[1])
+        named: Any = request.url.params.get("family_id")
+        if "json" in request.headers.get("content-type", ""):
+            with contextlib.suppress(ValueError):
+                body = json.loads(await request.aread())
+                named = body.get("family_id") if isinstance(body, dict) else None
+        try:
+            return uuid.UUID(named) if isinstance(named, str) else None
+        except ValueError:
+            return None
+
+    @staticmethod
     def _grant(request: httpx.Request, device: Device, family_id: uuid.UUID) -> str:
         from app.security.grant_context import EPOCH_STORE
         from app.security.vault_grant import seal_vault_grant
 
+        bundle = device.bundle(family_id)
+        if request.url.path.endswith("/prepare") and not request.extensions.get("private_records"):
+            # A copy for someone else carries private items only where its owner chose that.
+            bundle.dk_private = bundle.priv_vault_private_seed = None
         return seal_vault_grant(
             epoch=EPOCH_STORE.current_epoch(),
-            bundle=device.bundle(family_id),
+            bundle=bundle,
             bearer_token=DeviceTransport._bearer(request),
             method=request.method,
             path=request.url.path,
@@ -383,7 +451,6 @@ class DeviceTransport(httpx.ASGITransport):
 
     async def _register(self, request: httpx.Request, body: dict[str, Any]) -> httpx.Response:
         from app.security.opaque import oprf_blind
-        from tests.test_tno_account_support import register_finish_body
 
         email, password = body["email"], body["password"]
         blind, blinded = oprf_blind(password)
@@ -397,11 +464,40 @@ class DeviceTransport(httpx.ASGITransport):
         if started.status_code != 200:
             return started
         start = started.json()
+        if start["verification_required"]:
+            self.sign_ups[email.lower()] = (blind, start, password)
+            older = {"status": "verification_sent"}
+            return httpx.Response(202, json=older, headers=_kept(started), request=request)
+        return await self._create_account(request, email, password, blind, start)
+
+    async def _finish_sign_up(self, request: httpx.Request, body: dict[str, Any]) -> httpx.Response:
+        """The mailed code, typed on the device that started the sign-up."""
+        pending = self.sign_ups.get(body["email"].lower())
+        if pending is None or pending[2] != body["password"]:
+            return await self._send_sealed(request)
+        blind, start, password = pending
+        return await self._create_account(
+            request, body["email"], password, blind, start, email_code=body["code"]
+        )
+
+    async def _create_account(
+        self,
+        request: httpx.Request,
+        email: str,
+        password: str,
+        blind: int,
+        start: dict[str, Any],
+        **sent: Any,
+    ) -> httpx.Response:
+        from tests.test_tno_account_support import register_finish_body
+
         finish, kept = register_finish_body(start, blind, email=email, password=password)
         phrase = generate_recovery_code()
         _salt, wrapped = wrap_recovery_v4(start["family_id"], phrase, kept["vk"])
         finish["recovery_wrapped"] = b64u_encode(wrapped)
-        finished = await self._call(request, "POST", "/auth/opaque/register/finish", finish)
+        finished = await self._call(
+            request, "POST", "/auth/opaque/register/finish", {**finish, **sent}
+        )
         if finished.status_code != 201:
             return finished
         family_id = uuid.UUID(start["family_id"])
@@ -434,12 +530,22 @@ class DeviceTransport(httpx.ASGITransport):
             return started
         ke3 = proof_finish(state, started.json()["ke2"])
         rest = {k: v for k, v in body.items() if k not in ("email", "password", *grant)}
-        return await self._call(
+        finished = await self._call(
             request,
             "POST",
             "/auth/opaque/login/finish",
             {**rest, "ceremony_id": started.json()["ceremony_id"], "ke3": ke3},
         )
+        device = self.logins.get(email.lower())
+        if (
+            finished.status_code == 200
+            and device
+            and device.staged
+            and device.staged[0] == password
+        ):
+            device.password, device.xwing_seed, device.ed_seed = device.staged
+            device.staged = None
+        return finished
 
     async def _prove(
         self, request: httpx.Request, body: dict[str, Any], name: str, device: Device
@@ -516,6 +622,136 @@ class DeviceTransport(httpx.ASGITransport):
             device.password = password
         return finished
 
+    async def _reset(self, request: httpx.Request, password: str) -> httpx.Response | None:
+        """A mailed reset link, opened on the device that still holds the login's keys."""
+        from app.security.opaque import oprf_blind
+        from tests.test_tno_account_reset import _possession_proof
+        from tests.test_tno_account_support import new_credential, wrap_family_key
+
+        token = self._handle_link(request)
+        device = self._device_named(token)
+        if device is None:
+            return None
+        blind, blinded = oprf_blind(password)
+        started = await self._call(
+            request,
+            "POST",
+            "/auth/opaque/reset/start",
+            {
+                "email": device.email,
+                "blinded_element": b64u_encode(blinded),
+                "reset_token": token,
+            },
+        )
+        if started.status_code != 200:
+            return started
+        start = started.json()
+        credential = new_credential(
+            password,
+            email=device.email,
+            user_id=device.user_id,
+            blind_scalar=blind,
+            evaluated_element=start["evaluated_element"],
+            server_public_key=start["server_public_key"],
+        )
+        family_keys = []
+        for family in start["families"]:
+            family_id = uuid.UUID(family["family_id"])
+            if family_id not in device.families or family["possession_challenge"] is None:
+                continue
+            epoch, vk = device.families[family_id]
+            wrapped, signature = wrap_family_key(
+                credential, family_id=family_id, user_id=device.user_id, vk=vk, key_epoch=epoch
+            )
+            shared = xwing_decaps(b64u_decode(family["possession_challenge"]), vk[32:64])
+            family_keys.append(
+                {
+                    "family_id": family["family_id"],
+                    "key_epoch": epoch,
+                    "wrapped_vk": b64u_encode(wrapped),
+                    "signature": b64u_encode(signature),
+                    "possession_proof": _possession_proof(
+                        shared,
+                        family_id=family["family_id"],
+                        user_id=str(device.user_id),
+                        epoch=epoch,
+                        kem=credential["kem_public"],
+                        wrapped=wrapped,
+                    ),
+                }
+            )
+        finished = await self._call(
+            request,
+            "POST",
+            "/auth/opaque/reset/finish",
+            {
+                "ceremony_id": start["ceremony_id"],
+                "email": device.email,
+                "cred_version": start["cred_version"],
+                "has_secret_key": False,
+                **credential["body"],
+                "family_keys": family_keys,
+                "reset_token": token,
+            },
+        )
+        if finished.status_code != 200:
+            return finished
+        device.staged = (password, credential["xwing_seed"], credential["ed_seed"])
+        return httpx.Response(202, json=finished.json(), headers=_kept(finished), request=request)
+
+    async def _change_email(
+        self, request: httpx.Request, body: dict[str, Any], device: Device
+    ) -> httpx.Response:
+        """The sign-in record proves the address, so the device rebuilds it under the new one."""
+        from app.security.opaque import oprf_blind
+        from tests.test_tno_account_support import new_credential, proof_finish, proof_start
+
+        password, new_email = body["current_password"], body["new_email"].strip().lower()
+        state = proof_start(password, device.email)
+        blind, blinded = oprf_blind(password)
+        started = await self._call(
+            request,
+            "POST",
+            "/auth/opaque/reauth/start",
+            {"ke1": b64u_encode(state.ke1), "blinded_element": b64u_encode(blinded)},
+            token=self._bearer(request),
+        )
+        if started.status_code != 200:
+            return started
+        start = started.json()
+        credential = new_credential(
+            password,
+            email=new_email,
+            user_id=device.user_id,
+            blind_scalar=blind,
+            evaluated_element=start["evaluated_element"],
+            server_public_key=start["server_public_key"],
+            user_seeds=(device.xwing_seed, device.ed_seed),
+        )["body"]
+        changed = await self._call(
+            request,
+            "POST",
+            "/auth/change-email",
+            {
+                **body,
+                "current_password": "",
+                "opaque_ceremony_id": start["ceremony_id"],
+                "opaque_ke3": proof_finish(state, start["ke2"]),
+                "opaque_rebind": {
+                    "cred_version": start["cred_version"],
+                    "opaque_record": credential["opaque_record"],
+                    "wrapped_user_keys": credential["wrapped_user_keys"],
+                },
+            },
+            token=self._bearer(request),
+        )
+        if changed.status_code == 204:
+            device.email = new_email
+            self.logins[new_email] = device
+        elif changed.status_code == 202:
+            self.logins[new_email] = device
+        return changed
+
     async def _start_join(
         self, request: httpx.Request, body: dict[str, Any], kind: str
     ) -> httpx.Response:
@@ -523,17 +759,22 @@ class DeviceTransport(httpx.ASGITransport):
 
         password = body["password"]
         blind, blinded = oprf_blind(password)
-        started = await self._call(
-            request,
-            "POST",
-            "/auth/opaque/invitations/start",
-            {
-                **{k: v for k, v in body.items() if k != "password"},
-                "kind": kind,
-                "blinded_element": b64u_encode(blinded),
-                "ceremony_secret": self._join_secret(password),
-            },
-        )
+        start_body = {
+            **{k: v for k, v in body.items() if k != "password"},
+            "kind": kind,
+            "blinded_element": b64u_encode(blinded),
+            "ceremony_secret": self._join_secret(password),
+        }
+        path = "/auth/opaque/invitations/start"
+        started = await self._call(request, "POST", path, start_body)
+        if (
+            started.status_code == 422
+            and "display_name" not in body
+            and "a name is required" in (await started.aread()).decode()
+        ):
+            # Only the family's devices can read the invited person's name, so the page asks.
+            named = {**start_body, "display_name": INVITED_NAME}
+            started = await self._call(request, "POST", path, named)
         if started.status_code == 202:
             self.join = (blind, started.json())
             self.joins[started.json()["challenge_id"]] = self.join

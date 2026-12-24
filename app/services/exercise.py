@@ -47,6 +47,7 @@ from app.services.catalogue_budget import (
     literal_catalogue_query,
     suggestion_candidate_ids,
 )
+from app.services.first_read import get_or_create_row
 from app.services.history_pages import (
     HistoryPage,
     child_cost,
@@ -976,18 +977,9 @@ async def get_workout_route(
 async def get_or_create_goal(
     session: AsyncSession, family_id: uuid.UUID, member_id: uuid.UUID
 ) -> WorkoutGoal:
-    goal = (
-        await session.execute(
-            select(WorkoutGoal).where(
-                WorkoutGoal.member_id == member_id, WorkoutGoal.family_id == family_id
-            )
-        )
-    ).scalar_one_or_none()
-    if goal is None:
-        goal = WorkoutGoal(family_id=family_id, member_id=member_id)
-        session.add(goal)
-        await session.flush()
-    return goal
+    return await get_or_create_row(
+        session, WorkoutGoal, "member_id", member_id=member_id, family_id=family_id
+    )
 
 
 # --- routines (Tier-0 templates) -----------------------------------------

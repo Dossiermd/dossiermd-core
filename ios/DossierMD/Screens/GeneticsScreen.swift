@@ -454,7 +454,7 @@ private struct VariantDialog: View {
             if let restored, reseed(from: restored) { return }
             gene = ""; variant = ""; zygosity = ""; classification = ""; condition = ""; lab = ""; notes = ""; testedOn = ""; allowProcessing = false
         }, onAppearRestored: { _ = reseed(from: $0) })
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             gene = ""; variant = ""; zygosity = ""; classification = ""; condition = ""; lab = ""; notes = ""; testedOn = ""; allowProcessing = false; isPresented?.wrappedValue = false
         }
         .presentationDetents([.medium, .large])
