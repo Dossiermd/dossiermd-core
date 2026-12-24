@@ -11377,8 +11377,8 @@
     },
     {
       "cost_evidence": [
-        "decrypt: app.api.inbox.accept_inbox_item > app.services.inbound_mail.actions.accept_item > app.services.inbound_mail.actions._enqueue > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.inbox.accept_inbox_item > app.services.inbound_mail.actions.accept_item > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.inbox.accept_inbox_item > app.services.inbound_mail.actions.accept_item > app.services.inbound_mail.actions._enqueue > app.services.inbound_mail.actions._raw_email > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.inbox.accept_inbox_item > app.services.inbound_mail.actions.accept_item > app.services.inbound_mail.actions._raw_email > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.inbox.accept_inbox_item > app.services.inbound_mail.process.load_summary > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
@@ -11425,7 +11425,7 @@
     },
     {
       "cost_evidence": [
-        "decrypt: app.api.inbox.retry_inbox_item > app.services.inbound_mail.actions.retry_item > app.services.inbound_mail.actions._enqueue > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher"
+        "decrypt: app.api.inbox.retry_inbox_item > app.services.inbound_mail.actions.retry_item > app.services.inbound_mail.actions._enqueue > app.services.inbound_mail.actions._raw_email > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
         "app.api.inbox.retry_inbox_item > app.deps.require_family_member",

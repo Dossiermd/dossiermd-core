@@ -3,14 +3,16 @@
 to it alone, and whatever needs the family's keys waits for the signed-in owner."""
 
 import datetime
+import uuid
 
 from sqlalchemy import select
 
 from app import db as _db
 from app.models.ai_job import AiJob
 from app.models.inbound_mail import InboundMessage, InboundStatus
+from app.models.schedule import CalendarEvent
 from app.services import ai_queue
-from app.services.inbound_mail import process
+from app.services.inbound_mail import process, storage
 from app.services.inbound_mail.retention import clear_stale_staging
 from tests.inbound_mail_fixtures import ics_cancel, ics_request, plain_trusted_forward
 from tests.inbound_mail_helpers import (
@@ -132,3 +134,50 @@ async def test_a_forwarded_appointment_is_read_and_matched_when_opened(client, m
     assert filed.status_code == 200, filed.text
     events = (await client.get(f"/families/{ctx.unit_id}/events", headers=auth(ctx.token))).json()
     assert next(e for e in events if e["id"] == event_id)["status"] == "cancelled"
+
+
+async def test_an_email_whose_file_is_gone_gets_a_clear_answer(client, monkeypatch):
+    ctx = await setup_account(client, monkeypatch, "own-gone@example.com")
+    await deliver(plain_trusted_forward(subject="results"), ctx.address)
+    await drain()
+    msg = await only_item(ctx.user_id)
+
+    async def gone(*_args):
+        return None
+
+    monkeypatch.setattr(storage, "load_raw_ciphertext", gone)
+    url = f"/families/{ctx.unit_id}/inbox/{msg.id}/accept"
+    answer = await client.post(url, json={}, headers=auth(ctx.token))
+    assert (answer.status_code, answer.json()["detail"]) == (
+        409,
+        "This email's file is missing, so it can't be read",
+    )
+    assert (await only_item(ctx.user_id)).status == InboundStatus.held
+
+
+async def test_an_unreadable_appointment_does_not_block_the_email(client, monkeypatch):
+    ctx = await setup_account(client, monkeypatch, "own-unreadable@example.com")
+    await trust(ctx.user_id, SENDER)
+    patch_trust(monkeypatch)
+    created = await client.post(
+        f"/families/{ctx.unit_id}/events",
+        json={"member_id": ctx.self_id, "scheduled_for": "2026-10-14", "title": "Asthma review"},
+        headers=auth(ctx.token),
+    )
+    assert created.status_code == 201, created.text
+    await deliver(ics_cancel(sender=SENDER, uid=UID), ctx.address)
+    await drain()
+    msg = await only_item(ctx.user_id)
+    url = f"/families/{ctx.unit_id}/inbox/{msg.id}"
+    opened = await client.get(url, headers=auth(ctx.token))
+    assert opened.json()["proposals"][0]["match_event_id"] == created.json()["id"]
+
+    async with _db.SessionLocal() as session:
+        event = await session.get(CalendarEvent, uuid.UUID(created.json()["id"]))
+        event.title_ciphertext = event.title_ciphertext[:-1] + bytes(
+            [event.title_ciphertext[-1] ^ 1]
+        )
+        await session.commit()
+    opened = await client.get(url, headers=auth(ctx.token))
+    assert opened.status_code == 200, opened.text
+    assert opened.json()["proposals"][0]["match_event_id"] is None

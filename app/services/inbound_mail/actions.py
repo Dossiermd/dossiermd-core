@@ -94,6 +94,17 @@ async def purge_payload(
     )
 
 
+async def _raw_email(
+    session: AsyncSession, msg: InboundMessage, principal: Principal, reason: str
+) -> bytes:
+    try:
+        return await decrypt_raw(session, msg, principal=principal, reason=reason)
+    except LookupError as exc:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "This email's file is missing, so it can't be read"
+        ) from exc
+
+
 async def _enqueue(
     session: AsyncSession, msg: InboundMessage, principal: Principal, raw: bytes | None = None
 ) -> None:
@@ -103,9 +114,7 @@ async def _enqueue(
         select(FamilyKey.custody_mode).where(FamilyKey.family_id == msg.family_id)
     )
     if custody == CUSTODY_TNO_V3:
-        email = raw or await decrypt_raw(
-            session, msg, principal=principal, reason="read forwarded email again"
-        )
+        email = raw or await _raw_email(session, msg, principal, "read forwarded email again")
         await ensure_sealing_key()
         msg.worker_staging_envelope = await asyncio.to_thread(
             lambda: seal_worker_staging_blob(
@@ -151,9 +160,7 @@ async def accept_item(
         )
     raw: bytes | None = None
     if always_trust:
-        raw = await decrypt_raw(
-            session, msg, principal=principal, reason="trust forwarded email sender"
-        )
+        raw = await _raw_email(session, msg, principal, "trust forwarded email sender")
         sender = from_address(raw)
         if not sender:
             raise HTTPException(422, "This email has no sender address to trust")

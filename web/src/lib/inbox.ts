@@ -470,17 +470,25 @@ export function initialPartChoices(parts: readonly InboxPart[]): Record<string, 
   );
 }
 
-export function initialProposalChoices(
+/**
+ * What each proposal will do: the user's choice while the proposal still offers it, else the
+ * default. The server matches a proposal with an appointment every time the email is read, so
+ * the appointment always comes from the proposal on screen.
+ */
+export function proposalChoices(
   proposals: readonly InboxProposal[],
+  chosen: Record<string, ProposalChoice> = {},
 ): Record<string, ProposalChoice> {
   return Object.fromEntries(
-    proposals.map((p) => [
-      p.proposal_id,
-      {
-        action: defaultProposalAction(p.kind, p.match_event_id != null),
-        event_id: p.match_event_id ?? null,
-      },
-    ]),
+    proposals.map((p) => {
+      const matched = p.match_event_id != null;
+      const choice = chosen[p.proposal_id];
+      const action =
+        choice && proposalActions(p.kind, matched).includes(choice.action)
+          ? choice.action
+          : defaultProposalAction(p.kind, matched);
+      return [p.proposal_id, { ...choice, action, event_id: p.match_event_id ?? null }];
+    }),
   );
 }
 
