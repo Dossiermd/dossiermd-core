@@ -375,19 +375,20 @@ async def test_source_free_text_never_leaves_in_hub_data_or_share(client):
 @pytest.mark.parametrize("preset", ["30d", "1y"])
 async def test_trigger_analysis_always_uses_the_in_app_180_days(client, preset):
     token, fid, me = await ctx(client, f"review-trigger-{preset}@example.com")
+    now = NOW.replace(hour=23)  # the next day in Tokyo, whatever time the test runs
     for days in [10, 60, 179, 181]:
         response = await client.post(
             f"/families/{fid}/episodes",
             json={
                 "member_id": str(me),
                 "kind": "migraine",
-                "started_at": (NOW - datetime.timedelta(days=days)).isoformat(),
+                "started_at": (now - datetime.timedelta(days=days)).isoformat(),
             },
             headers=auth(token),
         )
         assert response.status_code == 201, response.text
     async with resolve_ctx(fid, me, mode="egress", tz="Asia/Tokyo") as c:
-        c.now = NOW.replace(hour=23)
+        c.now = now
         today = c.today
         assert today == c.now.date() + datetime.timedelta(days=1)
         out = (
