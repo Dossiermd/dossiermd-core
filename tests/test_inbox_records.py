@@ -1241,6 +1241,7 @@ def _watch_unwraps(monkeypatch, tmp_path, *, outage_once_stored: bool):
 
     monkeypatch.setattr(store, "put", recorded_put)
     monkeypatch.setattr(documents, "get_blob_store", lambda: store)
+    monkeypatch.setattr(documents, "blob_store_for", lambda backend: store)
     kms = boundary.get_kms()
     outage = {"on": outage_once_stored}
 
@@ -1285,10 +1286,9 @@ async def _assert_every_write_landed(client, ctx) -> None:
 
 
 @pytest.mark.asyncio
-async def test_filing_unwraps_the_key_once_before_storing_anything(client, monkeypatch, tmp_path):
-    # Each write used to open its own boundary: a KMS unwrap that can fail transiently, and
-    # failing after a blob was stored orphaned it (SQL rollback cannot undo a blob-store write).
-    # Phase 3 unwraps ONCE, before its first write, and hands that cipher to every write.
+async def test_filing_never_asks_the_key_service_for_a_family_key(client, monkeypatch, tmp_path):
+    # An unwrap that failed after a blob was stored would orphan it (SQL rollback cannot undo a
+    # blob-store write). The request brings the family's keys, so filing asks for none.
     from app.deps import get_dispatcher
     from app.main import app
     from app.tasks import ArqDispatcher
@@ -1300,7 +1300,8 @@ async def test_filing_unwraps_the_key_once_before_storing_anything(client, monke
     resp = await _file(client, ctx, msg, **body)
     assert resp.status_code == 200, resp.text
     phase3 = timeline[len(timeline) - timeline[::-1].index("scanned") :]
-    assert phase3 == ["unwrap", "put", "put"]  # the email and the attachment, after ONE unwrap
+    assert phase3 == ["put", "put"]  # the email and the attachment
+    assert "unwrap" not in timeline
     await _assert_every_write_landed(client, ctx)
 
 
@@ -1309,8 +1310,7 @@ async def test_filing_unwraps_the_key_once_before_storing_anything(client, monke
 async def test_a_kms_outage_once_a_blob_is_stored_cannot_fail_the_filing(
     client, monkeypatch, tmp_path, parse
 ):
-    # Nothing in phase 3 asks the KMS again once a blob is stored. With Redis down the documents
-    # are parsed inline after the writes, and that best-effort parse marks them failed instead.
+    # Neither the filing nor, with Redis down, the inline parse after it asks the KMS for a key.
     from app.deps import get_dispatcher
     from app.main import app
     from app.models.document import ParseStatus
@@ -1326,10 +1326,8 @@ async def test_a_kms_outage_once_a_blob_is_stored_cannot_fail_the_filing(
     outage["on"] = False
     assert resp.status_code == 200, resp.text
     await _assert_every_write_landed(client, ctx)
-    # The inline best-effort parse of a document whose KMS call failed stays queued for the AI
-    # worker's retry (it is no longer marked failed on the first try), as the queued path does.
     assert [d.parse_status for d in await _documents(resp.json()["document_ids"])] == [
-        ParseStatus.pending
+        ParseStatus.pending if parse == "queued" else ParseStatus.parsed
     ] * 2
 
 

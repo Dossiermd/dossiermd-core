@@ -90,6 +90,7 @@ async def test_filing_refuses_unpacked_web_documents(client, monkeypatch, extens
         "review-unpack@example.com",
         _mail("bundle.zip", _zip(f"x.{extension}")),
     )
+    await _detail(client, ctx, msg)  # the first reading re-seals the delivered copy
     before = await payload_of(msg.id)
     response = await _file(client, ctx, msg)
     assert response.status_code == 422
@@ -249,6 +250,7 @@ async def test_family_receive_and_upload_proceed_while_filing_splits(
 @pytest.mark.parametrize("change", ["rotation", "discard", "summary"])
 async def test_filing_revalidates_after_unlocked_preparation(client, monkeypatch, tmp_path, change):
     ctx, msg = await _ready(client, monkeypatch, "review-fence@example.com")
+    await _detail(client, ctx, msg)  # the first reading re-seals the delivered copy
     before = await payload_of(msg.id)
     # The client fixture keeps its SQLite file in tmp_path, so the store gets its own directory.
     blob_dir = tmp_path / "blobs"
@@ -274,9 +276,9 @@ async def test_filing_revalidates_after_unlocked_preparation(client, monkeypatch
                 for audit_id, reason in await session.execute(access_stmt)
                 if audit_id not in prior_access
             }
-        # Both raw and summary decryptions are audited before phase 2;
+        # The login's own names and the raw and summary decryptions are audited before phase 2;
         # request-scoped aggregation retains their count in one access row.
-        assert list(phase1_access.values()) == ["2 key unwraps"]
+        assert list(phase1_access.values()) == ["3 key unwraps"]
         if change == "rotation":
             async with _db.SessionLocal() as session:
                 await change_family_keys(session, uuid.UUID(ctx.unit_id), Principal.worker("test"))

@@ -22,6 +22,7 @@ from app.models.document import (
 from app.models.family import Family
 from app.models.inbound_mail import InboundStatus
 from app.models.schedule import CalendarEvent, EventStatus
+from app.security.tno_metadata import hydrate_document_names
 from app.services.decrypt import detect_protected_kind
 from tests.inbound_mail_fixtures import (
     forward_as_attachment_nested,
@@ -83,7 +84,9 @@ async def _documents(ids: list[str]) -> list[Document]:
                 select(Document).where(Document.id.in_([uuid.UUID(i) for i in ids]))
             )
         ).scalars()
-        return sorted(rows, key=lambda d: ids.index(str(d.id)))
+        docs = sorted(rows, key=lambda d: ids.index(str(d.id)))
+        await hydrate_document_names(session, docs[0].family_id, docs)
+        return docs
 
 
 async def _events(client, ctx) -> list[dict]:
@@ -563,7 +566,7 @@ async def test_event_links_survive_the_portable_archive_round_trip(client, monke
     assert copy["external_uid_hash"] == original["external_uid_hash"]
     assert copy["document_id"] is not None and copy["document_id"] != original["document_id"]
     async with _db.SessionLocal() as session:
-        doc = await session.get(Document, uuid.UUID(copy["document_id"]))
+        [doc] = await _documents([copy["document_id"]])
         copied_event = await session.get(CalendarEvent, uuid.UUID(copy["id"]))
         original_event = await session.get(CalendarEvent, uuid.UUID(original["id"]))
         assert copied_event.timezone == original_event.timezone == "America/New_York"
@@ -795,6 +798,7 @@ async def test_failed_filing_commit_keeps_raw_blob_and_rolls_back_every_write(
         client, monkeypatch, "file-rollback@example.com", ics_request(sender=SENDER, uid=UID)
     )
     proposal = (await _detail(client, ctx, msg))["proposals"][0]
+    msg = await only_item(ctx.user_id)  # opening it re-sealed the delivered copy
     ciphertext = await store.get(msg.raw_storage_ref)
     before = await payload_of(msg.id)
 
@@ -888,6 +892,7 @@ async def test_filing_revalidates_authority_after_unlocked_preparation(
     from app.services.inbound_mail import filing
 
     ctx, msg = await _ready(client, monkeypatch, f"file-authority-{authority_change}@example.com")
+    await _detail(client, ctx, msg)  # the first reading re-seals the delivered copy
     before = await payload_of(msg.id)
     original_split = filing.split_isolated
 
@@ -1182,6 +1187,7 @@ async def test_filing_zip_expansion_budget_is_shared_between_archives(client, mo
     )
     monkeypatch.setattr(get_settings(), "max_unpacked_mb", 1)
     monkeypatch.setattr(get_settings(), "max_zip_files", 3)
+    await _detail(client, ctx, msg)  # the first reading re-seals the delivered copy
     before = await payload_of(msg.id)
     resp = await _file(client, ctx, msg, private=True)
     assert resp.status_code == 413
@@ -1225,6 +1231,7 @@ async def test_corrupt_zip_crc_is_controlled_400_and_writes_nothing(client, monk
     archive = _zip_bytes([("private-test-name.txt", data)])
     archive = archive.replace(data, b"X" + data[1:], 1)
     ctx, msg = await _ready(client, monkeypatch, "file-zip-crc@example.com", _zip_forward(archive))
+    await _detail(client, ctx, msg)  # the first reading re-seals the delivered copy
     before = await payload_of(msg.id)
     resp = await _file(client, ctx, msg, private=True)
     assert resp.status_code == 400

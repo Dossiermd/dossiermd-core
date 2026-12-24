@@ -214,7 +214,7 @@ async def test_private_tag_skips_extraction_suggestion_and_ai(client, monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_a_named_child_is_suggested_with_a_reason(client, monkeypatch):
+async def test_a_named_child_is_suggested_by_date_of_birth(client, monkeypatch):
     ctx = await setup_account(client, monkeypatch, "proc-person@example.com")
     leo = await add_person(client, ctx.token, ctx.unit_id, "Leo Patel", birth_date="2019-04-03")
     await trust(ctx.user_id, SENDER)
@@ -226,7 +226,8 @@ async def test_a_named_child_is_suggested_with_a_reason(client, monkeypatch):
     assert str(msg.suggested_member_id) == leo
     summary = await summary_of(msg.id)
     assert str(summary.suggestion_member_id) == leo
-    assert summary.suggestion_reason is not None and "Leo" in summary.suggestion_reason
+    # The family's names are sealed, so the worker can only compare the date of birth.
+    assert summary.suggestion_reason == "Date of birth matches"
 
 
 @pytest.mark.asyncio

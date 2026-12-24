@@ -20,6 +20,7 @@ from app.services.erasure.engine import run_due_erasures
 from app.services.erasure.outbox import run_due_side_effects
 from app.services.inbound_mail import process as inbound_process
 from app.services.inbound_mail.retention import prune_inbound_messages
+from tests.device_transport import DeviceTransport
 from tests.inbound_mail_fixtures import forward_with_text_attachment, plain_trusted_forward
 from tests.inbound_mail_helpers import (
     PASSWORD,
@@ -571,12 +572,18 @@ async def test_failed_commit_never_deletes_offloaded_mail(
         row = await session.get(InboundMessage, msg.id)
         raw = await decrypt_raw(session, row, reason="test read")
 
+    commit = AsyncSession.commit
     failed_commit_reached = False
     failed_cut_reached = False
 
     async def failed_commit(session):
         nonlocal failed_commit_reached, failed_cut_reached
         await session.flush()
+        if operation == "erase" and not any(
+            isinstance(row, ErasureRequest) for row in session.identity_map.values()
+        ):
+            await commit(session)  # the password proof that comes before the erase
+            return
         failed_commit_reached = True
         failed_cut_reached = any(
             isinstance(row, ErasureRequest) and row.target_family_id == uuid.UUID(ctx.unit_id)
@@ -587,12 +594,13 @@ async def test_failed_commit_never_deletes_offloaded_mail(
     with monkeypatch.context() as patch:
         patch.setattr(AsyncSession, "commit", failed_commit)
         if operation == "erase":
-            from httpx import ASGITransport, AsyncClient
+            from httpx import AsyncClient
 
             from app.main import app
 
             # Inspect the failed HTTP request as a client sees it, after rollback.
-            transport = ASGITransport(app=app, raise_app_exceptions=False)
+            transport = DeviceTransport(app=app, raise_app_exceptions=False)
+            transport.logins = client._transport.logins
             async with AsyncClient(transport=transport, base_url=client.base_url) as failing_client:
                 response = await failing_client.post(
                     f"/families/{ctx.unit_id}/erase",
