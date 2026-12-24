@@ -3,6 +3,7 @@
 import datetime as dt
 import json
 import uuid
+from unittest.mock import AsyncMock
 
 import pytest
 from starlette.requests import Request
@@ -363,12 +364,14 @@ async def test_mutation_proof_rejects_changed_authority(client, mail, mutation, 
     from app.api import auth as auth_api
     from app.deps import CurrentUser
     from app.models.user import User
+    from app.schemas import OwnerProofRequest
     from app.security.principal import Principal
-    from tests.test_auth_step_up import MemoryRedis
+    from tests.test_auth_step_up import PROOF, MemoryRedis
 
     case = await claim_case(client, mail)
     uid = uuid.UUID((await client.get("/me", headers=_auth(case["owner"]))).json()["id"])
     redis = MemoryRedis()
+    monkeypatch.setattr("app.api.opaque_auth.check_credential_proof", AsyncMock(return_value=True))
     async with db.SessionLocal() as session:
         user = await session.get(User, uid)
         current = CurrentUser(user=user, principal=Principal.user(str(uid)))
@@ -376,18 +379,17 @@ async def test_mutation_proof_rejects_changed_authority(client, mail, mutation, 
             session,
             current,
             request=Request({"type": "http", "headers": []}),
-            password=PASSWORD,
             totp_code=None,
             purpose="claim_grant",
             redis=redis,
             redis_degraded=False,
-            family_id=uuid.UUID(case["fid"]),
+            owner_proof=OwnerProofRequest(**PROOF),
         )
         purpose = "claim_grant"
         if mutation == "purpose":
             purpose = "close_account"
         if mutation == "password":
-            user.password_hash = "changed"
+            user.opaque_record = b"changed"
         if mutation == "factor":
             user.totp_enabled = True
         if mutation == "version":
@@ -403,7 +405,11 @@ async def test_mutation_proof_rejects_changed_authority(client, mail, mutation, 
                 user, proof, session=session, purpose=purpose, redis=redis, redis_degraded=False
             )
         assert refused.value.status_code == 409
-        assert refused.value.detail == "reauthentication_required: confirm this action again"
+        assert refused.value.detail == (
+            "Your sign-in settings changed. Please try again."
+            if mutation == "password"
+            else "reauthentication_required: confirm this action again"
+        )
 
 
 @pytest.mark.asyncio
@@ -425,7 +431,7 @@ async def test_functional_grant_budget_is_closed_and_precedes_effects(
     )
     expected = {("api", "claim.mutation", key)}
     if operation == "mint":
-        expected.update({("api", "kdf.process", key), ("api", "auth.claim_grant.account", key)})
+        expected.add(("api", "auth.claim_grant.account", key))
     assert expected <= evidence.observations[node]
     assert not evidence.violations
 
@@ -461,7 +467,10 @@ async def _check_grant_budget(client, mail, operation, monkeypatch, store):
     from app.api import units as units_api
     from app.deps import get_redis
     from app.main import app
+    from tests.test_auth_step_up import PROOF
 
+    # The proof itself is stood in for: starting 30 of them is a budget of its own.
+    monkeypatch.setattr("app.api.opaque_auth.check_credential_proof", AsyncMock(return_value=True))
     work = []
     original_lock = units_api.acquire_family_crypto_lock
 
@@ -479,7 +488,7 @@ async def _check_grant_budget(client, mail, operation, monkeypatch, store):
             return await client.post(
                 url,
                 headers=_auth(case["owner"]),
-                json={"claimant_user_id": case["uid"], "current_password": PASSWORD},
+                json={"claimant_user_id": case["uid"], **PROOF},
             )
         return await client.delete(url, headers=_auth(case["owner"]))
 
@@ -1134,13 +1143,17 @@ async def test_role_cycle_never_revives_old_permission(client, mail, actor):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("operation", ["mint", "revoke"])
-async def test_unavailable_targets_cannot_bypass_grant_admission(client, mail, operation):
+async def test_unavailable_targets_cannot_bypass_grant_admission(
+    client, mail, operation, monkeypatch
+):
     from app.deps import get_redis
     from app.main import app
-    from tests.test_auth_step_up import MemoryRedis
+    from tests.test_auth_step_up import PROOF, MemoryRedis
 
     case = await claim_case(client, mail)
     case["mid"] = str(uuid.uuid4())
+    # The proof itself is stood in for: starting 30 of them is a budget of its own.
+    monkeypatch.setattr("app.api.opaque_auth.check_credential_proof", AsyncMock(return_value=True))
     store = MemoryRedis()
     app.dependency_overrides[get_redis] = lambda: store
 
@@ -1149,7 +1162,7 @@ async def test_unavailable_targets_cannot_bypass_grant_admission(client, mail, o
             return await client.post(
                 person_url(case) + "/claim-grants",
                 headers=_auth(case["owner"]),
-                json={"claimant_user_id": case["uid"], "current_password": PASSWORD},
+                json={"claimant_user_id": case["uid"], **PROOF},
             )
         return await client.delete(person_url(case) + "/claim-grants", headers=_auth(case["owner"]))
 
@@ -1311,7 +1324,7 @@ async def test_mint_refusals_keep_shared_failure_accounting(
             "current_password": "wrong" if mutation == "wrong-password" else PASSWORD,
             "totp_code": "wrong",
         }
-        for attempt in range(1, 6):
+        for attempt in range(1, 6 if mutation == "wrong-password" else 4):
             response = await client.post(
                 person_url(case) + "/claim-grants", headers=_auth(case["owner"]), json=body
             )
@@ -1321,14 +1334,20 @@ async def test_mint_refusals_keep_shared_failure_accounting(
                 if mutation == "wrong-password"
                 else "invalid two-factor code"
             )
-            assert memory_auth_policy.failures[account]["count"] == attempt
+            # A wrong code spends the started proof and counts as a guess of its own.
+            assert memory_auth_policy.failures[account]["count"] == (
+                attempt if mutation == "wrong-password" else 2 * attempt
+            )
         capped = await client.post(
             person_url(case) + "/claim-grants", headers=_auth(case["owner"]), json=body
         )
         assert capped.status_code == 429, capped.text
         assert capped.json()["detail"]["code"] == "rate_limited"
         assert capped.headers["Retry-After"] == "2"
-        assert memory_auth_policy.failures[account]["count"] == 5
+        # The refused start charges nothing.
+        assert memory_auth_policy.failures[account]["count"] == (
+            5 if mutation == "wrong-password" else 6
+        )
         assert await _rows() == before
     finally:
         if previous is None:
@@ -1461,7 +1480,11 @@ async def test_mint_factor_spent_after_preflight_returns_bad_request(
         # Successful preflight was admitted once; losing the locked consumption race
         # is not another password/factor guess in the shared failure ledger.
         assert not memory_auth_policy.failures
-        assert await _rows() == before
+        # Finding the person opened their sealed name, which is audited like any other.
+        after = await _rows()
+        new = [action.value for row, action, _ in after[1] if row not in {b[0] for b in before[1]}]
+        assert new == ["key_unwrap"]
+        assert (after[0], after[2], after[3]) == (before[0], before[2], before[3])
         assert (await client.get("/me", headers=_auth(case["owner"]))).status_code == 200
     finally:
         if previous is None:

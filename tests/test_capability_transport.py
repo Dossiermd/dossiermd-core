@@ -313,7 +313,6 @@ _ALL_ACTIONS: tuple[tuple[str, str, dict], ...] = (
     ("invite", "/capabilities/invite/preview", {}),
     ("invite", "/capabilities/invite/accept", {}),
     ("verify_email", "/capabilities/verify_email/confirm", {}),
-    ("reset", "/capabilities/reset/confirm", {"new_password": "a long unrelated passphrase"}),
     ("signin", "/capabilities/signin/exchange", {"stage": "primary"}),
     ("intake", "/capabilities/intake/meta", {}),
     ("intake", "/capabilities/intake/catalog", {}),
@@ -343,7 +342,8 @@ def test_action_inventory_covers_every_handle_route():
         if path != "/capabilities/open" and (hosted() or path.split("/")[2] not in HOSTED_PURPOSES)
     }
     assert {path for _, path, _ in _ACTIONS} == routes
-    assert {purpose for purpose, _, _ in _ACTIONS} == {
+    # A reset handle is spent by /auth/opaque/reset/finish (tests/test_reset_enforcement.py).
+    assert {purpose for purpose, _, _ in _ACTIONS} | {"reset"} == {
         purpose for purpose in ALL_PURPOSES if hosted() or purpose not in HOSTED_PURPOSES
     }
 
@@ -352,7 +352,7 @@ def test_action_inventory_covers_every_handle_route():
 async def test_action_refusal_is_identical_for_unknown_expired_and_other_purpose_handles(
     client, store, monkeypatch, features
 ):
-    """All 20 handle actions across the ten purposes: a random handle, a malformed one, an
+    """Every handle action of every purpose: a random handle, a malformed one, an
     expired live handle and a live handle of another purpose read exactly alike."""
     import base64
     import secrets
@@ -624,6 +624,7 @@ async def test_global_capacity_is_429_and_store_loss_503_before_sql(client, stor
     from app.services.cost_admission import _busy, _unavailable
 
     raw, _ = await _report_link(client)
+    store.gets.clear()
 
     def refuse(error):
         async def admit(redis):

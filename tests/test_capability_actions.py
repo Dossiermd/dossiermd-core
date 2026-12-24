@@ -14,7 +14,7 @@ import zipfile
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 import app.db as db
 from tests.capability_helpers import (
@@ -378,45 +378,15 @@ async def _document(client, *, password: bool) -> dict:
     }
 
 
-@pytest.mark.parametrize("download", [False, True])
-async def test_post_document_preserves_safelist_and_disposition(client, store, download):
+async def test_a_shared_document_is_served_as_opaque_bytes(client, store):
     case = await _document(client, password=False)
     handle = await open_handle(client, "document", case["token"])
-    response = await client.post(
-        "/capabilities/document/content", json={"download": download}, headers=_h(handle)
-    )
+    response = await client.post("/capabilities/document/sealed", json={}, headers=_h(handle))
     assert response.status_code == 200, response.text
-    assert response.content == DOC
+    assert DOC not in response.content
     assert response.headers["cache-control"] == "no-store"
-    assert response.headers["content-type"].startswith("application/pdf")
-    assert "sandbox" in response.headers["content-security-policy"]
+    assert response.headers["content-type"] == "application/octet-stream"
     assert response.headers["x-content-type-options"] == "nosniff"
-    assert response.headers["content-disposition"].startswith(
-        "attachment" if download else "inline"
-    )
-
-
-async def test_protected_document_metadata_hides_names_until_password(client, store):
-    case = await _document(client, password=True)
-    handle = await open_handle(client, "document", case["token"])
-    gated = await client.post("/capabilities/document/meta", json={}, headers=_h(handle))
-    assert gated.status_code == 200, gated.text
-    assert gated.json()["requires_password"] is True
-    assert gated.json()["filename"] is None and gated.json()["display_name"] is None
-    assert gated.json()["content_type"] is None
-    unlocked = await client.post(
-        "/capabilities/document/meta",
-        json={},
-        headers=_h(handle, **{"X-Share-Password": case["password"]}),
-    )
-    assert unlocked.status_code == 200 and unlocked.json()["filename"] == "labs.pdf"
-    wrong = await client.post(
-        "/capabilities/document/content",
-        json={},
-        headers=_h(handle, **{"X-Share-Password": "WRONG-PASS"}),
-    )
-    assert wrong.status_code == 401 and wrong.json()["detail"] == "password_incorrect"
-    assert DOC not in wrong.content
 
 
 async def test_pending_scan_after_open_reads_as_unavailable_without_bytes(
@@ -449,222 +419,6 @@ async def test_pending_scan_after_open_reads_as_unavailable_without_bytes(
     assert reopened.status_code == 404
 
 
-async def test_document_decoded_bound_refuses_with_413_and_no_bytes(client, store, monkeypatch):
-    from app.services import share_link
-
-    case = await _document(client, password=False)
-    handle = await open_handle(client, "document", case["token"])
-    monkeypatch.setattr(
-        share_link, "public_plaintext_bounds", lambda: share_link.PlaintextBounds(8, 8)
-    )
-    monkeypatch.setattr(
-        "app.api.public.public_plaintext_bounds", lambda: share_link.PlaintextBounds(8, 8)
-    )
-    response = await client.post("/capabilities/document/content", json={}, headers=_h(handle))
-    assert response.status_code == 413
-    assert response.json()["detail"]["code"] == "content_too_large"
-    assert DOC not in response.content
-
-
-async def test_cancelled_download_keeps_its_work_slot_until_the_thread_ends(
-    client, store, monkeypatch
-):
-    """``capability_work`` bounds actual decrypt work. ``asyncio.to_thread`` lets a
-    cancelled request leave while its decrypt thread still runs, so the slot came back
-    early and repeated cancels ran unbounded threads. The slot must stay held until the
-    thread ends, the cancellation must still propagate, and nothing is applied: no audit,
-    no access count."""
-    import asyncio
-    import threading
-
-    from app.models.audit import AuditAction, AuditLog
-    from app.models.document import DocumentShareLink
-    from app.services import cost_admission, file_snapshot
-
-    case = await _document(client, password=False)
-    handle = await open_handle(client, "document", case["token"])
-    started, finish = threading.Event(), threading.Event()
-    real = file_snapshot.decompress_blob
-
-    def blocking(data, **kwargs):  # type: ignore[no-untyped-def]
-        started.set()
-        assert finish.wait(30), "the test never released the decrypt thread"
-        return real(data, **kwargs)
-
-    monkeypatch.setattr(file_snapshot, "decompress_blob", blocking)
-    slots = cost_admission._CAPABILITY_WORK_SLOTS
-    free_before = slots._value  # type: ignore[attr-defined]
-    request = asyncio.create_task(
-        client.post("/capabilities/document/content", json={}, headers=_h(handle))
-    )
-    assert await asyncio.to_thread(started.wait, 10)
-    request.cancel()
-    try:
-        await asyncio.wait_for(asyncio.shield(request), 0.5)
-    except (TimeoutError, asyncio.CancelledError):
-        pass
-    # The decrypt thread is still running: its slot is still held.
-    assert slots._value == free_before - 1  # type: ignore[attr-defined]
-    finish.set()
-    with pytest.raises(asyncio.CancelledError):
-        await request
-    assert slots._value == free_before  # type: ignore[attr-defined]
-    async with db.SessionLocal() as session:
-        link = await session.get(DocumentShareLink, uuid.UUID(case["id"]))
-        assert link.access_count == 0
-        reads = await session.scalar(
-            select(func.count())
-            .select_from(AuditLog)
-            .where(AuditLog.action == AuditAction.document_read)
-        )
-        assert reads == 0
-
-
-@pytest.mark.usefixtures("enforced_mode")
-async def test_cancelled_report_keeps_its_work_slot_until_the_decrypt_thread_ends(
-    client, store, monkeypatch
-):
-    """The report build's measurement decrypt (``read_series``) ran in ``asyncio.to_thread``:
-    an aborted /capabilities/report/content freed the work slot,
-    the family lease and the cipher while decrypt threads still ran."""
-    import asyncio
-    import datetime
-    import threading
-
-    from app.models.audit import AuditAction, AuditLog
-    from app.services import cost_admission, measurement
-
-    case = await _report(client, password=False)
-    members = (
-        await client.get(f"/families/{case['unit']}/members", headers=auth(case["owner"]))
-    ).json()
-    me = next(m for m in members if m["is_self"])["id"]
-    seeded = await client.post(
-        f"/families/{case['unit']}/measurements/batch",
-        json={
-            "measurements": [
-                {
-                    "member_id": me,
-                    "metric_type": "weight",
-                    "unit": "kg",
-                    "value": 70,
-                    "measured_at": (
-                        datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=1)
-                    ).isoformat(),
-                }
-            ],
-            "source": "manual",
-        },
-        headers=auth(case["owner"]),
-    )
-    assert seeded.status_code == 201, seeded.text
-    started, finish = threading.Event(), threading.Event()
-    real = measurement.decrypt_measurement
-
-    def blocking(cipher, row):  # type: ignore[no-untyped-def]
-        started.set()
-        assert finish.wait(30), "the test never released the decrypt thread"
-        return real(cipher, row)
-
-    monkeypatch.setattr(measurement, "decrypt_measurement", blocking)
-    async with db.SessionLocal() as session:
-        audits_before = await session.scalar(select(func.count()).select_from(AuditLog))
-    slots = cost_admission._CAPABILITY_WORK_SLOTS
-    free_before = slots._value  # type: ignore[attr-defined]
-    handle = await open_handle(client, "report", case["token"])
-    call = client.post("/capabilities/report/content", json={}, headers=_h(handle))
-    request = asyncio.create_task(call)
-    assert await asyncio.to_thread(started.wait, 10)
-    request.cancel()
-    try:
-        await asyncio.wait_for(asyncio.shield(request), 0.5)
-    except (TimeoutError, asyncio.CancelledError):
-        pass
-    # The decrypt thread is still running: its slot is still held.
-    assert slots._value == free_before - 1  # type: ignore[attr-defined]
-    finish.set()
-    with pytest.raises(asyncio.CancelledError):
-        await request
-    assert slots._value == free_before  # type: ignore[attr-defined]
-    async with db.SessionLocal() as session:
-        # Nothing committed: no report-access audit, no access count.
-        assert await session.scalar(select(func.count()).select_from(AuditLog)) == audits_before
-        assert (
-            await session.scalar(
-                select(func.count())
-                .select_from(AuditLog)
-                .where(AuditLog.action == AuditAction.share_link_access)
-            )
-            == 0
-        )
-
-
-async def test_collection_zip_through_a_handle(client, store):
-    token, unit, me = await register(client, f"c-{uuid.uuid4().hex[:8]}@example.com")
-    files = [
-        ("files", (f"slice{i}.dcm", b"DICM" + bytes([i]) * 64, "application/dicom"))
-        for i in range(2)
-    ]
-    created = await client.post(
-        f"/families/{unit}/collections",
-        data={"member_id": me, "name": "Study", "document_type": "imaging"},
-        files=files,
-        headers=auth(token),
-    )
-    if created.status_code != 201:
-        pytest.skip(f"collection upload unavailable in this lane: {created.status_code}")
-    collection = created.json()["id"]
-    link = await client.post(
-        f"/families/{unit}/collections/{collection}/share-links",
-        json={"expires_in_days": 7, "password_protect": False},
-        headers=auth(token),
-    )
-    assert link.status_code == 201, link.text
-    raw = link_token(link.json()["url"])
-    handle = await open_handle(client, "document", raw)
-    response = await client.post("/capabilities/document/content", json={}, headers=_h(handle))
-    assert response.status_code == 200, response.text
-    assert response.headers["content-type"] == "application/zip"
-    assert response.headers["content-disposition"].startswith("attachment")
-    assert len(zipfile.ZipFile(io.BytesIO(response.content)).namelist()) == 2
-
-
-SLICE = 68  # b"DICM" + 64 bytes
-
-
-async def _collection_link(client, slices: int = 2, size: int = SLICE) -> dict:
-    token, unit, me = await register(client, f"z-{uuid.uuid4().hex[:8]}@example.com")
-    files = [
-        ("files", (f"slice{i}.dcm", b"DICM" + bytes([i + 1]) * (size - 4), "application/dicom"))
-        for i in range(slices)
-    ]
-    created = await client.post(
-        f"/families/{unit}/collections",
-        data={"member_id": me, "name": "Study", "document_type": "imaging"},
-        files=files,
-        headers=auth(token),
-    )
-    assert created.status_code == 201, created.text
-    collection = created.json()["id"]
-    link = await client.post(
-        f"/families/{unit}/collections/{collection}/share-links",
-        json={"expires_in_days": 7, "password_protect": False},
-        headers=auth(token),
-    )
-    assert link.status_code == 201, link.text
-    raw = link_token(link.json()["url"])
-    return {"collection": collection, "unit": unit, "token": raw, "id": link.json()["id"]}
-
-
-def _bounds(monkeypatch, member: int, total: int) -> None:
-    from app.services import share_link
-
-    monkeypatch.setattr(
-        "app.api.public.public_plaintext_bounds",
-        lambda: share_link.PlaintextBounds(member, total),
-    )
-
-
 def test_public_zip_bounds_are_the_portable_archive_ceilings(monkeypatch):
     from app.config import get_settings
     from app.export.portable import ARCHIVE_TOTAL_CAP_MULTIPLIER
@@ -674,74 +428,6 @@ def test_public_zip_bounds_are_the_portable_archive_ceilings(monkeypatch):
     assert public_plaintext_bounds() == PlaintextBounds(
         3 * 1024 * 1024, 3 * 1024 * 1024 * ARCHIVE_TOTAL_CAP_MULTIPLIER
     )
-
-
-@pytest.mark.parametrize(
-    "member,total",
-    [(SLICE - 1, 10 * SLICE), (SLICE, 2 * SLICE - 1)],
-    ids=["one_entry_over_member_bound", "entries_over_total_bound"],
-)
-async def test_collection_zip_over_its_declared_bounds_is_413_before_any_read(
-    client, store, monkeypatch, member, total
-):
-    """Stored sizes are checked before any blob is read or decrypted; nothing partial."""
-    from app.services import file_snapshot
-
-    case = await _collection_link(client)
-    handle = await open_handle(client, "document", case["token"])
-    _bounds(monkeypatch, member, total)
-
-    async def no_read(*args, **kwargs):
-        raise AssertionError("read a slice past the declared bound")
-
-    monkeypatch.setattr(file_snapshot, "capture_servable_file", no_read)
-    monkeypatch.setattr(file_snapshot, "decrypt_file_snapshot", no_read)
-    for response in (
-        await client.post("/capabilities/document/content", json={}, headers=_h(handle)),
-    ):
-        assert response.status_code == 413, response.text
-        assert response.json()["detail"]["code"] == "content_too_large"
-        assert response.headers["cache-control"] == "no-store"
-        assert b"PK" not in response.content[:2]
-
-
-async def test_collection_zip_exactly_at_its_bounds_streams_every_entry(client, store, monkeypatch):
-    case = await _collection_link(client)
-    handle = await open_handle(client, "document", case["token"])
-    _bounds(monkeypatch, SLICE, 2 * SLICE)
-    response = await client.post("/capabilities/document/content", json={}, headers=_h(handle))
-    assert response.status_code == 200, response.text
-    members = zipfile.ZipFile(io.BytesIO(response.content)).infolist()
-    assert [m.file_size for m in members] == [SLICE, SLICE]
-
-
-async def test_understated_entry_size_is_caught_by_the_actual_decoded_bound(
-    client, store, monkeypatch
-):
-    """A stored size that lies low passes the declared check (and, for a compressible slice,
-    the ciphertext-length guard); the real decompressed bytes still meet the remaining total
-    and the whole archive is refused, never truncated."""
-    from app.models.document import Document
-
-    big = 4096  # compresses far below its 200-byte understated size
-    case = await _collection_link(client, size=big)
-    handle = await open_handle(client, "document", case["token"])
-    async with db.SessionLocal() as session:
-        docs = list(
-            await session.scalars(
-                select(Document)
-                .where(Document.collection_id == uuid.UUID(case["collection"]))
-                .order_by(Document.filename)
-            )
-        )
-        assert len(docs) == 2
-        docs[1].size_bytes = 200
-        await session.commit()
-    _bounds(monkeypatch, big, big + 200)
-    response = await client.post("/capabilities/document/content", json={}, headers=_h(handle))
-    assert response.status_code == 413, response.text
-    assert response.json()["detail"]["code"] == "content_too_large"
-    assert b"DICM" not in response.content
 
 
 # --- intake ------------------------------------------------------------------------------

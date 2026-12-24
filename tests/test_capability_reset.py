@@ -26,6 +26,7 @@ from tests.test_reset_enforcement import (
     _account,
     _forge,
     _model,
+    _release,
     _request_reset,
     _snapshot,
 )
@@ -82,14 +83,15 @@ async def test_open_consumes_nothing_and_two_handles_reset_once(client, mail, st
     assert 0 < await store.pttl(key) <= 600_000
 
     done = await _confirm(client, handle)
-    assert done.status_code == 204, done.text
-    assert done.content == b"" and "set-cookie" not in done.headers
+    assert done.status_code == 202, done.text
+    assert "set-cookie" not in done.headers
+    assert await _release() == 1
     assert await _snapshot(email) != before
     async with db.SessionLocal() as s:
         assert (await s.get(model, row.id)).consumed_at is not None
     # The second handle names the same, now consumed, authority.
     again = await _confirm(client, second.json()["handle"])
-    assert (again.status_code, again.json()) == (404, UNAVAILABLE)
+    assert again.status_code == 400 and "expired" in again.text
     assert (await _open(client, token)).status_code == 404
 
 
@@ -150,7 +152,6 @@ async def test_live_reset_proof_skips_saturated_guessing_and_a_bad_one_spends_it
     opened = await _open(client, token)
     assert opened.status_code == 200, opened.text
     assert guesses == ["capability_open"]
-    assert (await _confirm(client, opened.json()["handle"])).status_code == 204
 
 
 @pytest.mark.parametrize("failure", ["capacity", "store"])
@@ -187,7 +188,7 @@ async def test_confirm_admission_precedes_the_handle_store_and_sql(
     assert await _snapshot(email) == before
 
 
-async def test_one_confirm_spends_global_admission_once(
+async def test_each_reset_step_spends_global_admission_once(
     client, mail, store, enforced_mode, monkeypatch
 ):
     email = "cap-reset-once@example.com"
@@ -202,23 +203,8 @@ async def test_one_confirm_spends_global_admission_once(
         return await real(redis)
 
     monkeypatch.setattr(ratelimit, "_admit_global", counted)
-    assert (await _confirm(client, handle)).status_code == 204
-    assert spent == [1]
-
-
-async def test_password_policy_refusal_leaves_the_handle_and_link_usable(
-    client, mail, store, enforced_mode
-):
-    email = "cap-reset-policy@example.com"
-    await _account(client, mail, email, "cap-reset-policy-a")
-    token = await _request_reset(client, mail, email)
-    handle = (await _open(client, token)).json()["handle"]
-    before = await _snapshot(email)
-    weak = await _confirm(client, handle, "short")
-    assert weak.status_code == 422, weak.text
-    assert weak.json()["detail"]["code"] == "password_length"
-    assert await _snapshot(email) == before
-    assert (await _confirm(client, handle)).status_code == 204
+    assert (await _confirm(client, handle)).status_code == 202
+    assert spent == [1, 1]  # the exchange's start and its finish
 
 
 async def test_a_credential_change_after_open_retires_the_handle(
