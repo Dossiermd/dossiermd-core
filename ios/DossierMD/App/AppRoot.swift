@@ -68,6 +68,7 @@ struct AppRoot: View {
                                     DisclaimerGate()
                                 }
                             }
+                            .background { ShellMark() }
                     }
                 }
             }
