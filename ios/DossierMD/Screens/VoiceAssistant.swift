@@ -770,12 +770,22 @@ private func uniq(_ xs: [String]) -> [String] {
 /// — if a device can't recognise locally we refuse rather than fall back to server recognition
 /// (which would ship audio off-device), and the type-instead field is the only path.
 @MainActor
-private final class SpeechCapture: ObservableObject {
+final class SpeechCapture: ObservableObject {
     @Published var listening = false
     /// The live transcript while listening.
     @Published var partial = ""
 
-    private let recognizer = SFSpeechRecognizer(locale: Locale.current)
+    // One per locale, kept for the life of the app. Releasing a recogniser waits on the main thread
+    // for the system's speech service, so a closing app shell froze while that was slow to start.
+    private static var recognizers: [String: SFSpeechRecognizer] = [:]
+    private static func recognizer(for locale: Locale) -> SFSpeechRecognizer? {
+        if let kept = recognizers[locale.identifier] { return kept }
+        let made = SFSpeechRecognizer(locale: locale)
+        recognizers[locale.identifier] = made
+        return made
+    }
+
+    private let recognizer = SpeechCapture.recognizer(for: .current)
     private let engine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
