@@ -1255,7 +1255,7 @@ async def test_concurrent_enrollment_waits_for_the_user_lock(pg_client, monkeypa
     from fastapi import HTTPException
     from sqlalchemy import text
 
-    from app.schemas import TwoFAEnableRequest
+    from app.schemas import TwoFAEnableRequest, TwoFASetupRequest
     from tests.pg_races import PgRaceHarness
 
     redis = MemoryRedis()
@@ -1293,10 +1293,12 @@ async def test_concurrent_enrollment_waits_for_the_user_lock(pg_client, monkeypa
         monkeypatch.setattr(stale_session, "execute", signal_lock)
         if endpoint == "setup":
             call = auth_api.twofa_setup(
+                req=TwoFASetupRequest(current_password=PASSWORD),
                 request=Request({"type": "http", "headers": [], "client": None}),
                 current=CurrentUser(stale, Principal.user(str(stale.id))),
                 session=stale_session,
                 redis=redis,
+                redis_degraded=False,
             )
         else:
             call = auth_api.twofa_enable(
@@ -1316,12 +1318,8 @@ async def test_concurrent_enrollment_waits_for_the_user_lock(pg_client, monkeypa
             await writer.commit()
             with pytest.raises(HTTPException) as refused:
                 await asyncio.wait_for(task, timeout=5)
-            assert refused.value.status_code == (400 if endpoint == "setup" else 409)
-            assert refused.value.detail == (
-                "two-factor auth is already enabled"
-                if endpoint == "setup"
-                else "Your sign-in settings changed. Please try again."
-            )
+            assert refused.value.status_code == 409
+            assert refused.value.detail == "Your sign-in settings changed. Please try again."
         finally:
             if not task.done():
                 task.cancel()

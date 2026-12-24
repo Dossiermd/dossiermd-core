@@ -208,8 +208,8 @@ markers = [
     "timing: asserts a wall-clock or resource bound; CI runs it alone, after the parallel run",
     # Opt-in lane for behaviour the SQLite harness structurally can't model — trigram search
     # retrieval + Tier-2 purge, pg_trgm search, native-enum values. Skipped unless a real
-    # Postgres is reachable (DM_TEST_DATABASE_URL / DM_DATABASE_URL); run in CI's smoke job
-    # after `alembic upgrade head`.
+    # Postgres is reachable (DM_TEST_DATABASE_URL / DM_DATABASE_URL); run in CI's "Database
+    # tests" jobs.
     "pg_race: synchronized real PostgreSQL security interleavings",
     "foundation_redis: real Redis admission scripts in the strict security lane",
     "security_foundation: route-policy gate and executed budget regression evidence in the strict lane",

@@ -14,9 +14,11 @@ failed tests. The rules:
 The retry runs serially (``-n 0``) and appends coverage, so a retried test runs without the
 xdist load that likely failed it and still counts towards the report.
 
-``--allow-no-tests`` turns pytest's exit 5 (nothing selected) into success.
+``--allow-no-tests`` turns pytest's exit 5 (nothing selected) into success. ``--before-retry``
+names a program to run first when there is something to retry, for tests that need clean state.
 
-Usage: python scripts/ci_pytest_retry.py [--max-failures N] [--allow-no-tests] -- <pytest arguments>
+Usage: python scripts/ci_pytest_retry.py [--max-failures N] [--allow-no-tests]
+           [--before-retry PROGRAM] -- <pytest arguments>
 """
 
 from __future__ import annotations
@@ -77,6 +79,7 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--max-failures", type=int, default=MAX_FAILURES)
     parser.add_argument("--allow-no-tests", action="store_true")
+    parser.add_argument("--before-retry", metavar="PROGRAM")
     parser.add_argument("pytest_args", nargs=argparse.REMAINDER)
     options = parser.parse_args(argv)
     args = options.pytest_args
@@ -99,6 +102,8 @@ def main(argv: list[str]) -> int:
             print(f"{len(first)} tests failed (more than {options.max_failures}): not retrying.")
             return code
         print(f"Retrying {len(first)} failed test(s) once, serially.", flush=True)
+        if options.before_retry:
+            subprocess.run([options.before_retry], check=True)  # noqa: S603 — named by the workflow
         retry = _pytest(retry_args(args), cache_dir)
         still = _last_failed(cache_dir) & first if retry != 0 else set()
         _report(sorted(first - still), sorted(still))
