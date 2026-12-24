@@ -167,6 +167,25 @@ export function realmVectors(realm: "user" | "admin") {
         expect(h.sent.some(r => r.body.action === "begin_signin")).toBe(false);
       } finally { h.session.dispose(); }
     });
+    it("a sign-in closed at its second step still opens the login page, and its own tab can finish it", async () => {
+      const h = sessionHarness(realm); h.noCookie();
+      await h.session.completeSignin(async () => ({ challenge_id: "c", options: {} }));
+      const reopened = h.make(); await reopened.bootstrap();
+      expect(reopened.state()).toBe("signed_out"); expect(h.boundaryCount).toBe(1);
+      await h.session.completeSignin(async () => access(0));
+      expect(h.session.snapshot()).not.toBeNull(); expect(h.pending("signin")).toBeNull();
+      reopened.dispose(); h.session.dispose();
+    });
+    it("a sign-in whose answer was lost is signed in after a reload", async () => {
+      const h = sessionHarness(realm); h.noCookie();
+      await expect(h.session.completeSignin(() => Promise.reject(new TypeError("lost")))).rejects.toThrow();
+      h.session.dispose();
+      const reopened = h.make();
+      h.queue(json({ context_id: CONTEXT, epoch: 3 })); h.queue(json(access(0)));
+      await reopened.bootstrap();
+      expect(reopened.state()).toBe("active"); expect(h.pending("signin")).toBeNull();
+      reopened.dispose();
+    });
     it("blocks issuance when the lock capability is absent", async () => {
       const h = sessionHarness(realm); h.session.dispose();
       const session = h.make({ locks: {} as LockManager });
