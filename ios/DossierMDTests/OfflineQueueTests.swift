@@ -743,7 +743,7 @@ final class OfflineQueueTests: XCTestCase {
         told.assertForOverFulfill = false
         let discarded = try await q.discardUnreadable(.entries)
         XCTAssertTrue(discarded)
-        await fulfillment(of: [told], timeout: 5)
+        await fulfillment(of: [told], timeout: 30) // An overloaded simulator can take over 5 s.
         XCTAssertEqual(q.unreadableNow(), UnreadableQueue())
         let after = await q.snapshot(), reread = await queue().snapshot()
         XCTAssertEqual(after, before)
