@@ -667,7 +667,7 @@ private struct CycleDialog: View {
             if let restored, reseed(from: restored) { return }
             regimen = ""; notes = ""; startedOn = today(); cycleLength = "21"; cyclesPlanned = ""; chosenPrivacy = nil
         }, onAppearRestored: { _ = reseed(from: $0) })
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             regimen = ""; notes = ""; startedOn = today(); cycleLength = "21"; cyclesPlanned = ""; chosenPrivacy = nil; isPresented?.wrappedValue = false
         }
         .presentationDetents([.medium, .large])

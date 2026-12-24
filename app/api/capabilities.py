@@ -36,6 +36,7 @@ from app.api.public import (
     intake_submit_action,
     report_content_action,
     report_meta_action,
+    share_used_notice,
 )
 from app.api.units import INVITE_RESPONSES, accept_invitation_action, invitation_preview
 from app.audit.log import record_audit
@@ -684,9 +685,13 @@ async def report_sealed(
             resource=str(link.member_id),
             reason=str(link.id),
         )
+        used = share_used_notice(redis, link)
         await session.commit()
     return Response(
-        content=data, media_type="application/octet-stream", headers=outward.SEALED_HEADERS
+        content=data,
+        media_type="application/octet-stream",
+        headers=outward.SEALED_HEADERS,
+        background=used,
     )
 
 
@@ -853,9 +858,13 @@ async def document_sealed(
             resource=str(link.document_id or link.collection_id),
             reason=str(link.id),
         )
+        used = share_used_notice(redis, link)
         await session.commit()
     return Response(
-        content=data, media_type="application/octet-stream", headers=outward.SEALED_HEADERS
+        content=data,
+        media_type="application/octet-stream",
+        headers=outward.SEALED_HEADERS,
+        background=used,
     )
 
 

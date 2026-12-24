@@ -37,6 +37,7 @@ from app.services.catalogue_budget import (
     literal_catalogue_query,
     suggestion_candidate_ids,
 )
+from app.services.first_read import get_or_create_row
 from app.services.history_pages import HistoryPage, history_scope, read_history_page
 from app.services.read_budgets import HISTORY_DEFAULT_LIMIT
 
@@ -309,19 +310,9 @@ async def get_or_create_goal(
     session: AsyncSession, family_id: uuid.UUID, member_id: uuid.UUID
 ) -> NutritionGoal:
     # Scope by family_id too — never key a goal on member_id alone (cross-tenant IDOR).
-    goal = (
-        await session.execute(
-            select(NutritionGoal).where(
-                NutritionGoal.member_id == member_id,
-                NutritionGoal.family_id == family_id,
-            )
-        )
-    ).scalar_one_or_none()
-    if goal is None:
-        goal = NutritionGoal(family_id=family_id, member_id=member_id)
-        session.add(goal)
-        await session.flush()
-    return goal
+    return await get_or_create_row(
+        session, NutritionGoal, "member_id", member_id=member_id, family_id=family_id
+    )
 
 
 async def create_meal_preset(

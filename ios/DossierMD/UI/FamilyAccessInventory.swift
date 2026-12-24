@@ -48,11 +48,11 @@ struct FamilyAccessInventory: View {
     @State private var boundary = 0
 
     var body: some View {
-        let generation = repo.tokens.refreshOwner()?.generation
+        let generation = repo.tokens.formEpoch()
         FamilyAccessContent(repo: repo, session: session, tokenGeneration: generation,
                             onOpenPerson: onOpenPerson, onOpenHelp: onOpenHelp, onOpenSecurity: onOpenSecurity)
             .id(familyAccessOwnerKey(repo: repo, generation: generation, session: session, boundary: boundary))
-            .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+            .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
                 boundary += 1
             }
     }
@@ -86,7 +86,7 @@ private struct FamilyAccessContent: View {
     @State private var operations: [Task<Void, Never>] = []
 
     /// Results publish only into the inventory that started them (twin: Android key(...)).
-    private var currentOwner: Bool { visible && repo.tokens.refreshOwner()?.generation == tokenGeneration }
+    private var currentOwner: Bool { visible && repo.tokens.formEpoch() == tokenGeneration }
 
     private var manageableEditing: MembershipOut? {
         guard let editing, let current = (memberships.value ?? landedMemberships)?.first(where: { $0.user_id == editing.user_id }),

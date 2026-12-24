@@ -53,7 +53,7 @@ struct ErasureStatusCard: View {
                     error = result.error
                 }
                 if erasureDone(status) {
-                    UIAccessibility.post(notification: .announcement, argument: ErasureCopy.deleted)
+                    announce(ErasureCopy.deleted)
                     onCompleted()
                     return
                 }

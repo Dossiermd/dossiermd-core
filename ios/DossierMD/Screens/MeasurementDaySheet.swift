@@ -26,7 +26,7 @@ struct DayRowDraft: Equatable, Identifiable {
 
 /// The day sheet's drafts and the editor's kept-open disposition, held beside their
 /// CreateSubmitStore entries (same owner scope) so a hidden-and-reopened sheet finds its rows and
-/// a restored attempt keeps its disposition. In-memory only and erased at the session boundary,
+/// a restored attempt keeps its disposition. In-memory only and erased when the login ends,
 /// like the store. TWIN: Android `rememberSaveable` rows / disposition in the editor.
 @MainActor final class MeasurementEntryMemory: ObservableObject {
     static let shared = MeasurementEntryMemory()
@@ -36,7 +36,7 @@ struct DayRowDraft: Equatable, Identifiable {
     private var boundary: NSObjectProtocol?
 
     init() {
-        boundary = TokenStore.onSessionBoundary { [weak self] in self?.clearAll() }
+        boundary = TokenStore.onFormBoundary { [weak self] in self?.clearAll() }
     }
 
     func clearAll() { dayRows = [:]; dayDates = [:]; dispositions = [:] }
@@ -211,7 +211,7 @@ struct MeasurementDaySheet: View {
     }
 
     private func formWriteCurrentOwner() -> Bool {
-        repo.tokens.refreshOwner()?.generation == owner.epoch && (repo.sessionUserId.map { $0 == owner.userId } ?? true)
+        repo.tokens.formEpoch() == owner.epoch && (repo.sessionUserId.map { $0 == owner.userId } ?? true)
     }
 
     var body: some View {

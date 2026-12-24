@@ -192,7 +192,7 @@ class ApiService: @unchecked Sendable {
         try await request("GET", "families/\(p(familyId))/record-explanations/cache-status", query: ids.map { ("ids", $0) })
     }
 
-    private let tokens: TokenStore
+    let tokens: TokenStore
     private let session: URLSession
     // TWIN: Android Network.refresh client. Streams can still hold their 401 connection while
     // awaiting refresh, so every entry point sends this POST through an independent session.
@@ -320,6 +320,9 @@ class ApiService: @unchecked Sendable {
         switch tokens.credentialState() {
         case let .present(owner), let .refreshOnly(owner): return owner
         case .unavailable: throw URLError(.notConnectedToInternet)
+        // The screens behind the app lock stay mounted. Without this their requests would go out with
+        // no session, and the refusals would replace what the person was doing.
+        case .locked where tokens.lockedInPlace: throw KnownOfflineError(appLocked: true)
         default: return nil
         }
     }
@@ -430,7 +433,9 @@ class ApiService: @unchecked Sendable {
                 )
             }
         }
-        if !isBackgroundWrite, let bearer = activeBearer, !nonReplayable,
+        // A 428 that asks for keys was sent before an export order made anything, so the order may
+        // go again with them. TWIN: Android Network.kt isExportOrder.
+        if !isBackgroundWrite, let bearer = activeBearer, !nonReplayable || capturedPreparation,
            let resent = try await resendWithVaultKeys(&request, data, response, owner: owner, bearer: bearer,
                                                       rawPath: rawPath, origin: reqOriginUrl) {
             (data, response) = resent
@@ -446,13 +451,29 @@ class ApiService: @unchecked Sendable {
         return (data, response)
     }
 
-    /// The one keyed re-send after a 428 vault code (`vault_grant_stale`, `vault_locked`,
-    /// `vault_private_key_required` → private scope, `vault_pending_batches` → blind seeds,
-    /// `vault_key_epoch_mismatch` → ONE refresh of that family's keys first, `familyKeysRefreshed`).
-    /// nil when the answer is not such a 428 or no grant can be sealed (no keys on this device);
-    /// the caller then keeps the 428. TWIN: Android Network.kt AuthInterceptor's 428 branch.
+    /// The keyed re-sends after a 428 vault code. Each code is answered once, and the scopes they
+    /// ask for add up, since an archive needs both the private key and the seeds. nil when nothing
+    /// was sent again; the caller then keeps the 428. The next request seals the standard key alone.
+    /// TWIN: Android Network.kt AuthInterceptor's 428 loop, web lib/api.ts `escalatedGrantScope`.
     private func resendWithVaultKeys(
         _ request: inout URLRequest, _ data: Data, _ response: HTTPURLResponse,
+        owner: TokenStore.RefreshOwner?, bearer: String, rawPath: String, origin: URL
+    ) async throws -> (Data, HTTPURLResponse)? {
+        var codes: Set<String> = []
+        var answer: (Data, HTTPURLResponse)?
+        while let next = try await resendOnceWithVaultKeys(
+            &request, answer?.0 ?? data, answer?.1 ?? response, answered: &codes,
+            owner: owner, bearer: bearer, rawPath: rawPath, origin: origin
+        ) { answer = next }
+        return answer
+    }
+
+    /// One of those re-sends (`vault_grant_stale`, `vault_locked`, `vault_private_key_required` →
+    /// private scope, `vault_pending_batches` → blind seeds, `vault_key_epoch_mismatch` → ONE
+    /// refresh of that family's keys first, `familyKeysRefreshed`). nil when the answer is not such
+    /// a 428, its code was answered already, or no grant can be sealed (no keys on this device).
+    private func resendOnceWithVaultKeys(
+        _ request: inout URLRequest, _ data: Data, _ response: HTTPURLResponse, answered: inout Set<String>,
         owner: TokenStore.RefreshOwner?, bearer: String, rawPath: String, origin: URL
     ) async throws -> (Data, HTTPURLResponse)? {
         guard response.statusCode == 428,
@@ -467,7 +488,8 @@ class ApiService: @unchecked Sendable {
         let addressedFamilyId = VaultCustody.familyIdFromPath(rawPath)
         let rawDetailFamily = (detail["family_id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let serverFamilyId = (rawDetailFamily?.isEmpty == false) ? rawDetailFamily : nil
-        guard let addressedFamilyId, serverFamilyId == nil || serverFamilyId == addressedFamilyId else { return nil }
+        guard let addressedFamilyId, serverFamilyId == nil || serverFamilyId == addressedFamilyId,
+              answered.insert(code).inserted else { return nil }
         if let epObj = detail["vault_epoch"],
            let epData = try? JSONSerialization.data(withJSONObject: epObj),
            let epStr = String(data: epData, encoding: .utf8) {
@@ -488,8 +510,8 @@ class ApiService: @unchecked Sendable {
             method: request.httpMethod ?? "GET",
             bearerToken: bearer,
             baseURL: origin,
-            includePrivate: code == "vault_private_key_required",
-            includeBlindSeeds: code == "vault_pending_batches"
+            includePrivate: answered.contains("vault_private_key_required"),
+            includeBlindSeeds: answered.contains("vault_pending_batches")
         ) else { return nil }
         request.setValue(retryGrant, forHTTPHeaderField: "X-Vault-Grant")
         let resent = try await dataResponse(for: request)

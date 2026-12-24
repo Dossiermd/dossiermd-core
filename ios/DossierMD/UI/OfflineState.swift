@@ -78,6 +78,10 @@ import SwiftUI
     /// settled (new family keys). TWIN: Android `refreshReads`.
     func refreshReads() { recoveryVersion += 1 }
 
+    /// The same after an unlock with the screens still mounted. Offline, the recovery itself reads
+    /// again. TWIN: Android `refreshAfterUnlock`.
+    func refreshAfterUnlock() { if !offline { recoveryVersion += 1 } }
+
     /// Entering offline is immediate — one stalled vaulted read or one captured write is enough.
     /// Only LEAVING is damped (``markReachable()``).
     func markOffline(_ syncedAtEpochMs: Int64?) {

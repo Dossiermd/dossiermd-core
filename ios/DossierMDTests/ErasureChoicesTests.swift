@@ -217,7 +217,7 @@ final class ErasureChoiceWiringTests: XCTestCase {
         let leave = try source("Screens/LeaveFamilyDialog.swift")
         XCTAssertTrue(leave.contains("copyShareText(phrase, sensitive: true)"))
         XCTAssertFalse(leave.contains("UIPasteboard"))
-        XCTAssertTrue(leave.contains("guard !vm.locked, case .LoggedIn = vm.auth"))
+        XCTAssertTrue(leave.contains("if !presented, !vm.locked, case .LoggedIn = vm.auth {"))
         XCTAssertTrue(leave.contains("if vm.canPresentAcceptedLeave, let accepted = vm.acceptedLeave"))
         XCTAssertTrue(try source("App/MainViewModel.swift").contains("return accepted.userId == session.me.id"))
         XCTAssertFalse(leave.contains("canEdit("))

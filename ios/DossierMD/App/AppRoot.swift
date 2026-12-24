@@ -8,7 +8,6 @@ struct AppRoot: View {
     @EnvironmentObject var vm: MainViewModel
     @State private var unreachableSignOut = false
     @ObservedObject private var clientUpgrade = ClientUpgradeState.shared
-    @ObservedObject private var pendingReset = PendingReset.shared
     @Environment(\.scenePhase) private var scenePhase
 
     /// Signed out: there is no offline copy to view, so the blocking screen comes back.
@@ -17,55 +16,55 @@ struct AppRoot: View {
         return false
     }
 
+    private var showsShell: Bool {
+        guard case .LoggedIn = vm.auth else { return false }
+        return !vm.locked || vm.keepsShellBehindLock
+    }
+
     var body: some View {
         ZStack {
             // A themed surface behind everything so the login / lock / loading screens
             // paint the app's background colour.
             Color.brandBackground.ignoresSafeArea()
-            if clientUpgrade.blocksApp || (clientUpgrade.required && signedOut) {
-                // ADR-0062: this build is below the server's minimum version. Shown INSTEAD of
-                // everything else; the session, vault and queued entries are untouched.
-                // "View offline copy" falls through to the tree below, so the lock screen and
-                // the session checks still come first.
-                UpdateRequiredScreen(canViewOffline: vm.repo.canViewOfflineCopy()) { [repo = vm.repo] in
-                    await repo.checkClientPolicy()
-                }
-            } else if let link = pendingReset.link {
-                // An opened reset link covers the app, the lock included: it reads nothing kept here.
-                ResetPasswordScreen(link: link, onClose: { pendingReset.close() }).id(link.id)
-            } else if vm.locked {
-                LockScreen()
-            } else {
-                switch vm.auth {
-                case .Loading:
-                    // A cold start that couldn't reach the server AND has no offline snapshot to
-                    // open instead: say so and offer a retry. Nothing has been signed out.
-                    if let message = vm.restoreError {
-                        UnreachableScreen(
-                            message: message,
-                            onRetry: { vm.retryRestore() },
-                            onSignOut: { unreachableSignOut = true },
-                            onReauthenticate: vm.refreshSignInRequired ? { vm.reauthenticate() } : nil
-                        )
-                        .signOutConfirm($unreachableSignOut, keepsEntries: { vm.repo.keepsEntriesWhenAbandoned() }) { vm.signOutUnreachable() }
-                    } else {
-                        CenteredLoader()
-                    }
-                case .LoggedOut:
-                    if vm.signupOpen { SignUpScreen() } else { LoginScreen() }
-                case .LoggedIn(let session):
-                    MainShell(session: session)
-                        // One-time "informational only, not medical advice" gate, over
-                        // everything until acknowledged (recorded server-side, so it
-                        // never reappears). App Store guideline 1.4.1 posture.
-                        .overlay {
-                            if session.me.disclaimer_acknowledged_at == nil {
-                                DisclaimerGate()
-                            }
+            // While the lock covers the signed-in screens, its own window shows the gates and the
+            // lock screen (App/AppLockCover.swift), and MainShell stays at this one place in the
+            // tree: that is what brings the person back to the page and the text they left.
+            AppGates(open: vm.lockedOverShell, signedOut: signedOut) {
+                if vm.locked && !vm.keepsShellBehindLock {
+                    if !vm.lockedOverShell { LockScreen() }
+                } else {
+                    switch vm.auth {
+                    case .Loading:
+                        // A cold start that couldn't reach the server AND has no offline snapshot to
+                        // open instead: say so and offer a retry. Nothing has been signed out.
+                        if let message = vm.restoreError {
+                            UnreachableScreen(
+                                message: message,
+                                onRetry: { vm.retryRestore() },
+                                onSignOut: { unreachableSignOut = true },
+                                onReauthenticate: vm.refreshSignInRequired ? { vm.reauthenticate() } : nil
+                            )
+                            .signOutConfirm($unreachableSignOut, keepsEntries: { vm.repo.keepsEntriesWhenAbandoned() }) { vm.signOutUnreachable() }
+                        } else {
+                            CenteredLoader()
                         }
+                    case .LoggedOut:
+                        if vm.signupOpen { SignUpScreen() } else { LoginScreen() }
+                    case .LoggedIn(let session):
+                        MainShell(session: session)
+                            // One-time "informational only, not medical advice" gate, over
+                            // everything until acknowledged (recorded server-side, so it
+                            // never reappears). App Store guideline 1.4.1 posture.
+                            .overlay {
+                                if session.me.disclaimer_acknowledged_at == nil {
+                                    DisclaimerGate()
+                                }
+                            }
+                    }
                 }
             }
         }
+        .background { AppLockCover(vm: vm, showsShell: showsShell) }
         .overlay { LeaveFamilyResultHost(vm: vm) }
         // The minimum-version check: once at launch and on each return to the foreground, in the
         // background. Any failure does nothing, and nothing waits on it.
@@ -92,6 +91,34 @@ struct AppRoot: View {
                                                       reason: pending.reason))
         }
         .dossierMDTheme(mode: vm.themeMode, accent: vm.accent, highContrast: vm.highContrast)
+    }
+}
+
+/// What stands in front of the whole app, the lock included. `open` lets the content through whatever
+/// they say: the lock window shows them then.
+struct AppGates<Content: View>: View {
+    var open = false
+    var signedOut = false
+    @ViewBuilder let content: Content
+    @EnvironmentObject var vm: MainViewModel
+    @ObservedObject private var clientUpgrade = ClientUpgradeState.shared
+    @ObservedObject private var pendingReset = PendingReset.shared
+
+    var body: some View {
+        if !open && (clientUpgrade.blocksApp || (clientUpgrade.required && signedOut)) {
+            // ADR-0062: this build is below the server's minimum version. Shown INSTEAD of
+            // everything else; the session, vault and queued entries are untouched.
+            // "View offline copy" falls through to the tree below, so the lock screen and
+            // the session checks still come first.
+            UpdateRequiredScreen(canViewOffline: vm.repo.canViewOfflineCopy()) { [repo = vm.repo] in
+                await repo.checkClientPolicy()
+            }
+        } else if !open, let link = pendingReset.link {
+            // An opened reset link covers the app, the lock included: it reads nothing kept here.
+            ResetPasswordScreen(link: link, onClose: { pendingReset.close() }).id(link.id)
+        } else {
+            content
+        }
     }
 }
 
@@ -233,11 +260,12 @@ struct BiometricLockScreen: View {
             }
         }
         .padding(32)
-        // Auto-trigger the prompt once when the lock screen appears (a cancel doesn't
-        // re-prompt — the user taps Unlock to retry).
-        .task {
-            try? await Task.sleep(nanoseconds: 250_000_000)
-            if !vm.unlocking { vm.unlock() }
+        // Auto-trigger the prompt once when the lock screen is in front (a cancel doesn't
+        // re-prompt — the user taps Unlock to retry). An instant lock shows this screen while the app
+        // is still in the background, where Face ID can't ask.
+        .task(id: vm.foreground) {
+            guard vm.foreground, (try? await Task.sleep(nanoseconds: 250_000_000)) != nil else { return }
+            if vm.locked, !vm.unlocking { vm.unlock() }
         }
         .alert("Sign in with password?", isPresented: $confirmPassword) {
             Button("Sign out", role: .destructive) { vm.signInWithPassword() }

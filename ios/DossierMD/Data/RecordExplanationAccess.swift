@@ -7,8 +7,15 @@ struct ExplanationOpening { var preview: SourcePreviewOut? = nil; var saved: Exp
 /// network budget is the inner one). Past it the call is "could not reach DossierMD",
 /// `URLError(.timedOut)`; a caller that left gets `CancellationError`. Twin of `boundedRead`.
 func boundedExplanationRead<T: Sendable>(_ work: @escaping @Sendable () async throws -> T) async throws -> T {
-    guard let value = try await OfflinePolicy.withDeadline(OfflinePolicy.readDeadline, work) else { throw URLError(.timedOut) }
-    return value
+    // Behind the app lock it waits for the unlock, like `LoadState.bounded`.
+    try await HiddenShell.awaitShown()
+    do {
+        guard let value = try await OfflinePolicy.withDeadline(OfflinePolicy.readDeadline, work) else { throw URLError(.timedOut) }
+        return value
+    } catch where isAppLocked(error) {
+        guard await HiddenShell.pauseForLock() else { throw CancellationError() }
+        return try await boundedExplanationRead(work)
+    }
 }
 
 /// Shared reader-selection path for cached ordinary results and comparisons. Connectivity

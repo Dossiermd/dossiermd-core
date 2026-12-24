@@ -342,7 +342,7 @@ struct SleepScreen: View {
                     // The dialog presents itself (formPresentation); its sheet's onDismiss is this.
                     .focusPresented(loggerSheet)
                     .environment(\.formSheetOnDismiss, { focusHost?.dismissed(loggerSheet) })
-                    .id("\(repo.tokens.refreshOwner()?.generation ?? -1)|\(session.me.id)|\(fid)|\(memberId)|\(sleepFormRevision)")
+                    .id("\(repo.tokens.formEpoch())|\(session.me.id)|\(fid)|\(memberId)|\(sleepFormRevision)")
             }
         }
         .sheet(isPresented: Binding(get: { showAdd && editing != nil }, set: { showAdd = $0 }), onDismiss: { focusHost?.dismissed(loggerSheet) }) {
@@ -359,7 +359,7 @@ struct SleepScreen: View {
         // when that person is shown again; the night dialog reseeds from it); the session boundary
         // erases every one (CreateSubmitStore).
         .retainsCreateSubmit(owner: sleepOwner)
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             showAdd = false
         }
         .sheet(item: $detail) { night in
