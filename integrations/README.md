@@ -5,7 +5,7 @@ DossierMD family over the public developer API (`/api/v1`).
 
 Do not confuse these with the app's own **Integrations** page (`app/services/
 integration_registry.py`): that is *inbound* health-data connectors (Withings, Oura,
-Fitbit, Dexcom, LibreView, Health Connect…) which DossierMD itself pulls or receives.
+Fitbit, Dexcom, Health Connect…) which DossierMD itself pulls or receives.
 What lives here is the other direction — a plugin that runs on someone else's platform
 and treats DossierMD as the system of record.
 

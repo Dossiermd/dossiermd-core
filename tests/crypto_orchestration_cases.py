@@ -168,7 +168,6 @@ ORCHESTRATION_CASES = (
     OrchestrationCase(
         (
             "app.services.oauth_health.sync_oauth_integration",
-            "app.services.libreview.sync_integration",
             "app.services.integrations.sync_integration",
             "app.services.integrations.read_sync_grant",
             "app.services.integrations.lock_sync_grant",
@@ -401,7 +400,6 @@ ORCHESTRATION_CASES = (
     ),
     OrchestrationCase(
         (
-            "app.api.integrations.connect_libreview",
             "app.api.integrations.oauth_complete",
             "app.api.integrations.sync_now",
         ),

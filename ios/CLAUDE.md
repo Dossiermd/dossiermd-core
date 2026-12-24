@@ -114,6 +114,21 @@ bodies stay fixed. Family-history/adherence/inbox member-name bodies become "Ope
 Requests already matching armed copy and local notifications are untouched. Disarming leaves
 neutral copy neutral. A dose still waiting for its time keeps its sound and banner, with neutral copy.
 
+- **The lock covers the screens, it does not remove them** (`App/AppLockCover.swift`: one window per
+  app window, above every sheet, alert and menu and below the app switcher's cover). The covered window
+  takes no touch, focus or VoiceOver. Duress, "Use password instead" and every sign-out drop the
+  screens and their sheets before the cover lifts (`MainViewModel.keepsShellBehindLock`). Pinned by
+  `AppLockKeepsPlaceTests`. Twin: Android `ui/HiddenShell.kt`.
+  - Typed text, drafts and retry keys follow the login: `tokens.formEpoch()` and
+    `TokenStore.formBoundaryChanged`, which an app lock does not move. A typed password or code is
+    `@UntilLock`, and sign-in codes and step-up receipts stay on the session generation. A result that
+    is shown once waits for the unlock, because it may be the only copy.
+  - A task reads an `@UntilLock` value ONCE, before it suspends: the lock empties it mid-send.
+  - A request from behind the lock fails with `KnownOfflineError(appLocked: true)`: not an outage, no
+    vault answer. `boundedRead` waits for the unlock, and a warm unlock re-reads the mounted screens
+    (`OfflineState.refreshAfterUnlock`). Work that opens a passkey prompt or
+    a browser, or uses up a one-time code, calls `HiddenShell.awaitUnlocked` first.
+  - VoiceOver announcements go through `announce()`. The microphone and camera never run behind the lock.
 - **Doses scheduled ahead.** `Notify/DoseNotices.swift` (pure, `DoseNoticesTests`): after each feed
   read, `Reminders.poll` reads the regimen and `reconcileDoses` schedules the next 7 days of timed doses
   (at most 48, soonest first) and removes the ones no longer due. The id is item + day + time, so
@@ -306,8 +321,9 @@ a test-bundle resource read by `ClientSignalTests.swift`.
   `update.offline.back`) INSTEAD of `OfflineBanner`. A new request path must call
   `refuseWhileViewingOffline` too.
 - **Family key epoch (428 `vault_key_epoch_mismatch`).** `isVaultKeyEpochMismatch` /
-  `VAULT_KEYS_CHANGED` live in `Data/ClientSignal.swift` (same fixture). `ApiService`'s one keyed
-  re-send (`resendWithVaultKeys`, and the stream path) handles the code through
+  `VAULT_KEYS_CHANGED` live in `Data/ClientSignal.swift` (same fixture). `ApiService`'s keyed
+  re-send (`resendWithVaultKeys`: each vault code answered once per request, the scopes added up,
+  export orders included) handles the code through
   `familyKeysRefreshed`: at most ONE `GET /auth/vault-keys`, taken through
   `VaultCustody.refreshFamilyBundle` (the unlock function `unlockFromVaultKeys` with `onlyFamily`:
   same pin, epoch, signature and AAD checks; only that family; never a lower key epoch), then ONE

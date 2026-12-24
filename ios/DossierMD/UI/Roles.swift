@@ -41,6 +41,8 @@ let VIEW_ONLY_MESSAGE = "You have view-only access to this family"
 /// What every form says when the write could not reach the server at all. Plain, and it never
 /// claims the draft is gone — the form keeps it. Twin: Android ui/Roles.kt `OFFLINE_WRITE_MESSAGE`.
 let OFFLINE_WRITE_MESSAGE = "You're offline and this needs a connection. Your details are still here."
+/// The app lock came before the request was sent ([isAppLocked]). Twin: Android ui/Roles.kt.
+let APP_LOCKED_WRITE_MESSAGE = "The app locked before this was sent. Your details are still here. Try again."
 
 // Twins: web/src/components/BackgroundExports.tsx ↔ android/app/src/main/java/com/dossiermd/ui/Roles.kt.
 let EXPORT_DELETE_RETRY_MESSAGE = "We couldn't delete this export yet; please try again shortly."
@@ -77,6 +79,7 @@ func friendlyWriteError(_ e: Error, _ fallback: String) -> String {
     if let refusal = e as? LocalWriteRefusal { return refusal.message }
     if e is VaultKeysChangedError { return VAULT_KEYS_CHANGED }
     // `isTransportFailure` excludes `URLError(.cancelled)`: a view that left is not offline.
+    if isAppLocked(e) { return APP_LOCKED_WRITE_MESSAGE }
     if OfflinePolicy.isTransportFailure(e) { return OFFLINE_WRITE_MESSAGE }
     // An exact foreground admission 503 (busy KDF/ZIP/parser lane) says so, with its wait.
     if let busy = foregroundRetryMessage(e) { return busy }

@@ -23,8 +23,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.integration import Integration
 from app.models.measurement import MetricType, ObservationSource, promoted_metric_for
 from app.services.integration_registry import IntegrationDef, get_integration, is_available
-from app.services.integrations import provider_enabled
 from app.services.oauth_health import STATUS_DISCONTINUED, fitbit_connect_retired
+from app.services.oauth_health import is_enabled as provider_enabled
 
 SLEEP_KIND = "sleep"
 WORKOUTS_KIND = "workouts"

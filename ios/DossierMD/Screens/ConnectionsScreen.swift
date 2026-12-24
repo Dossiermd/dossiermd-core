@@ -203,10 +203,10 @@ private struct ConnectionsContent: View {
             }
         }
         .onChange(of: notKept) { _, message in
-            if let message { UIAccessibility.post(notification: .announcement, argument: message) }
+            if let message { announce(message) }
         }
         .onChange(of: error) { _, message in
-            if let message { UIAccessibility.post(notification: .announcement, argument: message) }
+            if let message { announce(message) }
         }
         .sharingAuthHost(sharing, repo: repo, familyId: session.activeFamilyId)
         .onAppear { visible = true }

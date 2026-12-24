@@ -293,7 +293,7 @@ final class AuthMessagesTests: XCTestCase {
         let notice = try String(contentsOf: app.appendingPathComponent("UI/AuthRetryState.swift"), encoding: .utf8)
         XCTAssertTrue(notice.contains(".accessibilityAddTraits(.updatesFrequently)"))
         XCTAssertTrue(notice.contains(".onChange(of: text, initial: true)"))
-        XCTAssertTrue(notice.contains("UIAccessibility.post(notification: .announcement, argument: text)"))
+        XCTAssertTrue(notice.contains("announce(text, overLock: overLock)"))
     }
 
     @MainActor func testOrdinaryRetryFailureReplacesTheNoticeWithoutLosingAnyWait() {

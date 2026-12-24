@@ -21,10 +21,8 @@ import org.junit.Test
 
 /**
  * Wire-level tests for the on-device LibreLinkUp client, driving the REAL OkHttp client against a
- * MockWebServer standing in for api.libreview.io. Covers the full handshake the backend Python
- * connector (`app/services/libreview.py`) implements — login, version-920 retry, regional
- * redirect, account-id header, connections shape variants, empty-follower guidance, graph parse —
- * which the backend's own tests skip (they monkeypatch fetch_glucose wholesale).
+ * MockWebServer standing in for api.libreview.io. Covers the full handshake: login, version-920 retry, regional
+ * redirect, account-id header, connections shape variants, empty-follower guidance and graph parse.
  */
 class LibreLinkUpClientTest {
     private lateinit var server: MockWebServer
@@ -228,7 +226,7 @@ class LibreLinkUpClientTest {
 
     // --- Which followed patient a connection imports ----------------
     // A LibreLinkUp account lists EVERY patient it follows; taking the first one filed one
-    // child's glucose under the other child. Twins: tests/test_integrations_libreview.py and
+    // child's glucose under the other child. Twin:
     // ios/DossierMDTests/LibreLinkUpClientTests.swift.
 
     private val twoPatients = """{"data":[{"patientId":"pat-b"},{"patientId":"pat-a"}]}"""

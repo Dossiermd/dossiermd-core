@@ -202,41 +202,41 @@ async def test_backup_download_is_encrypted_zip(client):
 @pytest.mark.asyncio
 async def test_integrations_list_and_disabled_flag_gates_connect(client, monkeypatch):
     """integrations.py: the registry lists this family's server-pulled integrations (none yet),
-    and a disabled ``integration_libreview`` feature flag makes the connect endpoint 404 (the
+    and a disabled ``integration_withings`` feature flag makes the connect endpoint 404 (the
     disabled-integration-looks-absent convention) — before any credential/network work."""
-    from app.config import get_settings
+    from app.services import oauth_health
 
-    # The server-side LibreView pull is opt-in (default off); turn it on so the FLAG is what
-    # gates the connect here, not the server switch.
-    monkeypatch.setattr(get_settings(), "libreview_enabled", True)
+    # The operator has configured the provider, so only the FLAG gates the connect here.
+    monkeypatch.setattr(oauth_health, "_credentials", lambda _: ("id", "secret"))
     ctx = await register(client)
     listed = await client.get(f"/families/{ctx.family_id}/integrations", headers=ctx.h)
     assert listed.status_code == 200
     assert listed.json() == []
 
-    # Disable the LibreView integration for everyone via its feature flag.
+    async def authorize():
+        return await client.get(
+            f"/families/{ctx.family_id}/integrations/oauth/withings/authorize",
+            params={"member_id": ctx.self_member_id},
+            headers=ctx.h,
+        )
+
+    allowed = await authorize()
+    assert allowed.status_code == 200, allowed.text
+
+    # Disable the integration for everyone via its feature flag.
     import app.db as _db
     from app.models.feature_flag import FeatureFlag
 
     async with _db.SessionLocal() as session:
         session.add(
             FeatureFlag(
-                key="integration_libreview", description="off", default_enabled=False, rules={}
+                key="integration_withings", description="off", default_enabled=False, rules={}
             )
         )
         await session.commit()
 
-    resp = await client.post(
-        f"/families/{ctx.family_id}/integrations/libreview",
-        json={
-            "member_id": ctx.self_member_id,
-            "email": "cgm@example.com",
-            "password": "libreview-pass",
-            "region": "eu",
-        },
-        headers=ctx.h,
-    )
-    assert resp.status_code == 404, resp.text
+    refused = await authorize()
+    assert refused.status_code == 404, refused.text
 
 
 # --- 7. Health import (CSV) -----------------------------------------------------------------

@@ -9,9 +9,9 @@ import UIKit
 // dossiermd:// callback delivered by DossierMDApp), observed here.
 
 /**
- * Integrations — server-pulled data sources (e.g. LibreView / FreeStyle Libre CGM).
+ * Integrations — server-pulled data sources (e.g. Withings), plus the on-device LibreView sync.
  * Distinct from the on-device Health tab (Apple Health / CSV file import): here the
- * backend signs in to a provider with your credentials and pulls your own data IN.
+ * backend pulls your own data IN once you approve it.
  * Mirrors the web Integrations page.
  */
 struct IntegrationsScreen: View {
@@ -58,14 +58,14 @@ struct IntegrationsScreen: View {
                 "sign-in and then sync through this server."
             )
 
-            // Primary LibreView path: pull on THIS device so your Libre password never reaches our
+            // LibreView: pull on THIS device so your Libre password never reaches our
             // server. Writing readings needs edit rights.
             if editable && libreEnabled {
                 CgmOnDeviceCard(vm: vm, session: session, members: members.value ?? [])
             }
 
-            // There is deliberately NO server-side LibreView connector here any more. It stored a
-            // reusable medical-account password on the server and pulled every user's LibreLinkUp
+            // There is deliberately NO server-side LibreView connector. It would store a
+            // reusable medical-account password on the server and pull every user's LibreLinkUp
             // login from one server IP; the on-device card above does the same job without either
             // property.
 
@@ -223,6 +223,7 @@ struct IntegrationsScreen: View {
             syncMessage = "Pick a person first (top-right)."
             return
         }
+        let login = vm.repo.tokens.formEpoch()
         Task {
             do {
                 let out = try await vm.repo.api.oauthAuthorize(fid, provider, memberId: memberId, native: true)
@@ -230,8 +231,11 @@ struct IntegrationsScreen: View {
                     syncMessage = AUTHORIZE_URL_REFUSED
                     return
                 }
+                try await HiddenShell.awaitUnlocked(vm.repo.tokens, login: login)
                 pendingOAuth.begin(ownerUserId: session.me.id, familyId: fid, provider: provider, memberId: memberId)
                 openURL(url)
+            } catch where isAppLocked(error) {
+                syncMessage = "The app locked before \(label) could open. Try again."
             } catch {
                 syncMessage = "\(label) isn't configured on this server."
             }
@@ -250,12 +254,18 @@ struct IntegrationsScreen: View {
               let memberId = pendingOAuth.memberId,
               pendingOAuth.familyId == fid
         else { return }
+        let login = vm.repo.tokens.formEpoch()
         Task {
             do {
+                // The callback can arrive before the return to the app has decided whether to lock.
+                try await HiddenShell.awaitUnlocked(vm.repo.tokens, login: login)
+                guard pendingOAuth.code == code else { return }
                 let r = try await vm.repo.api.completeOauth(
                     fid, provider, OAuthComplete(member_id: memberId, code: code, state: state)
                 )
                 syncMessage = integrationCallbackMessage(r)
+            } catch where isAppLocked(error) {
+                return completePendingOauth() // Refused on the phone, so the code is still good.
             } catch {
                 syncMessage = "Could not finish connecting \(provider)."
             }
@@ -266,7 +276,7 @@ struct IntegrationsScreen: View {
 }
 
 /**
- * On-device LibreView (CGM) connector — the PRIMARY LibreView path. The pull runs on this
+ * On-device LibreView (CGM) connector. The pull runs on this
  * device (its own IP); the LibreView password is sealed in the device Keychain and never sent
  * to the server. Only the pulled glucose readings are POSTed (via /measurements/batch).
  */
@@ -688,7 +698,7 @@ private struct ConnectLibreViewDialog: View {
 
     @State private var memberId: String
     @State private var email = ""
-    @State private var password = ""
+    @UntilLock private var password = ""
     @State private var region = ""
     @State private var error: String?
 

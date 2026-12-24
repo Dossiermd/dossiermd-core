@@ -217,7 +217,7 @@ struct FoodEstimatePanel: View {
             if let restored, reseed(from: restored) { return }
             retryAction = nil; reset()
         }, onAppearRestored: { _ = reseed(from: $0) })
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in retryAction = nil; reset() }
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in retryAction = nil; reset() }
         .sheet(isPresented: $capturing) {
             MealPhotoCaptureDialog(
                 onCaptured: { bytes in
@@ -689,6 +689,7 @@ struct MealPhotoCaptureDialog: View {
 
     @State private var authorization = AVCaptureDevice.authorizationStatus(for: .video)
     @StateObject private var camera = MealPhotoCamera()
+    @State private var behindLock = false
     @Environment(\.openURL) private var openURL
 
     init(onCaptured: @escaping (Data) -> Void, onDismiss: @escaping () -> Void) {
@@ -707,7 +708,7 @@ struct MealPhotoCaptureDialog: View {
             ScrollView {
                 ContentColumn {
                     VStack(alignment: .leading, spacing: 8) {
-                        if hasCamera {
+                        if hasCamera && !behindLock {
                             MealPhotoCameraPreview(camera: camera)
                                 .aspectRatio(4.0 / 3.0, contentMode: .fit)
                                 .frame(maxWidth: .infinity)
@@ -722,7 +723,7 @@ struct MealPhotoCaptureDialog: View {
                                 Text("Capture").frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.brandProminent)
-                        } else {
+                        } else if !hasCamera {
                             MutedText("Camera unavailable — choose a photo from your library instead.")
                             Button {
                                 enableCamera()
@@ -752,6 +753,8 @@ struct MealPhotoCaptureDialog: View {
         .onChange(of: camera.captured) { _, bytes in
             if let bytes { onCaptured(bytes) }
         }
+        .tracksAppLock($behindLock)
+        .onChange(of: behindLock) { _, locked in if locked { camera.stop() } }
         .onDisappear { camera.stop() }
     }
 

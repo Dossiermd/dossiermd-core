@@ -72,39 +72,35 @@ def _auth(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-@pytest.fixture
-def libreview_on(monkeypatch):
-    from app.config import get_settings
-
-    monkeypatch.setattr(get_settings(), "libreview_enabled", True)
-
-
 @pytest.mark.asyncio
-async def test_libreview_connect_survives_a_busy_first_pull_and_sync_now_is_503(
-    client, monkeypatch, armed_kms, libreview_on
+async def test_connect_survives_a_busy_first_pull_and_sync_now_is_503(
+    client, monkeypatch, armed_kms
 ):
-    import app.services.libreview as libreview
-    from app.services.libreview import GlucoseReading
+    token, unit, self_id = await _register(client, "kms-connect@example.com")
 
-    token, unit, self_id = await _register(client, "kms-llu@example.com")
-    reading_at = datetime.datetime(2024, 3, 1, 9, tzinfo=datetime.UTC)
+    async def exchange(*_args, **_kwargs):
+        return {"access_token": "AT", "refresh_token": "RT"}
 
-    async def fetch(email, password, region=None, *, patient_id=None, before_request=None):
+    async def fresh(_client, _provider, bundle):
+        return bundle
+
+    async def fetch(_client, _provider, _token, _since, _until, *, scopes=None):
         armed_kms.armed = True  # refused when the pull locks the grant to store readings
-        return [GlucoseReading(reading_at, 90.0)], (region or "eu"), (patient_id or "pat-1")
+        return oh.FetchResult([], [])
 
-    monkeypatch.setattr(libreview, "fetch_glucose", fetch)
+    monkeypatch.setattr(oh, "exchange_code", exchange)
+    monkeypatch.setattr(oh, "ensure_fresh", fresh)
+    monkeypatch.setattr(oh, "fetch_readings", fetch)
+    state = oh.sign_state("oura", uuid.UUID(unit), uuid.UUID(self_id))
     resp = await client.post(
-        f"/families/{unit}/integrations/libreview",
+        f"/families/{unit}/integrations/oauth/oura/complete",
         headers=_auth(token),
-        json={"member_id": self_id, "email": "cgm@example.com", "password": "s3cret"},
+        json={"code": "code", "state": state, "member_id": self_id},
     )
     # The connect committed before its optional first pull: it is a success, never a failed
-    # answer the person repeats (a second connect would add a second row).
+    # answer the person repeats.
     assert resp.status_code == 201, resp.text
-    body = resp.json()
-    assert body["status"] == "active"
-    assert body["reading_count"] == 0
+    assert resp.json()["status"] == "active"
     assert armed_kms.refused >= 1
     async with _db.SessionLocal() as session:
         rows = await session.scalar(select(func.count()).select_from(Integration))
@@ -128,15 +124,14 @@ async def test_libreview_connect_survives_a_busy_first_pull_and_sync_now_is_503(
     # The session survives (a 503, never a 401/403) and a later pull succeeds.
     armed_kms.armed = False
 
-    async def fetch_ok(email, password, region=None, *, patient_id=None, before_request=None):
-        return [GlucoseReading(reading_at, 90.0)], (region or "eu"), (patient_id or "pat-1")
+    async def fetch_ok(_client, _provider, _token, _since, _until, *, scopes=None):
+        return oh.FetchResult([], [])
 
-    monkeypatch.setattr(libreview, "fetch_glucose", fetch_ok)
+    monkeypatch.setattr(oh, "fetch_readings", fetch_ok)
     again = await client.post(
         f"/families/{unit}/integrations/{integration.id}/sync", headers=_auth(token)
     )
     assert again.status_code == 200, again.text
-    assert again.json()["reading_count"] == 1
 
 
 @pytest.mark.asyncio

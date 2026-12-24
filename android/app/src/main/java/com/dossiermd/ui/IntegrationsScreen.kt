@@ -75,9 +75,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
- * Integrations — the ONGOING/automated connections: server-pulled data sources (e.g. LibreView /
- * FreeStyle Libre CGM, where the backend signs in to a provider with your credentials and pulls
- * your own data IN) plus the on-device Health Connect sync. File-based, one-off imports (CSV,
+ * Integrations — the ONGOING/automated connections: server-pulled data sources (e.g. Withings,
+ * where the backend pulls your own data IN once you approve it) plus the on-device Health
+ * Connect and LibreView syncs. File-based, one-off imports (CSV,
  * Apple Health, …) live on the separate Import data screen — the file-vs-connection cadence
  * split. Mirrors the web Integrations page.
  */
@@ -434,7 +434,7 @@ private fun IntegrationsContent(
                 "sign-in and then sync through this server.",
         )
 
-        // Primary LibreView path: pull on THIS device so your Libre password never reaches our
+        // LibreView: pull on THIS device so your Libre password never reaches our
         // server. Writing readings needs edit rights.
         if (editable && libreEnabled) {
             // Read-safe: people's names and the picker; a failed roster only drops names.
@@ -450,8 +450,8 @@ private fun IntegrationsContent(
         // On-device screen time (Android UsageStats). Android-only — Apple walls Screen Time off.
         if (editable) ScreenTimeCard(vm, session, owner, onAuthorizationError)
 
-        // There is deliberately NO server-side LibreView connector here any more. It stored a
-        // reusable medical-account password on the server and pulled every user's LibreLinkUp
+        // There is deliberately NO server-side LibreView connector. It would store a
+        // reusable medical-account password on the server and pull every user's LibreLinkUp
         // login from one server IP; the on-device card above does the same job without either
         // property.
 
@@ -875,7 +875,7 @@ private fun installedGlucoseSenders(context: android.content.Context): List<Stri
         .map { it.second }
 
 /**
- * On-device LibreView (CGM) connector — the PRIMARY LibreView path. The pull runs on this phone
+ * On-device LibreView (CGM) connector. The pull runs on this phone
  * (its own IP); the LibreView password is sealed in the device keystore and never sent to our
  * server. Only the pulled glucose readings are POSTed (via /measurements/batch).
  */

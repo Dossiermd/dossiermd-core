@@ -33,7 +33,7 @@ struct SecurityScreen: View {
     @State private var reissueUnconfirmedUnits: Set<String> = []
     // Recovery-phrase check (redemption path): read-only, so any member can confirm their saved
     // phrase still unwraps the key.
-    @State private var checkPhrase = ""
+    @UntilLock private var checkPhrase = ""
     @State private var checkResult: RecoveryVerifyResponse?
     @State private var checking = false
     @State private var checkError: String?
@@ -268,7 +268,7 @@ struct SecurityScreen: View {
         }
         .onChange(of: "\(session.me.id)|\(session.activeFamilyId)", initial: true) { _, owner in retries.changeOwner(owner) }
         .onChange(of: emailCodeSent) { _, sent in
-            if sent { UIAccessibility.post(notification: .announcement, argument: "Sent.") }
+            if sent { announce("Sent.") }
         }
         .sheet(isPresented: $reissueOpen) {
             ReissueRecoveryDialog(
@@ -370,9 +370,9 @@ private struct PinSetupDialog: View {
     let onDismiss: () -> Void
     let onConfirm: (String, String?) -> Void
 
-    @State private var pin = ""
-    @State private var confirm = ""
-    @State private var duress = ""
+    @UntilLock private var pin = ""
+    @UntilLock private var confirm = ""
+    @UntilLock private var duress = ""
     @State private var error: String?
 
     private func digits(_ v: String) -> String { String(v.filter(\.isNumber).prefix(12)) }
@@ -763,7 +763,7 @@ private struct ReissueRecoveryDialog: View {
     var me: Me? = nil
     var onReissued: () -> Void = {}
 
-    @State private var password = ""
+    @UntilLock private var password = ""
     @State private var phrase: String?
     /// Only an enrolled account can be passkey-only, so only it reads the 2FA status (as web).
     @State private var twoFactorEnabled: Bool?
@@ -772,7 +772,7 @@ private struct ReissueRecoveryDialog: View {
     @StateObject private var retries = AuthRetryState()
     @StateObject private var ownerCode = SigninLinkState()
     @StateObject private var reauth = ReauthPasskeyState()
-    @State private var factorCode = ""
+    @UntilLock private var factorCode = ""
 
     var body: some View {
         NavigationStack {
@@ -1008,7 +1008,7 @@ private struct ZeroKnowledgeCustodyCard: View {
 
     @StateObject private var reauth = ReauthPasskeyState()
     @State private var twoFactorEnabled: Bool?
-    @State private var factorCode = ""
+    @UntilLock private var factorCode = ""
     @State private var vaultKeys: LoadState<VaultKeysOut> = .loading
     /// A re-read must not hide a new Secret Key the server may already require.
     @State private var lastKeys: VaultKeysOut?
@@ -1016,14 +1016,14 @@ private struct ZeroKnowledgeCustodyCard: View {
     @State private var refreshTick = 0
     @State private var busy = false
     @State private var pendingStrictToggle: Bool?
-    @State private var strictConfirmPassword = ""
-    @State private var strictConfirmSecretKey = ""
+    @UntilLock private var strictConfirmPassword = ""
+    @UntilLock private var strictConfirmSecretKey = ""
     @State private var previewSecretKey: String?
     /// An activation of that key has no known outcome: the account may already need it.
     @State private var keyUnconfirmed = false
     @State private var copiedSecretKey = false
-    @State private var currentSecretKey = ""
-    @State private var confirmPassword = ""
+    @UntilLock private var currentSecretKey = ""
+    @UntilLock private var confirmPassword = ""
     @State private var errorMsg: String?
 
     var body: some View {
@@ -1083,11 +1083,12 @@ private struct ZeroKnowledgeCustodyCard: View {
                                       (!vk.has_secret_key || !strictConfirmSecretKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) else { return }
                                 busy = true
                                 errorMsg = nil
+                                // Read once: a lock empties the fields while this runs.
+                                let (password, code) = (strictConfirmPassword, factorCode)
                                 Task {
                                     defer { busy = false }
                                     do {
                                         let cleanEmail = userEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                                        let password = strictConfirmPassword
                                         let secretKey = vk.has_secret_key ? strictConfirmSecretKey.trimmingCharacters(in: .whitespacesAndNewlines) : nil
                                         _ = try await changeStrictMode(
                                             familyId: familyId,
@@ -1128,7 +1129,7 @@ private struct ZeroKnowledgeCustodyCard: View {
                                             challenge: { try await repo.api.setStrictTno($0) },
                                             apply: { try await repo.setStrictTno($0) },
                                             secondFactor: {
-                                                try await reauth.secondFactor(repo.api, familyId: familyId, totpCode: factorCode)
+                                                try await reauth.secondFactor(repo.api, familyId: familyId, totpCode: code)
                                             }
                                         )
                                         strictConfirmPassword = ""
@@ -1218,16 +1219,20 @@ private struct ZeroKnowledgeCustodyCard: View {
                                   (!vk.has_secret_key || !currentSecretKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) else { return }
                             busy = true
                             errorMsg = nil
+                            // Read once: a lock empties the fields while this runs, and an empty password
+                            // here would become the account's password.
+                            let (password, code) = (confirmPassword, factorCode)
+                            let oldSecretKey = vk.has_secret_key ? currentSecretKey.trimmingCharacters(in: .whitespacesAndNewlines) : nil
                             Task {
                                 defer { busy = false }
                                 var sent = false
                                 do {
                                     let st = try TnoCrypto.opaqueClientStartLogin(
-                                        password: confirmPassword,
+                                        password: password,
                                         userIdentity: userEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-                                        secretKey: vk.has_secret_key ? currentSecretKey.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+                                        secretKey: oldSecretKey
                                     )
-                                    let (blindScalar, blindedElem) = try TnoCrypto.oprfBlindRandom(password: confirmPassword, secretKey: sk)
+                                    let (blindScalar, blindedElem) = try TnoCrypto.oprfBlindRandom(password: password, secretKey: sk)
                                     let step1 = try await repo.api.setStrictTno(
                                         StrictTnoIn(
                                             family_id: familyId,
@@ -1249,7 +1254,7 @@ private struct ZeroKnowledgeCustodyCard: View {
                                         familyId: familyId,
                                         strictTno: fk.strict_tno,
                                         oldMuk: fin.muk,
-                                        password: confirmPassword,
+                                        password: password,
                                         email: userEmail,
                                         newSecretKey: sk,
                                         blindScalar: blindScalar,
@@ -1260,7 +1265,7 @@ private struct ZeroKnowledgeCustodyCard: View {
                                         rebindCeremonyId: rCid,
                                         rebindKe3: TnoCrypto.b64uEncode(fin.ke3)
                                     )
-                                    let factor = try await reauth.secondFactor(repo.api, familyId: familyId, totpCode: factorCode)
+                                    let factor = try await reauth.secondFactor(repo.api, familyId: familyId, totpCode: code)
                                     sent = true
                                     try await repo.activateSecretKey(factor.on(rebindBody))
                                     confirmPassword = ""

@@ -205,7 +205,6 @@ REFERENCES = {
     "app.services.measurement:extract_chunk_reading",
     "app.services.measurement:find_chunk_for_reading",
     "app.services.measurement:list_daily_rollups",
-    "app.services.measurement:open_chunk_reading_keys",
     "app.services.measurement:overwrite_chunk_readings",
     "app.services.measurement:read_series",
     "app.services.measurement:rewrite_chunk",

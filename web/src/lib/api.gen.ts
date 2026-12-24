@@ -5346,23 +5346,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/families/{family_id}/integrations/libreview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Connect Libreview */
-        post: operations["connect_libreview_families__family_id__integrations_libreview_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/families/{family_id}/integrations/oauth/{provider}/authorize": {
         parameters: {
             query?: never;
@@ -17934,30 +17917,6 @@ export interface components {
              * @description Existing native prepare validation errors, with inputs removed.
              */
             detail: components["schemas"]["SessionValidationItem"][];
-        };
-        /**
-         * LibreViewConnect
-         * @description Configure a LibreView (LibreLinkUp) CGM pull for a person. Credentials are
-         *     stored encrypted under the family DEK and never returned.
-         */
-        LibreViewConnect: {
-            /**
-             * Email
-             * Format: email
-             */
-            email: string;
-            /**
-             * Member Id
-             * Format: uuid
-             */
-            member_id: string;
-            /** Password */
-            password: string;
-            /**
-             * Region
-             * @description e.g. eu, us; auto-detected if omitted
-             */
-            region?: string | null;
         };
         /**
          * LinkCandidateOut
@@ -45370,43 +45329,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IntegrationOut"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    connect_libreview_families__family_id__integrations_libreview_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                family_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LibreViewConnect"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["IntegrationOut"];
                 };
             };
             /** @description Validation Error */

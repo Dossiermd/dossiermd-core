@@ -31,7 +31,7 @@ struct IntakeWizard: View {
             if isPresented == nil || isPresented?.wrappedValue == true || hasOpened { content }
         }
         .onChange(of: isPresented?.wrappedValue, initial: true) { _, open in if open == true { hasOpened = true } }
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             hasOpened = false; isPresented?.wrappedValue = false; catalog = .loading
         }
     }
@@ -253,7 +253,7 @@ struct IntakeWizardBody: View {
         } message: { Text("Closing now loses every answer you've given.") }
         .formPresentation(isPresented)
         .onDisappear { write.clear(); state.clear() }
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             write.clear(); state.clear(); step = 0; isPresented?.wrappedValue = false
         }
     }

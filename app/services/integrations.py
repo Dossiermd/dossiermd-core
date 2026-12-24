@@ -12,10 +12,9 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
 from app.models.integration import Integration
 from app.security.principal import Principal
-from app.services import libreview, oauth_health
+from app.services import oauth_health
 
 Reauthorize = Callable[[], Awaitable[None]]
 GrantIdentity = tuple[uuid.UUID, uuid.UUID, str, datetime.datetime, str | None, uuid.UUID | None]
@@ -179,18 +178,8 @@ async def sync_integration(
     if await current_integration_actor(session, integration) is None:
         await lock_integration_actor(session, integration)
         return 0
-    if integration.provider == "libreview":
-        return await libreview.sync_integration(
-            session, integration, principal, reauthorize=reauthorize
-        )
     if integration.provider in oauth_health.PROVIDERS:
         return await oauth_health.sync_oauth_integration(
             session, integration, principal, reauthorize=reauthorize
         )
     return 0
-
-
-def provider_enabled(provider: str) -> bool:
-    if provider == "libreview":
-        return get_settings().libreview_enabled
-    return oauth_health.is_enabled(provider)

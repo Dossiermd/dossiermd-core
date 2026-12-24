@@ -1868,7 +1868,7 @@ struct CycleCalendarCard: View {
         if focusedDate != nil { focusedDate = active }
         // TWIN: Android CycleCalendarCard's polite live region; web/viewer Cycle use MonthGrid.
         let announcement: String = "Visible dates: \(fmtDate(start)) to \(fmtDate(end)). Active date: \(fmtDate(active))."
-        UIAccessibility.post(notification: .announcement, argument: announcement)
+        announce(announcement)
     }
 
     @ViewBuilder
