@@ -218,7 +218,10 @@ final class SignInDeadlineTests: XCTestCase {
         try await signedOut()
         RecoveryURLProtocol.route("/me", .init(delay: 30))
         vm.loginStubbed()
-        try await waitUntil(timeout: 30) { self.fixture.repository.hasSession() }
+        // Cancel during the session read. Any earlier, the round clears up off the main actor, and its
+        // wipe can land after the tokens are gone and take the snapshot seeded below with it.
+        try await waitUntil(timeout: 30) { RecoveryURLProtocol.count("/me") > 0 }
+        XCTAssertTrue(fixture.repository.hasSession())
         vm.cancelSignIn()
         try await waitUntil { !self.fixture.repository.hasSession() }
         guard case .LoggedOut = vm.auth else { return XCTFail("Cancel opened the abandoned account") }
