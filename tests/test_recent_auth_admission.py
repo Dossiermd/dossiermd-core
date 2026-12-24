@@ -32,7 +32,7 @@ async def test_proof_database_failure_is_not_a_credential_failure(
     from sqlalchemy.exc import OperationalError
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from app.api import auth
+    from app.api import auth, opaque_auth
     from app.models.passkey import WebauthnCredential
 
     payload = {"purpose": "bulk_egress", "family_id": egress_actor.family_id}
@@ -56,8 +56,8 @@ async def test_proof_database_failure_is_not_a_credential_failure(
 
         monkeypatch.setattr(AsyncSession, "scalar", unavailable)
     else:
-        payload["current_password"] = egress_actor.password
-        monkeypatch.setattr(auth, "verify_password_async", AsyncMock(side_effect=failure))
+        payload |= {"opaque_ceremony_id": "a" * 43, "opaque_ke3": "a" * 43}
+        monkeypatch.setattr(opaque_auth, "check_credential_proof", AsyncMock(side_effect=failure))
 
     finish = AsyncMock(wraps=auth.auth_finish)
     monkeypatch.setattr(auth, "auth_finish", finish)
@@ -214,19 +214,23 @@ async def test_passkey_step_up_work_slot_refuses_before_verifier(
 async def test_proof_admission_precedes_work(
     client, egress_actor, receipt_store, monkeypatch, endpoint
 ):
-    from app.api import auth
+    from app.api import auth, opaque_auth
 
     denied = AsyncMock(side_effect=ratelimit.security_store_unavailable())
     monkeypatch.setattr(auth, "admit_authenticated", denied)
     password = AsyncMock(side_effect=AssertionError("password work before admission"))
-    monkeypatch.setattr(auth, "verify_password_async", password)
+    monkeypatch.setattr(opaque_auth, "check_credential_proof", password)
     r = await client.post(
         endpoint,
         headers=egress_actor.headers,
         json={
             "purpose": "bulk_egress",
             "family_id": egress_actor.family_id,
-            **({"current_password": egress_actor.password} if endpoint.endswith("step-up") else {}),
+            **(
+                {"opaque_ceremony_id": "a" * 43, "opaque_ke3": "a" * 43}
+                if endpoint.endswith("step-up")
+                else {}
+            ),
         },
     )
     assert r.status_code == 503 and r.headers["Retry-After"] == "5"

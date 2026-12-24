@@ -229,26 +229,6 @@ async def test_real_redis_capability_route_enforcement(
                 probe.action_path, json=probe.action_body, headers=probe.headers
             )
             assert unmet.status_code == probe.unavailable_status, unmet.text
-        if operation == "reset_confirm":
-            # A reference gone stale between the handle's lookup and the preflight spends the
-            # ordinary per-network guessing bucket (the one place the reset route does).
-            from app.services import password_reset
-
-            probe = await seed_operation(pg_client, mail, monkeypatch, operation)
-            real_resolve = password_reset.resolve_reset_reference
-            calls = []
-
-            async def stale_after_the_handle(*args, **kwargs):
-                calls.append(1)
-                return await real_resolve(*args, **kwargs) if len(calls) == 1 else None
-
-            with monkeypatch.context() as stale:
-                stale.setattr(password_reset, "resolve_reset_reference", stale_after_the_handle)
-                gone = await pg_client.post(
-                    probe.action_path, json=probe.action_body, headers=probe.headers
-                )
-            assert len(calls) == 2
-            assert gone.status_code == probe.unavailable_status, gone.text
         await redis.hset(global_key, mapping={"started": int(time.time() * 1000), "count": 120})
         await redis.pexpire(global_key, 1000)
 

@@ -16,6 +16,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from app.config import Settings
+from app.security.opaque import b64u_encode
 from app.services import ratelimit as rl
 from scripts.limiter_policy import limiter_registry
 from tests.edition import hosted_cases
@@ -495,13 +496,10 @@ async def test_real_redis_network_keys_hide_raw_ips_and_group_networks(
     ("module", "function", "purpose", "limit", "window"),
     [
         ("auth", "country_availability_check", "country_availability", 120, 3600),
-        ("auth", "register", "register", 10, 3600),
-        ("auth", "register_and_accept", "register_accept", 10, 3600),
-        ("auth", "register_and_graduate", "register_graduate", 10, 3600),
+        ("opaque_auth", "opaque_register_start", "register", 10, 3600),
+        ("opaque_auth", "start_recovery_escrow", "recover", 20, 3600),
         ("auth", "demo_session", "demo", 30, 300),
         ("auth", "request_password_reset", "request_reset", 30, 3600),
-        ("auth", "recover_account", "recover", 20, 3600),
-        ("auth_email", "verify_signup", "signup_confirm", 20, 3600),
         # admin_login left this adapter: its closed ceremony budget is pinned by
         # tests/test_admin_issuer.py::test_ceremony_admission_precedes_lookup.
         # The hosted support handlers' cases load only with the extension.
@@ -524,7 +522,7 @@ async def test_every_network_consumer_invokes_the_policy_adapter(
     # A dotted name is a module of the hosted extension, not one under app/api.
     api = importlib.import_module(module if "." in module else "app.api." + module)
     adapter = AsyncMock(side_effect=HTTPException(418, "adapter reached"))
-    registry_admission = module in {"auth", "auth_email"}
+    registry_admission = module in {"auth", "auth_email", "opaque_auth"}
     if registry_admission:
         # Keep real network admission; stop at the external global-work seam.
         monkeypatch.setattr(rl, "_admit_global", adapter)
@@ -541,6 +539,7 @@ async def test_every_network_consumer_invokes_the_policy_adapter(
         acceptance=SimpleNamespace(**valid_acceptance()),
         email="owner@example.com",
         token="synthetic",
+        setup_token=None,
         # Reset evidence: none presented.
         prior_mail_token=None,
         prior_signin_code=None,
@@ -740,116 +739,17 @@ async def test_unverified_network_reset_recipient_suppression_precedes_lookup_an
     assert not any(key.startswith("auth:v1:network:") for key in memory_auth_policy.counters)
 
 
-@pytest.mark.parametrize("known", [False, True], ids=["unknown-account", "known-account"])
-async def test_unverified_network_recovery_account_cap_precedes_kdf_and_expires(
-    client, monkeypatch, memory_auth_policy, known
-):
-    import hashlib
-    import hmac
-
-    from sqlalchemy.ext.asyncio import AsyncSession
-
-    from app.api import auth
-    from tests.test_devices import PASSWORD, _register
-
-    email = "recover-limit@example.com"
-    if known:
-        await _register(client, email)
-    configure(monkeypatch, "unverified_proxy")
-    unwrap = AsyncMock(side_effect=ValueError("wrong recovery phrase"))
-    monkeypatch.setattr(auth.recovery_lib, "unwrap_dek_async", unwrap)
-    body = {
-        "email": email,
-        "recovery_code": "abandon " * 23 + "art",
-        "new_password": PASSWORD,
-    }
-    for i in range(8):
-        body["email"] = email if i % 2 else email.upper()
-        response = await client.post("/auth/recover-account", json=body)
-        assert response.status_code == 400
-        assert response.json() == {"detail": "email and recovery phrase don't match an account"}
-    assert unwrap.await_count == 8  # Both account classes spend the existing unwrap work.
-    digest = hmac.new(
-        b"test-signing-secret-1",
-        b"dossiermd/auth/v1/account\0recover-limit@example.com",
-        hashlib.sha256,
-    ).hexdigest()
-    key = f"auth:v1:recipient:recover:{digest}"
-    assert email not in key and "@" not in key
-    unwrap.reset_mock()
-    hash_password = AsyncMock()
-    monkeypatch.setattr(auth, "hash_password_async", hash_password)
-    # An exhausted target must be refused even before account lookup.
-    with monkeypatch.context() as blocked:
-        lookup = AsyncMock(side_effect=AssertionError("lookup after account exhaustion"))
-        blocked.setattr(AsyncSession, "execute", lookup)
-        for elapsed_ms, retry in ((0, 3600), (123001, 3477), (3476998, 1)):
-            memory_auth_policy.now += elapsed_ms
-            response = await client.post("/auth/recover-account", json=body)
-            assert response.status_code == 429
-            assert response.headers["Retry-After"] == str(retry)
-            assert response.json()["detail"]["retry_after_seconds"] == retry
-            assert memory_auth_policy.counters[key] == (8, 3600000)
-        lookup.assert_not_awaited()
-    unwrap.assert_not_awaited()
-    hash_password.assert_not_awaited()
-    memory_auth_policy.now += 1
-    reopened = await client.post("/auth/recover-account", json=body)
-    assert reopened.status_code == 400
-    unwrap.assert_awaited_once()
-    assert memory_auth_policy.counters[key] == (1, 7200000)
-    assert not any(key.startswith("auth:v1:network:") for key in memory_auth_policy.counters)
+_KE1 = b64u_encode(bytes(98))  # well formed; admission comes before anything reads it
 
 
-async def test_unverified_network_signup_five_misses_refuse_even_the_correct_code(
-    client, monkeypatch, memory_auth_policy, mail, verification_on
-):
-    from sqlalchemy import func, select
-
-    import app.db as db
-    from app.api import auth_email
-    from app.models.email_challenge import EmailChallenge
-    from app.models.user import User
-    from app.services import email_verification as ev
-    from tests.test_email_verification import PASSWORD, _body
-
-    configure(monkeypatch, "unverified_proxy")
-    email = "signup-limit@example.com"
-    response = await client.post("/auth/register", json=_body(email))
-    assert response.status_code == 202
-    await mail.flush()
-    correct = mail.last_code(email)
-    wrong = "000000" if correct != "000000" else "111111"
-    password_check = AsyncMock(wraps=auth_email.verify_password_async)
-    monkeypatch.setattr(auth_email, "verify_password_async", password_check)
-    async with db.SessionLocal() as session:
-        challenge = (await session.scalars(select(EmailChallenge))).one()
-        assert ev.is_live(challenge)
-        assert challenge.attempts == 0
-    for code in [wrong] * 5 + [correct]:
-        response = await client.post(
-            "/auth/register/verify", json={"email": email, "code": code, "password": PASSWORD}
-        )
-        assert response.status_code == 400
-        assert response.json() == {
-            "detail": {"code": "code_invalid", "message": "That code is wrong or has expired."}
-        }
-    async with db.SessionLocal() as session:
-        challenge = (await session.scalars(select(EmailChallenge))).one()
-        assert challenge.attempts == 5
-        assert not ev.is_live(challenge)
-        assert challenge.consumed_at is None
-        assert await session.scalar(select(func.count()).select_from(User)) == 0
-    assert password_check.await_count == 5  # The exhausted challenge spends no KDF.
-    assert not any(key.startswith("auth:v1:network:") for key in memory_auth_policy.counters)
-
-
-@pytest.mark.parametrize("function,purpose", [("login", "login"), ("twofa_verify", "factor")])
+@pytest.mark.parametrize(
+    "function,purpose", [("opaque_login_start", "login"), ("twofa_verify", "factor")]
+)
 @pytest.mark.parametrize("mode", ["direct", "unverified_proxy"])
 async def test_auth_network_consumers_invoke_closed_adapter(monkeypatch, function, purpose, mode):
     from fastapi import HTTPException
 
-    from app.api import auth
+    from app.api import auth, opaque_auth
 
     configure(monkeypatch, mode)
     adapter = AsyncMock(side_effect=HTTPException(418, "adapter reached"))
@@ -858,17 +758,22 @@ async def test_auth_network_consumers_invoke_closed_adapter(monkeypatch, functio
     # Strict sign-in: no owner grant or signed challenge is presented.
     kwargs = dict(
         req=SimpleNamespace(
-            email="owner@example.com", attempt_grant=None, preauth_nonce=None, challenge="x"
+            email="owner@example.com",
+            attempt_grant=None,
+            preauth_nonce=None,
+            challenge="x",
+            ke1=_KE1,
         ),
         request=request,
-        response=Response(),
         session=AsyncMock(),
         redis=AsyncMock(),
     )
+    module = opaque_auth
     if function == "twofa_verify":
-        kwargs["redis_degraded"] = False
+        module = auth
+        kwargs.update(response=Response(), redis_degraded=False)
     with pytest.raises(HTTPException) as stopped:
-        await getattr(auth, function)(**kwargs)
+        await getattr(module, function)(**kwargs)
     assert stopped.value.status_code == 418
     adapter.assert_awaited_once_with(
         kwargs["redis"], purpose=purpose, identity=rl.client_identity(request)
@@ -880,17 +785,18 @@ async def test_unavailable_auth_network_keeps_global_and_account_progression(
 ):
     from fastapi import HTTPException
 
-    from app.api import auth
+    from app.api import opaque_auth
 
     configure(monkeypatch, "unverified_proxy")
     account = rl.auth_account_key("owner@example.com")
     memory_auth_policy.failures[account] = {"count": 5, "ready": 2000, "expires": 900000}
     session = AsyncMock()
     with pytest.raises(HTTPException) as stopped:
-        await auth.login(
-            SimpleNamespace(email="owner@example.com", attempt_grant=None, preauth_nonce=None),
+        await opaque_auth.opaque_login_start(
+            SimpleNamespace(
+                email="owner@example.com", attempt_grant=None, preauth_nonce=None, ke1=_KE1
+            ),
             _request([]),
-            Response(),
             session=session,
             redis=None,
         )

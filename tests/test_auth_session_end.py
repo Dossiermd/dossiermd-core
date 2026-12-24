@@ -457,41 +457,6 @@ async def test_recover_account_does_not_wait_on_smtp(client, monkeypatch):
     assert relay.delivered == ["recovering@example.com"]
 
 
-@pytest.mark.parametrize("kind", ["change", "reset", "recover"])
-async def test_password_policy_refusal_preserves_pat_passkey_and_epoch(client, kind):
-    from sqlalchemy import select
-
-    from app.models.api_key import PersonalAccessToken
-    from app.models.passkey import WebauthnCredential
-    from tests.test_password_screening import credential_state, prepare_write
-
-    path, body, headers, field = await prepare_write(client, kind)
-    async with app_db.SessionLocal() as session:
-        user = await session.scalar(select(User).where(User.email == "holder@fiction.example"))
-        from app.models.family import Membership
-
-        membership = await session.scalar(select(Membership).where(Membership.user_id == user.id))
-        pat = PersonalAccessToken(
-            user_id=user.id,
-            family_id=membership.family_id,
-            name="Policy preservation test",
-            token_hash="a" * 64,
-            last_four="aaaa",
-            scopes=["read"],
-        )
-        passkey = WebauthnCredential(
-            user_id=user.id,
-            credential_id="policy-test-credential",
-            public_key=b"synthetic-public-key",
-        )
-        session.add_all([pat, passkey])
-        await session.commit()
-    before = await credential_state()
-    response = await client.post(path, json={**body, field: "DossierMD2026!!!"}, headers=headers)
-    assert response.status_code == 422, response.text
-    assert await credential_state() == before
-
-
 @pytest.mark.parametrize("refusal", ["invalid", "expired", "version", "revoked"])
 async def test_rejected_refresh_preserves_entire_device_observation(client, sender, refusal):
     reg = await _register(client, "history-refused@example.com", DEV_A)

@@ -546,6 +546,7 @@ async def test_targeted_access_cut_leaves_sibling_and_version(pg_race):
 # hold for either winner. Every test works on a fresh unique account (additive data).
 
 _actor: contextvars.ContextVar[str | None] = contextvars.ContextVar("race_actor", default=None)
+_path: contextvars.ContextVar[str] = contextvars.ContextVar("race_path", default="")
 _BLOCKED = text(
     "SELECT count(*) FROM pg_stat_activity "
     "WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0"
@@ -595,19 +596,33 @@ def _rendezvous(monkeypatch, wait=0.5):
         monkeypatch.setattr(module, "lock_credential_user", gated(module.lock_credential_user))
 
 
+def _follow_paths(monkeypatch):
+    """Which request of an actor's ceremony is running: opening a link and starting a proof
+    may commit too, and only the request that decides is worth holding."""
+    send = ASGITransport.handle_async_request
+
+    async def following(self, request):
+        _path.set(request.url.path)
+        return await send(self, request)
+
+    monkeypatch.setattr(ASGITransport, "handle_async_request", following)
+
+
 async def race(pg_race, monkeypatch, held, first, second):
     """Run two zero-argument request coroutines; returns (first_reply, second_reply)."""
     if not held:
         _rendezvous(monkeypatch)
         async with asyncio.timeout(60):
             return tuple(await asyncio.gather(first(), second()))
+    _follow_paths(monkeypatch)
     gate = Checkpoint()
     gate.start.set()
     real_commit, spent = AsyncSession.commit, False
 
     async def gated_commit(self):
         nonlocal spent
-        if _actor.get() == "first" and not spent:
+        early = _path.get().endswith(("/start", "/open"))
+        if _actor.get() == "first" and not early and not spent:
             spent = True
             await gate.pause()
         return await real_commit(self)

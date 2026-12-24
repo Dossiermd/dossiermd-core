@@ -324,7 +324,26 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
         if path == "/auth/invitations/verify" and isinstance(body.get("password"), str):
             return await self._finish_join(request, body)
         if path == "/capabilities/reset/confirm" and isinstance(body.get("new_password"), str):
-            return await self._reset(request, body["new_password"])
+            token = self._handle_link(request)
+            device = self._device_named(token)
+            if device is None:
+                return None
+            # The page asks for the address the link was mailed to: the account's current one.
+            from app.db import SessionLocal
+            from app.models.user import User
+
+            async with SessionLocal() as session:
+                user = await session.get(User, device.user_id)
+            return await self._reset(
+                request, body["new_password"], user.email, {"reset_token": token}
+            )
+        if path == "/auth/recover-account" and {"email", "new_password"} <= body.keys():
+            return await self._reset(
+                request,
+                body["new_password"],
+                body["email"],
+                {"recovery_phrase": body.get("recovery_code", "")},
+            )
         device = self._device(request)
         if device is None:
             return None
@@ -347,7 +366,10 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
             subject = json.loads(base64.urlsafe_b64decode(claims + "=" * (-len(claims) % 4)))["sub"]
         except (IndexError, KeyError, TypeError, ValueError):
             return None  # no session: signed out, an API token or a made-up one
-        return next((d for d in self.logins.values() if str(d.user_id) == subject), None)
+        return self._device_with(subject)
+
+    def _device_with(self, user_id: str) -> Device | None:
+        return next((d for d in self.logins.values() if str(d.user_id) == user_id), None)
 
     @staticmethod
     def _bearer(request: httpx.Request) -> str:
@@ -618,33 +640,34 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
             device.password = password
         return finished
 
-    async def _reset(self, request: httpx.Request, password: str) -> httpx.Response | None:
-        """A mailed reset link, opened on the device that still holds the login's keys."""
+    async def _reset(
+        self, request: httpx.Request, password: str, email: str, proof: dict[str, str]
+    ) -> httpx.Response:
+        """A new password, proved by a mailed link (which waits) or the recovery phrase (which
+        applies now), on the device that still holds the login's keys."""
         from app.security.opaque import oprf_blind
         from tests.test_tno_account_reset import _possession_proof
         from tests.test_tno_account_support import new_credential, wrap_family_key
 
-        token = self._handle_link(request)
-        device = self._device_named(token)
-        if device is None:
-            return None
         blind, blinded = oprf_blind(password)
         started = await self._call(
             request,
             "POST",
             "/auth/opaque/reset/start",
             {
-                "email": device.email,
+                "email": email,
                 "blinded_element": b64u_encode(blinded),
-                "reset_token": token,
+                **proof,
             },
         )
         if started.status_code != 200:
             return started
         start = started.json()
+        email = email.strip().lower()
+        device = self._device_with(start["user_id"])
         credential = new_credential(
             password,
-            email=device.email,
+            email=email,
             user_id=device.user_id,
             blind_scalar=blind,
             evaluated_element=start["evaluated_element"],
@@ -682,17 +705,22 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
             "/auth/opaque/reset/finish",
             {
                 "ceremony_id": start["ceremony_id"],
-                "email": device.email,
+                "email": email,
                 "cred_version": start["cred_version"],
                 "has_secret_key": False,
                 **credential["body"],
                 "family_keys": family_keys,
-                "reset_token": token,
+                # The finish repeats a link's token, never the phrase.
+                **{k: v for k, v in proof.items() if k == "reset_token"},
             },
         )
         if finished.status_code != 200:
             return finished
         device.staged = (password, credential["xwing_seed"], credential["ed_seed"])
+        device.email = email
+        self.logins[email] = device
+        if not finished.json()["held"]:
+            return httpx.Response(204, headers=_kept(finished), request=request)
         return httpx.Response(202, json=finished.json(), headers=_kept(finished), request=request)
 
     async def _change_email(

@@ -458,18 +458,12 @@ async def test_grant_budget_is_closed_and_precedes_effects(
 
 
 async def _check_grant_budget(client, mail, operation, monkeypatch, store):
-    from app.api import auth as auth_api
     from app.api import units as units_api
     from app.deps import get_redis
     from app.main import app
 
     work = []
-    original_kdf = auth_api.verify_password_async
     original_lock = units_api.acquire_family_crypto_lock
-
-    async def counted_kdf(*args, **kwargs):
-        work.append("kdf")
-        return await original_kdf(*args, **kwargs)
 
     async def counted_lock(*args, **kwargs):
         work.append("lock")
@@ -477,7 +471,6 @@ async def _check_grant_budget(client, mail, operation, monkeypatch, store):
 
     case = await claim_case(client, mail)
     app.dependency_overrides[get_redis] = lambda: store
-    monkeypatch.setattr(auth_api, "verify_password_async", counted_kdf)
     monkeypatch.setattr(units_api, "acquire_family_crypto_lock", counted_lock)
     url = person_url(case) + "/claim-grants"
 
@@ -492,7 +485,7 @@ async def _check_grant_budget(client, mail, operation, monkeypatch, store):
 
     for _ in range(30):
         assert (await request()).status_code == (201 if operation == "mint" else 204)
-    assert work == (["kdf", "lock"] * 30 if operation == "mint" else ["lock"] * 30)
+    assert work == ["lock"] * 30
     before_work = list(work)
     before = await _rows()
     limited = await request()

@@ -204,36 +204,11 @@ class AccountAcceptanceRequest(BaseModel):
         return value
 
 
-class PasswordPolicyDetail(BaseModel):
-    code: Literal["password_too_common", "password_contains_context", "password_length"]
-    field: Literal["password", "new_password"]
-    message: Literal[
-        "Choose a less predictable password. Avoid common passwords, your name, "
-        "your email address and DossierMD.",
-        "Use 12 to 256 characters.",
-    ]
-
-
-class AccountPolicyChangedDetail(BaseModel):
-    code: Literal["account_policy_changed"]
-    message: Literal["The account policy has changed. Review it and confirm again."]
-
-
 class ValidationIssue(BaseModel):
     loc: list[str | int]
     msg: str
     type: str
     ctx: dict[str, Any] | None = None
-
-
-class PasswordPolicyErrorOut(BaseModel):
-    detail: (
-        PasswordPolicyDetail
-        | AccountPolicyChangedDetail
-        | SessionErrorDetail
-        | str
-        | list[ValidationIssue]
-    )
 
 
 def canonical_owner_secret(value: str) -> str:
