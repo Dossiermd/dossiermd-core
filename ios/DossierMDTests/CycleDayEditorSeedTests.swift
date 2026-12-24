@@ -286,17 +286,20 @@ import CryptoKit
     }
 
     func testAFailedPrivacyDefaultOffersARetryAndAChoiceWins() async throws {
-        script(usage: [refused, ok(#"{"default_private":false}"#, delay: 2)], logs: [ok("[]")])
+        // Refused until the retry: a read the screen repeats by itself must not use the refusal up.
+        script(usage: [refused], logs: [ok("[]")])
         let host = DecimalFormHost(CycleScreen(vm: MainViewModel(repo: repo, startBackgroundWork: false), session: session, preselectMemberId: "m1"))
         defer { host.close() }
         try await host.reveal("Retry privacy default")
         XCTAssertEqual(button("Save day", in: host)?.accessibilityTraits.contains(.notEnabled), true)
+        script(usage: [ok(#"{"default_private":false}"#, delay: 2)], logs: [ok("[]")])
+        let reads = RepoStubURLProtocol.requests(pathSuffix: "/usage", method: "GET").count
         try await host.activate("Retry privacy default")
         // While the retried default is on its way, the person chooses private themselves. The
         // late default of "not private" never changes it.
         try await host.toggle("Keep this day private")
         try await host.toggle("Keep this day private")
-        try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/usage", method: "GET").count == 2 }
+        try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/usage", method: "GET").count > reads }
         try await Task.sleep(nanoseconds: 2_500_000_000)
         try await host.activate("Save day")
         try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count == 1 }
@@ -305,11 +308,12 @@ import CryptoKit
 
     func testAFailedDayReadHoldsSaveUntilARetryLands() async throws {
         let day = #"{"id":"c1","member_id":"m1","logged_on":"\#(cycleTodayIso())","flow":"light","symptoms":[],"exclude_from_processing":true,"updated_at":"\#(revision)"}"#
-        script(usage: [ok(#"{"default_private":false}"#)], logs: [refused, ok("[" + day + "]")])
+        script(usage: [ok(#"{"default_private":false}"#)], logs: [refused])
         let host = DecimalFormHost(CycleScreen(vm: MainViewModel(repo: repo, startBackgroundWork: false), session: session, preselectMemberId: "m1"))
         defer { host.close() }
         try await host.reveal("Load this day again")
         XCTAssertEqual(button("Save day", in: host)?.accessibilityTraits.contains(.notEnabled), true)
+        script(usage: [ok(#"{"default_private":false}"#)], logs: [ok("[" + day + "]")])
         try await host.activate("Load this day again")
         try await host.reveal("Update day")
         try await Task.sleep(nanoseconds: 300_000_000)
@@ -385,12 +389,13 @@ import CryptoKit
     }
 
     func testAFailedReadOfADayFromBeforeTheListHoldsSaveUntilARetryLands() async throws {
-        scriptOldDay([refused, oldDayReply])
+        scriptOldDay([refused])
         let host = DecimalFormHost(CycleScreen(vm: MainViewModel(repo: repo, startBackgroundWork: false), session: session, preselectMemberId: "m1"))
         defer { host.close() }
         try await openOldDay(in: host)
         try await host.reveal("Load this day again")
         XCTAssertEqual(button("Save day", in: host)?.accessibilityTraits.contains(.notEnabled), true)
+        scriptOldDay([oldDayReply])
         try await host.activate("Load this day again")
         try await updateAndCheckOldDay(in: host)
     }
