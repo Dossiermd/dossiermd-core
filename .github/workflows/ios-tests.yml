@@ -106,8 +106,10 @@ jobs:
           # Record about once a minute what the app's main thread is doing. When a test runs out of
           # time, the samples tell an app hang from a stalled simulator; Xcode's own record is empty.
           mkdir -p samples
+          # On an overloaded machine one sample can take many minutes, so none waits for another.
           (while sleep 45; do for pid in $(pgrep -x DossierMD); do
-            sudo sample "$pid" 1 -mayDie 2>/dev/null | head -400 > "samples/$(date -u +%H%M%S)-$pid.txt" || true
+            pgrep -f "sample $pid 1" >/dev/null && continue
+            { sudo sample "$pid" 1 -mayDie 2>/dev/null | head -400 > "samples/$(date -u +%H%M%S)-$pid.txt" || true; } &
           done; done) &
           sampler=$!
           trap 'kill "$sampler"' EXIT
