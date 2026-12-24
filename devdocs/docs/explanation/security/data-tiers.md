@@ -47,12 +47,12 @@ In the code the flag is `exclude_from_processing`, a plaintext boolean column. I
 | Medications and supplements | [`Supplement`](gh:app/models/supplement.py) | off, or the family's default |
 | Lab panels | [`LabPanel`](gh:app/models/lab.py) | off |
 | Cycle-tracking days | [`CycleLog`](gh:app/models/cycle.py) | off; the apps pre-fill the family's default |
-| Pregnancies | [`app/models/pregnancy.py`](gh:app/models/pregnancy.py) | off |
+| Pregnancies | [`app/models/pregnancy.py`](gh:app/models/pregnancy.py) | off, or the family's default |
 | Treatment cycles | [`TreatmentCycle`](gh:app/models/treatment.py) | off |
 | Calendar events | [`CalendarEvent`](gh:app/models/schedule.py) | off; an event linked to a private item counts as private |
 | Genetic variants | [`GeneticVariant`](gh:app/models/genetics.py) | **on** |
 
-A family can set `default_private`, which makes "Keep private" the starting value for new items ([`Family.default_private`](gh:app/models/family.py)). The server applies it to new records and medications; the apps pre-fill it for cycle days, document uploads and the onboarding lab step. This exists for reproductive and sexual health medication, where the safe default for some households is private. A person can still change it per item.
+A family can set `default_private`, which makes "Keep private" the starting value for new items ([`Family.default_private`](gh:app/models/family.py)). The server applies it to new records, medications and pregnancies; the apps pre-fill it for cycle days, document uploads and the onboarding lab step. This exists for reproductive and sexual health medication, where the safe default for some households is private. A person can still change it per item.
 
 Genetic variants are private by default and are not wired into any outward path at all: no report section, no share, no search, no assistant. They travel only in the family's own copies: the backup, the portable archive and a move-out copy.
 

@@ -5373,6 +5373,10 @@ class PregnancyCreate(BaseModel):
     last_period_date: datetime.date | None = None
     started_on: datetime.date | None = None  # defaults to today server-side
     notes: ClinicalText | None = None
+    exclude_from_processing: bool | None = Field(
+        default=None,
+        description="Keep private. Omitted: the family's 'Private by default' setting.",
+    )
 
     @model_validator(mode="after")
     def _check_dates(self) -> PregnancyCreate:
@@ -5398,8 +5402,9 @@ class PregnancyUpdate(BaseModel):
     active: bool | None = None
     ended_on: datetime.date | None = None
     notes: ClinicalText | None = None
+    exclude_from_processing: bool | None = None
 
-    @field_validator("active")
+    @field_validator("active", "exclude_from_processing")
     @classmethod
     def _required_fields_not_null(cls, value: bool | None) -> bool:
         return _require_non_null(value)
@@ -5414,6 +5419,7 @@ class PregnancyOut(BaseModel):
     active: bool = True
     ended_on: datetime.date | None = None
     notes: str | None = None
+    exclude_from_processing: bool = False
 
 
 class PregnancyLogCreate(BaseModel):

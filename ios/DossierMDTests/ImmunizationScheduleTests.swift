@@ -29,8 +29,26 @@ final class ImmunizationScheduleTests: XCTestCase {
         let labels: [String: String]
         let had_it_date_unknown: String
         let has_died: HasDied
+        struct DueDate: Decodable {
+            let name: String
+            let birth_date: String?
+            let age_months: Int?
+            let records: [Record]
+            let code: String
+            let dose: Int
+            let due_on: String?
+        }
+        struct Dose: Decodable, Equatable { let code: String; let dose: Int }
+        struct Next: Decodable { let name: String; let age_months: Int?; let records: [Record]; let next: Dose? }
+        struct Line: Decodable { let code: String; let dose: Int; let timing: String; let line: String }
+        struct NextLine: Decodable { let birth_date: String; let series: Line; let single: Line; let undated: Line }
+        struct Details: Decodable { let provider: String?; let lot: String?; let site: String?; let text: String }
         let ages: [Age]
         let schedules: [Schedule]
+        let due_dates: [DueDate]
+        let next_doses: [Next]
+        let next_line: NextLine
+        let dose_details: [Details]
     }
 
     private func fixture() throws -> Fixture {
@@ -41,6 +59,12 @@ final class ImmunizationScheduleTests: XCTestCase {
 
     private func name(_ s: DoseStatus) -> String { String(describing: s).lowercased() }
 
+    private func doses(_ records: [Fixture.Record]) -> [ImmunizationOut] {
+        records.enumerated().map { i, r in
+            ImmunizationOut(id: "r\(i)", member_id: "m1", vaccine_code: r.code, dose_number: r.dose, given_on: r.given_on)
+        }
+    }
+
     func testAgesInMonthsMatchTheSharedVectors() throws {
         for row in try fixture().ages {
             let today = try XCTUnwrap(LocalDate.parse(row.today))
@@ -50,9 +74,7 @@ final class ImmunizationScheduleTests: XCTestCase {
 
     func testSchedulesMatchTheSharedVectors() throws {
         for row in try fixture().schedules {
-            let records = row.records.enumerated().map { i, r in
-                ImmunizationOut(id: "r\(i)", member_id: "m1", vaccine_code: r.code, dose_number: r.dose, given_on: r.given_on)
-            }
+            let records = doses(row.records)
             let schedule = scheduleStatus(records, row.age_months)
             let summary = summarize(schedule, records)
             XCTAssertEqual([summary.recorded, summary.given, summary.due, summary.overdue],
@@ -62,6 +84,41 @@ final class ImmunizationScheduleTests: XCTestCase {
                 XCTAssertEqual([name(s.status), s.givenOn, doseStatusLabel(s)], [want.status, want.given_on, want.label],
                                "\(row.name): \(want.code) \(want.dose)")
             }
+        }
+    }
+
+    func testDueDatesMatchTheSharedVectors() throws {
+        for row in try fixture().due_dates {
+            let s = try XCTUnwrap(scheduleStatus(doses(row.records), row.age_months)
+                .first { $0.vaccine.code == row.code && $0.dose.dose == row.dose })
+            XCTAssertEqual(doseDueOn(s, row.birth_date), row.due_on, row.name)
+        }
+    }
+
+    func testTheNextDoseMatchesTheSharedVectors() throws {
+        for row in try fixture().next_doses {
+            let next = nextDose(scheduleStatus(doses(row.records), row.age_months))
+            XCTAssertEqual(next.map { Fixture.Dose(code: $0.vaccine.code, dose: $0.dose.dose) }, row.next, row.name)
+        }
+    }
+
+    func testTheDueDateAndDoseDetailCopyMatchesTheSharedFixture() throws {
+        let f = try fixture()
+        // A line holds at most one {ISO date}, shown in the account's format.
+        func shown(_ text: String) -> String {
+            let parts = text.components(separatedBy: CharacterSet(charactersIn: "{}"))
+            return parts.count == 3 ? parts[0] + fmtDate(parts[1]) + parts[2] : text
+        }
+        for want in [f.next_line.series, f.next_line.single, f.next_line.undated] {
+            let s = scheduleStatus([], 40).filter { $0.vaccine.code == want.code && $0.dose.dose == want.dose }
+            XCTAssertEqual(doseTiming(try XCTUnwrap(s.first), f.next_line.birth_date), shown(want.timing))
+            XCTAssertEqual(nextDoseLine(s, f.next_line.birth_date), shown(want.line))
+        }
+        XCTAssertNil(nextDoseLine([], f.next_line.birth_date))
+        for row in f.dose_details {
+            var im = ImmunizationOut(id: "d", member_id: "m1", vaccine_code: "mmr")
+            im.provider = row.provider; im.lot = row.lot; im.site = row.site
+            XCTAssertEqual(doseDetails(im), row.text)
         }
     }
 

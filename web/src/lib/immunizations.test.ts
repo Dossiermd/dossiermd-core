@@ -3,11 +3,17 @@ import { describe, expect, it } from "vitest";
 import fixture from "../../../tests/fixtures/immunization_schedule_v1.json";
 import { hasDiedLine } from "./age";
 import type { Immunization } from "./types";
+import { formatDate } from "./utils";
 import {
   ADULT_AGE_MONTHS,
   ageInMonths,
+  doseDetails,
+  doseDueOn,
   doseStatusLabel,
+  doseTiming,
   HAD_IT_DATE_UNKNOWN,
+  nextDose,
+  nextDoseLine,
   scheduleStatus,
   STATUS_LABEL,
   summarize,
@@ -76,6 +82,32 @@ describe("shared vectors", () => {
       const s = schedule.find((x) => x.vaccine.code === row.code && x.dose.dose === row.dose)!;
       expect({ code: row.code, dose: row.dose, status: s.status, given_on: s.givenOn, label: doseStatusLabel(s) }).toEqual(row);
     }
+  });
+
+  it.each(fixture.due_dates)("due date: $name", ({ birth_date, age_months, records, code, dose, due_on }) => {
+    const schedule = scheduleStatus(records.map((r) => rec(r.code, r.given_on, r.dose)), age_months);
+    const s = schedule.find((x) => x.vaccine.code === code && x.dose.dose === dose)!;
+    expect(doseDueOn(s, birth_date)).toBe(due_on);
+  });
+
+  it.each(fixture.next_doses)("next dose: $name", ({ age_months, records, next }) => {
+    const s = nextDose(scheduleStatus(records.map((r) => rec(r.code, r.given_on, r.dose)), age_months));
+    expect(s && { code: s.vaccine.code, dose: s.dose.dose }).toEqual(next);
+  });
+
+  it("shares the due-date copy, with dates in the account format", () => {
+    const { birth_date, series, single, undated } = fixture.next_line;
+    const shown = (text: string) => text.replace(/\{(.+)\}/, (_, day) => formatDate(day));
+    for (const want of [series, single, undated]) {
+      const s = scheduleStatus([], 40).filter((x) => x.vaccine.code === want.code && x.dose.dose === want.dose);
+      expect(doseTiming(s[0], birth_date)).toBe(shown(want.timing));
+      expect(nextDoseLine(s, birth_date)).toBe(shown(want.line));
+    }
+    expect(nextDoseLine([], birth_date)).toBeNull();
+  });
+
+  it.each(fixture.dose_details)("recorded dose details: $text", ({ text, ...fields }) => {
+    expect(doseDetails({ ...rec("mmr"), ...fields })).toBe(text);
   });
 
   it("shares the adult age and the copy", () => {

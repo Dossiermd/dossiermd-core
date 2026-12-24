@@ -18,7 +18,7 @@ import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "./ui/dialog";
 import postcss from "postcss";
 import tailwindcss from "tailwindcss";
 
-const state = vi.hoisted(() => ({ members: vi.fn(), cycle: vi.fn(), catalog: vi.fn(), create: vi.fn(), supplement: vi.fn(), dose: vi.fn(), selectMember: vi.fn(), setPageNavigator: vi.fn(), epoch: 1 }));
+const state = vi.hoisted(() => ({ members: vi.fn(), cycle: vi.fn(), catalog: vi.fn(), create: vi.fn(), supplement: vi.fn(), dose: vi.fn(), regimens: vi.fn(), selectMember: vi.fn(), setPageNavigator: vi.fn(), epoch: 1 }));
 vi.mock("@/lib/api", async original => ({
   ...await original<typeof import("@/lib/api")>(),
   sessionEpoch: () => state.epoch,
@@ -26,6 +26,7 @@ vi.mock("@/lib/api", async original => ({
     if (key === "createMeasurement") return state.create;
     if (key === "addSupplement") return state.supplement;
     if (key === "logSupplement") return state.dose;
+    if (key === "listSupplements") return state.regimens;
     if (key === "listMembers") return state.members;
     if (key === "listCycle") return state.cycle;
     if (key === "createCustomSupplement") return state.catalog;
@@ -107,6 +108,7 @@ beforeEach(() => {
   state.create.mockReset().mockResolvedValue({ id: "reading" });
   state.supplement.mockReset().mockResolvedValue({ id: "supplement" });
   state.dose.mockReset().mockResolvedValue({ id: "dose" });
+  state.regimens.mockReset().mockResolvedValue([]);
 });
 
 it.each(["/help", "/help/welcome", "/help/missing-article"])("signed-in %s registers its only h1", async path => {
@@ -172,6 +174,49 @@ it("keeps an unresolved measurement and its focus through Cancel / Keep editing,
   await user().click(await screen.findByRole("button", { name: "Leave form" }));
   await waitFor(() => expect(document.activeElement).toBe(launcher));
   expect(returned).toHaveBeenCalledTimes(1); expect(state.create).toHaveBeenCalledTimes(1);
+});
+
+it("keeps an unresolved dose and its focus through Close / Keep editing, then restores on Leave", async () => {
+  state.regimens.mockResolvedValue([demoSupplements[0]]);
+  state.dose.mockRejectedValueOnce(new Error("lost response"));
+  setup(); const launcher = await launch("Quick add", "Log a dose");
+  const dialog = await screen.findByRole("dialog", { name: "Log a dose" });
+  await user().click((await within(dialog).findAllByRole("radio"))[0]);
+  await user().click(within(dialog).getByRole("button", { name: "Log dose" }));
+  await within(dialog).findByRole("button", { name: "Retry" });
+  const returned = vi.fn(); launcher.addEventListener("focus", returned);
+  const close = within(dialog).getByRole("button", { name: "Close" });
+  await user().click(close);
+  await user().click(await screen.findByRole("button", { name: "Keep editing" }));
+  await waitFor(() => expect(document.activeElement).toBe(close));
+  expect(returned).not.toHaveBeenCalled();
+  await user().click(close);
+  await user().click(await screen.findByRole("button", { name: "Leave form" }));
+  await waitFor(() => expect(document.activeElement).toBe(launcher));
+  expect(returned).toHaveBeenCalledTimes(1); expect(state.dose).toHaveBeenCalledTimes(1);
+});
+
+it("keeps an unresolved medication opened from Log a dose, then restores the launcher on Leave", async () => {
+  state.supplement.mockRejectedValueOnce(new Error("lost response"));
+  setup(); const launcher = await launch("Quick add", "Log a dose");
+  const dose = await screen.findByRole("dialog", { name: "Log a dose" });
+  await user().click(await within(dose).findByRole("button", { name: "Add a new medication" }));
+  const editor = await screen.findByRole("dialog", { name: "Add medication" });
+  await user().click(within(editor).getByRole("tab", { name: "Custom" }));
+  await user().type(within(editor).getByLabelText("Name"), "Example");
+  await user().click(within(editor).getByRole("checkbox", { name: "Dose not known" }));
+  await user().click(within(editor).getByRole("button", { name: "Add medication" }));
+  await within(editor).findByRole("button", { name: "Retry" });
+  const returned = vi.fn(); launcher.addEventListener("focus", returned);
+  await user().keyboard("{Escape}");
+  await user().click(await screen.findByRole("button", { name: "Keep editing" }));
+  await waitFor(() => expect(editor.contains(document.activeElement)).toBe(true));
+  expect(within(editor).getByLabelText("Name")).toHaveProperty("value", "Example");
+  expect(returned).not.toHaveBeenCalled();
+  await user().keyboard("{Escape}");
+  await user().click(await screen.findByRole("button", { name: "Leave form" }));
+  await waitFor(() => expect(document.activeElement).toBe(launcher));
+  expect(returned).toHaveBeenCalledTimes(1); expect(state.supplement).toHaveBeenCalledTimes(1);
 });
 
 for (const source of ["Quick add", "Search or jump to"] as const) {

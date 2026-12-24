@@ -40,7 +40,7 @@ The predicate runs in SQL before any ciphertext column is selected and before an
 | Medications and supplements | [`Supplement.exclude_from_processing`](gh:app/models/supplement.py) | `false`, or the family's `default_private` | |
 | Lab panels | [`LabPanel.exclude_from_processing`](gh:app/models/lab.py) | `false` | Lab results inherit it |
 | Cycle-tracking days | [`CycleLog.exclude_from_processing`](gh:app/models/cycle.py) | `false`; clients pre-fill from `default_private` | |
-| Pregnancies | [`Pregnancy.exclude_from_processing`](gh:app/models/pregnancy.py) | `false` | No outward or processing path reads pregnancies; they ride only the family's own copies |
+| Pregnancies | [`Pregnancy.exclude_from_processing`](gh:app/models/pregnancy.py) | `false`, or the family's `default_private` | No outward or processing path reads pregnancies; they ride only the family's own copies |
 | Treatment cycles | [`TreatmentCycle.exclude_from_processing`](gh:app/models/treatment.py) | `false` | |
 | Calendar events | [`CalendarEvent.exclude_from_processing`](gh:app/models/schedule.py) | `false` | Kept when the linked source is deleted; a private treatment cycle's reminder carries it, so each next occurrence is private too |
 | Genetic variants | [`GeneticVariant.exclude_from_processing`](gh:app/models/genetics.py) | **`true`** | No outward path reads genetics at all |

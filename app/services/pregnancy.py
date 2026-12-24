@@ -37,8 +37,10 @@ async def create_pregnancy(
     started_on: datetime.date | None,
     notes: str | None,
     principal: Principal,
-    exclude_from_processing: bool = False,
+    exclude_from_processing: bool | None = None,
 ) -> Pregnancy:
+    from app.services.private_egress import creation_private
+
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     preg = Pregnancy(
         family_id=family_id,
@@ -47,7 +49,9 @@ async def create_pregnancy(
         last_period_date=last_period_date,
         started_on=started_on or datetime.date.today(),
         active=True,
-        exclude_from_processing=exclude_from_processing,
+        exclude_from_processing=await creation_private(
+            session, family_id=family_id, explicit=exclude_from_processing, member_id=member_id
+        ),
     )
     session.add(preg)
     await session.flush()
@@ -82,8 +86,8 @@ async def update_pregnancy(
     for key in ("due_date", "last_period_date", "active", "ended_on"):
         if key in fields:
             setattr(pregnancy, key, fields[key])
-    if "exclude_from_processing" in fields and fields["exclude_from_processing"] is not None:
-        pregnancy.exclude_from_processing = bool(fields["exclude_from_processing"])
+    if "exclude_from_processing" in fields:
+        pregnancy.exclude_from_processing = fields["exclude_from_processing"]
     privacy_changed = bool(pregnancy.exclude_from_processing) != prev_private
     if "notes" in fields or privacy_changed:
         async with open_family_cipher(
