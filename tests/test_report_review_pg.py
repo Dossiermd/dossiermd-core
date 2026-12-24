@@ -14,11 +14,12 @@ import pytest
 from sqlalchemy import func, select, text
 
 from app import db
-from app.api import reports
+from app.api import outward, reports
 from app.models.report import ProfileShareLink, ReportSchedule
 from app.services import report_schedule
 from app.services.report_sections import REVIEW_REQUIRED_STATUS
 from tests.report_review_cases import enforced_mode, reviewed_template  # noqa: F401
+from tests.schedule_helpers import ready_to_send
 from tests.test_creator_access_pg import WAIT_S, _blocked, _tasks
 from tests.test_report_review import Case
 
@@ -153,7 +154,6 @@ async def _due_schedule(c: Case) -> tuple[str, str]:
             "template_id": template.json()["id"],
             "recipient_email": "gp@example.com",
             "cadence": "weekly",
-            "shows_password": True,
         },
         headers=c.headers,
     )
@@ -168,6 +168,7 @@ async def _due_schedule(c: Case) -> tuple[str, str]:
         row = await session.get(ReportSchedule, uuid.UUID(schedule_id))
         row.next_run_at = datetime.datetime.now(datetime.UTC) - datetime.timedelta(minutes=1)
         await session.commit()
+    await ready_to_send(c.client, c.headers, c.family, schedule_id)
     return template.json()["id"], schedule_id
 
 
@@ -177,6 +178,19 @@ async def _links(family: str) -> int:
             select(func.count())
             .select_from(ProfileShareLink)
             .where(ProfileShareLink.family_id == uuid.UUID(family))
+        )
+
+
+async def _live_links(family: str) -> list[uuid.UUID]:
+    async with db.SessionLocal() as session:
+        return list(
+            await session.scalars(
+                select(ProfileShareLink.id).where(
+                    ProfileShareLink.family_id == uuid.UUID(family),
+                    ProfileShareLink.revoked_at.is_(None),
+                    ProfileShareLink.activated_at.is_not(None),
+                )
+            )
         )
 
 
@@ -348,7 +362,8 @@ def _egress_lock(monkeypatch, family: str, *, hold_call: int | None, watch_write
                 await asyncio.wait_for(release.wait(), WAIT_S)
         return result
 
-    monkeypatch.setattr(private_egress, "lock_source_egress_families", wrapped)
+    for module in (private_egress, outward):
+        monkeypatch.setattr(module, "lock_source_egress_families", wrapped)
     return reached, release, attempted, holder, waiter
 
 
@@ -442,18 +457,14 @@ async def test_selected_record_privacy_flip_races_the_actual_mint(pg_client, mon
             assert await _links(c.family) == 0
             assert c.mail == []
             return
-    # The mint committed first under its own freeze (the record was still shared then); the
-    # later public read follows current privacy and never decrypts the now-private record.
-    assert minted.status_code == 201, minted.text
-    assert c.mail == [minted.json()["url"]]
-    with no_policy_effects(
-        monkeypatch, forbidden_contexts=(f"record:{c.record}".encode(),)
-    ) as effects:
-        public = await _public(c, minted)
-    assert effects.forbidden_decrypts == 0
-    assert public.status_code == 200, public.text
-    assert "Fixture asthma" not in public.text
-    assert public.json()["records"] == []
+    # The prepare committed first under its own freeze (the record was still shared then). The
+    # flip ends that copy, so the device can't finish the link, or can't be read through it.
+    assert c.mail == []
+    if minted.status_code == 201:
+        assert (await _public(c, minted)).status_code == 404
+    else:
+        assert minted.status_code == 409, minted.text
+        assert not await _live_links(c.family)
 
 
 @pytest.mark.pg_race
@@ -510,18 +521,10 @@ async def test_creator_demotion_races_the_actual_mint(pg_client, monkeypatch, ma
             assert await _links(c.family) == 0
             assert c.mail == []
             return
-    # The mint committed first. Its post-commit release check races the demotion's commit:
-    # either it saw the creator still a member and answered 201, or it saw the viewer role and
-    # retired the link unreturned and unmailed. Either way no live link survives the demotion.
-    assert minted.status_code in (201, 404), minted.text
-    async with db.SessionLocal() as session:
-        [link] = list(
-            await session.scalars(
-                select(ProfileShareLink).where(ProfileShareLink.family_id == uuid.UUID(c.family))
-            )
-        )
-    if minted.status_code == 404:
-        assert link.revoked_at is not None and c.mail == []
+    # The prepare committed first. Whatever the device had finished, no live link survives.
+    assert c.mail == []
+    if minted.status_code == 201:
+        assert (await _public(c, minted)).status_code == 404
     else:
-        public = await _public(c, minted)
-        assert public.status_code == 404, public.text
+        assert minted.status_code in (403, 404), minted.text
+        assert not await _live_links(c.family)
