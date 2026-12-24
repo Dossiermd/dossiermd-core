@@ -27,12 +27,14 @@ enum ReadOutcome<T> {
 /// (`OfflinePolicy.isTransportFailure`), so it reads as "couldn't reach DossierMD" everywhere.
 ///
 /// Twin of Android `boundedRead` (ui/Screens.kt) and, under `OfflinePolicy.longRequestDeadline`,
-/// of `boundedDocumentRead` (ui/Documents.kt).
+/// of `boundedDocumentRead` (ui/Documents.kt). Behind the app lock it waits for the unlock, like
+/// `LoadState.bounded`.
 func boundedRead<T: Sendable>(
     _ deadline: TimeInterval = OfflinePolicy.readDeadline,
     _ work: @escaping @Sendable () async throws -> T
 ) async -> ReadOutcome<T> {
     do {
+        try await HiddenShell.awaitShown()
         let value = try await OfflinePolicy.withDeadline(deadline, work)
         // An answer that landed after the caller left belongs to nobody.
         if Task.isCancelled { return .cancelled }
@@ -42,6 +44,9 @@ func boundedRead<T: Sendable>(
         // The caller's cancellation, however the work reported it (`URLError(.cancelled)`
         // included), is never a failure to show.
         if Task.isCancelled || error is CancellationError { return .cancelled }
+        if isAppLocked(error) {
+            return await HiddenShell.pauseForLock() ? await boundedRead(deadline, work) : .cancelled
+        }
         return .failed(error)
     }
 }

@@ -312,7 +312,7 @@ struct EpisodesScreen: View {
         // A person switch hides the shown person's attempt (CreateSubmitStore, under its owner); an
         // account or unit switch, like a session boundary, erases every attempt.
         .retainsCreateSubmit(owner: addOwner, onShow: { _ in reviewEpisode = nil; addOpen = false })
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             reviewEpisode = nil; addOpen = false
         }
         .confirmDialog(

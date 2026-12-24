@@ -296,7 +296,7 @@ struct RecordDateFields: View {
             if let message = recordDateError(state) {
                 WriteErrorText(message: message)
                     .accessibilityAddTraits(.updatesFrequently)
-                    .onAppear { AccessibilityNotification.Announcement(message).post() }
+                    .onAppear { announce(message) }
             }
         }
     }
@@ -311,7 +311,7 @@ struct RecordCodingChoice: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(RecordCopy.codingChoiceRequired)
-                .onAppear { AccessibilityNotification.Announcement(RecordCopy.codingChoiceRequired).post() }
+                .onAppear { announce(RecordCopy.codingChoiceRequired) }
             if let onChooseCode { Button(RecordCopy.chooseCode, action: onChooseCode).disabled(!enabled) }
             Button(RecordCopy.saveFreeText, action: onSaveFreeText).disabled(!enabled)
         }

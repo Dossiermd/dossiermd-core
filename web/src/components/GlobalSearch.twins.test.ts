@@ -13,12 +13,12 @@ describe("regimen search cross-client source contracts", () => {
     [ios, "repo.tokens"],
     ["ios/DossierMD/Screens/SupplementsScreen.swift", "vm.repo.tokens"],
   ])("delivers %s boundary changes on main and filters the token owner upstream", (path, owner) => {
-    expect(source(path)).toContain(`publisher(for: TokenStore.sessionBoundaryChanged, object: ${owner}).receive(on: DispatchQueue.main)`);
+    expect(source(path)).toContain(`publisher(for: TokenStore.formBoundaryChanged, object: ${owner}).receive(on: DispatchQueue.main)`);
   });
 
   it("keeps feature refreshes out of the Swift search state identity", () => {
     const identity = source(ios).split("\n").find(line => line.trim().startsWith(".id("));
-    expect(identity).toContain("displayGeneration()");
+    expect(identity).toContain("formEpoch()");
     expect(identity).toContain("boundary");
     expect(identity).not.toContain("featureFlags");
   });

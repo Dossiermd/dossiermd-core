@@ -176,7 +176,7 @@ final class FeatureVisibilityIntent: @unchecked Sendable {
                 Button("Try again") { control.retry() }.accessibilityLabel("Retry \(label): \(choice(attempt))")
             }
         }
-        .onChange(of: text) { value in if !value.isEmpty { UIAccessibility.post(notification: .announcement, argument: value) } }
+        .onChange(of: text) { value in if !value.isEmpty { announce(value) } }
     }
 }
 

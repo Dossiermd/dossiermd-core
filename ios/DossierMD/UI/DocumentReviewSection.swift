@@ -41,7 +41,7 @@ struct DocumentReviewSection: View {
             if stale {
                 // Announced like web's role="alert" and Android's polite live region.
                 Text(REVIEW_CHANGED_MESSAGE).font(.subheadline).foregroundStyle(Color.brandDestructive)
-                    .onAppear { AccessibilityNotification.Announcement(REVIEW_CHANGED_MESSAGE).post() }
+                    .onAppear { announce(REVIEW_CHANGED_MESSAGE) }
             }
             if needsRefresh {
                 Button { onRefresh() } label: { Text(refreshLabel).frame(maxWidth: .infinity) }
@@ -65,8 +65,8 @@ struct DocumentReviewSection: View {
             }
             if let message {
                 Text(message).font(.subheadline).foregroundStyle(Color.brandDestructive)
-                    .onAppear { AccessibilityNotification.Announcement(message).post() }
-                    .onChange(of: message) { _, next in AccessibilityNotification.Announcement(next).post() }
+                    .onAppear { announce(message) }
+                    .onChange(of: message) { _, next in announce(next) }
             }
         }
     }

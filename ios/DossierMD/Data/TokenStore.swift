@@ -299,18 +299,44 @@ final class TokenStore: @unchecked Sendable {
     /// [sessionMutationLock], so an observer must never make the poster wait for the main thread
     /// (`addObserver(queue: .main)` does): the main thread may be waiting for that same lock.
     static func onSessionBoundary(_ action: @escaping @MainActor () -> Void) -> NSObjectProtocol {
-        NotificationCenter.default.addObserver(forName: sessionBoundaryChanged, object: nil, queue: nil) { _ in
+        onBoundary(sessionBoundaryChanged, action)
+    }
+
+    /// [onSessionBoundary] for [formBoundaryChanged]: not at an app lock or its unlock.
+    static func onFormBoundary(_ action: @escaping @MainActor () -> Void) -> NSObjectProtocol {
+        onBoundary(formBoundaryChanged, action)
+    }
+
+    private static func onBoundary(_ name: Notification.Name, _ action: @escaping @MainActor () -> Void) -> NSObjectProtocol {
+        NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in
             if Thread.isMainThread { MainActor.assumeIsolated { action() } }
             else { DispatchQueue.main.async { action() } }
         }
     }
 
-    private func bumpGeneration() {
+    /// Every change of session but an app lock and its unlock: what a person typed and a save still on
+    /// the wire belong to the login, and wait behind the lock screen. Secrets, one-time codes and
+    /// step-up receipts follow [sessionBoundaryChanged] instead. TWIN: Android TokenStore.formEpoch.
+    static let formBoundaryChanged = Notification.Name("dm-token-form-boundary")
+    private var formRevision = 0
+
+    /// The epoch of typed text, drafts and retry keys: an app lock and the unlock leave it alone.
+    func formEpoch() -> Int { mutation { formRevision } }
+
+    /// The login an app lock covers is still open behind it. False for a cold start behind the lock
+    /// and for the signed-out look a duress PIN opens. TWIN: Android TokenStore.lockedInPlace.
+    var lockedInPlace: Bool { mutation { coversLogin } }
+    private var coversLogin = false
+
+    private func bumpGeneration(sameLogin: Bool = false) {
+        coversLogin = false
+        if !sameLogin { formRevision += 1 }
         endingReservation?.retire()
         endingReservation = nil
         reminderPublication.invalidateIdentity()
         sessionGeneration += 1
         NotificationCenter.default.post(name: Self.sessionBoundaryChanged, object: self)
+        if !sameLogin { NotificationCenter.default.post(name: Self.formBoundaryChanged, object: self) }
         credentialChangeGeneration = nil
         credentialChangeSessionId = nil
         deferredRefusal = nil
@@ -1596,7 +1622,7 @@ final class TokenStore: @unchecked Sendable {
         try mutation {
             guard sessionGeneration == snapshot.0, try readItem(credentialKey) == snapshot.1 else { throw CredentialStorageError() }
             try cleanupLegacy()
-            bumpGeneration()
+            bumpGeneration(sameLogin: true)
             record = decoded; installedItem = snapshot.1
             pinMode = snapshot.2.mode == "pin"; biometricMode = snapshot.2.mode == "biometric"
             if let pin, pinMode { heldPin = (sessionGeneration, pin) }
@@ -1630,7 +1656,9 @@ final class TokenStore: @unchecked Sendable {
         if sessionEnding { notifySessionEnding() }
         mutation {
             reminderPublication.retireIdentity(keepingNeutralDoses: !sessionEnding)
-            bumpGeneration()
+            let open = record != nil || coversLogin
+            bumpGeneration(sameLogin: !sessionEnding)
+            coversLogin = open && !sessionEnding
             if sessionEnding { loginEnded() }
             record = nil
             VaultCustody.lockInMemory()
