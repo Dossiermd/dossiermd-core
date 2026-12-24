@@ -250,7 +250,7 @@ Twin: Android `data/DossierMDRepository.kt` / `security/VaultCustody.kt`, web `l
   with `JOURNAL_KEY_LOCKED`, with an unreadable day with `VOICE_JOURNAL_DAY_UNREAD`.
 - **Copy.** No "zero-knowledge" / "end-to-end encrypted" wording anywhere under `ios/DossierMD`
   (comments included): `tests/test_client_encryption_claims.py`. The custody card's strings are
-  the web card's (`SecurityCards.tsx` "Key custody").
+  the web card's (`SecurityCards.tsx` "Getting back into your account").
 - **72-hour recovery.** `UI/RecoveryEscrow.swift` (twin of web `lib/recoveryEscrow.ts`, fixture
   `tests/fixtures/recovery_escrow_v1.json`), `Data/RecoveryEscrowDevice.swift` (Keychain item
   `recovery_escrow_v1`: seed, email, user id, hold id, release time; deliberately NOT in

@@ -875,15 +875,35 @@ private struct ReissueRecoveryDialog: View {
 // the keys unlocked here. Byte-identical to Android `ui/StrictModeToggle.kt` STRICT_RECOVERY_LOCKED
 // and web `SecurityCards.tsx` STRICT_RECOVERY_LOCKED.
 let STRICT_RECOVERY_LOCKED =
-    "Your encryption keys aren't unlocked on this device. Sign in again, then re-enable 72-hour recovery."
+    "Your encryption keys aren't unlocked on this device. Sign in again, then turn on 72-hour recovery."
 // The server offers no recovery key to seal the copy to. Byte-identical to Android
 // STRICT_RECOVERY_UNAVAILABLE and web `SecurityCards.tsx` STRICT_RECOVERY_UNAVAILABLE.
-let STRICT_RECOVERY_UNAVAILABLE = "72-hour recovery escrow is not available on this server."
+let STRICT_RECOVERY_UNAVAILABLE = "72-hour recovery is not available on this server."
+// What the "Getting back into your account" card says. "Strict mode" is the server's name for
+// recovery turned off (`strict_tno`) and never appears on screen. TWIN, byte-identical: Android
+// `ui/StrictModeToggle.kt` ↔ web `SecurityCards.tsx`.
+let CUSTODY_STANDARD_NOTE = "If you forget your password, use another signed-in device or your 24-word recovery phrase. The people who run this server can't recover your records for you."
+let CUSTODY_RECOVERY_ACTIVE = "72-hour recovery is on"
+let CUSTODY_RECOVERY_ACTIVE_NOTE = "If the family owner forgets their password and doesn't have the recovery phrase, they can ask for recovery by email. A warning email goes out first. If nobody cancels within 72 hours, they get the standard records back, but not private records or a personal diary."
+let CUSTODY_RECOVERY_OFF = "72-hour recovery is off"
+let CUSTODY_RECOVERY_OFF_NOTE = "If you forget your password, use another signed-in device or your 24-word recovery phrase. AI assistants that connect by signing in are blocked while this is off."
+let CUSTODY_TURN_OFF_RECOVERY = "Turn off 72-hour recovery"
+let CUSTODY_TURN_ON_RECOVERY = "Turn on 72-hour recovery"
+let CUSTODY_ALLOW_ASSISTANTS = "Allow AI assistants again"
+let STRICT_PROMPT_DESCRIPTION_ON = "This changes your whole family. It also stops scheduled email reports, turns off emergency access and disconnects AI assistants that connect by signing in. You can set up reports and emergency access again afterwards. AI assistants stay blocked until you turn 72-hour recovery back on."
+let STRICT_PROMPT_DESCRIPTION_OFF = "This device seals a recovery copy of the key to your standard records. It can never restore private records or a personal diary. If AI assistants were blocked, they can connect again."
+let STRICT_PROMPT_DESCRIPTION_ALLOW = "This server doesn't offer 72-hour recovery, so only the block on AI assistants changes."
+let STRICT_PROMPT_PROOF = "Enter your current password to confirm. It is checked on this device and is never sent to the server."
+let SECRET_KEY_TITLE = "Ask for an extra key at sign-in"
+let SECRET_KEY_ON = "Your Secret Key is on"
+let SECRET_KEY_NOTE = "A Secret Key is a 31-character code you enter with your password when you sign in, so a guessed password isn't enough. If you lose it, you need your 24-word recovery phrase to get back in. While it's on, the phone apps can't change your password or email, or confirm actions with your password. Use the web app for those."
+let SECRET_KEY_ADD = "Add a Secret Key"
+let SECRET_KEY_REPLACE = "Replace your Secret Key"
 // The strict-mode confirmation's refusals. Byte-identical to Android `ui/StrictModeToggle.kt` and the
 // web card.
 let STRICT_WRONG_PASSWORD = "Incorrect current password."
 let STRICT_WRONG_PASSWORD_OR_KEY = "Incorrect current password or Secret Key."
-let STRICT_UPDATE_FAILED = "Could not update strict mode."
+let STRICT_UPDATE_FAILED = "Could not save this change. Try again."
 
 /// Re-enabling 72-hour recovery could not build its recovery copy here (keys locked, or no recovery
 /// key on this server). Found on this device, so the change itself was never sent.
@@ -914,7 +934,9 @@ struct StrictModeProofError: Error, Equatable {
 /// still costs one of the account's sign-in attempts. Re-enabling never goes without its copy: a
 /// nil copy (keys locked here) throws `StrictModeRecoveryError` with `STRICT_RECOVERY_LOCKED`, and
 /// a server with no recovery key is refused by `sealRecoveryCopy` with
-/// `STRICT_RECOVERY_UNAVAILABLE`; either way nothing is sent, as on Android. An account with no
+/// `STRICT_RECOVERY_UNAVAILABLE`; either way nothing is sent, as on Android. With `noServerRecovery`
+/// (the server said it has no recovery) no copy is made: the change only lifts the AI assistant block.
+/// An account with no
 /// sign-in record gets no challenge; the change then goes without a proof and the server applies
 /// its own recent-sign-in rule, as on Android and web. `secondFactor` supplies the enrolled
 /// authenticator code or passkey, sent with `apply` beside the proof.
@@ -929,11 +951,12 @@ func changeStrictMode(
     sealRecoveryCopy: () async throws -> String?,
     challenge: (StrictTnoIn) async throws -> StrictTnoOut,
     apply: (StrictTnoIn) async throws -> StrictTnoOut,
-    secondFactor: () async throws -> SecondFactor = { SecondFactor(totpCode: nil, passkey: nil) }
+    secondFactor: () async throws -> SecondFactor = { SecondFactor(totpCode: nil, passkey: nil) },
+    noServerRecovery: Bool = false
 ) async throws -> StrictTnoOut {
     var recoveryCopy: String?
     let wrongPassword = secretKey != nil ? STRICT_WRONG_PASSWORD_OR_KEY : STRICT_WRONG_PASSWORD
-    if !nextStrict {
+    if !nextStrict && !noServerRecovery {
         let unlocked: Bool
         do {
             unlocked = try await unlockKeys()
@@ -997,7 +1020,7 @@ func secretKeyFailureMessage(_ error: Error, sent: Bool) -> String {
     return reauthFactorMessage(error) ?? "Could not activate Secret Key — check your password."
 }
 
-/// Key custody card: parity with web `SecurityCards.tsx` "Key custody" and Android `Screens.kt`.
+/// Key custody card: parity with web `SecurityCards.tsx` and Android `Screens.kt`.
 /// The visible copy is the web card's; keep the strings identical.
 private struct ZeroKnowledgeCustodyCard: View {
     let repo: DossierMDRepository
@@ -1026,50 +1049,49 @@ private struct ZeroKnowledgeCustodyCard: View {
     @UntilLock private var confirmPassword = ""
     @State private var errorMsg: String?
 
+    /// The server answered and has no recovery key: leaving strict mode only unblocks AI assistants.
+    private var noServerRecovery: Bool {
+        guard let epoch = epochState.value else { return false }
+        return epoch.pub_recovery?.isEmpty != false
+    }
+
+    private func strictLabel(_ nextStrict: Bool) -> String {
+        nextStrict ? CUSTODY_TURN_OFF_RECOVERY
+            : noServerRecovery ? CUSTODY_ALLOW_ASSISTANTS : CUSTODY_TURN_ON_RECOVERY
+    }
+
     var body: some View {
         Group {
             if let vk = vaultKeys.value ?? (previewSecretKey == nil ? nil : lastKeys),
                let fk = (vk.family_keys ?? []).first(where: { $0.family_id == familyId }) {
-                SectionCard("Key custody") {
+                SectionCard("Getting back into your account") {
+                    if fk.strict_tno || fk.recovery_escrow_active {
+                        Text(fk.strict_tno ? CUSTODY_RECOVERY_OFF : CUSTODY_RECOVERY_ACTIVE)
+                            .font(.subheadline)
+                            .fontWeight(.semibold)
+                    }
                     MutedText(
-                        "Your vault uses post-quantum X-Wing and OPAQUE v3 keys. By default, a 72-hour email-warned " +
-                        "recovery exists and, if nobody cancels it, can restore access to standard records — 72-hour " +
-                        "recovery does not restore sealed diary text or private records. Strict mode " +
-                        "removes 72-hour server-assisted recovery, pauses scheduled email reports, and disables " +
-                        "hosted OAuth AI connectors, while your self-custodied 24-word recovery-phrase backup stays " +
-                        "because only the phrase holder can open it."
-                    )
-                    Text(
-                        fk.strict_tno ? "Strict mode"
-                            : fk.recovery_escrow_active ? "72-Hour Email-Warned Recovery Active"
-                            : "Standard custody (no hosted recovery)"
-                    )
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
-                    MutedText(
-                        fk.strict_tno
-                            ? "72-hour server-assisted recovery is removed. Your self-custodied 24-word recovery-phrase backup stays because only the phrase holder can open it."
-                            : fk.recovery_escrow_active
-                                ? "A 72-hour email-warned recovery is active. If nobody cancels it, it can restore access to standard records (not private records or your personal diary). 72-hour recovery does not restore sealed diary text."
-                                : "No 72-hour server-assisted recovery is stored on this server. Your self-custodied 24-word recovery-phrase backup stays because only the phrase holder can open it."
+                        fk.strict_tno ? CUSTODY_RECOVERY_OFF_NOTE
+                            : fk.recovery_escrow_active ? CUSTODY_RECOVERY_ACTIVE_NOTE
+                            : CUSTODY_STANDARD_NOTE
                     )
                     if fk.recovery_escrow_stale == true {
                         Text(RECOVERY_ESCROW_COPY.escrow_stale)
                             .font(.footnote)
                             .fontWeight(.medium)
                     }
-                    if vk.has_secret_key {
-                        MutedText("31-character Client Secret Key active.")
-                    }
-                    if canManage {
+                    if canManage && (fk.strict_tno || fk.recovery_escrow_active || epochState.value?.pub_recovery?.isEmpty == false) {
                         if let nextStrict = pendingStrictToggle {
+                            Text("\(strictLabel(nextStrict))?")
+                                .font(.subheadline)
+                                .fontWeight(.semibold)
                             MutedText(
-                                nextStrict
-                                    ? "Confirm your current password to turn on strict mode and remove the 72-hour server-assisted recovery."
-                                    : "Confirm your current password to re-enable 72-hour email-warned recovery for standard records (private records and sealed personal diary text are never restored by 72-hour recovery)."
+                                (nextStrict ? STRICT_PROMPT_DESCRIPTION_ON
+                                    : noServerRecovery ? STRICT_PROMPT_DESCRIPTION_ALLOW
+                                    : STRICT_PROMPT_DESCRIPTION_OFF) + " " + STRICT_PROMPT_PROOF
                             )
                             if vk.has_secret_key {
-                                TextField("Current 31-char Secret Key", text: $strictConfirmSecretKey)
+                                TextField("Current Secret Key", text: $strictConfirmSecretKey)
                                     .textFieldStyle(.roundedBorder)
                                     .textInputAutocapitalization(.characters)
                                     .autocorrectionDisabled()
@@ -1130,7 +1152,8 @@ private struct ZeroKnowledgeCustodyCard: View {
                                             apply: { try await repo.setStrictTno($0) },
                                             secondFactor: {
                                                 try await reauth.secondFactor(repo.api, familyId: familyId, totpCode: code)
-                                            }
+                                            },
+                                            noServerRecovery: noServerRecovery
                                         )
                                         strictConfirmPassword = ""
                                         strictConfirmSecretKey = ""
@@ -1164,31 +1187,39 @@ private struct ZeroKnowledgeCustodyCard: View {
                         } else {
                             Button {
                                 errorMsg = nil
-                                pendingStrictToggle = !fk.strict_tno
+                                pendingStrictToggle = fk.recovery_escrow_active
                             } label: {
-                                Text(
-                                    fk.strict_tno ? "Re-enable 72h recovery escrow" : "Turn on strict mode"
-                                )
-                                .frame(maxWidth: .infinity)
+                                Text(strictLabel(fk.recovery_escrow_active)).frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.bordered)
                             .disabled(busy)
                         }
                     }
-                    if previewSecretKey == nil {
-                        Button {
-                            errorMsg = nil
-                            previewSecretKey = TnoCrypto.generateClientSecretKey()
-                            copiedSecretKey = false
-                        } label: {
-                            Text(vk.has_secret_key ? "Rotate 31-char Secret Key" : "Add 31-char Secret Key")
-                                .frame(maxWidth: .infinity)
+                    if canManage {
+                        DisclosureGroup("Advanced") {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(vk.has_secret_key ? SECRET_KEY_ON : SECRET_KEY_TITLE)
+                                    .font(.subheadline)
+                                    .fontWeight(.semibold)
+                                MutedText(SECRET_KEY_NOTE)
+                                if previewSecretKey == nil {
+                                    Button {
+                                        errorMsg = nil
+                                        previewSecretKey = TnoCrypto.generateClientSecretKey()
+                                        copiedSecretKey = false
+                                    } label: {
+                                        Text(vk.has_secret_key ? SECRET_KEY_REPLACE : SECRET_KEY_ADD)
+                                            .frame(maxWidth: .infinity)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .disabled(busy)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .buttonStyle(.bordered)
-                        .disabled(busy)
                     }
                     if let sk = previewSecretKey {
-                        MutedText("Save this 31-character Secret Key offline before activating:")
+                        MutedText("Save this Secret Key somewhere safe before activating it. You will need it with your password when you sign in:")
                         Text(sk).font(.system(.caption, design: .monospaced))
                         // ↔ Android ui/Screens.kt: the key is not selectable, so this protected Copy is its only copy path.
                         Button(copiedSecretKey ? "Secret Key copied" : "Copy Secret Key") {
@@ -1205,7 +1236,7 @@ private struct ZeroKnowledgeCustodyCard: View {
                         MutedText("The copy lasts one minute and stays on this device. Paste it somewhere safe before activating.")
                         if keyUnconfirmed && errorMsg != SECRET_KEY_UNCONFIRMED { MutedText(SECRET_KEY_UNCONFIRMED) }
                         if vk.has_secret_key {
-                            TextField("Current 31-char Secret Key", text: $currentSecretKey)
+                            TextField("Current Secret Key", text: $currentSecretKey)
                                 .textFieldStyle(.roundedBorder)
                                 .textInputAutocapitalization(.characters)
                                 .autocorrectionDisabled()
