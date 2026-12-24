@@ -1,16 +1,13 @@
-"""The 72-hour hold on an inbox-only password reset.
+"""The 72-hour hold on a password reset.
 
-A reset on an account with a passkey and no TOTP proves only the inbox, so it does not apply
-at once: the new password's hash waits here, and nothing else changes. A second reset swaps
-the hash and restarts the 72 hours: the password that will apply always gets the full notice,
-so a late replacement cannot ride a hold that is about to release (amendment 2026-11-07).
-
-A zero-knowledge account has no hash to wait: its whole next credential (OPAQUE record, public
-keys, wrapped private keys and family-key wraps) waits in ``users.staged_credential``, bound
-to the hold row by id. Every zero-knowledge reset is held, whatever factors the account has:
-forgetting the password loses the password-derived key, so the reset replaces the wrapped
-keys too, and the owner gets the full notice before that happens. Cancelling the hold clears
-the stage; the current credential and wraps were never touched.
+A reset does not apply at once: the whole next credential (OPAQUE record, public keys,
+wrapped private keys and family-key wraps) waits in ``users.staged_credential``, bound to the
+hold row by id. Every reset is held, whatever factors the account has: forgetting the password
+loses the password-derived key, so the reset replaces the wrapped keys too, and the owner gets
+the full notice before that happens. A second reset swaps the stage and restarts the 72 hours:
+the password that will apply always gets the full notice, so a late replacement cannot ride a
+hold that is about to release. Cancelling the hold clears the stage; the current credential
+and wraps were never touched.
 
 Every row writer holds the account lock (``lock_credential_user``), which serializes them
 all; the row lock adds ``SKIP LOCKED`` for concurrent cron runs. Bell rows and mail follow
@@ -32,12 +29,12 @@ from uuid import UUID, uuid4
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.log import record_audit
 from app.models.api_key import PersonalAccessToken
-from app.models.audit import SECURITY_ACTIVITY_PREDICATE, ActorType, AuditAction, AuditLog
+from app.models.audit import ActorType, AuditAction
 from app.models.family import Membership
 from app.models.family_key import FamilyKey, FamilyMemberKey
 from app.models.passkey import WebauthnCredential
@@ -54,7 +51,7 @@ from app.services import sessions as core
 from app.services.account_rescue import issue_rescue_link, rescue_url
 from app.services.api_key import revoke_all_for_user
 from app.services.email import MailIntent, send_email, spawn_email
-from app.services.passkeys import passkey_is_only_factor, revoke_all_passkeys
+from app.services.passkeys import revoke_all_passkeys
 from app.services.recovery_hold_cancels import queue_hold_end
 from app.services.secops import SignalKind, emit
 
@@ -108,47 +105,6 @@ def email_fingerprint(email: str) -> str:
 
 def _utc(value: datetime) -> datetime:
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
-
-
-async def needs_reset_hold(session: AsyncSession, user: User) -> bool:
-    """A passkey and no TOTP; or no TOTP and an account rescue
-    removed a factor with no password set since. That rescue may have been an inbox reader
-    pressing the owner's own alert link: an immediate reset would hand them the account."""
-    if await passkey_is_only_factor(session, user):
-        return True
-    if user.totp_enabled or user.is_demo:
-        return False
-    return await rescue_removed_a_factor(session, user.id)
-
-
-async def rescue_removed_a_factor(session: AsyncSession, user_id: UUID) -> bool:
-    """A factor-removing rescue (its audit row) with no password change after it. Both
-    actions are in the security-activity list; the literal predicate lets that partial index
-    (``ix_audit_logs_actor_security``) serve this read."""
-    from app.services.account_rescue import RESCUE_FACTOR_REMOVED
-
-    actor = str(user_id)
-    rescued_at = await session.scalar(
-        select(func.max(AuditLog.created_at)).where(
-            AuditLog.actor_id == actor,
-            SECURITY_ACTIVITY_PREDICATE,
-            AuditLog.action == AuditAction.account_rescued,
-            AuditLog.reason == RESCUE_FACTOR_REMOVED,
-        )
-    )
-    if rescued_at is None:
-        return False
-    changed = await session.scalar(
-        select(AuditLog.id)
-        .where(
-            AuditLog.actor_id == actor,
-            SECURITY_ACTIVITY_PREDICATE,
-            AuditLog.action == AuditAction.password_change,
-            AuditLog.created_at > rescued_at,
-        )
-        .limit(1)
-    )
-    return changed is None
 
 
 async def hold_release_at(session: AsyncSession, user_id: UUID) -> datetime | None:
@@ -707,52 +663,12 @@ def hold_placed_mail(
     }
 
 
-async def apply_reset_locked(
-    session: AsyncSession,
-    user: User,
-    *,
-    password_hash: str,
-    now: datetime,
-    locked: core.LockedUserSessions | None = None,
-) -> None:
-    """Exactly what a reset applies: password, inbox proof, one-bump session cut, PAT revocation,
-    passkey removal and audit. The account and its session state are locked; flush only."""
-    user.password_hash = password_hash
-    if user.email_verified_at is None:
-        user.email_verified_at = now  # the link went to this very address (em matched)
-    await core.revoke_user_sessions_locked(
-        session, user=user, now=now, reason="password_reset", locked=locked
-    )
-    await revoke_all_for_user(
-        session, user.id, principal=Principal.user(str(user.id)), reason="password reset"
-    )
-    await revoke_all_passkeys(session, user.id)
-    await ev.discard_user_challenges(session, user.id)  # a pending email change ends
-    await record_audit(
-        session,
-        actor_type=ActorType.user,
-        actor_id=str(user.id),
-        action=AuditAction.password_change,
-        reason="reset",
-    )
-
-
-def _opaque_still_bound(user: User, hold: PasswordResetHold) -> bool:
-    """As ``_still_bound``, but an authenticator app does not void the hold: it stays
-    enrolled through a zero-knowledge reset and is still asked for at sign-in."""
-    return (
-        user.is_active
-        and not user.is_demo
-        and hold.password_fingerprint == password_fingerprint(user)
-        and hold.email_fingerprint == email_fingerprint(user.email)
-    )
-
-
 def _still_bound(user: User, hold: PasswordResetHold) -> bool:
+    """An authenticator app does not void the hold: it stays enrolled through a reset and is
+    still asked for at sign-in."""
     return (
         user.is_active
         and not user.is_demo
-        and not user.totp_enabled
         and hold.password_fingerprint == password_fingerprint(user)
         and hold.email_fingerprint == email_fingerprint(user.email)
     )
@@ -813,14 +729,15 @@ def _send_stage_dropped_mail(email: str, user_id: UUID, why: str) -> None:
 
 async def _release_one(session: AsyncSession, redis: Any, user_id: UUID, now: datetime) -> bool:
     """Account, then the due hold. One commit per hold, so a bad row never blocks the rest.
-    A zero-knowledge reset also writes family-key wraps, so its families are locked first
-    (family locks precede the account row everywhere)."""
+    A reset also writes family-key wraps, so its families are locked first (family locks
+    precede the account row everywhere). An account with no OPAQUE record never releases."""
     peek = await session.get(User, user_id, populate_existing=True)
-    family_ids: set[UUID] = set()
-    if peek is not None and peek.opaque_record is not None:
-        family_ids = await reset_family_ids(session, user_id, peek.staged_credential)
+    if peek is None or peek.opaque_record is None:
         await session.rollback()
-        await acquire_family_crypto_locks(session, family_ids)
+        return False
+    family_ids = await reset_family_ids(session, user_id, peek.staged_credential)
+    await session.rollback()
+    await acquire_family_crypto_locks(session, family_ids)
     user = await session.scalar(
         select(User)
         .where(User.id == user_id)
@@ -828,26 +745,24 @@ async def _release_one(session: AsyncSession, redis: Any, user_id: UUID, now: da
         .execution_options(populate_existing=True)
     )
     hold = await _locked_hold(session, user_id, skip_locked=True) if user is not None else None
-    if user is None or hold is None or _utc(hold.release_at) > now:
+    if user is None or user.opaque_record is None or hold is None or _utc(hold.release_at) > now:
         await session.rollback()
         return False
-    staged = None
-    if user.opaque_record is not None:
-        _adopt_unstamped_stage(user, hold)
-        if user.staged_credential is not None and staged_for_current_credential(user) is None:
-            # Staged against a credential that has changed since (or one that cannot be shown
-            # unchanged): it can never apply. Cancelled, and the owner is told; never silent.
-            await _refuse_release(session, user, _SIGN_IN_CHANGED)
-            return False
-        staged = staged_reset_for(user, hold)
-        # A recovery-escrow hold stages nothing: its release is the client's own call.
-        if staged is None or await reset_family_ids(session, user_id, staged) != family_ids:
-            await session.rollback()
-            return False
-    if not (_opaque_still_bound(user, hold) if staged is not None else _still_bound(user, hold)):
+    _adopt_unstamped_stage(user, hold)
+    if user.staged_credential is not None and staged_for_current_credential(user) is None:
+        # Staged against a credential that has changed since (or one that cannot be shown
+        # unchanged): it can never apply. Cancelled, and the owner is told; never silent.
         await _refuse_release(session, user, _SIGN_IN_CHANGED)
         return False
-    if staged is not None and await unprotected_sole_families(session, user_id, staged):
+    staged = staged_reset_for(user, hold)
+    # A recovery-escrow hold stages nothing: its release is the client's own call.
+    if staged is None or await reset_family_ids(session, user_id, staged) != family_ids:
+        await session.rollback()
+        return False
+    if not _still_bound(user, hold):
+        await _refuse_release(session, user, _SIGN_IN_CHANGED)
+        return False
+    if await unprotected_sole_families(session, user_id, staged):
         # A family only this login can open would lose its last usable wrap (its key rotated
         # since the stage, or this login became the sole holder). Refuse and CANCEL: nothing
         # is deleted or replaced, and a stage for an old key can never become valid by
@@ -856,18 +771,12 @@ async def _release_one(session: AsyncSession, redis: Any, user_id: UUID, now: da
         return False
     prior_epoch, email = auth_links.auth_credential_epoch(user), user.email
     was_unverified = user.email_verified_at is None
-    locked = None
     locked = await core.lock_user_session_state_locked(session, user=user)
     for model in (PersonalAccessToken, WebauthnCredential):
         await session.execute(
             select(model.id).where(model.user_id == user_id).order_by(model.id).with_for_update()
         )
-    if staged is not None:
-        await apply_opaque_reset_locked(session, user, staged, now=now, locked=locked)
-    else:
-        await apply_reset_locked(
-            session, user, password_hash=hold.password_hash, now=now, locked=locked
-        )
+    await apply_opaque_reset_locked(session, user, staged, now=now, locked=locked)
     await session.delete(hold)
     await record_audit(
         session,
@@ -899,7 +808,7 @@ async def _release_one(session: AsyncSession, redis: Any, user_id: UUID, now: da
 
 
 async def prune_stale_opaque_holds(session: AsyncSession, *, now: datetime | None = None) -> int:
-    """Drop abandoned OPAQUE recovery-escrow holds >7 days past ``release_at``. Caller commits."""
+    """Drop abandoned recovery-escrow holds >7 days past ``release_at``. Caller commits."""
     cutoff = (now or datetime.now(UTC)) - timedelta(days=_OPAQUE_HOLD_PRUNE_DAYS)
     stale = select(PasswordResetHold.user_id).where(PasswordResetHold.release_at < cutoff)
     for user in await session.scalars(
@@ -907,10 +816,7 @@ async def prune_stale_opaque_holds(session: AsyncSession, *, now: datetime | Non
     ):
         user.staged_credential = None  # a stage never outlives its hold
     result = await session.execute(
-        delete(PasswordResetHold).where(
-            PasswordResetHold.release_at < cutoff,
-            PasswordResetHold.user_id.in_(select(User.id).where(User.opaque_record.is_not(None))),
-        )
+        delete(PasswordResetHold).where(PasswordResetHold.release_at < cutoff)
     )
     return int(result.rowcount or 0)  # type: ignore[attr-defined]
 
@@ -926,10 +832,9 @@ async def release_due_holds(session: AsyncSession, *, redis: Any = None) -> int:
             .where(
                 PasswordResetHold.release_at <= now,
                 # A recovery-escrow hold is finished by the device that started it (its
-                # release deletes the row), never applied here: on a login without an OPAQUE
-                # record this path would "reset" to the hash the hold copied and strip passkeys.
+                # release deletes the row), never applied here.
                 PasswordResetHold.hsm_hold_id.is_(None),
-                or_(User.opaque_record.is_(None), User.staged_credential.is_not(None)),
+                User.staged_credential.is_not(None),
             )
             .order_by(PasswordResetHold.release_at)
             .limit(_RELEASE_BATCH)

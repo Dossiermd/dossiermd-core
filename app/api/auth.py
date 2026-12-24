@@ -82,7 +82,6 @@ from app.schemas import (
     CountryCode,
     OwnerProofRequest,
     PasswordPolicyErrorOut,
-    PasswordResetHeldOut,
     RecoveryCodesReplacedError,
     RefreshRequest,
     RequestResetRequest,
@@ -3012,13 +3011,6 @@ async def request_password_reset(
             redis, user_id=user_id, epoch=epoch, reservation=reservation
         ),
         label="password-reset",
-    )
-
-
-def held_reset_response(held: reset_hold.HeldReset) -> JSONResponse:
-    return JSONResponse(
-        status_code=status.HTTP_202_ACCEPTED,
-        content=PasswordResetHeldOut(release_at=held.release_at).model_dump(mode="json"),
     )
 
 
