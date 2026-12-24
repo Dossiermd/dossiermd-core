@@ -297,8 +297,8 @@ class PasskeyReauthRequest(OwnerProofRequest):
     """A passkey assertion that rides a re-auth body (``POST /auth/step-up/passkey/begin``,
     purpose ``reauth``). On an account whose only second factor is a passkey, the routes that
     reveal a recovery phrase or erase data require it with the password, as a TOTP code is
-    required on a TOTP account: a fresh phrase resets the password and deletes every passkey
-    through ``/auth/recover-account``. Both fields or neither; an empty handle is refused."""
+    required on a TOTP account: a fresh phrase resets the password and deletes every
+    passkey. Both fields or neither; an empty handle is refused."""
 
     passkey_handle: str | None = Field(default=None, min_length=1, max_length=128, repr=False)
     passkey_assertion: dict[str, Any] | None = Field(default=None, repr=False)
@@ -568,13 +568,6 @@ class RequestResetRequest(BaseModel):
         if self.prior_mail_token is not None and len(self.prior_mail_token.encode()) > 4096:
             raise ValueError("Prior mail proof is too large")
         return self
-
-
-class PasswordResetHeldOut(BaseModel):
-    """202 from a reset on an account with a passkey and no TOTP: nothing changed yet."""
-
-    held: Literal[True] = True
-    release_at: datetime.datetime
 
 
 class AccountRescueRequest(BaseModel):

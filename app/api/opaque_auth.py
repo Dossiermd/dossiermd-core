@@ -2884,8 +2884,8 @@ async def opaque_change_password_finish(
     password-wrapped private keys together. The key pair and every family-key wrap stay as
     they are. Every other session and API token ends; the caller keeps a fresh one.
 
-    The enrolled second factor rides this step: the KE3 proves the password only. Like
-    ``/auth/change-password`` it is not held on a new device, so an owner can always respond."""
+    The enrolled second factor rides this step: the KE3 proves the password only.
+    Not held on a new device, so an owner can always respond."""
     reservation = await admit_authenticated(
         redis, current, request, "credential_change", charged_at_start=True
     )

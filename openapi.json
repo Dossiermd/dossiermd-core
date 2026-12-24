@@ -193,26 +193,6 @@
         "title": "AccountAcceptanceRequest",
         "type": "object"
       },
-      "AccountPolicyChangedDetail": {
-        "properties": {
-          "code": {
-            "const": "account_policy_changed",
-            "title": "Code",
-            "type": "string"
-          },
-          "message": {
-            "const": "The account policy has changed. Review it and confirm again.",
-            "title": "Message",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "message"
-        ],
-        "title": "AccountPolicyChangedDetail",
-        "type": "object"
-      },
       "AccountPolicyOut": {
         "description": "The account-creation policy shown before any new patient login is created.",
         "properties": {
@@ -3831,75 +3811,6 @@
         "title": "BrowserRefreshRequest",
         "type": "object"
       },
-      "BrowserRegisterResponse": {
-        "properties": {
-          "access_token": {
-            "description": "Short-lived bearer access JWT.",
-            "title": "Access Token",
-            "type": "string"
-          },
-          "idle_expires_at": {
-            "description": "Current idle expiry, capped by the absolute expiry.",
-            "format": "date-time",
-            "title": "Idle Expires At",
-            "type": "string"
-          },
-          "recovery_code": {
-            "description": "One-time recovery phrase; initiating tab only.",
-            "title": "Recovery Code",
-            "type": "string"
-          },
-          "recovery_message": {
-            "description": "Instructions for keeping the recovery phrase.",
-            "title": "Recovery Message",
-            "type": "string"
-          },
-          "refresh_generation": {
-            "description": "Current refresh generation within this session chain.",
-            "format": "int64",
-            "minimum": 0,
-            "title": "Refresh Generation",
-            "type": "integer"
-          },
-          "session_expires_at": {
-            "description": "Immutable absolute expiry of this login.",
-            "format": "date-time",
-            "title": "Session Expires At",
-            "type": "string"
-          },
-          "session_id": {
-            "description": "Identifier of this login's rotating session chain.",
-            "format": "uuid",
-            "title": "Session Id",
-            "type": "string"
-          },
-          "token_type": {
-            "const": "bearer",
-            "default": "bearer",
-            "description": "Access authorization scheme.",
-            "title": "Token Type",
-            "type": "string"
-          },
-          "transport": {
-            "const": "browser",
-            "default": "browser",
-            "description": "Browser cookie refresh transport.",
-            "title": "Transport",
-            "type": "string"
-          }
-        },
-        "required": [
-          "access_token",
-          "session_id",
-          "refresh_generation",
-          "session_expires_at",
-          "idle_expires_at",
-          "recovery_code",
-          "recovery_message"
-        ],
-        "title": "BrowserRegisterResponse",
-        "type": "object"
-      },
       "BrowserSessionOut": {
         "description": "Browser session result; refresh authority is delivered only by the cookie adapter.",
         "properties": {
@@ -3956,88 +3867,6 @@
           "idle_expires_at"
         ],
         "title": "BrowserSessionOut",
-        "type": "object"
-      },
-      "BrowserSignupLinkOut": {
-        "properties": {
-          "access_token": {
-            "description": "Short-lived bearer access JWT.",
-            "title": "Access Token",
-            "type": "string"
-          },
-          "email": {
-            "description": "Confirmed email address.",
-            "title": "Email",
-            "type": "string"
-          },
-          "idle_expires_at": {
-            "description": "Current idle expiry, capped by the absolute expiry.",
-            "format": "date-time",
-            "title": "Idle Expires At",
-            "type": "string"
-          },
-          "purpose": {
-            "const": "signup",
-            "default": "signup",
-            "description": "Signup link completed.",
-            "title": "Purpose",
-            "type": "string"
-          },
-          "recovery_code": {
-            "description": "One-time recovery phrase; initiating tab only.",
-            "title": "Recovery Code",
-            "type": "string"
-          },
-          "recovery_message": {
-            "description": "Instructions for keeping the recovery phrase.",
-            "title": "Recovery Message",
-            "type": "string"
-          },
-          "refresh_generation": {
-            "description": "Current refresh generation within this session chain.",
-            "format": "int64",
-            "minimum": 0,
-            "title": "Refresh Generation",
-            "type": "integer"
-          },
-          "session_expires_at": {
-            "description": "Immutable absolute expiry of this login.",
-            "format": "date-time",
-            "title": "Session Expires At",
-            "type": "string"
-          },
-          "session_id": {
-            "description": "Identifier of this login's rotating session chain.",
-            "format": "uuid",
-            "title": "Session Id",
-            "type": "string"
-          },
-          "token_type": {
-            "const": "bearer",
-            "default": "bearer",
-            "description": "Access authorization scheme.",
-            "title": "Token Type",
-            "type": "string"
-          },
-          "transport": {
-            "const": "browser",
-            "default": "browser",
-            "description": "Browser cookie refresh transport.",
-            "title": "Transport",
-            "type": "string"
-          }
-        },
-        "required": [
-          "access_token",
-          "session_id",
-          "refresh_generation",
-          "session_expires_at",
-          "idle_expires_at",
-          "recovery_code",
-          "recovery_message",
-          "email"
-        ],
-        "title": "BrowserSignupLinkOut",
         "type": "object"
       },
       "CacheStatusOut": {
@@ -4229,24 +4058,6 @@
         "title": "CapabilityOut",
         "type": "object"
       },
-      "CapabilityResetConfirmRequest": {
-        "additionalProperties": false,
-        "description": "The new password; the handle names the reset authority.",
-        "properties": {
-          "new_password": {
-            "description": "12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.",
-            "maxLength": 256,
-            "minLength": 12,
-            "title": "New Password",
-            "type": "string"
-          }
-        },
-        "required": [
-          "new_password"
-        ],
-        "title": "CapabilityResetConfirmRequest",
-        "type": "object"
-      },
       "CapabilitySealedDocumentRequest": {
         "additionalProperties": false,
         "description": "Which file of a sealed collection (0 for a single document).",
@@ -4312,26 +4123,6 @@
           "detail"
         ],
         "title": "CapabilityUnavailableOut",
-        "type": "object"
-      },
-      "CapabilityVerifyEmailRequest": {
-        "additionalProperties": false,
-        "description": "A /verify-email link's confirmation; a signup link still needs its password.",
-        "properties": {
-          "password": {
-            "anyOf": [
-              {
-                "maxLength": 1024,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Password"
-          }
-        },
-        "title": "CapabilityVerifyEmailRequest",
         "type": "object"
       },
       "CarbDay": {
@@ -5135,106 +4926,6 @@
           "pending_email"
         ],
         "title": "ChangeEmailStartOut",
-        "type": "object"
-      },
-      "ChangePasswordRequest": {
-        "properties": {
-          "attempt_grant": {
-            "anyOf": [
-              {
-                "maxLength": 43,
-                "minLength": 43,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Attempt Grant"
-          },
-          "change_id": {
-            "anyOf": [
-              {
-                "pattern": "^[A-Za-z0-9_-]{43}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.",
-            "title": "Change Id"
-          },
-          "current_password": {
-            "title": "Current Password",
-            "type": "string"
-          },
-          "new_password": {
-            "description": "12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.",
-            "maxLength": 256,
-            "minLength": 12,
-            "title": "New Password",
-            "type": "string"
-          },
-          "opaque_ceremony_id": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "minLength": 16,
-                "pattern": "^[A-Za-z0-9]+$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Opaque Ceremony Id"
-          },
-          "opaque_ke3": {
-            "anyOf": [
-              {
-                "maxLength": 44,
-                "minLength": 43,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Opaque Ke3"
-          },
-          "preauth_nonce": {
-            "anyOf": [
-              {
-                "maxLength": 43,
-                "minLength": 43,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Preauth Nonce"
-          },
-          "totp_code": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "minLength": 4,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Totp Code"
-          }
-        },
-        "required": [
-          "current_password",
-          "new_password"
-        ],
-        "title": "ChangePasswordRequest",
         "type": "object"
       },
       "ChartMarker": {
@@ -21651,47 +21342,6 @@
         "title": "InvitationStatus",
         "type": "string"
       },
-      "InvitationVerifyRequest": {
-        "description": "The X-Capability-Handle header names the offer. An offer handle needs the body's\nchallenge and emailed code; a proof handle supplies both, so only the password (and an\noptional matching ``challenge_id`` hint) remains.",
-        "properties": {
-          "challenge_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Challenge Id"
-          },
-          "code": {
-            "anyOf": [
-              {
-                "maxLength": 32,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Code"
-          },
-          "password": {
-            "maxLength": 1024,
-            "minLength": 12,
-            "title": "Password",
-            "type": "string"
-          }
-        },
-        "required": [
-          "password"
-        ],
-        "title": "InvitationVerifyRequest",
-        "type": "object"
-      },
       "JobMetrics": {
         "properties": {
           "by_name": {
@@ -23194,78 +22844,6 @@
           "options"
         ],
         "title": "LoginOptions",
-        "type": "object"
-      },
-      "LoginRequest": {
-        "properties": {
-          "attempt_grant": {
-            "anyOf": [
-              {
-                "maxLength": 43,
-                "minLength": 43,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Attempt Grant"
-          },
-          "email": {
-            "format": "email",
-            "title": "Email",
-            "type": "string"
-          },
-          "opaque_ceremony_id": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "minLength": 16,
-                "pattern": "^[A-Za-z0-9]+$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Opaque Ceremony Id"
-          },
-          "opaque_ke3": {
-            "anyOf": [
-              {
-                "maxLength": 44,
-                "minLength": 43,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Opaque Ke3"
-          },
-          "password": {
-            "title": "Password",
-            "type": "string"
-          },
-          "preauth_nonce": {
-            "anyOf": [
-              {
-                "maxLength": 43,
-                "minLength": 43,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Preauth Nonce"
-          }
-        },
-        "required": [
-          "email",
-          "password"
-        ],
-        "title": "LoginRequest",
         "type": "object"
       },
       "McpAuthorizeDecision": {
@@ -27529,81 +27107,6 @@
         "title": "NativeRefreshRequest",
         "type": "object"
       },
-      "NativeRegisterResponse": {
-        "properties": {
-          "access_token": {
-            "description": "Short-lived bearer access JWT.",
-            "title": "Access Token",
-            "type": "string"
-          },
-          "idle_expires_at": {
-            "description": "Current idle expiry, capped by the absolute expiry.",
-            "format": "date-time",
-            "title": "Idle Expires At",
-            "type": "string"
-          },
-          "recovery_code": {
-            "description": "One-time recovery phrase.",
-            "title": "Recovery Code",
-            "type": "string"
-          },
-          "recovery_message": {
-            "description": "Instructions for keeping the recovery phrase.",
-            "title": "Recovery Message",
-            "type": "string"
-          },
-          "refresh_generation": {
-            "description": "Current refresh generation within this session chain.",
-            "format": "int64",
-            "minimum": 0,
-            "title": "Refresh Generation",
-            "type": "integer"
-          },
-          "refresh_token": {
-            "description": "Opaque refresh credential for native secure storage.",
-            "title": "Refresh Token",
-            "type": "string"
-          },
-          "session_expires_at": {
-            "description": "Immutable absolute expiry of this login.",
-            "format": "date-time",
-            "title": "Session Expires At",
-            "type": "string"
-          },
-          "session_id": {
-            "description": "Identifier of this login's rotating session chain.",
-            "format": "uuid",
-            "title": "Session Id",
-            "type": "string"
-          },
-          "token_type": {
-            "const": "bearer",
-            "default": "bearer",
-            "description": "Access authorization scheme.",
-            "title": "Token Type",
-            "type": "string"
-          },
-          "transport": {
-            "const": "native",
-            "default": "native",
-            "description": "Native bearer transport.",
-            "title": "Transport",
-            "type": "string"
-          }
-        },
-        "required": [
-          "access_token",
-          "refresh_token",
-          "session_id",
-          "refresh_generation",
-          "session_expires_at",
-          "idle_expires_at",
-          "recovery_code",
-          "recovery_message"
-        ],
-        "title": "NativeRegisterResponse",
-        "type": "object"
-      },
       "NativeSessionOut": {
         "description": "Native session result; refresh is opaque and stored only by the native adapter.",
         "properties": {
@@ -27666,94 +27169,6 @@
           "idle_expires_at"
         ],
         "title": "NativeSessionOut",
-        "type": "object"
-      },
-      "NativeSignupLinkOut": {
-        "properties": {
-          "access_token": {
-            "description": "Short-lived bearer access JWT.",
-            "title": "Access Token",
-            "type": "string"
-          },
-          "email": {
-            "description": "Confirmed email address.",
-            "title": "Email",
-            "type": "string"
-          },
-          "idle_expires_at": {
-            "description": "Current idle expiry, capped by the absolute expiry.",
-            "format": "date-time",
-            "title": "Idle Expires At",
-            "type": "string"
-          },
-          "purpose": {
-            "const": "signup",
-            "default": "signup",
-            "description": "Signup link completed.",
-            "title": "Purpose",
-            "type": "string"
-          },
-          "recovery_code": {
-            "description": "One-time recovery phrase.",
-            "title": "Recovery Code",
-            "type": "string"
-          },
-          "recovery_message": {
-            "description": "Instructions for keeping the recovery phrase.",
-            "title": "Recovery Message",
-            "type": "string"
-          },
-          "refresh_generation": {
-            "description": "Current refresh generation within this session chain.",
-            "format": "int64",
-            "minimum": 0,
-            "title": "Refresh Generation",
-            "type": "integer"
-          },
-          "refresh_token": {
-            "description": "Opaque refresh credential for native secure storage.",
-            "title": "Refresh Token",
-            "type": "string"
-          },
-          "session_expires_at": {
-            "description": "Immutable absolute expiry of this login.",
-            "format": "date-time",
-            "title": "Session Expires At",
-            "type": "string"
-          },
-          "session_id": {
-            "description": "Identifier of this login's rotating session chain.",
-            "format": "uuid",
-            "title": "Session Id",
-            "type": "string"
-          },
-          "token_type": {
-            "const": "bearer",
-            "default": "bearer",
-            "description": "Access authorization scheme.",
-            "title": "Token Type",
-            "type": "string"
-          },
-          "transport": {
-            "const": "native",
-            "default": "native",
-            "description": "Native bearer transport.",
-            "title": "Transport",
-            "type": "string"
-          }
-        },
-        "required": [
-          "access_token",
-          "refresh_token",
-          "session_id",
-          "refresh_generation",
-          "session_expires_at",
-          "idle_expires_at",
-          "recovery_code",
-          "recovery_message",
-          "email"
-        ],
-        "title": "NativeSignupLinkOut",
         "type": "object"
       },
       "NewMemberRelationship": {
@@ -31023,95 +30438,6 @@
         "title": "PasskeyRegisterBeginRequest",
         "type": "object"
       },
-      "PasswordPolicyDetail": {
-        "properties": {
-          "code": {
-            "enum": [
-              "password_too_common",
-              "password_contains_context",
-              "password_length"
-            ],
-            "title": "Code",
-            "type": "string"
-          },
-          "field": {
-            "enum": [
-              "password",
-              "new_password"
-            ],
-            "title": "Field",
-            "type": "string"
-          },
-          "message": {
-            "enum": [
-              "Choose a less predictable password. Avoid common passwords, your name, your email address and DossierMD.",
-              "Use 12 to 256 characters."
-            ],
-            "title": "Message",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "field",
-          "message"
-        ],
-        "title": "PasswordPolicyDetail",
-        "type": "object"
-      },
-      "PasswordPolicyErrorOut": {
-        "properties": {
-          "detail": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PasswordPolicyDetail"
-              },
-              {
-                "$ref": "#/components/schemas/AccountPolicyChangedDetail"
-              },
-              {
-                "$ref": "#/components/schemas/SessionErrorDetail"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "items": {
-                  "$ref": "#/components/schemas/ValidationIssue"
-                },
-                "type": "array"
-              }
-            ],
-            "title": "Detail"
-          }
-        },
-        "required": [
-          "detail"
-        ],
-        "title": "PasswordPolicyErrorOut",
-        "type": "object"
-      },
-      "PasswordResetHeldOut": {
-        "description": "202 from a reset on an account with a passkey and no TOTP: nothing changed yet.",
-        "properties": {
-          "held": {
-            "const": true,
-            "default": true,
-            "title": "Held",
-            "type": "boolean"
-          },
-          "release_at": {
-            "format": "date-time",
-            "title": "Release At",
-            "type": "string"
-          }
-        },
-        "required": [
-          "release_at"
-        ],
-        "title": "PasswordResetHeldOut",
-        "type": "object"
-      },
       "PayloadDetail": {
         "properties": {
           "code": {
@@ -33253,36 +32579,6 @@
         "title": "RecordUpdate",
         "type": "object"
       },
-      "RecoverAccountRequest": {
-        "description": "Last-resort reset for a user locked out of BOTH password and email, using the\nrecovery phrase they saved at sign-up.",
-        "properties": {
-          "email": {
-            "format": "email",
-            "title": "Email",
-            "type": "string"
-          },
-          "new_password": {
-            "description": "12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.",
-            "maxLength": 256,
-            "minLength": 12,
-            "title": "New Password",
-            "type": "string"
-          },
-          "recovery_code": {
-            "maxLength": 400,
-            "minLength": 1,
-            "title": "Recovery Code",
-            "type": "string"
-          }
-        },
-        "required": [
-          "email",
-          "recovery_code",
-          "new_password"
-        ],
-        "title": "RecoverAccountRequest",
-        "type": "object"
-      },
       "RecoveryCodesReplacedError": {
         "properties": {
           "detail": {
@@ -33952,72 +33248,6 @@
         "title": "RegimenIntentChangedDetail",
         "type": "object"
       },
-      "RegisterAndAcceptRequest": {
-        "description": "Create a brand-new login from an emailed invite link and join in one step. The\nX-Capability-Handle header carries the opened offer.",
-        "properties": {
-          "acceptance": {
-            "$ref": "#/components/schemas/AccountAcceptanceRequest"
-          },
-          "country": {
-            "description": "ISO-3166 alpha-2, e.g. 'DE'.",
-            "title": "Country",
-            "type": "string"
-          },
-          "display_name": {
-            "anyOf": [
-              {
-                "maxLength": 120,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Display Name"
-          },
-          "password": {
-            "description": "12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.",
-            "maxLength": 256,
-            "minLength": 12,
-            "title": "Password",
-            "type": "string"
-          }
-        },
-        "required": [
-          "password",
-          "country",
-          "acceptance"
-        ],
-        "title": "RegisterAndAcceptRequest",
-        "type": "object"
-      },
-      "RegisterAndGraduateRequest": {
-        "description": "Create a brand-new login from a *graduation* invite link and move the named person\nout into their own family in one step. The name always comes from the person record,\nso there is nothing else to supply. The X-Capability-Handle header carries the opened\noffer.",
-        "properties": {
-          "acceptance": {
-            "$ref": "#/components/schemas/AccountAcceptanceRequest"
-          },
-          "country": {
-            "description": "ISO-3166 alpha-2, e.g. 'DE'.",
-            "title": "Country",
-            "type": "string"
-          },
-          "password": {
-            "description": "12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.",
-            "maxLength": 256,
-            "minLength": 12,
-            "title": "Password",
-            "type": "string"
-          }
-        },
-        "required": [
-          "password",
-          "country",
-          "acceptance"
-        ],
-        "title": "RegisterAndGraduateRequest",
-        "type": "object"
-      },
       "RegisterComplete": {
         "properties": {
           "credential": {
@@ -34036,52 +33266,6 @@
           "credential"
         ],
         "title": "RegisterComplete",
-        "type": "object"
-      },
-      "RegisterRequest": {
-        "properties": {
-          "acceptance": {
-            "$ref": "#/components/schemas/AccountAcceptanceRequest"
-          },
-          "country": {
-            "description": "ISO-3166 alpha-2, e.g. 'DE'. Self-declared; drives feature targeting and the signup availability check.",
-            "title": "Country",
-            "type": "string"
-          },
-          "display_name": {
-            "maxLength": 200,
-            "title": "Display Name",
-            "type": "string"
-          },
-          "email": {
-            "format": "email",
-            "title": "Email",
-            "type": "string"
-          },
-          "family_name": {
-            "description": "Name for the family created with this account.",
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Family Name",
-            "type": "string"
-          },
-          "password": {
-            "description": "12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.",
-            "maxLength": 256,
-            "minLength": 12,
-            "title": "Password",
-            "type": "string"
-          }
-        },
-        "required": [
-          "email",
-          "password",
-          "display_name",
-          "family_name",
-          "country",
-          "acceptance"
-        ],
-        "title": "RegisterRequest",
         "type": "object"
       },
       "RelationType": {
@@ -49295,7 +48479,8 @@
             "type": "boolean"
           },
           "tno_mode": {
-            "default": "compat",
+            "const": "enforce",
+            "default": "enforce",
             "title": "Tno Mode",
             "type": "string"
           }
@@ -49416,38 +48601,6 @@
           }
         },
         "title": "VerificationSentOut",
-        "type": "object"
-      },
-      "VerifySignupRequest": {
-        "properties": {
-          "code": {
-            "maxLength": 32,
-            "minLength": 1,
-            "title": "Code",
-            "type": "string"
-          },
-          "email": {
-            "format": "email",
-            "title": "Email",
-            "type": "string"
-          },
-          "password": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Password"
-          }
-        },
-        "required": [
-          "email",
-          "code"
-        ],
-        "title": "VerifySignupRequest",
         "type": "object"
       },
       "VoiceAction": {
@@ -60178,179 +59331,6 @@
         ]
       }
     },
-    "/auth/change-password": {
-      "post": {
-        "description": "Change the signed-in user's password after verifying the current one.\n\nAuth-only: the password is not part of the key hierarchy, so nothing\nencrypted is re-wrapped. Bumping token_version invalidates every existing\naccess & refresh token, so a password change logs out all other sessions.\n\nThe CALLER gets a fresh pair to keep this signed-in session: the bump kills its own\ntokens too, and its next 401 would otherwise read as the server ending the session \u2014\nwhich on mobile signs out and wipes the offline vault and queue.",
-        "operationId": "change_password_auth_change_password_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "Authorization",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ChangePasswordRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "discriminator": {
-                    "mapping": {
-                      "browser": "#/components/schemas/BrowserSessionOut",
-                      "native": "#/components/schemas/NativeSessionOut"
-                    },
-                    "propertyName": "transport"
-                  },
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NativeSessionOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/BrowserSessionOut"
-                    }
-                  ],
-                  "title": "Response Change Password Auth Change Password Post"
-                }
-              }
-            },
-            "description": "Successful sign-in flow result."
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/SessionErrorOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LegacySessionErrorOut"
-                    }
-                  ],
-                  "title": "Response 400 Change Password Auth Change Password Post"
-                }
-              }
-            },
-            "description": "Invalid browser transport, credentials or CSRF barrier."
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/SessionErrorOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LegacySessionErrorOut"
-                    }
-                  ],
-                  "title": "Response 401 Change Password Auth Change Password Post"
-                }
-              }
-            },
-            "description": "Refresh authority invalid, revoked, device revoked or expired."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/SessionErrorOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LegacySessionErrorOut"
-                    }
-                  ],
-                  "title": "Response 403 Change Password Auth Change Password Post"
-                }
-              }
-            },
-            "description": "Existing authentication or demo write policy refused the request."
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionErrorOut"
-                }
-              }
-            },
-            "description": "Context or acknowledged refresh operation superseded."
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PayloadError"
-                }
-              }
-            },
-            "description": "The request or decoded credential exceeds its size limit."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PasswordPolicyErrorOut"
-                }
-              }
-            },
-            "description": "Refused: password policy, account policy or request validation"
-          },
-          "426": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionErrorOut"
-                }
-              }
-            },
-            "description": "Reload the browser to use the supported session transport."
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionErrorOut"
-                }
-              }
-            },
-            "description": "Admission limit reached; retry after the indicated interval."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionErrorOut"
-                }
-              }
-            },
-            "description": "Session or admission service unavailable; retry after the indicated interval."
-          }
-        },
-        "summary": "Change Password",
-        "tags": [
-          "auth"
-        ]
-      }
-    },
     "/auth/close-account": {
       "post": {
         "description": "Close login access immediately and queue deletion, applying the sharing choice.\n\nSole-login families are erased; shared families retain the chosen data, defaulting\nto everything for older clients. What ``shared_data``\ncontrols is the information the user pushed to *relatives*: ``revoke`` takes it\nback (drops recipients' access), ``keep`` leaves those shared copies in place.",
@@ -61011,357 +59991,6 @@
         ]
       }
     },
-    "/auth/invitations/verify": {
-      "post": {
-        "operationId": "verify_invitation_auth_invitations_verify_post",
-        "parameters": [
-          {
-            "description": "An opened capability (POST /capabilities/open) instead of a raw token.",
-            "in": "header",
-            "name": "X-Capability-Handle",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "An opened capability (POST /capabilities/open) instead of a raw token.",
-              "title": "X-Capability-Handle"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/InvitationVerifyRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionInvitationVerifiedOut"
-                }
-              }
-            },
-            "description": "Invitation completed after inbox proof"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/SessionErrorOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LegacySessionErrorOut"
-                    }
-                  ],
-                  "title": "Response 400 Verify Invitation Auth Invitations Verify Post"
-                }
-              }
-            },
-            "description": "Invalid or expired invitation proof"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/SessionErrorOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LegacySessionErrorOut"
-                    }
-                  ],
-                  "title": "Response 401 Verify Invitation Auth Invitations Verify Post"
-                }
-              }
-            },
-            "description": "Refresh authority invalid, revoked, device revoked or expired."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/SessionErrorOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LegacySessionErrorOut"
-                    }
-                  ],
-                  "title": "Response 403 Verify Invitation Auth Invitations Verify Post"
-                }
-              }
-            },
-            "description": "Existing authentication or demo write policy refused the request."
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionErrorOut"
-                }
-              }
-            },
-            "description": "Invitation cannot currently be completed"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/SessionErrorOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LegacySessionErrorOut"
-                    }
-                  ],
-                  "title": "Response 413 Verify Invitation Auth Invitations Verify Post"
-                }
-              }
-            },
-            "description": "Invitation request or record exceeds the size limit"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PasswordPolicyErrorOut"
-                }
-              }
-            },
-            "description": "Refused: password policy, account policy or request validation"
-          },
-          "426": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionErrorOut"
-                }
-              }
-            },
-            "description": "Reload the browser to use the supported session transport."
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionErrorOut"
-                }
-              }
-            },
-            "description": "Invitation attempt limit reached"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionErrorOut"
-                }
-              }
-            },
-            "description": "Invitation checks temporarily unavailable"
-          }
-        },
-        "summary": "Verify Invitation",
-        "tags": [
-          "auth"
-        ]
-      }
-    },
-    "/auth/login": {
-      "post": {
-        "operationId": "login_auth_login_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LoginRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "discriminator": {
-                        "mapping": {
-                          "browser": "#/components/schemas/BrowserSessionOut",
-                          "native": "#/components/schemas/NativeSessionOut"
-                        },
-                        "propertyName": "transport"
-                      },
-                      "oneOf": [
-                        {
-                          "$ref": "#/components/schemas/NativeSessionOut"
-                        },
-                        {
-                          "$ref": "#/components/schemas/BrowserSessionOut"
-                        }
-                      ]
-                    },
-                    {
-                      "$ref": "#/components/schemas/TwofaChallengeOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/PasskeyFactorChallengeOut"
-                    }
-                  ],
-                  "title": "Response Login Auth Login Post"
-                }
-              }
-            },
-            "description": "Successful sign-in flow result."
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/SessionErrorOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LegacySessionErrorOut"
-                    }
-                  ],
-                  "title": "Response 400 Login Auth Login Post"
-                }
-              }
-            },
-            "description": "Invalid browser transport, credentials or CSRF barrier."
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/SessionErrorOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LegacySessionErrorOut"
-                    }
-                  ],
-                  "title": "Response 401 Login Auth Login Post"
-                }
-              }
-            },
-            "description": "Refresh authority invalid, revoked, device revoked or expired."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/SessionErrorOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LegacySessionErrorOut"
-                    }
-                  ],
-                  "title": "Response 403 Login Auth Login Post"
-                }
-              }
-            },
-            "description": "Existing authentication or demo write policy refused the request."
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionErrorOut"
-                }
-              }
-            },
-            "description": "Context or acknowledged refresh operation superseded."
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PayloadError"
-                }
-              }
-            },
-            "description": "The request or decoded credential exceeds its size limit."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/SessionErrorOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LegacySessionValidationOut"
-                    }
-                  ],
-                  "title": "Response 422 Login Auth Login Post"
-                }
-              }
-            },
-            "description": "Request validation failed."
-          },
-          "426": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionErrorOut"
-                }
-              }
-            },
-            "description": "Reload the browser to use the supported session transport."
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionErrorOut"
-                }
-              }
-            },
-            "description": "Admission limit reached; retry after the indicated interval."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionErrorOut"
-                }
-              }
-            },
-            "description": "Session or admission service unavailable; retry after the indicated interval."
-          }
-        },
-        "summary": "Login",
-        "tags": [
-          "auth"
-        ]
-      }
-    },
     "/auth/logout": {
       "post": {
         "description": "Server-side sign-out of the CALLING device: revokes its device row, so access,\nrefresh and SSE credentials stop working immediately. For \"sign out everywhere\" see\nPOST /me/devices/revoke-all.\n\nNative: the refresh credential alone suffices (even a consumed ancestor, even\nafter access expiry) and grants revocation only. A bearer sent with it must belong to\nthe same session, or the request is refused before anything changes.",
@@ -61521,7 +60150,7 @@
     },
     "/auth/opaque/change-password/finish": {
       "post": {
-        "description": "Step 2: verify the proof of the current credential, then replace the record and the\npassword-wrapped private keys together. The key pair and every family-key wrap stay as\nthey are. Every other session and API token ends; the caller keeps a fresh one.\n\nThe enrolled second factor rides this step: the KE3 proves the password only. Like\n``/auth/change-password`` it is not held on a new device, so an owner can always respond.",
+        "description": "Step 2: verify the proof of the current credential, then replace the record and the\npassword-wrapped private keys together. The key pair and every family-key wrap stay as\nthey are. Every other session and API token ends; the caller keeps a fresh one.\n\nThe enrolled second factor rides this step: the KE3 proves the password only.\nNot held on a new device, so an owner can always respond.",
         "operationId": "opaque_change_password_finish_auth_opaque_change_password_finish_post",
         "parameters": [
           {
@@ -61789,7 +60418,7 @@
     },
     "/auth/opaque/invitations/finish": {
       "post": {
-        "description": "OPAQUE twin of ``/auth/invitations/verify``. The invitation is consumed by the\nsame helpers (``_check_registration_proof``, ``_finish_proved_invitation``); the login is\ncreated from the OPAQUE record and wrapped keys instead of a password hash.\n\nA joining member holds no family key yet: the family's key is wrapped to each member's\npublic key by someone who has it. Until an owner/admin shares it\n(``POST /units/{id}/member-keys``), ``GET /auth/vault-keys`` lists the family under\n``pending_family_keys`` with code ``awaiting_family_key``. A graduate owns a new family\nwhose key is wrapped to their public key at once.",
+        "description": "Create the login and accept the invitation. The invitation is consumed by the\nsame helpers (``_check_registration_proof``, ``_finish_proved_invitation``); the login is\ncreated from the OPAQUE record and wrapped keys instead of a password hash.\n\nA joining member holds no family key yet: the family's key is wrapped to each member's\npublic key by someone who has it. Until an owner/admin shares it\n(``POST /units/{id}/member-keys``), ``GET /auth/vault-keys`` lists the family under\n``pending_family_keys`` with code ``awaiting_family_key``. A graduate owns a new family\nwhose key is wrapped to their public key at once.",
         "operationId": "opaque_invitation_finish_auth_opaque_invitations_finish_post",
         "parameters": [
           {
@@ -61963,7 +60592,7 @@
     },
     "/auth/opaque/invitations/start": {
       "post": {
-        "description": "OPAQUE twin of ``/auth/register-and-accept`` and ``/auth/register-and-graduate``:\nthe same admission, offer checks and mailed inbox proof, with an OPRF evaluation for the\nnew login in place of a password. An unavailable invitation gets the same reply (and a\ndummy evaluation), with nothing mailed.",
+        "description": "Start a new login for an invitation (joining or graduating): admission, offer checks\nand mailed inbox proof, with an OPRF evaluation for the new login. An unavailable\ninvitation gets the same reply (and a dummy evaluation), with nothing mailed.",
         "operationId": "opaque_invitation_start_auth_opaque_invitations_start_post",
         "parameters": [
           {
@@ -62648,7 +61277,7 @@
     },
     "/auth/opaque/register/start": {
       "post": {
-        "description": "Verification on: verify-first, as ``/auth/register`` is. The reply is the same for a\ntaken address and a new one (the same key-service evaluation either way), the code goes\nto the inbox, and nothing is created until ``/finish`` proves it. Verification off (a\nself-host without mail): the ceremony completes at ``/finish`` with no code. A first-owner\nsetup link opens it while sign-up is closed; ``/finish`` spends the link.",
+        "description": "Verification on: verify-first. The reply is the same for a\ntaken address and a new one (the same key-service evaluation either way), the code goes\nto the inbox, and nothing is created until ``/finish`` proves it. Verification off (a\nself-host without mail): the ceremony completes at ``/finish`` with no code. A first-owner\nsetup link opens it while sign-up is closed; ``/finish`` spends the link.",
         "operationId": "opaque_register_start_auth_opaque_register_start_post",
         "requestBody": {
           "content": {
@@ -63728,74 +62357,6 @@
         ]
       }
     },
-    "/auth/recover-account": {
-      "post": {
-        "description": "Last-resort account recovery for a user locked out of BOTH password and email.\n\nThe recovery phrase already wraps a second copy of each family DEK; here we use it only\nto **authenticate** the request \u2014 if its recorded holder still OWNS the family and the\nundisclosed phrase unwraps its DEK, we reset that holder's password. The DEK/data are untouched\n(password reset never re-keys), and ``token_version`` is bumped so any lingering sessions die.\nNo session is issued: sign in separately with the new password and any enrolled factor.\nUniform errors + strict rate limiting keep this from becoming a phrase-guessing oracle.",
-        "operationId": "recover_account_auth_recover_account_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RecoverAccountRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "400": {
-            "description": "The credential or ceremony could not be verified."
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PayloadError"
-                }
-              }
-            },
-            "description": "The request or decoded credential exceeds its size limit."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PasswordPolicyErrorOut"
-                }
-              }
-            },
-            "description": "Refused: password policy, account policy or request validation"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RateLimitError"
-                }
-              }
-            },
-            "description": "Wait for Retry-After before retrying."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SecurityStoreError"
-                }
-              }
-            },
-            "description": "Security admission is temporarily unavailable; retry after Retry-After."
-          }
-        },
-        "summary": "Recover Account",
-        "tags": [
-          "auth"
-        ]
-      }
-    },
     "/auth/recovery-escrow/release": {
       "post": {
         "description": "Release Tier-1 keys re-sealed directly to ``pub_client_rec`` once 72h have elapsed.\n\nEverything returned is sealed to the device key the hold was started with, so calling it\nwith someone else's email and hold id yields nothing usable, and it can be repeated (a\nlost answer) until the reset completes or the hold is cancelled. At release the login\nmust still own a non-strict family with an escrow wrap; only those families' bundles are\nreturned, and a login with none left has its hold cancelled.",
@@ -64125,328 +62686,6 @@
         ]
       }
     },
-    "/auth/register": {
-      "post": {
-        "operationId": "register_auth_register_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RegisterRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "discriminator": {
-                    "mapping": {
-                      "browser": "#/components/schemas/BrowserRegisterResponse",
-                      "native": "#/components/schemas/NativeRegisterResponse"
-                    },
-                    "propertyName": "transport"
-                  },
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NativeRegisterResponse"
-                    },
-                    {
-                      "$ref": "#/components/schemas/BrowserRegisterResponse"
-                    }
-                  ],
-                  "title": "Response Register Auth Register Post"
-                }
-              }
-            },
-            "description": "Successful sign-in flow result."
-          },
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VerificationSentOut"
-                }
-              }
-            },
-            "description": "Verification on: a code was sent if the address can register; identical either way."
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/SessionErrorOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LegacySessionErrorOut"
-                    }
-                  ],
-                  "title": "Response 400 Register Auth Register Post"
-                }
-              }
-            },
-            "description": "Invalid browser transport, credentials or CSRF barrier."
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/SessionErrorOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LegacySessionErrorOut"
-                    }
-                  ],
-                  "title": "Response 401 Register Auth Register Post"
-                }
-              }
-            },
-            "description": "Refresh authority invalid, revoked, device revoked or expired."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/SessionErrorOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LegacySessionErrorOut"
-                    }
-                  ],
-                  "title": "Response 403 Register Auth Register Post"
-                }
-              }
-            },
-            "description": "Existing authentication or demo write policy refused the request."
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionErrorOut"
-                }
-              }
-            },
-            "description": "Context or acknowledged refresh operation superseded."
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PayloadError"
-                }
-              }
-            },
-            "description": "The request or decoded credential exceeds its size limit."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PasswordPolicyErrorOut"
-                }
-              }
-            },
-            "description": "Refused: password policy, account policy or request validation"
-          },
-          "426": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionErrorOut"
-                }
-              }
-            },
-            "description": "Reload the browser to use the supported session transport."
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionErrorOut"
-                }
-              }
-            },
-            "description": "Admission limit reached; retry after the indicated interval."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionErrorOut"
-                }
-              }
-            },
-            "description": "Session or admission service unavailable; retry after the indicated interval."
-          }
-        },
-        "summary": "Register",
-        "tags": [
-          "auth"
-        ]
-      }
-    },
-    "/auth/register-and-accept": {
-      "post": {
-        "operationId": "register_and_accept_auth_register_and_accept_post",
-        "parameters": [
-          {
-            "description": "An opened capability (POST /capabilities/open) instead of a raw token.",
-            "in": "header",
-            "name": "X-Capability-Handle",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "An opened capability (POST /capabilities/open) instead of a raw token.",
-              "title": "X-Capability-Handle"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RegisterAndAcceptRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InvitationProofSentOut"
-                }
-              }
-            },
-            "description": "If the invitation is available, inbox proof has been requested"
-          },
-          "400": {
-            "description": "Invalid or expired invitation proof"
-          },
-          "409": {
-            "description": "Invitation cannot currently be completed"
-          },
-          "413": {
-            "description": "Invitation request or record exceeds the size limit"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PasswordPolicyErrorOut"
-                }
-              }
-            },
-            "description": "Refused: password policy, account policy or request validation"
-          },
-          "429": {
-            "description": "Invitation attempt limit reached"
-          },
-          "503": {
-            "description": "Invitation checks temporarily unavailable"
-          }
-        },
-        "summary": "Register And Accept",
-        "tags": [
-          "auth"
-        ]
-      }
-    },
-    "/auth/register-and-graduate": {
-      "post": {
-        "operationId": "register_and_graduate_auth_register_and_graduate_post",
-        "parameters": [
-          {
-            "description": "An opened capability (POST /capabilities/open) instead of a raw token.",
-            "in": "header",
-            "name": "X-Capability-Handle",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "An opened capability (POST /capabilities/open) instead of a raw token.",
-              "title": "X-Capability-Handle"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RegisterAndGraduateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InvitationProofSentOut"
-                }
-              }
-            },
-            "description": "If the invitation is available, inbox proof has been requested"
-          },
-          "400": {
-            "description": "Invalid or expired invitation proof"
-          },
-          "409": {
-            "description": "Invitation cannot currently be completed"
-          },
-          "413": {
-            "description": "Invitation request or record exceeds the size limit"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PasswordPolicyErrorOut"
-                }
-              }
-            },
-            "description": "Refused: password policy, account policy or request validation"
-          },
-          "429": {
-            "description": "Invitation attempt limit reached"
-          },
-          "503": {
-            "description": "Invitation checks temporarily unavailable"
-          }
-        },
-        "summary": "Register And Graduate",
-        "tags": [
-          "auth"
-        ]
-      }
-    },
     "/auth/register/resend": {
       "post": {
         "description": "Send a fresh code for a pending signup. Always 202, same body: says nothing about\nwhether the address has an account or a pending signup. A closed server refuses it: a\nfresh code could no longer finish, and the refusal names only the server's mode.",
@@ -64517,167 +62756,6 @@
           }
         },
         "summary": "Resend Signup",
-        "tags": [
-          "auth"
-        ]
-      }
-    },
-    "/auth/register/verify": {
-      "post": {
-        "description": "Finish a verify-first signup with the mailed code: creates the account and returns the\nfirst session plus the one-time recovery phrase.",
-        "operationId": "verify_signup_auth_register_verify_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/VerifySignupRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "discriminator": {
-                    "mapping": {
-                      "browser": "#/components/schemas/BrowserRegisterResponse",
-                      "native": "#/components/schemas/NativeRegisterResponse"
-                    },
-                    "propertyName": "transport"
-                  },
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NativeRegisterResponse"
-                    },
-                    {
-                      "$ref": "#/components/schemas/BrowserRegisterResponse"
-                    }
-                  ],
-                  "title": "Response Verify Signup Auth Register Verify Post"
-                }
-              }
-            },
-            "description": "Successful sign-in flow result."
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/SessionErrorOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LegacySessionErrorOut"
-                    }
-                  ],
-                  "title": "Response 400 Verify Signup Auth Register Verify Post"
-                }
-              }
-            },
-            "description": "Invalid browser transport, credentials or CSRF barrier."
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/SessionErrorOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LegacySessionErrorOut"
-                    }
-                  ],
-                  "title": "Response 401 Verify Signup Auth Register Verify Post"
-                }
-              }
-            },
-            "description": "Refresh authority invalid, revoked, device revoked or expired."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/SessionErrorOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LegacySessionErrorOut"
-                    }
-                  ],
-                  "title": "Response 403 Verify Signup Auth Register Verify Post"
-                }
-              }
-            },
-            "description": "Existing authentication or demo write policy refused the request."
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionErrorOut"
-                }
-              }
-            },
-            "description": "Context or acknowledged refresh operation superseded."
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PayloadError"
-                }
-              }
-            },
-            "description": "The request or decoded credential exceeds its size limit."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PasswordPolicyErrorOut"
-                }
-              }
-            },
-            "description": "Refused: password policy, account policy or request validation"
-          },
-          "426": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionErrorOut"
-                }
-              }
-            },
-            "description": "Reload the browser to use the supported session transport."
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionErrorOut"
-                }
-              }
-            },
-            "description": "Admission limit reached; retry after the indicated interval."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionErrorOut"
-                }
-              }
-            },
-            "description": "Session or admission service unavailable; retry after the indicated interval."
-          }
-        },
-        "summary": "Verify Signup",
         "tags": [
           "auth"
         ]
@@ -65265,22 +63343,6 @@
         "description": "Owner toggle for strict mode (wiping 72h ``Pub_Recovery`` escrow, pausing\nscheduled email reports, and revoking hosted OAuth MCP grants) + optional 2-step 31-character\nClient Secret Key enrollment.\n\nHeld on a new device like every credential change, and the step that carries the OPAQUE\nproof also needs the enrolled second factor: the KE3 proves the password only.",
         "operationId": "configure_strict_tno_auth_strict_tno_post",
         "parameters": [
-          {
-            "in": "header",
-            "name": "X-Step-Up-Token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Step-Up-Token"
-            }
-          },
           {
             "in": "header",
             "name": "authorization",
@@ -66765,111 +64827,6 @@
         ]
       }
     },
-    "/capabilities/reset/confirm": {
-      "post": {
-        "description": "An explicit click: the same single-use reset transaction as the mailed link. Every\nsession, refresh credential, API token and passkey is cut; nothing is signed in.",
-        "operationId": "reset_confirm_capabilities_reset_confirm_post",
-        "parameters": [
-          {
-            "description": "The handle from POST /capabilities/open; memory-only on the client.",
-            "in": "header",
-            "name": "X-Capability-Handle",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The handle from POST /capabilities/open; memory-only on the client.",
-              "title": "X-Capability-Handle"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CapabilityResetConfirmRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PasswordResetHeldOut"
-                }
-              }
-            },
-            "description": "Held: nothing has changed yet (a passkey and no authenticator app)."
-          },
-          "204": {
-            "description": "Password changed; sign in separately."
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CapabilityUnavailableOut"
-                }
-              }
-            },
-            "description": "Unknown, expired, revoked, consumed, wrong-purpose, erased or private capability."
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PayloadError"
-                }
-              }
-            },
-            "description": "The request or decoded credential exceeds its size limit."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PasswordPolicyErrorOut"
-                }
-              }
-            },
-            "description": "Refused: password policy, account policy or request validation"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RateLimitError"
-                }
-              }
-            },
-            "description": "Wait for Retry-After before retrying."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SecurityStoreError"
-                }
-              }
-            },
-            "description": "Security admission is temporarily unavailable; retry after Retry-After."
-          }
-        },
-        "summary": "Reset Confirm",
-        "tags": [
-          "capabilities"
-        ]
-      }
-    },
     "/capabilities/sender_confirmation/confirm": {
       "post": {
         "description": "The explicit confirmation click; landing on the page confirms nothing. One atomic\nconditional UPDATE on the row id AND the opened hash; a replay refuses.",
@@ -67062,7 +65019,7 @@
     },
     "/capabilities/verify_email/confirm": {
       "post": {
-        "description": "An explicit confirmation click; opening the link changed nothing. A signup link\nstill needs the password chosen at signup.",
+        "description": "An explicit confirmation click; opening the link changed nothing.",
         "operationId": "verify_email_confirm_capabilities_verify_email_confirm_post",
         "parameters": [
           {
@@ -67088,7 +65045,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CapabilityVerifyEmailRequest"
+                "$ref": "#/components/schemas/CapabilityEmptyRequest"
               }
             }
           },
@@ -67099,87 +65056,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "discriminator": {
-                        "mapping": {
-                          "browser": "#/components/schemas/BrowserSignupLinkOut",
-                          "native": "#/components/schemas/NativeSignupLinkOut"
-                        },
-                        "propertyName": "transport"
-                      },
-                      "oneOf": [
-                        {
-                          "$ref": "#/components/schemas/NativeSignupLinkOut"
-                        },
-                        {
-                          "$ref": "#/components/schemas/BrowserSignupLinkOut"
-                        }
-                      ]
-                    },
-                    {
-                      "$ref": "#/components/schemas/EmailNonIssuingOut"
-                    }
-                  ],
-                  "title": "Response Verify Email Confirm Capabilities Verify Email Confirm Post"
+                  "$ref": "#/components/schemas/EmailNonIssuingOut"
                 }
               }
             },
-            "description": "Successful sign-in flow result."
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/SessionErrorOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LegacySessionErrorOut"
-                    }
-                  ],
-                  "title": "Response 400 Verify Email Confirm Capabilities Verify Email Confirm Post"
-                }
-              }
-            },
-            "description": "Invalid browser transport, credentials or CSRF barrier."
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/SessionErrorOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LegacySessionErrorOut"
-                    }
-                  ],
-                  "title": "Response 401 Verify Email Confirm Capabilities Verify Email Confirm Post"
-                }
-              }
-            },
-            "description": "Refresh authority invalid, revoked, device revoked or expired."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/SessionErrorOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LegacySessionErrorOut"
-                    }
-                  ],
-                  "title": "Response 403 Verify Email Confirm Capabilities Verify Email Confirm Post"
-                }
-              }
-            },
-            "description": "Existing authentication or demo write policy refused the request."
+            "description": "The address is confirmed; nothing is signed in."
           },
           "404": {
             "content": {
@@ -67190,16 +65071,6 @@
               }
             },
             "description": "Unknown, expired, revoked, consumed, wrong-purpose, erased or private capability."
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionErrorOut"
-                }
-              }
-            },
-            "description": "Context or acknowledged refresh operation superseded."
           },
           "413": {
             "content": {
@@ -67212,24 +65083,7 @@
             "description": "The request or decoded credential exceeds its size limit."
           },
           "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PasswordPolicyErrorOut"
-                }
-              }
-            },
-            "description": "Refused: password policy, account policy or request validation"
-          },
-          "426": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionErrorOut"
-                }
-              }
-            },
-            "description": "Reload the browser to use the supported session transport."
+            "description": "The request could not be accepted."
           },
           "429": {
             "content": {
@@ -84997,7 +82851,7 @@
     },
     "/families/{family_id}/members/{member_id}/graduation-invite": {
       "post": {
-        "description": "Invite a MANAGED person to set up their own independent account and take their\nhealth record with them (owner/admin).\n\nThe mirror image of ``invite_member(member_id=\u2026)``: that gives someone a login *in\nthis family*; this hands the person their record and lets them leave with it. Accepting\n(``POST /auth/register-and-graduate``) creates their login and runs the move-out with\nthe ``retention``/``create_connection`` choices captured here \u2014 so what was offered is\nexactly what happens.",
+        "description": "Invite a MANAGED person to set up their own independent account and take their\nhealth record with them (owner/admin).\n\nThe mirror image of ``invite_member(member_id=\u2026)``: that gives someone a login *in\nthis family*; this hands the person their record and lets them leave with it. Accepting\n(``POST /auth/opaque/invitations/finish``) creates their login and runs the move-out with\nthe ``retention``/``create_connection`` choices captured here \u2014 so what was offered is\nexactly what happens.",
         "operationId": "invite_member_to_graduate_families__family_id__members__member_id__graduation_invite_post",
         "parameters": [
           {
