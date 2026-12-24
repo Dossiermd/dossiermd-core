@@ -544,9 +544,9 @@ async def cancel_escrow_hold(
     """The account is locked and its owner lost the right to a recovery-escrow release
     (strict mode on, or found at release time: no owned non-strict family with an escrow wrap
     is left). Cancel ONLY escrow state: a waiting escrow hold (one bound to a recovery-service
-    hold) and any grant a released one left. A reset-link hold (password-era, or a staged
-    zero-knowledge reset) is not escrow and stays: strict mode removes the escrow, not the
-    owner's own waiting reset, which keeps its cancel link and its own rules."""
+    hold) and any grant a released one left. A reset-link hold is not escrow and
+    stays: strict mode removes the escrow, not the owner's own waiting reset, which keeps its
+    cancel link and its own rules."""
     hold = await _locked_hold(session, user.id)
     if staged_reset_for(user, hold) is not None:
         return False

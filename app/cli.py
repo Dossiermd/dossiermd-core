@@ -1799,23 +1799,6 @@ async def _rescan(args: argparse.Namespace) -> None:
         raise SystemExit(2)
 
 
-async def _create_canary(args: argparse.Namespace) -> None:
-    """Create a canary unit: a tripwire for bulk key theft. Only the key service
-    (DM_KMS_BACKEND=service) can watch for it, because with `local` an attacker holds the
-    master key and never needs to ask for an unwrap."""
-    from app.services.canary import create_canary_unit
-
-    async with SessionLocal() as session:
-        family = await create_canary_unit(session, name=args.name)
-        await session.commit()
-    print(json.dumps({"canary_family_id": str(family.id)}, indent=2))
-    print(
-        "Add this id to DM_KMS_CANARY_FAMILIES on the kms component (comma-separated), then "
-        "restart it. Keep the list secret: anyone who reads it knows which units to skip.",
-        file=sys.stderr,
-    )
-
-
 def _gen_key(_args: argparse.Namespace) -> None:
     print(base64.b64encode(os.urandom(32)).decode())
 
@@ -2083,12 +2066,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="window end (ISO-8601 UTC timestamp; defaults to now)",
     )
 
-    p_canary = sub.add_parser(
-        "create-canary",
-        help="create an unused unit whose key the kms component alerts on if anything unwraps it",
-    )
-    p_canary.add_argument("--name", help="unit name (default: an ordinary random surname)")
-
     p_rescan = sub.add_parser(
         "rescan",
         help="queue stored files that were never malware-scanned (not_scanned) for a scan",
@@ -2179,8 +2156,6 @@ def _dispatch(args: argparse.Namespace) -> None:
         _migrate()
     elif args.command == "expire-invite-proofs":
         asyncio.run(_expire_invite_proofs(args))
-    elif args.command == "create-canary":
-        asyncio.run(_create_canary(args))
     elif args.command == "export":
         asyncio.run(_export(args))
     elif args.command == "backup":

@@ -211,10 +211,6 @@ if (os.getenv("DM_ENVIRONMENT") or "").strip().lower() in (
 _AES = AESGCM(_MASTER_BYTES)
 
 
-def _tno_enforce() -> bool:
-    return (os.environ.get("DM_TNO_MODE", "compat") or "").strip().lower() == "enforce"
-
-
 def _hkdf32(ikm: bytes, info: bytes) -> bytes:
     return HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=info).derive(ikm)
 
@@ -277,9 +273,9 @@ if (os.getenv("DM_ENVIRONMENT") or "").strip().lower() in ("production", "stagin
 ):
     # docker-compose.yml's fallbacks are public, so they guard nothing in a hosted deployment.
     raise RuntimeError("a KMS token is the published development default; set real tokens")
-if _tno_enforce() and not _WORKER_TOKEN:
+if not _WORKER_TOKEN:
     logger.warning(
-        "kms.config DM_TNO_MODE=enforce without DM_KMS_WORKER_TOKEN: worker epoch seeds are "
+        "kms.config DM_KMS_WORKER_TOKEN is not set: worker epoch seeds are "
         "served to the worker's own token only, so background work that opens worker "
         "tickets cannot run until the tokens are split"
     )
@@ -411,7 +407,7 @@ def classify_aad(
         "integration_cred",
     ):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid aad")
-    if namespace == "family" and _tno_enforce():
+    if namespace == "family":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "tno_enforce_forbids_family_dek")
     if namespace == "inbound_address":
         owner = _canonical_uuid(owner_id) if owner_id is not None else None
@@ -420,7 +416,7 @@ def classify_aad(
         return BudgetKey("inbound", owner, subject)
     if owner_id is not None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid request")
-    return BudgetKey("family" if namespace == "family" else "totp", subject)
+    return BudgetKey("totp", subject)
 
 
 def _admit(key: BudgetKey) -> None:
@@ -637,7 +633,7 @@ def wrap(body: WrapIn, request: Request, caller: str = Depends(_caller)) -> dict
 
 @app.post("/unwrap")
 def unwrap(body: UnwrapIn, request: Request, caller: str = Depends(_caller)) -> dict[str, str]:
-    # DM_TNO_MODE=enforce refuses the ``family`` namespace only, in classify_aad (403
+    # The ``family`` namespace is refused, in classify_aad (403
     # ``tno_enforce_forbids_family_dek``). TOTP secrets, Email-in address tokens, connector
     # credentials and the sensor probe are not family DEKs and keep unwrapping.
     raw = _b64(body.wrapped)

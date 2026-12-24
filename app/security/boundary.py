@@ -12,9 +12,9 @@ This is the ONLY sanctioned path to plaintext family data. Supports:
    Verifies the ``Server_Seal_Key`` MAC on ``FamilyKey.pub_vault`` (or
    ``pub_vault_private``), encapsulates a fresh X-Wing ``VaultBatch``, and yields a
    write-only :class:`PublicFamilyCipher` with **zero read keys**.
-3. **Legacy KMS Test Harness (``custody_mode == "legacy_kms"``):**
-   Active only when ``DM_TNO_MODE=compat`` (refused when ``DM_TNO_MODE=enforce``):
-   fetches (or creates) the family's wrapped DEK, asks the KMS to unwrap it (bound to
+3. **Legacy KMS custody (``custody_mode == "legacy_kms"``):**
+   Nothing creates such a family any more, and one opens only under a restore's recovery
+   lease: fetches the family's wrapped DEK, asks the KMS to unwrap it (bound to
    the family id via AAD), writes a ``key_unwrap`` audit row attributing the access to
    a principal, and hands back a short-lived :class:`FamilyCipher`.
 
@@ -64,7 +64,6 @@ from app.security.envelope import (
     _CipherLease,
     decapsulate_batch_dek,
     envelope_version,
-    generate_dek,
 )
 from app.security.field_aad import field_aad
 from app.security.grant_context import (
@@ -491,44 +490,6 @@ async def _is_demo_only_family(session: AsyncSession, family_id: uuid.UUID) -> b
         and any(role == Role.owner for _, role in rows)
         and all(bool(is_demo) for is_demo, _ in rows)
     )
-
-
-async def provision_family_key(
-    session: AsyncSession,
-    family_id: uuid.UUID,
-    *,
-    recovery_holder_user_id: uuid.UUID | None = None,
-    prepared: recovery.PreparedRecoveryWrap | None = None,
-) -> tuple[FamilyKey, str]:
-    """Create a freshly wrapped DEK for a new family (legacy KMS test mode).
-
-    Returns the stored key row and the one-time **recovery code** — surface the
-    code to the user exactly once and never persist it server-side.
-    """
-    if get_settings().tno_mode == "enforce":
-        raise RuntimeError("legacy KMS provisioning is disabled when DM_TNO_MODE=enforce")
-    async with prepared_recovery_wrap(session, family_id, prepared) as prepared:
-        await acquire_family_crypto_lock(session, family_id, blocking=True)
-        with session.no_autoflush:
-            existing = await session.scalar(
-                select(FamilyKey.id).where(FamilyKey.family_id == family_id)
-            )
-        if existing is not None:
-            raise ValueError("family encryption key already exists")
-        dek = generate_dek()
-        recovery_code = prepared.phrase
-        salt, recovery_wrapped = recovery.wrap_dek_prepared(dek, prepared)
-        key = FamilyKey(
-            family_id=family_id,
-            wrapped_dek=await get_kms().wrap_async(dek, aad=_aad(family_id)),
-            key_version=CURRENT_KEY_VERSION,
-            custody_mode=CUSTODY_LEGACY_KMS,
-            recovery_salt=salt,
-            recovery_wrapped_dek=recovery_wrapped,
-            recovery_holder_user_id=recovery_holder_user_id,
-        )
-        session.add(key)
-        return key, recovery_code
 
 
 async def rewrap_from_recovery(

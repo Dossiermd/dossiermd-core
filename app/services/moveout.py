@@ -364,7 +364,7 @@ async def move_out_member(
     are removed. The caller queues any retention purge asynchronously through
     ``cut_person`` after this copy succeeds.
 
-    ``target_user`` is the **graduation** path (``/auth/register-and-graduate``): a
+    ``target_user`` is the **graduation** path (``/auth/opaque/invitations/finish``): a
     MANAGED person — one who never had a login here — moves out to a brand-new account.
     The person's slice moves exactly as above, but there is no membership in this family
     to guard or detach, so the login-member requirement, the last-owner guard and the

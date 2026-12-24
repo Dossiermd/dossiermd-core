@@ -2,7 +2,7 @@
 
 Two endpoints accept an invite: an *existing* logged-in user
 (``POST /invitations/accept``) and a *brand-new* user creating their account from
-an emailed link (``POST /auth/register-and-accept``). Both run the same join:
+an emailed link (``POST /auth/opaque/invitations/finish``). Both run the same join:
 add the membership, claim the managed person record (if the invite named one), and
 mark the invitation accepted. Kept here so the two paths can never diverge.
 """
@@ -165,10 +165,10 @@ async def apply_acceptance(
     # A graduation invite is the OPPOSITE offer — set up your own account and leave with
     # your record — so it must never be redeemed as a join. Guarded here rather than in the
     # two endpoints because this is the one choke point both join-accept paths
-    # (``/invitations/accept`` and ``/auth/register-and-accept``) funnel through. Without it
+    # (``/invitations/accept`` and ``/auth/opaque/invitations/finish``) funnel through. Without it
     # the person would be joined to the inviting family as a co-member: the invite's
     # ``moveout_retention``/``moveout_connect`` silently dropped, no move-out run, and that
-    # family handed an unintended login. Mirrors ``/auth/register-and-graduate``'s refusal of
+    # family handed an unintended login. Mirrors ``/auth/opaque/invitations/finish``'s refusal of
     # a join token. (The invitation preview, ``/capabilities/invite/preview``, deliberately
     # stays readable for BOTH kinds — the accept page branches on it to offer the right flow.)
     if invitation.kind == "graduation":
@@ -191,7 +191,7 @@ async def apply_acceptance(
     ):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "invitation not found or already used")
     # One account = one family (a hard product rule). A brand-new account joining via
-    # register-and-accept has no family yet (allowed); a re-accept into the same family
+    # a new login has no family yet (allowed); a re-accept into the same family
     # is idempotent (allowed). An *existing* account that already belongs to a different
     # family cannot join a second — to co-manage a separate household, use a separate
     # login.
@@ -232,7 +232,7 @@ async def apply_acceptance(
     # Claim the managed person record, if this invite was for one. Their existing
     # history stays put — it's attached to the person, not to whoever added it.
     # LOCKED: the claim is a read-then-write on user_id, and the graduation accept path
-    # (``/auth/register-and-graduate``) takes the same lock before ITS "still managed"
+    # (``/auth/opaque/invitations/finish``) takes the same lock before ITS "still managed"
     # check. Unlocked, the two racing would leave the person claimed here AND graduated
     # into a new family.
     if invitation.member_id is not None:

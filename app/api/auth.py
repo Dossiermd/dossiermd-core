@@ -81,7 +81,6 @@ from app.schemas import (
     CountryAvailabilityCheckOut,
     CountryCode,
     OwnerProofRequest,
-    PasswordPolicyErrorOut,
     RecoveryCodesReplacedError,
     RefreshRequest,
     RequestResetRequest,
@@ -1254,17 +1253,6 @@ _INVITE_RESPONSES: dict[int | str, dict[str, Any]] = {
         503: "Invitation checks temporarily unavailable",
     }.items()
 }
-_INVITE_PASSWORD_RESPONSES = {
-    **_INVITE_RESPONSES,
-    422: {
-        "model": PasswordPolicyErrorOut,
-        "description": "Refused: password policy, account policy or request validation",
-    },
-}
-OPAQUE_REQUIRED = {
-    "code": "opaque_required",
-    "message": "OPAQUE registration is required.",
-}
 CEREMONY_MISMATCH = {
     "code": "ceremony_mismatch",
     "message": "This code belongs to a sign-up started somewhere else. Start again.",
@@ -1878,7 +1866,7 @@ async def _complete_invite_graduation(
         identity=client_identity(request),
     )
     # Commit before handing out the token AND the recovery phrase: both are shown once, so
-    # the family they unlock must be durable first (the /auth/register rule).
+    # the family they unlock must be durable first.
     user.email_verified_at = datetime.now(UTC)
     ev.consume(challenge)
     await ip.check_graduation_lease()

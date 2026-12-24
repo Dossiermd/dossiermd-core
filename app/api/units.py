@@ -803,7 +803,7 @@ async def invite_member_to_graduate(
 
     The mirror image of ``invite_member(member_id=…)``: that gives someone a login *in
     this family*; this hands the person their record and lets them leave with it. Accepting
-    (``POST /auth/register-and-graduate``) creates their login and runs the move-out with
+    (``POST /auth/opaque/invitations/finish``) creates their login and runs the move-out with
     the ``retention``/``create_connection`` choices captured here — so what was offered is
     exactly what happens."""
     await get_member(session, family_id, member_id, detail="person not found in this unit")
@@ -847,7 +847,7 @@ async def invite_member_to_graduate(
     # graduate lands in a near-empty one. Nothing in the DB can backstop that (two different
     # account emails violate no constraint), so the newest offer voids the older ones and
     # concurrent accepts collapse to the same token, which the invitation row lock in
-    # ``/auth/register-and-graduate`` already serialises.
+    # ``/auth/opaque/invitations/finish`` already serialises.
     # ``with_for_update`` is essential, not defensive: without it this SELECT reads
     # unlocked, and a sibling invite being accepted RIGHT NOW (the accept path holds the row
     # locked until it commits) would still read `pending` here. The revoke would then queue,

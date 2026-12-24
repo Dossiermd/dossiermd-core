@@ -281,12 +281,6 @@ class Settings(BaseSettings):
     # The published default is refused at startup in every environment (validate_startup_secrets).
     jwt_secret: SecretStr = SecretStr(PUBLISHED_JWT_SECRET)
     access_token_ttl_seconds: int = 15 * 60
-    # Zero-Standing-Key custody mode (ADR-0059). The default here is
-    # "compat" so the unit suite and a bare `uvicorn` run need no key service. Every shipped
-    # stack sets "enforce" (.env.example, docker-compose.yml, the hosted spec), and
-    # validate_for_production refuses anything else in production and staging. The kms
-    # component reads the same variable and must carry the same value.
-    tno_mode: Literal["compat", "enforce"] = "compat"
     # Extension packages to load, comma-separated module names (app/extensions.py). Only the
     # modules named here are imported; an installed package that is not named is ignored.
     extensions: str = ""
@@ -1399,13 +1393,9 @@ class Settings(BaseSettings):
                 "DM_POSTGRES_PASSWORD in .env (Compose builds the URL from it)."
             )
         backend = self.kms_backend.strip().lower()
-        if self.tno_mode != "enforce":
+        if backend == "local" and not self.allow_local_kms_in_prod:
             problems.append(
-                "DM_TNO_MODE must be 'enforce' in production/staging (zero-standing-key custody)."
-            )
-        elif backend == "local" and not self.allow_local_kms_in_prod:
-            problems.append(
-                "DM_KMS_BACKEND=local cannot run with DM_TNO_MODE=enforce in production/staging; "
+                "DM_KMS_BACKEND=local cannot run in production/staging; "
                 "use DM_KMS_BACKEND=service so KHS/OPRF and worker epoch seeds live outside app."
             )
         # A blank token leaves 72-hour recovery off (recovery_hsm_client.recovery_hsm_enabled).

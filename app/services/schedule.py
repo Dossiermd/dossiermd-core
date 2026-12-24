@@ -328,7 +328,7 @@ async def advance_due_reminders(
 #: Age window for the record-handover nudge: from the birthday a managed person may hold
 #: their own login (the account minimum age) their family is nudged once to give them one.
 #: Earlier, every handover the nudge offers is refused. The claim flow
-#: (Invitation.member_id -> register-and-accept) keeps their whole history.
+#: (Invitation.member_id -> accepting an invitation) keeps their whole history.
 TEEN_HANDOVER_MIN_AGE = MINIMUM_ACCOUNT_AGE
 TEEN_HANDOVER_MAX_AGE = MINIMUM_ACCOUNT_AGE + 2  # exclusive
 
