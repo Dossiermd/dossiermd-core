@@ -124,7 +124,7 @@ struct UploadDocumentDialog: View {
     @State private var pickedLabel: String?
     // Password retry state — mirrors the web flow.
     @State private var needsPassword = false
-    @State private var password = ""
+    @UntilLock private var password = ""
     @State private var pwError: String?
     @State private var reading = false
     @State private var filePickerOpen = false

@@ -200,7 +200,7 @@ func recentAuthOwner(_ repo:DossierMDRepository,_ family:String)->RecentAuthOwne
     func dispose(){controller?.ownerChanged();cancel();controller=nil;announcement=nil}
     func prove(_ repo:DossierMDRepository,_ method:String,password:String?=nil,code:String?=nil,passkeys:StepUpPasskeys) async {
         guard let owner=capturedOwner,!busy,ownerCode.canSubmit(retry,method) else{return}
-        let identity=promptIdentity
+        let identity=promptIdentity,login=repo.tokens.formEpoch()
         busy=true;error=nil
         defer{if promptIdentity==identity{busy=false}}
         do {
@@ -210,6 +210,8 @@ func recentAuthOwner(_ repo:DossierMDRepository,_ family:String)->RecentAuthOwne
                 guard promptIdentity==identity,capturedOwner==owner else{return}
                 let raw=try JSONEncoder().encode(begin.options)
                 let options=(try JSONSerialization.jsonObject(with:raw)) as? [String:Any] ?? [:]
+                try await HiddenShell.awaitUnlocked(repo.tokens,login:login)
+                guard promptIdentity==identity,capturedOwner==owner else{return}
                 let result=try await passkeys.assertion(options)
                 guard promptIdentity==identity,capturedOwner==owner else{return}
                 guard let assertion=result else{error=RECENT_AUTH_CANCELLED;return}
@@ -235,7 +237,7 @@ func recentAuthOwner(_ repo:DossierMDRepository,_ family:String)->RecentAuthOwne
         }
     }
 }
-@MainActor func announceRecentAuth(_ message:String){UIAccessibility.post(notification: .announcement, argument: message)}
+@MainActor func announceRecentAuth(_ message:String){announce(message)}
 private struct RecentAuthHost:ViewModifier {
     @ObservedObject var state:RecentAuthState
     let repo:DossierMDRepository
@@ -246,6 +248,8 @@ private struct RecentAuthHost:ViewModifier {
         content.sheet(isPresented:$state.open){
             RecentAuthProofSheet(state:state,repo:repo,passkeys:passkeys,description:description).interactiveDismissDisabled()
         }.onAppear{state.setFamily(familyId)}.onChange(of:familyId){state.setFamily($0)}.onDisappear{state.dispose()}
+        // A proof belongs to the unlocked session that asked for it, so a prompt does not outlive a lock.
+        .onReceive(NotificationCenter.default.publisher(for:TokenStore.sessionBoundaryChanged,object:repo.tokens).receive(on:DispatchQueue.main)){_ in if state.open{state.cancel()}}
     }
 }
 private struct RecentAuthProofSheet:View {

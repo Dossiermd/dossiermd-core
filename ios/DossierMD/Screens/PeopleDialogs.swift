@@ -228,7 +228,7 @@ struct AddMemberDialog: View {
         }
         .formPresentation(isPresented)
         .onChange(of: writeOwner) { _, _ in clearRetainedDraft() }
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: tokens).receive(on: DispatchQueue.main)) { _ in clearRetainedDraft() }
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: tokens).receive(on: DispatchQueue.main)) { _ in clearRetainedDraft() }
     }
 }
 

@@ -143,7 +143,7 @@ struct CaptureRangeContext: View {
             // a verdict produced by typing never does.
             if announceRead == read {
                 announceRead = nil
-                if let line = verdictLine { AccessibilityNotification.Announcement(line).post() }
+                if let line = verdictLine { announce(line) }
             }
         }
         .sheet(isPresented: $editingRange) {

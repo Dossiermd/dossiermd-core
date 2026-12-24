@@ -301,7 +301,7 @@ struct ScheduleScreeningDialog: View {
             if let restored, reseed(from: restored) { return }
             date = ""
         }, onAppearRestored: { _ = reseed(from: $0) })
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in date = ""; isPresented?.wrappedValue = false }
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in date = ""; isPresented?.wrappedValue = false }
         .presentationDetents([.medium, .large])
     }
 }

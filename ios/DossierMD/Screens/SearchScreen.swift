@@ -25,8 +25,8 @@ struct SearchScreen: View {
     var body: some View {
         SearchContent(repo: repo, session: session, selfId: selfId, gotoTargets: gotoTargets,
                       onOpenPerson: onOpenPerson, onOpen: onOpen, onJump: onJump, onQuickAdd: onQuickAdd)
-            .id("\(session.me.id)|\(session.activeFamilyId)|\(selfId ?? "")|\(activePerson.memberId ?? "")|\(repo.tokens.displayGeneration())|\(boundary)")
-            .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+            .id("\(session.me.id)|\(session.activeFamilyId)|\(selfId ?? "")|\(activePerson.memberId ?? "")|\(repo.tokens.formEpoch())|\(boundary)")
+            .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
                 boundary += 1
             }
     }
@@ -202,7 +202,7 @@ private struct SearchContent: View {
             // changes nothing (URLSession reports it as an error, which read as "No matches.").
             let outcome = await boundedRead { [repo] in try await repo.rawApi.search(fid, q: q, includeOwnPrivateRegimen: true) }
             guard live, !Task.isCancelled, run == request,
-                  repo.tokens.displayGeneration() == request.generation else { return }
+                  repo.tokens.formEpoch() == request.generation else { return }
             search.settle(outcome)
         }
         .onChange(of: query) { _, _ in
@@ -252,7 +252,7 @@ private struct SearchContent: View {
     private var run: SearchRun {
         SearchRun(userId: session.me.id, familyId: session.activeFamilyId,
                   selfId: selfId, personId: ActivePerson.shared.memberId,
-                  generation: repo.tokens.displayGeneration(), query: query, retry: retry)
+                  generation: repo.tokens.formEpoch(), query: query, retry: retry)
     }
 
     @MainActor private func openHit(_ hit: SearchHit) {
@@ -275,7 +275,7 @@ private struct SearchContent: View {
                 try await repo.rawApi.supplements(request.familyId, memberId: memberId, includeInactive: true)
             }
             guard live, !Task.isCancelled, run == request,
-                  repo.tokens.displayGeneration() == request.generation else { return }
+                  repo.tokens.formEpoch() == request.generation else { return }
             selecting = false
             switch outcome {
             case .cancelled: break

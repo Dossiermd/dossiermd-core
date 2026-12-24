@@ -79,7 +79,7 @@ struct DoseScheduleEditor: View {
         // problem, Android's polite live region — so a Save newly blocked by "Each time can
         // only be used once." isn't silent.
         .onChange(of: problem ?? summary) { _, shown in
-            UIAccessibility.post(notification: .announcement, argument: shown)
+            announce(shown)
         }
     }
 }
@@ -294,7 +294,7 @@ private struct DoseTimesSection: View {
                         .accessibilityHint(timing?.message ?? "")
                     SlotLabelMenu(index: i, selected: slot.label) { label in
                         announcement = label.map(labelTimeAnnouncement) ?? ""
-                        if let label { UIAccessibility.post(notification: .announcement, argument: labelTimeAnnouncement(label)) }
+                        if let label { announce(labelTimeAnnouncement(label)) }
                         onChange(setSlotLabel(value, i, label))
                     }
                     Button {

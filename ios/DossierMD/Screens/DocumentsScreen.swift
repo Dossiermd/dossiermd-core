@@ -808,14 +808,14 @@ struct DocumentPreviewCard: View {
             }
         }
         // The gate is in the key: a file that settles (LOCAL → OPEN) re-reads from the server.
-        .task(id: "\(ObjectIdentifier(repo))|\(repo.tokens.refreshOwner()?.generation ?? -1)|\(familyId)|\(doc.id)|\(allowDicom)|\(retry)|\(gate)") {
+        .task(id: "\(ObjectIdentifier(repo))|\(repo.tokens.formEpoch())|\(familyId)|\(doc.id)|\(allowDicom)|\(retry)|\(gate)") {
             state = .loading
             // Bounded at the document budget (a trickle used to hold the spinner until
             // URLSession's 10-minute cap). nil = the view left or another document replaced this
             // one — keep whatever the replacement shows (URLError(.cancelled) used to write
             // `.failed` over the next document's `.loading`). Twin: Android DocumentPreview
             // `boundedDocumentRead` + "Try now".
-            let owner = repo.tokens.refreshOwner()?.generation
+            let owner = repo.tokens.formEpoch()
             let generation = LocalPHI.documentsGeneration
             let read: @Sendable () async throws -> Data = load ?? { [repo, familyId, doc] in
                 if doc.scan_status == "pending", let local = PendingUploads.shared.get(doc.id) { return local.bytes }
@@ -825,16 +825,21 @@ struct DocumentPreviewCard: View {
                 read: read,
                 decode: { $0 }
             ) else { return }
-            guard repo.tokens.refreshOwner()?.generation == owner else { return }
+            guard repo.tokens.formEpoch() == owner else { return }
             switch step {
             case .ready(let bytes):
                 let classified = await Self.classify(doc: doc, bytes: bytes, allowDicom: allowDicom, generation: generation,
                                                      approved: inboundApproved || isFileServable(doc.scan_status, fileAvailable: doc.file_available))
-                if Task.isCancelled || repo.tokens.refreshOwner()?.generation != owner || LocalPHI.documentsGeneration != generation { return }
+                if Task.isCancelled || repo.tokens.formEpoch() != owner { return }
+                // The app locked meanwhile, so a file written for this preview is gone: read it again.
+                guard LocalPHI.documentsGeneration == generation else { retry += 1; return }
                 state = classified
             case .fetchFailed, .unsupported:
                 state = .failed
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+            if case .unsupported(.some) = state { retry += 1 } // The lock deleted the file.
         }
         // The full-screen page stands over this card: keep what it shows.
         .onDisappear { if !fullScreen { state = .loading } }

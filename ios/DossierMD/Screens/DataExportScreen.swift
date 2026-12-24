@@ -141,10 +141,11 @@ private struct DataPortabilityCard: View {
     @State private var message: String?
     // Gate the export: the archive is the DECRYPTED health data of EVERYONE in this family
     // (including relatives) leaving the encryption boundary.
-    @State private var exportAck = false
+    // Asked again after a lock, which clears the passphrase: a protected export must not turn into a plain one.
+    @UntilLock private var exportAck = false
     // Optional archive passphrase (Argon2id + AES-256-GCM outer wrapper). Blank = plain ZIP.
-    @State private var exportPassphrase = ""
-    @State private var importPassphrase = ""
+    @UntilLock private var exportPassphrase = ""
+    @UntilLock private var importPassphrase = ""
     @State private var importPickerOpen = false
     // The picked archive's bytes, kept so "Import anyway" can retry the SAME file with
     // force=true once the duplicate-import prompt is confirmed.
@@ -155,7 +156,8 @@ private struct DataPortabilityCard: View {
     // "Sync only on Wi-Fi" (Data & background settings). An archive/backup is built on the
     // server, so its size isn't knowable before the download — it always asks when it applies;
     // an import knows exactly how many bytes it is about to send.
-    @State private var pendingTransfer: PendingTransfer?
+    // The question goes at a lock with the passphrase and the acknowledgement it was asked with.
+    @UntilLock private var pendingTransfer: PendingTransfer? = nil
 
     var body: some View {
         let passTooShort = archivePassphraseTooShort(exportPassphrase)
@@ -511,11 +513,11 @@ func activeScene() -> UIWindowScene? {
 }
 
 /// What a share sheet can open over now, or nil while it has to wait: nothing is in front, or
-/// something is open. A sheet opened on another (the password prompt, "Use mobile data?") would go
-/// with it when that closes, unseen and with its file left behind.
+/// something is open, the app lock included. A sheet opened on another (the password prompt, "Use
+/// mobile data?") would go with it when that closes, unseen and with its file left behind.
 @MainActor
 func sharePresenter(over scene: UIWindowScene?) -> UIViewController? {
-    guard FileShareSheet.opening == nil,
+    guard !HiddenShell.hidden, FileShareSheet.opening == nil,
           let root = scene?.keyWindow?.rootViewController, root.presentedViewController == nil else { return nil }
     return root
 }
@@ -589,7 +591,7 @@ func presentFileShareSheet(url: URL, over root: UIViewController) {
 /// Present the system share sheet for text, or for a file its page keeps, over whatever is open now.
 @MainActor
 func presentShareSheet(_ item: Any, over scene: UIWindowScene?, excluding: [UIActivity.ActivityType] = []) {
-    guard var top = scene?.keyWindow?.rootViewController else { return }
+    guard !HiddenShell.hidden, var top = scene?.keyWindow?.rootViewController else { return }
     while let presented = top.presentedViewController { top = presented }
     let controller = FileShareSheet(activityItems: [item], applicationActivities: nil)
     controller.text = item as? String
