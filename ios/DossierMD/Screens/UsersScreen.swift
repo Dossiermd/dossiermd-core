@@ -104,7 +104,7 @@ struct UsersScreen: View {
             .id("\(session.me.id)|\(fid)|invite|\(inviteDraftRevision)")
         }
         .onChange(of: fid) { _, _ in inviteSubmit.clear(); inviting = false; lastInvitation = nil; inviteDraftRevision += 1 }
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             inviteSubmit.clear(); inviting = false; lastInvitation = nil; inviteDraftRevision += 1
         }
     }

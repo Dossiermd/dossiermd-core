@@ -2,10 +2,10 @@ import SwiftUI
 
 /// The ONE session-scoped home of every retained create attempt:
 /// switching person KEEPS an unresolved attempt — hidden while another person is shown, restored
-/// with the SAME key on return — and only the session boundary (sign-out, lock, account or family
-/// switch) erases it. Entries are keyed by the attempt owner's subject + endpoint (+ a row for
-/// per-row writes such as one regimen's earlier dose), inside one session generation and family
-/// (never the owner's userId, whose source differs between hosts); a session boundary or a change
+/// with the SAME key on return — and only the end of the login (or an account or family switch)
+/// erases it; an app lock does not. Entries are keyed by the attempt owner's subject + endpoint (+ a row for
+/// per-row writes such as one regimen's earlier dose), inside one login and family
+/// (never the owner's userId, whose source differs between hosts); the end of the login or a change
 /// of signed-in user or family ([adoptSession]) erases them all.
 ///
 /// Hosts bind their attempt here instead of `@State`:
@@ -26,11 +26,11 @@ import SwiftUI
 @MainActor final class CreateSubmitStore: ObservableObject {
     static let shared = CreateSubmitStore()
 
-    /// Keyed by session generation + family, then subject, endpoint and row ([slot]). The scope is
-    /// ONLY generation + family: hosts build an owner's userId from different sources (the vault
+    /// Keyed by login (`TokenStore.formEpoch`) + family, then subject, endpoint and row ([slot]). The scope is
+    /// ONLY login + family: hosts build an owner's userId from different sources (the vault
     /// scope, which can be absent and appear mid-session, or the session's user), so a userId never
-    /// selects or erases an entry. An entry of another generation or family is simply never read;
-    /// entries are erased only at the session boundary ([TokenStore.sessionBoundaryChanged]) or when
+    /// selects or erases an entry. An entry of another login or family is simply never read;
+    /// entries are erased only when the login ends ([TokenStore.formBoundaryChanged]) or when
     /// the signed-in user or family changes ([adoptSession]) — never on a mismatch seen by a read or
     /// a write.
     @Published private var entries: [String: CreateSubmit] = [:]
@@ -40,8 +40,8 @@ import SwiftUI
 
     init(observeSessionBoundary: Bool = true) {
         guard observeSessionBoundary else { return }
-        // Every TokenStore posts this at a session boundary (sign-out, lock, refused refresh).
-        boundary = TokenStore.onSessionBoundary { [weak self] in self?.clearAll() }
+        // Every TokenStore posts this when a login starts or ends (sign-out, refused refresh), not at a lock.
+        boundary = TokenStore.onFormBoundary { [weak self] in self?.clearAll() }
     }
 
     deinit { if let boundary { NotificationCenter.default.removeObserver(boundary) } }
@@ -118,7 +118,7 @@ import SwiftUI
 
     /// The ONE place a signed-in user or family change erases every held attempt (MainViewModel's
     /// session adoption calls it for every signed-in session). An iOS family switch does not move the
-    /// session generation, so without this a family's attempts would outlive the switch.
+    /// form epoch, so without this a family's attempts would outlive the switch.
     /// TWIN: Android rememberCreateFormWrite/CreateFormMemory keyed by family; web useFormWrite
     /// sameSessionScope.
     func adoptSession(userId: String, familyId: String) {
@@ -127,7 +127,7 @@ import SwiftUI
         session = next
     }
 
-    /// The session boundary: nothing hidden survives it.
+    /// The end of the login: nothing hidden survives it.
     func clearAll() {
         entries = [:]
         session = nil

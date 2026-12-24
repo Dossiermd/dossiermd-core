@@ -18,6 +18,7 @@ func labNumber(_ raw: String) -> Double? {
 // Twin: Android ui/PersistedLabPanelDialog.kt labPanelWriteError and FormWriteState's deadline copy.
 func labPanelWriteError(_ error: Error, _ fallback: String) -> String {
     if error is CancellationError || (error as? URLError)?.code == .timedOut { return UNCONFIRMED_WRITE_MESSAGE }
+    if isAppLocked(error) { return APP_LOCKED_WRITE_MESSAGE }
     if OfflinePolicy.isTransportFailure(error) { return OFFLINE_WRITE_MESSAGE }
     if let api = error as? ApiError, OfflinePolicy.isApiRejection(api, statusCodes: Set(400...499)) {
         guard let detail = serverDetail(api.body) else { return fallback }
@@ -1457,7 +1458,7 @@ struct AddLabPanelDialog: View {
         // Handled as posted when on main, not re-queued: the same post clears CreateSubmitStore,
         // which this form observes, and the re-render that follows resubscribed and dropped a
         // queued delivery (the form stayed open with the old entries).
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo?.tokens)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo?.tokens)) { _ in
             let close = { resetCreateFields(); isPresented?.wrappedValue = false }
             if Thread.isMainThread { close() } else { DispatchQueue.main.async(execute: close) }
         }

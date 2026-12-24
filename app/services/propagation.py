@@ -33,19 +33,13 @@ from app.models.share import SharedRecord
 from app.security.principal import Principal
 from app.services.family_tree import assemble_connected_tree
 from app.services.feature_flags import PolicyAction, PolicyActor, evaluate_target_policy
+from app.services.first_read import get_or_create_row
 from app.services.private_egress import SourceRef, lock_source_egress_families, sources_eligible
 from app.services.sharing import share_record
 
 
 async def get_or_create_policy(session: AsyncSession, family_id: uuid.UUID) -> SharingPolicy:
-    policy = (
-        await session.execute(select(SharingPolicy).where(SharingPolicy.family_id == family_id))
-    ).scalar_one_or_none()
-    if policy is None:  # units created before policies existed
-        policy = SharingPolicy(family_id=family_id)
-        session.add(policy)
-        await session.flush()
-    return policy
+    return await get_or_create_row(session, SharingPolicy, "family_id", family_id=family_id)
 
 
 async def _connected_units(session: AsyncSession, family_id: uuid.UUID) -> set[uuid.UUID]:

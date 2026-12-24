@@ -971,13 +971,14 @@ struct DeleteRow: View {
 /// when it appears and whenever it changes. Twin of Android WriteError.kt (`liveRegion = Polite`).
 struct WriteErrorText: View {
     let message: String
+    @Environment(\.overAppLock) private var overLock
 
     var body: some View {
         Text(message)
             .font(.footnote)
             .foregroundStyle(Color.brandDestructive)
-            .onAppear { AccessibilityNotification.Announcement(message).post() }
-            .onChange(of: message) { _, new in AccessibilityNotification.Announcement(new).post() }
+            .onAppear { announce(message, overLock: overLock) }
+            .onChange(of: message) { _, new in announce(new, overLock: overLock) }
     }
 }
 

@@ -343,7 +343,7 @@ func passwordWriteOutcomeUnknown(_ error: Error) -> Bool {
 func passwordWriteFailure(_ error: Error, _ fallback: String) -> String {
     if let refusal = error as? LocalWriteRefusal { return refusal.message }
     if passwordWriteOutcomeUnknown(error) { return UNCONFIRMED_WRITE_MESSAGE }
-    if error is KnownOfflineError { return OFFLINE_WRITE_MESSAGE }
+    if error is KnownOfflineError { return isAppLocked(error) ? APP_LOCKED_WRITE_MESSAGE : OFFLINE_WRITE_MESSAGE }
     if let denied = policyDeniedMessage((error as? ApiError)?.detail) { return denied }
     return fallback
 }
