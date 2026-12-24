@@ -134,13 +134,7 @@ async def test_lab_values_are_canonical_and_children_change_revision(client):
     from app.services.lab import decrypt_result
 
     async with db.SessionLocal() as session:
-        row = (
-            await session.execute(
-                select(LabResult).where(
-                    LabResult.panel_id == UUID(original["id"]), LabResult.analyte == "zero"
-                )
-            )
-        ).scalar_one()
+        row = await session.get_one(LabResult, UUID(by["zero"]["id"]))
         async with open_family_cipher(
             session, UUID(ctx[1]), Principal.worker("test"), reason="synthetic test edit"
         ) as cipher:
@@ -435,13 +429,8 @@ async def test_legacy_regimen_food_and_lab_flags_match_live_reads(client):
     panel = await _create(client, ctx, "lab_panel")
     async with db.SessionLocal() as session:
         supp = await session.get(Supplement, UUID(regimen["id"]))
-        result = (
-            await session.execute(
-                select(LabResult).where(
-                    LabResult.panel_id == UUID(panel["id"]), LabResult.analyte == "hep_c_ab"
-                )
-            )
-        ).scalar_one()
+        (result_id,) = [r["id"] for r in panel["results"] if r["analyte"] == "hep_c_ab"]
+        result = await session.get_one(LabResult, UUID(result_id))
         async with open_family_cipher(
             session, UUID(ctx[1]), Principal.worker("test"), reason="synthetic legacy fixture"
         ) as cipher:
