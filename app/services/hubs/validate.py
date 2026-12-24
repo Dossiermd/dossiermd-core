@@ -125,11 +125,9 @@ def _tile_error(tile: Any, owned: set[uuid.UUID], analytes: set[str]) -> str | N
     return None
 
 
-def _uncatalogued_analytes(tile: Any) -> set[str]:
+def tile_analytes(tile: Any) -> set[str]:
     keys = {ref.key for ref in series_refs(tile) if ref.domain == "lab"}
-    if tile.kind == "lab_trend":
-        keys.add(tile.analyte)
-    return {k for k in keys if k not in lab_catalog.CATALOG and k not in TEMPLATE_ANALYTES}
+    return keys | {tile.analyte} if tile.kind == "lab_trend" else keys
 
 
 async def tile_ref_errors(
@@ -155,7 +153,8 @@ async def tile_ref_errors(
             ).scalars()
         )
     analytes: set[str] = set()
-    for key in {k for t in tiles for k in _uncatalogued_analytes(t)}:
+    named = {key for t in tiles for key in tile_analytes(t)}
+    for key in named - lab_catalog.CATALOG.keys() - TEMPLATE_ANALYTES:
         # The column holds a blind index of the name.
         stored = (
             index_values_with_cipher(cipher, "analyte", key)

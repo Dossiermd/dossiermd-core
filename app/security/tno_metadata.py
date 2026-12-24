@@ -33,6 +33,7 @@ from app.models.family import FamilyMember
 from app.models.family_key import FamilyKey
 from app.security.envelope import (
     FamilyCipher,
+    LockedPrivateEpochError,
     PrivateSlotUnavailableError,
 )
 from app.security.grant_context import (
@@ -271,7 +272,7 @@ def hydrate_document_names_with_cipher(cipher: FamilyCipher, doc: Document) -> N
 def hydrate_documents_with_cipher(cipher: FamilyCipher, docs: Iterable[Document]) -> None:
     """Restore each file's name in memory; one this reader can't open keeps its stand-in."""
     for doc in docs:
-        with contextlib.suppress(PrivateSlotUnavailableError, KeyError):
+        with contextlib.suppress(PrivateSlotUnavailableError, LockedPrivateEpochError, KeyError):
             hydrate_document_names_with_cipher(cipher, doc)
 
 

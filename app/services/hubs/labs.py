@@ -20,7 +20,11 @@ from app.schemas.hubs import (
     TileDetail,
     TileResult,
 )
-from app.security.envelope import FamilyCipher, PrivateSlotUnavailableError
+from app.security.envelope import (
+    FamilyCipher,
+    LockedPrivateEpochError,
+    PrivateSlotUnavailableError,
+)
 from app.security.tno_metadata import index_values_with_cipher
 from app.services import lab_catalog
 from app.services.history_pages import DerivedHistoryTooLarge, preflight_rows
@@ -73,7 +77,7 @@ async def analyte_names(
     for row in rows:
         try:
             data = decrypt_result(cipher, row, hydrate_orm=False)
-        except PrivateSlotUnavailableError:
+        except (PrivateSlotUnavailableError, LockedPrivateEpochError):
             continue
         names[row.analyte] = str(data.get("analyte") or row.analyte)
     return names
@@ -126,6 +130,8 @@ async def lab_rows(
     for r in rows:
         try:
             out.append((r, decrypt_result(ctx.cipher, r)))
+        except LockedPrivateEpochError:
+            continue
         except PrivateSlotUnavailableError:
             if ctx.cipher._dk_private is not None:
                 raise
