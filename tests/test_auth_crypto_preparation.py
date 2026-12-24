@@ -4,7 +4,6 @@ import pytest
 
 from app import db
 from app.api import auth
-from tests.account_acceptance import valid_acceptance
 from tests.test_assistant import _auth, _ctx
 
 pytestmark = pytest.mark.security_foundation

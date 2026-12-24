@@ -1800,7 +1800,6 @@ def test_measurement_reference_sealed_input_amendment():
         ("POST", "/auth/login"),
         ("POST", "/auth/recover-account"),
         ("POST", "/auth/change-password"),
-        ("POST", "/capabilities/reset/confirm"),
         ("POST", "/inbound/confirm-sender"),
         ("GET", "/shared/report/{token}"),
         ("GET", "/shared/report/{token}/meta"),

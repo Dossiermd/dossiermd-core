@@ -307,9 +307,7 @@ async def test_real_redis_owner_aliases_are_one_use(real_auth_redis):
     assert await consume_signin_authority(real_auth_redis, token=token) is None
 
 
-async def test_reauth_owner_grant_is_session_bound_and_still_checks_password(
-    client, mail, monkeypatch
-):
+async def test_reauth_owner_grant_is_session_bound_and_still_checks_password(client, mail):
     tokens = await _register(client, EMAIL)
     headers = {"Authorization": f"Bearer {tokens['access_token']}"}
     proof = await exchanged(
@@ -319,23 +317,11 @@ async def test_reauth_owner_grant_is_session_bound_and_still_checks_password(
 
     user = await account()
     other = {"Authorization": "Bearer " + await issue_access(user.id)}
-    body = {
-        "current_password": PASSWORD,
-        "new_password": "a different password phrase for testing",
-        **proof,
-    }
-    wrong_session = await client.post("/auth/change-password", headers=other, json=body)
+    body = {"current_password": PASSWORD, **proof}
+    wrong_session = await client.post("/auth/2fa/setup", headers=other, json=body)
     assert wrong_session.status_code == 400, wrong_session.text
-    from app.api import auth
-
-    with monkeypatch.context() as patch:
-        patch.setattr(
-            auth,
-            "auth_admit",
-            AsyncMock(side_effect=AssertionError("owner reauth used ordinary lane")),
-        )
-        changed = await client.post("/auth/change-password", headers=headers, json=body)
-    assert changed.status_code == 200, changed.text
+    begun = await client.post("/auth/2fa/setup", headers=headers, json=body)
+    assert begun.status_code == 200, begun.text
 
 
 async def test_owner_finish_store_loss_returns_no_session(client, mail, monkeypatch):
@@ -693,9 +679,7 @@ async def test_exchange_lost_write_reply_publishes_no_grant_and_never_resurrects
     assert replay.status_code == 404 and replay.json() == UNAVAILABLE
 
 
-async def test_owner_reauth_requires_enrolled_factor_even_on_password_only_legacy_write(
-    client, mail
-):
+async def test_owner_reauth_requires_the_enrolled_factor(client, mail):
     from app.security import totp
 
     tokens = await _register(client, EMAIL)
@@ -708,13 +692,7 @@ async def test_owner_reauth_requires_enrolled_factor_even_on_password_only_legac
         client, (await issued(client, mail))[0], stage="reauth", headers=headers
     )
     response = await client.post(
-        "/auth/change-password",
-        headers=headers,
-        json={
-            "current_password": PASSWORD,
-            "new_password": "another good password phrase",
-            **proof,
-        },
+        "/auth/2fa/setup", headers=headers, json={"current_password": PASSWORD, **proof}
     )
     assert response.status_code == 400, response.text
     assert "two-factor" in response.text
@@ -1069,7 +1047,6 @@ async def test_closing_or_claiming_keeps_the_password_proof_under_protection(
             object(),
             current,
             request=object(),
-            password=None,
             totp_code=None,
             purpose="close_account",
             redis=object(),

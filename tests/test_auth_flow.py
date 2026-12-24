@@ -373,4 +373,3 @@ async def test_change_email_rejects_wrong_password_and_taken_address(client):
     # A wrong-password / taken attempt must NOT have changed the address.
     me = (await client.get("/me", headers=_auth(token))).json()
     assert me["email"] == "acct1@example.com"
-

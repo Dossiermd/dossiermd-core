@@ -435,25 +435,25 @@ async def test_only_exact_inbound_webhook_path_is_exempt(root_path):
 
 
 @pytest.mark.parametrize("content_type", ["application/json", "multipart/form-data; boundary=x"])
-async def test_chunked_login_rejected_before_password_verification(
-    client, monkeypatch, content_type
-):
-    verify = AsyncMock(side_effect=AssertionError("login handler ran"))
-    monkeypatch.setattr("app.api.auth.verify_password_async", verify)
+async def test_chunked_login_rejected_before_the_sign_in_starts(client, monkeypatch, content_type):
+    admit = AsyncMock(side_effect=AssertionError("login handler ran"))
+    monkeypatch.setattr("app.api.opaque_auth.auth_admit", admit)
     # The refusal names the cap in whole KiB, so the lowered cap is a whole KiB too.
     monkeypatch.setattr(main, "_AUTH_BODY_MAX_BYTES", 1024)
     chunks_read = []
 
     async def chunks():
         for index, body in enumerate(
-            [b'{"email":"cap@example.com","password":"test"}' + b" " * 1024, b" "]
+            [b'{"email":"cap@example.com","ke1":"test"}' + b" " * 1024, b" "]
         ):
             chunks_read.append(index)
             yield body
 
     origin = get_settings().cors_origins[0]
     response = await client.post(
-        "/auth/login", content=chunks(), headers={"content-type": content_type, "origin": origin}
+        "/auth/opaque/login/start",
+        content=chunks(),
+        headers={"content-type": content_type, "origin": origin},
     )
     assert response.status_code == 413
     assert response.json() == {
@@ -463,7 +463,7 @@ async def test_chunked_login_rejected_before_password_verification(
     assert response.headers["access-control-allow-origin"] == origin
     assert response.headers["x-content-type-options"] == "nosniff"
     assert chunks_read == [0]
-    verify.assert_not_called()
+    admit.assert_not_called()
 
 
 async def test_authenticated_chunked_write_rejected_before_record_creation(client, monkeypatch):

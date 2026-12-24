@@ -99,6 +99,41 @@ async def _issued(session, invitation=None):
     return invitation, issued
 
 
+def _bind_login(issued) -> None:
+    """Bind a new login's id into the challenge, as the invitation start does."""
+    binding = {k: v for k, v in issued.challenge.payload.items() if k != "credential_commitment"}
+    binding["opaque_user_id"] = str(uuid.uuid4())
+    issued.challenge.payload = {
+        **binding,
+        "credential_commitment": credential_commitment(issued.challenge.id, binding, PASSWORD),
+    }
+
+
+def _start_body() -> dict:
+    from app.security.opaque import b64u_encode, oprf_blind
+
+    return {
+        "kind": "join",
+        "blinded_element": b64u_encode(oprf_blind(PASSWORD)[1]),
+        "ceremony_secret": "A" * 43,
+        "display_name": "Recipient",
+        "country": "GB",
+        "acceptance": valid_acceptance(),
+    }
+
+
+async def _finish_body() -> dict:
+    from tests.test_tno_account_support import device_credential
+
+    login = await device_credential(PASSWORD, email="recipient@example.com", user_id=uuid.uuid4())
+    return {
+        "challenge_id": str(uuid.uuid4()),
+        "code": "123456",
+        "ceremony_secret": "A" * 43,
+        **login["body"],
+    }
+
+
 def _check(issued, invitation, **over):
     values = {"password": PASSWORD, "user": None, "code": issued.code, "proof_token": None}
     values.update(over)
@@ -734,19 +769,18 @@ async def test_suspension_after_proof_check_refuses_final_consumption(
     import app.db as db
 
     proof = await _start(client, mail, invite_case)
-    original = auth._invitation_kdf
+    original = auth._finish_proved_invitation
 
-    async def suspend_after_kdf(*args, **kwargs):
-        result = await original(*args, **kwargs)
+    async def suspended(*args, **kwargs):
         async with db.SessionLocal() as session:
             invitation = await session.get(Invitation, invite_case["invite_id"])
             inviter = await session.get(User, invitation.invited_by_user_id)
             inviter.is_active = False
             inviter.token_version += 1
             await session.commit()
-        return result
+        return await original(*args, **kwargs)
 
-    monkeypatch.setattr(auth, "_invitation_kdf", suspend_after_kdf)
+    monkeypatch.setattr(auth, "_finish_proved_invitation", suspended)
     response = await _verify(client, invite_case, proof)
     assert response.status_code == 400, response.text
     assert response.json()["detail"]["code"] == "invitation_unavailable"
@@ -767,6 +801,7 @@ async def test_sender_token_never_creates_login_claim_or_phrase(
     client, mail, invite_case, monkeypatch
 ):
     import app.api.auth as auth
+    import app.api.opaque_auth as opaque_auth
     import app.db as db
     from app.models.family import FamilyMember
 
@@ -780,8 +815,9 @@ async def test_sender_token_never_creates_login_claim_or_phrase(
     def forbidden(*a, **kw):
         pytest.fail("wrong proof reached credential or domain work")
 
-    for name in ("_invitation_kdf", "prepare_move_out", "apply_acceptance"):
+    for name in ("_invitation_kdf", "apply_acceptance"):
         monkeypatch.setattr(auth, name, forbidden)
+    monkeypatch.setattr(opaque_auth, "prepare_move_out", forbidden)
     wrong = "000000" if proof["code"] != "000000" else "111111"
     refused = await _verify(client, case, {**proof, "code": wrong})
     assert refused.status_code == 400, refused.text
@@ -791,8 +827,12 @@ async def test_sender_token_never_creates_login_claim_or_phrase(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("invite_case", ["join", "graduation"], indirect=True)
-@pytest.mark.parametrize("link", [False, True])
+@pytest.mark.parametrize(
+    "invite_case,link",
+    # A graduation's key stays in the tab that opened its invitation, never in the mailed link.
+    [("join", False), ("join", True), ("graduation", False)],
+    indirect=["invite_case"],
+)
 async def test_proof_completes_once_after_password_and_commit(client, mail, invite_case, link):
     import app.db as db
     from app.models.family_key import FamilyKey
@@ -851,6 +891,7 @@ async def test_start_known_account_is_uniform_without_credential_effects(
     from sqlalchemy import event
 
     import app.api.auth as auth
+    import app.api.opaque_auth as opaque_auth
     import app.db as db
 
     case = invite_case
@@ -861,16 +902,9 @@ async def test_start_known_account_is_uniform_without_credential_effects(
     def forbidden(*a, **kw):
         pytest.fail("starter performed a credential or domain effect")
 
-    for name in (
-        "hash_password_async",
-        "hash_password",
-        "run_kdf",
-        "_invitation_kdf",
-        "prepare_move_out",
-        "_issue_session",
-        "apply_acceptance",
-    ):
+    for name in ("run_kdf", "_invitation_kdf", "_issue_session", "apply_acceptance"):
         monkeypatch.setattr(auth, name, forbidden)
+    monkeypatch.setattr(opaque_auth, "prepare_move_out", forbidden)
     queries = []
     engine = db.SessionLocal.kw["bind"]
 
@@ -1097,20 +1131,16 @@ async def test_five_http_misses_persist_and_resend_supersedes(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("flow", ["join", "graduation", "existing"])
+@pytest.mark.parametrize(
+    "invite_case,flow",
+    [("join", "new login"), ("graduation", "new login"), ("join", "existing")],
+    indirect=["invite_case"],
+)
 async def test_mail_budget_denied_resend_preserves_delivered_code(client, mail, invite_case, flow):
     import app.db as db
 
     case = invite_case
-    if flow == "graduation":
-        async with db.SessionLocal() as session:
-            invitation = await session.get(Invitation, case["invite_id"])
-            invitation.kind = "graduation"
-            invitation.moveout_connect = False
-            await session.commit()
-        path, body, headers = "/auth/register-and-graduate", case["body"], {}
-        headers = await _offer(client, case)
-    elif flow == "existing":
+    if flow == "existing":
         async with db.SessionLocal() as session:
             user = await _user(session)
             await session.commit()
@@ -1194,10 +1224,10 @@ async def test_code_survives_a_new_code_that_was_not_sent(client, mail, invite_c
     assert again.status_code == 202, again.text
     await mail.flush()
     retry = {**proof, "challenge_id": again.json()["challenge_id"]}
-    # The code proves the inbox only: the newest start's password still decides.
+    # The code proves the inbox only: the newest start's ceremony still decides.
     refused = await _verify(client, invite_case, retry)
     assert refused.status_code == 400
-    assert refused.json()["detail"]["code"] == "password_mismatch"
+    assert refused.json()["detail"]["code"] == "ceremony_mismatch"
     done = await _verify(client, invite_case, {**retry, "password": password})
     assert done.status_code == 201, done.text
 
@@ -1316,6 +1346,7 @@ async def test_admission_stops_at_its_actual_stage(
     client, mail, invite_case, mode, stage, monkeypatch
 ):
     import app.api.auth as auth
+    import app.api.opaque_auth as opaque_auth
     from app.services import ratelimit
     from app.services.cost_admission import admit_anonymous
 
@@ -1344,12 +1375,16 @@ async def test_admission_stops_at_its_actual_stage(
     monkeypatch.setattr(auth, "_invitation_kdf", forbidden)
     monkeypatch.setattr(ip, "issue_invite_challenge", forbidden)
     if stage in ("network", "global"):
-        monkeypatch.setattr(auth, "get_valid_invitation_by_hash", forbidden)
+        monkeypatch.setattr(opaque_auth, "get_valid_invitation_by_hash", forbidden)
     response = await client.post(
         "/auth/invitations/verify" if stage == "verify" else invite_case["path"],
         json=proof if stage == "verify" else invite_case["body"],
         headers=offer,
     )
+    if stage == "start":
+        # The invitation's own limit never tells: the reply is an unavailable invitation's.
+        assert response.status_code == 202, response.text
+        return
     assert response.status_code == (503 if stage == "global" else 429), response.text
     assert "Retry-After" in response.headers
 
@@ -1360,9 +1395,8 @@ async def test_admission_stops_at_its_actual_stage(
     "path",
     [
         "/capabilities/invite/preview",
-        "/auth/register-and-accept",
-        "/auth/register-and-graduate",
-        "/auth/invitations/verify",
+        "/auth/opaque/invitations/start",
+        "/auth/opaque/invitations/finish",
     ],
 )
 async def test_anonymous_invitation_network_charge_precedes_global_once(
@@ -1389,20 +1423,11 @@ async def test_anonymous_invitation_network_charge_precedes_global_once(
         assert response.status_code == 404, response.text
         assert response.json() == UNAVAILABLE
     else:
-        body = {
-            "password": PASSWORD,
-            "display_name": "Recipient",
-            "country": "GB",
-            "acceptance": valid_acceptance(),
-        }
-        if path.endswith("/verify"):
-            body = {
-                "challenge_id": str(uuid.uuid4()),
-                "password": PASSWORD,
-                "code": "123456",
-            }
-        response = await client.post(path, json=body, headers=headers)
-        assert response.status_code == (400 if path.endswith("/verify") else 202), response.text
+        finish = path.endswith("/finish")
+        response = await client.post(
+            path, json=await _finish_body() if finish else _start_body(), headers=headers
+        )
+        assert response.status_code == (400 if finish else 202), response.text
     keys = [args[0] for _, _, args in store.calls]
     if mode == "unverified_proxy":
         assert keys == ["rl:anonymous:global:v1"]
@@ -1414,9 +1439,8 @@ async def test_anonymous_invitation_network_charge_precedes_global_once(
     assert all("203.0.113.7" not in key and "127.0.0.1" not in key for key in keys)
     purposes = {
         "/capabilities/invite/preview": "invitation_lookup",
-        "/auth/register-and-accept": "register_accept",
-        "/auth/register-and-graduate": "register_graduate",
-        "/auth/invitations/verify": "invitation_verify",
+        "/auth/opaque/invitations/start": "register",
+        "/auth/opaque/invitations/finish": "invitation_verify",
     }
     if mode == "unverified_proxy":
         assert not memory_auth_policy.counters
@@ -1672,7 +1696,7 @@ async def test_success_records_actual_size_and_admission_decisions(
         assert response.status_code == 201, response.text
     finally:
         regression_node.reset(token)
-    operation = OperationKey("POST", "/auth/invitations/verify")
+    operation = OperationKey("POST", "/auth/opaque/invitations/finish")
     expected = {
         "body-limit",
         "decoded-limit",
@@ -1897,26 +1921,28 @@ async def test_authenticated_old_proof_refuses_changed_current_identity(
         assert (await session.get(EmailChallenge, uuid.UUID(proof["challenge_id"]))).attempts == 1
 
 
-def test_verification_schema_has_no_retired_raw_fields():
-    """The raw body offer and link proof are gone from the contract (the route
-    refuses their presence with 410); an emailed code still needs its challenge."""
+async def test_verification_schema_has_no_retired_raw_fields():
+    """The raw body offer, the link proof and the password are gone from the contract; an
+    emailed code still needs its challenge."""
     from pydantic import ValidationError
 
-    from app.schemas import InvitationVerifyRequest
+    from app.api.opaque_auth import OpaqueInviteFinishIn
 
-    assert not {"invite_token", "proof_token"} & set(InvitationVerifyRequest.model_fields)
+    fields = set(OpaqueInviteFinishIn.model_fields)
+    assert not {"invite_token", "proof_token", "password"} & fields
     with pytest.raises(ValidationError, match="challenge_id is required"):
-        InvitationVerifyRequest.model_validate({"password": PASSWORD, "code": "123456"})
+        OpaqueInviteFinishIn.model_validate({**await _finish_body(), "challenge_id": None})
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("link", [False, True])
-async def test_invitation_password_mismatch_copy_requires_valid_inbox_proof(db_session, link):
+async def test_invitation_ceremony_mismatch_copy_requires_valid_inbox_proof(db_session, link):
     from fastapi import HTTPException
 
     from app.api.auth import InviteProofInput, _check_registration_proof
 
     invitation, issued = await _issued(db_session)
+    _bind_login(issued)
     from app.services.share_link import hash_token
 
     # A link proof reaches this check only as an opened proof handle's stored hash.
@@ -1925,10 +1951,7 @@ async def test_invitation_password_mismatch_copy_requires_valid_inbox_proof(db_s
     with pytest.raises(HTTPException) as refusal:
         await _check_registration_proof(db_session, invitation, req, PASSWORD + " wrong")
     assert refusal.value.status_code == 400
-    assert refusal.value.detail == {
-        "code": "password_mismatch",
-        "message": "That password doesn't match this invitation. Check it, or start again to get a new code.",
-    }
+    assert refusal.value.detail["code"] == "ceremony_mismatch"
     assert issued.challenge.attempts == 1
     assert issued.challenge.consumed_at is None
     bad = {"proof_hash": hash_token("wrong-link")} if link else {"code": "wrong-code"}
@@ -1947,7 +1970,7 @@ async def test_graduation_archive_cap_uses_bounded_invitation_copy(
 ):
     from contextlib import asynccontextmanager
 
-    import app.api.auth as auth_api
+    import app.api.opaque_auth as opaque_auth
     import app.db as db
     from app.models.family import Family
 
@@ -1964,7 +1987,7 @@ async def test_graduation_archive_cap_uses_bounded_invitation_copy(
         raise ValueError("archive is too large when decompressed")
         yield  # pragma: no cover -- context manager never produces a prepared archive
 
-    monkeypatch.setattr(auth_api, "prepare_move_out", too_large)
+    monkeypatch.setattr(opaque_auth, "prepare_move_out", too_large)
     response = await _verify(client, invite_case, proof)
     assert response.status_code == 413, response.text
     assert response.json()["detail"] == {
@@ -2257,63 +2280,24 @@ async def test_cli_expires_invite_proofs_in_committed_batches(client, monkeypatc
 
 
 @pytest.mark.parametrize("invite_case", ["join", "graduation"], indirect=True)
-async def test_invitation_final_password_checks_never_repeat_vendor_lookup(
+async def test_invitation_refuses_a_person_changed_after_the_proof_check(
     client, mail, invite_case, monkeypatch
-):
-    from app.api import auth
-    from app.services import password_screening
-
-    monkeypatch.setattr(get_settings(), "password_hibp_enabled", True)
-    monkeypatch.setattr(get_settings(), "deployment_kind", "self_hosted")
-    finalizing = False
-    lookups = []
-    original = auth._finish_proved_invitation
-
-    async def lookup(candidate):
-        assert not finalizing, "HIBP lookup ran inside final family/target locks"
-        lookups.append(True)
-        return False
-
-    async def finalize(*args, **kwargs):
-        nonlocal finalizing
-        finalizing = True
-        try:
-            return await original(*args, **kwargs)
-        finally:
-            finalizing = False
-
-    monkeypatch.setattr(password_screening, "lookup_pwned_password", lookup)
-    monkeypatch.setattr(auth, "_finish_proved_invitation", finalize)
-    proof = await _start(client, mail, invite_case)
-    response = await _verify(client, invite_case, proof)
-    assert response.status_code == 201, response.text
-    assert lookups
-
-
-@pytest.mark.parametrize("invite_case", ["join", "graduation"], indirect=True)
-@pytest.mark.parametrize("change", ["person", "password_policy"])
-async def test_invitation_refuses_changed_password_context_after_kdf(
-    client, mail, invite_case, monkeypatch, change
 ):
     import app.db as db
     from app.api import auth
     from app.models.family import FamilyMember
 
     proof = await _start(client, mail, invite_case)
-    original = auth._invitation_kdf
+    original = auth._finish_proved_invitation
 
     async def changed(*args, **kwargs):
-        result = await original(*args, **kwargs)
-        if change == "password_policy":
-            monkeypatch.setattr(get_settings(), "password_hibp_enabled", True)
-        else:
-            async with db.SessionLocal() as session:
-                person = await session.get(FamilyMember, invite_case["member_id"])
-                person.display_name = "Changed recipient"
-                await session.commit()
-        return result
+        async with db.SessionLocal() as session:
+            person = await session.get(FamilyMember, invite_case["member_id"])
+            person.birth_year = 1980
+            await session.commit()
+        return await original(*args, **kwargs)
 
-    monkeypatch.setattr(auth, "_invitation_kdf", changed)
+    monkeypatch.setattr(auth, "_finish_proved_invitation", changed)
     response = await _verify(client, invite_case, proof)
     assert response.status_code == 409, response.text
     async with db.SessionLocal() as session:

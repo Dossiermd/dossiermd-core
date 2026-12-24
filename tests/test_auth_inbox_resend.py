@@ -73,7 +73,7 @@ async def test_expired_mail_sends_fresh_reset_without_reviving_old_authority(
         next(m["text"] for m in mail.sent if "Reset your" in m["subject"]),
     )[1]
     done = await reset_password(client, fresh, "a replacement password safe for testing")
-    assert done.status_code == 204, done.text
+    assert done.status_code == 202, done.text
     if alias == "reset_token":
         assert old != fresh
         expired = await reset_password(client, old, PASSWORD)
@@ -161,7 +161,7 @@ async def test_a_signed_reset_token_without_its_stored_row_opens_nothing(client,
     refused = await reset_password(client, unrecorded, "replacement password phrase in tests")
     assert refused.status_code == 404, refused.text
     done = await reset_password(client, token, "replacement password phrase in tests")
-    assert done.status_code == 204, done.text
+    assert done.status_code == 202, done.text
 
 
 async def test_reset_and_signin_share_coalescing_but_inbox_has_its_own_pool(

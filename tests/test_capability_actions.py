@@ -967,53 +967,6 @@ async def test_sender_landing_confirms_nothing_and_confirm_is_once(client, store
 # --- email verification ------------------------------------------------------------------
 
 
-def _signup_body(email: str) -> dict:
-    from tests.account_acceptance import valid_acceptance
-
-    return {
-        "email": email,
-        "password": PASSWORD,
-        "display_name": "Ada",
-        "family_name": "Ada's",
-        "country": "GB",
-        "acceptance": valid_acceptance(),
-    }
-
-
-async def test_signup_link_handle_needs_the_signup_password_and_consumes_once(
-    client, store, mail, verification_on
-):
-    from app.models.email_challenge import EmailChallenge
-    from app.models.user import User
-
-    email = f"v-{uuid.uuid4().hex[:8]}@example.com"
-    assert (await client.post("/auth/register", json=_signup_body(email))).status_code == 202
-    await mail.flush()
-    raw = mail.last_link_token(email)
-    first = await open_handle(client, "verify_email", raw)
-    second = await open_handle(client, "verify_email", raw)
-    async with db.SessionLocal() as session:
-        ch = await session.scalar(select(EmailChallenge).where(EmailChallenge.email == email))
-        assert ch.consumed_at is None and ch.attempts == 0
-    missing = await client.post("/capabilities/verify_email/confirm", json={}, headers=_h(first))
-    assert missing.status_code == 400
-    assert missing.json()["detail"]["code"] == "password_required"
-    done = await client.post(
-        "/capabilities/verify_email/confirm", json={"password": PASSWORD}, headers=_h(first)
-    )
-    assert done.status_code == 200, done.text
-    assert done.json()["purpose"] == "signup" and done.json()["access_token"]
-    replay = await client.post(
-        "/capabilities/verify_email/confirm", json={"password": PASSWORD}, headers=_h(second)
-    )
-    assert replay.status_code == 404 and replay.json() == UNAVAILABLE
-    async with db.SessionLocal() as session:
-        count = await session.scalar(
-            select(func.count()).select_from(User).where(User.email == email)
-        )
-        assert count == 1
-
-
 async def test_invite_purpose_challenges_never_open_as_verification(
     client, store, mail, verification_on, monkeypatch
 ):
@@ -1407,20 +1360,17 @@ async def test_new_account_join_completes_from_proof_link_alone(client, mail, in
 
 
 def test_retired_body_fields_are_gone():
+    from app.api.opaque_auth import OpaqueInviteFinishIn, OpaqueInviteStartIn
     from app.schemas import (
         CapabilityInvitationAcceptRequest,
         InvitationAcceptStartRequest,
-        InvitationVerifyRequest,
-        RegisterAndAcceptRequest,
-        RegisterAndGraduateRequest,
         SigninLinkExchangeRequest,
     )
 
     assert "token" not in InvitationAcceptStartRequest.model_fields
-    assert "token" not in RegisterAndAcceptRequest.model_fields
-    assert "token" not in RegisterAndGraduateRequest.model_fields
+    assert "token" not in OpaqueInviteStartIn.model_fields
     assert "token" not in SigninLinkExchangeRequest.model_fields
-    assert {"invite_token", "proof_token"}.isdisjoint(InvitationVerifyRequest.model_fields)
+    assert {"invite_token", "proof_token"}.isdisjoint(OpaqueInviteFinishIn.model_fields)
     assert "proof_token" not in CapabilityInvitationAcceptRequest.model_fields
 
 
