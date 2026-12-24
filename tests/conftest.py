@@ -31,12 +31,6 @@ os.environ.setdefault("DM_ARCHIVE_IMPORT_ENABLED", "true")
 os.environ.setdefault("DM_EMAIL_VERIFICATION", "false")
 # DM_EXTENSIONS chooses the edition: empty (the default) runs the core alone; naming an
 # extension package runs the core with that extension.
-# Opt-in TNO test mode switch: defaults to current suite behaviour ("compat") so
-# existing legacy-KMS fixtures stay green; set DM_TEST_TNO_MODE=enforce to exercise suites
-# under strict Zero-Standing-Key enforcement.
-os.environ["DM_TNO_MODE"] = os.environ.get(
-    "DM_TEST_TNO_MODE", ""
-).strip().lower() or os.environ.get("DM_TNO_MODE", "enforce")
 
 import pytest
 import pytest_asyncio
@@ -548,32 +542,13 @@ def _functional_invitation_store(request: Request):
     return get_redis(request)
 
 
-OLDER_SIGN_IN = {
-    line
-    for line in (pathlib.Path(__file__).parent / "older_sign_in.txt").read_text().splitlines()
-    if line and not line.startswith("#")
-}
-
-
 @pytest.fixture(autouse=True)
-def _older_sign_in(request, monkeypatch):
-    """Put a test listed in older_sign_in.txt back on the older password mode."""
+def _fresh_devices():
     forget_devices()
-    file = request.path.relative_to(pathlib.Path(__file__).parent).as_posix()
-    name = getattr(request.node, "originalname", None) or request.node.name
-    if OLDER_SIGN_IN.isdisjoint({file, f"{file}::{name}"}):
-        return
-    from app.config import get_settings
-
-    monkeypatch.setenv("DM_TNO_MODE", "compat")
-    monkeypatch.setattr(get_settings(), "tno_mode", "compat")
 
 
 def _client_transport(**kwargs) -> ASGITransport:
-    from app.config import get_settings
-
-    enforced = get_settings().tno_mode == "enforce"
-    return (DeviceTransport if enforced else ASGITransport)(app=app, **kwargs)
+    return DeviceTransport(app=app, **kwargs)
 
 
 @contextlib.asynccontextmanager

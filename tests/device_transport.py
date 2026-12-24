@@ -174,15 +174,9 @@ async def provision_family_key(
 ) -> tuple[FamilyKey, str]:
     """Give a family a test wrote straight to the database its keys, held by a device of this
     test. Returns the key row and the recovery phrase."""
-    from app.config import get_settings
-    from app.security import boundary
     from app.security.locks import acquire_family_crypto_lock
     from app.security.rotation import build_tno_family_key
 
-    if get_settings().tno_mode != "enforce":
-        return await boundary.provision_family_key(
-            session, family_id, recovery_holder_user_id=recovery_holder_user_id, prepared=prepared
-        )
     owner_id = recovery_holder_user_id or uuid.uuid4()
     key, _, bundle, phrase = await build_tno_family_key(
         family_id,
