@@ -374,35 +374,29 @@ async def create_new_unit(
         passkey=reauth_passkey(req),
         passkey_factor=True,
     )
-    prepared_key: tuple[FamilyKey, str] | None = None
-    tno_member_key: FamilyMemberKey | None = None
-    target_family_id: uuid.UUID | None = None
-    if get_settings().tno_mode == "enforce":
-        if not current.user.pub_user_kem:
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT,
-                "client-held vault keys are required to create a unit in enforce mode",
-            )
-        target_family_id = uuid.uuid4()
-        tno_fk, tno_member_key, tno_bundle, tno_phrase = await build_tno_family_key(
-            target_family_id,
-            owner_user_id=current.user.id,
-            owner_pub_kem=bytes(current.user.pub_user_kem),
+    if not current.user.pub_user_kem:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "client-held vault keys are required to create a unit",
         )
-        tno_bundle.zeroize()
-        prepared_key = (tno_fk, tno_phrase)
+    target_family_id = uuid.uuid4()
+    tno_fk, tno_member_key, tno_bundle, tno_phrase = await build_tno_family_key(
+        target_family_id,
+        owner_user_id=current.user.id,
+        owner_pub_kem=bytes(current.user.pub_user_kem),
+    )
+    tno_bundle.zeroize()
     family, recovery_code = await create_unit(
         session,
         owner=current.user,
         name=req.name,
         is_personal=False,
         self_member_name=current.user.display_name,
-        prepared_key=prepared_key,
+        prepared_key=(tno_fk, tno_phrase),
         family_id=target_family_id,
     )
-    if tno_member_key is not None:
-        session.add(tno_member_key)
-        await session.flush()
+    session.add(tno_member_key)
+    await session.flush()
     # The factor proof is spent under the caller's credential lock, after the new family's
     # lock create_unit took (families before the users row), as reissue and leave do.
     current.user = await lock_credential_user(

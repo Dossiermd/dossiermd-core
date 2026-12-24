@@ -1004,8 +1004,7 @@ async def build_tno_family_key(
 ) -> tuple[FamilyKey, FamilyMemberKey | None, VaultKeyBundle, str]:
     """Construct a fresh ``tno_v3`` ``FamilyKey``, optional owner ``FamilyMemberKey``,
     in-memory ``VaultKeyBundle``, and recovery phrase for server-orchestrated family
-    creation paths (unit creation, move-out, erasure survivor reprovisioning) under
-    ``tno_mode == "enforce"``.
+    creation paths (unit creation, move-out, erasure survivor reprovisioning).
 
     Caller MUST zeroize the returned ``VaultKeyBundle`` once any immediate writes finish.
     """

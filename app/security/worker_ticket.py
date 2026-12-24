@@ -248,7 +248,6 @@ def worker_process_ticket_problem() -> str | None:
 
     None when all is well. Called once at worker start-up, after the first key-service sync.
     """
-    from app.config import get_settings
 
     if _service_backend():
         if WORKER_EPOCH_STORE._keyring:
@@ -257,8 +256,6 @@ def worker_process_ticket_problem() -> str | None:
             "worker epoch keys could not be fetched from the key service at start-up: no "
             "worker ticket can be opened until a sync succeeds (retried before each open)"
         )
-    if get_settings().tno_mode != "enforce":
-        return None
     return (
         "DM_KMS_BACKEND=local with a separate worker process: worker tickets are sealed to a "
         "key that exists only inside the api process, so this worker can open none of them "

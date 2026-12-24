@@ -48,7 +48,6 @@ from app.audit.log import (
     audit_entry_fields,
     sanitize_audit_fields,
 )
-from app.config import get_settings
 from app.db import RestoreGuardedSession
 from app.export.portable import (
     PreparedPortableImport,
@@ -443,21 +442,14 @@ async def move_out_member(
 
     # Remote archive/blob and key work was prepared before the final family lock.
     # The destination remains private until this same transaction commits.
-    dest_bundle: VaultKeyBundle | None = None
-    prepared_key: tuple[FamilyKey, str] | None = None
-    tno_member_key = None
-    if get_settings().tno_mode == "enforce":
-        if not user.pub_user_kem:
-            raise MoveOutError(
-                422, "zero-knowledge vault keys are required to create a unit in enforce mode"
-            )
-        tno_fk, tno_member_key, dest_bundle, tno_phrase = await build_tno_family_key(
-            prepared.wrapping.family_id,
-            owner_user_id=user.id,
-            owner_pub_kem=bytes(user.pub_user_kem),
-            recovery_phrase=prepared.wrapping.phrase,
-        )
-        prepared_key = (tno_fk, tno_phrase)
+    if not user.pub_user_kem:
+        raise MoveOutError(422, "zero-knowledge vault keys are required to create a unit")
+    tno_fk, tno_member_key, dest_bundle, tno_phrase = await build_tno_family_key(
+        prepared.wrapping.family_id,
+        owner_user_id=user.id,
+        owner_pub_kem=bytes(user.pub_user_kem),
+        recovery_phrase=prepared.wrapping.phrase,
+    )
     try:
         new_family, recovery_phrase = await create_unit(
             session,
@@ -467,16 +459,15 @@ async def move_out_member(
             name=user.display_name,
             is_personal=True,
             self_member_name=None,
-            prepared_key=prepared_key,
+            prepared_key=(tno_fk, tno_phrase),
             family_id=prepared.wrapping.family_id,
             prepared=prepared.wrapping,
             # The authorized departure's destination (the caller validated the move-out under
             # the final locks); the person arrives by relocation.
             purpose=UnitCreationPurpose.move_out,
         )
-        if tno_member_key is not None:
-            session.add(tno_member_key)
-            await session.flush()
+        session.add(tno_member_key)
+        await session.flush()
         try:
             # Relocation of the departing person's own record: seats and storage are
             # admitted on the destination, the daily new-person allowance is never spent.

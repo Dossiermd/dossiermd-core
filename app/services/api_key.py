@@ -156,18 +156,16 @@ async def mint_token(
         if custody == CUSTODY_TNO_V3:
             bundle = peek_vault_bundle_for_family(family_id)
             if bundle is None:
-                if settings.tno_mode == "enforce":
-                    raise vault_locked_exception()
-            else:
-                try:
-                    wrapped_dk = wrap_dk_for_pat(
-                        raw,
-                        family_id=family_id,
-                        dk_standard=bundle.dk_standard,
-                        priv_vault_seed=bundle.priv_vault_seed,
-                    )
-                finally:
-                    bundle.zeroize()
+                raise vault_locked_exception()
+            try:
+                wrapped_dk = wrap_dk_for_pat(
+                    raw,
+                    family_id=family_id,
+                    dk_standard=bundle.dk_standard,
+                    priv_vault_seed=bundle.priv_vault_seed,
+                )
+            finally:
+                bundle.zeroize()
     row = PersonalAccessToken(
         user_id=user_id,
         family_id=family_id,

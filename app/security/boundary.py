@@ -439,7 +439,7 @@ async def provision_demo_tno_family_key(
     owner_user_id: uuid.UUID,
 ) -> tuple[FamilyKey, str]:
     """Provision a ``CUSTODY_TNO_V3`` ``FamilyKey`` for a synthetic ``is_demo`` family with
-    zero KMS calls, so seeding a demo runs natively under ``DM_TNO_MODE=enforce``."""
+    zero KMS calls, so seeding a demo needs no key service."""
     bundle = deterministic_demo_vault_bundle(family_id, key_epoch=1)
     pv_kp = None
     pvp_kp = None
@@ -1178,13 +1178,12 @@ async def _acquire_family_cipher(
             if not cipher_ready and cipher is not None:
                 cipher.close()
     else:
-        if get_settings().tno_mode == "enforce":
-            from app.services.erasure.restore import require_recovery_lease
+        from app.services.erasure.restore import require_recovery_lease
 
-            try:
-                await require_recovery_lease(session)
-            except Exception as exc:
-                raise RuntimeError("legacy KMS unwrap refused while DM_TNO_MODE=enforce") from exc
+        try:
+            await require_recovery_lease(session)
+        except Exception as exc:
+            raise RuntimeError("legacy KMS unwrap refused outside a restore") from exc
         # Async so a REMOTE KMS doesn't stall the event loop on every boundary open;
         # LocalKMS's default implementation just calls the sync path, so it costs nothing.
         dek = await _unwrap_dek(row, family_id)

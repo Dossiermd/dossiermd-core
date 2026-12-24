@@ -301,7 +301,6 @@ async def approve(
     client = await session.get(McpClient, pending.client_pk)
     if client is None:
         raise HTTPException(404, "authorization request not found")
-    from app.config import get_settings
     from app.models.family_key import FamilyKey
     from app.security.boundary import CUSTODY_TNO_V3
     from app.security.capability_wrap import wrap_dk_for_mcp_code
@@ -323,7 +322,7 @@ async def approve(
     tno_bundle = None
     if fk is not None and fk.custody_mode == CUSTODY_TNO_V3:
         tno_bundle = peek_vault_bundle_for_family(family_id)
-        if tno_bundle is None and get_settings().tno_mode == "enforce":
+        if tno_bundle is None:
             raise vault_locked_exception()
 
     # What the consent page showed: the client's name beside the host this request redirects

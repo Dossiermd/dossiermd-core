@@ -43,7 +43,6 @@ from app.security.boundary import (
     CUSTODY_TNO_V3,
     open_public_family_cipher,
     prepared_recovery_wrap,
-    provision_family_key,
 )
 from app.security.locks import acquire_family_crypto_lock
 from app.services import claim_grants
@@ -283,7 +282,7 @@ async def _revoke_login_keys(
 def can_own_family(user: User) -> bool:
     """Whether this login's device could open a new family's keys. Under zero-standing-key
     custody one without a device key could not, and would own a family nobody can read."""
-    return get_settings().tno_mode != "enforce" or bool(user.pub_user_kem)
+    return bool(user.pub_user_kem)
 
 
 async def detach_login(
@@ -474,13 +473,13 @@ async def create_unit(
         await mark_rollups_current(session, family.id)
 
         if prepared_key is None:
-            if purpose is UnitCreationPurpose.demo_seed and settings.tno_mode == "enforce":
+            if purpose is UnitCreationPurpose.demo_seed:
                 from app.security.boundary import provision_demo_tno_family_key
 
                 key, recovery_code = await provision_demo_tno_family_key(
                     session, family.id, owner_user_id=owner.id
                 )
-            elif settings.tno_mode == "enforce":
+            else:
                 from app.security.rotation import build_tno_family_key
 
                 if not owner.pub_user_kem:
@@ -494,13 +493,6 @@ async def create_unit(
                 bundle.zeroize()
                 key.recovery_holder_user_id = owner.id if recovery_phrase_shown else None
                 session.add_all([key, member_key])
-            else:
-                key, recovery_code = await provision_family_key(
-                    session,
-                    family.id,
-                    recovery_holder_user_id=owner.id if recovery_phrase_shown else None,
-                    prepared=prepared,
-                )
         else:
             key, recovery_code = prepared_key
             key.recovery_holder_user_id = owner.id if recovery_phrase_shown else None
