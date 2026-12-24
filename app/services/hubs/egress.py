@@ -20,10 +20,16 @@ from app.models.schedule import CalendarEvent, EventStatus, EventType
 from app.models.supplement import Supplement
 from app.schemas.hubs import DroppedItem
 from app.security.envelope import FamilyCipher
+from app.security.tno_metadata import (
+    REDACTED_FILENAME,
+    hydrate_documents_with_cipher,
+    index_values_with_cipher,
+)
 from app.services.hubs.analysis import fallback_label
 from app.services.hubs.glance import public_event_filters
 from app.services.hubs.labs import analyte_label
 from app.services.hubs.screening import EVENT_TYPES, matches
+from app.services.hubs.validate import tile_analytes
 from app.services.private_egress import EgressPurpose, source_predicate
 from app.services.schedule import reminder_event_sql
 from app.services.supplement import decrypt_payload as decrypt_supplement
@@ -87,7 +93,7 @@ class SharePlan:
 class _Private:
     supplements: dict[str, tuple[str, str, bool]]  # id -> (name, kind, active)
     analytes: set[str]
-    documents: list[str]  # filenames linked to the hub's condition
+    documents: list[str | None]  # filenames linked to the hub's condition; None: can't be read
     events: list[tuple[str, datetime.date, EventStatus, EventType]]
 
 
@@ -98,6 +104,7 @@ async def _private_facts(
     member_id: uuid.UUID,
     record_id: uuid.UUID | None,
     *,
+    lab_keys: set[str],
     include_drop_names: bool,
     include_events: bool,
 ) -> _Private:
@@ -120,7 +127,7 @@ async def _private_facts(
         )
         for s in supps
     }
-    analytes = set(
+    private_labs = set(
         (
             await session.execute(
                 select(LabResult.analyte)
@@ -141,12 +148,18 @@ async def _private_facts(
             )
         ).scalars()
     )
-    documents: list[str] = []
+    # Matched through the index, so no private result is opened to know it is left out.
+    analytes = {
+        key
+        for key in lab_keys
+        if private_labs.intersection(index_values_with_cipher(cipher, "analyte", key))
+    }
+    documents: list[str | None] = []
     if record_id is not None:
-        documents = list(
+        docs = list(
             (
                 await session.execute(
-                    select(Document.filename)
+                    select(Document)
                     .join(RecordDocumentLink, RecordDocumentLink.document_id == Document.id)
                     .where(
                         Document.family_id == family_id,
@@ -156,6 +169,9 @@ async def _private_facts(
                 )
             ).scalars()
         )
+        if include_drop_names:
+            hydrate_documents_with_cipher(cipher, docs)
+        documents = [d.filename if d.filename != REDACTED_FILENAME else None for d in docs]
     events = []
     if include_events:
         rows = (
@@ -346,6 +362,7 @@ async def share_plan(
         family_id,
         member_id,
         record_id,
+        lab_keys={key for t in tiles for key in tile_analytes(t)},
         include_drop_names=include_drop_names,
         include_events=any(t.kind in ("appointments", "screening") for t in tiles),
     )

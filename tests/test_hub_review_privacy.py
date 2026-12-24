@@ -13,6 +13,7 @@ import pytest
 from pydantic import TypeAdapter
 from sqlalchemy import select
 
+import app.db as db
 from app.models.document import Document, DocumentType, RecordDocumentLink
 from app.models.schedule import CalendarEvent, EventType
 from app.schemas.hubs import HubWindow, Tile
@@ -651,3 +652,91 @@ async def test_a_shared_trigger_tile_never_carries_a_cycle_finding(client, monke
             )
         ).tiles[0]
     assert [f.feature for f in out.trigger_analysis.findings] == ["short_sleep"]
+
+
+@pytest.mark.asyncio
+async def test_a_private_lab_result_is_opened_only_where_the_page_shows_it(client, monkeypatch):
+    """Without the private key a page that shows the test asks for the key, instead of failing the
+    tile. A print of a page without it never opens the result, and one sealed to a key that is
+    gone is left out everywhere."""
+    from sqlalchemy import update
+
+    from app.models.lab import LabResult
+    from app.security.envelope import SLOT_PRIVATE, FamilyCipher
+    from tests.device_transport import DeviceTransport
+
+    token, fid, me = await ctx(client, "review-private-lab-key@example.com")
+    await enable_flag("hub_builder")
+    base = f"/families/{fid}"
+    for private, analyte, value in ((False, "hba1c", 5), (True, "hba1c", 6), (True, "secret", 7)):
+        made = await client.post(
+            f"{base}/lab-panels",
+            json={
+                "member_id": str(me),
+                "panel_type": "custom",
+                "panel_name": "Bloods",
+                "collected_on": (NOW - datetime.timedelta(days=2)).date().isoformat(),
+                "exclude_from_processing": private,
+                "results": [{"analyte": analyte, "value": value, "unit": "%"}],
+            },
+            headers=auth(token),
+        )
+        assert made.status_code == 201, made.text
+    record = await add_condition(client, token, fid, me, "Asthma")
+    note = {"id": "n", "kind": "note", "text": "Hello"}
+    trend = {"id": "t", "kind": "lab_trend", "analyte": "hba1c"}
+    noted = await make_hub(client, token, fid, me, [note], record_id=record)
+
+    def read(**body):
+        return client.post(f"{base}/members/{me}/hub-data", json=body, headers=auth(token))
+
+    opened = []
+    decrypt = FamilyCipher.decrypt
+
+    def observed(cipher, blob, *args, **kwargs):
+        opened.append(blob[1])
+        return decrypt(cipher, blob, *args, **kwargs)
+
+    grant = DeviceTransport._grant
+
+    def without_private_key(request, device, family_id):
+        held = device.bundle
+
+        def standard(family):
+            keys = held(family)
+            keys.dk_private = keys.priv_vault_private_seed = None
+            return keys
+
+        with monkeypatch.context() as patch:
+            patch.setattr(device, "bundle", standard)
+            return grant(request, device, family_id)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(DeviceTransport, "_grant", staticmethod(without_private_key))
+        patch.setattr(FamilyCipher, "decrypt", observed)
+        printed = await read(hub_id=noted["id"], egress=True)
+        assert printed.status_code == 200, printed.text
+        assert SLOT_PRIVATE not in opened
+        asked = await read(tiles=[trend])
+        assert asked.status_code == 428, asked.text
+        assert asked.json()["detail"]["code"] == "vault_private_key_required"
+    shown = (await read(tiles=[trend])).json()["tiles"][0]
+    assert {p["v"] for p in shown["series"]["series"][0]["points"]} == {5, 6}
+
+    async with db.SessionLocal() as session:
+        for row in await session.scalars(select(LabResult).where(LabResult.family_id == fid)):
+            blob = row.data_ciphertext
+            if blob[1] == SLOT_PRIVATE:
+                await session.execute(
+                    update(LabResult)
+                    .where(LabResult.id == row.id)
+                    .values(data_ciphertext=blob[:2] + (9).to_bytes(2, "big") + blob[4:])
+                )
+        await session.commit()
+    shown = (await read(tiles=[trend])).json()["tiles"][0]
+    assert [p["v"] for p in shown["series"]["series"][0]["points"]] == [5]
+    listed = await client.get(f"{base}/members/{me}/hub-series", headers=auth(token))
+    assert listed.status_code == 200, listed.text
+    assert [s["ref"]["key"] for s in listed.json()] == ["hba1c"]
+    preview = await client.get(f"{base}/hubs/{noted['id']}/share-preview", headers=auth(token))
+    assert preview.status_code == 200, preview.text

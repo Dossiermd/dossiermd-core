@@ -14,6 +14,7 @@ from app.models.lab import LabPanel, LabResult
 from app.models.supplement import SupplementSpan
 from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
+from app.security.tno_metadata import blind_if_strict
 from app.services.hubs.analysis import align_days, correlation_stats, strength_of
 from tests.hub_helpers import (
     accept_range,
@@ -55,12 +56,20 @@ async def seed_labs(fid, member_id, analyte, rows, *, private=False):
                     panel_id=panel.id,
                     family_id=fid,
                     member_id=member_id,
-                    analyte=analyte,
+                    analyte=blind_if_strict(cipher, "analyte", analyte),
                     collected_on=ago(days_ago),
                     data_ciphertext=b"",
                 )
                 result.data_ciphertext = cipher.encrypt_str(
-                    json.dumps({"value": value, "unit": unit, "ref_low": None, "ref_high": 6.5}),
+                    json.dumps(
+                        {
+                            "analyte": analyte,
+                            "value": value,
+                            "unit": unit,
+                            "ref_low": None,
+                            "ref_high": 6.5,
+                        }
+                    ),
                     context=result.aad_context("data_ciphertext"),
                 )
                 s.add_all([panel, result])
