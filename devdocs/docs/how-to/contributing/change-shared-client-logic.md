@@ -104,8 +104,7 @@ Name the twin, the platform that lags and what it needs. Then link the issue fro
 ## iOS twin tests
 
 The iOS test lane runs every XCTest in `DossierMDTests` on a macOS runner for a pull request that
-touches the iOS app. It does not block a merge until three full runs in a row show
-no random failure, so read its summary: it names any failure your change
+touches the iOS app, and it blocks a merge. Its summary names any failure your change
 added. If you have a Mac, running `xcodebuild test` before you push saves a round trip.
 
 ## Prefer one copy on the server

@@ -3,9 +3,9 @@ name: iOS tests
 # The iOS unit tests (DossierMDTests) on an installed iPhone simulator, with code coverage, called by
 # ci.yml as the `ios-tests` lane. The app build itself is ios.yml. `CI passed` requires both.
 #
-# The run fails on any failing test; its summary (scripts/ios_test_report.py) names failures that are not in
-# ios/known-test-failures.txt apart from the known ones, asks for a listed test that passes to be
-# taken off, and names any test that never ran.
+# The run fails on any failing test; its summary (scripts/ios_test_report.py) names failures that
+# are not in ios/known-test-failures.txt apart from the known ones, asks for a listed test that
+# passes to be taken off, and names any test that never ran.
 #
 # The UI tests (DossierMDUITests) need a live server and a disposable account, so they stay out.
 #

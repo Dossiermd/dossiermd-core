@@ -169,9 +169,10 @@ import UIKit
     }
 
     func waitFor(file: StaticString = #filePath, line: UInt = #line, _ predicate: () -> Bool) async throws {
-        // Ten seconds: a debounced read on a shared CI simulator running two clones can take
-        // longer than two; a settled form returns at once.
-        for _ in 0..<500 {
+        // Thirty seconds: on an overloaded CI simulator running two clones a save or a read has
+        // taken over ten; a settled form returns at once.
+        let deadline = Date().addingTimeInterval(30)
+        while Date() < deadline {
             if predicate() { return }
             try await Task.sleep(nanoseconds: 20_000_000)
         }
@@ -184,7 +185,7 @@ import UIKit
         var presented: [String] = []
         var next = controller.presentedViewController
         while let shown = next { presented.append("\(type(of: shown))\(shown.isBeingDismissed ? " (dismissing)" : "")"); next = shown.presentedViewController }
-        XCTFail("Decimal form did not settle within ten seconds\(where_(file, line)). On screen: \(Array(shown)); fields: \(typed); disabled: \(disabled); presented: \(presented); sent: \(sent)", file: file, line: line)
+        XCTFail("Decimal form did not settle within 30 seconds\(where_(file, line)). On screen: \(Array(shown)); fields: \(typed); disabled: \(disabled); presented: \(presented); sent: \(sent)", file: file, line: line)
         throw NSError(domain: "DecimalFormHost.waitFor", code: 1)
     }
 
