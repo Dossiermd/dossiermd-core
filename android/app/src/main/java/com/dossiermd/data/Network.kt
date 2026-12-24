@@ -365,8 +365,7 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
             rawRequest
         }
         val path = request.url.encodedPath
-        if (path.endsWith("/auth/login") || path.endsWith("/auth/refresh") ||
-            path.endsWith("/auth/vault-epoch") ||
+        if (path.endsWith("/auth/refresh") || path.endsWith("/auth/vault-epoch") ||
             (path.contains("/auth/opaque/") && !OPAQUE_SIGNED_IN_PATHS.any { path.contains(it) }) ||
             path.contains("/auth/recovery-escrow/") || path.endsWith(CLIENT_POLICY_PATH)
         ) {

@@ -231,7 +231,7 @@ fun remainingAuthRetry(retry: AuthRetry, nowEpochSeconds: Double): AuthRetry {
 fun formatAuthRetryDeadline(retry: AuthRetry): String = fmtInstant((retry.deadlineEpochSeconds * 1_000).toLong())
 
 // TWIN: web/src/lib/authMessages.ts ↔ ios/DossierMD/UI/AuthMessages.swift.
-// Copy/interpretation only: the server owns password screening.
+// Copy/interpretation only. No server sees the password, so the length check below is the only one.
 object AuthMessages {
     // Whole-input, ASCII-only Crockford encoding. Admission codes are never factor codes.
     fun normalizeSigninCode(input: String): String? {

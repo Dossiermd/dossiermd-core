@@ -75,6 +75,7 @@ class PasswordChangeLostAnswerTest {
     private fun issued() = answer(0, NativeRefreshFixtures.OTHER_SID)
 
     private fun start() {
+        com.dossiermd.ui.resetOpaqueSignIn()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 fun body() = JsonParser.parseString(request.body.readUtf8()).asJsonObject

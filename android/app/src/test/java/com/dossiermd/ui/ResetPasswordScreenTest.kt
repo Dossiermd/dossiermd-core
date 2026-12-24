@@ -76,8 +76,14 @@ class ResetPasswordScreenTest {
     private fun json(code: Int, body: Any): MockResponse =
         MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json").setBody(AppGson.toJson(body))
 
+    private fun signedOutModel(): MainViewModel {
+        val repo = api.repository()
+        compose.clearSessionStore(repo.tokens)
+        return testViewModel(repo)
+    }
+
     private fun open(token: String = "tok-1"): MainViewModel {
-        val vm = testViewModel(api.repository())
+        val vm = signedOutModel()
         PendingReset.open(ResetLink(token, env = null))
         compose.renderScreen { AppRootContent(vm, foregroundServices = false) }
         compose.awaitText(RESET_TITLE)
@@ -216,7 +222,7 @@ class ResetPasswordScreenTest {
     }
 
     @Test fun aLinkForAnotherServerSendsNothingUntilThePersonMovesThere() {
-        val vm = testViewModel(api.repository())
+        val vm = signedOutModel()
         PendingReset.open(ResetLink("tok-1", ApiEnv.PROD_US))
         compose.renderScreen { AppRootContent(vm, foregroundServices = false) }
         compose.awaitText(resetOtherServer(ApiEnv.PROD_US.label, signedIn = false))
@@ -226,7 +232,7 @@ class ResetPasswordScreenTest {
     }
 
     @Test fun thePastedLinkOnTheSignInScreenOpensTheSameScreen() {
-        val vm = testViewModel(api.repository())
+        val vm = signedOutModel()
         compose.renderScreen { LoginScreen(vm) }
         compose.onNodeWithText("Forgot password?").performScrollTo().performClick()
         compose.onNodeWithText(RECOVERY_RESET_LINK_LABEL).performScrollTo().performTextInput("two words")

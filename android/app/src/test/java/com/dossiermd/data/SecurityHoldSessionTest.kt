@@ -49,6 +49,7 @@ class SecurityHoldSessionTest {
     private lateinit var repo: DossierMDRepository
 
     @Before fun setup() {
+        com.dossiermd.ui.resetOpaqueSignIn()
         OfflineState.markOnline()
         api = FakeApi()
             .onMethod("auth/change-email", "POST", hold, 403)
