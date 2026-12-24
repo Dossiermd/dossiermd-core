@@ -421,3 +421,44 @@ final class SigninLinkApiTests: XCTestCase {
         XCTAssertEqual(body["code"] as? String, "123456")
     }
 }
+
+private final class CoverFlag: ObservableObject {
+    @Published var shown = true
+    var scheme: ColorScheme?
+}
+
+private struct CoverThemeProbe: View {
+    @ObservedObject var cover: CoverFlag
+
+    var body: some View {
+        // As AppRoot does: dark while the sign-in cover shows, then the person's own choice.
+        Inner(cover: cover).dossierMDTheme(mode: cover.shown ? .DARK : .SYSTEM)
+    }
+
+    private struct Inner: View {
+        let cover: CoverFlag
+        @Environment(\.colorScheme) private var scheme
+
+        var body: some View {
+            Color.brandBackground
+                .onAppear { cover.scheme = scheme }
+                .onChange(of: scheme) { _, now in cover.scheme = now }
+        }
+    }
+}
+
+/// The sign-in cover is dark on every phone; the app behind it must follow the phone again.
+@MainActor final class SignInCoverThemeTests: XCTestCase {
+    func testTheAppFollowsThePhoneAgainWhenTheCoverLeaves() async throws {
+        let phone: ColorScheme = UIScreen.main.traitCollection.userInterfaceStyle == .dark ? .dark : .light
+        try XCTSkipIf(phone == .dark, "The simulator is dark, so the change can't be seen.")
+        let cover = CoverFlag()
+        let host = DecimalFormHost(CoverThemeProbe(cover: cover), inScene: true)
+        defer { host.close() }
+        for _ in 0..<100 where cover.scheme != .dark { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(cover.scheme, .dark)
+        cover.shown = false
+        for _ in 0..<100 where cover.scheme != .light { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(cover.scheme, .light)
+    }
+}
