@@ -272,13 +272,17 @@ async def test_receipt_store_failure_is_retryable(
     from fastapi import HTTPException
 
     from app import db
-    from app.services.recent_auth import require_recent_auth
+    from app.services.recent_auth import _RECEIPT, require_recent_auth
     from tests.recent_auth_cases import current_request
 
     h = await mint_receipt(client, egress_actor)
     monkeypatch.setattr(ratelimit, "_REDIS_TIMEOUT_S", 0.01)
 
-    async def broken(*args, **kwargs):
+    working = getattr(receipt_store, method)
+
+    async def broken(key, *args, **kwargs):
+        if not key.startswith(_RECEIPT):  # the password proof has its own keys and tests
+            return await working(key, *args, **kwargs)
         if failure == "stall":
             await asyncio.Event().wait()
         if failure == "malformed":
