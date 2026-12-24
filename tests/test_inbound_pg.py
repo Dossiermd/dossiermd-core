@@ -379,7 +379,13 @@ async def test_pg_inline_reparse_waits_for_rotation_before_document_update(pg_ac
             _, response = await asyncio.wait_for(asyncio.gather(*tasks), WAIT_S)
     finally:
         event.remove(engine, "before_cursor_execute", observe_update)
-    assert response.status_code == 200
+    # The keys changed while the request waited: the device fetches the new ones and sends it again.
+    assert response.status_code == 428, response.text
+    assert response.json()["detail"]["code"] == "vault_key_epoch_mismatch"
+    response = await client.post(
+        f"/families/{ctx.unit_id}/documents/{doc_id}/reparse", headers=auth(ctx.token)
+    )
+    assert response.status_code == 200, response.text
     # A reparse only marks the document pending and enqueues the job (it never parses in the
     # request); the worker parses after commit, so run that step here under the new key.
     assert response.json()["parse_status"] == "pending"

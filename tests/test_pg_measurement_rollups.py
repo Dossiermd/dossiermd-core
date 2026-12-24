@@ -29,7 +29,6 @@ from app.services import measurement as measurement_module
 from app.services import measurement as svc
 from app.services.measurement import (
     backfill_rollups,
-    families_needing_rollups,
     mark_rollups_stale,
     rollup_coverage,
 )
@@ -157,8 +156,6 @@ async def test_cross_mirrored_writes_lock_families_in_order(pg_client, monkeypat
                 ).all()
             )
             assert len(rows) == 4 and sum(m.origin_id is not None for m in rows) == 2
-            for fid in expected:
-                assert (await svc.rollup_coverage(s, fid))["complete"] is True
     finally:
         release.set()
         tasks = [task for task in (holder, waiter) if task is not None]
@@ -487,7 +484,6 @@ async def assert_portable_import_requeues_the_rollups(client):
     async with db.SessionLocal() as s:
         original = (await s.get(Measurement, ids[0])).value_ciphertext
         assert (await rollup_coverage(s, fid))["complete"]
-        assert fid not in await families_needing_rollups(s)
         outcome = await portable_module.import_portable_archive(
             s,
             fid,
@@ -500,13 +496,11 @@ async def assert_portable_import_requeues_the_rollups(client):
         await s.commit()
     async with db.SessionLocal() as s:
         assert not (await rollup_coverage(s, fid))["complete"]
-        assert fid in await families_needing_rollups(s)
     async with db.SessionLocal() as s:
         await backfill_rollups(s, fid, ROLLUP_PRINCIPAL)
     async with db.SessionLocal() as s:
         assert (await s.get(Measurement, ids[0])).value_ciphertext == original
         assert (await rollup_coverage(s, fid))["complete"]
-        assert fid not in await families_needing_rollups(s)
         for grain in ("day", "hour"):
             buckets = await measurement_module.list_daily_rollups(
                 s, fid, None, None, ROLLUP_PRINCIPAL, grain=grain

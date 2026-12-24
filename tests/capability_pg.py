@@ -8,7 +8,6 @@ import uuid
 from urllib.parse import parse_qs, urlsplit
 
 from tests.capability_helpers import (
-    PASSWORD,
     CapabilityCase,
     auth,
     link_token,
@@ -243,21 +242,10 @@ async def seed_operation(client, mail, monkeypatch, operation: str) -> Capabilit
             action_path="/capabilities/sender_confirmation/confirm",
         )
     if operation == "verify_email_confirm":
-        from tests.account_acceptance import valid_acceptance
-
-        monkeypatch.setattr(get_settings(), "email_verification", True)
         email = f"pv-{uuid.uuid4().hex[:8]}@example.com"
-        started = await client.post(
-            "/auth/register",
-            json={
-                "email": email,
-                "password": PASSWORD,
-                "display_name": "Ada",
-                "family_name": "Ada's",
-                "country": "GB",
-                "acceptance": valid_acceptance(),
-            },
-        )
+        token, _, _ = await register(client, email)
+        monkeypatch.setattr(get_settings(), "email_verification", True)
+        started = await client.post("/auth/email/verify", headers=auth(token))
         assert started.status_code == 202, started.text
         await mail.flush()
         raw = mail.last_link_token(email)
@@ -269,7 +257,7 @@ async def seed_operation(client, mail, monkeypatch, operation: str) -> Capabilit
             None,
             headers=_handle(handle),
             action_path="/capabilities/verify_email/confirm",
-            action_body={"password": PASSWORD},
+            extra={"email": email},
         )
     if operation == "signin_exchange":
         import re
@@ -413,5 +401,5 @@ async def seed_reset(client, mail, monkeypatch) -> CapabilityCase:  # type: igno
         headers=_handle(handle),
         action_path="/capabilities/reset/confirm",
         action_body={"new_password": "a long unrelated passphrase"},
-        success_status=204,
+        success_status=202,  # a mailed reset waits before it applies
     )

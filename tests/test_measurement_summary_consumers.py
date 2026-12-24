@@ -131,7 +131,8 @@ async def test_public_report_filters_policy_and_keeps_other_sections_over_cap_be
     opens.clear()
     response = await fetch_shared(rclient, link["token"], link["password"])
     assert response.status_code == 200, response.text
-    assert "no-store" in response.headers["cache-control"] and opens == [1]
+    # The device sealed the reviewed copy when the link was made: serving it opens no key.
+    assert "no-store" in response.headers["cache-control"] and opens == []
     assert response.json()["measurement_summaries"][0]["resolved_range"]["high"] == 7.8
     assert response.json()["measurement_summaries"][0]["suggested_range"] is None
     await seed_policy_condition(rclient, token, fid, member, title="Asthma")
@@ -139,6 +140,15 @@ async def test_public_report_filters_policy_and_keeps_other_sections_over_cap_be
     await add_reading(rclient, token, fid, member, "heart_rate", 75, AS_OF - dt.timedelta(hours=1))
     monkeypatch.setattr(get_settings(), "measurement_explode_cap", 5)
     monkeypatch.setattr("app.services.measurement.decrypt_measurement", forbidden)
+    response = await mint_report_link(
+        rclient,
+        fid,
+        member,
+        {"sections": ["measurements", "records"], "window_days": 14},
+        _auth(token),
+    )
+    assert response.status_code == 201, response.text
+    link = response.json()
     response = await fetch_shared(rclient, link["token"], link["password"])
     assert response.status_code == 200, response.text
     assert response.json()["measurement_unavailable_reason"] == "too_much_data"

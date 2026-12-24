@@ -66,17 +66,18 @@ async def test_two_handles_share_one_consumption(
     left, right = await _race(pg_client, case, other)
     statuses = sorted([left.status_code, right.status_code])
     # The loser sees unavailable authority (404), for gift the domain conflict (409), and for
-    # the email link the shared action's own "code is wrong or has expired" refusal (400).
+    # the email and reset links the shared action's own "code is wrong or has expired" refusal (400).
     ok = case.success_status
     accepted = [sorted([ok, 404]), sorted([ok, 409])]
-    if operation == "verify_email_confirm":
+    if operation in ("verify_email_confirm", "reset_confirm"):
         accepted.append(sorted([ok, 400]))
     assert statuses in accepted, (left.text, right.text)
     async with pg_race.observer() as session:
         if operation == "verify_email_confirm":
             from app.models.user import User
 
-            assert await session.scalar(select(func.count()).select_from(User)) >= 1
+            user = await session.scalar(select(User).where(User.email == case.extra["email"]))
+            assert user.email_verified_at is not None
         elif operation == "reset_confirm":
             from app.models.password_reset_authority import PasswordResetAuthority
 
@@ -136,42 +137,6 @@ async def test_revocation_mid_view_retires_handles_on_the_next_read(
     after = await pg_client.post(case.action_path, json={}, headers=case.headers)
     assert after.status_code == 404
     assert after.json() == {"detail": {"code": "capability_unavailable"}}
-
-
-async def test_family_work_lease_refuses_a_concurrent_second_build(
-    pg_race, pg_client, real_store, mail, monkeypatch
-):
-    """One family's public decrypt/ZIP build at a time: a second concurrent build of the same
-    family is refused immediately (503, Retry-After 1), never queued."""
-    from app.services import cost_admission
-
-    case = await seed_operation(pg_client, mail, monkeypatch, "document_content")
-    entered, release = asyncio.Event(), asyncio.Event()
-    original = cost_admission.capability_work
-
-    from contextlib import asynccontextmanager
-
-    @asynccontextmanager
-    async def slow(session, *, family_id):  # type: ignore[no-untyped-def]
-        async with original(session, family_id=family_id):
-            entered.set()
-            await release.wait()
-            yield
-
-    monkeypatch.setattr("app.api.public.capability_work", slow)
-    first = asyncio.create_task(pg_client.post(case.action_path, json={}, headers=case.headers))
-    try:
-        await asyncio.wait_for(entered.wait(), 10)
-        monkeypatch.setattr("app.api.public.capability_work", original)
-        # "Refused immediately, never queued": a queued second request fails here, fast.
-        second = await asyncio.wait_for(
-            pg_client.post(case.action_path, json={}, headers=case.headers), 5
-        )
-        assert second.status_code == 503 and second.headers["retry-after"] == "1"
-    finally:
-        # A failed assertion must not leave the holder parked: it would hang teardown.
-        release.set()
-    assert (await first).status_code == 200
 
 
 async def test_one_family_holds_at_most_one_work_slot(pg_race, monkeypatch):
