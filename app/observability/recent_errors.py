@@ -75,8 +75,7 @@ class Failure(NamedTuple):
 def describe(exc: BaseException) -> Failure:
     """What an entry says of an exception. Call it while the exception is being handled:
     Starlette drops the traceback once the handler has answered."""
-    # ``raise … from None`` hides the cause from a printed traceback, not from here.
-    cause = exc.__cause__ or exc.__context__
+    cause = _first_cause(exc)
     name = exception_class(exc) + (f" from {exception_class(cause)}" if cause else "")
     stack = _below_the_route(exc) + (_below_the_route(cause) if cause else [])
     roots = [
@@ -99,13 +98,25 @@ def describe(exc: BaseException) -> Failure:
     )
 
 
+def _first_cause(exc: BaseException) -> BaseException | None:
+    """What went wrong first: a database error reaches us wrapped twice."""
+    # ``raise … from None`` hides the cause from a printed traceback, not from here.
+    cause = exc.__cause__ or exc.__context__
+    if isinstance(cause, BaseExceptionGroup) and exc in cause.exceptions:
+        return None  # Starlette's middleware wrapped the error itself and took it out again
+    while cause is not None and cause.__cause__ is not None:
+        cause = cause.__cause__
+    return cause
+
+
 def _below_the_route(exc: BaseException) -> list[traceback.FrameSummary]:
     stack = traceback.extract_tb(exc.__traceback__)
     called = max(
         (i + 1 for i, f in enumerate(stack) if f.filename.endswith("/fastapi/routing.py")),
         default=0,
     )
-    return stack[called:] or list(stack)
+    # Nothing is below it when FastAPI itself refused, such as an answer that broke its model.
+    return stack[called:] or stack[-1:]
 
 
 def _is_own(path: Path, extensions: list[Path]) -> bool:
@@ -196,4 +207,7 @@ async def recent_errors(redis: Any) -> list[RecentError] | None:
     except Exception as exc:  # noqa: BLE001
         logger.warning("could not read the recent errors: %s", exception_class(exc))
         return None
-    return sorted(found.values(), key=lambda entry: entry.last_at, reverse=True)[:_SHOWN]
+    newest = sorted(found.values(), key=lambda entry: entry.last_at, reverse=True)
+    # An outage makes one entry for each route it refuses: those never push out a crash.
+    kept = sorted(newest, key=lambda entry: entry.status > 500)[:_SHOWN]
+    return sorted(kept, key=lambda entry: entry.last_at, reverse=True)

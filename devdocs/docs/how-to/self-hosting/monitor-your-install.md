@@ -136,7 +136,8 @@ If someone could use the error to reach data that isn't theirs, do not open an i
 
 A `503` means that something the server needs was busy or down. Check that service first.
 
-A person who hung up during an upload and a network you blocked are not in the list.
+The list shows up to 50 errors, and keeps crashes before refusals. A person who hung up during an
+upload and a network you blocked are not in it.
 
 The list is kept in Redis, so it survives a restart of the API but not the loss of Redis's data.
 An error that happens while Redis is down is only in the API's log.

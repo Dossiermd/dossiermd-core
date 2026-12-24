@@ -177,6 +177,57 @@ async def test_a_database_error_names_our_line_and_two_queries_stay_apart(app_an
         assert sum(frame.startswith(("sqlalchemy/", "aiosqlite/")) for frame in error.frames) == 2
 
 
+async def test_a_plain_crash_names_itself_and_only_our_line(app_and_store):
+    app, store = app_and_store
+
+    @app.get("/__plain")
+    async def plain():
+        return {}["missing"]
+
+    @app.get("/__model", response_model=int)
+    async def model():
+        return "private words"
+
+    async with _client(app) as client:
+        await client.get("/__plain")
+        await client.get("/__model")
+    broken, crash = await recent_errors(store)
+    assert crash.error == "KeyError"
+    assert [frame.rpartition(" in ")[2] for frame in crash.frames] == ["plain"]
+    assert broken.error == "ResponseValidationError"
+    assert [frame.startswith("fastapi/routing.py:") for frame in broken.frames] == [True]
+    assert "private words" not in str(store.hashes)
+
+
+async def test_a_wrapped_database_error_names_the_one_that_came_first():
+    class UniqueViolationError(Exception):
+        pass
+
+    class IntegrityError(Exception):
+        pass
+
+    try:
+        try:
+            try:
+                raise UniqueViolationError
+            except UniqueViolationError as driver:
+                raise IntegrityError from driver
+        except IntegrityError as adapter:
+            raise IntegrityError from adapter
+    except IntegrityError as exc:
+        assert module.describe(exc).error == "IntegrityError from UniqueViolationError"
+
+
+async def test_an_outage_does_not_push_out_a_crash():
+    store = Store()
+    await note_error(store, method="GET", route="/crash", status=500, request_id="1")
+    for i in range(60):
+        await note_error(store, method="GET", route=f"/{i}", status=503, request_id="2")
+    errors = await recent_errors(store)
+    assert len(errors) == 50
+    assert errors[-1].route == "/crash"
+
+
 async def test_a_crash_answered_from_none_still_names_the_crash(app_and_store):
     app, store = app_and_store
 

@@ -7,7 +7,7 @@
     "route": "/families/{family_id}/members/{member_id}/nutrition-goal",
     "status": 500,
     "request_id": "6f1c2f0e-8d57-4f0c-9d7a-0a4f0b1f8a11",
-    "error": "sqlalchemy.exc.IntegrityError from asyncpg.exceptions.UniqueViolationError",
+    "error": "IntegrityError from UniqueViolationError",
     "frames": [
       "app/api/nutrition.py:210 in read_goal",
       "app/services/nutrition.py:324 in get_or_create_goal"
@@ -15,13 +15,13 @@
     "extension": false
   },
   "doing": " Opened the diary & tapped + twice ",
-  "title": "500 on GET /families/{family_id}/members/{member_id}/nutrition-goal: sqlalchemy.exc.IntegrityError from asyncpg.exceptions.UniqueViolationError",
+  "title": "500 on GET /families/{family_id}/members/{member_id}/nutrition-goal: IntegrityError from UniqueViolationError",
   "answers": {
     "what-happened": "The server answered 500 to GET /families/{family_id}/members/{member_id}/nutrition-goal.",
     "steps": "Opened the diary & tapped + twice",
     "surface": "Server or API",
     "version": "0.2.0",
-    "logs": "status=500 GET /families/{family_id}/members/{member_id}/nutrition-goal\nerror=sqlalchemy.exc.IntegrityError from asyncpg.exceptions.UniqueViolationError\nlast_seen=2026-12-23T10:15:00Z times_in_a_week=3 request_id=6f1c2f0e-8d57-4f0c-9d7a-0a4f0b1f8a11\napp/api/nutrition.py:210 in read_goal\napp/services/nutrition.py:324 in get_or_create_goal"
+    "logs": "status=500 GET /families/{family_id}/members/{member_id}/nutrition-goal\nerror=IntegrityError from UniqueViolationError\nlast_seen=2026-12-23T10:15:00Z times_in_a_week=3 request_id=6f1c2f0e-8d57-4f0c-9d7a-0a4f0b1f8a11\napp/api/nutrition.py:210 in read_goal\napp/services/nutrition.py:324 in get_or_create_goal"
   },
   "headings": {
     "what-happened": "What happened",
