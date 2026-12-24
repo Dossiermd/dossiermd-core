@@ -17,7 +17,9 @@ async def test_kdf_preparation_keeps_crypto_and_target_locks_available(pg_race, 
     result = await run_parked_kdf(pg_race, operation=operation, change=change)
     assert result.crypto_lock_available
     assert result.target_row_available
-    assert result.writes_before_release == 0
+    if operation != "move_out":
+        # A move-out first stores, and commits, what arrived sealed since the family was last open.
+        assert result.writes_before_release == 0
     assert result.current_key_readable
     assert not result.stale_authority_applied
     assert result.material_closed

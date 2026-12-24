@@ -46482,7 +46482,7 @@
             "callable": "app.deps.require_locked_family_access",
             "kind": "service-call",
             "phase": "post-proof",
-            "regression_node": "tests/test_lifecycle_crypto_preparation_pg.py::test_auth_password_kdf_releases_rows_and_refuses_changed_proofs"
+            "regression_node": "tests/test_lifecycle_crypto_preparation_pg.py::test_a_new_phrase_is_prepared_without_locks_and_refuses_changed_proofs"
           },
           {
             "arguments": [],
@@ -46493,7 +46493,7 @@
             "callable": "app.deps.require_family_admin",
             "kind": "service-call",
             "phase": "post-proof",
-            "regression_node": "tests/test_lifecycle_crypto_preparation_pg.py::test_auth_password_kdf_releases_rows_and_refuses_changed_proofs"
+            "regression_node": "tests/test_lifecycle_crypto_preparation_pg.py::test_a_new_phrase_is_prepared_without_locks_and_refuses_changed_proofs"
           }
         ],
         "reason": "Closed purpose admission precedes protected work. Verified network and global admission protect anonymous probes; validated account/session, recipient and failure-ledger budgets protect their respective phases. Credential completion precedes mutation/session issuance. Process/family KDF and work slots, body/decoded bounds and mail cooldowns are listed by exact call paths. Crypto preparation prepares recovery material outside credential/crypto locks.",

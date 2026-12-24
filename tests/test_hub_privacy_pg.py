@@ -26,7 +26,7 @@ pytestmark = [
     pytest.mark.pg,
     pytest.mark.pg_race,
     pytest.mark.asyncio,
-    pytest.mark.usefixtures("enforced_mode"),
+    pytest.mark.usefixtures("enforced_mode", "hub_copies"),
 ]
 _actor = ContextVar("hub_privacy_racer", default=None)
 

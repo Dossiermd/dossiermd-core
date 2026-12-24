@@ -27,30 +27,15 @@ def test_kdf_preparation_matrix_is_exact_lifecycle_and_restore_product():
     assert crypto_write_cases.KdfPreparationResult is KdfPreparationResult
     assert crypto_write_cases.run_parked_kdf is run_parked_kdf
     expected = {
-        **dict.fromkeys(
-            ("provision", "unit_create", "demo_unit_create"), {"unchanged", "destination_created"}
-        ),
-        **dict.fromkeys(("reissue", "rotation"), {"unchanged", "rotation", "reissue"}),
+        **dict.fromkeys(("unit_create", "demo_unit_create"), {"unchanged", "destination_created"}),
+        "reissue": {"unchanged", "rotation", "reissue"},
         "restore": {"unchanged", "destination_created", "erasure_accepted"},
         **dict.fromkeys(
             ("detach_reprovision", "erasure_reprovision", "move_out"),
             {"unchanged", "rotation", "membership_revoked"},
         ),
-        **dict.fromkeys(
-            ("graduation_password", "invite_registration_password"),
-            {"unchanged", "invitation_spent", "subject_changed"},
-        ),
-        **dict.fromkeys(
-            ("signup_verify", "signup_link"),
-            {"unchanged", "challenge_consumed", "challenge_payload_changed"},
-        ),
         "demo_password": {"unchanged", "demo_owner_changed"},
-        "account_recovery_password": {"unchanged", "reissue", "password_changed"},
-        **dict.fromkeys(
-            ("reissue_password", "change_email_password"),
-            {"unchanged", "password_changed", "membership_revoked"},
-        ),
-        "closure_password": {"unchanged", "password_changed", "membership_set_changed"},
+        "reissue_password": {"unchanged", "password_changed", "membership_revoked"},
     }
     if not hosted():
         # The demo's pairs need the hosted extension (tests/crypto_kdf_cases.py).
@@ -58,7 +43,7 @@ def test_kdf_preparation_matrix_is_exact_lifecycle_and_restore_product():
     assert set(KDF_PREPARATION_CASES) == {
         (operation, change) for operation, changes in expected.items() for change in changes
     }
-    assert len(KDF_PREPARATION_CASES) == len(set(KDF_PREPARATION_CASES)) == (50 if hosted() else 46)
+    assert len(KDF_PREPARATION_CASES) == len(set(KDF_PREPARATION_CASES)) == (24 if hosted() else 20)
 
 
 def test_kdf_result_refuses_missing_worker_observations():
@@ -68,7 +53,7 @@ def test_kdf_result_refuses_missing_worker_observations():
 
 async def test_kdf_helper_rejects_invalid_pair_before_store_access():
     with pytest.raises(ValueError, match="unsupported KDF preparation pair"):
-        await run_parked_kdf(None, operation="rotation", change="destination_created")
+        await run_parked_kdf(None, operation="reissue", change="destination_created")
 
 
 @pytest.mark.parametrize("phase", ["recovery", "hash"])

@@ -317,7 +317,7 @@ async def run_parked_restore_kdf(harness, monkeypatch, change):
     monkeypatch.setattr(restore_gate, "RESTORE_GATE_ADMISSION_SECONDS", 30.0)
     seed, cells, backup, _, encoded = await prepare_case(harness)
     observed = observations.get()
-    checkpoint = KdfCheckpoint(monkeypatch, "recovery")
+    checkpoint = KdfCheckpoint(monkeypatch, "phrase")
     async with harness.participant("restore-kdf") as participant:
 
         async def restore():

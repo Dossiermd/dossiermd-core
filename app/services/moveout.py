@@ -220,9 +220,10 @@ async def prepare_move_out(
                 sync_session_class=RestoreGuardedSession,
             ) as staging:
                 await acquire_family_crypto_lock(staging, family_id, blocking=True)
-                # The copy's keyed read folds pending one-way batches: before the fence.
+                # The copy's keyed read folds pending one-way batches: before the fence, and as
+                # the person asking, since only a login may fold.
                 await fold_pending_batches_for_read(
-                    staging, family_id, _TRANSPORT_PRINCIPAL, reason="move-out staging"
+                    staging, family_id, principal, reason="move-out staging"
                 )
                 source_revision = await _source_revision(staging, family_id)
                 member = await staging.get(FamilyMember, member_id)

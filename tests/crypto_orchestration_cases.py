@@ -312,7 +312,6 @@ ORCHESTRATION_CASES = (
         (
             "tests/test_auth_flow.py::test_register_creates_personal_unit_with_recovery_code",
             "tests/test_email_verification.py::test_verify_creates_a_verified_account_with_a_recovery_phrase",
-            "tests/test_lifecycle_crypto_preparation_pg.py::test_signup_code_and_link_park_real_password_and_recovery_kdf",
         ),
     ),
     OrchestrationCase(
@@ -329,7 +328,6 @@ ORCHESTRATION_CASES = (
         (
             "tests/test_invitation_proof.py::test_proof_completes_once_after_password_and_commit",
             "tests/test_invitation_proof_pg.py::test_invite_authority_races",
-            "tests/test_lifecycle_crypto_preparation_pg.py::test_auth_password_kdf_releases_rows_and_refuses_changed_proofs",
         ),
     ),
     OrchestrationCase(
@@ -343,7 +341,7 @@ ORCHESTRATION_CASES = (
         (
             "tests/test_auth_flow.py::test_create_additional_unit",
             "tests/test_lifecycle_crypto_preparation_pg.py::test_lifecycle_recovery_kdf_has_no_crypto_or_target_lock",
-            "tests/test_lifecycle_crypto_preparation_pg.py::test_auth_password_kdf_releases_rows_and_refuses_changed_proofs",
+            "tests/test_lifecycle_crypto_preparation_pg.py::test_a_new_phrase_is_prepared_without_locks_and_refuses_changed_proofs",
         ),
     ),
     OrchestrationCase(

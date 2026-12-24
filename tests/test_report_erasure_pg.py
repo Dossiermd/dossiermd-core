@@ -39,7 +39,7 @@ pytestmark = [
     pytest.mark.pg,
     pytest.mark.pg_race,
     pytest.mark.asyncio,
-    pytest.mark.usefixtures("enforced_mode"),
+    pytest.mark.usefixtures("enforced_mode", "patient_hsm"),
 ]
 _actor: ContextVar[str | None] = ContextVar("report_cut_racer", default=None)
 _ELAPSED = datetime.datetime(2026, 11, 1, 11, tzinfo=datetime.UTC)

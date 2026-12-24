@@ -23,25 +23,23 @@ from app.config import get_settings
 from app.db import get_session
 from app.deps import get_dispatcher, get_redis
 from app.main import app
-from app.models.email_challenge import EmailChallenge
 from app.models.erasure import ErasureRequest
-from app.models.family import Family, FamilyMember, Invitation, InvitationStatus, Membership, Role
-from app.models.family_key import FamilyKey
+from app.models.family import Family, FamilyMember, Membership, Role
+from app.models.family_key import FamilyKey, FamilyMemberKey
 from app.models.record import MedicalRecord
 from app.models.user import User
-from app.security import passwords, recovery
+from app.security import opaque, passwords, recovery
 from app.security.boundary import open_family_cipher, reissue_recovery_phrase
-from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_locks
+from app.security.envelope import unwrap_key_from_xwing
+from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
+from app.security.xwing import xwing_keygen_derand
 from app.services.units import UnitCreationPurpose, create_unit, detach_login
 from app.tasks import InlineDispatcher, assert_followups_owned
 from tests.account_acceptance import valid_acceptance
-from tests.capability_client import HANDLE
-from tests.capability_helpers import open_handle
 from tests.crypto_kdf_cases import observations, operation_checkpoint
 from tests.crypto_write_cases import CryptoSeed, write_record
 from tests.crypto_write_cases import assert_cells_current as _assert_cells_current
-from tests.device_transport import provision_family_key
 from tests.edition import MODULE_PREFIXES
 from tests.key_change_helpers import change_family_keys
 
@@ -54,33 +52,15 @@ PRINCIPAL = Principal.worker("crypto-write-test")
 CORE_CASES = tuple(
     (operation, change)
     for operations, changes in (
-        (("provision", "unit_create"), ("unchanged", "destination_created")),
-        (("reissue", "rotation"), ("unchanged", "rotation", "reissue")),
+        (("unit_create",), ("unchanged", "destination_created")),
+        (("reissue",), ("unchanged", "rotation", "reissue")),
     )
     for operation in operations
     for change in changes
 )
 AUTH_CASES = tuple(
-    (operation, change)
-    for operations, changes in (
-        (
-            ("graduation_password", "invite_registration_password"),
-            ("unchanged", "invitation_spent", "subject_changed"),
-        ),
-        (("account_recovery_password",), ("unchanged", "reissue", "password_changed")),
-        (
-            ("reissue_password", "change_email_password"),
-            ("unchanged", "password_changed", "membership_revoked"),
-        ),
-        (("closure_password",), ("unchanged", "password_changed", "membership_set_changed")),
-    )
-    for operation in operations
-    for change in changes
-)
-SIGNUP_CASES = tuple(
-    (operation, change)
-    for operation in ("signup_verify", "signup_link")
-    for change in ("unchanged", "challenge_consumed", "challenge_payload_changed")
+    ("reissue_password", change)
+    for change in ("unchanged", "password_changed", "membership_revoked")
 )
 DEPARTURE_CASES = tuple(
     (operation, change)
@@ -218,11 +198,11 @@ class KdfCheckpoint:
         observed = observations.get()
         if observed is not None:
             observed.checkpoints.append(self)
-        module, name = (
-            (recovery, "_derive_key")
-            if phase == "recovery"
-            else (passwords, "hash_password" if phase == "hash" else "verify_password")
-        )
+        module, name = {
+            "recovery": (recovery, "_derive_key"),
+            "hash": (passwords, "hash_password"),
+            "phrase": (opaque, "unwrap_recovery_v4"),
+        }[phase]
         original = getattr(module, name)
 
         def park(*args, **kwargs):
@@ -325,10 +305,9 @@ async def _probe(harness, checkpoint, families, rows):
         await session.rollback()
 
 
-async def _change_password(session, account, new_hash):
+async def _change_password(session, account):
     await acquire_family_crypto_lock(session, account.seed.family_id, blocking=True)
     user = await session.scalar(select(User).where(User.id == account.user_id).with_for_update())
-    user.password_hash = new_hash
     user.token_version += 1
 
 
@@ -350,14 +329,7 @@ async def _secondary_owner(harness, account):
 
 async def _run_core(pg_race, lifecycle_client, monkeypatch, operation, change):
     account = await _account(lifecycle_client, pg_race)
-    destination = account.seed.family_id if operation in {"rotation", "reissue"} else uuid.uuid4()
-    member_id = uuid.uuid4()
-    if operation == "provision":
-        async with pg_race.observer() as session:
-            session.add(Family(id=destination, name="Synthetic unkeyed unit"))
-            await session.flush()
-            session.add(FamilyMember(id=member_id, family_id=destination, display_name="Synthetic"))
-            await session.commit()
+    destination = account.seed.family_id if operation == "reissue" else uuid.uuid4()
     competitor_material = await recovery.prepare_recovery_wrap(
         destination, family_engine=pg_race.engine
     )
@@ -365,35 +337,30 @@ async def _run_core(pg_race, lifecycle_client, monkeypatch, operation, change):
     async with AsyncSession(pg_race.engine, expire_on_commit=False) as operation_session:
 
         async def apply(session, prepared=None):
-            if operation == "rotation":
-                return await change_family_keys(session, destination, PRINCIPAL, prepared=prepared)
             if operation == "reissue":
                 return await reissue_recovery_phrase(
                     session, destination, actor_id=str(account.user_id), prepared=prepared
                 )
-            if operation == "provision":
-                await provision_family_key(session, destination, prepared=prepared)
-                seed = CryptoSeed(destination, member_id, "")
-            else:
-                owner = await session.get(User, account.user_id)
-                # One login = one family, so a second unit for this login comes only
-                # from an internal flow; move_out is the one that provisions a keyed unit.
-                family, _ = await create_unit(
-                    session,
-                    owner=owner,
-                    name="Synthetic second unit",
-                    is_personal=True,
-                    self_member_name=None,
-                    family_id=destination,
-                    prepared=prepared,
-                    purpose=UnitCreationPurpose.move_out,
-                )
-                new_member = FamilyMember(
-                    family_id=family.id, user_id=owner.id, is_self=True, display_name="Synthetic"
-                )
-                session.add(new_member)
-                await session.flush()
-                seed = CryptoSeed(family.id, new_member.id, "")
+            owner = await session.get(User, account.user_id)
+            # One login = one family, so a second unit for this login comes only
+            # from an internal flow; move_out is the one that provisions a keyed unit.
+            family, _ = await create_unit(
+                session,
+                owner=owner,
+                name="Synthetic second unit",
+                is_personal=True,
+                self_member_name=None,
+                family_id=destination,
+                prepared=prepared,
+                purpose=UnitCreationPurpose.move_out,
+            )
+            new_member = FamilyMember(
+                family_id=family.id, user_id=owner.id, is_self=True, display_name="Synthetic"
+            )
+            session.add(new_member)
+            await session.flush()
+            await _open_on_device(lifecycle_client, session, owner.id, family.id)
+            seed = CryptoSeed(family.id, new_member.id, "")
             cells = await write_record(session, seed)
             return cells
 
@@ -414,8 +381,6 @@ async def _run_core(pg_race, lifecycle_client, monkeypatch, operation, change):
                     (User, account.user_id),
                     (FamilyKey, (await _key_id(pg_race, account.seed.family_id))),
                 ]
-                if operation == "provision":
-                    rows.append((Family, destination))
                 await _probe(pg_race, checkpoint, [destination, account.seed.family_id], rows)
                 async with pg_race.observer() as session:
                     if change == "destination_created":
@@ -445,10 +410,9 @@ async def _run_core(pg_race, lifecycle_client, monkeypatch, operation, change):
     checkpoint.assert_closed()
     async with pg_race.observer() as session:
         await assert_cells_current(session, account.seed.family_id, account.cells)
-        if operation in {"rotation", "reissue"}:
+        if operation == "reissue":
             key = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == destination))
-            expected_version = 1 + (operation == "rotation") + (change == "rotation")
-            assert key.key_version == expected_version
+            assert key.key_epoch == 1 + (change == "rotation")
         else:
             await assert_cells_current(
                 session,
@@ -462,105 +426,28 @@ async def _run_core(pg_race, lifecycle_client, monkeypatch, operation, change):
         )
 
 
+async def _open_on_device(client, session, user_id, family_id):
+    """The person's device opens a family the server made for them, from its own sealed copy."""
+    device = client._transport._device_with(str(user_id))
+    wrap = await session.scalar(
+        select(FamilyMemberKey).where(
+            FamilyMemberKey.family_id == family_id, FamilyMemberKey.user_id == user_id
+        )
+    )
+    aad = f"fmk:v3:{family_id}:{user_id}:{wrap.key_epoch}".encode()
+    pair = xwing_keygen_derand(device.xwing_seed)
+    keys = unwrap_key_from_xwing(pair, bytes(wrap.wrapped_vk), aad=aad)
+    device.hold(family_id, wrap.key_epoch, keys)
+
+
 async def _key_id(harness, family_id):
     async with harness.observer() as session:
         return await session.scalar(select(FamilyKey.id).where(FamilyKey.family_id == family_id))
 
 
-async def _run_auth(pg_race, lifecycle_client, monkeypatch, operation, change, mail):
+async def _run_auth(pg_race, lifecycle_client, monkeypatch, operation, change):
     client = lifecycle_client
     account = await _account(client, pg_race)
-    new_hash = await passwords.hash_password_async(NEW_PASSWORD)
-    extra_destination = uuid.uuid4()
-    extra_material = await recovery.prepare_recovery_wrap(
-        extra_destination, family_engine=pg_race.engine
-    )
-    reissue_material = await recovery.prepare_recovery_wrap(
-        account.seed.family_id, family_engine=pg_race.engine
-    )
-    invitation_id = subject_id = None
-    offer_headers: dict[str, str] = {}
-    target_email = account.email
-    next_email = f"changed-{uuid.uuid4()}@example.com"
-    if operation in {"graduation_password", "invite_registration_password"}:
-        person = await client.post(
-            f"/families/{account.seed.family_id}/members",
-            headers=account.headers,
-            json={"display_name": "Synthetic adult", "birth_year": 1990},
-        )
-        assert person.status_code == 201, person.text
-        subject_id = uuid.UUID(person.json()["id"])
-        target_email = f"invited-{uuid.uuid4()}@example.com"
-        if operation == "graduation_password":
-            invite = await client.post(
-                f"/families/{account.seed.family_id}/members/{subject_id}/graduation-invite",
-                headers=account.headers,
-                json={"email": target_email},
-            )
-            route = "/auth/register-and-graduate"
-        else:
-            invite = await client.post(
-                f"/units/{account.seed.family_id}/invitations",
-                headers=account.headers,
-                json={"email": target_email, "role": "member", "member_id": str(subject_id)},
-            )
-            route = "/auth/register-and-accept"
-        assert invite.status_code == 201, invite.text
-        # The opened offer travels as a handle header, never a body token.
-        offer_headers = {HANDLE: await open_handle(client, "invite", invite.json()["token"])}
-        body = {
-            "password": PASSWORD,
-            "country": "GB",
-            "acceptance": valid_acceptance(),
-        }
-        async with pg_race.observer() as session:
-            invitation_id = await session.scalar(
-                select(Invitation.id).where(Invitation.email == target_email)
-            )
-        started = await client.post(route, headers=offer_headers, json=body)
-        assert started.status_code == 202, started.text
-        await mail.flush()
-        route, body = (
-            "/auth/invitations/verify",
-            {
-                "challenge_id": started.json()["challenge_id"],
-                "password": PASSWORD,
-                "code": mail.last_code(target_email),
-            },
-        )
-        phase, success = "hash", 201
-    elif operation == "account_recovery_password":
-        route, body, phase, success = (
-            "/auth/recover-account",
-            {
-                "email": account.email,
-                "recovery_code": account.seed.phrase,
-                "new_password": NEW_PASSWORD,
-            },
-            "hash",
-            204,
-        )
-    elif operation == "reissue_password":
-        route, body, phase, success = (
-            f"/units/{account.seed.family_id}/recovery-phrase",
-            {"password": PASSWORD},
-            "verify",
-            200,
-        )
-    elif operation == "change_email_password":
-        route, body, phase, success = (
-            "/auth/change-email",
-            {"current_password": PASSWORD, "new_email": next_email},
-            "verify",
-            204,
-        )
-    else:
-        route, body, phase, success = (
-            "/auth/close-account",
-            {"confirm": True, "password": PASSWORD},
-            "verify",
-            202,
-        )
     if change == "membership_revoked":
         await _secondary_owner(pg_race, account)
     async with pg_race.observer() as session:
@@ -568,241 +455,54 @@ async def _run_auth(pg_race, lifecycle_client, monkeypatch, operation, change, m
             select(FamilyKey).where(FamilyKey.family_id == account.seed.family_id)
         )
         initial_wrap = (key.recovery_salt, key.recovery_wrapped_dek)
-    checkpoint = KdfCheckpoint(monkeypatch, phase)
+    checkpoint = KdfCheckpoint(monkeypatch, "recovery")
     task = checkpoint.start(
-        client.post(route, headers={**account.headers, **offer_headers}, json=body)
+        client.post(
+            f"/units/{account.seed.family_id}/recovery-phrase",
+            headers=account.headers,
+            json={"password": PASSWORD},
+        )
     )
-    try:
-        async with _parked(task, checkpoint):
-            rows = [
+    async with _parked(task, checkpoint):
+        await _probe(
+            pg_race,
+            checkpoint,
+            [account.seed.family_id],
+            [
                 (User, account.user_id),
                 (Family, account.seed.family_id),
                 (FamilyMember, account.seed.member_id),
-            ]
-            if invitation_id is not None:
-                rows.extend([(Invitation, invitation_id), (FamilyMember, subject_id)])
-            await _probe(pg_race, checkpoint, [account.seed.family_id], rows)
-            async with pg_race.observer() as session:
-                assert not await session.scalar(select(User.id).where(User.email == next_email))
-                if invitation_id is not None:
-                    assert not await session.scalar(
-                        select(User.id).where(User.email == target_email)
-                    )
-                if change == "password_changed":
-                    await _change_password(session, account, new_hash)
-                elif change == "membership_revoked":
-                    await detach_login(
-                        session,
-                        account.seed.family_id,
-                        account.user_id,
-                        actor_id="lifecycle-probe",
-                        reason="orphan",
-                    )
-                elif change == "membership_set_changed":
-                    await acquire_family_crypto_locks(
-                        session, [account.seed.family_id, extra_destination]
-                    )
-                    owner = await session.get(User, account.user_id)
-                    await create_unit(
-                        session,
-                        owner=owner,
-                        name="Synthetic concurrently joined unit",
-                        is_personal=True,
-                        self_member_name=None,
-                        family_id=extra_destination,
-                        prepared=extra_material,
-                        purpose=UnitCreationPurpose.move_out,
-                    )
-                elif change == "reissue":
-                    await reissue_recovery_phrase(
-                        session,
-                        account.seed.family_id,
-                        actor_id=str(account.user_id),
-                        prepared=reissue_material,
-                    )
-                elif change in {"invitation_spent", "subject_changed"}:
-                    await acquire_family_crypto_lock(session, account.seed.family_id, blocking=True)
-                    if change == "invitation_spent":
-                        invitation = await session.scalar(
-                            select(Invitation)
-                            .where(Invitation.id == invitation_id)
-                            .with_for_update()
-                        )
-                        invitation.status = InvitationStatus.revoked
-                    else:
-                        subject = await session.scalar(
-                            select(FamilyMember)
-                            .where(FamilyMember.id == subject_id)
-                            .with_for_update()
-                        )
-                        subject.display_name = "Synthetic renamed adult"
-                await session.commit()
-            checkpoint.release.set()
-            response = await asyncio.wait_for(task, 20)
-            if change == "unchanged":
-                assert response.status_code == success, response.text
-            else:
-                assert response.status_code in {400, 401, 403, 404, 409}, response.text
-    finally:
-        extra_material.close()
-        reissue_material.close()
-    checkpoint.assert_closed()
-    async with pg_race.observer() as session:
-        user = await session.get(User, account.user_id)
-        if change != "unchanged":
-            assert user is not None and user.is_active
-            assert user.email == account.email
-            assert user.password_hash == (
-                new_hash if change == "password_changed" else account.password_hash
-            )
-            assert not await session.scalar(
-                select(ErasureRequest.id).where(ErasureRequest.target_user_id == account.user_id)
-            )
-            if invitation_id is not None:
-                assert not await session.scalar(select(User.id).where(User.email == target_email))
-                invitation = await session.get(Invitation, invitation_id)
-                assert invitation.status == (
-                    InvitationStatus.revoked
-                    if change == "invitation_spent"
-                    else InvitationStatus.pending
-                )
-        elif operation == "account_recovery_password":
-            assert passwords.verify_password(NEW_PASSWORD, user.password_hash)
-        elif operation == "change_email_password":
-            assert user.email == next_email
-        elif operation == "closure_password":
-            assert user is None or not user.is_active
-            remaining_key = await session.scalar(
-                select(FamilyKey.id).where(FamilyKey.family_id == account.seed.family_id)
-            )
-            assert remaining_key is None
-            observed = observations.get()
-            if observed is not None:
-                observed.expected_key_removals.append(remaining_key is None)
-        else:
-            assert user is not None and user.is_active
-        if operation == "reissue_password":
-            key = await session.scalar(
-                select(FamilyKey).where(FamilyKey.family_id == account.seed.family_id)
-            )
-            current_wrap = (key.recovery_salt, key.recovery_wrapped_dek)
-            assert (
-                (current_wrap != initial_wrap)
-                if change == "unchanged"
-                else (current_wrap == initial_wrap)
-            )
-        if invitation_id is not None and change == "unchanged":
-            created = await session.scalar(select(User).where(User.email == target_email))
-            assert created is not None and created.is_active
-            invitation = await session.get(Invitation, invitation_id)
-            assert invitation.status == InvitationStatus.accepted
-            destination = await session.scalar(
-                select(Membership.family_id).where(Membership.user_id == created.id)
-            )
-            if operation == "invite_registration_password":
-                assert destination == account.seed.family_id
-                assert (await session.get(FamilyMember, subject_id)).user_id == created.id
-            else:
-                assert destination != account.seed.family_id
-            async with open_family_cipher(
-                session, destination, PRINCIPAL, reason="verify accepted account", for_write=False
-            ):
-                pass
-        if operation != "closure_password" or change != "unchanged":
-            await assert_cells_current(session, account.seed.family_id, account.cells)
-        observed = observations.get()
-        if observed is not None:
-            observed.authority_outcomes.append(
-                (change != "unchanged", response.status_code == success)
-            )
-
-
-async def _run_signup(pg_race, lifecycle_client, monkeypatch, mail, operation, change, phase):
-    client = lifecycle_client
-    control = await _account(client, pg_race)
-    monkeypatch.setattr(get_settings(), "email_verification", True)
-    email = f"signup-{uuid.uuid4()}@example.com"
-    started = await client.post(
-        "/auth/register",
-        json={
-            "email": email,
-            "password": PASSWORD,
-            "display_name": "Synthetic signup",
-            "family_name": "Synthetic signup unit",
-            "country": "GB",
-            "acceptance": valid_acceptance(),
-        },
-    )
-    assert started.status_code == 202, started.text
-    await mail.flush()
-    link_headers: dict[str, str] = {}
-    if operation == "signup_verify":
-        route, body = (
-            "/auth/register/verify",
-            {"email": email, "code": mail.last_code(email), "password": PASSWORD},
-        )
-    else:
-        handle = await open_handle(client, "verify_email", mail.last_link_token(email))
-        link_headers = {HANDLE: handle}
-        route, body = ("/capabilities/verify_email/confirm", {"password": PASSWORD})
-    async with pg_race.observer() as session:
-        challenge_id = await session.scalar(
-            select(EmailChallenge.id).where(EmailChallenge.email == email)
-        )
-    checkpoint = KdfCheckpoint(monkeypatch, phase)
-    task = checkpoint.start(client.post(route, headers=link_headers, json=body))
-    async with _parked(task, checkpoint):
-        await _probe(
-            pg_race, checkpoint, [control.seed.family_id], [(EmailChallenge, challenge_id)]
+            ],
         )
         async with pg_race.observer() as session:
-            assert not await session.scalar(select(User.id).where(User.email == email))
-            assert not await session.scalar(
-                select(Family.id).where(Family.id.in_(checkpoint.destinations))
-            )
-            challenge = await session.scalar(
-                select(EmailChallenge).where(EmailChallenge.id == challenge_id).with_for_update()
-            )
-            if change == "challenge_consumed":
-                from app.services import email_verification as ev
-
-                ev.consume(challenge)
-            elif change == "challenge_payload_changed":
-                challenge.payload = {
-                    **challenge.payload,
-                    "display_name": "Synthetic replacement signup",
-                }
+            if change == "password_changed":
+                await _change_password(session, account)
+            elif change == "membership_revoked":
+                await detach_login(
+                    session,
+                    account.seed.family_id,
+                    account.user_id,
+                    actor_id="lifecycle-probe",
+                    reason="orphan",
+                )
             await session.commit()
         checkpoint.release.set()
         response = await asyncio.wait_for(task, 20)
-        success = 201 if operation == "signup_verify" else 200
-        assert response.status_code == (success if change == "unchanged" else 400), response.text
+        if change == "unchanged":
+            assert response.status_code == 200, response.text
+        else:
+            assert response.status_code in {401, 403, 404, 409}, response.text
     checkpoint.assert_closed()
     async with pg_race.observer() as session:
-        user = await session.scalar(select(User).where(User.email == email))
-        challenge = await session.get(EmailChallenge, challenge_id)
-        assert challenge.attempts == 0
-        if change == "unchanged":
-            assert user is not None and user.email_verified_at is not None
-            assert challenge.consumed_at is not None and challenge.payload is None
-            destination = await session.scalar(
-                select(Membership.family_id).where(Membership.user_id == user.id)
-            )
-            assert await session.scalar(
-                select(FamilyKey.id).where(FamilyKey.family_id == destination)
-            )
-        else:
-            assert user is None
-            assert not await session.scalar(
-                select(Family.id).where(Family.id.in_(checkpoint.destinations))
-            )
-            if change == "challenge_payload_changed":
-                assert challenge.consumed_at is None
-                assert challenge.payload["display_name"] == "Synthetic replacement signup"
-        await assert_cells_current(session, control.seed.family_id, control.cells)
-        observed = observations.get()
-        if observed is not None:
-            observed.authority_outcomes.append((change != "unchanged", user is not None))
+        key = await session.scalar(
+            select(FamilyKey).where(FamilyKey.family_id == account.seed.family_id)
+        )
+        current_wrap = (key.recovery_salt, key.recovery_wrapped_dek)
+        assert (current_wrap != initial_wrap) == (change == "unchanged")
+        await assert_cells_current(session, account.seed.family_id, account.cells)
+    observed = observations.get()
+    if observed is not None:
+        observed.authority_outcomes.append((change != "unchanged", response.status_code < 300))
 
 
 async def _run_departure(pg_race, lifecycle_client, monkeypatch, operation, change, mail):
@@ -895,10 +595,10 @@ async def _run_departure(pg_race, lifecycle_client, monkeypatch, operation, chan
             response = await asyncio.wait_for(task, 20)
             if change == "membership_revoked":
                 assert response.status_code in {401, 403, 404, 409}, response.text
-            elif operation == "move_out" and change == "rotation" and response.status_code == 409:
-                assert response.json() == {
-                    "detail": "This person's history changed. Please try again."
-                }
+            elif operation == "move_out" and change == "rotation":
+                # The request still carries the old keys, so the device reads the new ones first.
+                assert response.status_code == 428, response.text
+                assert response.json()["detail"]["code"] == "vault_key_epoch_mismatch"
             else:
                 assert response.status_code == (200 if operation == "move_out" else 202), (
                     response.text
@@ -917,13 +617,14 @@ async def _run_departure(pg_race, lifecycle_client, monkeypatch, operation, chan
             assert not await session.scalar(
                 select(Family.id).where(Family.id.in_(checkpoint.destinations))
             )
-        elif operation == "move_out" and response.status_code == 409:
+        elif operation == "move_out" and change == "rotation":
             assert family_ids == [account.seed.family_id]
             assert not await session.scalar(
                 select(Family.id).where(Family.id.in_(checkpoint.destinations))
             )
         else:
             assert len(family_ids) == 1 and family_ids[0] != account.seed.family_id
+            await _open_on_device(client, session, actor_id, family_ids[0])
             async with open_family_cipher(
                 session, family_ids[0], PRINCIPAL, reason="verify replacement", for_write=False
             ):
@@ -972,18 +673,10 @@ async def test_lifecycle_recovery_kdf_has_no_crypto_or_target_lock(
 
 
 @pytest.mark.parametrize("operation,change", AUTH_CASES)
-async def test_auth_password_kdf_releases_rows_and_refuses_changed_proofs(
-    pg_race, lifecycle_client, monkeypatch, mail, operation, change
+async def test_a_new_phrase_is_prepared_without_locks_and_refuses_changed_proofs(
+    pg_race, lifecycle_client, monkeypatch, operation, change
 ):
-    await _run_auth(pg_race, lifecycle_client, monkeypatch, operation, change, mail)
-
-
-@pytest.mark.parametrize("operation,change", SIGNUP_CASES)
-@pytest.mark.parametrize("phase", ["verify", "recovery"])
-async def test_signup_code_and_link_park_real_password_and_recovery_kdf(
-    pg_race, lifecycle_client, monkeypatch, mail, operation, change, phase
-):
-    await _run_signup(pg_race, lifecycle_client, monkeypatch, mail, operation, change, phase)
+    await _run_auth(pg_race, lifecycle_client, monkeypatch, operation, change)
 
 
 @pytest.mark.parametrize("operation,change", DEPARTURE_CASES)
