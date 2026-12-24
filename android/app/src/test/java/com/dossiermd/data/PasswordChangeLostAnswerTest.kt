@@ -292,11 +292,12 @@ class PasswordChangeLostAnswerTest {
         assertEquals(NativeRefreshFixtures.OTHER_SID, tokens.refreshOwner()?.sessionId)
     }
 
+    // Bodies as they go out: the password itself is already proven (OpaquePasswordProofTest).
     /** Every other change that replaces the session, and the answer the server gives to it. */
     private val otherChanges = mapOf<String, Pair<suspend () -> Any?, String>>(
-        "enable" to (suspend { repo.twofaEnable(TwoFAEnableRequest("123456", "pw")) } to
+        "enable" to (suspend { repo.twofaEnable(TwoFAEnableRequest("123456", "")) } to
             """{"recovery_codes":["rc-one"],"recovery_generation":"g2","session":%s}"""),
-        "disable" to (suspend { repo.twofaDisable(TwoFACodeRequest("123456", current_password = "pw")) } to """{"session":%s}"""),
+        "disable" to (suspend { repo.twofaDisable(TwoFACodeRequest("123456", current_password = "")) } to """{"session":%s}"""),
         "secret key" to (suspend { repo.activateSecretKey(StrictTnoIn("fam-1", opaque_record = "record")) } to
             """{"family_id":"fam-1","strict_tno":false,"recovery_escrow_active":true,"has_secret_key":true,"tokens":%s}"""),
     )
@@ -352,7 +353,7 @@ class PasswordChangeLostAnswerTest {
         start()
         requireNotNull(change())
         val id = tokens.pendingChange()
-        assertNotNull(runCatching { runBlocking { repo.twofaEnable(TwoFAEnableRequest("123456", "pw")) } }.exceptionOrNull())
+        assertNotNull(runCatching { runBlocking { repo.twofaEnable(TwoFAEnableRequest("123456", "")) } }.exceptionOrNull())
         assertEquals(SECRET_KEY_UNCONFIRMED, secretKeyFailureMessage(IOException(), sent = true))
         assertNotEquals(SECRET_KEY_UNCONFIRMED, secretKeyFailureMessage(IOException(), sent = false))
         assertEquals("nothing else was sent", 1, changes.size)

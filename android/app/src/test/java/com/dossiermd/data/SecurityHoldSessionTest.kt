@@ -89,13 +89,14 @@ class SecurityHoldSessionTest {
         assertNothingEnded()
     }
 
+    // Bodies as they go out: the password itself is already proven (OpaquePasswordProofTest).
     @Test fun everyHeldRouteLeavesTheSessionVaultAndQueueAlone() {
-        held { val r = repo.api.changeEmail(ChangeEmailRequest("new@example.test", "pw")); if (!r.isSuccessful) throw retrofit2.HttpException(r) }
-        held { repo.twofaSetup(TwoFASetupRequest(current_password = "pw")) }
-        held { repo.twofaDisable(TwoFACodeRequest("123456", current_password = "pw")) }
+        held { val r = repo.api.changeEmail(ChangeEmailRequest("new@example.test", "")); if (!r.isSuccessful) throw retrofit2.HttpException(r) }
+        held { repo.twofaSetup(TwoFASetupRequest(current_password = "")) }
+        held { repo.twofaDisable(TwoFACodeRequest("123456", current_password = "")) }
         // The recovery-code reissue: 2fa/enable on an account that already has TOTP.
-        held { repo.twofaEnable(TwoFAEnableRequest("123456", "pw")) }
-        held { repo.api.createApiToken(ApiTokenCreate("Dashboard", "pw")) }
-        held { repo.api.reissueRecoveryPhrase(FAMILY_ID, RecoveryReissueRequest("pw")) }
+        held { repo.twofaEnable(TwoFAEnableRequest("123456", "")) }
+        held { repo.api.createApiToken(ApiTokenCreate("Dashboard", "")) }
+        held { repo.api.reissueRecoveryPhrase(FAMILY_ID, RecoveryReissueRequest("")) }
     }
 }
