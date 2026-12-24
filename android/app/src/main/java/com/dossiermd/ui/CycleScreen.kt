@@ -795,9 +795,11 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
     val current = logByDay[date] ?: olderDay?.log
     // TWIN: iOS CycleScreen `dayLanded`.
     val dayRead = listRead == refresh && logsState?.isSuccess == true && (!olderDayNeeded || (olderDay != null && olderDayRead == refresh))
-    val unsentChange = unsentDay?.let { unsentDayChange(it, pending, current, dayRead) }
+    val unsentChange = unsentDay?.let { unsentDayChange(it, pending, current, dayRead && !OfflineState.offline) }
     // Sent and read back: the editor shows the saved day again, keeping what was typed (DayEditorCard).
     LaunchedEffect(unsentChange?.landed) { if (unsentChange?.landed == true) unsentPick = null }
+    // Opened offline: the day is read again before the change is saved online.
+    LaunchedEffect(OfflineState.offline) { if (!OfflineState.offline && unsentPick != null) refresh++ }
     val dayMemory = rememberCreateFormMemory(repo, fid, listOf(memberId, "cycle-day"))
     // Memory is per person: rotation keeps an unresolved day, and a person switch hides an
     // unresolved attempt until that person is shown again (rememberCreateFormMemory); a plain
@@ -1353,7 +1355,7 @@ internal fun unsentDayChange(
         entry?.willReplay == true -> UnsentDayChange(unsent.key, if (shown != null) shown.updated_at else named)
         entry != null && entry.confirmedId == null -> UnsentDayChange(null, named)
         shown != null -> UnsentDayChange(null, shown.updated_at, landed = true)
-        entry != null && (if (current == null) !read || named == null else current.updated_at == named) -> null
+        entry != null && (if (current == null) !read else current.updated_at == named) -> null
         else -> UnsentDayChange(null, named)
     }
 }

@@ -524,10 +524,9 @@ struct CycleScreen: View {
     // The refused capture opened with "Review day".
     @State private var reviewPick: OfflineQueue.PendingWrite?
     private var reviewDay: OfflineQueue.PendingWrite? { reviewDayFor(reviewPick, memberId: memberId, date: date) }
+    @ObservedObject private var offlineState = OfflineState.shared
     // An unsent save of this day opened with "Edit unsent save": the next save takes its place.
     @State private var unsentPick: UnsentCycleDay?
-    // The unsent save the last Save took the place of, for its Retry.
-    @State private var dayReplaces: String?
     private var unsentDay: UnsentCycleDay? {
         unsentPick.flatMap { $0.body.member_id == memberId && $0.body.logged_on == date ? $0 : nil }
     }
@@ -644,6 +643,14 @@ struct CycleScreen: View {
         }
     } }
 
+    /// For a Retry: the opened unsent save of the day being sent, while it still waits.
+    private func replacedOnRetry(_ snapshot: WriteSnapshot) -> String? {
+        guard let save = unsentPick, let sent = try? snapshot.decoded(CycleLogCreate.self),
+              save.body.member_id == sent.member_id, save.body.logged_on == sent.logged_on,
+              captures.current(repo).writes.contains(where: { $0.idempotencyKey == save.key && $0.willReplay }) else { return nil }
+        return save.key
+    }
+
     /// Leaves an unsent save that was opened: a fresh editor, never its fields over the saved day.
     private func closeUnsent() {
         guard unsentPick != nil else { return }
@@ -707,7 +714,7 @@ struct CycleScreen: View {
         // shows no logs until it lands, so `current` is nil then), "" for no saved day, else its
         // revision. The editor follows only a landed read.
         let dayLanded: String? = logsRead == nil || (olderDayNeeded && olderDay == nil) ? nil : current?.updated_at ?? ""
-        let unsentChange = unsentDay.flatMap { unsentDayChange($0, captures.current(repo).writes, current, read: dayLanded != nil) }
+        let unsentChange = unsentDay.flatMap { unsentDayChange($0, captures.current(repo).writes, current, read: dayLanded != nil && !offlineState.offline) }
         let unsentSaves = self.unsentSaves()
         let dayHeld: String? = unsentDay != nil ? (unsentChange == nil ? CYCLE_DAY_BEING_SENT : nil)
             : (unsentSaves.isEmpty ? nil : CYCLE_DAY_SENDING)
@@ -802,7 +809,7 @@ struct CycleScreen: View {
                         clearingDay: current.map { actions.busy("day|\($0.id)") } == true,
                         error: dayError,
                         submit: daySubmit,
-                        onRetry: { if let snapshot = daySubmit.snapshot { dispatchDay(snapshot, dayReplaces) } },
+                        onRetry: { if let snapshot = daySubmit.snapshot { dispatchDay(snapshot, replacedOnRetry(snapshot)) } },
                         onStartNew: { daySubmit.startNewAfterReview() },
                         onSelectDate: { selected in
                             guard !daySubmit.editsLocked else { return }
@@ -820,7 +827,6 @@ struct CycleScreen: View {
                             if unsentDay != nil { body.expected_updated_at = unsentChange?.revision }
                             guard let snapshot = try? formWriteSnapshot(body,
                                 owner: dayOwner(memberId), submit: daySubmit) else { return }
-                            dayReplaces = unsentChange?.replaces
                             dispatchDay(snapshot, unsentChange?.replaces)
                         },
                         onClear: { seen in
@@ -861,6 +867,8 @@ struct CycleScreen: View {
                         daySubmit.clear()
                         unsentPick = nil
                     }
+                    // Opened offline: the day is read again before the change is saved online.
+                    .onChange(of: offlineState.offline) { _, offline in if !offline && unsentPick != nil { refresh += 1 } }
                     .onChange(of: memberId) { _, _ in dayReseedOnRead = false }
                     // Only a landed read re-seeds: while the day reloads it reads nil, and an editor
                     // made then would lose the day it shows (and its privacy) until the read lands.
@@ -1381,7 +1389,7 @@ func unsentDayChange(_ unsent: UnsentCycleDay, _ pending: [OfflineQueue.PendingW
     if entry?.willReplay == true { return UnsentDayChange(replaces: unsent.key, revision: shown != nil ? shown?.updated_at : named) }
     if let entry, entry.confirmedId == nil { return UnsentDayChange(replaces: nil, revision: named) }
     if let shown { return UnsentDayChange(replaces: nil, revision: shown.updated_at, landed: true) }
-    if entry != nil, current == nil ? (!read || named == nil) : (current?.updated_at == named) { return nil }
+    if entry != nil, current == nil ? !read : (current?.updated_at == named) { return nil }
     return UnsentDayChange(replaces: nil, revision: named)
 }
 

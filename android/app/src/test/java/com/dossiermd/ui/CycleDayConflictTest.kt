@@ -60,7 +60,8 @@ class CycleDayConflictTest {
         // Sent, and the day not read since.
         assertEquals(null, unsentDayChange(unsent, listOf(entry.copy(confirmedId = "c1")), before))
         val sent = listOf(entry.copy(confirmedId = "c1"))
-        assertEquals(null, unsentDayChange(UnsentCycleDay("k1", body.copy(expected_updated_at = null)), sent, null))
+        assertEquals(null, unsentDayChange(UnsentCycleDay("k1", body.copy(expected_updated_at = null)), sent, null, read = false))
+        assertEquals(UnsentDayChange(null, null), unsentDayChange(UnsentCycleDay("k1", body.copy(expected_updated_at = null)), sent, null))
         // Sent, and read back as sent.
         assertEquals(UnsentDayChange(null, "r2", landed = true), unsentDayChange(unsent, emptyList(), landed))
         // Changed elsewhere: never the newer revision, so DossierMD refuses it for review.

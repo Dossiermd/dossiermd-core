@@ -56,7 +56,8 @@ final class CycleDayConflictTests: XCTestCase {
         // Sent, and the day not read since.
         XCTAssertNil(unsentDayChange(unsent, [entry(confirmed: "c1")], before))
         var first = body; first.expected_updated_at = nil
-        XCTAssertNil(unsentDayChange(UnsentCycleDay(key: "k1", body: first), [entry(confirmed: "c1")], nil))
+        XCTAssertNil(unsentDayChange(UnsentCycleDay(key: "k1", body: first), [entry(confirmed: "c1")], nil, read: false))
+        XCTAssertEqual(unsentDayChange(UnsentCycleDay(key: "k1", body: first), [entry(confirmed: "c1")], nil), UnsentDayChange(replaces: nil, revision: nil))
         // Sent, and read back as sent.
         XCTAssertEqual(unsentDayChange(unsent, [], landed), UnsentDayChange(replaces: nil, revision: "r2", landed: true))
         // Changed elsewhere: never the newer revision, so DossierMD refuses it for review.
