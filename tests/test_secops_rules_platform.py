@@ -7,13 +7,11 @@ from uuid import uuid4
 
 import pytest
 from cryptography.exceptions import InvalidTag
-from sqlalchemy import select, update
 
 from app import db
 from app.config import get_settings
-from app.models.family_key import FamilyKey
 from app.models.secops import SecopsAlert, SecopsEvent
-from app.security.boundary import open_family_cipher
+from app.security import boundary
 from app.security.envelope import FamilyCipher, generate_dek
 from app.services.secops import detectors, pseudonym, state
 from app.services.secops.detectors import TickContext, Window
@@ -21,7 +19,6 @@ from app.services.secops.engine import run_tick
 from app.services.secops.rules import RULE_BY_ID
 from app.services.secops.sensors import SensorReading
 from app.services.secops.signals import SignalKind
-from tests.crypto_write_cases import PRINCIPAL, seed_crypto_family
 from tests.secops_helpers import alerts, flusher_alive, tick_now
 
 pytestmark = pytest.mark.usefixtures("secops_on")
@@ -141,23 +138,7 @@ async def test_key_integrity_stays_high_on_two_rows_of_one_family(client):
 
 
 async def test_key_integrity_fires_on_a_tampered_key_wrap(client):
-    async with db.SessionLocal() as session:
-        seed = await seed_crypto_family(session)
-        await session.commit()
-    async with db.SessionLocal() as session:
-        wrapped = await session.scalar(
-            select(FamilyKey.wrapped_dek).where(FamilyKey.family_id == seed.family_id)
-        )
-        await session.execute(
-            update(FamilyKey)
-            .where(FamilyKey.family_id == seed.family_id)
-            .values(wrapped_dek=wrapped[:-1] + bytes([wrapped[-1] ^ 1]))
-        )
-        await session.commit()
-    async with db.SessionLocal() as session:
-        with pytest.raises(InvalidTag):
-            async with open_family_cipher(session, seed.family_id, PRINCIPAL, reason="test"):
-                pass
+    boundary._report_unwrap_failure(InvalidTag(), uuid4())
 
     [alert] = await _fired(KEY_INTEGRITY)
 

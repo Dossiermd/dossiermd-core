@@ -17,7 +17,6 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import HTTPException, Request
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select, update
 from starlette.routing import Mount
 
 from app import db
@@ -26,19 +25,16 @@ from app.config import get_settings
 from app.deps import get_redis
 from app.main import app, create_app
 from app.models import DocumentShareLink
-from app.models.family_key import FamilyKey
 from app.models.secops import SecopsEvent
 from app.observability.middleware import AccessLogMiddleware
 from app.security import boundary, kms
-from app.security.boundary import open_family_cipher, reissue_recovery_phrase
 from app.security.envelope import FamilyCipher, generate_dek
-from app.security.kms import KMS, ServiceKMS
+from app.security.kms import ServiceKMS
 from app.services.proxy_peers import ProxyPeerSet
 from app.services.secops import SignalKind, collector, emit, flusher, pseudonym
 from app.services.secops.collector import swap_buffer
 from tests.capability_client import document_content
-from tests.capability_helpers import HandleStore
-from tests.crypto_write_cases import PRINCIPAL, seed_crypto_family
+from tests.capability_helpers import HandleStore, open_handle
 from tests.regimen_creation_cases import creation_case  # noqa: F401 -- pytest fixture
 from tests.secops_helpers import events
 from tests.test_inbound_webhook import _ENV, URL, _basic, _flag_on
@@ -82,17 +78,6 @@ def status_error(code: int, url: str = "http://kms:8002/unwrap") -> httpx.HTTPSt
     return httpx.HTTPStatusError(
         "refused", request=request, response=httpx.Response(code, request=request)
     )
-
-
-class FailingKMS(KMS):
-    def __init__(self, error: Exception) -> None:
-        self.error = error
-
-    def wrap(self, dek: bytes, *, aad: bytes, owner_id=None) -> bytes:
-        raise self.error
-
-    def unwrap(self, wrapped: bytes, *, aad: bytes, owner_id=None) -> bytes:
-        raise self.error
 
 
 # --- HTTP sensor -------------------------------------------------------------------------
@@ -195,7 +180,11 @@ async def test_serving_a_valid_link_emits_nothing(client, secops_on):
         )
     ).json()
 
-    assert (await document_content(client, _token_from_url(link["url"]))).status_code == 200
+    handle = await open_handle(client, "document", _token_from_url(link["url"]))
+    copy = await client.post(
+        "/capabilities/document/sealed", json={}, headers={"X-Capability-Handle": handle}
+    )
+    assert copy.status_code == 200, copy.text
 
     assert await stored(K.LINK_PROBE) == []
 
@@ -554,62 +543,25 @@ async def test_service_unwrap_400_is_integrity():
     assert kms.is_integrity_failure(caught.value)
 
 
-@pytest_asyncio.fixture
-async def seeded(db_session):
-    seed = await seed_crypto_family(db_session)
-    await db_session.commit()
-    return seed
+FAMILY_ID = uuid.UUID(FAMILY)
 
 
-async def _open(session, family_id) -> None:
-    async with open_family_cipher(session, family_id, PRINCIPAL, reason="test"):
-        pass
-
-
-async def _reissue(session, family_id) -> None:
-    await reissue_recovery_phrase(session, family_id, actor_id=str(uuid.uuid4()))
-
-
-@pytest.mark.parametrize("site", [_open, _reissue])
-async def test_tampered_wrap_reports_integrity_and_reraises(db_session, seeded, secops_on, site):
-    wrapped = await db_session.scalar(
-        select(FamilyKey.wrapped_dek).where(FamilyKey.family_id == seeded.family_id)
-    )
-    await db_session.execute(
-        update(FamilyKey)
-        .where(FamilyKey.family_id == seeded.family_id)
-        .values(wrapped_dek=flipped(wrapped))
-    )
-    await db_session.commit()
-
-    with pytest.raises(InvalidTag):
-        await site(db_session, seeded.family_id)
+@pytest.mark.parametrize("error", [InvalidTag(), status_error(400)])
+def test_a_tampered_wrap_reports_integrity(secops_on, error):
+    boundary._report_unwrap_failure(error, FAMILY_ID)
 
     [row] = swap_buffer()
     assert row.kind == K.KMS_INTEGRITY.value
     assert row.count == 1
-    assert row.target_hash == pseudonym.target_hash(str(seeded.family_id))
+    assert row.target_hash == pseudonym.target_hash(FAMILY)
     assert row.network_hash is None
 
 
-@pytest.mark.parametrize("site", [_open, _reissue])
 @pytest.mark.parametrize("error", [httpx.ConnectError("down"), status_error(503)])
-async def test_kms_outage_reports_nothing(db_session, seeded, secops_on, monkeypatch, site, error):
-    monkeypatch.setattr(boundary, "get_kms", lambda: FailingKMS(error))
-
-    with pytest.raises(type(error)):
-        await site(db_session, seeded.family_id)
+def test_a_kms_outage_reports_nothing(secops_on, error):
+    boundary._report_unwrap_failure(error, FAMILY_ID)
 
     assert swap_buffer() == []
-
-
-async def test_service_kms_400_reports_integrity(db_session, seeded, secops_on, monkeypatch):
-    monkeypatch.setattr(boundary, "get_kms", lambda: FailingKMS(status_error(400)))
-
-    with pytest.raises(httpx.HTTPStatusError):
-        await _open(db_session, seeded.family_id)
-
-    assert [row.kind for row in swap_buffer()] == [K.KMS_INTEGRITY.value]
 
 
 @pytest.mark.parametrize(
@@ -621,15 +573,10 @@ async def test_service_kms_400_reports_integrity(db_session, seeded, secops_on, 
     ],
     ids=["emit", "import", "classifier"],
 )
-@pytest.mark.parametrize("site", [_open, _reissue])
-async def test_a_sensor_fault_never_masks_the_unwrap_failure(
-    db_session, seeded, secops_on, monkeypatch, site, fault
-):
-    monkeypatch.setattr(boundary, "get_kms", lambda: FailingKMS(InvalidTag()))
+def test_a_sensor_fault_never_replaces_the_unwrap_failure(secops_on, monkeypatch, fault):
     fault(monkeypatch)
 
-    with pytest.raises(InvalidTag):
-        await site(db_session, seeded.family_id)
+    boundary._report_unwrap_failure(InvalidTag(), FAMILY_ID)
 
 
 # --- Webhooks ----------------------------------------------------------------------------

@@ -3,11 +3,12 @@
 
 import asyncio
 import json
+import re
 import uuid
 from dataclasses import replace
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 from sqlalchemy import select, text
 
 from app import db
@@ -22,6 +23,7 @@ from app.security import totp
 from app.security.locks import acquire_family_crypto_lock
 from app.services import export_jobs, recent_auth
 from app.services.api_key import lock_credential_user
+from tests.device_transport import DeviceTransport
 from tests.recent_auth_cases import actor_for, add_passkey, assertion, mint_receipt
 from tests.test_recent_auth_admission import real_recent_auth_redis  # noqa: F401
 
@@ -31,6 +33,19 @@ pytestmark = [
     pytest.mark.foundation_redis,
     pytest.mark.security_foundation,
 ]
+
+
+# The rows whose change takes a login's access away.
+AUTHORITY = re.compile(
+    r"(UPDATE|DELETE FROM) (users|memberships|user_devices|export_jobs)\b", re.IGNORECASE
+)
+
+
+def same_devices(client, asgi) -> AsyncClient:
+    """Another connection of the devices ``client`` signed in with, through ``asgi``."""
+    transport = DeviceTransport(app=asgi)
+    transport.logins = client._transport.logins
+    return AsyncClient(transport=transport, base_url="http://test")
 
 
 async def actors(client):
@@ -147,11 +162,14 @@ async def download_cut_race(pg_client, pg_race, real_recent_auth_redis, monkeypa
         downloading = ContextVar("downloading", default=False)
         cut_ready, release, admission_ready = asyncio.Event(), asyncio.Event(), asyncio.Event()
         pids, events, reads, projections, selects = {}, [], [], [], []
+        cut_written: list[str] = []
         commit = AsyncSession.commit
 
         async def held_commit(session):
+            # Proving the password commits a step of its own first; hold the one that cuts.
             if cutting.get() and ordering == "cut_lock_first" and not cut_ready.is_set():
                 await session.flush()
+            if cut_written and not cut_ready.is_set():
                 pids["cut"] = await session.scalar(text("SELECT pg_backend_pid()"))
                 cut_ready.set()
                 await release.wait()
@@ -209,6 +227,8 @@ async def download_cut_race(pg_client, pg_race, real_recent_auth_redis, monkeypa
                 selects.append(statement)
                 if "export_jobs.artifact_bytes" in statement:
                     projections.append(statement)
+            if cutting.get() and ordering == "cut_lock_first" and AUTHORITY.match(statement):
+                cut_written.append(statement)
 
         request_engine = db.SessionLocal.kw["bind"].sync_engine
         event.listen(request_engine, "before_cursor_execute", sql)
@@ -226,9 +246,7 @@ async def download_cut_race(pg_client, pg_race, real_recent_auth_redis, monkeypa
             nonlocal response
             token = downloading.set(True)
             try:
-                async with AsyncClient(
-                    transport=ASGITransport(app=recording), base_url="http://test"
-                ) as client:
+                async with same_devices(pg_client, recording) as client:
                     response = await client.get(path, headers=headers)
             finally:
                 downloading.reset(token)
@@ -700,9 +718,7 @@ async def test_publication_lock_wins_through_first_body(
         await app(scope, receive, capture)
 
     async def download():
-        async with AsyncClient(
-            transport=ASGITransport(app=recording), base_url="http://test"
-        ) as client:
+        async with same_devices(pg_client, recording) as client:
             response = await client.get(path, headers=headers)
         assert response.status_code == 200
         if variant != "csv":
@@ -781,9 +797,7 @@ async def test_sync_mid_build_cut_refuses_before_attachment(
 
         await app(scope, receive, capture)
 
-    async with AsyncClient(
-        transport=ASGITransport(app=recording), base_url="http://test"
-    ) as client:
+    async with same_devices(pg_client, recording) as client:
         suffix = "backup" if variant == "backup" else "measurements/export.csv"
         response = await client.get(f"/families/{actor.family_id}/{suffix}", headers=headers)
     assert response.status_code == expected

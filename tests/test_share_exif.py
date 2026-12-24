@@ -15,10 +15,19 @@ import uuid
 import zipfile
 from pathlib import Path
 
+import httpx
 import pytest
 from PIL import Image, ImageOps, PngImagePlugin
 
-from tests.capability_helpers import HandleStore, auth, link_token, open_handle, register
+from tests.capability_helpers import (
+    HandleStore,
+    auth,
+    link_token,
+    open_handle,
+    plain_document_link,
+    register,
+)
+from tests.device_transport import open_families_on_the_server
 
 XMP = '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF><rdf:Description/></rdf:RDF></x:xmpmeta>'
 PDF = b"%PDF-1.4 a scanned referral letter, never an image"
@@ -122,16 +131,26 @@ async def _upload(client, token: str, unit: str, me: str, name: str, data: bytes
     return uploaded.json()[0]["id"]
 
 
-async def _shared(client, name: str, data: bytes, mime: str) -> dict:
+async def _uploaded(client, name: str, data: bytes, mime: str) -> dict:
     token, unit, me = await register(client, f"exif-{uuid.uuid4().hex[:8]}@example.com")
     doc = await _upload(client, token, unit, me, name, data, mime)
-    link = await client.post(
-        f"/families/{unit}/documents/{doc}/share-links",
+    return {"token": token, "unit": unit, "doc": doc}
+
+
+async def _share(client, case: dict) -> httpx.Response:
+    """Make a link: the device asks for a clean copy, then seals it."""
+    return await client.post(
+        f"/families/{case['unit']}/documents/{case['doc']}/share-links",
         json={"expires_in_days": 7, "password_protect": False},
-        headers=auth(token),
+        headers=auth(case["token"]),
     )
+
+
+async def _shared(client, name: str, data: bytes, mime: str) -> dict:
+    case = await _uploaded(client, name, data, mime)
+    link = await _share(client, case)
     assert link.status_code == 201, link.text
-    return {"token": token, "unit": unit, "doc": doc, "link": link_token(link.json()["url"])}
+    return {**case, "link": link_token(link.json()["url"])}
 
 
 async def _share_content(client, case: dict) -> object:
@@ -158,10 +177,12 @@ async def _pat(client, token: str) -> str:
 
 @pytest.mark.security_foundation
 async def test_share_link_photo_is_served_without_gps_exif(
-    client, store, local_admission_evidence, request
+    client, store, local_admission_evidence, request, monkeypatch
 ):
+    open_families_on_the_server(monkeypatch.setattr)
     original = gps_jpeg(orientation=6)
-    case = await _shared(client, "photo.jpg", original, "image/jpeg")
+    case = await _uploaded(client, "photo.jpg", original, "image/jpeg")
+    case["link"] = await plain_document_link(case)
 
     response = await _share_content(client, case)
     assert response.status_code == 200, response.text
@@ -211,7 +232,7 @@ def assert_named_heic(response, doc: str) -> None:
 
 
 async def test_heic_photo_leaves_without_gps_on_every_third_party_path(client, store):
-    """Share link, collection ZIP and public API; the person's own download is the original."""
+    """Share link and public API; the person's own download is the original."""
     case = await _shared(client, "photo.heic", PHONE_HEIC, "image/heic")
     shared = await _share_content(client, case)
     assert shared.status_code == 200, shared.text
@@ -230,30 +251,6 @@ async def test_heic_photo_leaves_without_gps_on_every_third_party_path(client, s
     )
     assert own.status_code == 200 and own.content == PHONE_HEIC
     assert_named_heic(own, case["doc"])
-
-    token, unit, me = await register(client, f"exifc-{uuid.uuid4().hex[:8]}@example.com")
-    created = await client.post(
-        f"/families/{unit}/collections",
-        data={"member_id": me, "name": "Visit", "document_type": "other"},
-        files=[
-            ("files", ("a.pdf", PDF, "application/pdf")),
-            ("files", ("b.heic", PHONE_HEIC, "image/heic")),
-        ],
-        headers=auth(token),
-    )
-    assert created.status_code == 201, created.text
-    link = await client.post(
-        f"/families/{unit}/collections/{created.json()['id']}/share-links",
-        json={"expires_in_days": 7, "password_protect": False},
-        headers=auth(token),
-    )
-    handle = await open_handle(client, "document", link_token(link.json()["url"]))
-    response = await client.post("/capabilities/document/content", json={}, headers=_h(handle))
-    assert response.status_code == 200, response.text
-    archive = zipfile.ZipFile(io.BytesIO(response.content))
-    members = [archive.read(name) for name in archive.namelist()]
-    assert PDF in members and shared.content in members and len(members) == 2
-    assert sorted(name.rpartition(".")[2] for name in archive.namelist()) == ["heic", "pdf"]
 
 
 @pytest.mark.parametrize("fmt", ["jpeg", "heif"])
@@ -288,8 +285,9 @@ async def test_share_link_pdf_is_byte_identical(client, store):
 
 @pytest.mark.security_foundation
 async def test_share_link_collection_zip_photos_have_no_gps_exif(
-    client, store, local_admission_evidence, request
+    client, store, local_admission_evidence, request, monkeypatch
 ):
+    open_families_on_the_server(monkeypatch.setattr)
     token, unit, me = await register(client, f"exifz-{uuid.uuid4().hex[:8]}@example.com")
     photo, png = gps_jpeg(), xmp_png()
     created = await client.post(
@@ -303,13 +301,8 @@ async def test_share_link_collection_zip_photos_have_no_gps_exif(
         headers=auth(token),
     )
     assert created.status_code == 201, created.text
-    link = await client.post(
-        f"/families/{unit}/collections/{created.json()['id']}/share-links",
-        json={"expires_in_days": 7, "password_protect": False},
-        headers=auth(token),
-    )
-    assert link.status_code == 201, link.text
-    handle = await open_handle(client, "document", link_token(link.json()["url"]))
+    link = await plain_document_link({"unit": unit}, collection=created.json()["id"])
+    handle = await open_handle(client, "document", link)
     response = await client.post("/capabilities/document/content", json={}, headers=_h(handle))
     assert response.status_code == 200, response.text
     assert response.headers["cache-control"] == "no-store"
@@ -332,6 +325,7 @@ async def test_collection_without_images_is_not_rebuilt(client, store, monkeypat
         raise AssertionError("a ZIP with no image must not reach the image sandbox")
 
     monkeypatch.setattr(image_sanitize, "clean_image_for_egress", never)
+    open_families_on_the_server(monkeypatch.setattr)
     token, unit, me = await register(client, f"exifn-{uuid.uuid4().hex[:8]}@example.com")
     created = await client.post(
         f"/families/{unit}/collections",
@@ -340,12 +334,8 @@ async def test_collection_without_images_is_not_rebuilt(client, store, monkeypat
         headers=auth(token),
     )
     assert created.status_code == 201, created.text
-    link = await client.post(
-        f"/families/{unit}/collections/{created.json()['id']}/share-links",
-        json={"expires_in_days": 7, "password_protect": False},
-        headers=auth(token),
-    )
-    handle = await open_handle(client, "document", link_token(link.json()["url"]))
+    link = await plain_document_link({"unit": unit}, collection=created.json()["id"])
+    handle = await open_handle(client, "document", link)
     response = await client.post("/capabilities/document/content", json={}, headers=_h(handle))
     assert response.status_code == 200, response.text
     archive = zipfile.ZipFile(io.BytesIO(response.content))
@@ -440,10 +430,10 @@ async def test_a_device_is_never_handed_a_photo_that_could_not_be_cleaned(
 
 async def test_uncleanable_image_is_never_served(client, store):
     """A HEIC the cleaner cannot read is refused, not passed on."""
-    case = await _shared(client, "photo.heic", BROKEN_HEIC, "application/octet-stream")
-    shared = await _share_content(client, case)
-    assert shared.status_code == 404, shared.text
-    assert shared.headers["cache-control"] == "no-store"
+    case = await _uploaded(client, "photo.heic", BROKEN_HEIC, "application/octet-stream")
+    shared = await _share(client, case)
+    assert shared.status_code == 409, shared.text
+    assert "no-store" in shared.headers["cache-control"]
     assert b"GPS-in-here" not in shared.content and b"ftyp" not in shared.content
 
     pat = await _pat(client, case["token"])
@@ -457,15 +447,15 @@ async def test_image_the_sandbox_cannot_clean_is_refused(client, store, monkeypa
     from app.services import image_worker
 
     original = gps_jpeg()
-    case = await _shared(client, "photo.jpg", original, "image/jpeg")
+    case = await _uploaded(client, "photo.jpg", original, "image/jpeg")
     pat = await _pat(client, case["token"])
 
     def broken(data: bytes, image_format: str):
         raise ValueError("decoder refused")
 
     monkeypatch.setattr(image_worker, "_strip", broken)
-    shared = await _share_content(client, case)
-    assert shared.status_code == 404, shared.text
+    shared = await _share(client, case)
+    assert shared.status_code == 409, shared.text
     assert MAKE.encode() not in shared.content
     api = await client.get(f"/api/v1/documents/{case['doc']}/content", headers=auth(pat))
     assert api.status_code == 409, api.text
@@ -478,12 +468,12 @@ async def test_decoder_handing_back_the_original_is_refused(client, store, monke
     from app.services import image_worker
 
     original = gps_jpeg()
-    case = await _shared(client, "photo.jpg", original, "image/jpeg")
+    case = await _uploaded(client, "photo.jpg", original, "image/jpeg")
     pat = await _pat(client, case["token"])
     monkeypatch.setattr(image_worker, "_strip", lambda data, image_format: (data, 64, 32))
 
-    shared = await _share_content(client, case)
-    assert shared.status_code == 404, shared.text
+    shared = await _share(client, case)
+    assert shared.status_code == 409, shared.text
     assert MAKE.encode() not in shared.content
     api = await client.get(f"/api/v1/documents/{case['doc']}/content", headers=auth(pat))
     assert api.status_code == 409, api.text
@@ -516,14 +506,14 @@ async def test_busy_sandbox_is_a_retryable_refusal(client, store, monkeypatch):
     from parser_runner.contract import ParserCode, ParserFailure
 
     original = gps_jpeg()
-    case = await _shared(client, "photo.jpg", original, "image/jpeg")
+    case = await _uploaded(client, "photo.jpg", original, "image/jpeg")
     pat = await _pat(client, case["token"])
 
     def busy(*args, **kwargs):
         raise ParserFailure(ParserCode.parser_busy)
 
     monkeypatch.setattr(image_sanitize, "strip_header", busy)
-    shared = await _share_content(client, case)
+    shared = await _share(client, case)
     assert shared.status_code == 503, shared.text
     assert shared.headers["retry-after"] == "1"
     assert MAKE.encode() not in shared.content
@@ -533,7 +523,7 @@ async def test_busy_sandbox_is_a_retryable_refusal(client, store, monkeypatch):
     assert MAKE.encode() not in api.content
 
 
-async def test_uncleanable_collection_slice_refuses_the_whole_zip(client, store):
+async def test_uncleanable_collection_slice_refuses_the_whole_link(client, store):
     token, unit, me = await register(client, f"exifh-{uuid.uuid4().hex[:8]}@example.com")
     created = await client.post(
         f"/families/{unit}/collections",
@@ -550,11 +540,9 @@ async def test_uncleanable_collection_slice_refuses_the_whole_zip(client, store)
         json={"expires_in_days": 7, "password_protect": False},
         headers=auth(token),
     )
-    handle = await open_handle(client, "document", link_token(link.json()["url"]))
-    response = await client.post("/capabilities/document/content", json={}, headers=_h(handle))
-    assert response.status_code == 404, response.text
-    assert b"PK" not in response.content[:2]
-    assert b"GPS-in-here" not in response.content
+    assert link.status_code == 409, link.text
+    assert link.json()["detail"]["code"] == "image_metadata_unremovable"
+    assert b"GPS-in-here" not in link.content
 
 
 # --- the pure pieces -------------------------------------------------------------------------

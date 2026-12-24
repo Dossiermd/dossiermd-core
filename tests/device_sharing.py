@@ -97,7 +97,7 @@ class SharingDevice(EmergencyDevice):
                 file = await self._signed_in(
                     request,
                     "GET",
-                    f"{family}/documents/{copy['document_ids'][position]}/content",
+                    f"{family}/documents/{copy['document_ids'][position]}/content?for_sharing=true",
                 )
                 if file.status_code != 200:
                     return file
