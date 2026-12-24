@@ -699,6 +699,8 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
         family_keys = []
         for family in start["families"]:
             family_id = uuid.UUID(family["family_id"])
+            if family_id not in device.families:
+                await self._find_keys(device, family_id)
             if family_id not in device.families or family["possession_challenge"] is None:
                 continue
             epoch, vk = device.families[family_id]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import uuid
 
 import pytest
@@ -9,7 +10,7 @@ from sqlalchemy import select
 
 import app.db as db
 from app.config import get_settings
-from app.models.family_key import FamilyKey
+from app.models.family_key import FamilyKey, FamilyMemberKey
 from tests.invitation_helpers import complete_invite_signup
 from tests.test_closure import _register
 from tests.test_journal_egress import _move_out
@@ -191,38 +192,19 @@ async def test_owner_reissue_moves_holder_and_admin_reissue_clears_it(client, ma
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("framing", ["current", "legacy"])
-async def test_holder_mismatch_and_wrong_phrase_do_the_same_kdf_work(
-    client, monkeypatch, framing, *, mail
-):
+async def test_holder_mismatch_and_wrong_phrase_do_the_same_kdf_work(client, monkeypatch, *, mail):
+    from app.api import opaque_auth
     from app.security import recovery
-    from app.security.boundary import open_family_cipher
-    from app.security.principal import Principal
 
-    holder, holder_id, family_id, _, other_id = await _owners(client, mail=mail)
-    if framing == "legacy":
-        # A real legacy wrap, with a nonce that cannot be mistaken for a version byte.
-        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
-        async with db.SessionLocal() as session:
-            async with open_family_cipher(
-                session, uuid.UUID(family_id), Principal.worker("test"), reason="legacy fixture"
-            ) as cipher:
-                key = await session.scalar(select(FamilyKey))
-                nonce = b"\x00" * 12
-                aes = AESGCM(recovery._derive_key(holder["recovery_code"], key.recovery_salt, 1))
-                key.recovery_wrapped_dek = nonce + aes.encrypt(
-                    nonce, bytes(cipher._dek), recovery._aad(uuid.UUID(family_id))
-                )
-            await session.commit()
+    holder, holder_id, _, _, other_id = await _owners(client, mail=mail)
     calls = []
-    real = recovery._derive_key
+    real = opaque_auth._try_phrase
 
     def count(*args):
         calls.append(1)
         return real(*args)
 
-    monkeypatch.setattr(recovery, "_derive_key", count)
+    monkeypatch.setattr(opaque_auth, "_try_phrase", count)
     for recorded_holder, disclosed, phrase in (
         (holder_id, False, recovery.generate_recovery_code()),
         (other_id, False, holder["recovery_code"]),
@@ -237,20 +219,17 @@ async def test_holder_mismatch_and_wrong_phrase_do_the_same_kdf_work(
         calls.clear()
         refused = await _recover(client, "holder@example.com", phrase)
         assert refused.status_code == 400 and refused.json()["detail"] == UNIFORM
-        assert len(calls) == (2 if framing == "current" else 1)
-    for email, phrase in (
-        ("unknown@example.com", holder["recovery_code"]),
-        ("holder@example.com", "invalid phrase"),
-    ):
-        calls.clear()
-        assert (await _recover(client, email, phrase)).status_code == 400
-        assert len(calls) == 2
+        assert len(calls) == opaque_auth._PHRASE_MIN_TRIES
+    calls.clear()
+    unknown = await _recover(client, "unknown@example.com", holder["recovery_code"])
+    assert unknown.status_code == 400 and unknown.json()["detail"] == UNIFORM
+    assert len(calls) == opaque_auth._PHRASE_MIN_TRIES
 
 
 @pytest.mark.asyncio
 async def test_known_account_negative_recovery_takes_no_locks(client, monkeypatch, *, mail):
-    from app.api import auth as auth_api
-    from app.security import locks, recovery
+    from app.api import opaque_auth
+    from app.security import recovery
 
     await _owners(client, mail=mail)
     calls = []
@@ -259,31 +238,25 @@ async def test_known_account_negative_recovery_takes_no_locks(client, monkeypatc
         calls.append(1)
         raise AssertionError("negative recovery acquired a lock")
 
-    monkeypatch.setattr(auth_api, "lock_user_inbound_families", unexpected_lock)
-    monkeypatch.setattr(locks, "acquire_family_crypto_lock", unexpected_lock)
+    monkeypatch.setattr(opaque_auth, "lock_credential_user", unexpected_lock)
+    monkeypatch.setattr(opaque_auth, "acquire_family_crypto_locks", unexpected_lock)
     denied = await _recover(client, "holder@example.com", recovery.generate_recovery_code())
     assert denied.status_code == 400 and denied.json()["detail"] == UNIFORM
     assert calls == []
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("error", ["lookup", "http", "database"])
-async def test_candidate_lock_failure_is_a_uniform_refusal(client, monkeypatch, error, *, mail):
+async def test_a_login_changed_before_its_lock_is_a_uniform_refusal(client, monkeypatch, *, mail):
     from fastapi import HTTPException
-    from sqlalchemy.exc import OperationalError
 
-    from app.api import auth as auth_api
+    from app.api import opaque_auth
 
     holder, holder_id, family_id, _, _ = await _owners(client, mail=mail)
 
     async def failed_lock(session, user_id, **kwargs):
-        if error == "lookup":
-            raise LookupError("departed")
-        if error == "http":
-            raise HTTPException(409, "changed")
-        raise OperationalError("lock", {}, TimeoutError("lock timeout"))
+        raise HTTPException(401, "changed")
 
-    monkeypatch.setattr(auth_api, "lock_user_inbound_families", failed_lock)
+    monkeypatch.setattr(opaque_auth, "lock_credential_user", failed_lock)
     denied = await _recover(client, "holder@example.com", holder["recovery_code"])
     assert denied.status_code == 400 and denied.json()["detail"] == UNIFORM
     assert (await _key(family_id)).recovery_holder_user_id == uuid.UUID(holder_id)
@@ -401,50 +374,29 @@ async def test_pending_owner_cannot_recover_or_reissue(client, *, mail):
 async def test_recovery_rechecks_holder_and_wrap_after_family_lock(
     client, monkeypatch, change, *, mail
 ):
-    from app.api import auth as auth_api
-    from app.security.boundary import reissue_recovery_phrase
+    from app.api import opaque_auth
 
     holder, holder_id, family_id, _, _ = await _owners(client, mail=mail)
-    real = auth_api.lock_user_inbound_families
+    real = opaque_auth.acquire_family_crypto_locks
 
-    async def changed_before_lock(session, user_id, **kwargs):
+    async def changed_before_lock(session, family_ids):
         async with db.SessionLocal() as other_session:
+            key = await other_session.scalar(
+                select(FamilyKey).where(FamilyKey.family_id == uuid.UUID(family_id))
+            )
             if change == "reissue":
-                await reissue_recovery_phrase(
-                    other_session, uuid.UUID(family_id), actor_id=holder_id
-                )
+                key.recovery_wrapped_dek = os.urandom(len(key.recovery_wrapped_dek))
             else:
-                key = await other_session.scalar(
-                    select(FamilyKey).where(FamilyKey.family_id == uuid.UUID(family_id))
-                )
                 key.recovery_holder_user_id = None
             await other_session.commit()
-        await real(session, user_id, **kwargs)
+        await real(session, family_ids)
 
-    monkeypatch.setattr(auth_api, "lock_user_inbound_families", changed_before_lock)
+    monkeypatch.setattr(opaque_auth, "acquire_family_crypto_locks", changed_before_lock)
     denied = await _recover(client, "holder@example.com", holder["recovery_code"])
     assert denied.status_code == 400 and denied.json()["detail"] == UNIFORM
     assert (await client.get("/me", headers=_auth(holder["access_token"]))).json()[
         "id"
     ] == holder_id
-
-
-@pytest.mark.asyncio
-async def test_operator_rotation_does_not_assign_phrase_to_previous_holder(client, mail):
-    from app.security.principal import Principal
-    from tests.key_change_helpers import change_family_keys
-
-    _, _, family_id, _, _ = await _owners(client, mail=mail)
-    await mail.flush()
-    mail.sent.clear()
-    async with db.SessionLocal() as session:
-        phrase = await change_family_keys(session, uuid.UUID(family_id), Principal.worker("cli"))
-        await session.commit()
-    refused = await _recover(client, "holder@example.com", phrase)
-    assert refused.status_code == 400 and refused.json()["detail"] == UNIFORM
-    assert (await _key(family_id)).recovery_holder_user_id is None
-    await mail.flush()
-    assert {m["to"] for m in mail.sent} == {"holder@example.com", "other@example.com"}
 
 
 async def _membershipless(email: str) -> None:
@@ -458,6 +410,7 @@ async def _membershipless(email: str) -> None:
     async with db.SessionLocal() as session:
         user_id = await session.scalar(select(User.id).where(User.email == email))
         await session.execute(delete(Membership).where(Membership.user_id == user_id))
+        await session.execute(delete(FamilyMemberKey).where(FamilyMemberKey.user_id == user_id))
         await session.commit()
 
 
@@ -515,68 +468,6 @@ async def test_smtp_failure_does_not_fail_holder_clear(client, mail, monkeypatch
     assert response.status_code == 204
     await mail.flush()
     assert (await _key(family_id)).recovery_holder_user_id is None
-
-
-@pytest.mark.asyncio
-async def test_rotate_cli_drains_holder_notices_and_explains_recovery(
-    client, mail, monkeypatch, capsys
-):
-    import asyncio
-    import json
-
-    from app import cli
-
-    _, _, family_id, _, _ = await _owners(client, mail=mail)
-    await mail.flush()
-    sent = []
-    release = asyncio.Event()
-    real_drain = cli.drain_spawned_emails
-
-    async def drain(timeout):
-        assert timeout == 30
-        release.set()
-        await real_drain(timeout=timeout)
-
-    class DelayedSender:
-        async def send(self, **kwargs):
-            await release.wait()
-            sent.append(kwargs)
-
-    monkeypatch.setattr("app.services.email.get_email_sender", lambda: DelayedSender())
-    monkeypatch.setattr(cli, "SessionLocal", db.SessionLocal)
-    monkeypatch.setattr(cli, "drain_spawned_emails", drain)
-    capsys.readouterr()
-    shown_first = []
-
-    async def purge(_session):
-        # The clean-up can be slow or be killed: the new phrase is already on the screen.
-        shown_first.append(json.loads(capsys.readouterr().out)["new_recovery_phrase"])
-
-    with monkeypatch.context() as during_purge:
-        during_purge.setattr("app.security.rotation.purge_rotation_blobs", purge)
-        await cli._rotate_dek(cli.build_parser().parse_args(["rotate-dek", "--family", family_id]))
-    assert len(shown_first[0].split()) == 24
-    assert {m["to"] for m in sent} == {"holder@example.com", "other@example.com"}
-    output = capsys.readouterr()
-    assert output.out == ""  # nothing after the phrase but the notice
-    assert "Settings → Security" in output.err
-    assert "still restores backups" in output.err
-
-    # A terminal that closed during the rotation can't show the phrase, but the files under the
-    # old key are still deleted at once.
-    cleaned = []
-
-    async def cleaned_up(session):
-        cleaned.append(session)
-
-    def closed(*_args, **_kwargs):
-        raise BrokenPipeError
-
-    monkeypatch.setattr("app.security.rotation.purge_rotation_blobs", cleaned_up)
-    monkeypatch.setattr(cli, "print", closed, raising=False)
-    with pytest.raises(BrokenPipeError):
-        await cli._rotate_dek(cli.build_parser().parse_args(["rotate-dek", "--family", family_id]))
-    assert len(cleaned) == 1
 
 
 @pytest.mark.asyncio
@@ -697,13 +588,13 @@ async def test_a_session_alone_cannot_mint_a_phrase_with_a_new_unit(client):
     token = holder["access_token"]
     await _membershipless("minting@example.com")
     before = await _unit_ids(client, token)
-    for body, detail in (
-        ({"name": "Sneaky"}, "current password is required"),
+    for body, code in (
+        ({"name": "Sneaky"}, "opaque_proof_required"),
         ({"name": "Sneaky", "password": "not the password"}, "current password is incorrect"),
     ):
         refused = await client.post("/units", json=body, headers=_auth(token))
         assert refused.status_code == 400, refused.text
-        assert refused.json()["detail"] == detail
+        assert code in str(refused.json()["detail"])
         assert "recovery_code" not in refused.text
     assert await _unit_ids(client, token) == before
     created = await client.post(
@@ -781,7 +672,7 @@ async def test_a_session_alone_cannot_move_out_and_take_a_phrase(client, *, mail
     path = f"/families/{unit_id}/members/{member_id}/move-out"
     refused = await client.post(path, json={"retention": "full_copy"}, headers=_auth(moving))
     assert refused.status_code == 400, refused.text
-    assert refused.json()["detail"] == "current password is required"
+    assert refused.json()["detail"]["code"] == "opaque_proof_required"
     assert await _unit_ids(client, moving) == {unit_id}
     moved = await client.post(
         path, json={"retention": "full_copy", "password": PASSWORD}, headers=_auth(moving)

@@ -19,6 +19,7 @@ import pytest
 from sqlalchemy import select
 
 import app.db as db
+from app.api.opaque_auth import RESET_UNAVAILABLE as UNIFORM
 from app.models.family_key import FamilyKey
 from app.security import recovery as recovery_mod
 from tests.account_acceptance import valid_acceptance
@@ -29,7 +30,6 @@ from tests.test_journal_lifecycle import _login
 from tests.test_journal_visibility import PASSWORD, _add_managed, _auth, _ctx, _join
 
 NEW_PASSWORD = "a brand new password 1"
-UNIFORM = "email and recovery phrase don't match an account"
 
 
 async def test_moveout_refuses_a_source_changed_during_archive_preparation(
