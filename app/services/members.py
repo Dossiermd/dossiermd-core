@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import uuid
+from collections.abc import Collection
 from typing import Literal, overload
 
 from fastapi import HTTPException, status
@@ -72,6 +74,26 @@ async def get_member(
 
         await hydrate_member_display_names(session, family_id, [member])
     return member
+
+
+async def family_names(
+    session: AsyncSession, family_id: uuid.UUID, member_ids: Collection[uuid.UUID] | None = None
+) -> dict[uuid.UUID, str]:
+    """The names this request can read, of the family's people or of ``member_ids`` among them.
+
+    A family that holds its own keys seals its names, so the stored column is empty. They are
+    opened once here when the request carries that family's key. A person whose name can't be read
+    (no key, or another family's person) is left out: a label must never fail an answer whose work
+    is already done. Call it after the route's own locks and commit."""
+    from app.security.tno_metadata import hydrate_member_display_names
+
+    query = select(FamilyMember).where(FamilyMember.family_id == family_id)
+    if member_ids is not None:
+        query = query.where(FamilyMember.id.in_(member_ids))
+    members = list((await session.execute(query)).scalars())
+    with contextlib.suppress(HTTPException):
+        await hydrate_member_display_names(session, family_id, members)
+    return {m.id: m.display_name for m in members if m.display_name}
 
 
 def readable_name(member: FamilyMember) -> str | None:

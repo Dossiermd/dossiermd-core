@@ -64,6 +64,7 @@ from app.security.envelope import FamilyCipher
 from app.security.kms import KMSBusy
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
+from app.security.tno_metadata import hydrate_member_names_with_cipher
 from app.services.ai_egress import ai_service_client, egress_verdict, validate_ai_base_url
 from app.services.assistant_threads import (
     UNAVAILABLE_MESSAGE,
@@ -411,11 +412,16 @@ def _citations_from_json(raw: str | None) -> list[Citation]:
         return []
 
 
-async def _member_name(session: AsyncSession, member_id: uuid.UUID | None) -> str | None:
+async def _member_name(
+    session: AsyncSession, cipher: FamilyCipher, member_id: uuid.UUID | None
+) -> str | None:
     if member_id is None:
         return None
     m = await session.get(FamilyMember, member_id)
-    return m.display_name if m else None
+    if m is None:
+        return None
+    hydrate_member_names_with_cipher(cipher, m)
+    return m.display_name
 
 
 async def _validate_member(
@@ -423,7 +429,7 @@ async def _validate_member(
 ) -> None:
     if member_id is None:
         return
-    await get_member(session, family_id, member_id)
+    await get_member(session, family_id, member_id, named=False)
 
 
 @router.get(
@@ -450,11 +456,14 @@ async def list_threads(
             )
         ).all()
     )
-    names = {t.member_id: await _member_name(session, t.member_id) for t in threads}
     out: list[ThreadSummary] = []
     async with open_family_cipher(
         session, family_id, current.principal, reason="list assistant threads", for_write=False
     ) as cipher:
+        names = {
+            member_id: await _member_name(session, cipher, member_id)
+            for member_id in {t.member_id for t in threads}
+        }
         for t in threads:
             # b"" = an untitled thread an older /chat/stream committed before failing.
             title = (
@@ -516,6 +525,7 @@ async def create_thread(
         thread.title_ciphertext = cipher.encrypt_str(
             title, context=thread.aad_context("title_ciphertext")
         )
+        member_name = await _member_name(session, cipher, thread.member_id)
     await session.commit()
     await session.refresh(thread)  # onupdate expires updated_at; reload before reading it
     await publish_change(redis, family_id, "assistant-threads")
@@ -523,7 +533,7 @@ async def create_thread(
         id=thread.id,
         title=title,
         member_id=thread.member_id,
-        member_name=await _member_name(session, thread.member_id),
+        member_name=member_name,
         message_count=0,
         updated_at=thread.updated_at,
     )
@@ -595,6 +605,7 @@ async def get_thread(
     async with open_family_cipher(
         session, family_id, current.principal, reason="read assistant thread", for_write=False
     ) as cipher:
+        member_name = await _member_name(session, cipher, thread.member_id)
         title = (
             cipher.decrypt_str(
                 thread.title_ciphertext, context=thread.aad_context("title_ciphertext")
@@ -626,7 +637,7 @@ async def get_thread(
         id=thread.id,
         title=title,
         member_id=thread.member_id,
-        member_name=await _member_name(session, thread.member_id),
+        member_name=member_name,
         messages=messages,
     )
 
@@ -653,6 +664,7 @@ async def rename_thread(
         thread.title_ciphertext = cipher.encrypt_str(
             title, context=thread.aad_context("title_ciphertext")
         )
+        member_name = await _member_name(session, cipher, thread.member_id)
     count = int(
         (
             await session.execute(
@@ -668,7 +680,7 @@ async def rename_thread(
         id=thread.id,
         title=title,
         member_id=thread.member_id,
-        member_name=await _member_name(session, thread.member_id),
+        member_name=member_name,
         message_count=count,
         updated_at=thread.updated_at,
     )
@@ -1092,14 +1104,16 @@ async def chat_stream(
                 finally:
                     await stream_session.rollback()
         except HTTPException as exc:
-            if exc.status_code not in (404, 409):
-                raise
+            # The headers are out, so any other refusal is reported here too: the family changed its
+            # keys during the answer, for one, and the exchange can't be saved with the old ones.
             yield _sse(
                 {
                     "type": "error",
                     "code": "conversation_unavailable",
                     "message": UNAVAILABLE_MESSAGE,
                 }
+                if exc.status_code in (404, 409)
+                else {"type": "error", "message": "Something went wrong answering that."}
             )
         except KMSBusy as busy:
             # A late refusal (persisting the answer after tokens went out): the exchange rolled

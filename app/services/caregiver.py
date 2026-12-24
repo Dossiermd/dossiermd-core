@@ -34,6 +34,7 @@ from app.models.supplement import Supplement, SupplementIntake
 from app.schemas import CaregiverMemberRow, CaregiverOverviewOut, DoseSchedule
 from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
+from app.security.tno_metadata import hydrate_member_display_names
 from app.services.digest import appointment_sql, overdue_appointments
 from app.services.dose_schedule import effective_schedule
 from app.services.lab import decrypt_result, resolve_flag
@@ -213,6 +214,7 @@ async def caregiver_overview(
         return CaregiverOverviewOut(
             members=[], generated_on=today, adherence_window_days=adherence_window
         )
+    await hydrate_member_display_names(session, family_id, members)
     member_ids = [m.id for m in members]
 
     # --- Tier-0 event counts (no key) ---

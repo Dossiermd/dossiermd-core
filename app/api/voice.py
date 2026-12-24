@@ -78,7 +78,7 @@ from app.schemas.measurement_reference import (
 )
 from app.security.envelope import validate_journal_ciphertext
 from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_locks
-from app.security.tno_metadata import is_tno_v3_family
+from app.security.tno_metadata import hydrate_member_display_names, is_tno_v3_family
 from app.services.ai_egress import _is_external_host, ai_service_client
 from app.services.day_revision import same_revision
 from app.services.dose_schedule import effective_schedule
@@ -183,7 +183,7 @@ def _zone(req_tz: str | None, user_tz: str | None) -> ZoneInfo:
 
 
 async def _family_members(session: AsyncSession, family_id: uuid.UUID) -> list[FamilyMember]:
-    return list(
+    members = list(
         (
             await session.execute(
                 select(FamilyMember).where(
@@ -192,6 +192,8 @@ async def _family_members(session: AsyncSession, family_id: uuid.UUID) -> list[F
             )
         ).scalars()
     )
+    await hydrate_member_display_names(session, family_id, members)
+    return members
 
 
 async def _resolve_member(
