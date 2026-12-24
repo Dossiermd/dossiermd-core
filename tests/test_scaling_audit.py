@@ -262,6 +262,28 @@ async def test_key_unwrap_aggregation_recovers_after_savepoint_rollback(
     assert rows[0].reason == "1 key unwrap"
 
 
+async def test_key_unwrap_aggregation_survives_a_replayed_create(db_session) -> None:
+    """A create that loses to its own retry expires the session, then opens the family again.
+    Reading the expired audit row there would lazy-load it and answer 500."""
+    fam = await _provisioned_family(db_session)
+    family_id = fam.id
+    activate_key_unwrap_aggregation(db_session)
+    for _ in range(2):
+        await record_audit(
+            db_session,
+            actor_type=ActorType.user,
+            actor_id="caller-replay",
+            action=AuditAction.key_unwrap,
+            family_id=family_id,
+        )
+        await db_session.flush()
+        db_session.expire_all()
+    await db_session.commit()
+
+    rows = await _key_unwrap_rows(db_session, family_id)
+    assert [row.reason for row in rows] == ["2 key unwraps"]
+
+
 async def test_aggregation_keys_by_actor(db_session) -> None:
     """Distinct principals in one request each get their own aggregated row."""
     fam = await _provisioned_family(db_session)
