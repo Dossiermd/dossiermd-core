@@ -170,6 +170,7 @@ async def test_real_profile_mirrors_recompute_target_aad_and_keep_historical_ref
     )
     assert second.status_code == 201, second.text
     target = uuid.UUID(second.json()["id"])
+    assert (await client.get(f"/families/{target}/members", headers=_auth(token))).is_success
     async with db.SessionLocal() as session:
         historical = await create_measurement(
             session,

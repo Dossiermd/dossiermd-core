@@ -272,11 +272,10 @@ async def _run_parked_chat(harness, *, endpoint, existing_thread, change, phase)
     # saved and the person asks again.
     refused = change in {"rotation", "thread_deleted", "member_deleted", "membership_revoked"}
     if refused:
-        assert (
-            response.status_code in ({428} if change == "rotation" else {403, 404})
-            if endpoint == "/chat"
-            else '"type": "error"' in response.text
-        )
+        if endpoint == "/chat" or (phase == "embedding" and change == "rotation"):
+            assert response.status_code in ({428} if change == "rotation" else {403, 404})
+        else:  # the stream's headers are out, or it reports a lost conversation itself
+            assert '"type": "error"' in response.text
     else:
         assert response.status_code == 200 and "Synthetic parked answer" in response.text
     async with pg.observer() as observe:

@@ -630,8 +630,7 @@ and again before persistence); `POST .../profile-sync` copies the caller's histo
 names to their other families (idempotent; a request carries the keys of one family, so a client
 calls it once per family). **One `measurements` event per family per write:** the mirror
 fan-out `publish_member_families(..., skip=family_id)` skips the writing unit, which already got
-its own publish (single create, batch, one-shot import, import commit); profile-sync passes no
-`skip`, because its backfill can write into the calling unit too. The web client's own-write echo
+its own publish (single create, batch, one-shot import, import commit, profile-sync). The web client's own-write echo
 coalescing (`web/CLAUDE.md` → `lib/realtime.ts` `ownWrite`) relies on exactly one echo. Pinned by
 `tests/test_measurements.py::test_mirrored_create_publishes_once_per_family`. **Scope today: measurements only** — records/
 documents/labs/events follow the same shape (tracked as an issue); managed

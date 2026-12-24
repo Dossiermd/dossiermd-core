@@ -476,8 +476,11 @@ async def test_departure_serializes_with_backfill(
 
     async def write():
         response = await pg_client.post(f"/families/{fid}/profile-sync", headers=_auth(token))
-        assert response.status_code == 200, response.text
-        assert response.json()["mirrored"] == (0 if authority_change_first else 1)
+        if authority_change_first:
+            assert response.status_code == 404
+        else:
+            assert response.status_code == 200, response.text
+            assert response.json()["mirrored"] == 1
 
     async def change():
         async with pg_race.participant("departure") as participant:
@@ -734,6 +737,7 @@ async def test_connector_persistence_serializes_with_revoke_or_readonly_correcti
     )
     at = frozen_app_clock - datetime.timedelta(days=1)
     if correction:
+        open_families_on_the_server(monkeypatch.setattr)  # the copy's family; one request holds one
         async with db.SessionLocal() as session:
             assert (
                 await persist_pulled_samples(

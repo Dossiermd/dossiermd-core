@@ -708,8 +708,7 @@ async def test_mirrored_create_publishes_once_per_family(client, monkeypatch):
     assert published.count((unit_id, "measurements")) == 1
     assert published.count((second_id, "measurements")) == 1
 
-    # profile-sync publishes ONLY through the fan-out, and its backfill can write into the
-    # calling unit too — so there it must still reach both.
+    # profile-sync tells each unit once too.
     published.clear()
     r = await client.post(f"/families/{unit_id}/profile-sync", headers=_auth(token))
     assert r.status_code == 200, r.text

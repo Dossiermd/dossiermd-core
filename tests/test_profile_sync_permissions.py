@@ -38,6 +38,8 @@ async def mirror_case(client, role=Role.owner):
         membership.role = role
         uid = membership.user_id
         await session.commit()
+    # The device collects the second family's keys, as it does when it first shows that family.
+    assert (await client.get(f"/families/{dst}/members", headers=_auth(token))).is_success
     return token, uuid.UUID(fid), uuid.UUID(mid), dst, uid
 
 

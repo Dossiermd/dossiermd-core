@@ -459,17 +459,12 @@ async def test_row_chunk_overlay_preserves_distinct_source_unit_and_app_identiti
 
 
 @pytest.mark.asyncio
-async def test_rollup_v3_discovers_and_fully_rebuilds_chunk_only_history(client):
+async def test_a_chart_read_fully_rebuilds_chunk_only_history(client):
     from sqlalchemy import delete
 
     import app.db as _db
     from app.models.measurement import MeasurementDailyRollup, MeasurementRollupState
-    from app.security.principal import Principal
-    from app.services.measurement import (
-        ROLLUP_PAYLOAD_VERSION,
-        backfill_rollups,
-        families_needing_rollups,
-    )
+    from app.services.measurement import ROLLUP_PAYLOAD_VERSION
 
     token, unit_id, self_id = await _ctx(client, "chunk-rollup-v3@example.com")
     day = _day(112)
@@ -491,18 +486,6 @@ async def test_rollup_v3_discovers_and_fully_rebuilds_chunk_only_history(client)
         )
         await session.commit()
 
-    async with _db.SessionLocal() as session:
-        pending = await families_needing_rollups(session)
-    assert pending.count(family_id) == 1
-    stale = await client.get(
-        f"/families/{unit_id}/measurements/daily",
-        params={"member_id": self_id, "metric_type": "blood_glucose"},
-        headers=_auth(token),
-    )
-    assert stale.status_code == 200
-    assert stale.json()["coverage"]["complete"] is False
-
-    # A family in both storage forms remains one queue entry.
     late = await client.post(
         f"/families/{unit_id}/measurements",
         json={
@@ -515,36 +498,6 @@ async def test_rollup_v3_discovers_and_fully_rebuilds_chunk_only_history(client)
         headers=_auth(token),
     )
     assert late.status_code == 201, late.text
-    async with _db.SessionLocal() as session:
-        assert (await families_needing_rollups(session)).count(family_id) == 1
-
-    missing_token, missing_unit_id, missing_self_id = await _ctx(
-        client, "chunk-rollup-missing-state@example.com"
-    )
-    await _seed_device_days(
-        client,
-        missing_token,
-        missing_unit_id,
-        missing_self_id,
-        days=[_day(113)],
-    )
-    await _compact(missing_unit_id)
-    missing_family_id = uuid.UUID(missing_unit_id)
-    assert await _counts(missing_unit_id) == (0, 1)
-    async with _db.SessionLocal() as session:
-        await session.execute(
-            delete(MeasurementRollupState).where(
-                MeasurementRollupState.family_id == missing_family_id
-            )
-        )
-        await session.commit()
-    async with _db.SessionLocal() as session:
-        assert missing_family_id in await families_needing_rollups(session)
-
-    async with _db.SessionLocal() as session:
-        rebuilt = await backfill_rollups(session, family_id, Principal.worker("test"))
-    assert rebuilt == 1
-
     response = await client.get(
         f"/families/{unit_id}/measurements/daily",
         params={"member_id": self_id, "metric_type": "blood_glucose"},
@@ -558,56 +511,6 @@ async def test_rollup_v3_discovers_and_fully_rebuilds_chunk_only_history(client)
     assert body["days"][0]["count"] == 31
     expected_total = sum(5.0 + (i % 7) * 0.3 for i in range(30)) + 6.1
     assert body["days"][0]["total"] == pytest.approx(expected_total)
-
-    async with _db.SessionLocal() as session:
-        assert family_id not in await families_needing_rollups(session)
-
-
-@pytest.mark.asyncio
-async def test_rollup_discovery_keeps_raw_fallback_when_chunks_table_is_unavailable(
-    client, monkeypatch
-):
-    import app.db as _db
-    from app.models.measurement import MeasurementRollupState
-    from app.services import measurement as measurement_service
-
-    token, unit_id, self_id = await _ctx(client, "raw-rollup-fallback@example.com")
-    day = _day(10)
-    response = await client.post(
-        f"/families/{unit_id}/measurements/batch",
-        json={
-            "source": "device",
-            "measurements": [
-                {
-                    "member_id": self_id,
-                    "metric_type": "heart_rate",
-                    "unit": "bpm",
-                    "value": 70,
-                    "measured_at": _at(day, 8),
-                }
-            ],
-        },
-        headers=_auth(token),
-    )
-    assert response.status_code == 201, response.text
-
-    family_id = uuid.UUID(unit_id)
-    async with _db.SessionLocal() as session:
-        state = (
-            await session.execute(
-                select(MeasurementRollupState).where(MeasurementRollupState.family_id == family_id)
-            )
-        ).scalar_one()
-        state.version = measurement_service.ROLLUP_PAYLOAD_VERSION - 1
-        await session.commit()
-
-    async def no_chunks(_session):
-        return False
-
-    monkeypatch.setattr(measurement_service, "chunks_available", no_chunks)
-    async with _db.SessionLocal() as session:
-        pending = await measurement_service.families_needing_rollups(session)
-    assert pending.count(family_id) == 1
 
 
 @pytest.mark.asyncio

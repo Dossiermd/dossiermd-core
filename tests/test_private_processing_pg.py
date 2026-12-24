@@ -239,6 +239,8 @@ async def run_processing_privacy_race(
             with no_policy_effects(
                 monkeypatch,
                 forbidden_contexts=(f"document:{case.document_id}".encode(),) if manual else (),
+                # Keeping the record private seals its file's text again, under the private key.
+                only_when=lambda: _actor.get() == "operation",
             ) as effects:
                 if manual:
                     outcome = await pg_client.post(
