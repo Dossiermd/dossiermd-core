@@ -652,7 +652,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               />
             </Field>
             {vaultHasSecretKey || showVaultSecretKey ? (
-              <Field label="Secret Key (strict mode)" htmlFor="vault-unlock-secret-key">
+              <Field label="Secret Key" htmlFor="vault-unlock-secret-key">
                 <Input
                   id="vault-unlock-secret-key"
                   type="text"

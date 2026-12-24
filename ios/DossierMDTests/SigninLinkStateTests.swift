@@ -93,7 +93,7 @@ import SwiftUI
 
         try await host.activate(OTHER_WAYS_TO_SIGN_IN)
         try await host.activate(USE_SECRET_KEY)
-        try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "Secret Key (strict mode)" || $0.placeholder == "Secret Key (strict mode)" } }
+        try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "Secret Key" || $0.placeholder == "Secret Key" } }
 
         try await host.activate("Forgot password?")
         try await host.waitFor { shows(PASTE_RESET_LINK) }

@@ -576,7 +576,7 @@ struct LoginScreen: View {
                 .disabled(vm.loggingIn)
         }
         if showSecretKey {
-            SecureInput("Secret Key (strict mode)", text: $secretKey)
+            SecureInput("Secret Key", text: $secretKey)
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
         }

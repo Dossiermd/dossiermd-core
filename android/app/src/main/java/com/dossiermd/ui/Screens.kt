@@ -2813,7 +2813,7 @@ internal fun secretKeyFailureMessage(e: Throwable, sent: Boolean): String = when
     else -> reauthRefusalMessage(e) ?: "Could not activate Secret Key — check your password."
 }
 
-/** Key custody card: parity with web `SecurityCards.tsx` "Key custody" and iOS `SecurityScreen`. */
+/** Key custody card: parity with web `SecurityCards.tsx` and iOS `SecurityScreen`. */
 @Composable
 internal fun ZeroKnowledgeCustodyCard(
     repo: com.dossiermd.data.DossierMDRepository,
@@ -2854,21 +2854,27 @@ internal fun ZeroKnowledgeCustodyCard(
     val fk = vk.family_keys.orEmpty().firstOrNull { it.family_id == familyId } ?: return
 
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    // The server answered and has no recovery key: leaving strict mode only unblocks AI assistants.
+    val noServerRecovery = epochOut != null && epochOut.pub_recovery.isNullOrBlank()
+    val strictLabel = { nextStrict: Boolean ->
+        when {
+            nextStrict -> CUSTODY_TURN_OFF_RECOVERY
+            noServerRecovery -> CUSTODY_ALLOW_ASSISTANTS
+            else -> CUSTODY_TURN_ON_RECOVERY
+        }
+    }
     // The visible copy is the web card's (ui/StrictModeToggle.kt); keep the strings identical.
     SectionCard(CUSTODY_CARD_TITLE) {
-        MutedText(CUSTODY_INTRO)
-        Text(
-            when {
-                fk.strict_tno -> CUSTODY_STRICT_MODE
-                fk.recovery_escrow_active -> CUSTODY_RECOVERY_ACTIVE
-                else -> CUSTODY_STANDARD
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
+        if (fk.strict_tno || fk.recovery_escrow_active) {
+            Text(
+                if (fk.strict_tno) CUSTODY_RECOVERY_OFF else CUSTODY_RECOVERY_ACTIVE,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
         MutedText(
             when {
-                fk.strict_tno -> CUSTODY_STRICT_MODE_NOTE
+                fk.strict_tno -> CUSTODY_RECOVERY_OFF_NOTE
                 fk.recovery_escrow_active -> CUSTODY_RECOVERY_ACTIVE_NOTE
                 else -> CUSTODY_STANDARD_NOTE
             },
@@ -2880,10 +2886,7 @@ internal fun ZeroKnowledgeCustodyCard(
                 fontWeight = FontWeight.Medium,
             )
         }
-        if (vk.has_secret_key) {
-            MutedText("31-character Client Secret Key active.")
-        }
-        if (canManage) {
+        if (canManage && (fk.strict_tno || fk.recovery_escrow_active || !epochOut?.pub_recovery.isNullOrBlank())) {
             // The server takes this change only with proof of the current password, so the
             // button opens the confirmation below and sends nothing itself.
             OutlinedButton(
@@ -2891,27 +2894,39 @@ internal fun ZeroKnowledgeCustodyCard(
                 onClick = {
                     errorMsg = null
                     strictError = null
-                    strictPrompt = !fk.strict_tno
+                    strictPrompt = fk.recovery_escrow_active
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(if (fk.strict_tno) CUSTODY_REENABLE_RECOVERY else CUSTODY_TURN_ON_STRICT)
+                Text(strictLabel(fk.recovery_escrow_active))
             }
         }
-        if (previewSecretKey == null) {
-            OutlinedButton(
-                enabled = !busy && !offline,
-                onClick = {
-                    errorMsg = null
-                    previewSecretKey = com.dossiermd.security.TnoCrypto.generateClientSecretKey()
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(if (vk.has_secret_key) "Rotate 31-char Secret Key" else "Add 31-char Secret Key")
+        if (canManage) {
+            ExpandSection("Advanced") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (vk.has_secret_key) SECRET_KEY_ON else SECRET_KEY_TITLE,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    MutedText(SECRET_KEY_NOTE)
+                    if (previewSecretKey == null) {
+                        OutlinedButton(
+                            enabled = !busy && !offline,
+                            onClick = {
+                                errorMsg = null
+                                previewSecretKey = com.dossiermd.security.TnoCrypto.generateClientSecretKey()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(if (vk.has_secret_key) SECRET_KEY_REPLACE else SECRET_KEY_ADD)
+                        }
+                    }
+                }
             }
         }
         previewSecretKey?.let { sk ->
-            MutedText("Save this 31-character Secret Key offline before activating:")
+            MutedText("Save this Secret Key somewhere safe before activating it. You will need it with your password when you sign in:")
             Text(sk, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
             // ↔ iOS SecurityScreen: the key is not selectable, so this protected Copy is its only copy path.
             var copied by remember(sk) { mutableStateOf(false) }
@@ -2923,7 +2938,7 @@ internal fun ZeroKnowledgeCustodyCard(
                 OutlinedTextField(
                     value = currentSecretKey,
                     onValueChange = { currentSecretKey = it },
-                    label = { Text("Current 31-char Secret Key") },
+                    label = { Text(STRICT_PROMPT_SECRET_KEY_LABEL) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -3132,6 +3147,7 @@ internal fun ZeroKnowledgeCustodyCard(
                                     sealRecoveryCopy = sealRecoveryCopy,
                                     apply = { body -> repo.setStrictTno(body) },
                                     secondFactor = { reauth.secondFactor(familyId, code) },
+                                    noServerRecovery = noServerRecovery,
                                 )
                                 closePrompt()
                                 refreshTick++
@@ -3147,19 +3163,23 @@ internal fun ZeroKnowledgeCustodyCard(
                     },
                 ) {
                     Text(
-                        if (busy) "Saving…"
-                        else if (nextStrict) CUSTODY_TURN_ON_STRICT
-                        else STRICT_PROMPT_REENABLE,
+                        if (busy) "Saving…" else strictLabel(nextStrict),
                     )
                 }
             },
             dismissButton = {
                 TextButton(enabled = !busy, onClick = closePrompt) { Text("Cancel") }
             },
-            title = { Text(if (nextStrict) STRICT_PROMPT_TITLE_ON else STRICT_PROMPT_TITLE_OFF) },
+            title = { Text("${strictLabel(nextStrict)}?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    MutedText(if (nextStrict) STRICT_PROMPT_DESCRIPTION_ON else STRICT_PROMPT_DESCRIPTION_OFF)
+                    MutedText(
+                        when {
+                            nextStrict -> STRICT_PROMPT_DESCRIPTION_ON
+                            noServerRecovery -> STRICT_PROMPT_DESCRIPTION_ALLOW
+                            else -> STRICT_PROMPT_DESCRIPTION_OFF
+                        } + " " + STRICT_PROMPT_PROOF,
+                    )
                     com.dossiermd.ui.design.DossierTextField(
                         strictPassword,
                         label = STRICT_PROMPT_PASSWORD_LABEL,

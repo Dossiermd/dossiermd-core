@@ -315,8 +315,8 @@ async def approve(
             {
                 "code": "strict_tno_oauth_disabled",
                 "message": (
-                    "Hosted OAuth AI connectors are disabled while Strict TNO mode is enabled; "
-                    "use a local static connector token instead."
+                    "AI assistants can't connect by signing in while 72-hour recovery is turned off "
+                    "for this family. An owner can change that in Settings, under Security."
                 ),
             },
         )

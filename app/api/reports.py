@@ -948,7 +948,9 @@ async def create_report_schedule(
             status.HTTP_409_CONFLICT,
             {
                 "code": "strict_tno_schedules_disabled",
-                "message": ("Scheduled email reports are disabled while strict mode is active."),
+                "message": (
+                    "This scheduled report can't run while 72-hour recovery is turned off."
+                ),
             },
         )
     await refresh_current_user(session, current)
@@ -1097,7 +1099,9 @@ async def replace_report_schedule_password(
             status.HTTP_409_CONFLICT,
             {
                 "code": "strict_tno_schedules_disabled",
-                "message": ("Scheduled email reports are disabled while strict mode is active."),
+                "message": (
+                    "This scheduled report can't run while 72-hour recovery is turned off."
+                ),
             },
         )
     await refresh_current_user(session, current)
@@ -1205,7 +1209,7 @@ async def update_report_schedule(
                 {
                     "code": "strict_tno_schedules_disabled",
                     "message": (
-                        "Scheduled email reports are disabled while strict mode is active."
+                        "This scheduled report can't run while 72-hour recovery is turned off."
                     ),
                 },
             )
