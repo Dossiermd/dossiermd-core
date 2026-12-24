@@ -13,13 +13,10 @@ import base64
 import datetime
 import hashlib
 import json
-import os
 import uuid
 from urllib.parse import quote
 
 import pytest
-from httpx import ASGITransport
-from pydantic import SecretStr
 from sqlalchemy import select
 
 from app import db
@@ -34,51 +31,16 @@ from app.models.outward import (
 from app.models.report import ProfileShareLink
 from app.models.user import User
 from app.security import outward_seal as seal
-from app.security.envelope import unwrap_key_from_xwing, wrap_key_to_xwing
+from app.security.envelope import unwrap_key_from_xwing
 from app.security.xwing import xwing_keygen_derand
+from tests.device_emergency import emergency_keys
 from tests.outward_helpers import Device, device_member, open_handle
 from tests.report_review_cases import enforced_mode  # noqa: F401
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("enforced_mode")]
 
 
-@pytest.fixture(autouse=True)
-def _recovery_service_as_development_pair(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The recovery service here runs on a generated seed and token, but as the untouched
-    development stack: no relay, so its warnings need not be delivered unless a test sets
-    DM_ENVIRONMENT. The real-deployment rule is pinned in ``test_tno_recovery_service_client.py``."""
-    monkeypatch.setattr("recovery_hsm.main._published_dev_pair", lambda _seed, _token: True)
-
-
 BODY = {"member_name": "", "sections": [], "note": "emergency snapshot"}
-
-
-@pytest.fixture
-async def hsm(monkeypatch):
-    from app.config import get_settings
-    from app.services.recovery_hsm_client import (
-        RecoveryHsmClient,
-        get_recovery_hsm_client,
-        set_recovery_hsm_client_for_tests,
-    )
-    from recovery_hsm.main import RecoveryHsmState, create_recovery_hsm_app
-
-    clock = [int(datetime.datetime.now(datetime.UTC).timestamp())]
-    token = "hsm-service-token-" + "e" * 32
-    # Patch the live Settings: clearing the cache would drop every other fixture's settings
-    # patch (the per-test erasure ledger directory among them) for the rest of the test.
-    monkeypatch.setattr(get_settings(), "recovery_hsm_token", SecretStr(token))
-    app = create_recovery_hsm_app(
-        RecoveryHsmState(
-            seed=b"\x24" * 32, service_token=token, db_path=":memory:", clock=lambda: clock[0]
-        )
-    )
-    previous = get_recovery_hsm_client()
-    set_recovery_hsm_client_for_tests(RecoveryHsmClient(transport=ASGITransport(app=app)))
-    try:
-        yield clock
-    finally:
-        set_recovery_hsm_client_for_tests(previous)
 
 
 class Owner:
@@ -108,62 +70,26 @@ class Owner:
             owner = await session.get(User, self.dev.reg["user_id"])
             assert contact_fk is not None and owner is not None
             pub_vault, email = bytes(contact_fk.pub_vault), owner.email
-        pub_recovery = await get_recovery_hsm_client().get_pub_recovery()
-        share_a, share_b = os.urandom(32), os.urandom(32)
-        k = seal.emergency_key(
-            share_a, share_b, family_id=self.dev.fid, grant_id=grant_id, epoch=epoch
+        self.k[epoch], keys = emergency_keys(
+            {
+                "id": str(grant_id),
+                "connection_id": self.conn_id,
+                "member_id": str(self.mid),
+                "delay_hours": delay_hours,
+                "include_private": private,
+            },
+            epoch,
+            dk=bytes(self.dev.reg["dk_priv"] if private else self.dev.reg["dk_std"]),
+            family_id=uuid.UUID(str(self.dev.fid)),
+            owner_id=owner_id or uuid.UUID(str(self.dev.reg["user_id"])),
+            owner_email=email,
+            contact_family_id=uuid.UUID(str(self.contact.fid)),
+            contact_pub_vault=pub_vault,
+            pub_recovery=await get_recovery_hsm_client().get_pub_recovery(),
+            approval=approval,
         )
-        self.k[epoch] = k
-        dk = self.dev.reg["dk_priv"] if private else self.dev.reg["dk_std"]
-        slot = seal.SLOT_PRIVATE if private else seal.SLOT_STANDARD
-        if approval is None:
-            # The settings the person approved, sealed under the same family key.
-            approval = seal.seal_approval(
-                bytes(dk),
-                slot=slot,
-                family_id=uuid.UUID(str(self.dev.fid)),
-                grant_id=grant_id,
-                record=seal.approval_json(
-                    seq=epoch,
-                    grant_id=grant_id,
-                    connection_id=uuid.UUID(self.conn_id),
-                    contact_family_id=uuid.UUID(str(self.contact.fid)),
-                    contact_pub_vault=pub_vault,
-                    member_id=uuid.UUID(str(self.mid)),
-                    delay_hours=delay_hours,
-                    include_private=private,
-                ),
-            )
-        self.approvals[epoch] = approval
-        return {
-            "epoch": epoch,
-            "wrapped_share_a": seal.b64u(
-                wrap_key_to_xwing(pub_vault, share_a, aad=seal.share_a_aad(grant_id, epoch))
-            ),
-            "wrapped_share_b": seal.b64u(
-                wrap_key_to_xwing(
-                    pub_recovery,
-                    seal.share_b_frame_v5(
-                        grant_id=grant_id,
-                        owner_id=owner_id or uuid.UUID(str(self.dev.reg["user_id"])),
-                        contact=seal.contact_hash(email),
-                        delay_seconds=delay_hours * 3600,
-                        epoch=epoch,
-                        share_b=share_b,
-                    ),
-                    aad=seal.share_b_aad(grant_id, epoch),
-                )
-            ),
-            "wrapped_emergency_key": seal.b64u(
-                seal.wrap_under_family_key(
-                    bytes(dk),
-                    slot=seal.SLOT_PRIVATE if private else seal.SLOT_STANDARD,
-                    secret=k,
-                    aad=seal.emergency_key_aad(grant_id, epoch),
-                )
-            ),
-            "approval": seal.b64u(approval),
-        }
+        self.approvals[epoch] = seal.b64u_decode(keys["approval"])
+        return keys
 
     async def grant(self, *, delay_hours: int = 0, sections=("records",)) -> str:
         """Create the grant (no keys yet: they bind its id), then set its first epoch."""

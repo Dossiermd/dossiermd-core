@@ -52,12 +52,9 @@ from app.services.measurement_compaction import compact_family
 from app.services.report_schedule import RESEAL_REQUIRED_STATUS
 from tests.key_change_helpers import ChangedDevice, bundle_of, change_keys, new_keys
 from tests.outward_helpers import Device, device_member
+from tests.recovery_service import hsm  # noqa: F401
 from tests.report_review_cases import enforced_mode  # noqa: F401
-from tests.test_outward_emergency import (
-    _pair,
-    _recovery_service_as_development_pair,  # noqa: F401
-    hsm,  # noqa: F401
-)
+from tests.test_outward_emergency import _pair
 from tests.test_outward_schedules import _prepare, _schedule
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("enforced_mode")]

@@ -22,7 +22,7 @@ from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fix
     mint_report_link,
 )
 
-pytestmark = pytest.mark.usefixtures("enforced_mode")
+pytestmark = pytest.mark.usefixtures("enforced_mode", "patient_hsm")
 
 
 def _auth(token: str) -> dict[str, str]:

@@ -45,9 +45,9 @@ async def connection_budget_store(request):
         async with Redis.from_url(validate_redis_url(os.environ.get("DM_TEST_REDIS_URL"))) as store:
             yield store
     else:
-        from tests.test_disconnect_consequences import _Bus
+        from tests.recording_bus import RecordingBus
 
-        yield _Bus()
+        yield RecordingBus()
 
 
 @pytest.mark.security_foundation
