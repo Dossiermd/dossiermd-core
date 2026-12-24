@@ -702,9 +702,14 @@ async def test_derived_report_source_release_serializes(
         release.set()
 
     response, _, _ = await pg_race.run(read, mutate, witness)
-    assert response.status_code == 200, response.text
-    assert (case.contexts[0] in contexts) is (not privacy_first)
-    assert case.contexts[1] in contexts
+    if source_kind == "calendar_events" and response.status_code == 409:
+        # The hub copy is reviewed first and then sealed; a change between the two refuses it.
+        assert not privacy_first
+        assert response.json()["detail"]["code"] == "report_changed"
+    else:
+        assert response.status_code == 200, response.text
+        assert (case.contexts[0] in contexts) is (not privacy_first)
+        assert case.contexts[1] in contexts
     contexts.clear()
     token = _actor.set("operation")
     try:
@@ -906,7 +911,7 @@ async def test_collection_membership_serializes(
     )
     denied_before = mutation in {"unlink", "delete"}
     # Removing a private child can permit a deliberate fresh link, never restore the old one.
-    fresh_after_delete = mutation == "delete" and privacy_first and operation == "mint"
+    fresh_after_delete = mutation == "delete" and operation == "mint"
     expected = (
         201
         if fresh_after_delete
@@ -929,6 +934,11 @@ async def test_collection_membership_serializes(
         if response.status_code == 404:
             # The 404 is only honest if the capability the mint committed was retired.
             assert await case.live_capabilities() <= live_before
+    elif response.status_code == 409 and fresh_after_delete:
+        # The mint is several requests: with the private child still there at the first it is
+        # refused, and with it gone before the check the link is a fresh one.
+        assert not privacy_first
+        assert response.json()["detail"]["code"] == "private_source"
     else:
         assert response.status_code == expected, response.text
     assert (await _read(pg_client, url, meta=True)).status_code == 404
@@ -1034,8 +1044,11 @@ async def test_a_prepared_report_is_not_sent_once_its_source_is_private(
     made = await _schedule(pg_client, case.token, str(case.family_id), str(case.member_id))
     now = datetime.datetime(1999, 1, 1, tzinfo=datetime.UTC)
     async with db.SessionLocal() as session:
+        # The sweep takes every due schedule, and an earlier test's would be raced instead.
+        await session.execute(update(ReportSchedule).values(active=False))
+        await session.commit()
         schedule = await session.get(ReportSchedule, uuid.UUID(made["id"]))
-        schedule.next_run_at = now
+        schedule.active, schedule.next_run_at = True, now
         await session.commit()
     await ready_to_send(
         pg_client, {"Authorization": f"Bearer {case.token}"}, str(case.family_id), made["id"]
@@ -1064,22 +1077,20 @@ async def test_a_prepared_report_is_not_sent_once_its_source_is_private(
         operation=send,
         mutation=mutate,
     )
-    assert sent == (0 if privacy_first else 1)
+    # The sweep claims the schedule under one freeze and checks the prepared copy under the next,
+    # so a change that waited on the first stops the send too.
+    assert sent == 0
     await mail.flush()
     async with db.SessionLocal() as session:
-        links = list(
-            await session.scalars(
-                select(ProfileShareLink).where(ProfileShareLink.family_id == case.family_id)
-            )
+        links = await session.scalars(
+            select(ProfileShareLink.id).where(ProfileShareLink.family_id == case.family_id)
         )
-    # The device sealed the record into this copy, so a link that went out first ends too.
-    assert len(links) == sent
-    assert all(link.revoked_at is not None for link in links)
+        assert list(links) == []
 
 
 @pytest.mark.parametrize("privacy_first", [False, True])
 async def test_delayed_breakglass_release_rechecks_committed_grant_revocation(
-    pg_race, pg_client, monkeypatch, frozen_app_clock, privacy_first
+    pg_race, pg_client, monkeypatch, frozen_app_clock, patient_hsm, privacy_first
 ):
     import datetime
 
@@ -1097,7 +1108,7 @@ async def test_delayed_breakglass_release_rechecks_committed_grant_revocation(
             "member_id": member,
             "connection_id": connection,
             "sections": ["records"],
-            "delay_hours": 24,
+            "delay_hours": 0,
         },
     )
     assert grant.status_code == 201, grant.text
@@ -1116,10 +1127,11 @@ async def test_delayed_breakglass_release_rechecks_committed_grant_revocation(
     async def release():
         async with db.SessionLocal() as session:
             row = await session.get(BreakGlassRequest, request_id)
-            current, token = await resolve_request(session, req=row)
+            released = {}
+            current, _ = await resolve_request(session, req=row, released=released)
             link_id = current.released_link_id
             await session.commit()
-            return token, link_id
+            return released[request_id].snapshot.token, link_id
 
     async def revoke():
         response = await pg_client.delete(
@@ -1134,9 +1146,11 @@ async def test_delayed_breakglass_release_rechecks_committed_grant_revocation(
             stale = await session.get(BreakGlassRequest, request_id)
             await session.commit()
             await revoke()
-            _, token = await resolve_request(session, req=stale)
+            released = {}
+            await resolve_request(session, req=stale, released=released)
             await session.commit()
-            link_id = None
+            assert released == {}
+            token = link_id = None
     else:
         token, link_id = await release()
         await revoke()

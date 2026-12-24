@@ -536,7 +536,11 @@ async def test_reciprocal_import_commits_freeze_complete_family_set(
             json={"name": "Third", "password": "correct horse battery staple"},
         )
         assert response.status_code == 201
-        families.add(uuid.UUID(response.json()["id"]))
+        third = response.json()["id"]
+        families.add(uuid.UUID(third))
+        # The device holds the new family's keys from the first request that names it.
+        listed = await pg_client.get(f"/families/{third}/members", headers=_auth(token))
+        assert listed.status_code == 200, listed.text
         ordered = sorted(families)
         # Choose the two largest families as the two writing endpoints.
         fid, dst = ordered[1:]

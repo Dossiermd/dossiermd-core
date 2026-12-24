@@ -780,7 +780,7 @@ async def test_member_create_and_public_report_read_do_not_deadlock(
     async with pg_race.observer() as session:
         created = await session.scalar(
             select(func.count(FamilyMember.id)).where(
-                FamilyMember.family_id == family_id, FamilyMember.display_name == "Dad"
+                FamilyMember.family_id == family_id, FamilyMember.is_deceased
             )
         )
     assert created == 1
