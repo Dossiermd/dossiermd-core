@@ -28,9 +28,7 @@ def _production(**overrides):
                 jwt_secret=_STRONG_JWT,
                 signup_mode="invite",
                 database_url="postgresql+asyncpg://dossiermd:test-db-password@db:5432/dossiermd",
-                # Production requires zero-standing-key custody: TNO enforce, keys in the KMS
-                # service, never a local master key.
-                tno_mode="enforce",
+                # Production keeps its keys in the KMS service, never in a local master key.
                 kms_backend="service",
                 master_key="",
                 kms_service_url="http://kms:8002",

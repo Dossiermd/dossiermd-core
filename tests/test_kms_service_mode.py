@@ -22,8 +22,8 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from tests.auth_settings import AUTH_SETTINGS
 
-FAMILY_A = f"family:{uuid.UUID(int=1)}".encode()
-FAMILY_B = f"family:{uuid.UUID(int=2)}".encode()
+SECRET_A = f"totp:{uuid.UUID(int=1)}".encode()
+SECRET_B = f"totp:{uuid.UUID(int=2)}".encode()
 
 
 def _settings(monkeypatch: pytest.MonkeyPatch, environment: str, **overrides) -> Settings:
@@ -36,7 +36,6 @@ def _settings(monkeypatch: pytest.MonkeyPatch, environment: str, **overrides) ->
         client_ip_mode="direct",
         jwt_secret=secrets.token_urlsafe(48),
         kms_backend="service",
-        tno_mode="enforce",
         kms_service_token=secrets.token_urlsafe(48),
         master_key="",
         auto_create_schema=False,
@@ -93,7 +92,7 @@ def test_key_service_requires_bearer_authentication(service):
     token = os.environ["DM_KMS_SERVICE_TOKEN"]
     body = {
         "dek": base64.b64encode(secrets.token_bytes(32)).decode(),
-        "aad": base64.b64encode(FAMILY_A).decode(),
+        "aad": base64.b64encode(SECRET_A).decode(),
     }
     with TestClient(service.app) as client:
         for headers in ({}, {"Authorization": "Bearer incorrect"}, {"Authorization": token}):
@@ -119,18 +118,18 @@ def test_key_service_round_trip_preserves_aad_and_logs_no_secrets(service, caplo
     token = os.environ["DM_KMS_SERVICE_TOKEN"]
     master = os.environ["DM_MASTER_KEY"]
     dek = base64.b64encode(secrets.token_bytes(32)).decode()
-    aad = base64.b64encode(FAMILY_A).decode()
+    aad = base64.b64encode(SECRET_A).decode()
     caplog.set_level(logging.INFO, logger="kms")
     with TestClient(service.app, headers={"Authorization": f"Bearer {token}"}) as client:
         wrapped = client.post("/wrap", json={"dek": dek, "aad": aad}).json()["wrapped"]
         assert client.post("/unwrap", json={"wrapped": wrapped, "aad": aad}).json() == {"dek": dek}
         refused = client.post(
             "/unwrap",
-            json={"wrapped": wrapped, "aad": base64.b64encode(FAMILY_B).decode()},
+            json={"wrapped": wrapped, "aad": base64.b64encode(SECRET_B).decode()},
         )
         assert refused.status_code == 400
         assert refused.json() == {"detail": "unwrap failed"}
-    assert f"wrap aad={FAMILY_A.decode()} caller=app" in caplog.text
+    assert f"wrap aad={SECRET_A.decode()} caller=app" in caplog.text
     for secret in (token, master, dek, wrapped):
         assert secret not in caplog.text
 

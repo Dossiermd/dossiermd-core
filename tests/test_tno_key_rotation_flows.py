@@ -765,7 +765,7 @@ async def test_teen_graduation_bundle_excludes_dk_private_and_email_has_no_gk(cl
     assert gk not in sent[0]["text"]
 
 
-async def test_erasure_survivor_provisioning_handles_tno_enforce_mode_cleanly(client, monkeypatch):
+async def test_an_erasure_survivor_gets_a_unit_only_their_device_can_open(client):
     alice = await _opaque_register_helper(
         client, email="surv-alice@example.com", password="Surv-Alice-Pass-1!"
     )
@@ -777,7 +777,7 @@ async def test_erasure_survivor_provisioning_handles_tno_enforce_mode_cleanly(cl
     bob_uid: uuid.UUID = bob["user_id"]
 
     # Move Bob so his ONLY membership is in Alice's family, then erase Alice's family
-    # under tno_mode == "enforce" -> Bob must be reprovisioned with a tno_v3 personal unit!
+    # -> Bob must be reprovisioned with a tno_v3 personal unit!
     async with _appdb.SessionLocal() as db:
         old_bob_m = await db.scalar(
             select(Membership).where(Membership.user_id == bob_uid, Membership.family_id == fid_b)
@@ -786,10 +786,6 @@ async def test_erasure_survivor_provisioning_handles_tno_enforce_mode_cleanly(cl
         await db.delete(old_bob_m)
         db.add(Membership(user_id=bob_uid, family_id=fid_a, role=Role.member))
         await db.commit()
-
-    import app.config as _cfg
-
-    monkeypatch.setattr(_cfg.get_settings(), "tno_mode", "enforce")
 
     async with _appdb.SessionLocal() as db:
         cut = await cut_family(

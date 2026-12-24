@@ -25,7 +25,6 @@ from app.security.envelope import (
 )
 from app.services.journal import unreadable_reason
 from tests.test_journal import _auth, _ctx
-from tests.test_tno_account_support import password_era_custody
 from tests.test_voice import _unit
 
 DAY = datetime.date.today().isoformat()
@@ -300,10 +299,9 @@ async def test_a_replayed_committed_save_is_acknowledged_not_refused(client):
 
 
 @pytest.mark.asyncio
-async def test_a_stale_sealed_voice_note_is_refused_with_its_whole_batch(client, monkeypatch):
+async def test_a_stale_sealed_voice_note_is_refused_with_its_whole_batch(client):
     """A dictated note on a sealed day replaces the day's prose, so it names the entry it was
     built on. Two notes in one batch both name the version from before the batch."""
-    password_era_custody(monkeypatch)
     token, unit, me = await _unit(client, "journal-voice-stale@example.com")
     h = _auth(token)
     uid = (await client.get("/me", headers=h)).json()["id"]

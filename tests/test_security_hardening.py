@@ -504,7 +504,6 @@ def _prod_settings(**over):
     base = dict(
         **AUTH_SETTINGS,
         environment="production",
-        tno_mode="enforce",
         jwt_secret="a-strong-random-secret-value-0123456789",
         master_key="",
         auto_create_schema=False,

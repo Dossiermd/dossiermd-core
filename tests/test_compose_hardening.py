@@ -68,7 +68,7 @@ def test_app_containers_hold_none_of_the_key_services_settings(name):
     env = SERVICES[name]["environment"]
     # DM_ENVIRONMENT is shared deployment identity, not a key-service secret; the api alone
     # holds the readiness-probe credential.
-    shared = {"DM_KMS_SERVICE_TOKEN", "DM_ENVIRONMENT", "DM_TNO_MODE"}
+    shared = {"DM_KMS_SERVICE_TOKEN", "DM_ENVIRONMENT"}
     if name == "api":
         shared.add("DM_KMS_PROBE_TOKEN")
     settings = set(SERVICES["kms"]["environment"]) - shared

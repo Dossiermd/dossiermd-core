@@ -1,8 +1,8 @@
 """A login left without a family gets a unit of its own, with keys only its device can open.
 
-Before the fix the paths that go through ``detach_login`` asked for the older key custody,
-which ``DM_TNO_MODE=enforce`` refuses: leaving a family, or having one's person erased there,
-answered 500 and nothing changed.
+Before the fix the paths that go through ``detach_login`` asked for a key the server holds,
+which it refuses: leaving a family, or having one's person erased there, answered 500 and
+nothing changed.
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ import pytest
 from sqlalchemy import select
 
 import app.db as appdb
-from app.config import get_settings
 from app.models.family import FamilyMember, Membership, Role
 from app.models.family_key import FamilyKey, FamilyMemberKey
 from app.models.user import User
@@ -25,11 +24,6 @@ from tests.test_tno_account_support import register
 pytestmark = pytest.mark.asyncio
 
 PASSWORD = "Correct-Horse-Battery-77!"
-
-
-@pytest.fixture(autouse=True)
-def _enforced(monkeypatch):
-    monkeypatch.setattr(get_settings(), "tno_mode", "enforce")
 
 
 async def _member_of(client) -> tuple[dict, dict]:

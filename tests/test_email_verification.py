@@ -1445,6 +1445,3 @@ async def test_email_change_locks_memberships_before_updating_user(client, mail,
     assert response.status_code in (200, 204), response.text
     # SQLite omits FOR UPDATE, but autoflush still exposes the acquisition order.
     assert statements.index("memberships") < statements.index("user-update"), statements
-
-
-# The older password sign-up, until it is removed (tests/older_sign_in.txt).

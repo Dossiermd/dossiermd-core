@@ -3,10 +3,8 @@
 1. AMD SEV-SNP 1,184-byte ABI v1.55 hardware attestation report generation, ``REPORT_DATA``
    binding over ``(Instance_Identity_Key, epoch_kid, Pub_Grant_Epoch)``, VCEK ECDSA P-384
    verification, tamper/debug/VMPL rejection, and ``DM_SEAL_DRIVER=sev-snp`` startup fail-closed.
-2. ``DM_TNO_MODE=enforce`` clean-slate cutover: ``POST /auth/register`` & ``POST /auth/login``
-   refuse legacy password auth with ``409 opaque_required``, while OPAQUE v3 auth runs
-   end-to-end on ``CUSTODY_TNO_V3`` with KMS completely poisoned (the hosted demo's seed,
-   tick and demo-session are tested by the hosted suite).
+2. No route takes a password, and OPAQUE sign-up and sign-in run end-to-end on
+   ``CUSTODY_TNO_V3`` with the KMS poisoned.
 3. Strict Zero-Knowledge Mode server guards (pausing ``ReportSchedule``, revoking hosted OAuth
    ``McpGrant`` wraps, blocking new scheduled reports) + 2-step 31-character Client Secret Key
    enrollment without rotating family ``VK`` or ``VK_Journal``.
@@ -69,59 +67,25 @@ async def test_vault_epoch_exposes_top_level_tno_mode_without_attestation(client
     r_ep = await client.get("/auth/vault-epoch")
     assert r_ep.status_code == 200
     body = r_ep.json()
-    assert body["tno_mode"] in ("compat", "enforce")
+    assert body["tno_mode"] == "enforce"
     assert "attestation" not in body
     epoch = SignedGrantEpoch.from_header_dict(body["epoch"])
     assert epoch.kid
 
 
-def enforce_with_poisoned_kms(monkeypatch) -> None:
-    """``DM_TNO_MODE=enforce`` with every KMS wrap and unwrap failing the test."""
-    monkeypatch.setattr(get_settings(), "tno_mode", "enforce")
+def poison_kms(monkeypatch) -> None:
+    """Every KMS wrap and unwrap fails the test."""
     kms = get_kms()
 
     async def _poison_kms(*_args, **_kwargs):
-        raise AssertionError("KMS must never be called when DM_TNO_MODE=enforce")
+        raise AssertionError("sign-up and sign-in never call the KMS")
 
     monkeypatch.setattr(kms, "wrap_async", _poison_kms)
     monkeypatch.setattr(kms, "unwrap_async", _poison_kms)
 
 
-async def test_tno_mode_enforce_cutover_zero_kms(client, monkeypatch):
-    """The demo seed half of this cutover is tested by the hosted suite."""
-    enforce_with_poisoned_kms(monkeypatch)
-
-    # 1. Legacy /auth/register & /auth/login are immediately refused with 409 opaque_required
-    pol = (await client.get("/auth/account-policy")).json()
-    r_leg_reg = await client.post(
-        "/auth/register",
-        json={
-            "email": "legacy-blocked@example.com",
-            "password": "Legacy-Blocked-Password-1!",
-            "display_name": "Blocked",
-            "family_name": "Blocked Unit",
-            "country": "GB",
-            "acceptance": {
-                "age_confirmed": True,
-                "terms_accepted": True,
-                "health_data_consent": True,
-                "terms_version": pol["terms_version"],
-                "privacy_version": pol["privacy_version"],
-                "health_consent_version": pol["health_consent_version"],
-            },
-        },
-    )
-    assert r_leg_reg.status_code == 409
-    assert r_leg_reg.json()["detail"]["code"] == "opaque_required"
-
-    r_leg_login = await client.post(
-        "/auth/login",
-        json={"email": "anyone@example.com", "password": "Legacy-Blocked-Password-1!"},
-    )
-    assert r_leg_login.status_code == 409
-    assert r_leg_login.json()["detail"]["code"] == "opaque_required"
-
-    # 2. OPAQUE registration + login work with KMS poisoned
+async def test_sign_up_and_sign_in_never_call_the_key_service(client, monkeypatch):
+    poison_kms(monkeypatch)
     reg = await _opaque_register_helper(
         client, email="enforce-ok@example.com", password="Enforce-Opaque-Pass-99!"
     )

@@ -15,7 +15,6 @@ import pytest
 from sqlalchemy import func, select
 
 import app.db as appdb
-from app.config import get_settings
 from app.models.family import FamilyMember, Invitation, InvitationStatus, Membership, Role
 from app.models.family_key import FamilyMemberKey
 from app.models.user import User
@@ -30,7 +29,6 @@ from tests.test_tno_account_support import (
     ceremony_secret,
     login,
     new_credential,
-    password_era_custody,
     register,
     sent_code,
     wrap_family_key,
@@ -210,14 +208,6 @@ async def test_the_code_alone_does_not_finish_someone_elses_ceremony(client, mai
     assert refused.status_code == 400
     assert refused.json()["detail"]["code"] == "ceremony_mismatch"
 
-    # The password-era completion cannot adopt a zero-knowledge ceremony either (under enforce
-    # custody that route refuses outright, before it reads the ceremony).
-    legacy = await client.post(
-        "/auth/invitations/verify",
-        headers=handle,
-        json={"challenge_id": started.json()["challenge_id"], "password": secret, "code": code},
-    )
-    assert legacy.status_code == (409 if get_settings().tno_mode == "enforce" else 400)
     assert await _users(email) == 0
 
     body, _ = _finish_body(
@@ -286,56 +276,6 @@ async def test_an_unavailable_invitation_answers_like_a_live_one(client, mail):
     )
     assert wrong_kind.status_code == 202 and set(wrong_kind.json()) == set(start)
     assert await _users(email) == 0
-
-
-async def test_enforce_custody_refuses_the_password_ceremony(client, mail, monkeypatch):
-    owner = await register(client, email="inv-enf-owner@example.com", password=PASSWORD)
-    email = "inv-enf@example.com"
-    invitation = await _invite(client, owner, email)
-    handle = await handle_headers(client, "invite", invitation["token"])
-    secret = ceremony_secret()
-    started, blind = await _start(client, handle, password=INVITEE_PASSWORD, secret=secret)
-    await mail.flush()
-    code = sent_code(mail, email)
-
-    monkeypatch.setattr(get_settings(), "tno_mode", "enforce")
-    for path, body in (
-        (
-            "/auth/register-and-accept",
-            {
-                "password": INVITEE_PASSWORD,
-                "display_name": "Sam",
-                "country": "GB",
-                "acceptance": valid_acceptance(),
-            },
-        ),
-        (
-            "/auth/register-and-graduate",
-            {"password": INVITEE_PASSWORD, "country": "GB", "acceptance": valid_acceptance()},
-        ),
-        (
-            "/auth/invitations/verify",
-            {
-                "challenge_id": started.json()["challenge_id"],
-                "password": INVITEE_PASSWORD,
-                "code": code,
-            },
-        ),
-    ):
-        refused = await client.post(path, headers=handle, json=body)
-        assert refused.status_code == 409, (path, refused.text)
-        assert refused.json()["detail"]["code"] == "opaque_required"
-    assert await _users(email) == 0
-
-    # The zero-knowledge twin completes the same invitation under enforce.
-    body, _ = _finish_body(
-        started.json(), blind, email=email, password=INVITEE_PASSWORD, secret=secret, code=code
-    )
-    done = await client.post("/auth/opaque/invitations/finish", headers=handle, json=body)
-    assert done.status_code == 201, done.text
-    async with appdb.SessionLocal() as db:
-        user = await db.scalar(select(User).where(User.email == email))
-        assert user.opaque_record is not None
 
 
 async def test_an_existing_account_accepts_without_any_password_field():
@@ -436,70 +376,6 @@ async def test_a_member_who_resets_without_the_key_waits_for_a_co_member(client,
     assert await share(new_credential_) == 201
     keys = (await client.get("/auth/vault-keys", headers=bearer(signed_in.json()))).json()
     assert keys["pending_family_keys"] == [] and len(keys["family_keys"]) == 1
-
-
-async def test_a_graduate_gets_a_zero_knowledge_login_and_their_own_family(
-    client, mail, monkeypatch
-):
-    """The handover twin: the same move-out, with the new login created from an OPAQUE
-    record. (Compat custody here: the inviting family is a password-era one.)"""
-    password_era_custody(monkeypatch)
-    created = await client.post(
-        "/auth/register",
-        json={
-            "email": "grad-parent@example.com",
-            "password": "parent correct horse battery",
-            "display_name": "Parent",
-            "family_name": "Parent Unit",
-            "country": "GB",
-            "acceptance": valid_acceptance(),
-        },
-    )
-    assert created.status_code == 201, created.text
-    parent = bearer(created.json())
-    unit = (await client.get("/me", headers=parent)).json()["units"][0]["id"]
-    kid = await client.post(
-        f"/families/{unit}/members",
-        headers=parent,
-        json={"display_name": "Grown Kid", "relationship_label": "Son"},
-    )
-    assert kid.status_code == 201, kid.text
-    email = "grad-kid@example.com"
-    invite = await client.post(
-        f"/families/{unit}/members/{kid.json()['id']}/graduation-invite",
-        headers=parent,
-        json={"email": email},
-    )
-    assert invite.status_code == 201, invite.text
-    handle = await handle_headers(client, "invite", invite.json()["token"])
-    secret = ceremony_secret()
-
-    started, blind = await _start(
-        client, handle, password=INVITEE_PASSWORD, secret=secret, kind="graduation", name=None
-    )
-    assert started.status_code == 202, started.text
-    await mail.flush()
-    body, _ = _finish_body(
-        started.json(),
-        blind,
-        email=email,
-        password=INVITEE_PASSWORD,
-        secret=secret,
-        code=sent_code(mail, email),
-    )
-    finished = await client.post("/auth/opaque/invitations/finish", headers=handle, json=body)
-    assert finished.status_code == 201, finished.text
-    out = finished.json()
-    assert out["kind"] == "graduated" and out["recovery_code"]
-
-    async with appdb.SessionLocal() as db:
-        user = await db.scalar(select(User).where(User.email == email))
-        assert str(user.id) == started.json()["user_id"] and user.opaque_record is not None
-    signed_in, _ = await login(client, email=email, password=INVITEE_PASSWORD)
-    assert signed_in.status_code == 200, signed_in.text
-    me = (await client.get("/me", headers=bearer(signed_in.json()))).json()
-    assert me["display_name"] == "Grown Kid"
-    assert [u["role"] for u in me["units"]] == ["owner"] and me["units"][0]["id"] != unit
 
 
 async def test_a_rotation_during_the_hold_keeps_the_members_wrap_and_reports_waiting(client, mail):

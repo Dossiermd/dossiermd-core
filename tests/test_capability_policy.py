@@ -229,8 +229,10 @@ async def test_real_redis_capability_route_enforcement(
                 probe.action_path, json=probe.action_body, headers=probe.headers
             )
             assert unmet.status_code == probe.unavailable_status, unmet.text
-        await redis.hset(global_key, mapping={"started": int(time.time() * 1000), "count": 120})
-        await redis.pexpire(global_key, 1000)
+        # A window a minute ahead stays full however long the request takes or the clock moves.
+        started = int(time.time() * 1000) + 60_000
+        await redis.hset(global_key, mapping={"started": started, "count": 120})
+        await redis.pexpire(global_key, 60_000)
 
         def no_sql(*args, **kwargs):
             raise AssertionError("SQL ran before the global gate refused")

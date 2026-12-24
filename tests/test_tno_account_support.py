@@ -263,7 +263,7 @@ def ceremony_secret() -> str:
 
 def vault_grant(account: dict[str, Any], method: str, path: str) -> dict[str, str]:
     """The ``X-Vault-Grant`` a signed-in device sends with a request that needs the family's
-    keys (required under enforce custody; harmless under compat), sealed from the key bundle
+    keys, sealed from the key bundle
     the account registered with."""
     import time
 
@@ -290,11 +290,3 @@ def vault_grant(account: dict[str, Any], method: str, path: str) -> dict[str, st
             timestamp=int(time.time()),
         )
     }
-
-
-def password_era_custody(monkeypatch: Any) -> None:
-    """Pin compat custody for a test whose subject is a password-era account or family:
-    under enforce custody (``DM_TEST_TNO_MODE=enforce``) none can be created."""
-    from app.config import get_settings
-
-    monkeypatch.setattr(get_settings(), "tno_mode", "compat")

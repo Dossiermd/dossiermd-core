@@ -27,7 +27,6 @@ from tests.test_tno_account_support import (
     bearer,
     login,
     new_credential,
-    password_era_custody,
     proof_finish,
     proof_start,
     reauth_proof,
@@ -320,16 +319,6 @@ async def test_password_change_cancels_a_waiting_reset(client, mail):
         assert (await db.get(User, account["user_id"])).staged_credential is None
 
 
-async def test_the_legacy_change_still_refuses_and_names_the_way(client):
-    account = await register(client, email="legacy-change@example.com", password=PASSWORD)
-    refused = await client.post(
-        "/auth/change-password",
-        headers=bearer(account["tokens"]),
-        json={"current_password": PASSWORD, "new_password": NEW_PASSWORD},
-    )
-    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "opaque_required"
-
-
 # --- D: re-authentication on sensitive forms --------------------------------------------------
 
 
@@ -464,26 +453,16 @@ async def test_erasing_the_family_and_closing_the_account_accept_the_proof(clien
     assert closed.status_code < 300, closed.text
 
 
-async def test_reauth_start_is_refused_for_a_password_account(client, monkeypatch):
-    from tests.account_acceptance import valid_acceptance
-
-    password_era_custody(monkeypatch)
-    created = await client.post(
-        "/auth/register",
-        json={
-            "email": "legacy-reauth@example.com",
-            "password": "legacy correct horse battery",
-            "display_name": "Legacy",
-            "family_name": "Legacy Unit",
-            "country": "GB",
-            "acceptance": valid_acceptance(),
-        },
-    )
-    assert created.status_code == 201, created.text
-    state = proof_start("legacy correct horse battery", "legacy-reauth@example.com")
+async def test_reauth_start_is_refused_without_an_opaque_record(client):
+    account = await register(client, email="no-record@example.com", password=PASSWORD)
+    async with appdb.SessionLocal() as db:
+        user = await db.get(User, uuid.UUID(str(account["user_id"])))
+        user.opaque_record = None
+        await db.commit()
+    state = proof_start(PASSWORD, "no-record@example.com")
     refused = await client.post(
         "/auth/opaque/reauth/start",
-        headers=bearer(created.json()),
+        headers=bearer(account["tokens"]),
         json={"ke1": b64u_encode(state.ke1)},
     )
     assert refused.status_code == 409

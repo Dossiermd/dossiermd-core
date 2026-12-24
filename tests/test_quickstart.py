@@ -36,7 +36,6 @@ ENV = {
     "DM_KMS_RATE_LIMIT_PER_MIN": "6000",
     "DM_JWT_SECRET": "jwt",
     "DM_ENVIRONMENT": "production",
-    "DM_TNO_MODE": "enforce",
     "DM_APP_ADDRESS": "app.example.org",
     "DM_ADMIN_ADDRESS": "admin.example.org:7402",
     "DM_CLIENT_IP_MODE": "caddy",

@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
+from cryptography.exceptions import InvalidTag
 
 from app.models.family_key import FamilyKey
 from app.security.envelope import (
@@ -287,12 +288,16 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
         rows = answer.json()
         for row in rows if isinstance(rows, list) else [rows]:
             if row.get("encrypted_text") and row["author_user_id"] == str(device.user_id):
-                row["text"] = decrypt_journal_prose(
-                    device.vk_journal,
-                    row.pop("encrypted_text"),
-                    author_user_id=device.user_id,
-                    entry_date_iso=row["entry_date"],
-                )
+                try:
+                    row["text"] = decrypt_journal_prose(
+                        device.vk_journal,
+                        row["encrypted_text"],
+                        author_user_id=device.user_id,
+                        entry_date_iso=row["entry_date"],
+                    )
+                except InvalidTag:
+                    continue  # words the test sealed itself, under a key of its own
+                del row["encrypted_text"]
         return httpx.Response(200, json=rows, headers=_kept(answer), request=request)
 
     async def _as_a_ceremony(self, request: httpx.Request) -> httpx.Response | None:

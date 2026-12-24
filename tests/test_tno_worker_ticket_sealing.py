@@ -559,9 +559,6 @@ def test_a_worker_process_states_at_startup_that_it_cannot_open_tickets(monkeypa
 
     settings = get_settings()
     monkeypatch.setattr(settings, "kms_backend", "local")
-    monkeypatch.setattr(settings, "tno_mode", "compat")
-    assert worker_process_ticket_problem() is None
-    monkeypatch.setattr(settings, "tno_mode", "enforce")
     assert "DM_KMS_BACKEND=service" in (worker_process_ticket_problem() or "")
 
     monkeypatch.setattr(settings, "kms_backend", "service")

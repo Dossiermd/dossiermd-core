@@ -869,14 +869,17 @@ async def _tno_admission_flow(
         # The invitation and reset twins run whole: a refused or malformed request stops
         # before the per-invitation, inbox-mail, graduation and move-out budgets.
         from tests.capability_client import handle_headers
-        from tests.test_tno_account_invitations import _finish_body, _invite, _start
+        from tests.test_tno_account_invitations import _finish_body, _invite, _start, _vault
         from tests.test_tno_account_reset import _own_keys, _reset, _reset_token
         from tests.test_tno_account_support import ceremony_secret, register, sent_code
 
         invitee_password = "A-Different-Invitee-Phrase-9!"
 
-        async def accept(invitation_token: str, email: str, *, kind: str, name: str | None):
+        async def accept(
+            invitation_token: str, email: str, *, kind: str, name: str | None, key: str = ""
+        ):
             handle = await handle_headers(client, "invite", invitation_token)
+            keyed = {**handle, "X-Graduation-Key": key} if key else handle
             secret = ceremony_secret()
             started, blind = await _start(
                 client, handle, password=invitee_password, secret=secret, kind=kind, name=name
@@ -892,7 +895,7 @@ async def _tno_admission_flow(
                 code=sent_code(mail, email),
             )
             finished = await client.post(
-                "/auth/opaque/invitations/finish", headers=handle, json=body
+                "/auth/opaque/invitations/finish", headers=keyed, json=body
             )
             assert finished.status_code == 201, finished.text
             return finished.json()
@@ -911,38 +914,14 @@ async def _tno_admission_flow(
         )
         assert staged.status_code == 200, staged.text
 
-        # A graduation spends the handover budgets too. The inviting family is a password-era
-        # one, which only compat custody can create: pinned for the rest of this node.
-        from app.config import get_settings
-
-        monkeypatch.setattr(get_settings(), "tno_mode", "compat")
-        parent = await client.post(
-            "/auth/register",
-            json={
-                "email": parent_email,
-                "password": "parent correct horse battery",
-                "display_name": "Parent",
-                "family_name": "Parent Unit",
-                "country": "GB",
-                "acceptance": valid_acceptance(),
-            },
+        # A graduation spends the handover budgets too.
+        parent = await _vault(client, parent_email)
+        kid = await parent.post(f"/families/{parent.fid}/members", {"display_name": "Grown Kid"})
+        handover = await parent.post(
+            f"/families/{parent.fid}/members/{kid['id']}/graduation-invite", {"email": kid_email}
         )
-        assert parent.status_code == 201, parent.text
-        parent_auth = {"Authorization": f"Bearer {parent.json()['access_token']}"}
-        unit = (await client.get("/me", headers=parent_auth)).json()["units"][0]["id"]
-        kid = await client.post(
-            f"/families/{unit}/members",
-            headers=parent_auth,
-            json={"display_name": "Grown Kid", "relationship_label": "Son"},
-        )
-        assert kid.status_code == 201, kid.text
-        handover = await client.post(
-            f"/families/{unit}/members/{kid.json()['id']}/graduation-invite",
-            headers=parent_auth,
-            json={"email": kid_email},
-        )
-        assert handover.status_code == 201, handover.text
-        graduated = await accept(handover.json()["token"], kid_email, kind="graduation", name=None)
+        token, key = handover["token"].split("&gk=", 1)
+        graduated = await accept(token, kid_email, kind="graduation", name=None, key=key)
         assert graduated["kind"] == "graduated"
     finally:
         recording.close()

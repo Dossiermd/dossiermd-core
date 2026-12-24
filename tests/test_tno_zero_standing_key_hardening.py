@@ -1,11 +1,10 @@
 """Zero-standing-key hardening regression tests.
 
 Covers:
-1. ``Settings.validate_for_production()`` requires ``tno_mode="enforce"`` and
-   refuses ``kms_backend="local"`` under ``tno_mode="enforce"``.
-2. ``.env.example`` exposes ``DM_TNO_MODE``, ``DM_RECOVERY_HSM_URL``, ``DM_RECOVERY_HSM_TOKEN``.
+1. ``Settings.validate_for_production()`` refuses ``kms_backend="local"``.
+2. ``.env.example`` exposes ``DM_RECOVERY_HSM_URL`` and ``DM_RECOVERY_HSM_TOKEN``.
 3. ``kms/main.py`` refuses the ``family`` namespace (family DEKs) with HTTP 403
-   (``tno_enforce_forbids_family_dek``) when ``DM_TNO_MODE=enforce`` while 2FA secrets, Email-in
+   (``tno_enforce_forbids_family_dek``) while 2FA secrets, Email-in
    address tokens, connector credentials and the sensor probe keep working, and generates
    independent random worker epoch seeds that are zeroized in-place when pruned.
 4. ``app/security/worker_ticket.py`` fails closed when Redis is unavailable for admission/burn,
@@ -69,7 +68,6 @@ def _prod_settings(**overrides: object) -> Settings:
     base: dict[str, object] = {
         "environment": "production",
         "deployment_kind": "self_hosted",
-        "tno_mode": "enforce",
         "kms_backend": "service",
         "master_key": SecretStr(""),
         "kms_service_url": "http://kms:8002",
@@ -102,37 +100,23 @@ def _prod_settings(**overrides: object) -> Settings:
     return Settings(_env_file=None, **base)  # type: ignore[arg-type]
 
 
-def test_validate_for_production_requires_tno_enforce_and_forbids_local_kms() -> None:
-    # Valid enforce + service passes
+def test_production_refuses_a_local_key_service() -> None:
     _prod_settings().validate_for_production()
-
-    # compat in production is refused
-    with pytest.raises(RuntimeError, match="DM_TNO_MODE must be 'enforce'"):
-        _prod_settings(tno_mode="compat").validate_for_production()
-
-    # compat in staging is also refused
-    with pytest.raises(RuntimeError, match="DM_TNO_MODE must be 'enforce'"):
-        _prod_settings(environment="staging", tno_mode="compat").validate_for_production()
-
-    # enforce + local KMS is refused by default in production/staging
-    with pytest.raises(
-        RuntimeError, match="DM_KMS_BACKEND=local cannot run with DM_TNO_MODE=enforce"
-    ):
+    with pytest.raises(RuntimeError, match="DM_KMS_BACKEND=local cannot run in production"):
         _prod_settings(
-            tno_mode="enforce",
             kms_backend="local",
             allow_local_kms_in_prod=False,
             master_key=SecretStr(base64.b64encode(b"\x11" * 32).decode()),
         ).validate_for_production()
 
 
-def test_env_example_documents_tno_and_recovery_hsm_vars() -> None:
+def test_env_example_documents_recovery_hsm_vars() -> None:
     env_text = Path(".env.example").read_text(encoding="utf-8")
-    for var in ("DM_TNO_MODE=", "DM_RECOVERY_HSM_URL=", "DM_RECOVERY_HSM_TOKEN="):
+    for var in ("DM_RECOVERY_HSM_URL=", "DM_RECOVERY_HSM_TOKEN="):
         assert var in env_text, f"{var} missing from .env.example"
 
 
-def _load_isolated_kms(monkeypatch: pytest.MonkeyPatch, name: str, *, tno_mode: str = "compat"):
+def _load_isolated_kms(monkeypatch: pytest.MonkeyPatch, name: str):
     api_tok = "api-token-secret-" + "a" * 32
     worker_tok = "worker-token-secret-" + "b" * 32
     # A key with varied bytes: the KMS refuses a degenerate one at startup.
@@ -140,7 +124,6 @@ def _load_isolated_kms(monkeypatch: pytest.MonkeyPatch, name: str, *, tno_mode: 
     monkeypatch.setenv("DM_KMS_SERVICE_TOKEN", api_tok)
     monkeypatch.setenv("DM_KMS_WORKER_TOKEN", worker_tok)
     monkeypatch.setenv("DM_KMS_PROBE_TOKEN", "probe-token-secret-" + "c" * 32)
-    monkeypatch.setenv("DM_TNO_MODE", tno_mode)
 
     spec = importlib.util.spec_from_file_location(name, Path("kms/main.py"))
     assert spec is not None and spec.loader is not None
@@ -150,18 +133,16 @@ def _load_isolated_kms(monkeypatch: pytest.MonkeyPatch, name: str, *, tno_mode: 
 
 
 @pytest.mark.asyncio
-async def test_kms_refuses_only_family_deks_in_enforce_mode_and_uses_independent_worker_seeds(
+async def test_kms_refuses_only_family_deks_and_uses_independent_worker_seeds(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    kms_mod, api_tok, worker_tok = _load_isolated_kms(
-        monkeypatch, "kms_main_wp13_enforce", tno_mode="enforce"
-    )
+    kms_mod, api_tok, worker_tok = _load_isolated_kms(monkeypatch, "kms_main_wp13_enforce")
     transport = ASGITransport(app=kms_mod.app)
     async with AsyncClient(transport=transport, base_url="http://kms") as kc:
         api_hdr = {"Authorization": f"Bearer {api_tok}"}
         key_b64 = base64.b64encode(b"\x07" * 32).decode("ascii")
         owner = str(uuid.uuid4())
-        # Only family DEKs are refused under DM_TNO_MODE=enforce. A 2FA secret, an Email-in
+        # Only family DEKs are refused. A 2FA secret, an Email-in
         # address token and a connector credential are not family keys, and sign-in, mail
         # receipt and wearable sync need them: each must still wrap AND unwrap.
         for namespace in ("totp", "inbound_address", "integration_cred"):
@@ -212,9 +193,7 @@ async def test_kms_refuses_only_family_deks_in_enforce_mode_and_uses_independent
         assert seed1_cur != seed1_prev
 
     # A second KMS instance with the EXACT SAME DM_MASTER_KEY generates a different random seed
-    kms_mod2, _, worker_tok2 = _load_isolated_kms(
-        monkeypatch, "kms_main_wp13_instance2", tno_mode="enforce"
-    )
+    kms_mod2, _, worker_tok2 = _load_isolated_kms(monkeypatch, "kms_main_wp13_instance2")
     async with AsyncClient(transport=ASGITransport(app=kms_mod2.app), base_url="http://kms") as kc2:
         r2 = await kc2.get("/worker-epochs", headers={"Authorization": f"Bearer {worker_tok2}"})
         assert r2.status_code == 200

@@ -32424,7 +32424,7 @@
           "callable": "app.services.capabilities.resolve_capability",
           "kind": "service-call",
           "phase": "handler",
-          "regression_node": "tests/test_capability_actions.py::test_post_document_preserves_safelist_and_disposition"
+          "regression_node": "tests/test_capability_actions.py::test_pending_scan_after_open_reads_as_unavailable_without_bytes"
         }
       ],
       "authority": {
@@ -32439,7 +32439,7 @@
             "callable": "app.services.share_link.resolve_active_by_reference",
             "kind": "service-call",
             "phase": "handler",
-            "regression_node": "tests/test_capability_actions.py::test_post_document_preserves_safelist_and_disposition"
+            "regression_node": "tests/test_capability_actions.py::test_pending_scan_after_open_reads_as_unavailable_without_bytes"
           },
           {
             "arguments": [],
@@ -32453,7 +32453,7 @@
             "callable": "app.services.private_egress.sources_eligible",
             "kind": "service-call",
             "phase": "handler",
-            "regression_node": "tests/test_capability_actions.py::test_post_document_preserves_safelist_and_disposition"
+            "regression_node": "tests/test_capability_actions.py::test_pending_scan_after_open_reads_as_unavailable_without_bytes"
           }
         ],
         "reason": "The fixed global gate runs before the handle store or any SQL; the handle names only a typed reference (ids and stored hashes), and the domain resolver rechecks the stored row's current hash, expiry, revocation, role, privacy and erasure state on every use. Exchange is not consumption; final actions consume the original authority once in their own transaction. Unavailable authority is one no-store 404.",
@@ -32472,7 +32472,7 @@
           "callable": "app.services.share_link.resolve_active_by_reference",
           "kind": "service-call",
           "phase": "handler",
-          "regression_node": "tests/test_capability_actions.py::test_post_document_preserves_safelist_and_disposition"
+          "regression_node": "tests/test_capability_actions.py::test_pending_scan_after_open_reads_as_unavailable_without_bytes"
         },
         "stored_family_binding": true,
         "token_kind": "document-or-collection-share"
@@ -32563,7 +32563,7 @@
           "callable": "app.services.capabilities.resolve_capability",
           "kind": "service-call",
           "phase": "handler",
-          "regression_node": "tests/test_capability_actions.py::test_post_document_preserves_safelist_and_disposition"
+          "regression_node": "tests/test_capability_actions.py::test_pending_scan_after_open_reads_as_unavailable_without_bytes"
         }
       ],
       "authority": {
@@ -32578,7 +32578,7 @@
             "callable": "app.services.share_link.resolve_active_by_reference",
             "kind": "service-call",
             "phase": "handler",
-            "regression_node": "tests/test_capability_actions.py::test_post_document_preserves_safelist_and_disposition"
+            "regression_node": "tests/test_capability_actions.py::test_pending_scan_after_open_reads_as_unavailable_without_bytes"
           },
           {
             "arguments": [],
@@ -32592,7 +32592,7 @@
             "callable": "app.services.private_egress.sources_eligible",
             "kind": "service-call",
             "phase": "handler",
-            "regression_node": "tests/test_capability_actions.py::test_post_document_preserves_safelist_and_disposition"
+            "regression_node": "tests/test_capability_actions.py::test_pending_scan_after_open_reads_as_unavailable_without_bytes"
           }
         ],
         "reason": "The fixed global gate runs before the handle store or any SQL; the handle names only a typed reference (ids and stored hashes), and the domain resolver rechecks the stored row's current hash, expiry, revocation, role, privacy and erasure state on every use. Exchange is not consumption; final actions consume the original authority once in their own transaction. Unavailable authority is one no-store 404.",
@@ -32611,7 +32611,7 @@
           "callable": "app.services.share_link.resolve_active_by_reference",
           "kind": "service-call",
           "phase": "handler",
-          "regression_node": "tests/test_capability_actions.py::test_post_document_preserves_safelist_and_disposition"
+          "regression_node": "tests/test_capability_actions.py::test_pending_scan_after_open_reads_as_unavailable_without_bytes"
         },
         "stored_family_binding": true,
         "token_kind": "document-or-collection-share"
