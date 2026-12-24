@@ -1424,7 +1424,13 @@ class MainViewModel(
                     // The ordinary recovery attempt mints access after an offline unlock and
                     // reads /me through membership-scoped cleanup. Only adoption differs here:
                     // a leave may change families, and dismissal/backgrounding cannot cancel it.
-                    val fresh = readRecoverySession(OfflinePolicy.READ_DEADLINE_MS, ::current, preferredFamilyId)
+                    val fresh = try {
+                        readRecoverySession(OfflinePolicy.READ_DEADLINE_MS, ::current, preferredFamilyId)
+                    } catch (cancelled: CancellationException) {
+                        // Another session read ended this one, as in requestRecovery: read again, so
+                        // the refresh never stops without an answer or its Retry.
+                        null
+                    }
                     currentCoroutineContext().ensureActive()
                     if (!current()) return@launch
                     if (fresh != null && fresh.me.id == userId) {

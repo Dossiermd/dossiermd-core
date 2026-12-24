@@ -1394,7 +1394,13 @@ final class MainViewModel: ObservableObject {
                     guard current() else { return }
                     // loadSession performs the vaultFamilyStillMember compare-and-wipe
                     // and durable export-cleanup retry. Never wipe the vault here.
-                    let fresh = try await self.readRecoverySession(callDeadline: self.deadlines.leaveRead, current: current, preferredFamilyId: preferredFamilyId)
+                    var fresh: Session?
+                    do {
+                        fresh = try await self.readRecoverySession(callDeadline: self.deadlines.leaveRead, current: current, preferredFamilyId: preferredFamilyId)
+                    } catch is CancellationError {
+                        // Another session read ended this one, as in requestRecovery: read again, so
+                        // the refresh never stops without an answer or its Retry.
+                    }
                     try Task.checkCancellation()
                     guard current() else { return }
                     if let fresh, fresh.me.id == userId {

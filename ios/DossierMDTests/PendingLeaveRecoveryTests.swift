@@ -128,6 +128,20 @@ final class PendingLeaveRecoveryTests: XCTestCase {
         XCTAssertEqual(RecoveryURLProtocol.count("/leave"), 1)
     }
 
+    // TWIN: Android PendingLeaveCancellationTest.anotherSessionReadCannotEndThePendingLeaveRefresh.
+    @MainActor func testAnotherSessionReadCannotEndTheRefresh() async throws {
+        RecoveryURLProtocol.route("/me", .init(body: movedMe, delay: 0.5))
+        let before = RecoveryURLProtocol.count("/me")
+        try await accept()
+        try await waitUntil { RecoveryURLProtocol.count("/me") > before }
+        fixture.repository.invalidateFeatureFlags() // what a newer session read does first
+        try await waitUntil { !self.vm.leaveSessionRefreshing }
+        guard case .LoggedIn(let live) = vm.auth else { return XCTFail("session lost") }
+        XCTAssertEqual(live.activeFamilyId, "family-2")
+        XCTAssertFalse(vm.leaveSessionRefreshFailed)
+        XCTAssertEqual(RecoveryURLProtocol.count("/leave"), 1)
+    }
+
     @MainActor func testResponsiveSequentialReadsHaveSeparateDeadlines() async throws {
         vm.deadlines.leaveRead = 0.5
         RecoveryURLProtocol.route("/me", .init(body: movedMe, delay: 0.3))

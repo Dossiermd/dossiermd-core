@@ -182,6 +182,22 @@ class PendingLeaveCancellationTest {
         }
     }
 
+    // TWIN: iOS PendingLeaveRecoveryTests.testAnotherSessionReadCannotEndTheRefresh.
+    @Test fun anotherSessionReadCannotEndThePendingLeaveRefresh() {
+        withHeldResponse("me") {
+            compose.runOnIdle { vm.refreshAfterLeave() }
+            await { api.requests.contains("GET me") }
+            compose.runOnIdle { repo.invalidateFeatureFlags() } // what a newer session read does first
+        }
+        compose.waitUntil(10_000) {
+            ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS)
+            !vm.leaveSessionRefreshing
+        }
+        assertFalse(vm.leaveSessionRefreshFailed)
+        assertEquals("fam-2", (vm.auth as AuthState.LoggedIn).session.activeFamilyId)
+        assertEquals(2, api.requests.count { it == "GET me" })
+    }
+
     @Test fun clearingDuringAccessMintCannotContinuePendingLeaveRecovery() {
         compose.runSessionIo {
             NativeRefreshFixtures.armPinSession(repo.tokens, TokenPair("access", "refresh"))
