@@ -450,7 +450,6 @@
       "cost_evidence": [
         "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
         "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
         "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
         "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",
@@ -1483,7 +1482,6 @@
       "cost_evidence": [
         "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
         "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
         "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
         "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",
@@ -2771,7 +2769,6 @@
       "cost_evidence": [
         "decrypt: app.api.units.move_out > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
         "decrypt: app.api.units.move_out > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.units.move_out > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
         "decrypt: app.api.units.move_out > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
         "decrypt: app.api.units.move_out > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.units.move_out > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",
@@ -3460,7 +3457,6 @@
         "decrypt: app.api.members.create_member > app.api.members._maybe_record_cause_of_death > app.services.records.create_record > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.members.create_member > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.create_member > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.members.create_member > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.create_member > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.create_member > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.create_member > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",
@@ -3586,7 +3582,6 @@
         "decrypt: app.api.members.create_member_report_link > app.services.report_review.resolve_report_scope > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.create_member_report_link > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.create_member_report_link > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.members.create_member_report_link > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.create_member_report_link > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.create_member_report_link > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.create_member_report_link > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",
@@ -3691,7 +3686,6 @@
         "decrypt: app.api.members.update_member > app.api.members._maybe_record_cause_of_death > app.services.records.create_record > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.members.update_member > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.update_member > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.members.update_member > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.update_member > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.update_member > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.update_member > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",
@@ -3790,7 +3784,6 @@
         "decrypt: app.api.members.upload_member_photo > app.services.photo.set_member_photo > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.upload_member_photo > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.upload_member_photo > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.members.upload_member_photo > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.upload_member_photo > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.upload_member_photo > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.upload_member_photo > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",
@@ -3848,7 +3841,6 @@
         "decrypt: app.api.members.get_member_photo > app.services.file_snapshot.decrypt_file_snapshot > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.get_member_photo > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.get_member_photo > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.members.get_member_photo > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.get_member_photo > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.get_member_photo > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.get_member_photo > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",
@@ -3898,7 +3890,6 @@
       "cost_evidence": [
         "decrypt: app.api.members.delete_member_photo > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.delete_member_photo > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.members.delete_member_photo > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.delete_member_photo > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.delete_member_photo > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.members.delete_member_photo > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",
@@ -4065,7 +4056,6 @@
         "decrypt: app.api.records.create_record > app.services.records.create_record > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.records.create_record > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
         "decrypt: app.api.records.create_record > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.records.create_record > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
         "decrypt: app.api.records.create_record > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
         "decrypt: app.api.records.create_record > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.records.create_record > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",
@@ -4158,7 +4148,6 @@
         "decrypt: app.api.records.update_record > app.services.records.update_record > app.security.boundary.open_family_cipher",
         "decrypt: app.api.records.update_record > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
         "decrypt: app.api.records.update_record > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.records.update_record > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
         "decrypt: app.api.records.update_record > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
         "decrypt: app.api.records.update_record > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.records.update_record > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",
@@ -7194,7 +7183,8 @@
       "direct_calls": [
         "app.api.breakglass._grant_out",
         "app.api.breakglass._own_member_ids",
-        "app.deps.user_is_admin"
+        "app.deps.user_is_admin",
+        "app.services.members.family_names"
       ],
       "endpoint": "app.api.breakglass.list_grants",
       "middleware": 0,
@@ -7241,6 +7231,7 @@
         "app.services.breakglass.end_links_beyond_terms",
         "app.services.breakglass.lock_grant",
         "app.services.breakglass.retire_grant_snapshot",
+        "app.services.members.family_names",
         "app.services.members.get_member",
         "app.services.recent_auth.require_sharing_auth"
       ],
@@ -7273,6 +7264,7 @@
         "app.services.breakglass.retire_grant_requests",
         "app.services.breakglass.retire_grant_snapshot",
         "app.services.breakglass.revoke_grant_links",
+        "app.services.members.family_names",
         "app.services.recent_auth.recent_auth_required",
         "app.services.recent_auth.require_sharing_auth"
       ],
@@ -7312,7 +7304,8 @@
       "direct_calls": [
         "app.api.breakglass._own_member_ids",
         "app.api.breakglass._request_out",
-        "app.deps.user_is_admin"
+        "app.deps.user_is_admin",
+        "app.services.members.family_names"
       ],
       "endpoint": "app.api.breakglass.list_incoming_requests",
       "middleware": 0,
@@ -7332,7 +7325,8 @@
         "app.api.breakglass._request_out",
         "app.deps.user_is_admin",
         "app.realtime.publish_change",
-        "app.services.breakglass.veto_request"
+        "app.services.breakglass.veto_request",
+        "app.services.members.family_names"
       ],
       "endpoint": "app.api.breakglass.veto",
       "middleware": 0,
@@ -7432,7 +7426,6 @@
         "decrypt: app.api.outward.prepare_report_link > app.services.report_share.assemble_egress_report > app.services.report_share.assemble_report > app.security.boundary.open_family_cipher",
         "decrypt: app.api.outward.prepare_report_link > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
         "decrypt: app.api.outward.prepare_report_link > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.outward.prepare_report_link > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
         "decrypt: app.api.outward.prepare_report_link > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
         "decrypt: app.api.outward.prepare_report_link > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.outward.prepare_report_link > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",
@@ -7603,7 +7596,6 @@
         "decrypt: app.api.outward.prepare_schedule_run > app.services.report_share.assemble_egress_report > app.services.report_share.assemble_report > app.services.report_share.collect_treatments > app.security.boundary.open_family_cipher",
         "decrypt: app.api.outward.prepare_schedule_run > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
         "decrypt: app.api.outward.prepare_schedule_run > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.outward.prepare_schedule_run > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
         "decrypt: app.api.outward.prepare_schedule_run > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
         "decrypt: app.api.outward.prepare_schedule_run > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.outward.prepare_schedule_run > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",
@@ -7694,7 +7686,6 @@
         "decrypt: app.api.outward.prepare_emergency_snapshot > app.services.report_share.assemble_report > app.services.report_share.collect_treatments > app.security.boundary.open_family_cipher",
         "decrypt: app.api.outward.prepare_emergency_snapshot > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
         "decrypt: app.api.outward.prepare_emergency_snapshot > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.outward.prepare_emergency_snapshot > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
         "decrypt: app.api.outward.prepare_emergency_snapshot > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
         "decrypt: app.api.outward.prepare_emergency_snapshot > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.outward.prepare_emergency_snapshot > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",
@@ -9755,8 +9746,8 @@
         "app.api.integrations.list_integrations > app.db.get_session"
       ],
       "direct_calls": [
-        "app.api.integrations._names",
-        "app.api.integrations._out"
+        "app.api.integrations._out",
+        "app.services.members.family_names"
       ],
       "endpoint": "app.api.integrations.list_integrations",
       "middleware": 0,
@@ -9811,7 +9802,6 @@
       ],
       "direct_calls": [
         "app.api.integrations._initial_sync",
-        "app.api.integrations._names",
         "app.api.integrations._out",
         "app.api.integrations._reauthorize",
         "app.api.integrations._refuse_retired_connect",
@@ -9820,6 +9810,7 @@
         "app.realtime.publish_change",
         "app.security.locks.acquire_family_crypto_lock",
         "app.services.integration_registry.integration_enabled_for",
+        "app.services.members.family_names",
         "app.services.members.get_member",
         "app.services.oauth_health._now",
         "app.services.oauth_health.exchange_code",
@@ -9860,7 +9851,6 @@
         "app.api.integrations.sync_now > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.integrations._names",
         "app.api.integrations._out",
         "app.api.integrations._reauthorize",
         "app.realtime.publish_change",
@@ -9871,6 +9861,7 @@
         "app.services.integration_authority.lock_integration_actor",
         "app.services.integration_registry.is_switched_off",
         "app.services.integrations.sync_integration",
+        "app.services.members.family_names",
         "app.services.oauth_health.sync_resources"
       ],
       "endpoint": "app.api.integrations.sync_now",
@@ -10579,7 +10570,6 @@
         "decrypt: app.api.documents.upload_document > app.services.documents.store_documents > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.documents.upload_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.upload_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.documents.upload_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.upload_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.upload_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.upload_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",
@@ -10654,7 +10644,6 @@
         "decrypt: app.api.documents.upload_collection > app.services.documents.store_documents > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.documents.upload_collection > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.upload_collection > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.documents.upload_collection > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.upload_collection > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.upload_collection > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.upload_collection > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",
@@ -10760,7 +10749,6 @@
         "decrypt: app.api.documents.download_collection > app.services.share_link.zip_documents > app.services.file_snapshot.decrypt_file_snapshot > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.download_collection > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.download_collection > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.documents.download_collection > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.download_collection > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.download_collection > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.download_collection > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",
@@ -10894,7 +10882,6 @@
         "decrypt: app.api.documents.download_document > app.services.file_snapshot.decrypt_file_snapshot > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.download_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.download_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.documents.download_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.download_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.download_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.download_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",
@@ -11005,7 +10992,6 @@
       "cost_evidence": [
         "decrypt: app.api.documents.reparse_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.reparse_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.documents.reparse_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.reparse_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.reparse_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.documents.reparse_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",
@@ -11339,7 +11325,8 @@
     },
     {
       "cost_evidence": [
-        "decrypt: app.api.inbox.inbox_item > app.services.inbound_mail.process.load_summary > app.security.boundary.open_family_cipher"
+        "decrypt: app.api.inbox.inbox_item > app.services.inbound_mail.process.load_matched_summary > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.inbox.inbox_item > app.services.inbound_mail.process.load_matched_summary > app.services.inbound_mail.process.load_summary > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
         "app.api.inbox.inbox_item > app.deps.require_inbox_reader",
@@ -11353,7 +11340,7 @@
         "app.schemas.inbound_mail.InboxItemDetailOut",
         "app.services.inbound_mail.actions.owned_item",
         "app.services.inbound_mail.filing.record_kinds",
-        "app.services.inbound_mail.process.load_summary"
+        "app.services.inbound_mail.process.load_matched_summary"
       ],
       "endpoint": "app.api.inbox.inbox_item",
       "middleware": 0,
@@ -11395,7 +11382,8 @@
     },
     {
       "cost_evidence": [
-        "decrypt: app.api.inbox.accept_inbox_item > app.services.inbound_mail.actions.accept_item > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.inbox.accept_inbox_item > app.services.inbound_mail.actions.accept_item > app.services.inbound_mail.actions._enqueue > app.services.inbound_mail.actions._raw_email > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.inbox.accept_inbox_item > app.services.inbound_mail.actions.accept_item > app.services.inbound_mail.actions._raw_email > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.inbox.accept_inbox_item > app.services.inbound_mail.process.load_summary > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
@@ -11441,6 +11429,9 @@
       "operation": "POST /families/{family_id}/inbox/{item_id}/discard"
     },
     {
+      "cost_evidence": [
+        "decrypt: app.api.inbox.retry_inbox_item > app.services.inbound_mail.actions.retry_item > app.services.inbound_mail.actions._enqueue > app.services.inbound_mail.actions._raw_email > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher"
+      ],
       "dependencies": [
         "app.api.inbox.retry_inbox_item > app.deps.require_family_member",
         "app.deps.require_family_member > app.deps.get_current_user",
@@ -11453,6 +11444,7 @@
         "app.api.inbox._item_out",
         "app.api.inbox._wake",
         "app.realtime.publish_change",
+        "app.services.cost_admission.admit_inbox_part",
         "app.services.inbound_mail.actions.retry_item"
       ],
       "endpoint": "app.api.inbox.retry_inbox_item",
@@ -11481,7 +11473,6 @@
         "decrypt: app.api.inbox_filing.file_inbox_item > app.services.inbound_mail.filing.file_item > app.services.supplement.update_supplement > app.services.supplement.check_duplicate_review > app.services.supplement.duplicate_candidates > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.inbox_filing.file_inbox_item > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
         "decrypt: app.api.inbox_filing.file_inbox_item > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.inbox_filing.file_inbox_item > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
         "decrypt: app.api.inbox_filing.file_inbox_item > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
         "decrypt: app.api.inbox_filing.file_inbox_item > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.inbox_filing.file_inbox_item > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",
@@ -11783,6 +11774,7 @@
         "app.schemas.SearchHit",
         "app.schemas.SearchResults",
         "app.security.locks.acquire_family_crypto_read_lock",
+        "app.security.tno_metadata.hydrate_member_display_names",
         "app.services.private_egress.source_predicate",
         "app.services.search_index.FamilySearchIndex",
         "app.services.search_index.current_search_entries",
@@ -11847,7 +11839,6 @@
         "decrypt: app.api.data.download_archive > app.export.portable.build_portable_archive > app.security.boundary.fold_pending_batches_for_read > app.security.boundary.open_family_cipher",
         "decrypt: app.api.data.download_archive > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
         "decrypt: app.api.data.download_archive > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.data.download_archive > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
         "decrypt: app.api.data.download_archive > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
         "decrypt: app.api.data.download_archive > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.data.download_archive > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",
@@ -11916,7 +11907,6 @@
         "decrypt: app.api.data.import_archive > app.export.portable.apply_portable_import > app.services.supplement.set_reminders > app.services.schedule.create_event > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.data.import_archive > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
         "decrypt: app.api.data.import_archive > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.data.import_archive > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
         "decrypt: app.api.data.import_archive > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
         "decrypt: app.api.data.import_archive > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.data.import_archive > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",
@@ -11978,7 +11968,6 @@
         "decrypt: app.api.data.request_export > app.services.export_jobs.create_export_job > app.services.export_jobs.store_artifact > app.security.boundary.open_family_cipher",
         "decrypt: app.api.data.request_export > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
         "decrypt: app.api.data.request_export > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.data.request_export > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
         "decrypt: app.api.data.request_export > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
         "decrypt: app.api.data.request_export > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.data.request_export > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",
@@ -12039,7 +12028,6 @@
         "decrypt: app.api.data.request_import > app.services.export_jobs.create_export_job > app.services.export_jobs.store_artifact > app.security.boundary.open_family_cipher",
         "decrypt: app.api.data.request_import > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
         "decrypt: app.api.data.request_import > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.data.request_import > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
         "decrypt: app.api.data.request_import > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
         "decrypt: app.api.data.request_import > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.data.request_import > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",
@@ -14129,7 +14117,6 @@
       "cost_evidence": [
         "decrypt: app.api.erasure.leave_family > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
         "decrypt: app.api.erasure.leave_family > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.erasure.leave_family > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
         "decrypt: app.api.erasure.leave_family > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
         "decrypt: app.api.erasure.leave_family > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.erasure.leave_family > app.services.moveout.dispatch_move_out_scans > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",
@@ -14543,7 +14530,6 @@
         "decrypt: app.api.v1.documents.upload_document > app.api.documents.upload_document > app.services.documents.store_documents > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.v1.documents.upload_document > app.api.documents.upload_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents._read_document_parse > app.security.boundary.open_family_cipher",
         "decrypt: app.api.v1.documents.upload_document > app.api.documents.upload_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.documents.parse_document > app.services.documents.apply_document_parse > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.v1.documents.upload_document > app.api.documents.upload_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.security.boundary.open_family_cipher",
         "decrypt: app.api.v1.documents.upload_document > app.api.documents.upload_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.process._finish > app.security.boundary.open_family_cipher",
         "decrypt: app.api.v1.documents.upload_document > app.api.documents.upload_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.inbound_mail.process.process_inbound_message > app.services.inbound_mail.storage.decrypt_raw > app.security.boundary.open_family_cipher",
         "decrypt: app.api.v1.documents.upload_document > app.api.documents.upload_document > app.tasks.commit_and_run_followups > app.tasks.run_committed_followups > app.services.ai_queue.process_next_ai_job > app.services.ai_queue.run_ai_job > app.services.record_explanations.worker.run_explanation_job > app.services.record_explanations.lifecycle.store_result > app.security.boundary.open_family_cipher",

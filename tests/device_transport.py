@@ -134,7 +134,11 @@ def hold_keys_in_tests() -> None:
     of a signed-in device would. Requests, background jobs and operator commands start without
     them, as they do in production."""
     from app import cli
+    from app.api import inbound_webhook
     from app.security.grant_context import GrantRequestContext, _grant_ctx
+    from app.services import ai_queue
+    from app.services.inbound_mail import receive
+    from app.services.inbound_mail.adapters import imap
     from app.worker import main as worker
 
     _grant_ctx.set(
@@ -160,9 +164,17 @@ def hold_keys_in_tests() -> None:
         for name, run in vars(cli).items()
         if inspect.iscoroutinefunction(run) and "args" in inspect.signature(run).parameters
     }
-    for module, names in ((worker, jobs), (cli, commands)):
+    for module, names in (
+        (worker, jobs),
+        (cli, commands),
+        (ai_queue, {"process_next_ai_job"}),
+        (receive, {"receive_message"}),
+    ):
         for name in names & vars(module).keys():
             setattr(module, name, without_keys(getattr(module, name)))
+    # Both importers took the original; every caller must hold the same function.
+    for importer in (inbound_webhook, imap):
+        importer.receive_message = receive.receive_message  # type: ignore[attr-defined]
 
 
 async def provision_family_key(

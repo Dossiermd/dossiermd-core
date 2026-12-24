@@ -67,7 +67,7 @@ it("does not promote a stored binary refusal using PDF magic", async () => {
 describe("a busy attachment download", () => {
   it.each([
     [429, "Too many attempts. Please wait a moment and try again.", "Too many attempts. Please wait a moment and try again."],
-    [503, { code: "security_store_unavailable", message: "Attachments are temporarily unavailable. Try again." }, "Attachments are temporarily unavailable. Try again."],
+    [503, { code: "security_store_unavailable", message: "Your Inbox is temporarily unavailable. Try again." }, "Your Inbox is temporarily unavailable. Try again."],
     [503, { code: "resource_busy", message: "This is busy right now. Try again in 1 second." }, "This is busy right now. Try again in 1 second."],
   ] as const)("%s shows the server's sentence and keeps Try again", async (status, detail, copy) => {
     const { ApiError } = await import("@/lib/api");

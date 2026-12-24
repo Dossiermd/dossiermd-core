@@ -59,6 +59,26 @@ import XCTest
         try await waitUntil { !self.h.vm.locked && !self.h.vm.unlocking && !HiddenShell.hidden }
     }
 
+    /// What the app's window still held at the exact moment a cover came off it.
+    private final class LiftWatch { var lifts = 0, leaked = false, token: NSObjectProtocol? }
+    private func watchLift() -> LiftWatch {
+        let watch = LiftWatch()
+        watch.token = NotificationCenter.default.addObserver(
+            forName: UIWindow.didBecomeHiddenNotification, object: nil, queue: nil
+        ) { [weak self, weak watch] note in
+            let window = note.object as? UIWindow
+            MainActor.assumeIsolated {
+                guard let self, let watch, window?.windowLevel == AppLockCoverAnchor.level else { return }
+                watch.lifts += 1
+                if self.holds(self.typed, self.h.window) { watch.leaked = true }
+            }
+        }
+        addTeardownBlock { @MainActor in
+            if let token = watch.token { NotificationCenter.default.removeObserver(token) }
+        }
+        return watch
+    }
+
     private func assertOnlyTheLockIsExposed(file: StaticString = #filePath, line: UInt = #line) async throws {
         let cover = try XCTUnwrap(cover, file: file, line: line)
         try await waitUntil(file: file, line: line) { AccessibilityTree.labels(cover).contains("DossierMD is locked") }
@@ -145,18 +165,12 @@ import XCTest
         PendingNav.shared.route = "measurements"
         PendingAdd.shared.target = "event"
         // The screens must be gone in the same moment the lock lifts, not some frames later.
-        var leaked = false
-        let watch = Task { @MainActor in
-            while !Task.isCancelled {
-                if self.cover == nil, self.holds(self.typed, self.h.window) { leaked = true }
-                try? await Task.sleep(nanoseconds: 1_000_000)
-            }
-        }
+        let watch = watchLift()
         try await enter(duress)
-        watch.cancel()
         guard case .LoggedOut = h.vm.auth else { return XCTFail("duress did not open the decoy") }
-        XCTAssertFalse(leaked, "the lock lifted over the real screens")
-        try await waitUntil { !self.holds(self.typed, self.h.window) }
+        XCTAssertEqual(watch.lifts, 1)
+        XCTAssertFalse(watch.leaked, "the lock lifted over the real screens")
+        XCTAssertFalse(holds(typed, h.window))
         XCTAssertNil(PendingNav.shared.route)
         XCTAssertNil(PendingAdd.shared.target)
     }
@@ -164,10 +178,52 @@ import XCTest
     func testUsePasswordInsteadRemovesTheHiddenScreens() async throws {
         try await openSearch()
         lock()
+        let watch = watchLift()
         h.vm.signInWithPassword()
         XCTAssertFalse(h.vm.keepsShellBehindLock)
         try await waitUntil { if case .LoggedOut = self.h.vm.auth { return !HiddenShell.hidden }; return false }
+        XCTAssertEqual(watch.lifts, 1)
+        XCTAssertFalse(watch.leaked, "the lock lifted over the hidden screens")
         XCTAssertFalse(holds(typed, h.window))
+    }
+
+    /// AppRoot has dropped the screens, but UIKit hasn't let go of them yet.
+    func testTheCoverStaysWhileTheWindowStillHoldsTheScreens() async throws {
+        let root = UIViewController(), mark = ShellMarkView(), text = UITextField()
+        let page = UINavigationController(rootViewController: UIViewController())
+        text.text = typed
+        page.view.addSubview(text)
+        let anchor = AppLockCoverAnchor(vm: h.vm)
+        root.addChild(page)
+        root.view.addSubview(page.view)
+        page.didMove(toParent: root)
+        root.view.addSubview(mark)
+        root.view.addSubview(anchor)
+        h.window.rootViewController = root
+        h.window.layoutIfNeeded()
+        anchor.showsShell = true
+        lock()
+        anchor.showsShell = false
+        h.vm.signInWithPassword()
+        try await waitUntil { if case .LoggedOut = self.h.vm.auth { return !self.h.vm.locked }; return false }
+        func assertCovered(_ message: String) async throws {
+            for _ in 0 ..< 10 {
+                try await Task.sleep(nanoseconds: 20_000_000)
+                XCTAssertNotNil(cover, message)
+            }
+        }
+        try await assertCovered("the lock lifted over screens that are still there")
+        // The two need not go together.
+        mark.removeFromSuperview()
+        try await assertCovered("the lock lifted over a page that is still there")
+        root.view.addSubview(mark)
+        page.willMove(toParent: nil)
+        page.view.removeFromSuperview()
+        page.removeFromParent()
+        try await assertCovered("the lock lifted before the rest of the screens had gone")
+        mark.removeFromSuperview()
+        try await waitUntil { self.cover == nil }
+        XCTAssertTrue(h.window.isUserInteractionEnabled)
     }
 
     private func holds(_ text: String, _ view: UIView) -> Bool {

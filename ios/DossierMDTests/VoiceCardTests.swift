@@ -1,3 +1,4 @@
+import Speech
 import XCTest
 @testable import DossierMD
 
@@ -433,5 +434,15 @@ final class VoiceCardTests: XCTestCase {
 
     func testTheSilenceTimerMatchesAndroid() {
         XCTAssertEqual(SILENCE_STOP_SECONDS, 1.6)
+    }
+
+    /// Releasing a recogniser can freeze the screen until the system's speech service answers, so
+    /// every app shell shares one that is never released.
+    @MainActor func testEveryShellSharesOneSpeechRecogniser() throws {
+        func recogniser() throws -> SFSpeechRecognizer {
+            try XCTUnwrap(Mirror(reflecting: SpeechCapture()).children.lazy.compactMap { $0.value as? SFSpeechRecognizer }.first)
+        }
+        let first = try recogniser(), second = try recogniser()
+        XCTAssertIdentical(first, second)
     }
 }

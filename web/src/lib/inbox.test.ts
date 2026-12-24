@@ -46,7 +46,7 @@ import {
   inboxSection,
   includedPartIds,
   initialPartChoices,
-  initialProposalChoices,
+  proposalChoices,
   labHintLabel,
   noFileLabel,
   nothingToFile,
@@ -655,8 +655,19 @@ describe("filing request (web-only)", () => {
     );
   });
 
+  it("follows the appointment the server matches now, not the one the form opened with", () => {
+    const cancel = proposal({ proposal_id: "txt:1", kind: "cancel", match_event_id: null });
+    const skipped = proposalChoices([cancel]);
+    expect(skipped["txt:1"]).toEqual({ action: "skip", event_id: null });
+    const matched = { ...cancel, match_event_id: "evt_9" };
+    const chosen = { "txt:1": { ...skipped["txt:1"], action: "cancel" as const } };
+    expect(proposalChoices([matched], chosen)["txt:1"]).toEqual({ action: "cancel", event_id: "evt_9" });
+    // The appointment is gone again: "Cancel this event" is no longer offered.
+    expect(proposalChoices([cancel], chosen)["txt:1"]).toEqual({ action: "skip", event_id: null });
+  });
+
   it("builds the InboxFileRequest, carrying an edited draft only for add/update", () => {
-    const proposals = initialProposalChoices([
+    const proposals = proposalChoices([
       proposal({ proposal_id: "txt:0" }),
       proposal({ proposal_id: "ics:3:0", kind: "reschedule", match_event_id: "evt_9" }),
       proposal({ proposal_id: "txt:1", kind: "cancel", match_event_id: null }),

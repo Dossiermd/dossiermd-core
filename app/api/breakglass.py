@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import datetime
 import uuid
+from collections.abc import Mapping
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -76,13 +77,20 @@ from app.services.breakglass import (
 )
 from app.services.email import capability_link
 from app.services.erasure.guard import pending_erasure_predicate
-from app.services.members import get_member, require_member_present
+from app.services.members import (
+    family_names,
+    get_member,
+    readable_name,
+    require_member_present,
+)
 from app.services.outward import outward_error
 from app.services.ratelimit import rate_limit
 from app.services.recent_auth import recent_auth_required, require_sharing_auth
 from app.services.report_share import REPORT_UNAVAILABLE, link_sections
 
 router = APIRouter(tags=["break-glass"])
+
+_NO_NAMES: Mapping[uuid.UUID, str] = {}
 
 # Only the covered login may add their own "Keep private" records to a grant.
 PRIVATE_SUBJECT_ONLY = {
@@ -173,7 +181,7 @@ def _changes_more_than_switch_off(grant: BreakGlassGrant, changes: dict[str, Any
 
 async def _member_name(session: AsyncSession, member_id: uuid.UUID) -> str | None:
     m = await session.get(FamilyMember, member_id)
-    return m.display_name if m else None
+    return readable_name(m) if m else None
 
 
 async def _family_name(session: AsyncSession, family_id: uuid.UUID) -> str | None:
@@ -207,10 +215,12 @@ async def _grant_out(
     *,
     caller_id: uuid.UUID,
     owner_side: bool = True,
+    names: Mapping[uuid.UUID, str] = _NO_NAMES,
 ) -> BreakGlassGrantOut:
     """``owner_side=False`` for the grantee's list: the sealed approval is the owner family's
-    own record and never leaves it. ``can_set_keys`` says only whether the CALLER created the
-    grant (the one login that may send its emergency keys), never who did."""
+    own record and never leaves it. ``names`` are the owner family's own (:func:`family_names`);
+    the grantee gets a name only when it isn't sealed. ``can_set_keys`` says only whether the
+    CALLER created the grant (the one login that may send its emergency keys), never who did."""
     from app.models.outward import EmergencySnapshot
     from app.security.outward_seal import b64u
     from app.security.tno_metadata import is_tno_v3_family
@@ -222,7 +232,7 @@ async def _grant_out(
     return BreakGlassGrantOut(
         id=grant.id,
         member_id=grant.member_id,
-        member_name=await _member_name(session, grant.member_id),
+        member_name=names.get(grant.member_id) or await _member_name(session, grant.member_id),
         connection_id=grant.connection_id,
         other_family_name=await _family_name(session, other) if other else None,
         sections=_literal_sections(grant),  # empty = all (kept empty for the client label)
@@ -313,11 +323,13 @@ async def _request_out(
     url: str | None = None,
     emergency: EmergencyReleaseOut | None = None,
     grantee_view: bool = False,
+    names: Mapping[uuid.UUID, str] = _NO_NAMES,
 ) -> BreakGlassRequestOut:
     """A request as its history shows it. A pending request shows the grant's live terms
     (what a release will use); any other shows the terms snapshotted on the request — what was
     released, or what was asked for. The grantee sees the person's name as it was when they
-    asked, so a later rename never reaches them; the owner sees their own person's live name."""
+    asked, so a later rename never reaches them; the owner sees their own person's live name,
+    from ``names``."""
     grant = await session.get(BreakGlassGrant, req.grant_id)
     requester_family = None
     if grant is not None:
@@ -333,7 +345,11 @@ async def _request_out(
     if grantee_view and req.member_name is not None:
         member_name: str | None = req.member_name
     else:
-        member_name = await _member_name(session, grant.member_id) if grant else None
+        member_name = (
+            names.get(grant.member_id) or await _member_name(session, grant.member_id)
+            if grant
+            else None
+        )
     return BreakGlassRequestOut(
         id=req.id,
         grant_id=req.grant_id,
@@ -374,7 +390,8 @@ async def list_grants(
     rows = list(
         (await session.execute(query.order_by(BreakGlassGrant.created_at.desc()))).scalars()
     )
-    return [await _grant_out(session, g, caller_id=current.user_id) for g in rows]
+    names = await family_names(session, family_id, {g.member_id for g in rows})
+    return [await _grant_out(session, g, caller_id=current.user_id, names=names) for g in rows]
 
 
 CONTACT_KEY_UNAVAILABLE = {
@@ -474,7 +491,7 @@ async def create_grant(
     redis=Depends(get_redis),
 ) -> BreakGlassGrantOut:
     await _require_break_glass(session, current.user.id, family_id)
-    await get_member(session, family_id, req.member_id)
+    await get_member(session, family_id, req.member_id, named=False)
     conn = await session.get(UnitConnection, req.connection_id)
     if conn is None or not conn.involves(family_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "connection not found")
@@ -568,7 +585,8 @@ async def create_grant(
         await publish_change(redis, fid, "break-glass")
         if ended:
             await publish_change(redis, fid, "notifications")  # the ended link's bells
-    return await _grant_out(session, grant, caller_id=current.user_id)
+    names = await family_names(session, family_id, {grant.member_id}, work_done=True)
+    return await _grant_out(session, grant, caller_id=current.user_id, names=names)
 
 
 @router.patch(
@@ -700,7 +718,8 @@ async def update_grant(
         await publish_change(redis, fid, "break-glass")
         if changes.get("active") is False or ended:
             await publish_change(redis, fid, "notifications")  # retired request bells
-    return await _grant_out(session, grant, caller_id=current.user_id)
+    names = await family_names(session, family_id, {grant.member_id}, work_done=True)
+    return await _grant_out(session, grant, caller_id=current.user_id, names=names)
 
 
 @router.delete(
@@ -770,7 +789,13 @@ async def list_incoming_requests(
     rows = list(
         (await session.execute(query.order_by(BreakGlassRequest.created_at.desc()))).scalars()
     )
-    return [await _request_out(session, r) for r in rows]
+    subjects = await session.scalars(
+        select(BreakGlassGrant.member_id).where(
+            BreakGlassGrant.id.in_({r.grant_id for r in rows}),
+        )
+    )
+    names = await family_names(session, family_id, set(subjects))
+    return [await _request_out(session, r, names=names) for r in rows]
 
 
 @router.post(
@@ -809,7 +834,9 @@ async def veto(
     conn = await session.get(UnitConnection, grant.connection_id) if grant else None
     if conn is not None and conn.status == ConnectionStatus.accepted:  # not an ex-family
         await publish_change(redis, conn.other_family(req.family_id), "break-glass")
-    return await _request_out(session, req)
+    subjects = {grant.member_id} if grant else set()
+    names = await family_names(session, family_id, subjects, work_done=True)
+    return await _request_out(session, req, names=names)
 
 
 # --------------------------------------------------------------------------------------

@@ -126,10 +126,7 @@ async def enqueue_ai_job(
 ) -> AiJob:
     """Add the durable queue row (flushed, not committed — it rides the caller's
     transaction, so a rolled-back request never leaves an orphan job)."""
-    if (
-        kind in (KIND_PARSE_DOCUMENT, KIND_EXPLAIN_RECORD, KIND_INBOUND_MAIL)
-        and "_worker_ticket" not in payload
-    ):
+    if kind in (KIND_PARSE_DOCUMENT, KIND_EXPLAIN_RECORD) and "_worker_ticket" not in payload:
         from app.security.grant_context import peek_vault_bundle_for_family
         from app.security.worker_ticket import ensure_sealing_key, seal_vault_ticket
 
