@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Collection
 from typing import Literal, overload
 
 from fastapi import HTTPException, status
@@ -72,6 +73,42 @@ async def get_member(
 
         await hydrate_member_display_names(session, family_id, [member])
     return member
+
+
+async def family_names(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    member_ids: Collection[uuid.UUID],
+    *,
+    work_done: bool = False,
+) -> dict[uuid.UUID, str]:
+    """The names of ``member_ids`` in this family, for the labels of an answer.
+
+    A family that holds its own keys seals its names, so the stored column is empty. They are
+    opened once here with the key the request carries. Without a key the names are left out: a
+    waiting emergency request must show on a device that is still locked. A key that needs
+    refreshing gets the usual 428, so the device sends the request again. ``work_done`` is for a
+    change that is already saved, which a label must never fail."""
+    from app.security.tno_metadata import hydrate_member_display_names
+
+    if not member_ids:
+        return {}
+    members = list(
+        (
+            await session.execute(
+                select(FamilyMember).where(
+                    FamilyMember.family_id == family_id, FamilyMember.id.in_(member_ids)
+                )
+            )
+        ).scalars()
+    )
+    try:
+        await hydrate_member_display_names(session, family_id, members, skip_damaged=True)
+    except HTTPException as exc:
+        locked = isinstance(exc.detail, dict) and exc.detail.get("code") == "vault_locked"
+        if not (work_done or locked):
+            raise
+    return {m.id: m.display_name for m in members if m.display_name}
 
 
 def readable_name(member: FamilyMember) -> str | None:

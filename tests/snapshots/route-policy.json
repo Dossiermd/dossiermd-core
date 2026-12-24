@@ -7183,7 +7183,8 @@
       "direct_calls": [
         "app.api.breakglass._grant_out",
         "app.api.breakglass._own_member_ids",
-        "app.deps.user_is_admin"
+        "app.deps.user_is_admin",
+        "app.services.members.family_names"
       ],
       "endpoint": "app.api.breakglass.list_grants",
       "middleware": 0,
@@ -7230,6 +7231,7 @@
         "app.services.breakglass.end_links_beyond_terms",
         "app.services.breakglass.lock_grant",
         "app.services.breakglass.retire_grant_snapshot",
+        "app.services.members.family_names",
         "app.services.members.get_member",
         "app.services.recent_auth.require_sharing_auth"
       ],
@@ -7262,6 +7264,7 @@
         "app.services.breakglass.retire_grant_requests",
         "app.services.breakglass.retire_grant_snapshot",
         "app.services.breakglass.revoke_grant_links",
+        "app.services.members.family_names",
         "app.services.recent_auth.recent_auth_required",
         "app.services.recent_auth.require_sharing_auth"
       ],
@@ -7301,7 +7304,8 @@
       "direct_calls": [
         "app.api.breakglass._own_member_ids",
         "app.api.breakglass._request_out",
-        "app.deps.user_is_admin"
+        "app.deps.user_is_admin",
+        "app.services.members.family_names"
       ],
       "endpoint": "app.api.breakglass.list_incoming_requests",
       "middleware": 0,
@@ -7321,7 +7325,8 @@
         "app.api.breakglass._request_out",
         "app.deps.user_is_admin",
         "app.realtime.publish_change",
-        "app.services.breakglass.veto_request"
+        "app.services.breakglass.veto_request",
+        "app.services.members.family_names"
       ],
       "endpoint": "app.api.breakglass.veto",
       "middleware": 0,
@@ -9741,8 +9746,8 @@
         "app.api.integrations.list_integrations > app.db.get_session"
       ],
       "direct_calls": [
-        "app.api.integrations._names",
-        "app.api.integrations._out"
+        "app.api.integrations._out",
+        "app.services.members.family_names"
       ],
       "endpoint": "app.api.integrations.list_integrations",
       "middleware": 0,
@@ -9797,7 +9802,6 @@
       ],
       "direct_calls": [
         "app.api.integrations._initial_sync",
-        "app.api.integrations._names",
         "app.api.integrations._out",
         "app.api.integrations._reauthorize",
         "app.api.integrations._refuse_retired_connect",
@@ -9806,6 +9810,7 @@
         "app.realtime.publish_change",
         "app.security.locks.acquire_family_crypto_lock",
         "app.services.integration_registry.integration_enabled_for",
+        "app.services.members.family_names",
         "app.services.members.get_member",
         "app.services.oauth_health._now",
         "app.services.oauth_health.exchange_code",
@@ -9846,7 +9851,6 @@
         "app.api.integrations.sync_now > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.integrations._names",
         "app.api.integrations._out",
         "app.api.integrations._reauthorize",
         "app.realtime.publish_change",
@@ -9857,6 +9861,7 @@
         "app.services.integration_authority.lock_integration_actor",
         "app.services.integration_registry.is_switched_off",
         "app.services.integrations.sync_integration",
+        "app.services.members.family_names",
         "app.services.oauth_health.sync_resources"
       ],
       "endpoint": "app.api.integrations.sync_now",
@@ -11769,6 +11774,7 @@
         "app.schemas.SearchHit",
         "app.schemas.SearchResults",
         "app.security.locks.acquire_family_crypto_read_lock",
+        "app.security.tno_metadata.hydrate_member_display_names",
         "app.services.private_egress.source_predicate",
         "app.services.search_index.FamilySearchIndex",
         "app.services.search_index.current_search_entries",
