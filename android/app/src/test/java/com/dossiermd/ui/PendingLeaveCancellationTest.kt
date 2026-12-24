@@ -202,7 +202,7 @@ class PendingLeaveCancellationTest {
     @Test fun thePendingLeaveRefreshCannotEndTheReadAfterAFamilyIsDeleted() {
         val server = ReflectionHelpers.getField<MockWebServer>(api, "server")
         val delegate = server.dispatcher
-        val answers = List(2) { CountDownLatch(1) } // the refresh's /me, then the newer read's
+        val answers = List(2) { CountDownLatch(1) } // the first refresh's /me, then the one after the erase
         val asked = AtomicInteger()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -221,8 +221,9 @@ class PendingLeaveCancellationTest {
             // Well past the refresh's 2 s retry delay, with the newer read still waiting.
             val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
             await { System.nanoTime() > until }
-            assertEquals("the refresh read again over the newer read", 2, asked.get())
+            assertEquals("another read started over the newer one", 2, asked.get())
             assertTrue(refresh.isCompleted)
+            assertFalse("the dialog waits for the new account", erased.isCompleted)
             answers[1].countDown()
             await { erased.isCompleted }
             assertFalse("the newer read was ended", erased.isCancelled)

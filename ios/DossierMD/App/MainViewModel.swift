@@ -977,18 +977,21 @@ final class MainViewModel: ObservableObject {
     /// family just changed underneath it. This unconditionally installs the fresh read instead.
     /// Twin: Android `MainViewModel.adoptErasedFamilySession`.
     func adoptErasedFamilySession() async throws {
+        if leaveSessionFamilyId != nil {
+            // A pending leave's refresh also adopts a changed family, and retries. Start it afresh, so
+            // it reads after the erase; two reads at once would end each other.
+            pauseLeaveRecovery()
+            refreshAfterLeave()
+            await leaveSessionJob?.value
+            return
+        }
         stopRecovery()
-        pauseLeaveRecovery() // Its next read would end this one, which has no retry of its own.
         let identity = repo.tokens.reminderAdoptionIdentity()
         let epoch = reminderLifecycleEpoch
         let fresh = try await repo.loadSession()
         guard !Task.isCancelled, !sessionEnding, epoch == reminderLifecycleEpoch,
               identity == repo.tokens.reminderAdoptionIdentity() else { return }
-        guard await adoptReminderSession(fresh) else { return }
-        // This newer read settles a pending leave too. Its receipt, with the phrase, stays.
-        leaveSessionFamilyId = nil
-        leaveSessionDestinationFamilyId = nil
-        leaveSessionRefreshFailed = false
+        await adoptReminderSession(fresh)
     }
 
     /// The offline banner's Retry: the user asked, so lift the exit dwell and the known-offline

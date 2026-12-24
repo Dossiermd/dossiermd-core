@@ -1377,18 +1377,21 @@ class MainViewModel(
      *  (a same-family reconnect); that guard means it would NEVER adopt a session whose family
      *  just changed underneath it. This unconditionally installs the fresh read instead. */
     suspend fun adoptErasedFamilySession() {
+        if (leaveSessionFamilyId != null) {
+            // A pending leave's refresh also adopts a changed family, and retries. Start it afresh, so
+            // it reads after the erase; two reads at once would end each other.
+            pauseLeaveRecovery()
+            refreshAfterLeave()
+            leaveSessionJob?.join()
+            return
+        }
         stopRecovery()
-        pauseLeaveRecovery() // Its next read would end this one, which has no retry of its own.
         val epoch = reminderLifecycleEpoch
         val identity = repo.tokens.reminderAdoptionIdentity()
         val fresh = repo.loadSession()
         currentCoroutineContext().ensureActive()
         if (sessionEnding || epoch != reminderLifecycleEpoch || identity != repo.tokens.reminderAdoptionIdentity()) return
-        if (!adoptReminderSession(fresh)) return
-        // This newer read settles a pending leave too. Its receipt, with the phrase, stays.
-        leaveSessionFamilyId = null
-        leaveSessionDestinationFamilyId = null
-        leaveSessionRefreshFailed = false
+        adoptReminderSession(fresh)
     }
 
     /** Recover an accepted leave through the normal guarded /me read, never another leave POST.
