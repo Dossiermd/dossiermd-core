@@ -335,7 +335,8 @@ final class SearchRoutingTests: XCTestCase {
 
     @MainActor func testPendingSearchAndLegacyLookupRetireAtEveryOwnerBoundary() async throws {
         for pendingLookup in [false, true] {
-            for boundary in ["account", "family", "self", "person", "lock", "close"] {
+            // Not an app lock: the search waits behind it (AppLockKeepsPlaceTests).
+            for boundary in ["account", "family", "self", "person", "signout", "close"] {
                 RepoStubURLProtocol.reset()
                 ActivePerson.shared.memberId = "mem-1"
                 let (tokens, vm, session) = try await routeFixture()
@@ -366,7 +367,7 @@ final class SearchRoutingTests: XCTestCase {
                     owner.session = Session(me: me, activeFamilyId: boundary == "family" ? "replacement" : session.activeFamilyId,
                         selfMemberId: boundary == "self" ? "mem-2" : session.selfMemberId, featureFlags: session.featureFlags, role: session.role)
                 } else if boundary == "person" { ActivePerson.shared.memberId = "mem-2" }
-                else if boundary == "lock" { tokens.clearMemory() }
+                else if boundary == "signout" { tokens.clear() }
                 else { owner.visible = false }
                 try await host.waitFor { RepoStubURLProtocol.aborted(pathSuffix: suffix) > 0 }
                 gate.release()

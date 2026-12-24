@@ -527,7 +527,7 @@ private struct MemberPhotoHeader: View {
         .onChange(of: pickedItem) { _, item in
             guard let item, !uploading else { return }
             uploading = true
-            let generation = repo.tokens.displayGeneration()
+            let generation = repo.tokens.formEpoch()
             Task {
                 do {
                     guard let bytes = try await item.loadTransferable(type: Data.self) else {
@@ -544,7 +544,7 @@ private struct MemberPhotoHeader: View {
                     // Only after the server answered: the uploader sees their own photo while it
                     // is still being virus-checked (the server would 409 a fetch until then).
                     // Never after this login ended: sign-out cleared these copies.
-                    if updated.photo_scan_status == "pending", repo.tokens.displayGeneration() == generation {
+                    if updated.photo_scan_status == "pending", repo.tokens.formEpoch() == generation {
                         PendingUploads.shared.put(member.id, bytes: bytes, contentType: mime ?? "image/jpeg")
                     }
                     invalidateMemberAvatar(member.id) // drop the cached photo so the new one loads
@@ -680,7 +680,7 @@ private struct GiveLoginAccessDialog: View {
             email = (try? restored?.decoded(InvitationCreate.self))?.email ?? ""
             invite = nil; isPresented?.wrappedValue = false
         })
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             email = ""; invite = nil; isPresented?.wrappedValue = false
         }
     }
@@ -1069,7 +1069,7 @@ struct AddMeasurementDialog: View {
         date = next.date; time = next.time; generatedAt = next.instantMs
         let note = outcome == .SYNCED ? READING_SAVED_NEXT : READING_SAVED_ON_DEVICE
         savedNote = note
-        AccessibilityNotification.Announcement(note).post()
+        announce(note)
         valueFocused = true
         onReadingSaved?()
     }
@@ -1258,7 +1258,7 @@ struct AddMeasurementDialog: View {
         // Announced as it appears — web's role="status", Android's polite live region. SwiftUI never
         // reads newly inserted Text out, so VoiceOver heard only the button's label, never why.
         .onChange(of: softPrompt) { _, note in
-            if let note { AccessibilityNotification.Announcement(note).post() }
+            if let note { announce(note) }
         }
     }
 }
@@ -1305,8 +1305,8 @@ struct PersonDeleteDialog: View {
     /// The signed-in `/me`, so a passkey-only account knows up front (`passkeyNeededUpFront`).
     var me: Me? = nil
 
-    @State private var password = ""
-    @State private var totpCode = ""
+    @UntilLock private var password = ""
+    @UntilLock private var totpCode = ""
     @State private var busy = false
     @State private var error: String?
     @State private var totpStatus: LoadState<TwoFAStatus> = .loading

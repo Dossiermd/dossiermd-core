@@ -174,7 +174,7 @@ struct TreeScreen: View {
                     // (a lost response then replays the person — and their relationship, which rides
                     // in the same body — instead of adding a second one).
                     _ = try await repo.api.createMember(fid, idempotencyKey: memberKey, bodyJson: try formWriteBody(member))
-                    guard repo.tokens.refreshOwner()?.generation == CaptureIdentity.ownerGeneration,
+                    guard repo.tokens.formEpoch() == CaptureIdentity.ownerGeneration,
                           CaptureIdentity.familyId == fid else { throw CancellationError() }
                     addFinished = true
                     addOpen = false
@@ -212,7 +212,7 @@ struct TreeScreen: View {
             addOpen = false; addMembers = nil; addFinished = false
             focusHost?.dismissed(addSheet) // its host just went, so no onDismiss follows
         }
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             addOpen = false; addMembers = nil; addFinished = false
         }
         .loadTask(id: "\(fid)|\(refresh)", into: $tree) { try await repo.api.tree(fid) }

@@ -165,7 +165,7 @@ struct UrgentReadings: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
-            .onAppear { AccessibilityNotification.Announcement("\(name). \(copy)").post() }
+            .onAppear { announce("\(name). \(copy)") }
             Button("See the chart") {
                 onOpen("measurements/\(prompt.memberId)?metric=\(urgentReadingMetric(prompt.urgency.trigger))")
             }

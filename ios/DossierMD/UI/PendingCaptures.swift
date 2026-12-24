@@ -256,22 +256,22 @@ private struct MeasurementCaptureReceipt: View {
     }
     private func retry() {
         guard !busy, canRetry, let queue = repo.offlineQueue() else { return }
-        let generation = repo.tokens.refreshOwner()?.generation
+        let generation = repo.tokens.formEpoch()
         busy = true
         Task { @MainActor in
             defer { busy = false }
             do {
                 let ready = try await Task.detached {
-                    guard repo.offlineQueue() === queue, repo.tokens.refreshOwner()?.generation == generation,
+                    guard repo.offlineQueue() === queue, repo.tokens.formEpoch() == generation,
                           let live = await queue.snapshot().first(where: { $0.idempotencyKey == write.idempotencyKey }),
                           live.retryBlockedReason == nil, ![401, 403, 404, 409].contains(live.failureStatus ?? 0) else { return false }
                     if live.failureStatus != nil { try await queue.setFailure(live.idempotencyKey, nil) }
                     return try await queue.prepareForSend(live.idempotencyKey, queue.retryClock.wallMs()) != nil
                 }.value
-                guard ready, repo.offlineQueue() === queue, repo.tokens.refreshOwner()?.generation == generation else { return }
+                guard ready, repo.offlineQueue() === queue, repo.tokens.formEpoch() == generation else { return }
                 OfflineState.shared.retry(); OfflineReplay.schedule()
             } catch {
-                if repo.offlineQueue() === queue && repo.tokens.refreshOwner()?.generation == generation {
+                if repo.offlineQueue() === queue && repo.tokens.formEpoch() == generation {
                     actionError = "Could not retry this reading. Please try again."
                 }
             }

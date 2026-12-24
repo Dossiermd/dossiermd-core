@@ -41,7 +41,7 @@ struct AcceptedLeave {
 
 /// What the form says when the device refused before any request; nil when one was sent.
 func departureNotSent(_ error: Error) -> String? {
-    if error is KnownOfflineError { return OFFLINE_WRITE_MESSAGE }
+    if error is KnownOfflineError { return isAppLocked(error) ? APP_LOCKED_WRITE_MESSAGE : OFFLINE_WRITE_MESSAGE }
     return (error as? OpaqueAccount.Refusal)?.message
 }
 
@@ -104,8 +104,8 @@ struct LeaveFamilyDialog: View {
     @State private var stays = "everything"
     @State private var takeCopy = false
     @State private var newOwner: String?
-    @State private var password = ""
-    @State private var totpCode = ""
+    @UntilLock private var password = ""
+    @UntilLock private var totpCode = ""
     @State private var busy = false
     @State private var error: String?
     @StateObject private var ownerCode = SigninLinkState()
@@ -220,17 +220,19 @@ struct LeaveFamilyDialog: View {
 struct LeaveFamilyResultHost: View {
     @ObservedObject var vm: MainViewModel
 
-    private var signedInAndUnlocked: Bool {
-        guard !vm.locked, case .LoggedIn = vm.auth else { return false }
-        return true
+    /// The sheet stays up behind the app lock, also when the answer replaces the form there: a sheet
+    /// still closing at the unlock would report a dismissal and drop the recovery phrase.
+    private var waiting: Bool {
+        guard !vm.locked || vm.keepsShellBehindLock, case .LoggedIn = vm.auth else { return false }
+        return vm.leavingFamily != nil || vm.movingOut != nil || (vm.locked && vm.acceptedLeave != nil)
     }
 
     var body: some View {
         Color.clear.frame(width: 0, height: 0)
             .sheet(isPresented: Binding(
-                get: { signedInAndUnlocked && (vm.leavingFamily != nil || vm.movingOut != nil || vm.canPresentAcceptedLeave) },
+                get: { waiting || vm.canPresentAcceptedLeave },
                 set: { presented in
-                    if !presented && signedInAndUnlocked {
+                    if !presented, !vm.locked, case .LoggedIn = vm.auth {
                         vm.leavingFamily = nil
                         vm.movingOut = nil
                         vm.dismissAcceptedLeave()
@@ -246,6 +248,8 @@ struct LeaveFamilyResultHost: View {
                 } else if let draft = vm.movingOut {
                     MoveOutDialog(vm: vm, familyId: draft.familyId, memberId: draft.memberId, memberName: draft.memberName,
                                   onDismiss: { vm.movingOut = nil }, onMovedOut: draft.onMovedOut)
+                } else {
+                    Color.brandBackground.interactiveDismissDisabled() // The result shows at the unlock.
                 }
             }
     }

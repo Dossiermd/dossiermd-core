@@ -49,19 +49,21 @@ struct DocumentDownloadButton: View {
                 busy = true
                 message = nil
                 let owner = generation
-                let sessionOwner = repo.tokens.refreshOwner()?.generation
-                let phiGeneration = LocalPHI.generation
+                let sessionOwner = repo.tokens.formEpoch()
+                let phiGeneration = LocalPHI.documentsGeneration
                 request = Task {
                     do {
                         let bytes = try await repo.api.documentContent(familyId, doc.id)
                         try Task.checkCancellation()
-                        guard owner == generation, sessionOwner == repo.tokens.refreshOwner()?.generation, phiGeneration == LocalPHI.generation else { return }
+                        guard owner == generation, sessionOwner == repo.tokens.formEpoch() else { return }
+                        // No original is handed on behind the app lock.
+                        guard phiGeneration == LocalPHI.documentsGeneration else { throw KnownOfflineError(appLocked: true) }
                         pending = try prepareDocumentDownload(doc: doc, bytes: bytes)
                         exporting = true
                     } catch is CancellationError {
                         return
                     } catch {
-                        guard owner == generation, sessionOwner == repo.tokens.refreshOwner()?.generation, phiGeneration == LocalPHI.generation else { return }
+                        guard owner == generation, sessionOwner == repo.tokens.formEpoch() else { return }
                         message = readFailureMessage(error, "Couldn't download this document. Try again.")
                         busy = false
                     }
@@ -89,7 +91,7 @@ struct DocumentDownloadButton: View {
         .onChange(of: exporting) { _, presented in
             if !presented { pending = nil; busy = false }
         }
-        .onChange(of: "\(ObjectIdentifier(repo))|\(repo.tokens.refreshOwner()?.generation ?? -1)|\(familyId)|\(doc.id)|\(doc.scan_status ?? "")") { _, _ in
+        .onChange(of: "\(ObjectIdentifier(repo))|\(repo.tokens.formEpoch())|\(familyId)|\(doc.id)|\(doc.scan_status ?? "")") { _, _ in
             generation = UUID(); request?.cancel(); pending = nil; exporting = false; busy = false
         }
         .onDisappear {

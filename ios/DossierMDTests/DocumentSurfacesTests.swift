@@ -121,7 +121,7 @@ final class DocumentSurfacesTests: XCTestCase {
         for call in [
             "loadDocumentPreview(",
             "Button(\"Retry preview\") { retryRead { retry += 1 } }",
-            "repo.tokens.refreshOwner()?.generation",
+            "repo.tokens.formEpoch()",
             "Couldn't download",
         ] {
             XCTAssertTrue(documents.contains(call), "DocumentsScreen.swift no longer has `\(call)`")

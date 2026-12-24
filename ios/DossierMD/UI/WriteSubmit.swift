@@ -207,7 +207,7 @@ func keepPrivateAfterSeed(_ outcome: ReadOutcome<Bool>, current: Bool, touched: 
 /// vault scope (absent until it appears mid-session). A host's `userId:` is used only before any
 /// session was adopted (a bare test repository), so every owner of one session is identical.
 func formWriteOwner(_ repo: DossierMDRepository, _ familyId: String, _ subjectId: String, _ endpoint: String, userId: String? = nil) -> WriteOwner {
-    WriteOwner(epoch: repo.tokens.refreshOwner()?.generation,
+    WriteOwner(epoch: repo.tokens.formEpoch(),
         userId: repo.sessionUserId ?? userId ?? "", familyId: familyId,
         subjectId: subjectId, endpoint: endpoint)
 }
@@ -222,10 +222,10 @@ func formWriteSnapshot<B: Encodable>(_ body: B, owner: WriteOwner, submit: Creat
         capturedAtEpochMs: submit.snapshot?.capturedAtEpochMs ?? RetryClock.system.wallMs())
 }
 
-/// Same session generation, the signed-in user (the one userId source) and, when the vault scope
+/// Same login (an app lock does not end it), the signed-in user (the one userId source) and, when the vault scope
 /// exists, the same family.
 func formWriteCurrent(_ snapshot: WriteSnapshot, repo: DossierMDRepository) -> Bool {
-    repo.tokens.refreshOwner()?.generation == snapshot.owner.epoch &&
+    repo.tokens.formEpoch() == snapshot.owner.epoch &&
         (repo.sessionUserId.map { $0 == snapshot.owner.userId } ?? true) &&
         (repo.offlineScope().map { $0.family == snapshot.owner.familyId } ?? true)
 }
@@ -240,7 +240,7 @@ func formWriteBody<B: Encodable>(_ body: B) throws -> String {
 /// Callback hosts must check the captured session before publishing their returned receipt.
 func formWriteCheckCurrent(_ repo: DossierMDRepository) throws {
     guard !Task.isCancelled,
-          repo.tokens.refreshOwner()?.generation == CaptureIdentity.ownerGeneration,
+          repo.tokens.formEpoch() == CaptureIdentity.ownerGeneration,
           repo.sessionUserId.map({ $0 == CaptureIdentity.userId }) ?? true,
           repo.offlineScope().map({ $0.family == CaptureIdentity.familyId }) ?? true
     else { throw CancellationError() }
