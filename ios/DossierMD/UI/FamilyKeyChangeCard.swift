@@ -114,8 +114,8 @@ struct VaultUnlockSheet: View {
     let repo: DossierMDRepository
     let email: String
     @ObservedObject private var prompt = VaultUnlockPrompt.shared
-    @State private var password = ""
-    @State private var secretKey = ""
+    @UntilLock private var password = ""
+    @UntilLock private var secretKey = ""
     @State private var busy = false
     @State private var error: String?
     /// Until this answers the field shows anyway, optional.
@@ -352,9 +352,9 @@ private struct FamilyKeyChangeSheet: View {
     /// Until this answers the Secret Key field shows anyway, optional.
     @State private var vaultKeys: LoadState<VaultKeysOut> = .loading
     @StateObject private var reauth = ReauthPasskeyState()
-    @State private var password = ""
-    @State private var secretKey = ""
-    @State private var code = ""
+    @UntilLock private var password = ""
+    @UntilLock private var secretKey = ""
+    @UntilLock private var code = ""
     @State private var busy = false
     @State private var error: String?
 
@@ -424,7 +424,8 @@ private struct FamilyKeyChangeSheet: View {
         busy = true
         error = nil
         let familyId = session.activeFamilyId
-        let typedKey = typedSecretKey
+        // Read once: a lock empties the fields while this runs.
+        let (typedKey, password, code) = (typedSecretKey, password, code)
         Task {
             defer { busy = false }
             do {

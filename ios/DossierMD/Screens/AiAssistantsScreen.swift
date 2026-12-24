@@ -119,7 +119,7 @@ private struct AiAssistantsContent: View {
         .loadTask(id: refresh, into: $overview) { try await repo.api.mcpOverview() }
         .onChange(of: overview.value) { _, value in if let value { data = value } }
         .onChange(of: status) { _, message in
-            if let message { UIAccessibility.post(notification: .announcement, argument: message) }
+            if let message { announce(message) }
         }
         .confirmDialog(
             disconnectFor.map { disconnectTitle(grantLabel($0)) } ?? DISCONNECT,

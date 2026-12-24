@@ -195,7 +195,7 @@ struct PolicyDialog: View {
         }
         .formPresentation(isPresented)
         .onChange(of: writeOwner) { _, _ in submit.clear(); insurer = ""; planName = ""; coverageType = ""; policyNumber = ""; memberNumber = ""; deductible = ""; oopMax = ""; premium = ""; currency = ""; renewalDate = ""; memberId = ""; notes = "" }
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             submit.clear(); insurer = ""; planName = ""; coverageType = ""; policyNumber = ""; memberNumber = ""; deductible = ""; oopMax = ""; premium = ""; currency = ""; renewalDate = ""; memberId = ""; notes = ""; isPresented?.wrappedValue = false
         }
 
@@ -382,7 +382,7 @@ struct ClaimDialog: View {
         }
         .formPresentation(isPresented)
         .onChange(of: writeOwner) { _, _ in submit.clear(); fields = ClaimFields(existing: nil, draft: nil, policies: policies) }
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             submit.clear(); fields = ClaimFields(existing: nil, draft: nil, policies: policies); isPresented?.wrappedValue = false
         }
 
@@ -578,7 +578,7 @@ struct ExpenseDialog: View {
         .onChange(of: writeOwner) { _, _ in
             submit.clear(); fields = ExpenseFields(existing: nil, draft: nil, policies: policies, claims: claims, defaultDate: today())
         }
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             submit.clear(); fields = ExpenseFields(existing: nil, draft: nil, policies: policies, claims: claims, defaultDate: today())
             isPresented?.wrappedValue = false
         }

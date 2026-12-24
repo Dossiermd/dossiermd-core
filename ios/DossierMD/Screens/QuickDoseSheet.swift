@@ -297,7 +297,7 @@ struct QuickDoseSheet: View {
         .presentationDetents([.medium, .large])
         // A refusal or a failed save appears below the fields — say it, as web's toast does.
         .onChange(of: failure) { _, message in
-            if let message { UIAccessibility.post(notification: .announcement, argument: message) }
+            if let message { announce(message) }
         }
         .loadTask(id: fid, into: $members) { [repo] in
             try await repo.api.members(fid)

@@ -69,18 +69,18 @@ struct EmailViewer: View {
             }
         }
         .presentationDetents([.medium, .large])
-        .task(id: "\(repo.tokens.refreshOwner()?.generation ?? -1)|\(familyId)|\(doc.id)|\(retry)") {
+        .task(id: "\(repo.tokens.formEpoch())|\(familyId)|\(doc.id)|\(retry)") {
             state = .Loading
-            let owner = repo.tokens.refreshOwner()?.generation
+            let owner = repo.tokens.formEpoch()
             switch await boundedRead(DOCUMENT_PREVIEW_DEADLINE, { [repo, familyId, doc] in
                 try await documentBytes(repo: repo, familyId: familyId, doc: doc)
             }) {
             case .cancelled: return
             case .failed:
-                guard repo.tokens.refreshOwner()?.generation == owner, !Task.isCancelled else { return }
+                guard repo.tokens.formEpoch() == owner, !Task.isCancelled else { return }
                 state = .Failed
             case .loaded(let bytes):
-                guard repo.tokens.refreshOwner()?.generation == owner, !Task.isCancelled else { return }
+                guard repo.tokens.formEpoch() == owner, !Task.isCancelled else { return }
                 guard classifyStoredFile(filename: doc.filename, declaredType: doc.content_type, head: Data(bytes.prefix(FILE_SIGNATURE_BYTES))).previewKind == "email" else { state = .Unsupported; return }
                 // Detached decoding must be cancelled explicitly when this view's task ends.
                 let decoder = Task.detached(priority: .userInitiated) {
@@ -92,11 +92,11 @@ struct EmailViewer: View {
                         try await decoder.value
                     }, onCancel: { decoder.cancel() })
                     try Task.checkCancellation()
-                    guard repo.tokens.refreshOwner()?.generation == owner else { return }
+                    guard repo.tokens.formEpoch() == owner else { return }
                     if text.isEmpty { state = .Unsupported } else { state = .Ready(text) }
                 } catch is CancellationError { return }
                 catch {
-                    guard repo.tokens.refreshOwner()?.generation == owner, !Task.isCancelled else { return }
+                    guard repo.tokens.formEpoch() == owner, !Task.isCancelled else { return }
                     state = .Failed
                 }
             }

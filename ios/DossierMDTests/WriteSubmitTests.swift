@@ -97,7 +97,7 @@ final class WriteSubmitTests: XCTestCase {
                      "ExerciseScreen", "InsuranceScreen", "IntakeWizard", "PersonScreen",
                      "ScreeningScreen", "SleepScreen", "TreeScreen", "UsersScreen", "VoiceAssistant"] {
             let source = try String(contentsOf: screens.appendingPathComponent(name + ".swift"), encoding: .utf8)
-            let observers = source.components(separatedBy: "\n").filter { $0.contains("publisher(for: TokenStore.sessionBoundaryChanged") }
+            let observers = source.components(separatedBy: "\n").filter { $0.contains("publisher(for: TokenStore.formBoundaryChanged") }
             XCTAssertFalse(observers.isEmpty, name)
             for observer in observers {
                 XCTAssertTrue(observer.contains("object:"), "\(name) must not clear another token store's form")
@@ -116,7 +116,7 @@ final class WriteSubmitTests: XCTestCase {
         let store = try String(contentsOf: screens.deletingLastPathComponent()
             .appendingPathComponent("UI/CreateSubmitStore.swift"), encoding: .utf8)
         // `addObserver(queue: .main)` would make the poster wait for main while it holds the token lock.
-        XCTAssertTrue(store.contains("TokenStore.onSessionBoundary {"))
+        XCTAssertTrue(store.contains("TokenStore.onFormBoundary {"))
         XCTAssertTrue(store.contains("self?.clearAll()"))
     }
 

@@ -25,6 +25,7 @@ func applyMainShellRealtimeResource(_ resource: String, notifications: () -> Voi
 }
 private struct RecoveryStreamKey: Equatable {
     let phase: ScenePhase
+    let locked: Bool
     let version: Int
 }
 
@@ -175,8 +176,8 @@ struct MainShell: View {
     }
 
     /// Cancel every pending return and install a fresh host on the current route (no arrival).
-    /// Work through `/outward/pending` for the active family: foreground and unlocked only (this
-    /// shell is never shown under the lock screen), a writer only, never in the background.
+    /// Work through `/outward/pending` for the active family: foreground and unlocked only, a writer
+    /// only, never in the background.
     private func prepareOutwardShares() {
         guard outwardPass == nil, !vm.locked, canEdit(session) else { return }
         let familyId = session.activeFamilyId
@@ -393,7 +394,7 @@ struct MainShell: View {
                 // The dialog presents itself (formPresentation); its sheet's onDismiss is this.
                 .focusPresented(intimacyPresentation)
                 .environment(\.formSheetOnDismiss, { focusHost.dismissed(intimacyPresentation); navigateAfterSheet() })
-                .id("\(vm.repo.tokens.refreshOwner()?.generation ?? -1)|\(session.me.id)|\(session.activeFamilyId)|\(selfId)|intimacy")
+                .id("\(vm.repo.tokens.formEpoch())|\(session.me.id)|\(session.activeFamilyId)|\(selfId)|intimacy")
             }
         }
         .background {
@@ -472,7 +473,8 @@ struct MainShell: View {
         // Consume a deep-link from a tapped system notification (e.g. "log/<eventId>",
         // "support/<ticketId>", "caregiver", "security"). Validated against the ONLY routes
         // the app emits so a bogus value can never crash the app.
-        .onChange(of: pendingNav.route, initial: true) { _, target in
+        // Behind the app lock it waits for the unlock.
+        .onChange(of: vm.locked ? nil : pendingNav.route, initial: true) { _, target in
             guard let target else { return }
             if let destination = pendingNavDestination(target) {
                 navigate(destination)
@@ -480,7 +482,7 @@ struct MainShell: View {
             pendingNav.route = nil
         }
         #if DEBUG
-        .onChange(of: pendingNav.inAppRoute, initial: true) { _, target in
+        .onChange(of: vm.locked ? nil : pendingNav.inAppRoute, initial: true) { _, target in
             guard let target else { return }
             navigate(target)
             pendingNav.inAppRoute = nil
@@ -489,9 +491,9 @@ struct MainShell: View {
         // Live updates over SSE while the app is foregrounded: a `notifications` event
         // pushes immediately (refreshes the bell + local notifications) instead of
         // waiting for the background poll, which stays as the fallback.
-        .onChange(of: scenePhase, initial: true) { _, phase in
-            switch phase {
-            case .active:
+        // Behind the app lock nothing runs; the unlock counts as the return.
+        .onChange(of: scenePhase == .active && !vm.locked, initial: true) { _, inFront in
+            if inFront {
                 notifRefresh += 1
                 Reminders.pollNow()
                 vm.autoSyncHealth(session: session)
@@ -502,28 +504,25 @@ struct MainShell: View {
                 vm.repo.refreshVaultSoon(session)
                 vm.refreshAccessIfMissing()
                 prepareOutwardShares()
-            default:
-                break
             }
         }
         // Only the stream restarts after recovery. The view-model already owns guarded
         // snapshot publication/replay; do not rerun detached foreground snapshot work.
-        .onChange(of: RecoveryStreamKey(phase: scenePhase, version: offlineState.recoveryVersion), initial: true) { _, key in
-            switch key.phase {
-            case .active:
+        .onChange(of: RecoveryStreamKey(phase: scenePhase, locked: vm.locked, version: offlineState.recoveryVersion), initial: true) { _, key in
+            if key.phase == .active && !key.locked {
                 let client = realtime ?? RealtimeClient(api: vm.repo.api)
                 realtime = client
                 client.connect(onResource: liveUpdate)
-            default:
+            } else {
                 realtime?.close()
             }
         }
         // The focus host is NOT cleared here: presenting a `.fullScreenCover` (the workout editor)
         // makes the shell disappear, and its focus flow must survive until that cover's onDismiss.
         // Session boundaries are the session-key onChange below; logout drops this @State.
-        // The stream does close with it — a lock or sign-out removes the shell without a scene-phase
+        // The stream does close with it — a sign-out removes the shell without a scene-phase
         // change — and reopens when the shell is back.
-        .onAppear { realtime?.resume(active: scenePhase == .active, onResource: liveUpdate) }
+        .onAppear { realtime?.resume(active: scenePhase == .active && !vm.locked, onResource: liveUpdate) }
         .onDisappear { realtime?.pause() }
         // The visible route: a real navigation focuses its heading unless a presentation or a
         // final close owns focus (the first appearance is not an arrival).

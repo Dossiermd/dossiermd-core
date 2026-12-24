@@ -617,7 +617,7 @@ private struct StartPregnancyCard: View {
         }
         // A person switch hides the attempt; returning restores it and reseeds the form from it.
         .retainsCreateSubmit(owner: writeOwner, onShow: { reseed(from: $0) }, onAppearRestored: { reseed(from: $0) })
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             mode = "due"; due = ""; lmp = ""; notes = ""
         }
     }
