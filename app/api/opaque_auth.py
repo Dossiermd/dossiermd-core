@@ -776,9 +776,6 @@ async def opaque_register_start(
             **registration,
             # Only the caller of this start holds the ceremony id.
             "opaque_ceremony": _ceremony_digest(cid),
-            # No password exists server-side. The legacy code step reads this key,
-            # so it holds a hash nothing matches: that step refuses, never crashes.
-            "password_hash": unusable_password_hash(),
             "submitted_at": datetime.now(UTC).isoformat(),
         }
         if existing is not None or await email_reserved(session, email):

@@ -51,7 +51,7 @@ from app.services.ratelimit import (
 from app.services.share_link import hash_token
 
 if TYPE_CHECKING:
-    from app.services.password_reset_hold import HeldReset
+    pass
 
 HANDLE_TTL_MS = 600_000
 HANDLE_BYTES = 32
@@ -289,38 +289,6 @@ async def resolve_capability(
     return reference
 
 
-async def confirm_reset_capability(
-    session: AsyncSession, redis: Any, request: Request, *, handle: str | None, new_password: str
-) -> HeldReset | None:
-    """``/capabilities/reset/confirm``: the one global spend per HTTP action (global
-    capacity → 429/Retry-After 1, store loss → the link-checks 503) before the handle store,
-    then the row by id AND its stored hash, then the shared ``confirm_reset_reference`` —
-    the same locked, single-use transaction as the direct link. Stale authority is the
-    uniform 404; no session, token or cookie is issued. A held reset comes back for the 202."""
-    from app.services import password_reset
-
-    with link_store():
-        await capacity_as_retry(password_reset.admit_reset_request(redis, request))
-    reference = await resolve_capability(redis, handle=handle, purpose="reset")
-    current = await password_reset.resolve_reset_reference(
-        session, reference_id=uuid.UUID(reference.record_id)
-    )
-    if current is None or current.token_hash != reference.authority_hash:
-        raise capability_unavailable()
-    await session.rollback()  # the shared confirmation starts from a clean session
-    try:
-        with link_store():
-            return await password_reset.confirm_reset_reference(
-                session, redis, request, reference=current, new_password=new_password
-            )
-    except HTTPException as exc:
-        if exc.status_code == status.HTTP_400_BAD_REQUEST and exc.detail == (
-            password_reset.reset_invalid().detail
-        ):
-            raise capability_unavailable() from None
-        raise
-
-
 def offer_reference(reference: CapabilityReference) -> OfferReference:
     return OfferReference(reference.authority_hash, uuid.UUID(reference.record_id))
 
@@ -413,8 +381,8 @@ async def _open_verify_email(session: AsyncSession, token: str) -> CapabilityRef
     if not ev.verification_enabled():
         return None
     ch = await ev.challenge_for_link(session, token, lock=False)
-    # Invitation proofs never enter the generic verification path.
-    if ch is None or ch.purpose not in ("signup", "change", "verify"):
+    # Invitation proofs never enter the generic verification path, and a signup has no link.
+    if ch is None or ch.purpose not in ("change", "verify"):
         return None
     # The link presented, not the row's current one: a handle never outlives its own link.
     return _ref("verify_email", "verify_email", ch.id, hash_token(token), ch.expires_at)

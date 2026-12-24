@@ -1098,11 +1098,7 @@ async def prepare_mutation_reauthentication(
         charged_at_start=opaque_proof is not None,
     )
     # Outside protection a passkey stands in for an unsent KE3; protection needs the proof.
-    passkey_for_proof = (
-        not reservation.protected
-        and passkey is not None
-        and opaque_proof is None
-    )
+    passkey_for_proof = not reservation.protected and passkey is not None and opaque_proof is None
     if opaque_proof is None and not passkey_for_proof:
         if not await auth_finish(redis, reservation, outcome="cancelled"):
             raise security_store_unavailable()
@@ -2809,17 +2805,15 @@ async def change_email(
 
     # The OPAQUE record proves the address with the password: it is rebuilt on the device
     # under the new address and changes with it, proved by this request's own KE3.
-    rebind = None
-    if current.user.opaque_record is not None:
-        if req.opaque_rebind is None:
-            raise HTTPException(status.HTTP_409_CONFLICT, OPAQUE_REBIND_REQUIRED)
-        # The new record replaces the password, so the old one must be proved here, whatever
-        # second factor comes with it: both the ceremony and its KE3.
-        if reauth_opaque(req) is None:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, OPAQUE_PROOF_REQUIRED)
-        rebind = email_rebind(req.opaque_rebind.model_dump(), current.user)
-    elif req.opaque_rebind is not None:
+    if current.user.opaque_record is None:
         raise HTTPException(status.HTTP_409_CONFLICT, OPAQUE_NOT_ENROLLED)
+    if req.opaque_rebind is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, OPAQUE_REBIND_REQUIRED)
+    # The new record replaces the password, so the old one must be proved here, whatever
+    # second factor comes with it: both the ceremony and its KE3.
+    if reauth_opaque(req) is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, OPAQUE_PROOF_REQUIRED)
+    rebind = email_rebind(req.opaque_rebind.model_dump(), current.user)
     await require_settled_device(session, current)
     membership_proof = set(
         await session.scalars(
@@ -2863,7 +2857,7 @@ async def change_email(
         raise HTTPException(409, "Your family access changed. Please try again.")
     if user.is_demo:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "the demo account can't change its email")
-    if (user.opaque_record is not None) != (rebind is not None):
+    if user.opaque_record is None:
         raise HTTPException(409, "Your sign-in settings changed. Please try again.")
     await recheck_owner_session(session, current, proof)
     link_epoch = auth_links.auth_credential_epoch(user)
@@ -2874,7 +2868,7 @@ async def change_email(
     new_email = req.new_email
     if new_email == old_email:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "that's already your email address")
-    if rebind is not None and rebind.cred_version != user.opaque_cred_version + 1:
+    if rebind.cred_version != user.opaque_cred_version + 1:
         raise HTTPException(status.HTTP_409_CONFLICT, STALE_CREDENTIAL_VERSION)
     if ev.verification_enabled():
         issued = await ev.issue_challenge(
@@ -2887,7 +2881,7 @@ async def change_email(
             # as they stand after the proof (spending a recovery code changes them).
             payload={
                 "credential_epoch": auth_links.auth_credential_epoch(user),
-                **({"opaque_rebind": rebind.as_payload()} if rebind is not None else {}),
+                "opaque_rebind": rebind.as_payload(),
             },
         )
         await session.commit()
@@ -2909,8 +2903,7 @@ async def change_email(
     await mark_creator_grants_for_rekey(session, current.user_id)
     await mark_owner_escrow_stale(session, current.user_id)
     user.email = new_email
-    if rebind is not None:
-        apply_email_rebind(user, rebind)
+    apply_email_rebind(user, rebind)
     user.email_verified_at = None  # unproven: verification is off
     await reset_hold.cancel_hold(session, user.id, reason=reset_hold.CANCELLED_BY_EMAIL_CHANGE)
     rescue_token = await issue_rescue_link(session, user, "email_change", restore_email=old_email)
@@ -3065,8 +3058,7 @@ async def cancel_reset_hold(
     current password (a password change cancels the hold anyway), or a passkey created
     before the reset was requested."""
     passkey = reauth_passkey(req)
-    # The current credential of a zero-knowledge account, proved without sending it. The hold
-    # leaves the credential unchanged, so this proof predates it like the password does.
+    # The hold leaves the password unchanged, so its proof predates the hold.
     opaque = reauth_opaque(req)
     # Fail closed: a body that names neither proof (whatever the schema let through) never
     # reaches a re-auth that requires nothing.
@@ -3614,8 +3606,7 @@ async def step_up(
     if redis_degraded or redis is None:
         raise security_store_unavailable()
     verified_passkey = None
-    # The credential proof: the password, or on a zero-knowledge account its OPAQUE pair.
-    credential_proof = req.current_password is not None or req.opaque_ceremony_id is not None
+    credential_proof = req.opaque_ceremony_id is not None
     # A passkey-only account's factor is its passkey; the password alone is not enough.
     if credential_proof and await passkey_is_only_factor(session, current.user):
         raise HTTPException(400, PASSKEY_REQUIRED)

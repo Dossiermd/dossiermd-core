@@ -1,4 +1,4 @@
-"""Verify-first signup and email-change endpoints.
+"""Signup-code resend and email-change endpoints.
 
 Every refusal here is a 4xx that is NOT 401/403: the mobile clients end the session and
 wipe the offline vault on a DossierMD JSON 401/403 (OfflinePolicy.kt / OfflinePolicy.swift).
@@ -8,17 +8,15 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import Field
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import (
-    _create_account,
     _spawn_change_mail,
     _spawn_email_changed_notices,
     admit_request,
@@ -33,55 +31,28 @@ from app.models.family import Membership
 from app.models.user import User
 from app.realtime import publish_change, publish_user_change
 from app.schemas import (
-    AccountAcceptanceRequest,
     ConfirmEmailRequest,
-    PasswordPolicyErrorOut,
     ResendSignupRequest,
     VerificationSentOut,
-    VerifySignupRequest,
 )
 from app.schemas.sessions import (
-    SESSION_ERROR_RESPONSES,
-    BrowserRegisterResponse,
-    BrowserSignupLinkOut,
     EmailNonIssuingOut,
-    NativeRegisterResponse,
-    NativeSignupLinkOut,
 )
-from app.security import recovery
-from app.security.boundary import recovery_preparation_engine
-from app.security.browser_transport import patient_issuer_guard
-from app.security.locks import acquire_family_crypto_lock
-from app.security.passwords import verify_password_async
 from app.security.principal import Principal
 from app.services import email_verification as ev
 from app.services import password_reset_hold as reset_hold
 from app.services import sessions as core
-from app.services.account_acceptance import require_open_signup, validate_account_acceptance
+from app.services.account_acceptance import require_open_signup
 from app.services.account_rescue import email_reserved, issue_rescue_link
 from app.services.api_key import lock_credential_user, revoke_all_for_user
 from app.services.email import MailIntent
 from app.services.inbound_mail.retention import lock_user_inbound_families
-from app.services.password_screening import screen_new_password
 from app.services.ratelimit import auth_recipient_admit, auth_store_transaction
 from app.services.retry_errors import AUTH_RESPONSES
 
 router = APIRouter(prefix="/auth", tags=["auth"], responses=AUTH_RESPONSES)
 
 CODE_INVALID = ev.CODE_INVALID
-_PASSWORD_REQUIRED = {
-    "code": "password_required",
-    "message": "Enter the password you chose when you signed up.",
-}
-_PASSWORD_MISMATCH = {
-    "code": "password_mismatch",
-    "message": "That password doesn't match this sign-up. Check it, or start the sign-up "
-    "again to get a new code.",
-}
-_SIGNUP_UNAVAILABLE = {
-    "code": "signup_unavailable",
-    "message": "This sign-up can no longer be completed. Sign in, or reset your password.",
-}
 
 
 def _require_enabled() -> None:
@@ -131,142 +102,6 @@ async def _consume_after_rollback(
         .execution_options(synchronize_session=False)
     )
     await session.commit()
-
-
-def _signup_revision(ch: EmailChallenge) -> tuple[Any, ...]:
-    return (
-        ch.id,
-        ch.email,
-        ch.code_hmac,
-        ch.link_hash,
-        ch.expires_at,
-        dict(ch.payload or {}),
-        ch.consumed_at,
-    )
-
-
-async def _prepare_signup(
-    session: AsyncSession,
-    ch: EmailChallenge,
-    password: str,
-) -> tuple[tuple[Any, ...], bool, recovery.PreparedRecoveryWrap]:
-    revision = _signup_revision(ch)
-    payload = dict(ch.payload or {})
-    verified = await verify_password_async(password, payload["password_hash"])
-    if verified:
-        await screen_new_password(
-            password, email=ch.email, display_name=payload["display_name"], field="password"
-        )
-    engine = recovery_preparation_engine(session)
-    await session.rollback()
-    prepared = await recovery.prepare_recovery_wrap(uuid4(), family_engine=engine)
-    return revision, verified, prepared
-
-
-async def _complete_signup(
-    session: AsyncSession,
-    request: Request,
-    ch: EmailChallenge,
-    password: str | None,
-    *,
-    prepared: recovery.PreparedRecoveryWrap,
-    password_verified: bool,
-    response: Response,
-) -> NativeRegisterResponse | BrowserRegisterResponse:
-    """Turn a proven signup challenge into an account. Re-checks the address: an invite
-    signup or another user's address change may have claimed it since the code was sent."""
-    require_open_signup()
-    if not password:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, _PASSWORD_REQUIRED)
-    if not ev.apply_signup_password_result(ch, password_verified):
-        await session.commit()
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, _PASSWORD_MISMATCH)
-    payload = dict(ch.payload or {})
-    ev.consume(ch)
-    if await _email_taken(session, ch.email):
-        await session.commit()
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, _SIGNUP_UNAVAILABLE)
-    acceptance = AccountAcceptanceRequest.model_validate(payload["acceptance"])
-    try:
-        # A policy published since the code was sent was never shown to this person: the
-        # account must not record it as accepted. A terminal 400 like signup_unavailable,
-        # so every client shows the message.
-        validate_account_acceptance(acceptance)
-    except HTTPException as exc:
-        await session.commit()
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, exc.detail) from None
-    challenge_id, proven_hmac = ch.id, ch.code_hmac
-    try:
-        return await _create_account(
-            session,
-            request,
-            email=ch.email,
-            password_hash=payload["password_hash"],
-            display_name=payload["display_name"],
-            family_name=payload["family_name"],
-            country=payload["country"],
-            acceptance=acceptance,
-            # The attestation is when the boxes were ticked, not when the code was typed.
-            accepted_at=datetime.fromisoformat(payload["submitted_at"]),
-            verified=True,
-            prepared=prepared,
-            response=response,
-        )
-    except IntegrityError:
-        await _consume_after_rollback(session, challenge_id, proven_hmac)
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, _SIGNUP_UNAVAILABLE) from None
-
-
-@router.post(
-    "/register/verify",
-    response_model=Annotated[
-        NativeRegisterResponse | BrowserRegisterResponse, Field(discriminator="transport")
-    ],
-    status_code=status.HTTP_201_CREATED,
-    responses={
-        **SESSION_ERROR_RESPONSES,
-        422: {
-            "model": PasswordPolicyErrorOut,
-            "description": "Refused: password policy, account policy or request validation",
-        },
-    },
-    dependencies=[Depends(patient_issuer_guard)],
-    response_description="Successful sign-in flow result.",
-)
-async def verify_signup(
-    req: VerifySignupRequest,
-    request: Request,
-    response: Response,
-    session: AsyncSession = Depends(get_session),
-    redis: Any = Depends(get_redis),
-) -> NativeRegisterResponse | BrowserRegisterResponse:
-    """Finish a verify-first signup with the mailed code: creates the account and returns the
-    first session plus the one-time recovery phrase."""
-    _require_enabled()
-    await admit_request(redis, request, "signup_confirm")
-    if not req.password:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, _PASSWORD_REQUIRED)
-    ch = await ev.pending_signup(session, req.email, lock=False)
-    if ch is None or not ev.is_live(ch):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, CODE_INVALID)
-    revision, verified, prepared = await _prepare_signup(session, ch, req.password)
-    with prepared:
-        await acquire_family_crypto_lock(session, prepared.family_id, blocking=True)
-        ch = await ev.pending_signup(session, req.email)
-        if ch is None or _signup_revision(ch) != revision:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, CODE_INVALID)
-        if not ev.check_code(ch, req.code):
-            await session.commit()
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, CODE_INVALID)
-        return await _complete_signup(
-            session,
-            request,
-            ch,
-            req.password,
-            prepared=prepared,
-            password_verified=verified,
-            response=response,
-        )
 
 
 @router.post(
@@ -335,15 +170,15 @@ async def _apply_user_challenge(
         if await _email_taken(session, ch.email, exclude_user_id=user.id):
             await session.commit()
             raise HTTPException(status.HTTP_400_BAD_REQUEST, _EMAIL_UNAVAILABLE)
-        # An account whose password is never sent switches its login record with the address
-        # (``ChangeEmailRequest.opaque_rebind``); the epoch check above kept it current.
+        # The login record switches with the address (``ChangeEmailRequest.opaque_rebind``);
+        # the epoch check above kept it current.
         from app.api.opaque_auth import apply_email_rebind, email_rebind, mark_owner_escrow_stale
 
-        if (user.opaque_record is not None) != (rebind_payload is not None):
+        if user.opaque_record is None or rebind_payload is None:
             await session.commit()
             raise HTTPException(status.HTTP_400_BAD_REQUEST, CODE_INVALID)
-        rebind = email_rebind(rebind_payload, user) if rebind_payload is not None else None
-        if rebind is not None and rebind.cred_version != user.opaque_cred_version + 1:
+        rebind = email_rebind(rebind_payload, user)
+        if rebind.cred_version != user.opaque_cred_version + 1:
             await session.commit()
             raise HTTPException(status.HTTP_400_BAD_REQUEST, CODE_INVALID)
         old_email = user.email
@@ -357,8 +192,7 @@ async def _apply_user_challenge(
             await mark_creator_grants_for_rekey(session, user.id)
             await mark_owner_escrow_stale(session, user.id)
             user.email = ch.email
-            if rebind is not None:
-                apply_email_rebind(user, rebind)
+            apply_email_rebind(user, rebind)
             user.email_verified_at = now
             await reset_hold.cancel_hold(
                 session, user.id, reason=reset_hold.CANCELLED_BY_EMAIL_CHANGE
@@ -521,42 +355,11 @@ async def resend_email_code(
 
 
 async def verify_email_link_action(
-    session: AsyncSession,
-    request: Request,
-    response: Response,
-    redis: Any,
-    ch: EmailChallenge | None,
-    *,
-    link_hash: str,
-    password: str | None,
-) -> NativeSignupLinkOut | BrowserSignupLinkOut | EmailNonIssuingOut:
-    """Apply a discovered signup/change/verify link challenge. Shared by the raw-token POST
-    and the capability handle; the CURRENT link hash is re-read under the final locks and the
-    challenge is consumed only in the successful transaction."""
-    if ch is None or ch.purpose not in {"signup", "change", "verify"}:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, CODE_INVALID)
-    if ch.purpose == ev.ChallengePurpose.signup.value:
-        if not password:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, _PASSWORD_REQUIRED)
-        email = ch.email
-        revision, verified, prepared = await _prepare_signup(session, ch, password)
-        with prepared:
-            await acquire_family_crypto_lock(session, prepared.family_id, blocking=True)
-            ch = await ev.challenge_for_link_hash(session, link_hash)
-            if ch is None or _signup_revision(ch) != revision:
-                raise HTTPException(status.HTTP_400_BAD_REQUEST, CODE_INVALID)
-            reg = await _complete_signup(
-                session,
-                request,
-                ch,
-                password,
-                prepared=prepared,
-                password_verified=verified,
-                response=response,
-            )
-        if isinstance(reg, NativeRegisterResponse):
-            return NativeSignupLinkOut(email=email, **reg.model_dump())
-        return BrowserSignupLinkOut(email=email, **reg.model_dump())
+    session: AsyncSession, redis: Any, ch: EmailChallenge, *, link_hash: str
+) -> EmailNonIssuingOut:
+    """Apply a discovered change/verify link challenge. The CURRENT link hash is re-read under
+    the final locks and the challenge is consumed only in the successful transaction. A signup
+    has no link: only the device that started it can finish it, with the mailed code."""
     user_id = ch.user_id
     if user_id is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, CODE_INVALID)

@@ -20,11 +20,10 @@ from typing import Annotated, Any, cast
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
-from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.auth import admit_request, held_reset_response, signin_owner_context
+from app.api.auth import admit_request, signin_owner_context
 from app.api.auth_email import _require_enabled, verify_email_link_action
 from app.api.public import (
     _INTAKE_MAX_BYTES,
@@ -55,17 +54,13 @@ from app.schemas import (
     CapabilityOpenOut,
     CapabilityOpenRequest,
     CapabilityPurpose,
-    CapabilityResetConfirmRequest,
     CapabilitySealedDocumentRequest,
     CapabilitySigninExchangeRequest,
     CapabilityUnavailableOut,
-    CapabilityVerifyEmailRequest,
     IntakeCatalogOut,
     IntakePublicSubmitResult,
     IntakeShareMeta,
     InvitationLookup,
-    PasswordPolicyErrorOut,
-    PasswordResetHeldOut,
     ReportOut,
     ReportShareMeta,
     ShareLinkMeta,
@@ -74,12 +69,8 @@ from app.schemas import (
 from app.schemas.inbound_mail import ConfirmSenderOut
 from app.schemas.intake_admission import INTAKE_PENDING_LIMIT_RESPONSES
 from app.schemas.sessions import (
-    SESSION_ERROR_RESPONSES,
-    BrowserSignupLinkOut,
     EmailNonIssuingOut,
-    NativeSignupLinkOut,
 )
-from app.security.browser_transport import patient_issuer_guard
 from app.security.locks import FamilyAccessChanged, FamilyBusy
 from app.services import auth_links, outward
 from app.services import capabilities as caps
@@ -316,31 +307,18 @@ _CONFLICT = {
 
 @router.post(
     "/verify_email/confirm",
-    response_model=Annotated[
-        NativeSignupLinkOut | BrowserSignupLinkOut, Field(discriminator="transport")
-    ]
-    | EmailNonIssuingOut,
-    responses={
-        **SESSION_ERROR_RESPONSES,
-        **CAPABILITY_RESPONSES,
-        422: {
-            "model": PasswordPolicyErrorOut,
-            "description": "Refused: password policy, account policy or request validation",
-        },
-    },
-    dependencies=[Depends(patient_issuer_guard)],
-    response_description="Successful sign-in flow result.",
+    response_model=EmailNonIssuingOut,
+    responses=CAPABILITY_RESPONSES,
+    response_description="The address is confirmed; nothing is signed in.",
 )
 async def verify_email_confirm(
-    req: CapabilityVerifyEmailRequest,
+    body: CapabilityEmptyRequest,
     request: Request,
-    response: Response,
     x_capability_handle: CapabilityHandle = None,
     session: AsyncSession = Depends(get_session),
     redis: Any = Depends(get_redis),
-) -> NativeSignupLinkOut | BrowserSignupLinkOut | EmailNonIssuingOut:
-    """An explicit confirmation click; opening the link changed nothing. A signup link
-    still needs the password chosen at signup."""
+) -> EmailNonIssuingOut:
+    """An explicit confirmation click; opening the link changed nothing."""
     try:
         _require_enabled()
     except HTTPException:
@@ -353,52 +331,7 @@ async def verify_email_confirm(
     ch = await ev.challenge_for_link_hash(session, reference.authority_hash, lock=False)
     if ch is None or str(ch.id) != reference.record_id:
         raise caps.capability_unavailable()
-    return await verify_email_link_action(
-        session,
-        request,
-        response,
-        redis,
-        ch,
-        link_hash=reference.authority_hash,
-        password=req.password,
-    )
-
-
-# --- password reset ----------------------------------------------------------------------
-
-
-@router.post(
-    "/reset/confirm",
-    status_code=status.HTTP_204_NO_CONTENT,
-    response_class=Response,
-    responses={
-        **CAPABILITY_RESPONSES,
-        202: {
-            "model": PasswordResetHeldOut,
-            "description": "Held: nothing has changed yet (a passkey and no authenticator app).",
-        },
-        422: {
-            "model": PasswordPolicyErrorOut,
-            "description": "Refused: password policy, account policy or request validation",
-        },
-    },
-    response_description="Password changed; sign in separately.",
-)
-async def reset_confirm(
-    req: CapabilityResetConfirmRequest,
-    request: Request,
-    x_capability_handle: CapabilityHandle = None,
-    session: AsyncSession = Depends(get_session),
-    redis: Any = Depends(get_redis),
-) -> Response:
-    """An explicit click: the same single-use reset transaction as the mailed link. Every
-    session, refresh credential, API token and passkey is cut; nothing is signed in."""
-    held = await caps.confirm_reset_capability(
-        session, redis, request, handle=x_capability_handle, new_password=req.new_password
-    )
-    if held is not None:
-        return held_reset_response(held)
-    return Response(status_code=status.HTTP_204_NO_CONTENT, headers={"Cache-Control": "no-store"})
+    return await verify_email_link_action(session, redis, ch, link_hash=reference.authority_hash)
 
 
 # --- owner sign-in -----------------------------------------------------------------------
