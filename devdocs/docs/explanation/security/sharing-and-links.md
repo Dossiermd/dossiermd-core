@@ -98,13 +98,14 @@ digest ([`hash_token`](gh:app/services/share_link.py#hash_token),
 working links. A plain digest is enough for a uniformly random value of that size; there is no
 small space of candidates to search.
 
-A link can also carry a password: nine characters from an alphabet without look-alike letters and
-digits, about 44 bits, shown once (a sealed copy in a zero-standing-key family uses twelve, made on
-the device; see [below](#sealed-copies-in-a-zero-standing-key-family)) ([`generate_share_password`](gh:app/services/share_link.py#generate_share_password)).
-A password is on by default for document, report and intake links; an emergency release never has
-one. Because the password is human-typed and much weaker than the token, it is stored with
-Argon2id, not a plain digest. The recipient types it into the page, and it travels in a request
-header (`X-Share-Password`), never the URL.
+A link can also carry a password, on by default and shown once. For a document or report link the
+sharer's device makes it: twelve characters from an alphabet without look-alike letters and digits.
+The recipient's page turns it into a proof with Argon2id and sends only that, in a request header
+(`X-Share-Auth`), so the server never sees the password (see
+[below](#sealed-copies-in-a-zero-standing-key-family)). For an intake link the server makes nine
+characters ([`generate_share_password`](gh:app/services/share_link.py#generate_share_password))
+and stores them with Argon2id, because a password is human-typed and much weaker than the token;
+it travels in `X-Share-Password`, never the URL. An emergency release never has a password.
 
 ### How a link is opened
 

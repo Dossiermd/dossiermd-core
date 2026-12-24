@@ -182,26 +182,22 @@ async def test_old_family_cannot_read_a_moved_out_authors_journal(client, *, mai
 
 
 @pytest.mark.asyncio
-async def test_graduation_seals_the_old_familys_copy(client, *, mail):
-    """A caregiver-kept diary goes WITH the graduate (the graduation transport used to run
-    under worker("graduation"), which reads no journals) and the copy left behind becomes
-    theirs — the caregiver who kept it can no longer open it."""
+async def test_a_graduation_link_cannot_carry_a_diary(client, *, mail):
+    """A caregiver-kept diary is private and the link holds no private key: the graduation is
+    refused and the diary stays with the caregiver, instead of being left behind unseen."""
     owner, unit_id, _ = await _ctx(client, "egress-grad-owner@example.com")
     kid = await _add_managed(client, owner, unit_id, "Grown kid")
     await _write(client, owner, unit_id, kid, MARKER)
 
-    graduate = await _graduate(
-        client, owner, unit_id, kid, "egress-grad-kid@example.com", mail=mail
+    token = await _graduation_token(
+        client, owner, unit_id, kid, "egress-grad-kid@example.com", "full_copy"
     )
+    refused = await _register_and_graduate(client, token, mail=mail)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "graduation_private_items"
 
-    new_unit = await _only_unit(client, graduate)
-    theirs = await _read(client, graduate, new_unit, await _self_in(client, graduate, new_unit))
-    assert theirs.status_code == 200, theirs.text
-    assert [e["text"] for e in theirs.json()] == [MARKER]
-
-    old = await _read(client, owner, unit_id, kid)
-    assert old.status_code == 403, old.text
-    assert MARKER not in old.text
+    kept = await _read(client, owner, unit_id, kid)
+    assert [e["text"] for e in kept.json()] == [MARKER]
 
 
 @pytest.mark.asyncio
@@ -242,7 +238,7 @@ async def test_register_and_graduate_refuses_a_sealed_journal(client, *, mail):
 
     refused = await _register_and_graduate(client, stale, mail=mail)
     assert refused.status_code == 409, refused.text
-    assert refused.json()["detail"].startswith("person_reserved")
+    assert refused.json()["detail"]["code"] == "graduation_private_items"
     assert "egress-reserved-author@example.com" not in refused.text
     assert author_uid not in refused.text
 
@@ -272,9 +268,9 @@ async def test_register_and_graduate_refuses_a_sealed_journal(client, *, mail):
 
 @pytest.mark.asyncio
 async def test_async_archive_contains_only_what_the_requester_may_read(client, *, mail):
-    """The async archive is built FOR its requester: their own diary rides it, a co-member's
-    private one never does (it used to be built under a worker that read every journal,
-    then — failing closed — under one that read none)."""
+    """The async archive is built FOR its requester: their own diary rides it (still sealed by
+    their device), a co-member's private one never does (it used to be built under a worker
+    that read every journal, then — failing closed — under one that read none)."""
     owner, unit_id, self_id = await _ctx(client, "egress-async@example.com")
     spouse_member = await _add_managed(client, owner, unit_id, "Spouse")
     spouse = await _join(
@@ -286,18 +282,18 @@ async def test_async_archive_contains_only_what_the_requester_may_read(client, *
         spouse_member,
         mail=mail,
     )
-    await _write(client, spouse, unit_id, spouse_member, "SPOUSEPRIVATEDIARY")
-    await _write(client, owner, unit_id, self_id, "OWNEROWNDIARY")
+    spouses_diary = (await _write(client, spouse, unit_id, spouse_member))["encrypted_text"]
+    owners_diary = (await _write(client, owner, unit_id, self_id))["encrypted_text"]
 
     owners = await _async_archive(client, owner, unit_id)
     blob = (await _download(client, owner, unit_id, owners["id"])).content
-    assert _zip_contains(blob, "OWNEROWNDIARY"), "the requester's own diary should be present"
-    assert not _zip_contains(blob, "SPOUSEPRIVATEDIARY"), "another adult's private diary leaked"
+    assert _zip_contains(blob, owners_diary), "the requester's own diary should be present"
+    assert not _zip_contains(blob, spouses_diary), "another adult's private diary leaked"
 
     spouses = await _async_archive(client, spouse, unit_id)
     blob = (await _download(client, spouse, unit_id, spouses["id"])).content
-    assert _zip_contains(blob, "SPOUSEPRIVATEDIARY"), "the requester's own diary should be present"
-    assert not _zip_contains(blob, "OWNEROWNDIARY")
+    assert _zip_contains(blob, spouses_diary), "the requester's own diary should be present"
+    assert not _zip_contains(blob, owners_diary)
 
 
 @pytest.mark.asyncio

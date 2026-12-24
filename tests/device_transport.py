@@ -297,7 +297,6 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
                     )
                 except InvalidTag:
                     continue  # words the test sealed itself, under a key of its own
-                del row["encrypted_text"]
         return httpx.Response(200, json=rows, headers=_kept(answer), request=request)
 
     async def _as_a_ceremony(self, request: httpx.Request) -> httpx.Response | None:
