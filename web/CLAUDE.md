@@ -377,7 +377,7 @@ iOS `Data/ClientSignal.swift`, all pinned by `tests/fixtures/client_signal_v1.js
   loads it first). It is raised by the start check (`checkClientPolicy` in `bootstrap.tsx`, a
   credential-less `GET /client-policy`; any failure does nothing), by DossierMD's own JSON 426
   `client_upgrade_required` on any request (`responseError`, `signalFetch`), and by a server mode
-  this build does not know (`serverRequiresOpaque` via `tnoModeOf`, which then sends nothing).
+  this build does not know (`verifyServerKeys` via `tnoModeOf`, which then sends nothing).
   **Memory only and never a session end**: it clears no token, cookie or storage and fires no
   `LOCAL_PHI_CLEARED_EVENT`; a 426 on the token refresh is deferred like an unreachable server. A
   server-sent mode, suite or version the client does not recognise must refuse and raise this

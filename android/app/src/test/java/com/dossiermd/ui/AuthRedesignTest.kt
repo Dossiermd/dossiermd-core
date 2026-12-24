@@ -72,15 +72,12 @@ class AuthRedesignTest {
         retrofit2.Response.error<Any>(status, okhttp3.ResponseBody.create("application/json".toMediaType(), body)),
     )
 
-    /** Each refusal reads by `detail.code`: a wrong code keeps the step, a replaced or spent
+    /** Each refusal reads by `detail.code`: a wrong code keeps the step, a spent
      *  sign-up goes back to the form, and changed terms are read again. */
     @Test fun signUpRefusalsMapByCode() {
         val wrongCode = signUpFailure(refusal(400, """{"detail":{"code":"code_invalid","message":"x"}}"""), atCodeStep = true)
         assertFalse(wrongCode.restart)
         assertNotNull(wrongCode.message)
-        val replaced = signUpFailure(refusal(400, """{"detail":{"code":"password_mismatch","message":"x"}}"""), atCodeStep = true)
-        assertEquals(SIGNUP_REPLACED, replaced.message)
-        assertTrue(replaced.restart)
         val spent = signUpFailure(refusal(400, """{"detail":{"code":"signup_unavailable","message":"Start again."}}"""), atCodeStep = true)
         assertEquals("Start again.", spent.message)
         assertTrue(spent.restart)

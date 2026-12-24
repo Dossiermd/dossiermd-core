@@ -170,6 +170,7 @@ extension RecentAuthTests {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [AuthStubURLProtocol.self]
         let api = ApiService(tokens: tokens, session: URLSession(configuration: config), baseURL: { URL(string: "http://localhost/")! })
+        api.provingPasswords()
         let repo = DossierMDRepository(api: api, tokens: tokens)
         let actions: [RecentAuthAction] = [.archive("family", "captured-passphrase", []), .backup("family"), .prepare("family", "archive"), .prepare("family", "backup"), .job("family", "ready-archive"), .job("family", "ready-backup")]
         let filesBefore = Set((try? FileManager.default.contentsOfDirectory(atPath: LocalPHI.exports.path)) ?? [])

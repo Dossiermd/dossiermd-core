@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import com.dossiermd.data.prepareChanges
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -80,10 +81,10 @@ class AuthRetryFormsTest {
     }
 
     @Test fun passwordChangeWaitRetainsBothFieldsAndAllowsCancel() {
-        waits("auth/change-password")
-        val repo = api.repository()
+        waits(com.dossiermd.data.CHANGE_PASSWORD_PATH)
+        val repo = api.repository().prepareChanges()
         kotlinx.coroutines.runBlocking { repo.tokens.save(com.dossiermd.data.TokenPair("access", "refresh")) }
-        compose.renderScreen { ChangePasswordDialog(repo) {} }
+        compose.renderScreen { ChangePasswordDialog(repo, me = testSession().me) {} }
         compose.onNodeWithText("Current password").performTextInput("current-password")
         compose.onNodeWithText("New password").performTextInput("replacement-password")
         compose.onNodeWithText("Save", substring = false).performClick()
@@ -95,8 +96,8 @@ class AuthRetryFormsTest {
 
     @Test fun emailChangeWaitRetainsTheAddressAndPassword() {
         waits("auth/change-email")
-        val repo = api.repository()
-        compose.renderScreen { ChangeEmailDialog(repo, onChanged = {}, onDismiss = {}) }
+        val repo = api.repository().prepareChanges()
+        compose.renderScreen { ChangeEmailDialog(repo, onChanged = {}, onDismiss = {}, me = testSession().me) }
         compose.onNodeWithText("New email address").performTextInput("new@example.test")
         compose.onNodeWithText("Current password").performTextInput("current-password")
         compose.onNodeWithText("Save", substring = false).performClick()

@@ -48,15 +48,15 @@ class SigninCodeFlowTest {
         })
     }
 
-    @Test fun passwordDialogOwnerControlsRemainReachableAtLargeText() {
+    @Test fun emailDialogOwnerControlsRemainReachableAtLargeText() {
         api.on("auth/signin-link/exchange", """{"attempt_grant":"grant","expires_in":300}""")
         val repo = api.repository()
-        compose.renderScreen(widthDp = 320, heightDp = 568, fontScale = 2f) { ChangePasswordDialog(repo) {} }
+        compose.renderScreen(widthDp = 320, heightDp = 568, fontScale = 2f) { ChangeEmailDialog(repo, onChanged = {}, onDismiss = {}, me = testSession().me) }
         exchange()
         compose.onNodeWithText("Authenticator or recovery code (if enabled)").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Save", substring = false).assertIsDisplayed()
         compose.onNodeWithText("Cancel", substring = false).assertIsDisplayed()
-        Assert.assertTrue(api.requests.none { it == "POST auth/change-password" })
+        Assert.assertTrue(api.requests.none { it == "POST auth/change-email" })
     }
 
     private fun exchange() {
@@ -152,39 +152,16 @@ class SigninCodeFlowTest {
         Assert.assertFalse(vm.authRetries.canRetry("reset"))
     }
 
-    @Test fun passwordDialogExchangesReauthWithoutSubmittingPassword() {
+    @Test fun emailDialogExchangesReauthWithoutSubmittingPassword() {
         api.on("auth/signin-link/exchange", """{"attempt_grant":"grant","expires_in":300}""")
         val repo = api.repository()
-        compose.renderScreen { ChangePasswordDialog(repo) {} }
+        compose.renderScreen { ChangeEmailDialog(repo, onChanged = {}, onDismiss = {}, me = testSession().me) }
         exchange()
         val body = JsonParser.parseString(api.requestBodies.first { it.second == "auth/signin-link/exchange" }.third).asJsonObject
         Assert.assertEquals("reauth", body["stage"].asString)
         Assert.assertTrue(body["email"].asString.isNotBlank())
-        Assert.assertTrue(api.requests.none { it == "POST auth/change-password" })
+        Assert.assertTrue(api.requests.none { it == "POST auth/change-email" })
         compose.onNodeWithText("Current password").assertExists()
-    }
-
-    @Test fun reauthPasswordMutationSendsTheScopedGrantAndRetainsNonproofDraftOn429() {
-        api.on("auth/signin-link/exchange", """{"attempt_grant":"grant","expires_in":300}""")
-        api.onMethodResponse("auth/change-password", "POST") {
-            okhttp3.mockwebserver.MockResponse().setResponseCode(429).setHeader("Retry-After", "120")
-                .setHeader("Content-Type", "application/json").setBody("{}")
-        }
-        val repo = api.repository()
-        // A change is sent only from a saved session: its ID is sealed there first.
-        kotlinx.coroutines.runBlocking { repo.tokens.save(com.dossiermd.data.TokenPair("access", "refresh")) }
-        compose.renderScreen { ChangePasswordDialog(repo) {} }
-        compose.onNodeWithText("Current password").performTextInput("current-password")
-        compose.onNodeWithText("New password").performTextInput("replacement-password")
-        exchange()
-        compose.onNodeWithText("Authenticator or recovery code (if enabled)").performScrollTo().performTextInput("123456")
-        compose.onNodeWithText("Save", substring = false).performClick()
-        compose.awaitText("Too many attempts. Try again in 2 minutes.")
-        val body = JsonParser.parseString(api.requestBodies.first { it.second == "auth/change-password" }.third).asJsonObject
-        Assert.assertEquals("grant", body["attempt_grant"].asString)
-        Assert.assertEquals("123456", body["totp_code"].asString)
-        compose.onNodeWithText("Current password").assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.InputText, androidx.compose.ui.text.AnnotatedString("current-password")))
-        compose.onNodeWithText("New password").assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.InputText, androidx.compose.ui.text.AnnotatedString("replacement-password")))
     }
 
     @Test fun canceledExchangeNeverEnablesThePasswordAttempt() {

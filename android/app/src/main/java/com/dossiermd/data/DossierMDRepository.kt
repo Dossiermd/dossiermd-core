@@ -1210,10 +1210,13 @@ class DossierMDRepository(
         tokens.pendingChange() == null
     }
 
-    /** Test seam: a change already built, for the tests of how it is sent. */
+    /** Test seams: a change already built, for the tests of how it is sent. */
     @androidx.annotation.VisibleForTesting
     internal var preparedPasswordChange:
         (() -> Pair<VaultKeysOut, Pair<OpaqueChangePasswordFinishIn, com.dossiermd.security.OpaqueAccount.Credential>>)? = null
+
+    @androidx.annotation.VisibleForTesting
+    internal var preparedEmailChange: (() -> com.dossiermd.security.OpaqueAccount.EmailChange)? = null
 
     /**
      * The password change of a login whose password is never sent: an OPAQUE exchange on
@@ -1280,7 +1283,7 @@ class DossierMDRepository(
      */
     suspend fun opaqueEmailChange(email: String, body: ChangeEmailRequest): retrofit2.Response<ChangeEmailStartOut> {
         val newEmail = com.dossiermd.security.OpaqueAccount.storedEmail(body.new_email)
-        val change = beforeChange(com.dossiermd.security.OpaqueAccount.EMAIL_CHANGE_NOT_PREPARED) {
+        val change = preparedEmailChange?.invoke() ?: beforeChange(com.dossiermd.security.OpaqueAccount.EMAIL_CHANGE_NOT_PREPARED) {
             val vaultKeys = api.vaultKeys()
             if (vaultKeys.has_secret_key) throw com.dossiermd.security.OpaqueAccount.Refusal(com.dossiermd.security.OpaqueAccount.SECRET_KEY_UNAVAILABLE)
             withContext(Dispatchers.Default) {

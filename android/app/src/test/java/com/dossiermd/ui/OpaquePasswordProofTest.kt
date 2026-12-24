@@ -47,13 +47,12 @@ class OpaquePasswordProofTest {
         }
         .onMethod("families/fam-1/leave", "POST", "{}")
         .onMethod("auth/step-up", "POST", "{}")
-        .onMethod("auth/change-password", "POST", "{}")
         .also { fake = it }
 
-    private fun client(zeroKnowledge: Boolean): OkHttpClient {
+    private fun client(): OkHttpClient {
         lateinit var client: OkHttpClient
         client = OkHttpClient.Builder()
-            .addInterceptor(OpaquePasswordProofInterceptor({ zeroKnowledge }, fake.baseUrl) { client.newCall(it).execute() })
+            .addInterceptor(OpaquePasswordProofInterceptor(fake.baseUrl) { client.newCall(it).execute() })
             .build()
         return client
     }
@@ -69,7 +68,7 @@ class OpaquePasswordProofTest {
 
     @Test fun aPasswordConfirmedFormCarriesTheProofAndNeverThePassword() {
         server()
-        val (code, _) = post(client(true), "families/fam-1/leave", """{"password":"$password","retention":"keep"}""")
+        val (code, _) = post(client(), "families/fam-1/leave", """{"password":"$password","retention":"keep"}""")
         assertEquals(200, code)
         val leave = sent("families/fam-1/leave").single()
         assertEquals("", leave.get("password").asString)
@@ -83,7 +82,7 @@ class OpaquePasswordProofTest {
 
     @Test fun stepUpLeavesThePasswordFieldOut() {
         server()
-        post(client(true), "auth/step-up", """{"password":"$password"}""")
+        post(client(), "auth/step-up", """{"password":"$password"}""")
         val stepUp = sent("auth/step-up").single()
         assertFalse(stepUp.has("password"))
         assertEquals("reauth-1", stepUp.get("opaque_ceremony_id").asString)
@@ -92,7 +91,7 @@ class OpaquePasswordProofTest {
 
     @Test fun aWrongPasswordIsTheServersOwnRefusalAndSendsNothingProtected() {
         server()
-        val (code, body) = post(client(true), "families/fam-1/leave", """{"password":"wrong horse"}""")
+        val (code, body) = post(client(), "families/fam-1/leave", """{"password":"wrong horse"}""")
         assertEquals(400, code)
         assertEquals(OpaqueAccount.WRONG_CURRENT_PASSWORD, JsonParser.parseString(body).asJsonObject.get("detail").asString)
         assertTrue(sent("families/fam-1/leave").isEmpty())
@@ -101,18 +100,10 @@ class OpaquePasswordProofTest {
 
     @Test fun aSecretKeyAccountIsRefusedBeforeAnyExchange() {
         server(secretKey = true)
-        val (code, body) = post(client(true), "families/fam-1/leave", """{"password":"$password"}""")
+        val (code, body) = post(client(), "families/fam-1/leave", """{"password":"$password"}""")
         assertEquals(409, code)
         assertEquals(OpaqueAccount.SECRET_KEY_UNAVAILABLE, JsonParser.parseString(body).asJsonObject.get("detail").asString)
         assertEquals(listOf("GET auth/vault-keys"), fake.requests.toList())
-    }
-
-    @Test fun theLegacyPasswordChangeIsNeverSent() {
-        server()
-        val (code, body) = post(client(true), "auth/change-password", """{"current_password":"$password","new_password":"next one"}""")
-        assertEquals(409, code)
-        assertEquals(OpaqueAccount.PASSWORD_CHANGE_NOT_PREPARED, JsonParser.parseString(body).asJsonObject.get("detail").asString)
-        assertTrue(fake.requests.isEmpty())
     }
 
     /** An auth proxy's HTML page where the exchange's JSON should be is a failure to ask (an
@@ -122,7 +113,7 @@ class OpaquePasswordProofTest {
         server().onMethodResponse("auth/opaque/reauth/start", "POST") {
             MockResponse().setHeader("Content-Type", "text/html").setBody("<html>Sign in to the network</html>")
         }
-        val thrown = runCatching { post(client(true), "families/fam-1/leave", """{"password":"$password"}""") }.exceptionOrNull()
+        val thrown = runCatching { post(client(), "families/fam-1/leave", """{"password":"$password"}""") }.exceptionOrNull()
         assertTrue("expected an IOException, got $thrown", thrown is java.io.IOException)
         assertTrue(sent("families/fam-1/leave").isEmpty())
         neverOnTheWire(password)
@@ -149,12 +140,5 @@ class OpaquePasswordProofTest {
         assertFalse(outcomeUnknown(http))
         assertTrue(fake.requests.none { it.contains("change-password/finish") })
         neverOnTheWire("wrong horse")
-    }
-
-    @Test fun aPasswordAccountsFormIsUntouched() {
-        server()
-        post(client(false), "families/fam-1/leave", """{"password":"$password"}""")
-        assertEquals(listOf("POST families/fam-1/leave"), fake.requests.toList())
-        assertEquals(password, sent("families/fam-1/leave").single().get("password").asString)
     }
 }

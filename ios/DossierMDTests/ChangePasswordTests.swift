@@ -2,7 +2,7 @@ import XCTest
 import CryptoKit
 @testable import DossierMD
 
-/// `ApiService.changePassword` hands back the pair the server minted for this session.
+/// A password change hands back the pair the server minted for this session.
 ///
 /// A password change bumps `token_version`, which revokes every access and refresh token the
 /// account holds, the caller's own included. The endpoint used to answer 204, so the phone kept
@@ -15,7 +15,8 @@ import CryptoKit
 final class ChangePasswordTests: XCTestCase {
     private let tokens = TokenStore()
     private var api: ApiService!
-    private let body = ChangePasswordRequest(current_password: "old-secret", new_password: "new-secret-123")
+    private let body = OpaqueChangePasswordFinishIn(
+        ceremony_id: "change-1", ke3: "AA", cred_version: 1, opaque_record: "AA", wrapped_user_keys: "AA")
 
     override func setUp() {
         AuthStubURLProtocol.reset()
@@ -33,7 +34,7 @@ final class ChangePasswordTests: XCTestCase {
         RecoveryURLProtocol.reset()
     }
 
-    /// What `/auth/change-password` answers once the password has changed: a pair minted with the
+    /// What the change answers once the password has changed: a pair minted with the
     /// bumped `token_version`.
     private static let changedPair = AuthStubURLProtocol.Reply(
         status: 200, contentType: "application/json",
@@ -42,11 +43,11 @@ final class ChangePasswordTests: XCTestCase {
 
     func testChangePasswordReturnsThePairTheServerMinted() async throws {
         AuthStubURLProtocol.respond { request in
-            if request.url?.path.hasSuffix("/auth/change-password") == true { return Self.changedPair }
+            if request.url?.path.hasSuffix(CHANGE_PASSWORD_PATH) == true { return Self.changedPair }
             return .init(status: 404, contentType: "application/json", body: #"{"detail":"Not Found"}"#)
         }
 
-        let pair = try await api.changePassword(body)
+        let pair = try await api.opaqueChangePasswordFinish(body)
 
         XCTAssertEqual(TokenPair(access_token: "pw-access", refresh_token: "pw-refresh", token_type: "bearer"), pair)
         let sent = AuthStubURLProtocol.requests
@@ -69,12 +70,12 @@ final class ChangePasswordTests: XCTestCase {
             return .init(status: 401, contentType: "application/json", body: #"{"detail":"token expired"}"#)
         }
 
-        let pair = try await api.changePassword(body)
+        let pair = try await api.opaqueChangePasswordFinish(body)
 
         XCTAssertEqual("pw-access", pair.access_token)
         XCTAssertEqual("pw-refresh", pair.refresh_token)
         XCTAssertEqual(1, AuthStubURLProtocol.count(pathSuffix: "/auth/refresh"))
-        XCTAssertEqual(2, AuthStubURLProtocol.count(pathSuffix: "/auth/change-password"))
+        XCTAssertEqual(2, AuthStubURLProtocol.count(pathSuffix: CHANGE_PASSWORD_PATH))
     }
 
     /// A wrong current password is DossierMD's JSON 403. It is not a session rejection: nothing
@@ -87,7 +88,7 @@ final class ChangePasswordTests: XCTestCase {
         }
 
         do {
-            _ = try await api.changePassword(body)
+            _ = try await api.opaqueChangePasswordFinish(body)
             XCTFail("expected an ApiError")
         } catch let error as ApiError {
             XCTAssertEqual(403, error.status)
@@ -99,29 +100,10 @@ final class ChangePasswordTests: XCTestCase {
         XCTAssertEqual(0, AuthStubURLProtocol.count(pathSuffix: "/auth/refresh"))
     }
 
-    /// A self-hosted server that predates the pair still answers 204, and it answers only AFTER it
-    /// has changed the password and revoked this phone's tokens. That must reach the caller as
-    /// neither a refusal (ApiError) nor an unknown outcome (URLError, DecodingError): a dialog that
-    /// reads it as either tells the user the change failed, or may have, when it did not. It
-    /// surfaces as its own error, so the caller can say "changed — sign in again with the new
-    /// password".
-    func testAServerThatPredatesThePairAnswers204AndTheCallSaysThePasswordChanged() async throws {
-        AuthStubURLProtocol.respond { _ in .init(status: 204, contentType: nil, body: "") }
-
-        do {
-            _ = try await api.changePassword(body)
-            XCTFail("expected PasswordChangedWithoutTokens")
-        } catch is PasswordChangedWithoutTokens {
-            // The password changed; only the pair is missing.
-        }
-    }
-
     /// A 2xx that is not the pair did not come from DossierMD's change-password. A self-hosted
     /// reverse-proxy auth gate (oauth2-proxy, Authelia) whose cookie lapsed redirects the POST to
     /// its sign-in page, and URLSession follows it to a 200 HTML answer. The request never
-    /// reached DossierMD and the password is unchanged, so this must NOT surface as
-    /// `PasswordChangedWithoutTokens`: "changed — sign in again with the new password" would send
-    /// the user to sign out and then fail to sign in with a password that never took. It stays the
+    /// reached DossierMD and the password is unchanged, so it stays the
     /// DecodingError it is, which the caller treats as an unknown outcome, like a dropped connection.
     func testAnHtml200FromAProxyIsNotReadAsAPasswordChange() async throws {
         AuthStubURLProtocol.respond { _ in
@@ -129,10 +111,8 @@ final class ChangePasswordTests: XCTestCase {
         }
 
         do {
-            _ = try await api.changePassword(body)
+            _ = try await api.opaqueChangePasswordFinish(body)
             XCTFail("expected a DecodingError")
-        } catch is PasswordChangedWithoutTokens {
-            XCTFail("an HTML page is not DossierMD saying the password changed")
         } catch is DecodingError {
             // Outcome unknown.
         }
@@ -154,7 +134,7 @@ final class ChangePasswordTests: XCTestCase {
     private static let changed = #"{"access_token":"pw-access","refresh_token":"pw-refresh","token_type":"bearer"}"#
     private static let revoked = #"{"detail":{"code":"revoked","message":"Please sign in again."}}"#
 
-    func testPolicyRefusalKeepsTheSessionVaultQueueAndOriginalTokens() async throws {
+    func testARefusalKeepsTheSessionVaultQueueAndOriginalTokens() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let key = SymmetricKey(size: .bits256)
@@ -167,17 +147,14 @@ final class ChangePasswordTests: XCTestCase {
         tokens.setSessionRejectionHandler { log.append($0) }
         let queue = try XCTUnwrap(repo.offlineQueue())
         let generation = try XCTUnwrap(tokens.refreshOwner()).generation
-        try await queue.enqueue(.init(idempotencyKey: "policy-queued", kind: "measurement", familyId: "family-1",
+        try await queue.enqueue(.init(idempotencyKey: "queued", kind: "measurement", familyId: "family-1",
                                       pathSuffix: "measurements", bodyJson: "{}", capturedAtEpochMs: 1_788_851_100_000))
-        RecoveryURLProtocol.route("/auth/change-password", .init(status: 422,
-            body: #"{"detail":{"code":"password_contains_context","field":"new_password","message":"untrusted"}}"#))
+        RecoveryURLProtocol.route(CHANGE_PASSWORD_PATH, .init(status: 400, body: #"{"detail":"current password is incorrect"}"#))
         do {
-            try await repo.changePassword(body)
-            XCTFail("expected a policy refusal")
+            try await repo.changePasswordForTest()
+            XCTFail("expected a refusal")
         } catch let error as ApiError {
-            XCTAssertEqual(422, error.status)
-            XCTAssertEqual(AuthMessages.PASSWORD_PREDICTABLE_MESSAGE, changePasswordFailureMessage(error))
-            XCTAssertEqual("new_password", AuthMessages.passwordPolicyError(error)?.field)
+            XCTAssertEqual(400, error.status)
         }
         XCTAssertEqual("old-access", tokens.accessToken())
         XCTAssertEqual("old-refresh", tokens.refreshToken())
@@ -188,7 +165,7 @@ final class ChangePasswordTests: XCTestCase {
         XCTAssertEqual("family-1", vault.activeScope()?.family)
         XCTAssertEqual("[]", vault.read("user-1", "family-1", VaultDatasets.MEMBERS)?.json)
         let queued = await queue.snapshot()
-        XCTAssertEqual(["policy-queued"], queued.map { $0.idempotencyKey })
+        XCTAssertEqual(["queued"], queued.map { $0.idempotencyKey })
     }
 
     /// The strict-mode change answers with a replacement pair too. Saving it as a new sign-in turned
@@ -217,12 +194,12 @@ final class ChangePasswordTests: XCTestCase {
     private func raceARequestAgainstTheChange(
         _ repo: DossierMDRepository, _ answer: RecoveryResponseGate, whileOpen: () -> Void = {}
     ) async throws -> (Task<Void, Error>, Error?) {
-        let change = Task { try await repo.changePassword(body) }
+        let change = Task { try await repo.changePasswordForTest() }
         let end = Date().addingTimeInterval(5)
-        while RecoveryURLProtocol.count("/auth/change-password") == 0, Date() < end {
+        while RecoveryURLProtocol.count(CHANGE_PASSWORD_PATH) == 0, Date() < end {
             try await Task.sleep(nanoseconds: 10_000_000)
         }
-        XCTAssertEqual(1, RecoveryURLProtocol.count("/auth/change-password"))
+        XCTAssertEqual(1, RecoveryURLProtocol.count(CHANGE_PASSWORD_PATH))
         var failure: Error?
         do { _ = try await repo.api.notifications("family-1") } catch { failure = error }
         whileOpen()
@@ -239,7 +216,7 @@ final class ChangePasswordTests: XCTestCase {
     func testARefusedRefreshDuringAPasswordChangeDoesNotSignOut() async throws {
         let (repo, log) = repository()
         let answer = RecoveryResponseGate()
-        RecoveryURLProtocol.route("/auth/change-password", .init(body: Self.changed, gate: answer))
+        RecoveryURLProtocol.route(CHANGE_PASSWORD_PATH, .init(body: Self.changed, gate: answer))
         RecoveryURLProtocol.route("/notifications", .init(status: 401, body: #"{"detail":"token revoked"}"#))
         RecoveryURLProtocol.route("/auth/refresh", .init(status: 401, body: Self.revoked))
 
@@ -258,7 +235,7 @@ final class ChangePasswordTests: XCTestCase {
     func testARefusedRefreshDuringAFailedPasswordChangeStillSignsOut() async throws {
         let (repo, log) = repository()
         let answer = RecoveryResponseGate()
-        RecoveryURLProtocol.route("/auth/change-password", .init(
+        RecoveryURLProtocol.route(CHANGE_PASSWORD_PATH, .init(
             status: 403, body: #"{"detail":"current password is incorrect"}"#, gate: answer
         ))
         RecoveryURLProtocol.route("/notifications", .init(status: 401, body: #"{"detail":"token revoked"}"#))
@@ -283,7 +260,7 @@ final class ChangePasswordTests: XCTestCase {
     func testARefreshPublishedMidChangeDoesNotDropThePair() async throws {
         let (repo, log) = repository()
         let answer = RecoveryResponseGate()
-        RecoveryURLProtocol.route("/auth/change-password", .init(body: Self.changed, gate: answer))
+        RecoveryURLProtocol.route(CHANGE_PASSWORD_PATH, .init(body: Self.changed, gate: answer))
         RecoveryURLProtocol.route("/notifications",
             .init(status: 401, body: #"{"detail":"token expired"}"#), .init(body: "[]"))
         RecoveryURLProtocol.route("/auth/refresh", .init(
@@ -307,50 +284,36 @@ final class ChangePasswordTests: XCTestCase {
     /// unsent queue. The second now waits for the first to end. Twin: Android `changePasswordLock`.
     func testASecondChangeWaitsForTheFirstToEnd() async throws {
         let (repo, log) = repository()
-        RecoveryURLProtocol.route("/auth/change-password",
+        RecoveryURLProtocol.route(CHANGE_PASSWORD_PATH,
             .init(body: Self.changed, delay: 0.5), .init(body: Self.changed, delay: 0.5))
 
-        let first = Task { try await repo.changePassword(body) }
+        let first = Task { try await repo.changePasswordForTest() }
         let end = Date().addingTimeInterval(5)
-        while RecoveryURLProtocol.count("/auth/change-password") == 0, Date() < end {
+        while RecoveryURLProtocol.count(CHANGE_PASSWORD_PATH) == 0, Date() < end {
             try await Task.sleep(nanoseconds: 10_000_000)
         }
-        let second = Task { try await repo.changePassword(body) }
+        let second = Task { try await repo.changePasswordForTest() }
         try await Task.sleep(nanoseconds: 200_000_000)
-        XCTAssertEqual(1, RecoveryURLProtocol.count("/auth/change-password"),
+        XCTAssertEqual(1, RecoveryURLProtocol.count(CHANGE_PASSWORD_PATH),
                        "the second change went out while the first was still open")
 
         try await first.value
         try await second.value
-        XCTAssertEqual(2, RecoveryURLProtocol.count("/auth/change-password"))
+        XCTAssertEqual(2, RecoveryURLProtocol.count(CHANGE_PASSWORD_PATH))
         XCTAssertEqual([], log.refusals)
         XCTAssertEqual("pw-refresh", tokens.refreshToken())
-    }
-
-    /// An older server's 204 reaches the dialog as "changed, sign in again", through the repository.
-    func testAnOldServers204SaysThePasswordChanged() async throws {
-        let (repo, _) = repository()
-        RecoveryURLProtocol.route("/auth/change-password", .init(status: 204, contentType: nil, body: ""))
-
-        do {
-            try await repo.changePassword(body)
-            XCTFail("expected PasswordChangedWithoutTokens")
-        } catch {
-            XCTAssertTrue(error is PasswordChangedWithoutTokens, "\(error)")
-            XCTAssertEqual("Your password was changed. Sign in again with your new password.", changePasswordFailureMessage(error))
-        }
     }
 
     /// The change is bounded (a form write): a stalled answer gives up, as a transport failure, which the
     /// dialog reports as an unknown outcome, never as a wrong current password.
     func testAStalledChangeIsAnUnknownOutcome() async throws {
         let (repo, _) = repository()
-        RecoveryURLProtocol.route("/auth/change-password", .init(body: Self.changed, delay: 10))
+        RecoveryURLProtocol.route(CHANGE_PASSWORD_PATH, .init(body: Self.changed, delay: 10))
         RecoveryURLProtocol.route("/auth/refresh", .init(failure: .notConnectedToInternet))
         let started = Date()
 
         do {
-            try await repo.changePassword(body, deadline: 0.3)
+            try await repo.changePasswordForTest(deadline: 0.3)
             XCTFail("expected a timeout")
         } catch let error as URLError {
             XCTAssertEqual(.timedOut, error.code)

@@ -213,7 +213,7 @@ final class ApiKeysCreateTests: XCTestCase {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [AuthStubURLProtocol.self]
         let api = ApiService(tokens: tokens, session: URLSession(configuration: config), baseURL: { URL(string: "http://localhost/")! })
-        _ = try await api.createApiToken(ApiTokenCreate(name: "Home dashboard", current_password: "current-password", family_id: "active-family", totp_code: "abcd-1234"))
+        _ = try await api.provingPasswords().createApiToken(ApiTokenCreate(name: "Home dashboard", current_password: "current-password", family_id: "active-family", totp_code: "abcd-1234"))
         let sent = try XCTUnwrap(AuthStubURLProtocol.requests.last)
         XCTAssertEqual("POST", sent.httpMethod)
         XCTAssertEqual("/me/api-tokens", sent.url?.path)
@@ -221,7 +221,8 @@ final class ApiKeysCreateTests: XCTestCase {
         XCTAssertEqual(OfflinePolicy.formWriteDeadline, sent.timeoutInterval)
         let data = try bodyData(sent)
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        XCTAssertEqual("current-password", body["current_password"] as? String)
+        XCTAssertEqual("", body["current_password"] as? String, "the password never leaves the device")
+        XCTAssertEqual("reauth-1", body["opaque_ceremony_id"] as? String)
         XCTAssertEqual("abcd-1234", body["totp_code"] as? String)
         XCTAssertEqual("active-family", body["family_id"] as? String)
         XCTAssertEqual("90d", body["expires_in"] as? String)
@@ -240,7 +241,7 @@ final class ApiKeysCreateTests: XCTestCase {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [AuthStubURLProtocol.self]
         let api = ApiService(tokens: tokens, session: URLSession(configuration: config), baseURL: { URL(string: "http://localhost/")! })
-        _ = try await api.createApiToken(ApiTokenCreate(name: "Dashboard", current_password: "password", expires_in: nil))
+        _ = try await api.provingPasswords().createApiToken(ApiTokenCreate(name: "Dashboard", current_password: "password", expires_in: nil))
         let sent = try XCTUnwrap(AuthStubURLProtocol.requests.last)
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: bodyData(sent)) as? [String: Any])
         XCTAssertTrue(body.keys.contains("expires_in"))

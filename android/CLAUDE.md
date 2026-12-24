@@ -605,8 +605,7 @@ twins. Read `data/TokenStore.kt` before changing any of it.
   (`beginChange`, through `sendChange`): while it is unsettled (`pendingChange`), a refused refresh signs
   nobody out, and every refresh after the fence closes carries the ID, also after a restart. The
   answer brings the session the change issued or rules the change out (`PasswordNotChanged`).
-  Pinned by `PasswordChangeLostAnswerTest`. A 204 with no tokens is `PasswordChangedWithoutTokens`,
-  never an offline error.
+  Pinned by `PasswordChangeLostAnswerTest`.
 - **Every `mm_session` edit goes through `TokenStore.editPrefs` (on `Dispatchers.IO`), never a
   bare `context.dataStore.edit`.** DataStore runs an edit's transform in the caller's context and
   serialises a store's edits, so a Main-launched pref write queued ahead of an IO edit held under
@@ -712,8 +711,8 @@ Twins: `app/services/client_signal.py` ↔ web `lib/clientSignal.ts` ↔ `data/C
   process restart asks the server again. It is also raised by the start check
   (`MainViewModel.checkClientPolicy`, run from `AppRoot`'s process `ON_START`: public
   `GET /client-policy`, no bearer, 4 s, any failure does nothing) and by an unknown `tno_mode`
-  (`requireKnownTnoMode` in `repo.checkServerPin` / `opaqueRegister`: anything but "compat" /
-  "enforce" refuses the ceremony with `SERVER_NEEDS_NEWER_APP` before a credential is sent).
+  (`requireKnownTnoMode` in `repo.checkServerPin` / `opaqueRegister`: anything but "enforce"
+  refuses the ceremony with `SERVER_NEEDS_NEWER_APP` before a credential is sent).
 - **`UpdateRequiredScreen`** (`ui/UpdateRequiredScreen.kt`) is the one canonical screen.
   `AppRootContent` shows it INSTEAD of the lock screen, sign-in and the shell while the state is
   set. It opens this app's own Play listing and re-reads the policy ("Check again"); it never signs

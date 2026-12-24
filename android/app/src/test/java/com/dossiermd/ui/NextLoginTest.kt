@@ -190,14 +190,12 @@ class NextLoginTest {
 
     @Test fun aSecondStepStillReachesTheUnlockAfterItsSaveClearedTheKeys() = runBlocking {
         var asked = false
-        var marked = false
         val raw = repo.rawApi
         repo.rebindApi(object : ApiService by raw {
             override suspend fun passkeyFactorComplete(body: PasskeyFactorCompleteRequest) = TokenPair("access", "refresh")
 
             override suspend fun vaultKeys(): VaultKeysOut {
                 asked = true
-                marked = repo.zeroKnowledgeAccount()
                 throw java.net.ConnectException("cut off")
             }
         })
@@ -206,7 +204,6 @@ class NextLoginTest {
         val failure = runCatching { repo.passkeyFactorComplete("challenge", "handle", "{}") }.exceptionOrNull()
 
         assertTrue("$failure", asked)
-        assertTrue("a session was saved before its password was marked never to be sent", marked)
         assertTrue("$failure", com.dossiermd.data.offline.OfflinePolicy.isUnreachable(failure!!))
         assertFalse(tokens.hasSession())
     }
@@ -330,16 +327,12 @@ class NextLoginTest {
             VaultCustody.cacheEpoch(epoch, dateHeader = "Sun, 06 Nov 1994 08:49:37 GMT")
             assertEquals(-900L, VaultCustody.currentClockSkewSecForTest())
 
-            VaultCustody.markZeroKnowledgeAccount(tokens.appContext)
-
             tokens.save(TokenPair("next-access", "next-refresh"))
 
-            assertTrue(VaultCustody.isZeroKnowledgeAccount(tokens.appContext))
             assertEquals(epoch, VaultCustody.currentEpochForTest())
             assertEquals(-900L, VaultCustody.currentClockSkewSecForTest())
             tokens.clear()
             assertEquals(0L, VaultCustody.currentClockSkewSecForTest())
-            assertFalse(VaultCustody.isZeroKnowledgeAccount(tokens.appContext))
         } finally {
             VaultCustody.resetPinsForTest()
         }

@@ -337,9 +337,9 @@ final class UpdateRequiredTests: XCTestCase {
         state.reset()
         defer { fixture.tearDown(); RecoveryURLProtocol.reset(); state.reset() }
         // The stub server's own (verifying) epoch, with only the mode changed.
-        let known = #""tno_mode":"compat""#
+        let known = #""tno_mode":"enforce""#
         XCTAssertTrue(OpaqueLoginStub.vaultEpochBody.contains("," + known))
-        for mode in [#""tno_mode":"strict""#, #""tno_mode":"ENFORCE""#, #""tno_mode":"""#, #""tno_mode":null"#, nil] {
+        for mode in [#""tno_mode":"compat""#, #""tno_mode":"strict""#, #""tno_mode":"ENFORCE""#, #""tno_mode":"""#, #""tno_mode":null"#, nil] {
             let body = OpaqueLoginStub.vaultEpochBody.replacingOccurrences(
                 of: mode == nil ? "," + known : known, with: mode ?? "")
             state.reset()
@@ -353,17 +353,13 @@ final class UpdateRequiredTests: XCTestCase {
             try await waitUntil(timeout: 5) { state.required }
         }
         XCTAssertEqual(RecoveryURLProtocol.count("/auth/opaque/login/start"), 0, "no credential was sent")
-        // "compat" and "enforce" are not refused for their mode.
-        for mode in [known, #""tno_mode":"enforce""#] {
-            state.reset()
-            RecoveryURLProtocol.route("/auth/vault-epoch", .init(
-                body: OpaqueLoginStub.vaultEpochBody.replacingOccurrences(of: known, with: mode)))
-            do { _ = try await fixture.repository.checkServerKeyPin() }
-            catch { XCTAssertFalse(error is ServerNeedsNewerAppError, "\(error)") }
-            try await Task.sleep(nanoseconds: 100_000_000)
-            XCTAssertFalse(state.required, mode)
-        }
-        XCTAssertNoThrow(try requireKnownTnoMode("compat"))
+        // "enforce" is not refused for its mode.
+        state.reset()
+        RecoveryURLProtocol.route("/auth/vault-epoch", .init(body: OpaqueLoginStub.vaultEpochBody))
+        do { _ = try await fixture.repository.checkServerKeyPin() }
+        catch { XCTAssertFalse(error is ServerNeedsNewerAppError, "\(error)") }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertFalse(state.required)
         XCTAssertNoThrow(try requireKnownTnoMode("enforce"))
     }
 }

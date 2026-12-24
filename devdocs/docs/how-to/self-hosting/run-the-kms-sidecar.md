@@ -16,8 +16,7 @@ The key service refuses to wrap or unwrap any family's data key. It still
 wraps the server's own secrets (authenticator-app secrets, Email in address tokens, connector
 credentials), takes part in every sign-in, and issues the short-lived keys that
 [zero-standing-key families'](../../explanation/security/encryption-model.md#zero-standing-key-families)
-apps and background jobs seal family keys to. With `compat` it also wraps and unwraps each legacy
-family's data key.
+apps and background jobs seal family keys to.
 
 Docker Compose already runs this setup. This guide checks that it is in place, gives the key
 service real tokens for production, and shows the other backends.

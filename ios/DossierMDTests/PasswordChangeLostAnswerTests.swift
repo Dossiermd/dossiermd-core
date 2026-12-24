@@ -32,7 +32,7 @@ final class PasswordChangeLostAnswerTests: XCTestCase {
         func answer(_ request: URLRequest) -> Reply {
             let path = request.url?.path ?? ""
             let id = PasswordChangeLostAnswerTests.changeId(request)
-            if ["/auth/change-password", "/auth/2fa/enable", "/auth/2fa/disable", "/auth/strict-tno"].contains(where: { path.hasSuffix($0) }) {
+            if [CHANGE_PASSWORD_PATH, "/auth/2fa/enable", "/auth/2fa/disable", "/auth/strict-tno"].contains(where: { path.hasSuffix($0) }) {
                 return locked { () -> (String?) -> Reply in changes.append(id); return change }(id)
             }
             if path.hasSuffix("/auth/refresh") {
@@ -75,7 +75,6 @@ final class PasswordChangeLostAnswerTests: XCTestCase {
     private var repo: DossierMDRepository!
     private var server: Server!
     private var directory: URL!
-    private let body = ChangePasswordRequest(current_password: "the-current-one", new_password: "a-new-password-123")
 
     override func setUp() async throws {
         AuthStubURLProtocol.reset()
@@ -106,12 +105,12 @@ final class PasswordChangeLostAnswerTests: XCTestCase {
     private func repository(_ tokens: TokenStore, _ vault: OfflineVault? = nil) -> DossierMDRepository {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [AuthStubURLProtocol.self]
-        let api = ApiService(tokens: tokens, session: URLSession(configuration: config))
+        let api = ApiService(tokens: tokens, session: URLSession(configuration: config)).provingPasswords()
         return DossierMDRepository(api: api, tokens: tokens, vault: vault)
     }
 
     private func change() async -> Error? {
-        do { try await repo.changePassword(body); return nil } catch { return error }
+        do { try await repo.changePasswordForTest(); return nil } catch { return error }
     }
 
     private func assertNothingLost(line: UInt = #line) async throws {
@@ -412,7 +411,7 @@ final class PasswordChangeLostAnswerTests: XCTestCase {
         let other = repository(failing)
         failWrites.set()
         do {
-            try await other.changePassword(body)
+            try await other.changePasswordForTest()
             XCTFail("expected a storage failure")
         } catch { XCTAssertTrue(error is CredentialStorageError, "\(error)") }
         XCTAssertEqual([], server.changeIds)

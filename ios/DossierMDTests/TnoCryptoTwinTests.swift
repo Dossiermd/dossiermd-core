@@ -1384,12 +1384,12 @@ final class TnoCryptoTwinTests: XCTestCase {
         XCTAssertNil(VaultCustody.consumePendingTwofaMuk(challenge: "challenge-1", now: 1_299), "the key was handed out twice")
     }
 
-    /// Once a session was opened by the OPAQUE protocol the app never sends the account
+    /// The app never sends the account
     /// password: a re-auth body's password becomes the proof on this device
-    /// (`OpaqueAccount`), a wrong one is the server's own 400 and nothing protected is sent, and the
-    /// legacy password and email changes are never sent. A legacy session still sends its form.
+    /// (`OpaqueAccount`), a wrong one is the server's own 400 and nothing protected is sent, and an
+    /// email change that still carries the password is never sent.
     /// TWIN: Android OpaquePasswordProofTest.kt (which also runs the exchange end to end).
-    func testAZeroKnowledgeSessionNeverSendsTheAccountPassword() async throws {
+    func testTheAccountPasswordIsNeverSent() async throws {
         defer {
             VaultCustody.clearAll()
             VaultCustody.resetPinsForTest()
@@ -1408,13 +1408,6 @@ final class TnoCryptoTwinTests: XCTestCase {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [TnoStubURLProtocol.self]
         let api = ApiService(tokens: tokens, session: URLSession(configuration: config), baseURL: { baseUrl })
-        TnoStubURLProtocol.handler = { _ in (409, "application/json", Data(#"{"detail":{"code":"opaque_required","message":"x"}}"#.utf8)) }
-
-        // Legacy session: today's behaviour, the form's request goes out.
-        _ = try? await api.changePassword(ChangePasswordRequest(current_password: secret, new_password: "next-password-123"))
-        XCTAssertEqual(TnoStubURLProtocol.captured.map(\.path), ["/auth/change-password"])
-
-        // Zero-knowledge session.
         func server(secretKey: Bool) {
             TnoStubURLProtocol.reset()
             TnoStubURLProtocol.handler = { request in
@@ -1432,7 +1425,6 @@ final class TnoCryptoTwinTests: XCTestCase {
                 }
             }
         }
-        VaultCustody.markZeroKnowledgeSession()
         func assertWrongPassword(_ name: String, _ send: () async throws -> Void) async {
             server(secretKey: false)
             do {
@@ -1468,10 +1460,6 @@ final class TnoCryptoTwinTests: XCTestCase {
             }
             XCTAssertTrue(TnoStubURLProtocol.captured.allSatisfy { !$0.bodyText.contains(secret) }, name)
         }
-        await assertRefused("change password", OpaqueAccount.passwordChangeNotPrepared) {
-            _ = try await api.changePassword(ChangePasswordRequest(current_password: secret, new_password: "next-password-123"))
-        }
-        XCTAssertTrue(TnoStubURLProtocol.captured.isEmpty)
         await assertRefused("change email", OpaqueAccount.emailChangeNotPrepared) {
             _ = try await api.changeEmail(ChangeEmailRequest(new_email: "new@example.test", current_password: secret))
         }
@@ -1485,10 +1473,6 @@ final class TnoCryptoTwinTests: XCTestCase {
         server(secretKey: false)
         _ = try? await api.stepUp(StepUpRequest(family_id: fid, passkey_handle: "handle-1", credential: [:]))
         XCTAssertEqual(TnoStubURLProtocol.captured.map(\.path), ["/auth/step-up"])
-
-        // Signing out ends it: the marker is per session.
-        VaultCustody.clearAll()
-        XCTAssertFalse(VaultCustody.isZeroKnowledgeSession())
     }
 
     /// The proof takes the password's place: sent empty, or left out where the schema refuses an
@@ -2378,9 +2362,6 @@ final class TnoCryptoTwinTests: XCTestCase {
         let wrongCode = signUpFailure(refusal(400, #"{"detail":{"code":"code_invalid","message":"x"}}"#), atCodeStep: true)
         XCTAssertFalse(wrongCode.restart)
         XCTAssertNotNil(wrongCode.message)
-        let replaced = signUpFailure(refusal(400, #"{"detail":{"code":"password_mismatch","message":"x"}}"#), atCodeStep: true)
-        XCTAssertEqual(replaced.message, SIGNUP_REPLACED)
-        XCTAssertTrue(replaced.restart)
         let spent = signUpFailure(refusal(400, #"{"detail":{"code":"signup_unavailable","message":"Start again."}}"#), atCodeStep: true)
         XCTAssertEqual(spent.message, "Start again.")
         XCTAssertTrue(spent.restart)

@@ -9,6 +9,7 @@ import XCTest
 /// Prerequisites (the owner's Apple run against a DISPOSABLE, non-production API; never CI or
 /// production): pass to the test runner, with the `TEST_RUNNER_` prefix xcodebuild strips,
 /// `DOCTOR_SHARING_TEST_API_URL`, `DOCTOR_SHARING_TEST_EMAIL`, `DOCTOR_SHARING_TEST_PASSWORD` (a fictional account),
+/// `DOCTOR_SHARING_TEST_ACCESS_TOKEN` (that account's session, to count what it holds: a sign-in needs the app's own cryptography),
 /// `DOCTOR_SHARING_TEST_PERSON_NAME`, `DOCTOR_SHARING_TEST_CONDITION_TITLE` (Condition A — the fixture also holds an
 /// unrelated condition and one document linked to each) and `DOCTOR_SHARING_TEST_HUB_TITLE` (a hub holding the
 /// note HUB_ONLY_INCLUDED, saved default window 90D). Setup FAILS when any is absent — this suite is
@@ -36,7 +37,7 @@ final class DoctorSharingTests: XCTestCase {
         let server = try XCTUnwrap(FocusNavigationAccessibilityTests.testServer(raw),
                                    "DOCTOR_SHARING_TEST_API_URL must be a non-production https API URL, or http://localhost:7400/")
         api = try XCTUnwrap(URL(string: server))
-        accessToken = try signInToApi()
+        accessToken = try XCTUnwrap(env["DOCTOR_SHARING_TEST_ACCESS_TOKEN"], "DOCTOR_SHARING_TEST_ACCESS_TOKEN")
         app = XCUIApplication()
         app.launchArguments += FocusNavigationAccessibilityTests.serverArguments(server)
         app.launch()
@@ -61,15 +62,6 @@ final class DoctorSharingTests: XCTestCase {
     }
 
     // MARK: the account's own authorized inventory (before/after every journey)
-
-    private func signInToApi() throws -> String {
-        var request = URLRequest(url: api.appendingPathComponent("auth/login"))
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: ["email": email, "password": password, "transport": "native"])
-        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: try fetch(request)) as? [String: Any])
-        return try XCTUnwrap(object["access_token"] as? String)
-    }
 
     private func fetch(_ request: URLRequest) throws -> Data {
         var result: Result<Data, Error>?

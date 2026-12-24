@@ -3,16 +3,8 @@ import XCTest
 
 // TWIN: Android data/OwnerAdmissionModelsTest.kt; no proof is required by old request shapes.
 final class OwnerAdmissionModelsTests: XCTestCase {
-    func testLegacyLoginOmitsOwnerProof() throws {
-        let old = try JSONDecoder().decode(LoginRequest.self, from: Data(#"{"email":"owner@example.com","password":"password"}"#.utf8))
-        XCTAssertNil(old.attempt_grant)
-        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as? [String: Any])
-        XCTAssertNil(body["preauth_nonce"])
-        XCTAssertNil(body["attempt_grant"])
-    }
-
     func testOwnerLoginAndResetEvidenceHaveSeparateFields() throws {
-        let login = LoginRequest(email: "owner@example.com", password: "password", preauth_nonce: "nonce", attempt_grant: "grant")
+        let login = OpaqueLoginStartIn(email: "owner@example.com", ke1: "ke1", preauth_nonce: "nonce", attempt_grant: "grant")
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(login)) as? [String: Any])
         XCTAssertEqual(body["preauth_nonce"] as? String, "nonce")
         XCTAssertEqual(body["attempt_grant"] as? String, "grant")

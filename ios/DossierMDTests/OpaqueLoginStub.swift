@@ -96,7 +96,7 @@ enum OpaqueLoginStub {
 
     /// `GET /auth/vault-epoch`.
     static var vaultEpochBody: String {
-        #"{"epoch":\#(epoch),"pub_recovery":null,"recovery_escrow_enabled":false,"tno_mode":"compat"}"#
+        #"{"epoch":\#(epoch),"pub_recovery":null,"recovery_escrow_enabled":false,"tno_mode":"enforce"}"#
     }
 
     /// `POST /auth/opaque/login/start`: the recorded KE2.

@@ -200,6 +200,25 @@ def _kept(answer: httpx.Response) -> dict[str, str]:
     return {k: v for k, v in answer.headers.items() if k != "content-length"}
 
 
+def open_families_on_the_server(setattr: Any = setattr) -> None:
+    """Treat every family of this test like the public demo's: the server can open it with no
+    device present. For what only the demo's families can still do without a request."""
+    from app.security import boundary
+
+    real_check = boundary._is_demo_only_family
+    real_bundle = boundary.deterministic_demo_vault_bundle
+
+    async def is_demo(session: Any, family_id: uuid.UUID) -> bool:
+        return family_id in _family_devices or await real_check(session, family_id)
+
+    def bundle(family_id: uuid.UUID, *, key_epoch: int = 1) -> Any:
+        device = _family_devices.get(family_id)
+        return device.bundle(family_id) if device else real_bundle(family_id, key_epoch=key_epoch)
+
+    setattr(boundary, "_is_demo_only_family", is_demo)
+    setattr(boundary, "deterministic_demo_vault_bundle", bundle)
+
+
 def forget_devices() -> None:
     _family_devices.clear()
 

@@ -14,6 +14,7 @@ final class ErasureChoicesApiTests: XCTestCase {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [AuthStubURLProtocol.self]
         api = ApiService(tokens: tokens, session: URLSession(configuration: configuration), baseURL: { URL(string: "http://localhost/")! })
+        api.provingPasswords()
         repo = DossierMDRepository(api: api, rawApi: api, tokens: tokens)
     }
 
@@ -27,7 +28,7 @@ final class ErasureChoicesApiTests: XCTestCase {
         _ = try await api.createClaimGrant("family", "person", ClaimGrantCreate(claimant_user_id: "other", current_password: "secret", totp_code: "123456"))
         let created = try XCTUnwrap(AuthStubURLProtocol.requests.last)
         XCTAssertNil(created.url?.query)
-        XCTAssertEqual(try JSONSerialization.jsonObject(with: bodyData(created)) as? [String: String], ["claimant_user_id": "other", "current_password": "secret", "totp_code": "123456"])
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: bodyData(created)) as? [String: String], ["claimant_user_id": "other", "current_password": "", "opaque_ceremony_id": "reauth-1", "opaque_ke3": "AA", "totp_code": "123456"])
         AuthStubURLProtocol.respond { _ in .init(status: 200, contentType: "application/json", body: #"{"id":"person","display_name":"Alex","journal_visibility":"private"}"#) }
         _ = try await api.claimSelf("family", "person", ClaimSelfRequest(grant_token: "one-use"))
         let claimed = try XCTUnwrap(AuthStubURLProtocol.requests.last)
@@ -58,7 +59,7 @@ final class ErasureChoicesApiTests: XCTestCase {
     func testLeaveAccepts202AndSendsAllExplicitChoices() async throws {
         AuthStubURLProtocol.respond { _ in .init(status: 202, contentType: "application/json", body:
             #"{"request_id":"request-1","copy_family_id":"copy-1","recovery_code":"SYNTHETIC PHRASE"}"#) }
-        let body = LeaveFamilyRequest(stays: "placeholder_hereditary", take_copy: true, new_owner_user_id: "user-2", password: "secret", totp_code: "123456")
+        var body = LeaveFamilyRequest(stays: "placeholder_hereditary", take_copy: true, new_owner_user_id: "user-2", password: "secret", totp_code: "123456")
         let result = try await api.leaveFamily("family-1", body)
         XCTAssertEqual(result.request_id, "request-1")
         XCTAssertEqual(result.copy_family_id, "copy-1")
@@ -67,6 +68,7 @@ final class ErasureChoicesApiTests: XCTestCase {
         XCTAssertEqual(request.httpMethod, "POST")
         XCTAssertEqual(request.url?.path, "/families/family-1/leave")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer access")
+        body.password = "" // the proof takes its place on the wire
         XCTAssertEqual(try JSONDecoder().decode(LeaveFamilyRequest.self, from: bodyData(request)), body)
     }
 
@@ -109,7 +111,7 @@ final class ErasureChoicesApiTests: XCTestCase {
             let body = try JSONDecoder().decode(MoveOutRequest.self, from: bodyData(request))
             XCTAssertEqual(body.retention, option.value)
             XCTAssertEqual(body.create_connection, false)
-            XCTAssertEqual(body.password, "pw") // re-auth on the wire
+            XCTAssertEqual(body.password, "") // the proof takes its place on the wire
             XCTAssertNil(body.passkey_handle)
             XCTAssertEqual(request.url?.path, "/families/family-1/members/member-1/move-out")
         }

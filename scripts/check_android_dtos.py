@@ -123,7 +123,7 @@ EXTENSION_DTOS = frozenset(
 # Tolerant phone DTOs that read more than one contract schema.
 _BRIDGE_CONTRACTS = {
     "TokenPair": ("NativeSessionOut",),
-    # /auth/login is a union; Android folds its members into one tolerant LoginResult.
+    # A finished sign-in is a union; Android folds its members into one tolerant LoginResult.
     "LoginResult": ("NativeSessionOut", "TwofaChallengeOut", "PasskeyFactorChallengeOut"),
 }
 

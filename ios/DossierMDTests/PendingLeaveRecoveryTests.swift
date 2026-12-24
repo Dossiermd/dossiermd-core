@@ -40,7 +40,7 @@ final class PendingLeaveRecoveryTests: XCTestCase {
 
     @MainActor private func accept(familyId: String = "family-1") async throws {
         RecoveryURLProtocol.route("/leave", .init(status: 202, body: #"{"request_id":"request-1","copy_family_id":"family-2","recovery_code":"SYNTHETIC TEST PHRASE"}"#))
-        let result = try await fixture.repository.api.leaveFamily(familyId, LeaveFamilyRequest(
+        let result = try await fixture.repository.api.provingPasswords().leaveFamily(familyId, LeaveFamilyRequest(
             stays: "nothing", take_copy: true, new_owner_user_id: "user-2", password: "secret", totp_code: nil
         ))
         vm.acceptedLeave = AcceptedLeave(userId: "user-1", familyId: familyId, familyName: "Family", result: result, onDismiss: {})

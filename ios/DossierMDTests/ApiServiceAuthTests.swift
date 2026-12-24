@@ -309,7 +309,7 @@ final class ApiServiceAuthTests: XCTestCase {
         }
 
         do {
-            _ = try await api.changeEmail(ChangeEmailRequest(new_email: "new@example.test", current_password: "secret"))
+            _ = try await api.changeEmail(ChangeEmailRequest(new_email: "new@example.test", current_password: ""))
             XCTFail("a null 202 must not be treated as a completed email change")
         } catch is DecodingError {
             // The dialog reports the error instead of signing out.
@@ -324,7 +324,7 @@ final class ApiServiceAuthTests: XCTestCase {
                 }
 
                 do {
-                    _ = try await api.changeEmail(ChangeEmailRequest(new_email: "new@example.test", current_password: "secret"))
+                    _ = try await api.changeEmail(ChangeEmailRequest(new_email: "new@example.test", current_password: ""))
                     XCTFail("expected a DecodingError for HTTP \(status) with body \(body)")
                 } catch is DecodingError {
                     // An unusable body never means the email change completed.
@@ -378,7 +378,7 @@ final class ApiServiceAuthTests: XCTestCase {
                 .init(status: status, contentType: "application/json", body: #"{"pending_email":"new@example.test","status":"verification_sent"}"#)
             }
 
-            let out = try await api.changeEmail(ChangeEmailRequest(new_email: "new@example.test", current_password: "secret"))
+            let out = try await api.changeEmail(ChangeEmailRequest(new_email: "new@example.test", current_password: ""))
 
             XCTAssertEqual("new@example.test", out?.pending_email)
             XCTAssertEqual("verification_sent", out?.status)
@@ -388,7 +388,7 @@ final class ApiServiceAuthTests: XCTestCase {
     func testChangeEmailReturnsNilForLegacy204() async throws {
         AuthStubURLProtocol.respond { _ in .init(status: 204, contentType: nil, body: "") }
 
-        let out = try await api.changeEmail(ChangeEmailRequest(new_email: "new@example.test", current_password: "secret"))
+        let out = try await api.changeEmail(ChangeEmailRequest(new_email: "new@example.test", current_password: ""))
 
         XCTAssertNil(out)
     }
@@ -709,7 +709,7 @@ extension ApiServiceAuthTests {
         for status in [400,428,429,503] {
             AuthStubURLProtocol.respond{_ in .init(status:status,contentType:"application/json",body:#"{"detail":{"code":"recent_auth_required","purpose":"bulk_egress","max_age_seconds":300}}"#)}
             let before=tokens.refreshOwner()?.generation
-            do {_ = try await api.stepUp(StepUpRequest(family_id:"family",current_password:"secret"));XCTFail()}
+            do {_ = try await api.provingPasswords().stepUp(StepUpRequest(family_id:"family",current_password:"secret"));XCTFail()}
             catch let error as ApiError {XCTAssertEqual(error.structuredDetail?["purpose"] as? String,"bulk_egress");XCTAssertFalse(OfflinePolicy.isApiRejection(error))}
             XCTAssertEqual(tokens.refreshOwner()?.generation,before)
             XCTAssertEqual(tokens.accessToken(),"old-access")
@@ -724,7 +724,7 @@ extension ApiServiceAuthTests {
             AuthStubURLProtocol.respond{_ in .init(status:status,contentType:"application/json",body:#"{"detail":"not found"}"#)}
             let owner=RecentAuthOwner(user_id:"user",family_id:"family",server_origin:"server",session_generation:tokens.refreshOwner()!.generation)
             let controller=RecentAuthController(getOwner:{owner},requestProof:{_ in
-                let response=try await self.api.stepUp(StepUpRequest(family_id:"family",current_password:"secret"))
+                let response=try await self.api.provingPasswords().stepUp(StepUpRequest(family_id:"family",current_password:"secret"))
                 return RecentAuthReceipt(token:response.step_up_token,expires_at:Double.greatestFiniteMagnitude,owner:owner)
             })
             do{try await controller.run(.backup("family")){_,_,_ in XCTFail("no bulk request")};XCTFail()}
@@ -735,7 +735,7 @@ extension ApiServiceAuthTests {
     }
     func testProof401IsNeverReplayedAutomatically() async throws {
         expireTheOldAccessToken(accepted:.init(status:200,contentType:"application/json",body:#"{"step_up_token":"unused","expires_at":"2099-01-01T00:00:00Z"}"#))
-        do{_ = try await api.stepUp(StepUpRequest(family_id:"family",current_password:"secret"));XCTFail()}catch{}
+        do{_ = try await api.provingPasswords().stepUp(StepUpRequest(family_id:"family",current_password:"secret"));XCTFail()}catch{}
         XCTAssertEqual(AuthStubURLProtocol.count(pathSuffix:"/auth/step-up"),1)
         XCTAssertEqual(AuthStubURLProtocol.count(pathSuffix:"/auth/refresh"),0)
     }

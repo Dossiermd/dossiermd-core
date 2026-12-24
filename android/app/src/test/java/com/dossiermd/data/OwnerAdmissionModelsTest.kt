@@ -8,16 +8,8 @@ import org.junit.Test
 class OwnerAdmissionModelsTest {
     private val gson = Gson()
 
-    @Test fun legacyLoginOmitsOwnerProof() {
-        val body = gson.toJsonTree(LoginRequest("owner@example.com", "password")).asJsonObject
-        assertFalse(body.has("preauth_nonce"))
-        assertFalse(body.has("attempt_grant"))
-        val old = gson.fromJson("""{"email":"owner@example.com","password":"password"}""", LoginRequest::class.java)
-        assertNull(old.attempt_grant)
-    }
-
     @Test fun ownerLoginAndResetEvidenceHaveSeparateFields() {
-        val body = gson.toJsonTree(LoginRequest("owner@example.com", "password", preauth_nonce = "nonce", attempt_grant = "grant")).asJsonObject
+        val body = gson.toJsonTree(OpaqueLoginStartIn("owner@example.com", "ke1", preauth_nonce = "nonce", attempt_grant = "grant")).asJsonObject
         assertEquals("nonce", body["preauth_nonce"].asString)
         assertEquals("grant", body["attempt_grant"].asString)
         val reset = gson.toJsonTree(RequestResetRequest("owner@example.com", prior_signin_code = "code")).asJsonObject

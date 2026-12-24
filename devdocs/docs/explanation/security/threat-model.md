@@ -23,7 +23,7 @@ The model covers the DossierMD software as you run it. Transport security (HTTPS
 | Family DEKs, legacy | `family_keys`, wrapped twice | the master key, and the recovery key |
 | Family keys, zero-standing-key | each member's copy wrapped to that login's key pair; one copy under the recovery key; standard keys in the 72-hour escrow, where it runs | the member's password, through OPAQUE; the recovery phrase; the escrow's seed and 72-hour wait |
 | Recovery phrases | with the people who saved them; never stored on the server, though the server sees one when it makes it (legacy families, a reissue) or when someone restores with it or checks a legacy family's phrase (a zero-standing-key family's phrase is checked on the device) | Argon2id; 144 bits of entropy for a phrase made on the device at sign-up, 256 bits for a BIP39 phrase the server makes |
-| Passwords | `users.password_hash` (legacy sign-in); an OPAQUE record, from which the password cannot be recovered without the server's OPRF key (OPAQUE sign-in) | Argon2id; the OPRF key, derived from the master key in the key service |
+| Passwords | an OPAQUE record, from which the password cannot be recovered without the server's OPRF key | the OPRF key, derived from the master key in the key service |
 | TOTP secrets, Email-in tokens and health-connector credentials | PostgreSQL, wrapped | the master key |
 | Share links and other capability tokens | PostgreSQL, as SHA-256 digests | the raw token is shown once and never stored |
 | The audit trail | PostgreSQL, optionally copied off the database | database access control; Object Lock on the copy |
@@ -136,7 +136,7 @@ Someone who obtains a copy of the PostgreSQL database, and nothing else, can rea
 
 - all Tier 0 columns: people's names and birth dates, login email addresses, record types and dates, measurement types and times, document file names and tags, which items are private (a zero-standing-key family stores people's names and file names encrypted, though not login display names) (see the [Data tier reference](../../reference/data-tiers.md#plaintext-tier-0-columns)),
 - the audit log's metadata, and IP addresses stored on device records and verified audit rows,
-- for legacy sign-in, Argon2id password hashes, against which they can try offline guesses. A guessed password lets them sign in to the live service if no second factor is set; it does not decrypt anything by itself. For OPAQUE sign-in the database holds a record that cannot be tested against a guess without the key service's OPRF key.
+- for each login, an OPAQUE record that cannot be tested against a guess without the key service's OPRF key.
 
 They cannot read:
 

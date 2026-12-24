@@ -55,7 +55,7 @@ final class ErasureApiTests: XCTestCase {
                 body: #"{"erased":true,"new_family_id":"family-2","request_id":"erasure-1"}"#
             )
         }
-        let response = try await api.eraseFamily(
+        let response = try await api.provingPasswords().eraseFamily(
             "family-1", FamilyEraseRequest(password: "password", totp_code: nil, confirm: "DELETE")
         )
 

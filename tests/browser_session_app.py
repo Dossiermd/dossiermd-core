@@ -99,12 +99,12 @@ def create_session_test_app():
     )
     from app.models.record import RecordType
     from app.security import tokens, totp
-    from app.security.boundary import provision_family_key
     from app.security.principal import Principal
     from app.services import browser_sessions, cost_admission, email, ratelimit
     from app.services import sessions as core
     from app.services.records import create_record
     from tests.browser_session_cases import BrowserCase, _assure_operator_chain
+    from tests.device_transport import open_families_on_the_server, provision_family_key
     from tests.edition import hosted_cases
     from tests.pg_races import assert_migrated
     from tests.session_cases import session_case
@@ -116,6 +116,8 @@ def create_session_test_app():
             return None
 
     email.get_email_sender = lambda: FixtureMail()
+    # The browser holds no family key here: these cases are about sessions, not key custody.
+    open_families_on_the_server()
     get_settings.cache_clear()
     settings = get_settings()
     clock = [NOW]

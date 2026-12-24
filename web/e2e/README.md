@@ -71,8 +71,7 @@ receiving-off requires zero.
 
 Every test registers its own fresh account through the API with the password-never-sent
 sign-up the web client runs (the OPAQUE ceremony and the device-held key bundle, built with the
-app's own `src/lib/vaultCustody.ts`; `/auth/register` answers `409 opaque_required` when
-`DM_TNO_MODE=enforce`), finishes the welcome wizard with `PATCH /me` (the way the app persists
+app's own `src/lib/vaultCustody.ts`), finishes the welcome wizard with `PATCH /me` (the way the app persists
 it), then signs in through the login page, answers the first-use "Verify server security keys"
 prompt ("Trust this server") and accepts the "Before you start" disclaimer there. Direct API
 calls go through `asUser`, which adds the vault grant (`X-Vault-Grant`) and re-sends once per

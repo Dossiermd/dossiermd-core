@@ -51,8 +51,7 @@ setting.
       `DM_RECOVERY_HSM_TOKEN`, `DM_RECOVERY_HSM_SEED` and real email are all set; if you turn it
       on, keep a copy of the seed offline and route `/recovery-hsm/public/` through your proxy.
 
-Under `enforce`, every family created is in the zero-standing-key custody mode: the server stores
-no key that opens it, and a family created earlier under `compat` cannot be opened. The settings
+Every family is in the zero-standing-key custody mode: the server stores no key that opens it. The settings
 are in the [configuration reference](../../reference/configuration.md#key-management) and the
 [recovery service sections](../../reference/configuration.md#72-hour-recovery-service); what the
 mode protects, and what it does not, is in [the encryption

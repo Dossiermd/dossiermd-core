@@ -55,7 +55,8 @@ final class SecurityHoldSessionTests: XCTestCase {
 
     func testEveryHeldRouteLeavesTheSessionVaultAndQueueAlone() async throws {
         let repo = fixture.repository
-        try await held { _ = try await repo.api.changeEmail(ChangeEmailRequest(new_email: "new@example.test", current_password: "pw")) }
+        repo.api.provingPasswords()
+        try await held { _ = try await repo.api.changeEmail(ChangeEmailRequest(new_email: "new@example.test", current_password: "")) }
         try await held { _ = try await repo.twofaSetup(TwoFASetupRequest(current_password: "pw")) }
         try await held { try await repo.twofaDisable(TwoFACodeRequest(code: "123456", current_password: "pw")) }
         // The recovery-code reissue: 2fa/enable on an account that already has TOTP.

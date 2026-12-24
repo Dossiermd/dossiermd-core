@@ -14,15 +14,17 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
 import com.dossiermd.data.AppGson
 import com.dossiermd.data.ApiService
-import com.dossiermd.data.ChangePasswordRequest
+import com.dossiermd.data.CHANGE_PASSWORD_PATH
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.Network
 import com.dossiermd.data.PinLock
 import com.dossiermd.data.TokenPair
 import com.dossiermd.data.TokenStore
+import com.dossiermd.data.changePasswordForTest
 import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.data.offline.OfflineVault
 import com.dossiermd.data.offline.VaultDatasets
+import com.dossiermd.data.prepareChanges
 import com.dossiermd.health.HealthConnectManager
 import com.google.gson.Gson
 import com.google.gson.JsonParser
@@ -108,7 +110,7 @@ class ChangePasswordSessionTest {
     @Test fun thePasswordChangesAnswerCarriesTheSessionOn() {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
-                "/auth/change-password" ->
+                "/$CHANGE_PASSWORD_PATH" ->
                     json(200, """{"access_token":"new-access","refresh_token":"new-refresh","token_type":"bearer"}""")
                 "/me" ->
                     if (request.getHeader("Authorization") == "Bearer new-access") {
@@ -134,7 +136,7 @@ class ChangePasswordSessionTest {
         com.dossiermd.data.NativeRefreshFixtures.observeRefusal(tokens) { rejected = true }
 
         runBlocking {
-            repo.changePassword(ChangePasswordRequest("the-current-one", "a-new-password-123"))
+            repo.changePasswordForTest()
             repo.api.me()
         }
 
@@ -153,14 +155,14 @@ class ChangePasswordSessionTest {
     /** The dialog is the caller: its Save publishes the pair before it closes. */
     @Test fun theDialogSavesThePairItWasGiven() {
         val fake = FakeApi().onMethod(
-            "auth/change-password",
+            CHANGE_PASSWORD_PATH,
             "POST",
             """{"access_token":"new-access","refresh_token":"new-refresh","token_type":"bearer"}""",
         ).also { api = it }
-        val repo = fake.repository()
+        val repo = fake.repository().prepareChanges()
         runBlocking { repo.tokens.save(TokenPair("old-access", "old-refresh")) }
         var dismissed = 0
-        compose.renderScreen { ChangePasswordDialog(repo) { dismissed++ } }
+        compose.renderScreen { ChangePasswordDialog(repo, me = testSession().me) { dismissed++ } }
 
         compose.onNodeWithText("Current password").performTextInput("the-current-one")
         compose.onNodeWithText("New password").performTextInput("a-new-password-123")
@@ -171,35 +173,13 @@ class ChangePasswordSessionTest {
         assertEquals("new-refresh", repo.tokens.refreshBlocking())
     }
 
-    /** A 204 changed the password but sent no tokens: the only way on is signing in again, and a
-     *  declined sign-out warning leaves the dialog there, never a form to send again. */
-    @Test fun aChangeWithoutTokensOffersOnlySigningInAgain() {
-        val fake = FakeApi().onMethod("auth/change-password", "POST", "", statusCode = 204).also { api = it }
-        val repo = fake.repository()
-        runBlocking { repo.tokens.save(TokenPair("old-access", "old-refresh")) }
-        var asked = 0
-        var dismissed = 0
-        compose.renderScreen { ChangePasswordDialog(repo, onSignInAgain = { asked++ }) { dismissed++ } }
-
-        compose.onNodeWithText("Current password").performTextInput("the-current-one")
-        compose.onNodeWithText("New password").performTextInput("a-new-password-123")
-        compose.onNodeWithText("Save").performClick()
-        compose.waitUntil(10_000) { asked == 1 }
-
-        compose.awaitText(PASSWORD_CHANGED_SIGN_IN_AGAIN)
-        compose.onNodeWithText("Save").assertDoesNotExist()
-        compose.onNodeWithText("Cancel").assertDoesNotExist()
-        compose.onNodeWithText("Sign in again").performClick()
-        compose.runOnIdle { assertEquals(2, asked); assertEquals(0, dismissed) }
-    }
-
     /** A change that could not reach DossierMD must not blame the user's current password. */
     @Test fun anUnreachableServerIsNotBlamedOnTheCurrentPassword() {
-        val fake = FakeApi().onMethod("auth/change-password", "POST", """{"detail":"Service unavailable"}""", statusCode = 503)
+        val fake = FakeApi().onMethod(CHANGE_PASSWORD_PATH, "POST", """{"detail":"Service unavailable"}""", statusCode = 503)
             .also { api = it }
-        val repo = fake.repository()
+        val repo = fake.repository().prepareChanges()
         runBlocking { repo.tokens.save(TokenPair("old-access", "old-refresh")) }
-        compose.renderScreen { ChangePasswordDialog(repo) {} }
+        compose.renderScreen { ChangePasswordDialog(repo, me = testSession().me) {} }
 
         compose.onNodeWithText("Current password").performTextInput("the-current-one")
         compose.onNodeWithText("New password").performTextInput("a-new-password-123")
@@ -225,7 +205,6 @@ class ChangePasswordSessionTest {
 
     private val COULD_NOT_CONFIRM =
         "We couldn't confirm the change. If you get signed out, sign in with your new password; otherwise try again."
-    private val CHANGED_SIGN_IN_AGAIN = "Your password was changed. Sign in again with your new password."
     private val CHECK_CURRENT = "Couldn't change password — check your current one."
 
     /** A real repository over [server], answered by [answer]; for the shapes FakeApi cannot serve
@@ -241,7 +220,7 @@ class ChangePasswordSessionTest {
             .create(ApiService::class.java)
         val tokens = TokenStore(ctx, apiBase = { server.url("/").toString() })
         return DossierMDRepository(service, tokens, HealthConnectManager(ctx), vault = vault,
-            refreshClients = Network.build(tokens, server.url("/").toString())).also { SessionHarnessCleanupRule.own(it) }
+            refreshClients = Network.build(tokens, server.url("/").toString())).also { SessionHarnessCleanupRule.own(it) }.prepareChanges()
     }
 
     private fun typeAndSave() {
@@ -250,13 +229,13 @@ class ChangePasswordSessionTest {
         compose.onNodeWithText("Save").performClick()
     }
 
-    @Test fun aPolicyRefusalFocusesTheNewPasswordAndRetainsTheFormSessionVaultAndQueue() {
+    @Test fun aShortNewPasswordIsRefusedOnTheDeviceAndRetainsTheFormSessionVaultAndQueue() {
         val key = SecretKeySpec(ByteArray(32) { 7 }, "AES")
         val vault = OfflineVault(tmp.newFolder("policy-vault")) { key }
         val requests = mutableListOf<String?>()
         val repo = repoOver(vault) { request ->
             synchronized(requests) { requests.add(request.path) }
-            json(422, """{"detail":{"code":"password_length","field":"new_password","message":"untrusted"}}""")
+            json(404, """{"detail":"Not Found"}""")
         }
         runBlocking { repo.tokens.save(TokenPair("old-access", "old-refresh")) }
         val generation = requireNotNull(repo.tokens.refreshOwner()).generation
@@ -271,7 +250,7 @@ class ChangePasswordSessionTest {
             ))
         }
         var dismissed = false
-        compose.renderScreen { ChangePasswordDialog(repo) { dismissed = true } }
+        compose.renderScreen { ChangePasswordDialog(repo, me = testSession().me) { dismissed = true } }
         compose.awaitText(AuthMessages.PASSWORD_HINT)
         compose.onNodeWithText("Current password").performTextInput("the-current-one")
         compose.onNodeWithText("New password").performTextInput("short")
@@ -290,20 +269,8 @@ class ChangePasswordSessionTest {
         assertEquals("user-1" to FAMILY_ID, vault.activeScope())
         assertEquals("[]", vault.read("user-1", FAMILY_ID, VaultDatasets.MEMBERS)?.first)
         assertEquals(1, runBlocking { repo.offlineQueue()!!.snapshot().size })
-        // The form reads the 2FA status once to know whether a passkey step is needed.
-        assertEquals(listOf("/auth/change-password"), synchronized(requests) { requests.filter { it != "/auth/2fa/status" } })
-    }
-
-    /** A server from before the pair was added answers 204: the password DID change, and this
-     *  device's tokens are revoked. "Check your current one" sent people back to a retired one. */
-    @Test fun anOldServers204SaysThePasswordChanged() {
-        val repo = FakeApi().onMethod("auth/change-password", "POST", "", statusCode = 204).also { api = it }.repository()
-        runBlocking { repo.tokens.save(TokenPair("old-access", "old-refresh")) }
-        compose.renderScreen { ChangePasswordDialog(repo) {} }
-
-        typeAndSave()
-
-        compose.awaitText(CHANGED_SIGN_IN_AGAIN)
+        // Nothing is sent but the read of whether a passkey step is needed.
+        assertEquals(emptyList<String?>(), synchronized(requests) { requests.filter { it != "/auth/2fa/status" } })
     }
 
     /** A captive portal's or proxy's HTML 200 is not DossierMD's answer: the change may or may not
@@ -314,7 +281,7 @@ class ChangePasswordSessionTest {
                 .setBody("<html><body>Sign in to this network</body></html>")
         }
         runBlocking { repo.tokens.save(TokenPair("old-access", "old-refresh")) }
-        compose.renderScreen { ChangePasswordDialog(repo) {} }
+        compose.renderScreen { ChangePasswordDialog(repo, me = testSession().me) {} }
 
         typeAndSave()
 
@@ -331,7 +298,7 @@ class ChangePasswordSessionTest {
         }
         runBlocking { repo.tokens.save(TokenPair("old-access", "old-refresh")) }
         var round by mutableStateOf(0)
-        compose.renderScreen { key(round) { ChangePasswordDialog(repo) {} } }
+        compose.renderScreen { key(round) { ChangePasswordDialog(repo, me = testSession().me) {} } }
 
         typeAndSave()
         compose.awaitText(COULD_NOT_CONFIRM)
@@ -346,13 +313,13 @@ class ChangePasswordSessionTest {
      *  the one failure that may blame the current password. */
     @Test fun aJson403SaysCheckYourCurrentOne() {
         val repo = FakeApi().onMethod(
-            "auth/change-password",
+            CHANGE_PASSWORD_PATH,
             "POST",
             """{"detail":"current password is incorrect"}""",
             statusCode = 403,
-        ).also { api = it }.repository()
+        ).also { api = it }.repository().prepareChanges()
         runBlocking { repo.tokens.save(TokenPair("old-access", "old-refresh")) }
-        compose.renderScreen { ChangePasswordDialog(repo) {} }
+        compose.renderScreen { ChangePasswordDialog(repo, me = testSession().me) {} }
 
         typeAndSave()
 
@@ -375,7 +342,7 @@ class ChangePasswordSessionTest {
         }
         runBlocking { repo.tokens.save(TokenPair("old-access", "old-refresh")) }
         var open by mutableStateOf(true)
-        compose.renderScreen { if (open) ChangePasswordDialog(repo) { open = false } }
+        compose.renderScreen { if (open) ChangePasswordDialog(repo, me = testSession().me) { open = false } }
         try {
             typeAndSave()
             assertTrue("the change never reached the server", arrived.await(10, TimeUnit.SECONDS))
@@ -402,7 +369,7 @@ class ChangePasswordSessionTest {
         runBlocking { repo.tokens.save(TokenPair("old-access", "old-refresh")) }
         val outcome = AtomicReference<Result<Unit>?>()
         val change = Thread {
-            outcome.set(runCatching { runBlocking { repo.changePassword(ChangePasswordRequest("the-current-one", "a-new-password-123")) } })
+            outcome.set(runCatching { runBlocking { repo.changePasswordForTest() } })
         }
         change.start()
         try {
@@ -450,7 +417,7 @@ class ChangePasswordSessionTest {
                         json(401, """{"detail":{"code":"revoked","message":"Please sign in again."}}""")
                     }
                 }
-                path == "auth/change-password" -> {
+                path == CHANGE_PASSWORD_PATH -> {
                     accepted.set(setOf(post))
                     json(200, """{"access_token":"post-access","refresh_token":"$post","token_type":"bearer"}""")
                 }
@@ -498,7 +465,7 @@ class ChangePasswordSessionTest {
         // Off the main thread, with the looper turning, as the dialog's coroutine runs it.
         val changed = AtomicReference<Result<Unit>?>()
         Thread {
-            changed.set(runCatching { runBlocking { repo.changePassword(ChangePasswordRequest("the-current-one", "a-new-password-123")) } })
+            changed.set(runCatching { runBlocking { repo.changePasswordForTest() } })
         }.start()
         compose.waitUntil(15_000) { ShadowLooper.idleMainLooper(); changed.get() != null }
         changed.get()!!.getOrThrow()

@@ -196,20 +196,6 @@ class ResetPasswordScreenTest {
         compose.awaitText(RESET_OUTCOME_UNKNOWN)
     }
 
-    @Test fun aCompatServersRefusalPointsToTheBrowser() {
-        onReset()
-        api.on("auth/vault-epoch", AppGson.toJson(mapOf(
-            "epoch" to fixtureGrantEpoch(), "recovery_escrow_enabled" to false, "tno_mode" to "compat")))
-        api.onMethodResponse("auth/opaque/reset/start", "POST") {
-            json(400, mapOf("detail" to mapOf("code" to "reset_unavailable", "message" to "This reset link has expired.")))
-        }
-        open()
-        compose.onNodeWithText("Email").performTextInput("maya@example.com")
-        compose.onNodeWithText("New password").performTextInput("a brand new password")
-        compose.onNodeWithText("Continue").performScrollTo().performClick()
-        compose.awaitText(RESET_OPEN_IN_BROWSER)
-    }
-
     @Test fun theSeventyTwoHourStartNeedsNoPastedLink() {
         onReset(escrow = true)
         open()

@@ -129,15 +129,11 @@ final class NextLoginTests: XCTestCase {
     }
 
     func testASecondStepStillReachesTheUnlockAfterItsSaveClearedTheKeys() async throws {
-        nonisolated(unsafe) var marked = false
-        answer(during: "/auth/vault-keys") { marked = VaultCustody.isZeroKnowledgeSession() }
-
         do {
             _ = try await repo.passkeyFactorComplete(challenge: "challenge", handle: "handle", credential: [:])
             XCTFail("a failed unlock opened a session")
         } catch is DossierMDRepository.VaultUnlockError {
             XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/auth/vault-keys").count, 1)
-            XCTAssertTrue(marked, "a session was saved before its password was marked never to be sent")
         }
 
         XCTAssertFalse(tokens.hasSession())
@@ -254,17 +250,14 @@ final class NextLoginTests: XCTestCase {
         let epoch = TnoCrypto.SignedGrantEpochWire(
             kid: "next0001", issuedAt: issued, expiresAt: expires, publicKeyB64u: TnoCrypto.b64uEncode(epochKey),
             issuerPublicKeyB64u: TnoCrypto.b64uEncode(issuer), signatureB64u: TnoCrypto.b64uEncode(try TnoCrypto.ed25519Sign(seed, signed)))
-        VaultCustody.markZeroKnowledgeSession()
         VaultCustody.cacheEpoch(epoch, dateHeader: "Sun, 06 Nov 1994 08:49:37 GMT", baseURL: server)
         XCTAssertEqual(VaultCustody.currentClockSkewSecForTest(), -900)
 
         try tokens.save(Self.pair("next"))
 
-        XCTAssertTrue(VaultCustody.isZeroKnowledgeSession())
         XCTAssertEqual(VaultCustody.currentEpochForTest(), epoch)
         XCTAssertEqual(VaultCustody.currentClockSkewSecForTest(), -900)
         tokens.clear()
         XCTAssertEqual(VaultCustody.currentClockSkewSecForTest(), 0)
-        XCTAssertFalse(VaultCustody.isZeroKnowledgeSession())
     }
 }

@@ -282,7 +282,7 @@ class ApiService: @unchecked Sendable {
             // URLComponents leaves "+" as it is, and the server reads that as a space (a revision's "+00:00").
             comps.percentEncodedQuery = comps.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         }
-        // Absolute, so the auth-path suffix check in execute() sees "/auth/login".
+        // Absolute, so the auth-path suffix check in execute() sees "/auth/refresh".
         return comps.url?.absoluteURL ?? base
     }
 
@@ -355,7 +355,7 @@ class ApiService: @unchecked Sendable {
         }
         let path = request.url?.path ?? ""
         let rawPath = rawRequestPath(request.url)
-        let isAuthPath = path.hasSuffix("/auth/login") || path.hasSuffix("/auth/refresh") ||
+        let isAuthPath = path.hasSuffix("/auth/refresh") ||
             path.hasSuffix("/auth/vault-epoch") ||
             // The ceremonies a signed-in login runs need its bearer, unlike sign-in and sign-up.
             (path.contains("/auth/opaque/") && !path.contains("/auth/opaque/reauth/") &&
@@ -692,6 +692,11 @@ class ApiService: @unchecked Sendable {
         }
     }
 
+    #if DEBUG
+    /// Test seam: a proof already made, for the tests of what a confirmed request sends. Compiled out of release builds.
+    var preparedProofForTest: OpaqueAccount.Proof?
+    #endif
+
     /// Encodes a JSON body. The account password is never sent (`AccountPasswordBody`): the password runs an OPAQUE exchange with
     /// `POST /auth/opaque/reauth/start` on this device and the body carries the proof
     /// (`opaque_ceremony_id` + `opaque_ke3`) where the password was, the field sent empty or left
@@ -704,6 +709,11 @@ class ApiService: @unchecked Sendable {
         let encoded = try encoder.encode(body)
         guard let carrier = body as? AccountPasswordBody, let password = carrier.accountPassword, !password.isEmpty else { return encoded }
         if carrier is ChangeEmailRequest { throw OpaqueAccount.Refusal(message: OpaqueAccount.emailChangeNotPrepared) }
+        #if DEBUG
+        if let proof = preparedProofForTest {
+            return try OpaqueAccount.provenBody(encoded, proof: proof, omit: carrier.omitsPasswordBesideProof)
+        }
+        #endif
         let keys = try await vaultKeys()
         if keys.has_secret_key { throw OpaqueAccount.Refusal(message: OpaqueAccount.secretKeyUnavailable) }
         let email = try await me().email

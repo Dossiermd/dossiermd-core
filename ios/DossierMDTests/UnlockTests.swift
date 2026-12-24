@@ -1128,12 +1128,10 @@ final class UnlockTests: XCTestCase {
     /// pre-change one, which the `token_version` bump revoked: the next lock and unlock is then refused
     /// and signs the user out, wiping the vault and the unsent queue.
     @MainActor private func changePassword() async throws {
-        RecoveryURLProtocol.route("/auth/change-password", .init(
+        RecoveryURLProtocol.route(CHANGE_PASSWORD_PATH, .init(
             body: #"{"access_token":"post.change.access","refresh_token":"\#(Self.postChange)","token_type":"bearer"}"#
         ))
-        try await fixture.repository.changePassword(
-            ChangePasswordRequest(current_password: "old-secret", new_password: "new-secret-123")
-        )
+        try await fixture.repository.changePasswordForTest()
         XCTAssertEqual(fixture.tokens.refreshToken(), Self.postChange)
     }
 

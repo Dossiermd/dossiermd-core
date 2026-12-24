@@ -7,32 +7,14 @@ import json
 from pathlib import Path
 
 
-def test_password_policy_client_fixture_matches_service_copy():
+def test_the_client_copy_matches_the_operator_console():
     from app.services import password_screening as screening
 
-    vectors = json.loads(
-        (Path(__file__).parent / "fixtures/password_policy_errors.json").read_text()
-    )
-    assert vectors["hint"] == screening.PASSWORD_HINT
-    combinations = set()
-    for vector in vectors["cases"]:
-        if vector["expected"] is None:
-            continue
-        detail = vector["detail"]
-        combinations.add((detail["code"], detail["field"]))
-        assert vector["status"] == 422
-        assert vector["expected"] == {
-            "field": detail["field"],
-            "message": screening.PASSWORD_LENGTH_MESSAGE
-            if detail["code"] == "password_length"
-            else screening.PASSWORD_PREDICTABLE_MESSAGE,
-        }
-        assert detail["message"] == vector["expected"]["message"]
-    assert combinations == {
-        (code, field)
-        for code in ("password_too_common", "password_contains_context", "password_length")
-        for field in ("password", "new_password")
-    }
+    copy = json.loads((Path(__file__).parent / "fixtures/auth_messages_v1.json").read_text())[
+        "constants"
+    ]
+    assert copy["PASSWORD_HINT"] == screening.PASSWORD_HINT
+    assert copy["PASSWORD_LENGTH_MESSAGE"] == screening.PASSWORD_LENGTH_MESSAGE
 
 
 async def test_nonpassword_body_errors_keep_safe_validation_array(client):

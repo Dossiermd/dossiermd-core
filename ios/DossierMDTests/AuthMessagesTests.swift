@@ -1,7 +1,7 @@
 import XCTest
 @testable import DossierMD
 
-// TWIN: tests/fixtures/password_policy_errors.json ↔ web/src/lib/authMessages.test.ts
+// TWIN: tests/fixtures/auth_messages_v1.json ↔ web/src/lib/authMessages.test.ts
 // ↔ Android ui/AuthMessagesTest.kt.
 final class AuthMessagesTests: XCTestCase {
     func testStrictSigninCodeSharedFixtures() throws {
@@ -42,44 +42,14 @@ final class AuthMessagesTests: XCTestCase {
         XCTAssertTrue(state.canRetry("reset", 1001))
     }
 
-    func testSharedCopyAndAllPolicyFields() {
-        XCTAssertEqual(AuthMessages.PASSWORD_HINT, "Use at least 12 characters. Several unrelated words work well. Avoid common passwords and personal details.")
-        let predictable = "Choose a less predictable password. Avoid common passwords, your name, your email address and DossierMD."
-        XCTAssertEqual(AuthMessages.PASSWORD_PREDICTABLE_MESSAGE, predictable)
-        XCTAssertEqual(AuthMessages.PASSWORD_LENGTH_MESSAGE, "Use 12 to 256 characters.")
-        for code in ["password_too_common", "password_contains_context", "password_length"] {
-            for field in ["password", "new_password"] {
-                let issue = AuthMessages.passwordPolicyError(422, ["code": code, "field": field, "message": "Untrusted server copy"])
-                XCTAssertEqual(issue?.field, field)
-                XCTAssertEqual(issue?.message, code == "password_length" ? "Use 12 to 256 characters." : predictable)
-            }
+    /// No server sees the password, so its length is checked on the device.
+    func testANewPasswordsLengthIsCheckedInUtf16Units() {
+        for ok in [String(repeating: "a", count: 12), String(repeating: "a", count: 256), String(repeating: "🔑", count: 6)] {
+            XCTAssertNil(newPasswordLengthError(ok), ok)
         }
-    }
-
-    func testNonPolicyAndMalformedDetailsAreIgnored() {
-        for status in [400, 401, 403, 429, 503] {
-            XCTAssertNil(AuthMessages.passwordPolicyError(status, ["code": "password_length", "field": "new_password"]))
+        for bad in ["", String(repeating: "a", count: 11), String(repeating: "a", count: 257), String(repeating: "🔑", count: 5)] {
+            XCTAssertEqual(newPasswordLengthError(bad), AuthMessages.PASSWORD_LENGTH_MESSAGE, bad)
         }
-        let details: [Any?] = [
-            [["loc": ["body", "password"], "msg": "too short", "type": "string_too_short"]],
-            ["code": "unknown", "field": "password"],
-            ["code": "password_length", "field": "current_password"],
-            ["code": "account_policy_changed", "message": "Review and confirm again."],
-            "Use 12 to 256 characters.", nil, [:] as [String: String], true, 42, [] as [String],
-            ["code": ["password_length"], "field": "password"] as [String: Any],
-            ["code": "password_length", "field": 12] as [String: Any],
-            ["code": "password_length"], ["field": "password"],
-            ["code": NSNull(), "field": "password"] as [String: Any],
-        ]
-        for detail in details { XCTAssertNil(AuthMessages.passwordPolicyError(422, detail)) }
-    }
-
-    func testPolicy422DoesNotBlameTheCurrentPassword() {
-        let error = ApiError.http(status: 422,
-            body: #"{"detail":{"code":"password_contains_context","field":"new_password","message":"untrusted"}}"#,
-            contentType: "application/json", requestId: nil, retryAfterSeconds: nil)
-        XCTAssertEqual(changePasswordFailureMessage(error), AuthMessages.PASSWORD_PREDICTABLE_MESSAGE)
-        XCTAssertNil(AuthMessages.passwordPolicyError(ApiError.http(status: 422, body: "not JSON", contentType: nil, requestId: nil, retryAfterSeconds: nil)))
     }
 
     func testRequiredAndInvalidFactorsUseTheServerDetail() throws {
@@ -123,7 +93,8 @@ final class AuthMessagesTests: XCTestCase {
             XCTAssertEqual(formatAuthDeadline(try XCTUnwrap(row["epoch"] as? Double)), row["formatted"] as? String)
         }
         let constants = try XCTUnwrap(object["constants"] as? [String: String])
-        XCTAssertEqual(constants, ["INVALID_SIGNIN": INVALID_SIGNIN, "EMAIL_ALTERNATIVE": EMAIL_ALTERNATIVE,
+        XCTAssertEqual(constants, ["PASSWORD_HINT": AuthMessages.PASSWORD_HINT,
+            "PASSWORD_LENGTH_MESSAGE": AuthMessages.PASSWORD_LENGTH_MESSAGE, "INVALID_SIGNIN": INVALID_SIGNIN, "EMAIL_ALTERNATIVE": EMAIL_ALTERNATIVE,
             "EMAIL_LINK_REQUESTED": EMAIL_LINK_REQUESTED, "PASSKEY_CANCELLED": PASSKEY_CANCELLED,
             "SECURITY_STORE_UNAVAILABLE": SECURITY_STORE_UNAVAILABLE, "RESET_INVALID": RESET_INVALID,
             "TOTP_USED": TOTP_USED,

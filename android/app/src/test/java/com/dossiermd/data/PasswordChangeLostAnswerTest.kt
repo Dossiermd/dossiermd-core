@@ -79,7 +79,7 @@ class PasswordChangeLostAnswerTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 fun body() = JsonParser.parseString(request.body.readUtf8()).asJsonObject
                 return when (request.path) {
-                    "/auth/change-password", "/auth/2fa/enable", "/auth/2fa/disable", "/auth/strict-tno" -> { changes.add(body()); onChange() }
+                    "/$CHANGE_PASSWORD_PATH", "/auth/2fa/enable", "/auth/2fa/disable", "/auth/strict-tno" -> { changes.add(body()); onChange() }
                     "/auth/refresh" -> body().let { refreshes.add(it); onRefresh(it) }
                     "/auth/logout" -> { signOuts.add(request.getHeader("Authorization").orEmpty()); MockResponse().setResponseCode(204) }
                     else -> json(404, """{"detail":"Not Found"}""")
@@ -103,7 +103,7 @@ class PasswordChangeLostAnswerTest {
     }
     private fun store() = TokenStore(ctx, apiBase = { base })
     private fun change(): Throwable? = runCatching {
-        runBlocking { repo.changePassword(ChangePasswordRequest("the-current-one", "a-new-password-123")) }
+        runBlocking { repo.changePasswordForTest() }
     }.exceptionOrNull()
     private fun JsonObject.changeId(): String? = get("change_id")?.asString
     private fun assertNothingLost() {
@@ -379,7 +379,7 @@ class PasswordChangeLostAnswerTest {
             refreshClients = Network.build(failing, base)).also { SessionHarnessCleanupRule.own(it) }
         runBlocking { failing.save(NativeRefreshFixtures.pair()) }
         fail = true
-        assertNotNull(runCatching { runBlocking { other.changePassword(ChangePasswordRequest("a", "b")) } }.exceptionOrNull())
+        assertNotNull(runCatching { runBlocking { other.changePasswordForTest() } }.exceptionOrNull())
         fail = false
         assertTrue(changes.isEmpty())
     }

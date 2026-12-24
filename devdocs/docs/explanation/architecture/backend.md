@@ -220,8 +220,8 @@ Where the key comes from depends on the family's custody mode
   `vault_grant_stale`, `vault_key_epoch_mismatch`, `vault_private_key_required` when the
   work needs the key for private items, or `vault_pending_batches` when it needs the seed that opens
   entries stored without a key.
-- **A legacy family** (created under `compat`). The boundary reads the wrapped data key and asks
-  the key service to unwrap it. With `enforce` set, this path is refused.
+- **A legacy family**, which no current version creates. The boundary refuses it, except while it
+  is being restored from a backup.
 
 Code that must write with no key present, such as Email in or a connector sync, does not use
 this boundary to read. It encrypts to the family's public key, and the next keyed request folds

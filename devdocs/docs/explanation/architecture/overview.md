@@ -283,8 +283,7 @@ The key service holds the master key so that the API and the worker never do. It
 refuses to wrap or unwrap any family key. It evaluates the per-user
 function behind OPAQUE sign-in, issues the hourly keys that members' apps seal their family keys
 to, gives the worker the keys that open its job tickets, and wraps the secrets that are not
-family keys: authenticator-app secrets, Email in address tokens and connector credentials. Under
-`compat` it also wraps and unwraps legacy families' keys. It has no database, no outbound network
+family keys: authenticator-app secrets, Email in address tokens and connector credentials. It has no database, no outbound network
 and no published port. An installation can instead keep the key in the API process (`local`),
 and then runs without this container.
 

@@ -19,7 +19,7 @@ const portabilitySpecs = ["**/your-data-plan.spec.ts", "**/doctor-sharing.spec.t
  * database behind it, so the stack is brought up first (see README.md) and these tests only
  * point a browser at it.
  *
- * Serial (`workers: 1`): every test registers its own account, and `/auth/register` allows
+ * Serial (`workers: 1`): every test registers its own account, and sign-up allows
  * ten sign-ups per IP per hour — running them side by side buys nothing but 429s.
  *
  * `timezoneId: "UTC"` because the API container's "today" is the UTC date: a dose logged for

@@ -25,9 +25,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
- * ADR-0062 unknown-mode safety: `auth/vault-epoch` names the server's `tno_mode`. "compat" and
- * "enforce" behave as before; any other value (a mode this build has never heard of, blank, or
- * missing) stops the sign-in ceremony before a credential is sent, with
+ * ADR-0062 unknown-mode safety: `auth/vault-epoch` names the server's `tno_mode`.
+ * "enforce" goes on; any other value (a mode this build has never heard of, blank, or missing) stops the sign-in ceremony before a credential is sent, with
  * [SERVER_NEEDS_NEWER_APP], and raises "Update required". It never guesses a mode.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -89,17 +88,15 @@ class ServerModeGateTest {
     private fun epoch(mode: Any?): String =
         Gson().toJson(mapOf("epoch" to fixtureGrantEpoch()) + (mode?.let { mapOf("tno_mode" to it) } ?: emptyMap()))
 
-    @Test fun theKnownModesPassExactlyAsBefore() {
-        for (mode in listOf("compat", "enforce")) {
-            epochBody = epoch(mode)
-            val check = runBlocking { repo.checkServerPin() }
-            assertTrue("$mode: $check", check is VaultCustody.ServerPinCheckResult.Verified)
-            assertFalse(mode, ClientUpgradeState.required)
-        }
+    @Test fun theKnownModePasses() {
+        epochBody = epoch("enforce")
+        val check = runBlocking { repo.checkServerPin() }
+        assertTrue("$check", check is VaultCustody.ServerPinCheckResult.Verified)
+        assertFalse(ClientUpgradeState.required)
     }
 
     @Test fun anUnknownBlankOrMissingModeRefusesTheCeremonyAndRaisesUpdateRequired() {
-        for (mode in listOf<Any?>("strict", "ENFORCE", "", 1, null)) {
+        for (mode in listOf<Any?>("compat", "strict", "ENFORCE", "", 1, null)) {
             ClientUpgradeState.clear()
             routes.clear()
             epochBody = epoch(mode)
@@ -124,7 +121,6 @@ class ServerModeGateTest {
     }
 
     @Test fun theModeGateItselfIsPure() {
-        requireKnownTnoMode("compat")
         requireKnownTnoMode("enforce")
         assertFalse(ClientUpgradeState.required)
         assertTrue(runCatching { requireKnownTnoMode(null) }.exceptionOrNull() is ServerNeedsNewerAppException)

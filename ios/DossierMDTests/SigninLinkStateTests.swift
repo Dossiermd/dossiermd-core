@@ -127,7 +127,7 @@ import SwiftUI
             let state = SigninLinkState()
             var reply: CheckedContinuation<String, Never>?
             let started = expectation(description: "credential call started")
-            let request = ChangePasswordRequest(current_password: "current", new_password: "new draft")
+            let request = ChangeEmailRequest(new_email: "new@example.test", current_password: "current")
             let pending = Task {
                 try await state.perform(repo, request) { _ in
                     await withCheckedContinuation { reply = $0; started.fulfill() }
@@ -224,11 +224,11 @@ import SwiftUI
 
     func testExplicitProofDoesNotCrossRequestOrFactorKinds() {
         let proof = SigninAttemptProof(preauth_nonce: "nonce", attempt_grant: "grant")
-        let request = proof.applying(to: ChangePasswordRequest(current_password: "password", new_password: "next", totp_code: "123456"))
+        let request = proof.applying(to: ChangeEmailRequest(new_email: "new@example.test", current_password: "password", totp_code: "123456"))
         XCTAssertEqual(request.preauth_nonce, "nonce")
         XCTAssertEqual(request.attempt_grant, "grant")
         XCTAssertEqual(request.totp_code, "123456")
-        XCTAssertNil(ChangePasswordRequest(current_password: "password", new_password: "next").attempt_grant)
+        XCTAssertNil(ChangeEmailRequest(new_email: "new@example.test", current_password: "password").attempt_grant)
         XCTAssertNil(RequestResetRequest(email: "person@example.test", prior_signin_code: "code").prior_mail_token)
     }
 }

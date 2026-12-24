@@ -464,8 +464,8 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
         recoveryPending = typeof result.recovery_code === "string" && result.recovery_code.length > 0;
         publish(result, reserved, reserved.boundary_nonce, localIdentity); remove("signin", reserved.operation_id); reservation = null;
       } else if (!record(result) || !((result.totp_required === true || result.passkey_required === true) && typeof result.challenge === "string") && !("handle" in result && "options" in result) && !("email" in result) && !("challenge_id" in result) && result.verification_required !== true &&
-        // Verify-first signup (POST /auth/register): a code was mailed, no session yet. The
-        // reservation stays pending for the /auth/register/verify step that follows.
+        // Verify-first signup: a code was mailed, no session yet. The reservation stays pending
+        // for the step that follows.
         result.status !== "verification_sent") {
         throw new Error("Invalid sign-in response");
       }

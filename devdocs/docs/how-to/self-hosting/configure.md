@@ -70,7 +70,7 @@ check.
 
 | Setting | What it is | Requirement in production |
 | --- | --- | --- |
-| `DM_MASTER_KEY` | The master key. It wraps the authenticator-app secrets, Email-in tokens and connector credentials, the data key of a family created under `compat`, and the key service derives the sign-in keys from it. | 32 bytes, base64 or hex. Read only by the `kms` container under Compose. |
+| `DM_MASTER_KEY` | The master key. It wraps the authenticator-app secrets, Email-in tokens and connector credentials and the key service derives the sign-in keys from it. | 32 bytes, base64 or hex. Read only by the `kms` container under Compose. |
 | `DM_JWT_SECRET` | Signs the access tokens of both login realms. | At least 32 bytes of randomness. |
 | `DM_KMS_SERVICE_TOKEN` | The API's credential for the key service. | At least 32 characters, not the `dev-only` default. |
 | `DM_KMS_WORKER_TOKEN` | The worker's credential for the key service. | At least 32 characters, different from the API's token. |

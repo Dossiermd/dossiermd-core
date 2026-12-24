@@ -12,7 +12,7 @@ import XCTest
 final class WriteSiteOutcomeTests: XCTestCase {
     private let tokens = TokenStore()
     private let oldPair = TokenPair(access_token: "old-access", refresh_token: "old-refresh", token_type: "bearer")
-    /// What `/auth/change-password` answers: a pair minted with the bumped `token_version`.
+    /// What a password change answers: a pair minted with the bumped `token_version`.
     private let changedPair = TokenPair(access_token: "pw-access", refresh_token: "pw-refresh", token_type: "bearer")
 
     override func setUp() {
@@ -74,15 +74,6 @@ final class WriteSiteOutcomeTests: XCTestCase {
         let error = Self.json(429, detail)
         XCTAssertEqual("Too many attempts. Try again in 1 minute.", changePasswordFailureMessage(error))
         XCTAssertFalse(outcomeUnknown(error))
-    }
-
-    /// An older self-hosted server answers 204 only after changing the password and revoking this
-    /// phone's tokens.
-    func testAnOlderServers204SaysThePasswordChanged() {
-        XCTAssertEqual(
-            "Your password was changed. Sign in again with your new password.",
-            changePasswordFailureMessage(PasswordChangedWithoutTokens())
-        )
     }
 
     /// The reissue voids the old phrase and commits before answering with the only copy of the new
@@ -214,13 +205,13 @@ final class WriteSiteOutcomeTests: XCTestCase {
         let repo = DossierMDRepository(api: api, tokens: tokens)
 
         do {
-            try await repo.changePassword(ChangePasswordRequest(current_password: "old-secret", new_password: "new-secret-123"))
+            try await repo.changePasswordForTest()
             XCTFail("a password change was sent with no session to seal its ID in")
         } catch let error as URLError {
             XCTAssertEqual(.userAuthenticationRequired, error.code)
         }
 
-        XCTAssertEqual(0, AuthStubURLProtocol.count(pathSuffix: "/auth/change-password"))
+        XCTAssertEqual(0, AuthStubURLProtocol.count(pathSuffix: CHANGE_PASSWORD_PATH))
         XCTAssertNil(tokens.refreshToken())
         XCTAssertNil(tokens.accessToken())
     }
@@ -421,7 +412,7 @@ final class WriteSiteOutcomeTests: XCTestCase {
             .appendingPathComponent("DossierMD/Screens")
         let calls: [String: [String]] = [
             "AccountDialogs.swift": [
-                "try await repo.changePassword(",
+                "try await repo.changeOpaquePassword(",
                 "self.error = changePasswordFailureMessage(error)",
             ],
             "CalendarScreen.swift": [

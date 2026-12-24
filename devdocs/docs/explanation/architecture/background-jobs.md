@@ -101,9 +101,6 @@ rules follow.
   what they bring in to the family's public key. The worker cannot read it back. The next request
   that carries a key folds those batches into ordinary rows.
 
-A legacy family, created under `compat`, has none of these limits: the worker asks the key
-service to unwrap its key for each job.
-
 ## Durable rows, not durable messages
 
 For the work that matters most, the arq job is only a **wake-up call**. The truth is a row in

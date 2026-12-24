@@ -1,7 +1,7 @@
 import { authResponseRetry, type AuthRetry } from "@dossiermd/shared/authRetry";
 export { parseAuthRetry, authResponseRetry, type AuthRetry } from "@dossiermd/shared/authRetry";
 // TWIN: Android ui/AuthMessages.kt ↔ ios/DossierMD/UI/AuthMessages.swift.
-// Copy/interpretation only: the server owns password screening.
+// No server sees the password, so this length check is the only one.
 export const PASSWORD_HINT = "Use at least 12 characters. Several unrelated words work well. Avoid common passwords and personal details.";
 export const PASSWORD_LENGTH_MESSAGE = "Use 12 to 256 characters.";
 
