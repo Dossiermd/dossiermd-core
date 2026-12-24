@@ -658,9 +658,9 @@ struct ExtractSection: View {
                 let body = MeasurementCreate(member_id: result.member_id, metric_type: row.metricType,
                     value: value!, value2: row.value2, unit: row.unit.isEmpty ? nil : row.unit,
                     measured_at: (row.measuredAt?.isEmpty ?? true) ? nil : row.measuredAt,
-                    source: "lab_import", overwrite: true)
+                    source: "lab_import", document_id: documentId, overwrite: true)
                 return ReadingImportRow(key: key, rowId: row.id.uuidString,
-                    bodyJson: String(decoding: try JSONEncoder().encode(body), as: UTF8.self), reviewedKey: reviewKeys[row.id])
+                    bodyJson: try captureBodyJson(body), reviewedKey: reviewKeys[row.id])
             })
             rowKeys = keys
             sendImport(try formWriteSnapshot(batch, owner: formWriteOwner(repo, fid, result.member_id, "measurements"), submit: importSubmit))

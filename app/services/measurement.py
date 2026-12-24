@@ -515,6 +515,7 @@ async def create_measurement(
     source: ObservationSource = ObservationSource.manual,
     source_id: uuid.UUID | None = None,
     source_app: str | None = None,
+    document_id: uuid.UUID | None = None,
     custom_metric: str | None = None,
     origin_id: uuid.UUID | None = None,
     write_mode: Literal["interactive", "ingest", "archive"] = "interactive",
@@ -548,6 +549,7 @@ async def create_measurement(
         source=source,
         source_id=source_id,
         source_app=source_app,
+        document_id=document_id,
         origin_id=origin_id,
         written_by_user_id=_writer_user_id(principal, origin_id),
         value_ciphertext=b"",
@@ -1132,6 +1134,7 @@ class ChunkReading:
     source_app: str | None = None
     origin_id: None = None  # chunks never hold mirrors (excluded from compaction)
     original_unit: str | None = None
+    document_id: None = None  # only device and health_app readings are packed
 
 
 @dataclass(frozen=True, slots=True)
@@ -1160,6 +1163,7 @@ class RowReading:
     notes_ciphertext: bytes | None
     value_ciphertext: bytes
     original_unit: str | None
+    document_id: uuid.UUID | None
 
     def aad_context(self, column: str) -> bytes:
         # Byte-identical to Measurement.aad_context — the AAD binds ciphertext to the
@@ -1182,6 +1186,7 @@ _ROW_COLUMNS = (
     Measurement.notes_ciphertext,
     Measurement.value_ciphertext,
     Measurement.original_unit,
+    Measurement.document_id,
 )
 
 

@@ -174,6 +174,7 @@ struct RouteView: View {
                 memberId: personId,
                 onBack: { dismiss() },
                 onOpenCollection: { navigate("collection/\($0)") },
+                onOpenDocument: { navigate("document/\($0)") },
                 onOpenConnections: { navigate("connections") },
                 onOpenSleep: { navigate("sleep/\($0)") },
                 onOpenCycle: { navigate("cycle/\($0)") },
@@ -234,7 +235,8 @@ struct RouteView: View {
                 onNavigate: { navigate($0) }
             )
         case "measurement-data":
-            MeasurementDataScreen(vm: vm, session: session, onBack: { dismiss() })
+            MeasurementDataScreen(vm: vm, session: session, onBack: { dismiss() },
+                onOpenDocument: { navigate("document/\($0)") })
         case "assessments":
             AssessmentsScreen(
                 repo: vm.repo,
@@ -458,6 +460,7 @@ struct RouteView: View {
                     memberId: relative.removingPercentEncoding ?? relative,
                     onBack: { dismiss() },
                     onOpenCollection: { navigate("collection/\($0)") },
+                    onOpenDocument: { navigate("document/\($0)") },
                     onOpenConnections: { navigate("connections") },
                     onOpenSleep: { navigate("sleep/\($0)") },
                     onOpenCycle: { navigate("cycle/\($0)") },

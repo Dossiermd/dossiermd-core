@@ -2,6 +2,7 @@ import { measurementForComputation, measurementReviewLabel } from "@/lib/units";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { Pencil, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { ReadingDocument } from "@/components/ReadingDocument";
 import { WriteGate } from "@/components/WriteGate";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -55,6 +56,7 @@ export function RecentReadingRow({
         <p className="text-[12px] font-medium text-muted-foreground">
           {formatDateTime(m.measured_at)}
           {m.notes ? ` · ${m.notes}` : ""}
+          {m.document_id && <span className="block"><ReadingDocument documentId={m.document_id} /></span>}
           {!checked && <span className="block">{measurementReviewLabel("unconvertible")}</span>}
         </p>
       </div>

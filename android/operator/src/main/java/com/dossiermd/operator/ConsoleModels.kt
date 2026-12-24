@@ -466,6 +466,19 @@ data class DatabaseHealth(
     val top_tables: List<TableSize> = emptyList(),
 )
 data class TableSize(val name: String, val rows: Double, val bytes: Double)
+data class RecentError(
+    val last_at: String,
+    val count: Int = 1,
+    val version: String,
+    val method: String,
+    val route: String,
+    val status: Int,
+    val request_id: String,
+    val error: String? = null,
+    val frames: List<String> = emptyList(),
+    val extension: Boolean = false,
+)
+/** [recent_errors] is null when the server could not read them. */
 data class LiveObservability(
     val uptime_s: Double,
     val http: HttpMetrics,
@@ -476,6 +489,7 @@ data class LiveObservability(
     val worker_pool: PoolStat? = null,
     val worker_age_s: Double? = null,
     val db: DatabaseHealth,
+    val recent_errors: List<RecentError>? = null,
 )
 data class HistoryPoint(
     val captured_at: String,

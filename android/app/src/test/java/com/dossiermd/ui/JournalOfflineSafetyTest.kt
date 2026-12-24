@@ -34,7 +34,7 @@ class JournalOfflineSafetyTest {
             queue.enqueue(capture)
             val live = queuedJournalEntries(queue.projectionSnapshot(), "family", "mem-1").single()
             assertTrue(live.willReplay)
-            clock.wall += if (reason == "clock") -1L else 364L * 86_400_000
+            clock.wall += if (reason == "clock") -2 * 86_400_000L else 358L * 86_400_000
             assertNull(queue.prepareForSend(capture.idempotencyKey, clock.wall))
 
             // Reopen the encrypted queue so the test covers the actual persisted park.

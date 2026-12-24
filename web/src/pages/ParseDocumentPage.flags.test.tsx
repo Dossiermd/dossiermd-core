@@ -623,7 +623,7 @@ it("changing whether readings replace sends none of the stored ones again", asyn
   fireEvent.click(replace);
   fireEvent.click(screen.getByRole("button", {name: "Import 1 reading(s)"}));
   await waitFor(() => expect(api.createMeasurement).toHaveBeenCalledTimes(3));
-  expect(vi.mocked(api.createMeasurement).mock.calls[2][1]).toMatchObject({value: 72, overwrite: false});
+  expect(vi.mocked(api.createMeasurement).mock.calls[2][1]).toMatchObject({value: 72, overwrite: false, document_id: "document-a"});
 });
 
 it("leaving a refused panel forgets it, so the report's own results are offered again", async () => {

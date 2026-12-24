@@ -47,6 +47,9 @@ async def test_live_observability_shape_includes_redis_and_jobs(client):
     assert "failed_by_name" in body["jobs"]
     # DB health + HTTP metrics still present.
     assert "db" in body and "http" in body
+    # No Redis: the recent errors are unknown, which is not the same as none.
+    assert body["recent_errors"] is None
+    assert body["version"]
 
 
 @pytest.mark.asyncio

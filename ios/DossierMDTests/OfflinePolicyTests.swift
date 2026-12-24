@@ -15,22 +15,27 @@ final class OfflinePolicyTests: XCTestCase {
         // TWIN: OfflinePolicyTest.retryAgeUsesElapsedTimeAndParksUntrustedClocks.
         let now: Int64 = 1_792_152_000_000, day: Int64 = 86_400_000
         XCTAssertEqual(OfflinePolicy.FORM_RETRY_MAX_AGE_MS, 518_400_000)
-        XCTAssertEqual(OfflinePolicy.QUEUE_RETRY_MAX_AGE_MS, 31_449_600_000)
-        XCTAssertNil(OfflinePolicy.retryBlockReason(now, now, now + 364 * day - 1))
-        XCTAssertEqual(OfflinePolicy.retryBlockReason(now, now, now + 364 * day), "expired")
+        XCTAssertEqual(OfflinePolicy.QUEUE_RETRY_MAX_AGE_MS, 30_931_200_000)
+        XCTAssertNil(OfflinePolicy.retryBlockReason(now, now, now + 358 * day - 1))
+        XCTAssertEqual(OfflinePolicy.retryBlockReason(now, now, now + 358 * day), "expired")
         for capture: Int64? in [nil, 0, -1, Int64.max] {
             XCTAssertEqual(OfflinePolicy.retryBlockReason(capture, nil, now), "clock")
         }
-        XCTAssertEqual(OfflinePolicy.retryBlockReason(now, now + 1000, now + 999), "clock")
-        XCTAssertEqual(OfflinePolicy.retryBlockReason(now, now, now - 1), "clock")
+        // A time correction of up to a day still sends; a larger step back parks. A lost day never makes
+        // an old entry younger than its last observation.
+        XCTAssertNil(OfflinePolicy.retryBlockReason(now, now + 1000, now + 999))
+        XCTAssertNil(OfflinePolicy.retryBlockReason(now, now, now - day))
+        XCTAssertEqual(OfflinePolicy.retryBlockReason(now, now, now - day - 1), "clock")
+        XCTAssertEqual(OfflinePolicy.retryBlockReason(now, now - 1, now), "clock")
+        XCTAssertEqual(OfflinePolicy.retryBlockReason(now, now + 358 * day, now + 357 * day), "expired")
         XCTAssertEqual(OfflinePolicy.retryBlockReason(now, now, now, -1), "clock")
-        XCTAssertEqual(OfflinePolicy.retryBlockReason(now, now, now + 3_600_000, 364 * day), "expired")
+        XCTAssertEqual(OfflinePolicy.retryBlockReason(now, now, now + 3_600_000, 358 * day), "expired")
         XCTAssertNil(OfflinePolicy.retryBlockReason(now, now, now + 6 * day - 1, maxAgeMs: OfflinePolicy.FORM_RETRY_MAX_AGE_MS))
         XCTAssertEqual(OfflinePolicy.retryBlockReason(now, now, now + 6 * day, maxAgeMs: OfflinePolicy.FORM_RETRY_MAX_AGE_MS), "expired")
         for instant in ["2026-03-29T00:30:00Z", "2026-10-25T01:30:00Z"] {
             let capture = Int64(ISO8601DateFormatter().date(from: instant)!.timeIntervalSince1970 * 1000)
-            XCTAssertNil(OfflinePolicy.retryBlockReason(capture, capture, capture + 364 * day - 1))
-            XCTAssertEqual(OfflinePolicy.retryBlockReason(capture, capture, capture + 364 * day), "expired")
+            XCTAssertNil(OfflinePolicy.retryBlockReason(capture, capture, capture + 358 * day - 1))
+            XCTAssertEqual(OfflinePolicy.retryBlockReason(capture, capture, capture + 358 * day), "expired")
         }
     }
 

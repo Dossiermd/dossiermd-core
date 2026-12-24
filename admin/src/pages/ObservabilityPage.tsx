@@ -2,6 +2,7 @@ import { AlertTriangle, Bot, Database, Gauge, KeyRound, Layers, Server, Timer } 
 import type { ReactNode } from "react";
 import { PageHeader } from "@/components/AdminShell";
 import { LineChart } from "@/components/LineChart";
+import { RecentErrors } from "@/components/RecentErrors";
 import { Badge, Button, Card, EmptyState, Spinner } from "@/components/ui";
 import { api, type AdminApiUsage, type GrowthOut, type HistoryPoint, type PoolStat } from "@/lib/api";
 import { formatBytes } from "@/lib/format";
@@ -168,6 +169,10 @@ export function ObservabilityPage() {
               sub={`${num(d.assistant.fallback_total)}/${num(d.assistant.chat_total)} chats degraded`}
             />
           </div>
+
+          <Section title="Recent errors">
+            <RecentErrors errors={d.recent_errors} />
+          </Section>
 
           <Section title="Connection pools">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

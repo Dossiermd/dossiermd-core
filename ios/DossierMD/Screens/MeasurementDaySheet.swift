@@ -136,7 +136,7 @@ struct MeasurementDaySheet: View {
             measured_at: ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: Double(instant) / 1000)), source: "manual",
             custom_metric: metric == "other" ? customMetric?.trimmingCharacters(in: .whitespacesAndNewlines) : nil,
             notes: row.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : row.notes)
-        return String(decoding: try JSONEncoder().encode(body), as: UTF8.self)
+        return try captureBodyJson(body)
     }
 
     /// Validates every unsent row, then sends rows one at a time in order; stops at the first one

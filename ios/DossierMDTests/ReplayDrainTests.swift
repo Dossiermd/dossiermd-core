@@ -93,18 +93,51 @@ final class ReplayDrainTests: XCTestCase {
         } }
     }
 
+    /// A retry tapped while a drain runs gets one more drain, which starts after the tap; an automatic
+    /// trigger leaves the running drain alone. TWIN: Android ReplayTrigger.USER_RETRY / CAPTURE.
+    @MainActor
+    func testAUserRetryDuringADrainStartsOneMoreDrain() async {
+        let original = OfflineReplay.runner
+        defer { OfflineReplay.runner = original }
+        for (userRetry, expected) in [(false, 1), (true, 2)] {
+            let gate = Parked<Void>("first drain")
+            var drains = 0
+            OfflineReplay.runner = CoalescedRun { @MainActor in
+                drains += 1
+                if drains == 1 { await gate.wait() }
+            }
+            OfflineReplay.schedule()
+            await fulfillment(of: [gate.entered], timeout: 5)
+            for _ in 0..<3 { OfflineReplay.schedule(userRetry: userRetry) }
+            // Each schedule hops to the main actor first: let all three get there.
+            for _ in 0..<20 { await Task.yield() }
+            gate.release(())
+            for _ in 0..<200 where OfflineReplay.runner.isRunning { try? await Task.sleep(nanoseconds: 10_000_000) }
+            XCTAssertFalse(OfflineReplay.runner.isRunning)
+            XCTAssertEqual(drains, expected)
+        }
+    }
+
+    /// TWIN: Android SessionReplayPolicyTest, the same four strings.
+    func testTheRefusalNoticeReadsAsOnAndroid() {
+        XCTAssertEqual(refusedSyncNotificationTitle(1), "The server wouldn't accept an entry")
+        XCTAssertEqual(refusedSyncNotificationTitle(4), "The server wouldn't accept 4 entries")
+        XCTAssertEqual(refusedSyncNotificationBody(1), "It's still saved on this device. Open DossierMD to retry it or discard it.")
+        XCTAssertEqual(refusedSyncNotificationBody(4), "They're still saved on this device. Open DossierMD to retry them or discard them.")
+    }
+
     func testExpiredAndPrunableCapturesNeverReachHttpButTheLastSafeMillisecondDoes() async throws {
         let queue = try XCTUnwrap(repo.offlineQueue())
         let original = row("last-safe-key")
         try await queue.enqueue(original)
-        clock.wall += 364 * 86_400_000 - 1
+        clock.wall += 358 * 86_400_000 - 1
         AuthStubURLProtocol.respond { request in
             request.httpMethod == "POST" ? .init(status: 201, contentType: "application/json", body: #"{"id":"saved-1","idempotent_replay":true}"#)
                 : .init(status: 503, contentType: "text/html", body: "")
         }
         await ReplayWorker.drain(repo)
         XCTAssertEqual(writes.count, 1)
-        for (index, age) in [Int64(364 * 86_400_000), Int64(365 * 86_400_000 + 1)].enumerated() {
+        for (index, age) in [Int64(358 * 86_400_000), Int64(365 * 86_400_000 + 1)].enumerated() {
             let old = row("expired-key-\(index)")
             try await queue.enqueue(old); clock.wall = original.capturedAtEpochMs + age
             await ReplayWorker.drain(repo)

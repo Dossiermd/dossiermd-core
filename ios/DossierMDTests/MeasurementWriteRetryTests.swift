@@ -395,13 +395,13 @@ final class MeasurementWriteRetryTests: XCTestCase {
         let key = SymmetricKey(data: Data(repeating: 7, count: 32))
         let queue = OfflineQueue(baseDir: root, key: { key }, userId: "u", retryClock: clock.clock)
         let original = OfflineQueue.PendingWrite(idempotencyKey: "parked-reading", kind: "measurement", familyId: "f",
-            pathSuffix: "measurements", bodyJson: #"{"value":83.2}"#, capturedAtEpochMs: clock.wall - 364 * 86_400_000)
+            pathSuffix: "measurements", bodyJson: #"{"value":83.2}"#, capturedAtEpochMs: clock.wall - 358 * 86_400_000)
         try await queue.enqueue(original)
         _ = try await queue.prepareForSend(original.idempotencyKey, clock.wall)
         let rows = await queue.snapshot()
         XCTAssertEqual(queuedWrites(rows).locallyParked, 1)
         XCTAssertEqual(queuedWrites(rows).needsReview, 0)
-        let host = UIHostingController(rootView: ParkedCaptureNotice(writes: rows, familyId: "f").environment(\.dynamicTypeSize, .accessibility3))
+        let host = UIHostingController(rootView: ParkedCaptureNotice(queue: queue, writes: rows, familyId: "f").environment(\.dynamicTypeSize, .accessibility3))
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 2000))
         window.rootViewController = host; window.makeKeyAndVisible()
         defer { window.isHidden = true }
@@ -441,7 +441,7 @@ final class MeasurementWriteRetryTests: XCTestCase {
         let queue = vault.queue("u")
         let entry = OfflineQueue.PendingWrite(idempotencyKey: "parked-workout-key", kind: "workout", familyId: "f",
             pathSuffix: "workout-sessions", bodyJson: #"{"member_id":"m","performed_on":"2026-10-16","title":"Fictional workout","exercises":[]}"#,
-            capturedAtEpochMs: clock.wall - 364 * 86_400_000)
+            capturedAtEpochMs: clock.wall - 358 * 86_400_000)
         try await queue.enqueue(entry)
         _ = try await queue.prepareForSend(entry.idempotencyKey, clock.wall)
         let host = UIHostingController(rootView: PendingWorkouts(repo: repo, familyId: "f", memberId: "m", editable: true))

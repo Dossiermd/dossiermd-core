@@ -4451,6 +4451,7 @@
         "app.api.measurement._held_copies",
         "app.api.measurement._out",
         "app.api.measurement._refresh_replaced_mirrors",
+        "app.api.measurement._source_document",
         "app.api.measurement.publish_member_families",
         "app.deps.require_family_member",
         "app.deps.require_locked_family_access",
@@ -12838,6 +12839,8 @@
         "app.api.observability.RedisHealth",
         "app.api.observability._http_metrics",
         "app.observability.metrics.Metrics.snapshot",
+        "app.observability.recent_errors.recent_errors",
+        "app.observability.recent_errors.server_version",
         "app.services.observability.db_health",
         "app.services.observability.latest_snapshot",
         "app.services.observability.pool_stats",
@@ -13924,6 +13927,7 @@
       ],
       "direct_calls": [
         "app.api.measurement.get_measurements",
+        "app.api.v1.measurements._without_private_documents",
         "app.deps.require_scope"
       ],
       "endpoint": "app.api.v1.measurements.list_measurements",
@@ -13949,6 +13953,7 @@
         "app.api.measurement._out",
         "app.api.measurement._source_labels",
         "app.api.measurement._window_headers",
+        "app.api.v1.measurements._without_private_documents",
         "app.deps.require_scope",
         "app.services.measurement.latest_per_series",
         "app.services.members.get_member"
@@ -13979,6 +13984,7 @@
         "app.api.measurement.log_measurement",
         "app.api.v1.measurements._idempotent",
         "app.api.v1.measurements._prepare_writer",
+        "app.api.v1.measurements._without_private_documents",
         "app.api.v1.state.get_v1_redis",
         "app.deps.require_scope"
       ],
@@ -14009,6 +14015,7 @@
         "app.api.measurement.batch_log_measurements",
         "app.api.v1.measurements._idempotent",
         "app.api.v1.measurements._prepare_writer",
+        "app.api.v1.measurements._without_private_documents",
         "app.api.v1.state.get_v1_redis",
         "app.deps.require_scope"
       ],

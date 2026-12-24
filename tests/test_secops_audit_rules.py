@@ -595,9 +595,11 @@ async def test_the_signal_scan_uses_its_partial_index(pg_client):
         # An almost empty table costs every index alike. Rolled back with the transaction.
         await session.execute(text("DROP INDEX IF EXISTS ix_audit_logs_created_at"))
         await session.execute(text("DROP INDEX IF EXISTS ix_audit_logs_action"))
-        # The account-activity partial index ties on an empty table, so the planner's
-        # pick between the two is arbitrary; its own plan is pinned in test_security_activity.
+        # The account-activity partial index ties on an empty table, and so does the action and
+        # time index on one that other tests filled, so the planner's pick between them is
+        # arbitrary; the first one's own plan is pinned in test_security_activity.
         await session.execute(text("DROP INDEX IF EXISTS ix_audit_logs_actor_security"))
+        await session.execute(text("DROP INDEX IF EXISTS ix_audit_logs_action_created"))
         await session.execute(text("SET LOCAL enable_seqscan = off"))
         plan = await session.scalars(text(f"EXPLAIN {statement}"))
         assert "ix_audit_logs_security_signal" in "\n".join(plan)

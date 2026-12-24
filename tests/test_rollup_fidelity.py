@@ -421,6 +421,7 @@ def test_rowreading_aad_matches_the_orm_model() -> None:
         notes_ciphertext=None,
         value_ciphertext=b"x",
         original_unit=None,
+        document_id=None,
     )
     orm = Measurement(id=rid)
     for column in ("value_ciphertext", "notes_ciphertext"):

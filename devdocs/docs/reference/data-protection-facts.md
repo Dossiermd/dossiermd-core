@@ -59,7 +59,7 @@ per-column list is in the [data tier reference](./data-tiers.md#plaintext-tier-0
 | PostgreSQL | every row above | Tier 0 plaintext, Tier 1 and 2 as AES-256-GCM ciphertext |
 | Blob store (`DM_BLOB_BACKEND`: `db`, `fs` or `s3`) | document files, profile photos, GPS routes | ciphertext only |
 | Prepared export archives (same backends) | a portable archive or backup built as a background job, or an uploaded archive waiting to be imported | ciphertext under the family's key; an export is deleted after 24 hours, an uploaded archive when its import ends |
-| Redis | the job queue (ids, not content), live-update events naming the changed resource, rate-limit counters, and sealed job tickets for zero-standing-key families | short-lived, not a store of record |
+| Redis | the job queue (ids, not content), live-update events naming the changed resource, rate-limit counters, the last week's server errors (route patterns and code locations), and sealed job tickets for zero-standing-key families | short-lived, not a store of record |
 | Recovery service (`recovery-hsm`, when configured) | pending 72-hour recovery and emergency-release holds and their timers | its own SQLite file on its own volume |
 | API process memory | a family's search index, for up to `DM_SEARCH_CACHE_TTL_SECONDS` (90 by default) | decrypted, never written out |
 | `ai` and `ollama` containers | the text, audio or image a model is processing | decrypted, in memory |

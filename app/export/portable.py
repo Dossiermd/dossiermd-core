@@ -1258,6 +1258,7 @@ async def _collect(
                     "measured_at": ms.measured_at.isoformat(),
                     "source": ms.source.value,
                     "source_app": ms.source_app,
+                    "document_id": str(ms.document_id) if ms.document_id else None,
                     "value": value.value,
                     "value2": value.value2,
                     "notes": value.notes,
@@ -1299,6 +1300,7 @@ async def _collect(
                         "measured_at": cr.measured_at.isoformat(),
                         "source": cr.source.value,
                         "source_app": cr.source_app,
+                        "document_id": None,
                         "value": mv.value,
                         "value2": mv.value2,
                         "notes": None,
@@ -1695,6 +1697,8 @@ async def _collect(
             )
 
         exported = {d["id"] for d in documents_out}
+        for row in [r for r in measurements_out if r["document_id"] not in exported]:
+            row["document_id"] = None
         partial = {d.collection_id for d in documents if str(d.id) not in exported}
         for c in collections:
             collections_out.append(
@@ -3820,6 +3824,7 @@ async def apply_portable_import(
     created_member_ids: list[uuid.UUID] = []
     doc_id_map: dict[str, uuid.UUID] = {}
     # Events precede documents: defer links until the destination document ids exist.
+    reading_doc_links: list[tuple[Measurement, str]] = []
     event_doc_links: list[tuple[CalendarEvent, str, dict[str, Any], str | None, str | None]] = []
     collection_id_map: dict[str, uuid.UUID] = {}
     panel_id_map: dict[str, uuid.UUID] = {}
@@ -3984,6 +3989,8 @@ async def apply_portable_import(
                 source_app=ms.get("source_app"),
                 value_ciphertext=b"",
             )
+            if ms.get("document_id"):
+                reading_doc_links.append((measurement, ms["document_id"]))
             if ms.get("custom_metric"):
                 series_names.setdefault(member_id, set()).add(ms["custom_metric"])
             session.add(measurement)
@@ -5495,6 +5502,8 @@ async def apply_portable_import(
             counts["documents"] += 1
             await _added()
         await _barrier()  # claims reference policy + document ids
+        for linked_reading, old_doc_id in reading_doc_links:
+            linked_reading.document_id = doc_id_map.get(old_doc_id)
         for linked_event, old_doc_id, ev_raw, raw_ev_cm, raw_ev_qk in event_doc_links:
             linked_event.document_id = doc_id_map.get(old_doc_id)
             if linked_event.document_id is None and source_privacy["document_id"].get(

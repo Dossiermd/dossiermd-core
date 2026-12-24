@@ -391,7 +391,7 @@ class OfflineQueue(
         if (ageAnchors.containsKey(entry.idempotencyKey) || entry.confirmedId != null || entry.retryBlockedReason != null) return
         val now = retryClock.wallMs()
         ageAnchors[entry.idempotencyKey] = if (OfflinePolicy.retryBlockReason(entry.capturedAtEpochMs, entry.lastObservedAtEpochMs, now) == "clock")
-            AgeAnchor(0, now, -1) else AgeAnchor(now - entry.capturedAtEpochMs, now, retryClock.monotonicMs())
+            AgeAnchor(0, now, -1) else AgeAnchor(maxOf(now - entry.capturedAtEpochMs, 0), now, retryClock.monotonicMs())
     }
 
     /** TWIN: iOS prepareForSend. Call under the sender lease immediately before HTTP.
@@ -403,7 +403,7 @@ class OfflineQueue(
             ?: return@synchronized null
         val mono = retryClock.monotonicMs()
         val anchor = ageAnchors[idempotencyKey]
-        val elapsed = if (mono < 0 || (anchor != null && (anchor.mono < 0 || mono < anchor.mono || nowEpochMs < anchor.wall))) -1L
+        val elapsed = if (mono < 0 || (anchor != null && (anchor.mono < 0 || mono < anchor.mono || nowEpochMs < anchor.wall - OfflinePolicy.CLOCK_STEP_BACK_MS))) -1L
             else anchor?.let { if (mono - it.mono > Long.MAX_VALUE - it.age) -1L else it.age + (mono - it.mono) }
         val reason = OfflinePolicy.retryBlockReason(entry.capturedAtEpochMs, entry.lastObservedAtEpochMs, nowEpochMs, elapsed)
         val next = entry.copy(retryBlockedReason = reason,

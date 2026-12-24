@@ -1644,7 +1644,7 @@ private fun MainShellContent(
         FamilyKeyBanners(vm.repo, state.session, onSecurity = route == Dest.Security.route) { nav.navigate(Dest.Security.route) }
         key(offlineQueue) {
             val captures = rememberPendingCaptures(vm.repo, state.session.activeFamilyId, state.session.me.id)
-            ParkedCaptureNotice(captures.writes, state.session.activeFamilyId)
+            ParkedCaptureNotice(offlineQueue, captures.writes, state.session.activeFamilyId)
             CaptureFeedback(vm.repo, captures.writes, state.session.activeFamilyId, shellMemberList)
         }
         // The shell fills the header slots a screen should not have to know about: a hub's one row
@@ -2124,7 +2124,8 @@ private fun MainShellContent(
                 )
             }
             appComposable(Dest.MeasurementData.route) {
-                MeasurementDataScreen(vm, state.session, onBack = { nav.popBackStack() })
+                MeasurementDataScreen(vm, state.session, onBack = { nav.popBackStack() },
+                    onOpenDocument = { nav.navigate("document/$it") })
             }
             appComposable(
                 "measurements/{memberId}?metric={metric}&unit={unit}",
@@ -3056,6 +3057,7 @@ private fun PersonDestination(
                     onSpeakEntry = onSpeakEntry,
                     onBack = { nav.popBackStack() },
                     onOpenCollection = { nav.navigate("collection/$it") },
+                    onOpenDocument = { nav.navigate("document/$it") },
                     onOpenConnections = { nav.navigate("connections") },
                     onOpenSleep = { nav.navigate("sleep/$it") },
                     onOpenCycle = { nav.navigate("cycle/$it") },

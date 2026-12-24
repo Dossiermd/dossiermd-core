@@ -17,6 +17,8 @@ struct MeasurementCreate: Codable, Hashable {
     var source_app: String?
     var custom_metric: String?
     var notes: String? = nil
+    // The document this reading was read from (document review only).
+    var document_id: String? = nil
     // Replace a same-(member,metric,time) reading instead of duplicating (re-import).
     @DefaultFalse var overwrite: Bool = false
 }
@@ -70,6 +72,8 @@ struct MeasurementOut: Codable, Hashable, Identifiable {
     var source_label: String?
     // The originating app under the integration ("Fitbit", "Samsung Health"…); null otherwise.
     var source_app: String?
+    // The document this reading was read from; nil for every other reading.
+    var document_id: String? = nil
     var custom_metric: String?
     // TWIN: Android ApiModels.kt / web types.ts. GET readers hydrate canonical fields; write receipts may omit them;
     // strings remain forward tolerant for future conversion states.

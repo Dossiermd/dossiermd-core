@@ -347,7 +347,7 @@ class QuickLogCaptureTest {
         repo.tokens.save(TokenPair("access", "refresh"))
         val generation = repo.tokens.formEpoch.value
         val q = repo.offlineQueue()!!
-        for ((index, age) in listOf(364L * 86_400_000, 365L * 86_400_000 + 1).withIndex()) {
+        for ((index, age) in listOf(358L * 86_400_000, 365L * 86_400_000 + 1).withIndex()) {
             val captured = clock.wall - age
             val identity = com.dossiermd.data.offline.CaptureIdentity("aged-reading-$index", capturedAtEpochMs = captured, ownerGeneration = generation)
             kotlinx.coroutines.withContext(identity) { repo.logMeasurement(FAMILY, reading, confirmOffline = false) }
@@ -361,7 +361,7 @@ class QuickLogCaptureTest {
             assertEquals(0, server.requestCount); assertTrue(repo.hasSession())
         }
         answer(201, "application/json", "{\"id\":\"saved-workout\",\"idempotent_replay\":true}")
-        val outcome = kotlinx.coroutines.withContext(com.dossiermd.data.offline.CaptureIdentity("safe-workout-key", capturedAtEpochMs = clock.wall - 364L * 86_400_000 + 1, ownerGeneration = generation)) {
+        val outcome = kotlinx.coroutines.withContext(com.dossiermd.data.offline.CaptureIdentity("safe-workout-key", capturedAtEpochMs = clock.wall - 358L * 86_400_000 + 1, ownerGeneration = generation)) {
             repo.logWorkout(FAMILY, "{\"member_id\":\"mem-1\"}", "safe-workout-key")
         }
         assertEquals(QuickLogOutcome.SYNCED, outcome); assertEquals(1, server.requestCount)
