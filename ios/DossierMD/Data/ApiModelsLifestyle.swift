@@ -209,6 +209,7 @@ struct PregnancyOut: Codable, Hashable, Identifiable {
     var active: Bool?
     var ended_on: String?
     var notes: String?
+    var exclude_from_processing: Bool?
 }
 
 struct PregnancyCreate: Codable, Hashable {
@@ -217,6 +218,7 @@ struct PregnancyCreate: Codable, Hashable {
     var last_period_date: String?
     var started_on: String?
     var notes: String?
+    var exclude_from_processing: Bool?
 }
 
 struct PregnancyUpdate: Codable, Hashable {
@@ -225,6 +227,7 @@ struct PregnancyUpdate: Codable, Hashable {
     var active: Bool?
     var ended_on: String?
     var notes: String?
+    var exclude_from_processing: Bool?
 }
 
 struct PregnancyLogOut: Codable, Hashable, Identifiable {

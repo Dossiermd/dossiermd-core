@@ -3185,6 +3185,7 @@ data class PregnancyOut(
     val active: Boolean? = null,
     val ended_on: String? = null,
     val notes: String? = null,
+    val exclude_from_processing: Boolean = false,
 )
 
 data class PregnancyCreate(
@@ -3193,6 +3194,7 @@ data class PregnancyCreate(
     val last_period_date: String? = null,
     val started_on: String? = null,
     val notes: String? = null,
+    val exclude_from_processing: Boolean? = null,
 )
 
 data class PregnancyUpdate(
@@ -3201,6 +3203,7 @@ data class PregnancyUpdate(
     val active: Boolean? = null,
     val ended_on: String? = null,
     val notes: String? = null,
+    val exclude_from_processing: Boolean? = null,
 )
 
 data class PregnancyLogOut(

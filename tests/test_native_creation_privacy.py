@@ -19,6 +19,7 @@ CREATES = {
     "SupplementCreate",
     "LabPanelCreate",
     "TreatmentCycleCreate",
+    "PregnancyCreate",
     "CycleLogCreate",
     "GeneticVariantCreate",
 }

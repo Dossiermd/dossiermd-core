@@ -21293,6 +21293,11 @@ export interface components {
         PregnancyCreate: {
             /** Due Date */
             due_date?: string | null;
+            /**
+             * Exclude From Processing
+             * @description Keep private. Omitted: the family's 'Private by default' setting.
+             */
+            exclude_from_processing?: boolean | null;
             /** Last Period Date */
             last_period_date?: string | null;
             /**
@@ -21379,6 +21384,11 @@ export interface components {
             /** Ended On */
             ended_on?: string | null;
             /**
+             * Exclude From Processing
+             * @default false
+             */
+            exclude_from_processing: boolean;
+            /**
              * Id
              * Format: uuid
              */
@@ -21406,6 +21416,8 @@ export interface components {
             due_date?: string | null;
             /** Ended On */
             ended_on?: string | null;
+            /** Exclude From Processing */
+            exclude_from_processing?: boolean | null;
             /** Last Period Date */
             last_period_date?: string | null;
             /** Notes */

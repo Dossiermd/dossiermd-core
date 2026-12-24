@@ -46,9 +46,8 @@ class Pregnancy(UUIDPrimaryKey, Timestamps, Base):
     # in the encrypted note.
     ended_on: Mapped[datetime.date | None] = mapped_column(Date, default=None)
     # "Keep private" (Tier-0), same contract as CycleLog/Supplement. Pregnancy has no report
-    # section today, so nothing currently reads it — it exists so the one-tap "make everything
-    # under the Reproductive hub private" control has a flag to set on every model in the hub,
-    # and so any future egress has something to filter on.
+    # section today; the flag puts the note and the logs under the family's private key, and any
+    # future egress must filter on it. A new pregnancy follows `Family.default_private`.
     exclude_from_processing: Mapped[bool] = mapped_column(default=False, server_default="false")
 
     # --- Tier 1: encrypted note ---------------------------------------------

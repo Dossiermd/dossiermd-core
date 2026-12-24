@@ -8198,6 +8198,7 @@
         "app.api.pregnancy._preg_out",
         "app.deps.require_flag",
         "app.realtime.publish_change",
+        "app.security.locks.acquire_family_crypto_lock",
         "app.services.feature_flags.PolicyAction",
         "app.services.pregnancy.read_pregnancy_note",
         "app.services.pregnancy.update_pregnancy"

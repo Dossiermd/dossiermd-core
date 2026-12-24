@@ -31358,6 +31358,18 @@
             ],
             "title": "Due Date"
           },
+          "exclude_from_processing": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Keep private. Omitted: the family's 'Private by default' setting.",
+            "title": "Exclude From Processing"
+          },
           "last_period_date": {
             "anyOf": [
               {
@@ -31602,6 +31614,11 @@
             ],
             "title": "Ended On"
           },
+          "exclude_from_processing": {
+            "default": false,
+            "title": "Exclude From Processing",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -31685,6 +31702,17 @@
               }
             ],
             "title": "Ended On"
+          },
+          "exclude_from_processing": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exclude From Processing"
           },
           "last_period_date": {
             "anyOf": [

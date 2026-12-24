@@ -239,6 +239,8 @@ struct PregnancyScreen: View {
     @State private var membersRetry = 0
     @State private var pregState: LoadState<[PregnancyOut]> = .loading
     @State private var pregnancyReadScope: String?
+    /// Unsaved due dates by pregnancy: a read after another change takes the settings card down.
+    @State private var dueDrafts: [String: String] = [:]
     @State private var logsState: LoadState<[PregnancyLogOut]> = .loading
     @State private var logReadScope: String?
 
@@ -353,6 +355,7 @@ struct PregnancyScreen: View {
                         editable: editable,
                         repo: repo, writeOwner: formWriteOwner(repo, fid, memberId ?? "", "pregnancies"),
                         onSaved: { refresh += 1 },
+                        defaultPrivate: session.usage?.default_private,
                         available: memberId != nil && !pregnancyRead.isLoading && pregnancyRead.error == nil && active == nil
                     )
             if memberId == nil {
@@ -414,11 +417,17 @@ struct PregnancyScreen: View {
                     if editable {
                         ManageCard(
                             p: active,
+                            due: Binding(get: { dueDrafts[active.id] ?? active.due_date ?? "" },
+                                         set: { dueDrafts[active.id] = $0 }),
                             busy: actions.busy("update|\(active.id)") || actions.busy("delete|\(active.id)"),
                             onUpdate: { update in
                                 actions.run("update|\(active.id)", update.active == false
-                                    ? "Couldn't mark this pregnancy ended." : "Couldn't save the due date.") {
+                                    ? "Couldn't mark this pregnancy ended."
+                                    : update.exclude_from_processing != nil
+                                    ? "Couldn't change Keep private." : "Couldn't save the due date.") {
                                     _ = try await repo.updatePregnancy(fid, active.id, update)
+                                } onLanded: {
+                                    if update.due_date != nil { dueDrafts[active.id] = nil }
                                 } onDone: { refresh += 1 }
                             },
                             onDelete: {
@@ -500,12 +509,16 @@ private func isoOf(_ millis: Int64) -> String {
     return f.string(from: Date(timeIntervalSince1970: Double(millis) / 1000.0))
 }
 
+private let KEEP_PRIVATE_HINT =
+    "Leave this pregnancy out of shared reports and summaries. It stays visible to you here."
+
 private struct StartPregnancyCard: View {
     let past: [PregnancyOut]
     let editable: Bool
     let repo: DossierMDRepository
     let writeOwner: WriteOwner
     let onSaved: () -> Void
+    let defaultPrivate: Bool?
     let available: Bool
     @ObservedObject private var offline = OfflineState.shared
     // The attempt lives in the session's CreateSubmitStore.
@@ -518,6 +531,17 @@ private struct StartPregnancyCard: View {
     @State private var due = ""
     @State private var lmp = ""
     @State private var notes = ""
+    // Nil until the person chooses: a new pregnancy then follows the family's "Private by default",
+    // shown on while that is not known. An "off" nobody chose is left out of the save, so an
+    // out-of-date answer can't make it shared. TWIN: web / Android StartPregnancy.
+    @State private var chosenPrivacy: Bool?
+    /// While a save has no confirmed answer the form shows what that save sent.
+    private var keepPrivate: Bool {
+        if submit.editsLocked, let sent = try? submit.snapshot?.decoded(PregnancyCreate.self) {
+            return sent.exclude_from_processing ?? false
+        }
+        return chosenPrivacy ?? defaultPrivate ?? true
+    }
 
     private func prepare(_ body: PregnancyCreate) {
         guard !submit.editsLocked else { return }
@@ -533,7 +557,7 @@ private struct StartPregnancyCard: View {
                 return .SYNCED
             }
             guard formWriteCurrent(frozen, repo: repo), submitStore.settle(frozen, attempt: attempt, result) else { return }
-            if result.outcome == .SYNCED { onSaved() }
+            if result.outcome == .SYNCED { chosenPrivacy = nil; onSaved() }
         }
     }
     /// The form shows exactly what a restored attempt sent, or starts afresh without one.
@@ -541,6 +565,7 @@ private struct StartPregnancyCard: View {
         let sent = try? restored?.decoded(PregnancyCreate.self)
         mode = sent?.last_period_date != nil ? "lmp" : "due"
         due = sent?.due_date ?? ""; lmp = sent?.last_period_date ?? ""; notes = sent?.notes ?? ""
+        chosenPrivacy = sent?.exclude_from_processing
     }
     var body: some View {
         Group {
@@ -567,6 +592,8 @@ private struct StartPregnancyCard: View {
                     MutedText("We'll estimate the due date as 40 weeks (280 days) from this date.")
                 }
                 Field("Notes (optional)", text: $notes)
+                ToggleRow(label: "Keep private", checked: keepPrivate, subtitle: KEEP_PRIVATE_HINT) { chosenPrivacy = $0 }
+                    .accessibilityLabel("Keep private")
                 let ready = mode == "due" ? !due.isEmpty : !lmp.isEmpty
                 Button {
                     let trimmedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -575,7 +602,8 @@ private struct StartPregnancyCard: View {
                             member_id: writeOwner.subjectId,
                             due_date: mode == "due" ? (due.isEmpty ? nil : due) : nil,
                             last_period_date: mode == "lmp" ? (lmp.isEmpty ? nil : lmp) : nil,
-                            notes: trimmedNotes.isEmpty ? nil : trimmedNotes
+                            notes: trimmedNotes.isEmpty ? nil : trimmedNotes,
+                            exclude_from_processing: chosenPrivacy ?? (keepPrivate ? true : nil)
                         )
                     )
                 } label: {
@@ -618,7 +646,7 @@ private struct StartPregnancyCard: View {
         // A person switch hides the attempt; returning restores it and reseeds the form from it.
         .retainsCreateSubmit(owner: writeOwner, onShow: { reseed(from: $0) }, onAppearRestored: { reseed(from: $0) })
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
-            mode = "due"; due = ""; lmp = ""; notes = ""
+            mode = "due"; due = ""; lmp = ""; notes = ""; chosenPrivacy = nil
         }
     }
 }
@@ -986,25 +1014,20 @@ private struct RecentLogsCard: View {
 
 private struct ManageCard: View {
     let p: PregnancyOut
+    @Binding var due: String
     let busy: Bool
     let onUpdate: (PregnancyUpdate) -> Void
     let onDelete: () -> Void
 
-    @State private var due: String
     @State private var confirmDelete = false
-
-    init(p: PregnancyOut, busy: Bool, onUpdate: @escaping (PregnancyUpdate) -> Void, onDelete: @escaping () -> Void) {
-        self.p = p
-        self.busy = busy
-        self.onUpdate = onUpdate
-        self.onDelete = onDelete
-        self._due = State(initialValue: p.due_date ?? "")
-    }
+    /// The tapped choice, shown while it is being saved.
+    @State private var sentPrivacy: Bool?
 
     var body: some View {
         SectionCard("Manage") {
             DateField("Due date", value: due) { due = $0 }
             Button {
+                sentPrivacy = nil
                 onUpdate(PregnancyUpdate(due_date: due.isEmpty ? nil : due))
             } label: {
                 Text("Save due date")
@@ -1012,7 +1035,14 @@ private struct ManageCard: View {
             }
             .buttonStyle(.brandProminent)
             .disabled(busy || due == (p.due_date ?? ""))
+            ToggleRow(label: "Keep private", checked: (busy ? sentPrivacy : nil) ?? p.exclude_from_processing ?? false,
+                      enabled: !busy, subtitle: KEEP_PRIVATE_HINT) { on in
+                sentPrivacy = on
+                onUpdate(PregnancyUpdate(exclude_from_processing: on))
+            }
+            .accessibilityLabel("Keep private")
             Button {
+                sentPrivacy = nil
                 onUpdate(PregnancyUpdate(active: false, ended_on: pregTodayIso()))
             } label: {
                 Text("Mark pregnancy ended")
@@ -1037,9 +1067,9 @@ private struct ManageCard: View {
             message: "This removes the pregnancy and all its kick/contraction logs.",
             confirmLabel: "Delete"
         ) {
+            sentPrivacy = nil
             onDelete()
         }
-        // Kotlin `remember(p.id)`: reset the due-date draft when the pregnancy changes.
         .id("manage|\(p.id)")
     }
 }
