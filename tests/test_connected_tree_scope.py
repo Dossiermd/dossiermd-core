@@ -203,7 +203,17 @@ async def _ctx(client, email: str):
     unit_id = (await client.get("/me", headers=_auth(token))).json()["units"][0]["id"]
     members = (await client.get(f"/families/{unit_id}/members", headers=_auth(token))).json()
     self_id = next(m for m in members if m["is_self"])["id"]
+    await _name_in_clear(self_id, email.split("@")[0])
     return token, unit_id, self_id
+
+
+async def _name_in_clear(member_id: str, name: str) -> None:
+    """Another household's sealed names never show. A readable one tells these tests exactly
+    who reached the answer, so that a person who must not show can't hide behind a blank."""
+    async with db.SessionLocal() as session:
+        person = await session.get(FamilyMember, uuid.UUID(member_id))
+        person.display_name, person.display_name_ciphertext = name, None
+        await session.commit()
 
 
 async def _member(client, token, unit_id, name) -> str:
@@ -211,6 +221,7 @@ async def _member(client, token, unit_id, name) -> str:
         f"/families/{unit_id}/members", json={"display_name": name}, headers=_auth(token)
     )
     assert r.status_code == 201, r.text
+    await _name_in_clear(r.json()["id"], name)
     return r.json()["id"]
 
 
