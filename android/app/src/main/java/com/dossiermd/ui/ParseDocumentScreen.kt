@@ -355,7 +355,7 @@ private fun ExtractSection(
             ReadingImportRow(rowKeys.getOrPut(row) { newCreateKey() }, MeasurementCreate(
                 member_id = result.member_id, metric_type = row.metricType, value = value!!,
                 value2 = value2, unit = row.unit.ifBlank { null }, measured_at = row.measuredAt?.ifBlank { null },
-                source = "lab_import", overwrite = true,
+                source = "lab_import", document_id = documentId, overwrite = true,
             ), reviewKeys[row])
         })
         val submitted = selectedRows.map { it.first }

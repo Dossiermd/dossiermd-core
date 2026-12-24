@@ -37,7 +37,7 @@ class PersonDenseChartTest {
         val repo = api.repository()
         val latest = canonicalReadingFixture(MeasurementOut("r", "m", "heart_rate", "bpm", now.toString(), 71.0, source = "device"))
         compose.renderScreen {
-            MeasurementsBody(listOf(latest), emptyList(), false, repo, FAMILY_ID, "m", {}, {}, null, days = listOf(bucket(now, "day", count)))
+            MeasurementsBody(listOf(latest), emptyList(), false, repo, FAMILY_ID, "m", {}, {}, null, session = testSession(), days = listOf(bucket(now, "day", count)))
         }
     }
 

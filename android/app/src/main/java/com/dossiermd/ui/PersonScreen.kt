@@ -114,6 +114,7 @@ fun PersonScreen(
     memberId: String,
     onBack: () -> Unit,
     onOpenCollection: (String) -> Unit = {},
+    onOpenDocument: (String) -> Unit = {},
     onOpenConnections: () -> Unit = {},
     onOpenSleep: (String) -> Unit = {},
     onOpenCycle: (String) -> Unit = {},
@@ -420,6 +421,7 @@ fun PersonScreen(
                     m?.display_name ?: "this person",
                     editable,
                     onOpenCollection,
+                    onOpenDocument,
                     onOpenSleep = { onOpenSleep(memberId) },
                     onOpenCycle = { onOpenCycle(memberId) },
                     onOpenNutrition = { onOpenNutrition(memberId) },
@@ -905,6 +907,7 @@ private fun PersonHealthSections(
     memberName: String,
     editable: Boolean,
     onOpenCollection: (String) -> Unit,
+    onOpenDocument: (String) -> Unit,
     onOpenSleep: () -> Unit,
     onOpenCycle: () -> Unit,
     onOpenNutrition: () -> Unit,
@@ -1341,6 +1344,8 @@ private fun PersonHealthSections(
                     onDeleteReading = { m -> deleteReading = m },
                     me = me,
                     days = measurementDays,
+                    session = session,
+                    onOpenDocument = onOpenDocument,
                 )
             }
         }
@@ -2083,6 +2088,8 @@ internal fun MeasurementsBody(
     me: com.dossiermd.data.Me?,
     // The lines of a dense history ([PersonReadings.days]); null when [list] holds every reading.
     days: List<com.dossiermd.data.MeasurementDailyOut>? = null,
+    session: Session,
+    onOpenDocument: (String) -> Unit = {},
 ) {
     val series = remember(list) { list.groupBy { measurementComputationKey(it) } }
     val keys = series.keys.toList()
@@ -2185,7 +2192,9 @@ internal fun MeasurementsBody(
         ref2Low = eff.value2Low,
         ref2High = eff.value2High,
     )
-    originals.asReversed().take(8).forEach { m ->
+    val recent = originals.asReversed().take(8)
+    val documents = rememberReadingDocuments(repo, session, recent)
+    recent.forEach { m ->
         RowItem(
             title = m.display(),
             // Date AND time in the account's zone and format — two same-day readings were
@@ -2195,6 +2204,7 @@ internal fun MeasurementsBody(
                 (if(measurementForComputation(m) == null) " · Unit needs review — excluded from calculations" else "") +
                 (if (editable) " · tap to delete" else ""),
             onClick = if (editable) ({ onDeleteReading(m) }) else null,
+            below = m.document_id?.let { id -> { ReadingDocumentLink(session, id, documents[id], onOpenDocument) } },
         )
     }
 

@@ -32,7 +32,12 @@ import com.dossiermd.data.Session
  * The companion to the chart view (MeasurementsScreen). Mirrors the web Measurement-data table.
  */
 @Composable
-fun MeasurementDataScreen(vm: MainViewModel, session: Session, onBack: () -> Unit = {}) {
+fun MeasurementDataScreen(
+    vm: MainViewModel,
+    session: Session,
+    onBack: () -> Unit = {},
+    onOpenDocument: (String) -> Unit = {},
+) {
     val repo = vm.repo
     val fid = session.activeFamilyId
     var refresh by remember { mutableStateOf(0) }
@@ -132,6 +137,7 @@ fun MeasurementDataScreen(vm: MainViewModel, session: Session, onBack: () -> Uni
         } else SectionCard("${rows.size} reading${if (rows.size == 1) "" else "s"}") {
             // Each row judged on its OWN canonical values against the delivered server
             // policy of a summary covering its series' visible span (web table Status column).
+            val documents = rememberReadingDocuments(repo, session, rows)
             val rowPolicy = rememberReadingPolicies(repo, fid, rows)
             if (rows.isEmpty()) {
                 MutedText("No readings.")
@@ -159,6 +165,7 @@ fun MeasurementDataScreen(vm: MainViewModel, session: Session, onBack: () -> Uni
                             (status?.let { " · $it" } ?: "") +
                             (m.notes?.let { " · $it" } ?: "") +
                             (if (measurementForComputation(m) == null) " · Unit needs review — excluded from calculations" else ""),
+                        below = m.document_id?.let { id -> { ReadingDocumentLink(session, id, documents[id], onOpenDocument) } },
                         trailing = if (!editable) null else {
                             {
                                 Row {

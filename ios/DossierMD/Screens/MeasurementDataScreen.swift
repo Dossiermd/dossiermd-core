@@ -9,6 +9,7 @@ struct MeasurementDataScreen: View {
     let vm: MainViewModel
     let session: Session
     var onBack: () -> Void = {}
+    var onOpenDocument: (String) -> Void = { _ in }
 
     // Driven by the top-bar person switcher (ActivePerson) instead of an in-body picker.
     @ObservedObject private var activePerson = ActivePerson.shared
@@ -92,22 +93,26 @@ struct MeasurementDataScreen: View {
                     if rows.isEmpty {
                         MutedText("No readings.")
                     } else {
-                        ForEach(rows, id: \.id) { m in
-                            if editable {
-                                RowItem(
-                                    title: m.storedDisplay(),
-                                    subtitle: rowSubtitle(m),
-                                    trailing: {
-                                        HStack {
-                                            Button("Edit") { editSubmit = CreateSubmit(); editing = m }
-                                                .font(.subheadline)
-                                            Button("Delete") { deleting = m }
-                                                .font(.subheadline)
+                        ReadingDocumentRows(repo: vm.repo, session: session, rows: rows) { documents in
+                            ForEach(rows, id: \.id) { m in
+                                if editable {
+                                    RowItem(
+                                        title: m.storedDisplay(),
+                                        subtitle: rowSubtitle(m),
+                                        trailing: {
+                                            HStack {
+                                                Button("Edit") { editSubmit = CreateSubmit(); editing = m }
+                                                    .font(.subheadline)
+                                                Button("Delete") { deleting = m }
+                                                    .font(.subheadline)
+                                            }
                                         }
-                                    }
-                                )
-                            } else {
-                                RowItem(title: m.storedDisplay(), subtitle: rowSubtitle(m))
+                                    )
+                                    .below { documentLink(m, documents) }
+                                } else {
+                                    RowItem(title: m.storedDisplay(), subtitle: rowSubtitle(m))
+                                        .below { documentLink(m, documents) }
+                                }
                             }
                         }
                         // A full page back means the server likely has older rows — fetch the next page.
@@ -190,6 +195,12 @@ struct MeasurementDataScreen: View {
             Button("Cancel", role: .cancel) {}
         } message: { m in
             Text("\(m.storedDisplay()) · \(fmtInstant(measuredMillis(m.measured_at)))")
+        }
+    }
+
+    @ViewBuilder private func documentLink(_ m: MeasurementOut, _ documents: ReadingDocuments) -> some View {
+        if let id = m.document_id {
+            ReadingDocumentLink(session: session, documents: documents, documentId: id, onOpen: onOpenDocument)
         }
     }
 
