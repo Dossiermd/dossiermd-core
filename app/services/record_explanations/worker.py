@@ -72,6 +72,8 @@ async def guarded_phase[T](session: AsyncSession, operation: Callable[[], Awaita
 async def claimed_artifact(
     session: AsyncSession, family_id: UUID, explanation_id: UUID, claim: AiJobClaim
 ) -> RecordExplanation | None:
+    from app.services.ai_queue import scrub_ticket
+
     await lock_source_egress_families(session, family_id=family_id, sources=())
     metadata = await session.scalar(
         select(RecordExplanation).where(
@@ -97,7 +99,7 @@ async def claimed_artifact(
         or job.kind != "explain_record"
         or job.status != "running"
         or job.attempts != claim.attempt
-        or job.payload != {"explanation_id": str(explanation_id)}
+        or scrub_ticket(job.payload) != {"explanation_id": str(explanation_id)}
     ):
         return None
     row: RecordExplanation | None = await session.scalar(
