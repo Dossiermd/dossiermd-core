@@ -1,6 +1,7 @@
 """Exercise each declared writer against real services; SQLite is no lock proof."""
 
 import sys
+from dataclasses import replace
 
 import pytest
 from sqlalchemy import select
@@ -114,8 +115,11 @@ async def test_cached_targets_are_refreshed_after_rotation(db_session, case):
     assert cached  # Keep strong references across the rotation; the ORM map is weak.
     await db_session.commit()
     async with AsyncSession(db_session.bind, expire_on_commit=False) as rotation:
-        await change_family_keys(rotation, seed.family_id, Principal.worker("crypto-write-test"))
+        phrase = await change_family_keys(
+            rotation, seed.family_id, Principal.worker("crypto-write-test")
+        )
         await rotation.commit()
+    seed = replace(seed, phrase=phrase)
     with writer_ordering_observer(db_session, seed):
         cells = await case.run(db_session, seed)
     await db_session.commit()

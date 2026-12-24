@@ -6,13 +6,15 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from uuid import uuid4
 
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app import db
 from app.api.v1 import api_v1
 from app.db import get_session
 from app.main import app
+from app.models.api_key import PersonalAccessToken
 from app.models.assessment import Assessment
 from app.models.care_provider import CareProvider
 from app.models.episode import Episode
@@ -28,6 +30,9 @@ from app.models.record import MedicalRecord
 from app.models.schedule import CalendarEvent
 from app.models.treatment import TreatmentCycle
 from app.models.user import User
+from app.security.capability_wrap import wrap_dk_for_pat
+from app.services.api_key import hash_token
+from tests.device_transport import DeviceTransport, _family_devices
 from tests.session_cases import issue_access
 
 
@@ -87,23 +92,45 @@ async def _request(session, seed, spec, body, *, path=None, bearer_token=None):
             session.bind, expire_on_commit=False, sync_session_class=db.RestoreGuardedSession
         )
     try:
-        # A session of its own: the raced one must hold nothing but the write under test.
-        token = bearer_token or await issue_access(
-            seed.rows["actor"], async_sessionmaker(session.bind, expire_on_commit=False)
-        )
+
+        async def access():
+            # A session of its own: the raced one must hold nothing but the write under test.
+            return bearer_token or await issue_access(
+                seed.rows["actor"], async_sessionmaker(session.bind, expire_on_commit=False)
+            )
+
+        token = await access()
         with writer_commit_fault(session, seed, (spec.model,)) as evidence:
-            async with AsyncClient(
-                transport=ASGITransport(
-                    app=app, raise_app_exceptions=WRITE_COMMIT_OUTCOME.get() != "rollback"
-                ),
-                base_url="http://test",
-            ) as client:
-                response = await client.request(
-                    spec.method,
-                    path or f"/families/{seed.family_id}/{spec.resource}/{seed.rows['api_target']}",
-                    headers={"Authorization": f"Bearer {token}"},
-                    json=body,
+            transport = DeviceTransport(
+                app=app, raise_app_exceptions=WRITE_COMMIT_OUTCOME.get() != "rollback"
+            )
+            transport.logins["writer"] = replace(
+                _family_devices[seed.family_id], user_id=seed.rows["actor"]
+            )
+            async with AsyncClient(transport=transport, base_url="http://test") as client:
+
+                async def send(token):
+                    return await client.request(
+                        spec.method,
+                        path
+                        or f"/families/{seed.family_id}/{spec.resource}/{seed.rows['api_target']}",
+                        headers={"Authorization": f"Bearer {token}"},
+                        json=body,
+                    )
+
+                response = await send(token)
+                if "vault_key_epoch_mismatch" in response.text:
+                    # The key change won: the app fetches the new keys and sends it once more.
+                    await session.rollback()
+                    response = await send(await access())
+            if bearer_token and response.status_code == 401:
+                token = await session.scalar(
+                    select(PersonalAccessToken).where(
+                        PersonalAccessToken.token_hash == hash_token(bearer_token)
+                    )
                 )
+                assert token.revoked_at, "only a key change ends the family's API tokens"
+                return False
             if WRITE_COMMIT_OUTCOME.get() == "rollback":
                 assert evidence.wrote_target and evidence.aborted
                 assert response.status_code == spec.failure_status, response.text
@@ -313,12 +340,10 @@ def _pat_bearer(seed):
 
 
 async def _prepare_pat(session, seed):
-    from app.models.api_key import PersonalAccessToken
-    from app.services.api_key import hash_token
-
     await _actor(session, seed)
     seed.rows["pat_nonce"] = uuid4()
     raw = _pat_bearer(seed)
+    _epoch, vk = _family_devices[seed.family_id].families[seed.family_id]
     session.add(
         PersonalAccessToken(
             user_id=seed.rows["actor"],
@@ -328,6 +353,12 @@ async def _prepare_pat(session, seed):
             last_four=raw[-4:],
             scopes=["measurements:read", "measurements:write"],
             read_only=False,
+            wrapped_dk_standard=wrap_dk_for_pat(
+                raw,
+                family_id=seed.family_id,
+                dk_standard=vk[:32],
+                priv_vault_seed=vk[32:64],
+            ),
         )
     )
     await session.flush()

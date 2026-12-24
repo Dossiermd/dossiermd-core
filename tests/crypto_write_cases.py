@@ -842,7 +842,7 @@ async def write_immunization(session, seed):
         given_on=DAY,
         payload=payload,
     )
-    return [_cell(row, payload)]
+    return [_cell(row, {**payload, "vaccine_code": "influenza"})]
 
 
 async def write_member_photo(session, seed):
@@ -972,7 +972,7 @@ async def _panel_cells(session, panel, name):
         "notes": "Synthetic result",
     }
     return [
-        _cell(panel, name, "panel_name_ciphertext", raw=True),
+        _cell(panel, {"panel_name": name, "panel_type": "metabolic"}, "panel_name_ciphertext"),
         _cell(panel, "Synthetic laboratory", "lab_name_ciphertext", raw=True),
         _cell(panel, "Synthetic panel note", "notes_ciphertext", raw=True),
         _cell(result, payload, "data_ciphertext"),
@@ -1865,8 +1865,12 @@ async def _lockless_probe_lease(session, family_id, principal, *, reason):
 async def assert_cells_current(session, family_id, cells, *, rag_chunks_dropped=False):
     from sqlalchemy import select
 
+    from app.models.document import Document
     from app.models.embedding import DocumentChunk, RecordChunk
+    from app.models.integration import Integration
+    from app.security.envelope import decrypt_with_file_dek
     from app.security.principal import Principal
+    from app.services import oauth_health
 
     families = sorted({cell.family_id or family_id for cell in cells}, key=str)
     for current_family in families:
@@ -1897,8 +1901,27 @@ async def assert_cells_current(session, family_id, cells, *, rag_chunks_dropped=
                 value = row[0]
                 if cell.encrypted:
                     assert value is not None, "NULL ciphertext in surviving cell"
-                actual = cipher.decrypt(value, context=cell.context) if cell.encrypted else value
-                assert actual == cell.expected_plaintext
+                if cell.model is Document and cell.column == "content_ciphertext":
+                    wrapped = await session.scalar(
+                        select(Document.wrapped_file_dek).where(Document.id == cell.row_id)
+                    )
+                    actual = decrypt_with_file_dek(
+                        cipher.unwrap_file_dek(wrapped, doc_id=cell.row_id),
+                        value,
+                        family_id=str(current_family),
+                        doc_id=cell.row_id,
+                    )
+                elif cell.model is Integration:
+                    # A connection's tokens are sealed for the worker, not under the family key.
+                    row = await session.get(Integration, cell.row_id, populate_existing=True)
+                    bundle = await oauth_health._load_bundle(session, row, PRINCIPAL)
+                    bundle.pop("_dedup_hmac_key", None)
+                    actual = json.dumps(bundle).encode()
+                else:
+                    actual = (
+                        cipher.decrypt(value, context=cell.context) if cell.encrypted else value
+                    )
+                assert actual == cell.expected_plaintext, (cell.model, cell.column)
 
 
 from tests.crypto_restore_cases import restore_write_cases  # noqa: E402
