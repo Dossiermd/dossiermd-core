@@ -13,10 +13,10 @@ from app.models.measurement import Measurement, MetricType
 from app.security import recovery
 from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
-from app.security.rotation import rotate_family_dek
 from app.services import oauth_health
 from app.services.health_import import ImportedSample
 from tests.connector_policy_support import configured_connectors  # noqa: F401
+from tests.key_change_helpers import change_family_keys
 from tests.test_connector_crypto_phases import AT, PRINCIPAL, seed_integration
 
 pytestmark = [pytest.mark.pg, pytest.mark.pg_race]
@@ -52,7 +52,7 @@ async def test_vendor_phase_releases_crypto_and_target_locks(pg_race, monkeypatc
                 await probe.rollback()
             async with pg_race.observer() as writer:
                 if change == "rotation":
-                    await rotate_family_dek(writer, family_id, PRINCIPAL, prepared=prepared)
+                    await change_family_keys(writer, family_id, PRINCIPAL, prepared=prepared)
                 else:
                     await acquire_family_crypto_lock(writer, family_id, blocking=True)
                     current = await writer.scalar(
@@ -139,7 +139,7 @@ async def test_scheduled_sync_job_uses_unlocked_vendor_phase(pg_race, monkeypatc
                 .with_for_update(nowait=True)
             )
             if change == "rotation":
-                await rotate_family_dek(other, family_id, PRINCIPAL, prepared=prepared)
+                await change_family_keys(other, family_id, PRINCIPAL, prepared=prepared)
             else:
                 row.status = "disabled"
             await other.commit()
@@ -212,7 +212,7 @@ async def test_inline_connect_exchange_and_initial_pull_release_their_locks(
                 )
                 is not None
             )
-            await rotate_family_dek(probe, family_id, PRINCIPAL, prepared=prepared)
+            await change_family_keys(probe, family_id, PRINCIPAL, prepared=prepared)
             await probe.commit()
         return oauth_health.FetchResult(
             [ImportedSample(MetricType.heart_rate, 66, None, "bpm", AT, None, None)], []

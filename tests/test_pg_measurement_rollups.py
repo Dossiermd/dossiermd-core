@@ -25,7 +25,6 @@ from app.models.measurement import (
 from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
-from app.security.rotation import rotate_family_dek
 from app.services import measurement as measurement_module
 from app.services import measurement as svc
 from app.services.measurement import (
@@ -36,6 +35,7 @@ from app.services.measurement import (
 )
 from app.tasks import InlineDispatcher
 from tests.archive_helpers import archive_manifest
+from tests.key_change_helpers import change_family_keys
 from tests.measurement_helpers import ROLLUP_PRINCIPAL, seed_readings
 from tests.quota_cases import family_owner
 from tests.restore_helpers import restore_in_scope
@@ -578,7 +578,7 @@ async def test_rotation_between_rollup_windows_uses_current_key(pg_client, monke
             if checkpoint is not None:
                 rotated = True
                 async with db.SessionLocal() as rotation:
-                    await rotate_family_dek(rotation, fid, Principal.worker("test-window-rotate"))
+                    await change_family_keys(rotation, fid, Principal.worker("test-window-rotate"))
                     await real_commit(rotation)
         assert isinstance(tag, str)
 

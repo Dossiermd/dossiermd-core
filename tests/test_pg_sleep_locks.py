@@ -18,11 +18,11 @@ from app.models.sleep import SleepEntry
 from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
-from app.security.rotation import rotate_family_dek
 from app.services import oauth_health as oh
 from app.services.sleep import decrypt_sleep
 from app.tasks import InlineDispatcher
 from tests.archive_helpers import archive_manifest
+from tests.key_change_helpers import change_family_keys
 from tests.lock_bounds import bounded_lock_sessions
 from tests.quota_cases import family_owner
 from tests.test_connector_activity import night
@@ -309,7 +309,7 @@ async def _hold_rotation(fid):
         nonlocal holder_pid
         async with db.SessionLocal() as session:
             holder_pid = await session.scalar(text("SELECT pg_backend_pid()"))
-            await rotate_family_dek(session, fid, PRINCIPAL)
+            await change_family_keys(session, fid, PRINCIPAL)
             entered.set()
             await asyncio.wait_for(release.wait(), 10)
             await session.commit()
@@ -387,7 +387,7 @@ async def test_sleep_portable_import_waits_for_crypto_before_opening_cipher(pg_c
     # A fresh boundary must decrypt the imported rows with the committed key.
     await _assert_imported_sleep(fid, imported_member, originals)
     async with db.SessionLocal() as session:
-        await rotate_family_dek(session, fid, PRINCIPAL)
+        await change_family_keys(session, fid, PRINCIPAL)
         await session.commit()
     await _assert_imported_sleep(fid, imported_member, originals)
 
@@ -412,10 +412,10 @@ async def test_sleep_portable_import_holds_crypto_fence_through_commit(pg_client
         await other.rollback()
         async with bounded_lock_sessions() as factory, factory() as bounded:
             with pytest.raises(RuntimeError, match="busy"):
-                await asyncio.wait_for(rotate_family_dek(bounded, fid, PRINCIPAL), 10)
+                await asyncio.wait_for(change_family_keys(bounded, fid, PRINCIPAL), 10)
             await bounded.rollback()
         await importer.commit()
-        await rotate_family_dek(other, fid, PRINCIPAL)
+        await change_family_keys(other, fid, PRINCIPAL)
         await other.commit()
     [imported_member] = outcome.created_member_ids
     await _assert_imported_sleep(fid, imported_member, originals)

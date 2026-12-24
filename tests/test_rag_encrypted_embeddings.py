@@ -82,7 +82,7 @@ async def _make_condition(fid: uuid.UUID, member_id: uuid.UUID, title: str) -> u
 
 
 async def test_index_snapshot_refreshes_a_record_cached_before_rotation(client):
-    from app.security.rotation import rotate_family_dek
+    from tests.key_change_helpers import change_family_keys
 
     token = await _register(client, "rag-cached-rotation@example.com")
     fid = await _unit(client, token)
@@ -95,7 +95,7 @@ async def test_index_snapshot_refreshes_a_record_cached_before_rotation(client):
         cached = await indexing.get(MedicalRecord, record_id)
         await indexing.commit()
         async with db.SessionLocal() as rotating:
-            await rotate_family_dek(rotating, fid, principal=_P)
+            await change_family_keys(rotating, fid, principal=_P)
             await rotating.commit()
         assert await reindex_family(indexing, fid, full=True) == 1
         assert cached is await indexing.get(MedicalRecord, record_id)

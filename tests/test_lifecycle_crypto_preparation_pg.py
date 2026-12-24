@@ -33,7 +33,6 @@ from app.security import passwords, recovery
 from app.security.boundary import open_family_cipher, reissue_recovery_phrase
 from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_locks
 from app.security.principal import Principal
-from app.security.rotation import rotate_family_dek
 from app.services.units import UnitCreationPurpose, create_unit, detach_login
 from app.tasks import InlineDispatcher, assert_followups_owned
 from tests.account_acceptance import valid_acceptance
@@ -44,6 +43,7 @@ from tests.crypto_write_cases import CryptoSeed, write_record
 from tests.crypto_write_cases import assert_cells_current as _assert_cells_current
 from tests.device_transport import provision_family_key
 from tests.edition import MODULE_PREFIXES
+from tests.key_change_helpers import change_family_keys
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.pg, pytest.mark.pg_race]
 PASSWORD = "correct horse battery staple"
@@ -366,7 +366,7 @@ async def _run_core(pg_race, lifecycle_client, monkeypatch, operation, change):
 
         async def apply(session, prepared=None):
             if operation == "rotation":
-                return await rotate_family_dek(session, destination, PRINCIPAL, prepared=prepared)
+                return await change_family_keys(session, destination, PRINCIPAL, prepared=prepared)
             if operation == "reissue":
                 return await reissue_recovery_phrase(
                     session, destination, actor_id=str(account.user_id), prepared=prepared
@@ -421,7 +421,7 @@ async def _run_core(pg_race, lifecycle_client, monkeypatch, operation, change):
                     if change == "destination_created":
                         competitor_cells = await apply(session, competitor_material)
                     elif change == "rotation":
-                        await rotate_family_dek(
+                        await change_family_keys(
                             session, destination, PRINCIPAL, prepared=competitor_material
                         )
                     elif change == "reissue":
@@ -879,7 +879,7 @@ async def _run_departure(pg_race, lifecycle_client, monkeypatch, operation, chan
                     select(Family.id).where(Family.id.in_(checkpoint.destinations))
                 )
                 if change == "rotation":
-                    await rotate_family_dek(
+                    await change_family_keys(
                         session, account.seed.family_id, PRINCIPAL, prepared=competitor_material
                     )
                 elif change == "membership_revoked":

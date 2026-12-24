@@ -358,7 +358,7 @@ async def test_metadata_survives_rotation_and_backup_restore(client, db_session)
     import zipfile
 
     from app.backup.archive import create_backup_archive, restore_backup_archive
-    from app.security.rotation import rotate_family_dek
+    from tests.key_change_helpers import change_family_keys
     from tests.test_scaling_backup import _ctx as recovery_ctx
 
     token, family, member, _ = await recovery_ctx(client, "roundtrip-document@example.com")
@@ -368,7 +368,7 @@ async def test_metadata_survives_rotation_and_backup_restore(client, db_session)
         before = await session.scalar(
             select(Document.extraction_metadata_ciphertext).where(Document.id == ident)
         )
-        recovery = await rotate_family_dek(session, UUID(family), Principal.worker("test"))
+        recovery = await change_family_keys(session, UUID(family), Principal.worker("test"))
         await session.commit()
         after = await session.scalar(
             select(Document.extraction_metadata_ciphertext).where(Document.id == ident)

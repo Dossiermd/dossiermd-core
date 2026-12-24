@@ -17,6 +17,7 @@ from app.models.record import MedicalRecord, RecordType
 from app.security import rotation
 from app.security.boundary import open_family_cipher
 from tests.crypto_write_cases import DAY, PRINCIPAL, seed_crypto_family
+from tests.key_change_helpers import change_family_keys
 
 pytestmark = [pytest.mark.pg, pytest.mark.pg_race]
 
@@ -96,7 +97,7 @@ async def test_more_rows_than_one_fetch_are_each_reencrypted_once(pg_race, monke
 
     monkeypatch.setattr(rotation, "record_audit", seen)
     async with pg_race.observer() as session:
-        await rotation.rotate_family_dek(session, family_id, PRINCIPAL)
+        await change_family_keys(session, family_id, PRINCIPAL)
         await session.commit()
     assert reasons[-1].startswith(f"family DEK rotated: {ROWS + 1} fields re-encrypted")
     assert await _read_all(pg_race, family_id) == (EXPECTED, b"staged", 2)
@@ -120,7 +121,7 @@ async def test_a_failure_between_batches_leaves_every_row_under_the_old_key(pg_r
     async with pg_race.observer() as session:
         monkeypatch.setattr(rotation, "field_aad", fail_in_the_second_fetch)
         with pytest.raises(RuntimeError, match="synthetic stop"):
-            await rotation.rotate_family_dek(session, family_id, PRINCIPAL)
+            await change_family_keys(session, family_id, PRINCIPAL)
         monkeypatch.setattr(rotation, "field_aad", real)
         # The connection is usable at once: the half-read cursor holds nothing back.
         await session.rollback()
@@ -129,6 +130,6 @@ async def test_a_failure_between_batches_leaves_every_row_under_the_old_key(pg_r
     assert await _read_all(pg_race, family_id) == (EXPECTED, b"staged", 1)
 
     async with pg_race.observer() as session:  # and the same command simply runs again
-        await rotation.rotate_family_dek(session, family_id, PRINCIPAL)
+        await change_family_keys(session, family_id, PRINCIPAL)
         await session.commit()
     assert await _read_all(pg_race, family_id) == (EXPECTED, b"staged", 2)

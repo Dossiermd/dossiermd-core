@@ -15,10 +15,10 @@ from app.models.user import User
 from app.security import recovery
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
-from app.security.rotation import rotate_family_dek
 from app.services.erasure.cut import MembershipChangedError, cut_family, cut_person
 from app.services.units import detach_login
 from tests.crypto_write_cases import assert_cells_current, seed_crypto_family, write_record
+from tests.key_change_helpers import change_family_keys
 
 
 @pytest.mark.pg
@@ -119,7 +119,7 @@ async def test_erasure_kdf_releases_crypto_and_target_rows_and_fences_candidates
                 await probe.rollback()
             async with pg_race.observer() as competitor:
                 if change == "rotation":
-                    await rotate_family_dek(
+                    await change_family_keys(
                         competitor,
                         seed.family_id,
                         Principal.worker("crypto-write-test"),

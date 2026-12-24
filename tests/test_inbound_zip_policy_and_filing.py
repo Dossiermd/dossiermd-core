@@ -22,7 +22,7 @@ from app.models.family_key import FamilyKey
 from app.models.inbound_mail import InboundMessage, InboundStatus
 from app.models.schedule import CalendarEvent
 from app.models.user import User
-from app.security import rotation, totp
+from app.security import totp
 from app.security.principal import Principal
 from app.services import malware
 from app.services.blobstore import FsBlobStore
@@ -33,6 +33,7 @@ from app.services.malware import ScanInconclusive
 from tests.inbound_mail_fixtures import ics_request, plain_trusted_forward
 from tests.inbound_mail_helpers import PASSWORD, auth, deliver, only_item, payload_of, register
 from tests.inbound_mail_helpers import fake_clamd as fake_clamd
+from tests.key_change_helpers import change_family_keys
 from tests.test_inbound_hardening import _mail, _zip
 from tests.test_inbox_filing import SENDER, _detail, _documents, _file, _ready
 
@@ -278,9 +279,7 @@ async def test_filing_revalidates_after_unlocked_preparation(client, monkeypatch
         assert list(phase1_access.values()) == ["2 key unwraps"]
         if change == "rotation":
             async with _db.SessionLocal() as session:
-                await rotation.rotate_family_dek(
-                    session, uuid.UUID(ctx.unit_id), Principal.worker("test")
-                )
+                await change_family_keys(session, uuid.UUID(ctx.unit_id), Principal.worker("test"))
                 await session.commit()
         elif change == "discard":
             response = await client.post(

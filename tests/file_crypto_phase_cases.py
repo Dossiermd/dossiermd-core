@@ -21,7 +21,6 @@ from app.models.schedule import Notification
 from app.security import recovery
 from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
-from app.security.rotation import rotate_family_dek
 from app.services import documents, file_scan
 from app.services.ai_queue import AiJobClaim, claim_next_ai_job
 from app.services.blob_codec import compress_blob, decompress_blob
@@ -31,6 +30,7 @@ from app.services.sandbox import ExtractionCoverage, ParsedDocument
 from app.tasks import InlineDispatcher
 from tests.crypto_write_cases import CREATED_AT, DAY, PRINCIPAL, TAKEN_AT, seed_crypto_family
 from tests.edition import MODULE_PREFIXES
+from tests.key_change_helpers import change_family_keys
 
 DOCUMENT_BYTES = b"Weight: 70 kg\n"
 PHOTO_BYTES = base64.b64decode(
@@ -429,7 +429,7 @@ async def _mutate(harness, seed, change, prepared):
         return
     async with harness.observer() as session:
         if change == "rotation":
-            await rotate_family_dek(session, seed.family_id, PRINCIPAL, prepared=prepared)
+            await change_family_keys(session, seed.family_id, PRINCIPAL, prepared=prepared)
         else:
             await acquire_family_crypto_lock(session, seed.family_id, blocking=True)
             row = await session.scalar(
@@ -632,7 +632,7 @@ async def run_file_phase_rotation_race(
             async def run_rotation():
                 if first != "rotation":
                     await held.arrived.wait()
-                await rotate_family_dek(
+                await change_family_keys(
                     rotation.session, seed.family_id, PRINCIPAL, prepared=prepared
                 )
                 await rotation.session.flush()

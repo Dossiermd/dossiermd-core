@@ -14,8 +14,8 @@ from app.security import recovery
 from app.security.envelope import FamilyCipher
 from app.security.field_aad import field_aad
 from app.security.locks import acquire_family_crypto_lock
-from app.security.rotation import rotate_family_dek
 from tests.crypto_write_cases import PRINCIPAL
+from tests.key_change_helpers import change_family_keys
 from tests.test_backup_restore_pg import prepare_case
 
 pytestmark = [pytest.mark.pg, pytest.mark.pg_race]
@@ -40,7 +40,7 @@ async def test_backup_refreshes_cached_key_and_rows_in_one_snapshot(
                 pg_race.participant("staged-rotation") as holder,
                 pg_race.participant("lock-waiter") as waiter,
             ):
-                new_phrase = await rotate_family_dek(
+                new_phrase = await change_family_keys(
                     holder.session, seed.family_id, PRINCIPAL, prepared=prepared
                 )
                 assert old_key.key_version == 1 and old_rows

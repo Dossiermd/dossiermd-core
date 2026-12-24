@@ -12,10 +12,10 @@ from app.models.user import User
 from app.rag.structured import gather_structured_context
 from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
-from app.security.rotation import rotate_family_dek
 from app.services.assistant_threads import record_thread_dependencies
 from tests.crypto_additional_cases import prepare_assistant
 from tests.crypto_write_cases import PRINCIPAL, prepare_supplement, seed_crypto_family
+from tests.key_change_helpers import change_family_keys
 
 pytestmark = pytest.mark.security_foundation
 
@@ -95,7 +95,7 @@ async def test_conversation_read_refreshes_cached_rows_after_rotation(db_session
     ]
     await db_session.commit()
     async with AsyncSession(db_session.bind, expire_on_commit=False) as rotating:
-        await rotate_family_dek(rotating, seed.family_id, PRINCIPAL)
+        await change_family_keys(rotating, seed.family_id, PRINCIPAL)
         await rotating.commit()
     await _read(db_session, seed, current, endpoint)
     assert cached[0] is await db_session.get(AssistantThread, seed.rows["thread"])
@@ -108,7 +108,7 @@ async def test_structured_read_refreshes_cached_payload_after_rotation(db_sessio
     cached = await db_session.get(Supplement, seed.rows["supplement"])
     await db_session.commit()
     async with AsyncSession(db_session.bind, expire_on_commit=False) as rotating:
-        await rotate_family_dek(rotating, seed.family_id, PRINCIPAL)
+        await change_family_keys(rotating, seed.family_id, PRINCIPAL)
         await rotating.commit()
     result = await gather_structured_context(
         db_session,

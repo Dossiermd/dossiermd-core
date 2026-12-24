@@ -16,8 +16,8 @@ from app.rag.embeddings import StubEmbedder
 from app.security import recovery
 from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
-from app.security.rotation import rotate_family_dek
 from tests.crypto_write_cases import PRINCIPAL
+from tests.key_change_helpers import change_family_keys
 from tests.test_lifecycle_crypto_preparation_pg import _account
 
 CHAT_EMBEDDING_CASES = tuple(
@@ -254,7 +254,7 @@ async def _run_parked_chat(harness, *, endpoint, existing_thread, change, phase)
                 )
             await change_session.commit()
         async with pg.observer() as rotation:
-            await rotate_family_dek(rotation, seed.family_id, PRINCIPAL, prepared=prepared)
+            await change_family_keys(rotation, seed.family_id, PRINCIPAL, prepared=prepared)
             await rotation.commit()
         async with pg.observer() as observe:
             current_version = await observe.scalar(

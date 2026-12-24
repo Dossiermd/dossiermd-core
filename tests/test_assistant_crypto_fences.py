@@ -10,8 +10,8 @@ from app import db
 from app.api import assistant
 from app.models.assistant import AssistantMessage, AssistantThread
 from app.security.boundary import open_family_cipher
-from app.security.rotation import rotate_family_dek
 from tests.crypto_write_cases import PRINCIPAL, seed_crypto_family
+from tests.key_change_helpers import change_family_keys
 from tests.test_assistant import _auth, _ctx
 
 pytestmark = pytest.mark.security_foundation
@@ -121,7 +121,7 @@ async def test_prior_history_refreshes_cached_ciphertext_after_rotation(db_sessi
     cached = await assistant._prior_messages(db_session, thread.id)
     await db_session.commit()
     async with AsyncSession(db_session.bind, expire_on_commit=False) as rotation:
-        await rotate_family_dek(rotation, seed.family_id, PRINCIPAL)
+        await change_family_keys(rotation, seed.family_id, PRINCIPAL)
         await rotation.commit()
     from app.security.locks import acquire_family_crypto_lock
 

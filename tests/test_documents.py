@@ -215,9 +215,10 @@ async def test_parser_persistence_refreshes_key_rotated_during_extraction(
     from app.models.family_key import FamilyKey
     from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
-    from app.security.rotation import purge_rotation_blobs, rotate_family_dek
+    from app.security.rotation import purge_rotation_blobs
     from app.services import documents, extract_llm
     from app.services.extract import LabCandidate
+    from tests.key_change_helpers import change_family_keys
 
     token, unit_id, member_id = await _ctx(client, "parser-rotation@example.com")
     response = await _upload_bytes(
@@ -234,7 +235,7 @@ async def test_parser_persistence_refreshes_key_rotated_during_extraction(
         if not rotated:
             rotated = True
             async with db.SessionLocal() as rotation_session:
-                await rotate_family_dek(
+                await change_family_keys(
                     rotation_session, UUID(unit_id), Principal.worker("synthetic rotation")
                 )
                 await rotation_session.commit()

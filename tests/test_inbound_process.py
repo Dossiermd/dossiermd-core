@@ -857,7 +857,7 @@ async def test_mark_failed_never_changes_terminal_or_other_family_item(client, m
 @pytest.mark.asyncio
 async def test_rotation_while_processing_keeps_summary_readable(client, monkeypatch):
     from app.security.principal import Principal
-    from app.security.rotation import rotate_family_dek
+    from tests.key_change_helpers import change_family_keys
 
     ctx = await setup_account(client, monkeypatch, "proc-rotate@example.com")
     await trust(ctx.user_id, SENDER)
@@ -876,7 +876,7 @@ async def test_rotation_while_processing_keeps_summary_readable(client, monkeypa
     try:
         await asyncio.wait_for(paused.wait(), timeout=15)
         async with _db.SessionLocal() as session:
-            await rotate_family_dek(session, msg.family_id, Principal.worker("test-rotation"))
+            await change_family_keys(session, msg.family_id, Principal.worker("test-rotation"))
             await session.commit()
     finally:
         resume.set()

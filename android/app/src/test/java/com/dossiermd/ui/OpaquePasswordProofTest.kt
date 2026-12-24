@@ -39,12 +39,7 @@ class OpaquePasswordProofTest {
     private fun server(secretKey: Boolean = false): FakeApi = FakeApi()
         .on("me", """{"id":"u-1","email":"Robert@Example.test","display_name":"Robert"}""")
         .on("auth/vault-keys", """{"user_id":"u-1","has_secret_key":$secretKey,"vault_epoch":{}}""")
-        .onMethodResponse("auth/opaque/reauth/start", "POST") { request ->
-            val ke1 = JsonParser.parseString(request.body.readUtf8()).asJsonObject.get("ke1").asString
-            MockResponse().setHeader("Content-Type", "application/json").setBody(
-                gson.toJson(mapOf("ceremony_id" to "reauth-1", "ke2" to TnoCrypto.b64uEncode(account.ke2(TnoCrypto.b64uDecode(ke1))))),
-            )
-        }
+        .onPasswordProof(account)
         .onMethod("families/fam-1/leave", "POST", "{}")
         .onMethod("auth/step-up", "POST", "{}")
         .also { fake = it }

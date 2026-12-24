@@ -164,10 +164,11 @@ async def test_rotating_the_family_key_keeps_inbox_items_readable(
     import uuid as _uuid
 
     from app.security.principal import Principal
-    from app.security.rotation import purge_rotation_blobs, rotate_family_dek
+    from app.security.rotation import purge_rotation_blobs
     from app.services.blobstore import FsBlobStore
     from app.services.inbound_mail.process import load_summary
     from app.services.inbound_mail.storage import decrypt_raw
+    from tests.key_change_helpers import change_family_keys
 
     if offloaded:
         store = FsBlobStore(str(tmp_path))
@@ -185,7 +186,7 @@ async def test_rotating_the_family_key_keeps_inbox_items_readable(
     assert (ref_before is not None) is offloaded
 
     async with _db.SessionLocal() as session:
-        await rotate_family_dek(session, _uuid.UUID(ctx.unit_id), Principal.worker("test"))
+        await change_family_keys(session, _uuid.UUID(ctx.unit_id), Principal.worker("test"))
         await session.commit()
         await purge_rotation_blobs(session)
 

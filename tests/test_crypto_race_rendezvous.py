@@ -4,12 +4,10 @@ import asyncio
 from contextlib import asynccontextmanager
 
 import pytest
-from cryptography.exceptions import InvalidTag
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.family_key import FamilyKey
-from app.security.rotation import rotate_family_dek
 from tests.crypto_write_cases import (
     PRINCIPAL,
     WRITE_CASES,
@@ -18,66 +16,15 @@ from tests.crypto_write_cases import (
     seed_crypto_family,
     write_record,
 )
+from tests.key_change_helpers import change_family_keys
 from tests.pg_races import PgRaceHarness, RaceParticipant
 
 pytestmark = pytest.mark.security_foundation
 
 
-async def test_cancelled_rewrap_finish_restores_unrelated_family_master(db_session):
-    seed = await seed_crypto_family(db_session)
-    controls = await write_record(db_session, seed)
-    await db_session.commit()
-    committed, release = asyncio.Event(), asyncio.Event()
-
-    class PausedCommitSession(AsyncSession):
-        async def commit(self):
-            await super().commit()
-            committed.set()
-            await release.wait()
-
-    class CancelFinishHarness(PgRaceHarness):
-        @asynccontextmanager
-        async def observer(self):
-            async with AsyncSession(db_session.bind, expire_on_commit=False) as session:
-                yield session
-
-        @asynccontextmanager
-        async def participant(self, name):
-            model = PausedCommitSession if name == "rotation" else AsyncSession
-            async with model(db_session.bind, expire_on_commit=False) as session:
-                yield RaceParticipant(session, 1 if name == "writer" else 2)
-
-        async def run(self, *participants):
-            holder = asyncio.create_task(participants[1]())
-            self.checkpoint("holder").release.set()
-            try:
-                async with asyncio.timeout(self.watchdog_seconds):
-                    await committed.wait()
-                    holder.cancel()
-                    release.set()
-                    await holder
-            finally:
-                release.set()
-                holder.cancel()
-                await asyncio.gather(holder, return_exceptions=True)
-
-    case = next(case for case in WRITE_CASES if case.name == "record")
-    with pytest.raises(asyncio.CancelledError):
-        await run_write_rotation_race(
-            CancelFinishHarness(None),
-            case,
-            first="rotation",
-            outcome="commit",
-            operation="rewrap",
-            cleanup_seed=True,
-        )
-    await assert_cells_current(db_session, seed.family_id, controls)
-
-
 @pytest.mark.parametrize("first", ["writer", "rotation"])
-@pytest.mark.parametrize("operation", ["rotation", "rewrap"])
 async def test_lazily_imported_rag_writer_uses_each_races_lock_observer(
-    db_session, monkeypatch, first, operation
+    db_session, monkeypatch, first
 ):
     import importlib
     import sys
@@ -109,9 +56,7 @@ async def test_lazily_imported_rag_writer_uses_each_races_lock_observer(
 
     case = next(case for case in WRITE_CASES if case.name == "rag-index")
     with pytest.raises(RendezvousReached):
-        await run_write_rotation_race(
-            HostHarness(None), case, first="writer", outcome="commit", operation=operation
-        )
+        await run_write_rotation_race(HostHarness(None), case, first="writer", outcome="commit")
 
     class ObserveHarness(HostHarness):
         async def run(self, *participants):
@@ -138,9 +83,7 @@ async def test_lazily_imported_rag_writer_uses_each_races_lock_observer(
                 await asyncio.gather(*tasks, return_exceptions=True)
 
     with pytest.raises(RendezvousReached):
-        await run_write_rotation_race(
-            ObserveHarness(None), case, first=first, outcome="commit", operation=operation
-        )
+        await run_write_rotation_race(ObserveHarness(None), case, first=first, outcome="commit")
 
 
 @pytest.mark.parametrize("outcome", ["commit", "rollback"])
@@ -155,7 +98,7 @@ async def test_rag_cells_require_rotation_cache_invalidation(db_session, outcome
     await assert_cells_current(db_session, seed.family_id, controls + cells)
     await db_session.commit()
 
-    await rotate_family_dek(db_session, seed.family_id, PRINCIPAL)
+    await change_family_keys(db_session, seed.family_id, PRINCIPAL)
     await getattr(db_session, outcome)()
     await assert_cells_current(
         db_session, seed.family_id, controls + cells, rag_chunks_dropped=outcome == "commit"
@@ -190,11 +133,8 @@ async def test_rag_invalidation_never_excuses_damaged_source_cells(db_session, d
         await assert_cells_current(db_session, seed.family_id, cells, rag_chunks_dropped=True)
 
 
-@pytest.mark.parametrize("operation", ["rotation", "rewrap"])
 @pytest.mark.parametrize("outcome", ["commit", "rollback"])
-async def test_rotation_first_stages_holder_before_rendezvous_watchdog(
-    db_session, operation, outcome
-):
+async def test_rotation_first_stages_holder_before_rendezvous_watchdog(db_session, outcome):
     class RendezvousReached(Exception):
         pass
 
@@ -225,13 +165,7 @@ async def test_rotation_first_stages_holder_before_rendezvous_watchdog(
             keys = list(await self.rotation.scalars(select(FamilyKey)))
             assert len(keys) == 1
             key = keys[0]
-            if operation == "rotation":
-                assert key.key_version == 2
-            else:
-                from app.security.kms import get_kms
-
-                with pytest.raises(InvalidTag):  # The old KMS cannot unwrap the staged new wrap.
-                    get_kms().unwrap(key.wrapped_dek, aad=f"family:{key.family_id}".encode())
+            assert key.key_epoch == 2
             assert key.family_id in self.rotation.info["family_crypto_locks"]
             assert not self.checkpoint("holder").release.is_set()
             holder = asyncio.create_task(participants[1]())
@@ -253,6 +187,4 @@ async def test_rotation_first_stages_holder_before_rendezvous_watchdog(
     harness = StagingHarness(None)
     case = next(case for case in WRITE_CASES if case.name == "food-bulk")
     with pytest.raises(RendezvousReached):
-        await run_write_rotation_race(
-            harness, case, first="rotation", outcome=outcome, operation=operation
-        )
+        await run_write_rotation_race(harness, case, first="rotation", outcome=outcome)

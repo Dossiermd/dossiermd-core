@@ -31,11 +31,11 @@ from app.models.schedule import Notification
 from app.models.share import SharedRecord, ShareStatus
 from app.schemas import RecordUpdate
 from app.security.principal import Principal
-from app.security.rotation import rotate_family_dek
 from app.services import records, sharing
 from app.services.erasure.cut import cut_family
 from app.services.erasure.engine import _CLAIM, _Claim, execute_request
 from app.services.erasure.guard import ErasedFamilyError
+from tests.key_change_helpers import change_family_keys
 from tests.test_family_history_subject import (
     _auth,
     _ctx,
@@ -205,7 +205,7 @@ async def test_onset_refresh_lock_orders(
 
     async def mutate(session):
         if mutation == "rotate":
-            await rotate_family_dek(session, case.family, case.principal)
+            await change_family_keys(session, case.family, case.principal)
         elif mutation == "erase":
             await cut_family(
                 session,
@@ -320,7 +320,7 @@ async def test_onset_refresh_lock_orders(
     await pg_race.run(lambda: participant("refresh"), lambda: participant("mutation"), observe)
     if outcomes["mutation"] == "busy":
         async with pg_race.observer() as session:
-            await rotate_family_dek(session, case.family, case.principal)
+            await change_family_keys(session, case.family, case.principal)
             await session.commit()
     async with pg_race.observer() as observer:
         after = await _snapshot(observer, case)

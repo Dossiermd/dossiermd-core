@@ -546,7 +546,7 @@ async def test_pg_edit_between_row_fetch_and_hydration_keeps_both_lanes_paired(
 async def test_pg_rotation_between_row_and_chunk_reads_is_coherent_or_typed_unreadable(
     pg_client, monkeypatch, isolation, repeat
 ):
-    from app.security.rotation import rotate_family_dek
+    from tests.key_change_helpers import change_family_keys
 
     token, fid, member = await _ctx(pg_client, f"pg-rotate-read-{uuid.uuid4().hex}@example.com")
     seeded = await seed_pg_clinical_rows(pg_client, token, fid, member)
@@ -569,7 +569,7 @@ async def test_pg_rotation_between_row_and_chunk_reads_is_coherent_or_typed_unre
 
     async def rotate() -> None:
         async with db.SessionLocal() as rotating:
-            await rotate_family_dek(rotating, uuid.UUID(fid), Principal.worker("rotate"))
+            await change_family_keys(rotating, uuid.UUID(fid), Principal.worker("rotate"))
             await rotating.commit()
 
     async with gate() as (reached, release):

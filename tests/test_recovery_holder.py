@@ -432,13 +432,13 @@ async def test_recovery_rechecks_holder_and_wrap_after_family_lock(
 @pytest.mark.asyncio
 async def test_operator_rotation_does_not_assign_phrase_to_previous_holder(client, mail):
     from app.security.principal import Principal
-    from app.security.rotation import rotate_family_dek
+    from tests.key_change_helpers import change_family_keys
 
     _, _, family_id, _, _ = await _owners(client, mail=mail)
     await mail.flush()
     mail.sent.clear()
     async with db.SessionLocal() as session:
-        phrase = await rotate_family_dek(session, uuid.UUID(family_id), Principal.worker("cli"))
+        phrase = await change_family_keys(session, uuid.UUID(family_id), Principal.worker("cli"))
         await session.commit()
     refused = await _recover(client, "holder@example.com", phrase)
     assert refused.status_code == 400 and refused.json()["detail"] == UNIFORM

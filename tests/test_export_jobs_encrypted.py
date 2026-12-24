@@ -21,6 +21,7 @@ from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services import blob_mutation, export_jobs
 from app.services.blobstore import BlobNotFound, FsBlobStore
+from tests.key_change_helpers import change_family_keys
 from tests.recent_auth_cases import clock, egress_actor, proof_headers, receipt_store  # noqa: F401
 from tests.test_export_jobs import _allow_archive_import, _auth, _ctx, _seed_record
 
@@ -245,7 +246,7 @@ async def _rotate(family_id, purge=True):
     from app.security import rotation
 
     async with db.SessionLocal() as session:
-        await rotation.rotate_family_dek(session, family_id, TEST)
+        await change_family_keys(session, family_id, TEST)
         await session.commit()
         if purge:  # what the rotate-dek command does right after its commit
             await rotation.purge_rotation_blobs(session)

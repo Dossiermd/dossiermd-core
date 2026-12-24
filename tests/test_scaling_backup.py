@@ -2316,8 +2316,8 @@ async def test_restore_keeps_entered_readings_and_derives_the_rest(
                 for sample in decode_chunk(cipher, chunk)
             )
         assert [o[1] for o in chunk_originals] == [90.091, 90.091]
-    from app.security.rotation import rotate_family_dek
     from app.services.measurement import backfill_rollups, list_daily_rollups
+    from tests.key_change_helpers import change_family_keys
 
     await db_session.commit()
     await backfill_rollups(db_session, restored_id, Principal.worker("test"))
@@ -2330,7 +2330,7 @@ async def test_restore_keeps_entered_readings_and_derives_the_rest(
         )
         assert buckets and all(payload["v"] == 4 for _, payload in buckets)
     await db_session.commit()
-    await rotate_family_dek(db_session, restored_id, Principal.worker("test"))
+    await change_family_keys(db_session, restored_id, Principal.worker("test"))
     await db_session.commit()
     db_session.expire_all()
     async with open_family_cipher(

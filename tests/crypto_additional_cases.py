@@ -80,10 +80,10 @@ async def prepare_rotation(session, seed):
 
 
 async def rotate_writer(session, seed):
-    from app.security.rotation import rotate_family_dek
     from tests.crypto_write_cases import PRINCIPAL
+    from tests.key_change_helpers import change_family_keys
 
-    await rotate_family_dek(session, seed.family_id, PRINCIPAL)
+    await change_family_keys(session, seed.family_id, PRINCIPAL)
     return list(seed.controls)
 
 

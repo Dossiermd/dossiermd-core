@@ -142,10 +142,7 @@ class FamilyKeyChangeTest {
         runBlocking { tokens.save(TokenPair("access-1", "refresh-1")) }
         fake.on("auth/vault-epoch", gson.toJson(mapOf("epoch" to fixtureGrantEpoch(), "pub_recovery" to if (escrow) TnoCrypto.b64uEncode(recovery.publicKey) else null)))
             .onMethod("auth/refresh", "POST", """{"access_token":"access-2","refresh_token":"refresh-2","token_type":"bearer"}""")
-            .onMethodResponse("auth/opaque/reauth/start", "POST") { request ->
-                val ke1 = JsonParser.parseString(request.body.readUtf8()).asJsonObject.get("ke1").asString
-                json(mapOf("ceremony_id" to "reauth-1", "ke2" to TnoCrypto.b64uEncode(account.ke2(TnoCrypto.b64uDecode(ke1)))))
-            }
+            .onPasswordProof(account)
             .onMethodResponse("auth/opaque/reauth/finish", "POST") { MockResponse().setResponseCode(204) }
             .on("units/$family/member-keys/public", gson.toJson(listOf(
                 mapOf("user_id" to owner, "has_family_key" to true, "pub_user_kem" to TnoCrypto.b64uEncode(own.publicKey)),

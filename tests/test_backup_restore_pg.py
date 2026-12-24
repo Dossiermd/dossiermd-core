@@ -396,7 +396,7 @@ async def run_parked_restore_kdf(harness, monkeypatch, change):
 
 @pytest.mark.parametrize("outcome", ["commit", "rollback"])
 async def test_staged_restore_serializes_with_dek_rotation(pg_race, outcome):
-    from app.security.rotation import rotate_family_dek
+    from tests.key_change_helpers import change_family_keys
 
     seed, cells, backup, blobs, _ = await prepare_case(pg_race)
     with (
@@ -427,12 +427,12 @@ async def test_staged_restore_serializes_with_dek_rotation(pg_race, outcome):
             async def rotate():
                 waiting.set()
                 if outcome == "commit":
-                    await rotate_family_dek(
+                    await change_family_keys(
                         waiter.session, seed.family_id, PRINCIPAL, prepared=rotation_key
                     )
                 else:
                     with pytest.raises(LookupError):
-                        await rotate_family_dek(
+                        await change_family_keys(
                             waiter.session, seed.family_id, PRINCIPAL, prepared=rotation_key
                         )
                 await waiter.session.commit()

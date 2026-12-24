@@ -568,7 +568,7 @@ ORCHESTRATION_CASES = (
             "tests/test_family_crypto_transactions.py::test_master_rewrap_refuses_a_family_discovered_after_lock_selection",
             "tests/test_rotation_rewrap.py::test_many_families_commit_with_only_one_crypto_lock",
             "tests/test_rotation_rewrap.py::test_interrupted_rewrap_resumes_and_verifies_completed_families",
-            "tests/test_scaling_crypto.py::test_rewrap_master_rewraps_dek_and_totp_without_touching_data",
+            "tests/test_scaling_crypto.py::test_rewrap_master_rewraps_totp",
         ),
     ),
     OrchestrationCase(

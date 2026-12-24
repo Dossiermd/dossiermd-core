@@ -10,9 +10,9 @@ from app.models.family_key import FamilyKey
 from app.models.supplement import Supplement
 from app.rag.structured import gather_structured_context
 from app.security import locks, recovery
-from app.security.rotation import rotate_family_dek
 from tests.crypto_write_cases import PRINCIPAL, prepare_supplement, seed_crypto_family
 from tests.edition import MODULE_PREFIXES
+from tests.key_change_helpers import change_family_keys
 from tests.test_assistant_read_crypto_phases import _conversation, _read
 
 pytestmark = [pytest.mark.pg, pytest.mark.pg_race]
@@ -109,7 +109,7 @@ async def test_assistant_read_serializes_with_rotation(pg_race, monkeypatch, end
             async def run_rotation():
                 if first != "rotation":
                     await held.arrived.wait()
-                await rotate_family_dek(
+                await change_family_keys(
                     rotating.session, seed.family_id, PRINCIPAL, prepared=prepared
                 )
                 await rotating.session.commit()

@@ -188,7 +188,7 @@ async def test_injected_connector_cipher_is_validated_before_lookup(db_session):
 
 async def test_rotation_during_vendor_pull_keeps_the_same_grant(db_session, monkeypatch):
     from app.security import recovery
-    from app.security.rotation import rotate_family_dek
+    from tests.key_change_helpers import change_family_keys
 
     integration = await seed_integration(db_session)
     family_id = integration.family_id
@@ -200,7 +200,7 @@ async def test_rotation_during_vendor_pull_keeps_the_same_grant(db_session, monk
 
     async def fetch(*args, **kwargs):
         async with AsyncSession(bind=db_session.bind, expire_on_commit=False) as other:
-            await rotate_family_dek(other, family_id, PRINCIPAL, prepared=prepared)
+            await change_family_keys(other, family_id, PRINCIPAL, prepared=prepared)
             await other.commit()
         from app.models.measurement import MetricType
         from app.services.health_import import ImportedSample

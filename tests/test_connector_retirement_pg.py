@@ -11,6 +11,7 @@ from app.security import locks, rotation
 from app.security.principal import Principal
 from app.services import oauth_health
 from app.worker import main as worker
+from tests.key_change_helpers import change_family_keys
 from tests.test_oauth_sync import _make_integration
 from tests.test_profile_sync_permissions import mirror_case
 
@@ -67,7 +68,7 @@ async def test_retirement_serializes_with_dek_rotation(
                 await participant.session.execute(
                     text(f"SET LOCAL lock_timeout = '{int(lock_timeout_ms)}ms'")
                 )
-            await rotation.rotate_family_dek(participant.session, fid, Principal.worker("test"))
+            await change_family_keys(participant.session, fid, Principal.worker("test"))
             await participant.session.commit()
 
     if rotation_first:

@@ -13,8 +13,8 @@ from app.security import recovery
 from app.security.boundary import reissue_recovery_phrase
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
-from app.security.rotation import rotate_family_dek
 from tests.crypto_write_cases import assert_cells_current, seed_crypto_family, write_record
+from tests.key_change_helpers import change_family_keys
 
 
 @pytest.mark.pg
@@ -69,7 +69,7 @@ async def test_reissue_kdf_keeps_crypto_and_target_locks_available(pg_race, monk
                 await probe.rollback()
             async with pg_race.observer() as competitor:
                 if change == "rotation":
-                    await rotate_family_dek(
+                    await change_family_keys(
                         competitor,
                         seed.family_id,
                         Principal.worker("crypto-write-test"),

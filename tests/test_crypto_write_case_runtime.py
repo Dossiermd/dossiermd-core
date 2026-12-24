@@ -9,7 +9,6 @@ from sqlalchemy.orm import undefer
 
 from app.models import Base
 from app.security.principal import Principal
-from app.security.rotation import rotate_family_dek
 from tests.connector_policy_support import configured_connectors  # noqa: F401
 from tests.crypto_write_cases import (
     WRITE_CASES,
@@ -18,6 +17,7 @@ from tests.crypto_write_cases import (
     seed_crypto_family,
     writer_ordering_observer,
 )
+from tests.key_change_helpers import change_family_keys
 
 pytestmark = [pytest.mark.security_foundation, pytest.mark.usefixtures("host_restore_runner")]
 
@@ -114,7 +114,7 @@ async def test_cached_targets_are_refreshed_after_rotation(db_session, case):
     assert cached  # Keep strong references across the rotation; the ORM map is weak.
     await db_session.commit()
     async with AsyncSession(db_session.bind, expire_on_commit=False) as rotation:
-        await rotate_family_dek(rotation, seed.family_id, Principal.worker("crypto-write-test"))
+        await change_family_keys(rotation, seed.family_id, Principal.worker("crypto-write-test"))
         await rotation.commit()
     with writer_ordering_observer(db_session, seed):
         cells = await case.run(db_session, seed)

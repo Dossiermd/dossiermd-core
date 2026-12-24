@@ -10,6 +10,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from app.security import recovery
 from app.security.envelope import generate_dek
+from tests.key_change_helpers import change_family_keys
 
 pytestmark = pytest.mark.security_foundation
 
@@ -113,7 +114,7 @@ async def test_rotation_maps_only_lock_timeout_to_its_busy_failure(monkeypatch, 
 
     monkeypatch.setattr(rotation, "acquire_family_crypto_lock", acquire)
     with pytest.raises(RuntimeError if code == "55P03" else OperationalError) as refused:
-        await rotation.rotate_family_dek(
+        await change_family_keys(
             _PreflightSession(None), family_id, Principal.worker("test"), prepared=prepared
         )
     if code == "55P03":
@@ -139,7 +140,6 @@ class _PreflightSession:
 async def test_rotation_erases_prepared_material_when_the_preflight_refuses(outcome):
     """The custody preflight runs before the scope that owns the prepared phrase and key. A
     client-key family (refused) or a failed read must still erase them."""
-    from app.security import rotation
     from app.security.boundary import CUSTODY_TNO_V3
     from app.security.principal import Principal
 
@@ -153,7 +153,5 @@ async def test_rotation_erases_prepared_material_when_the_preflight_refuses(outc
 
         session.scalar = broken
     with pytest.raises(RuntimeError if outcome == "client-key family" else ConnectionError):
-        await rotation.rotate_family_dek(
-            session, family_id, Principal.worker("test"), prepared=prepared
-        )
+        await change_family_keys(session, family_id, Principal.worker("test"), prepared=prepared)
     assert prepared._closed and not any(prepared.derived_key)

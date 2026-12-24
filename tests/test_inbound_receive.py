@@ -702,7 +702,7 @@ async def test_receipt_waits_for_rotation_before_opening_the_live_dek(client, mo
     from app.models.family_key import FamilyKey
     from app.security import locks
     from app.security.principal import Principal
-    from app.security.rotation import rotate_family_dek
+    from tests.key_change_helpers import change_family_keys
 
     ctx, address = await _address(client, monkeypatch, "rotationrace@example.com")
     fid = uuid.UUID(ctx["unit_id"])
@@ -727,7 +727,7 @@ async def test_receipt_waits_for_rotation_before_opening_the_live_dek(client, mo
         try:
             await asyncio.wait_for(lock_requested.wait(), timeout=0.5)
             async with _db.SessionLocal() as rotating:
-                await rotate_family_dek(rotating, fid, Principal.worker("test rotation"))
+                await change_family_keys(rotating, fid, Principal.worker("test rotation"))
                 await rotating.commit()
             rotation_done.set()
             assert (await task).accepted == 1

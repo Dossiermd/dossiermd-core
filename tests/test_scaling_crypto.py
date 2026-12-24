@@ -35,8 +35,10 @@ from app.models.user import User
 from app.security import recovery as recovery_mod
 from app.security.boundary import open_family_cipher
 from app.security.envelope import ENVELOPE_VERSION, FamilyCipher, generate_dek
+from app.security.opaque import unwrap_recovery_v4
 from app.security.principal import Principal
 from tests.account_acceptance import valid_acceptance
+from tests.device_transport import _family_devices
 from tests.measurement_helpers import derived_pair
 
 PW = "correct horse battery staple"
@@ -96,6 +98,18 @@ async def _make_record(fid: uuid.UUID, title: str) -> uuid.UUID:
             rec.title_ciphertext = c.encrypt_str(title, context=rec.aad_context("title_ciphertext"))
         await s.commit()
         return rec.id
+
+
+def _cipher(fid: uuid.UUID) -> FamilyCipher:
+    """The family's keys as its device holds them now."""
+    keys = _family_devices[fid].bundle(fid)
+    return FamilyCipher(
+        family_id=str(fid),
+        _dek=keys.dk_standard,
+        _dk_private=keys.dk_private,
+        key_epoch=keys.key_epoch,
+        strict_versioned=True,
+    )
 
 
 async def _make_measurement(fid: uuid.UUID, value: float) -> uuid.UUID:
@@ -315,15 +329,13 @@ def test_registry_marks_every_fs_offloadable_blob():
 
 
 @pytest.mark.asyncio
-async def test_rewrap_master_rewraps_dek_and_totp_without_touching_data(client, monkeypatch):
+async def test_rewrap_master_rewraps_totp(client):
     import app.db as _db
     import app.security.kms as kms_mod
     from app.security.kms import LocalKMS
     from app.security.rotation import rewrap_all
 
-    body = await _register(client, "master@example.com")
-    fid = await _unit_id(client, body["access_token"])
-    record_id = await _make_record(fid, "penicillin allergy")
+    await _register(client, "master@example.com")
 
     old_kms = kms_mod.get_kms()  # the process's configured (old) master key
     user = await _user_by_email("master@example.com")
@@ -336,31 +348,13 @@ async def test_rewrap_master_rewraps_dek_and_totp_without_touching_data(client, 
         ).decode()
         await s.commit()
 
-    old_wrapped = (await _family_key(fid)).wrapped_dek
-    old_dek = old_kms.unwrap(old_wrapped, aad=_family_aad(fid))
-
     new_kms = LocalKMS(os.urandom(32))
-    with pytest.raises(InvalidTag):  # the new key cannot unwrap an old blob (yet)
-        new_kms.unwrap(old_wrapped, aad=_family_aad(fid))
-
     async with _db.SessionLocal() as s:
         counts = await rewrap_all(s, old_kms, new_kms)
         await s.commit()
-    assert counts["families"] >= 1
     assert counts["totp_rewrapped"] == 1
 
-    key = await _family_key(fid)
-    assert key.wrapped_dek != old_wrapped  # the wrapping changed
-    # ...but the DEK itself is unchanged — the new key unwraps to the SAME dek.
-    assert new_kms.unwrap(key.wrapped_dek, aad=_family_aad(fid)) == old_dek
-    with pytest.raises(InvalidTag):  # and the OLD key can no longer unwrap the new blob
-        old_kms.unwrap(key.wrapped_dek, aad=_family_aad(fid))
-
-    # Simulate the operator swapping DM_MASTER_KEY: point the process KMS at the new key.
-    monkeypatch.setattr(kms_mod, "_kms", new_kms)
-    # The Tier-1 record still decrypts (it was never re-encrypted — only the wrap moved).
-    assert await _read_record_title(fid, record_id) == "penicillin allergy"
-    # And the re-wrapped TOTP secret unwraps under the new master key.
+    # The re-wrapped TOTP secret unwraps under the new master key.
     u = await _user_by_email("master@example.com")
     assert (
         new_kms.unwrap(base64.b64decode(u.totp_secret), aad=f"totp:{uid}".encode()).decode()
@@ -401,65 +395,52 @@ async def test_rewrap_master_leaves_legacy_plaintext_totp_alone(client):
 
 
 @pytest.mark.asyncio
-async def test_rotate_family_dek_reencrypts_all_fields(client):
+async def test_a_key_change_reencrypts_all_fields(client):
     import app.db as _db
-    from app.security.kms import get_kms
-    from app.security.rotation import rotate_family_dek
+    from tests.key_change_helpers import change_family_keys
 
     body = await _register(client, "rotate@example.com")
     fid = await _unit_id(client, body["access_token"])
     record_id = await _make_record(fid, "confidential diagnosis")
     meas_id = await _make_measurement(fid, 72.5)
 
-    kms = get_kms()
     before = await _family_key(fid)
-    old_wrapped, old_recovery, old_version = (
-        before.wrapped_dek,
-        before.recovery_wrapped_dek,
-        before.key_version,
-    )
-    old_dek = kms.unwrap(old_wrapped, aad=_family_aad(fid))
+    old_cipher = _cipher(fid)
 
     async with _db.SessionLocal() as s:
-        phrase = await rotate_family_dek(s, fid, Principal.worker("test"))
+        phrase = await change_family_keys(s, fid, Principal.worker("test"))
         await s.commit()
     assert len(phrase.split()) == 24  # a fresh 24-word recovery phrase (256-bit)
     assert recovery_mod.is_valid_recovery_code(phrase)
 
     after = await _family_key(fid)
-    assert after.wrapped_dek != old_wrapped  # DEK re-wrapped
-    assert after.recovery_wrapped_dek != old_recovery  # recovery copy re-wrapped
-    assert after.key_version == old_version + 1  # version bumped
-    new_dek = kms.unwrap(after.wrapped_dek, aad=_family_aad(fid))
-    assert new_dek != old_dek  # a genuinely new DEK
+    assert after.recovery_wrapped_dek != before.recovery_wrapped_dek
+    assert (after.key_version, after.key_epoch) == (before.key_version + 1, before.key_epoch + 1)
 
-    # The data still decrypts (re-encrypted under the new DEK; master key unchanged).
+    # The data still decrypts, under the new key.
     assert await _read_record_title(fid, record_id) == "confidential diagnosis"
     assert await _read_measurement_value(fid, meas_id) == 72.5
 
-    # The OLD DEK can no longer decrypt the new ciphertext — proves it was re-encrypted.
+    # The OLD key can no longer decrypt the new ciphertext — proves it was re-encrypted.
     async with _db.SessionLocal() as s:
         rec = await s.get(MedicalRecord, record_id)
-        old_cipher = FamilyCipher(family_id=str(fid), _dek=old_dek)
         with pytest.raises(InvalidTag):
             old_cipher.decrypt(rec.title_ciphertext, context=rec.aad_context("title_ciphertext"))
         m = await s.get(Measurement, meas_id)
-        new_cipher = FamilyCipher(family_id=str(fid), _dek=new_dek)
+        new_cipher = _cipher(fid)
         assert derived_pair(new_cipher, m) == {"value": 72.5, "value2": None}
         with pytest.raises(InvalidTag):
             old_cipher.decrypt(m.value_ciphertext, context=m.aad_context("value_ciphertext"))
         with pytest.raises(InvalidTag):
             new_cipher.decrypt(m.value_ciphertext, context=m.aad_context("notes_ciphertext"))
 
-    # The NEW recovery phrase reconstructs the NEW DEK (recovery wrap is consistent).
-    recovered = await recovery_mod.unwrap_dek_async(
-        after.recovery_wrapped_dek, phrase, after.recovery_salt, fid
-    )
-    assert recovered == new_dek
+    # The NEW recovery phrase opens the NEW keys (recovery wrap is consistent).
+    keys = _family_devices[fid].families[fid][1]
+    assert unwrap_recovery_v4(fid, phrase, after.recovery_wrapped_dek) == keys
 
 
 @pytest.mark.asyncio
-async def test_rotate_family_dek_reencrypts_fs_offloaded_blob(client, tmp_path, monkeypatch):
+async def test_a_key_change_reencrypts_fs_offloaded_blob(client, tmp_path, monkeypatch):
     """Regression: with DM_BLOB_BACKEND=fs, a document/photo/route blob lives in the blob
     store (DB column empty). DEK rotation MUST re-encrypt it to a new ref under the new DEK,
     and the caller MUST be able to purge the superseded old-DEK ref. Before the fix, rotation
@@ -469,9 +450,9 @@ async def test_rotate_family_dek_reencrypts_fs_offloaded_blob(client, tmp_path, 
     import app.db as _db
     from app.models.blob_delete import BlobDelete
     from app.models.document import Document, DocumentType, ParseStatus
-    from app.security.kms import get_kms
-    from app.security.rotation import purge_rotation_blobs, rotate_family_dek
+    from app.security.rotation import purge_rotation_blobs
     from app.services.blobstore import BACKEND_FS, BlobNotFound, FsBlobStore, new_ref
+    from tests.key_change_helpers import change_family_keys
 
     store = FsBlobStore(str(tmp_path))
     # Route rotation's blob reads/writes/deletes to our tmp fs store. The active backend is the
@@ -481,8 +462,7 @@ async def test_rotate_family_dek_reencrypts_fs_offloaded_blob(client, tmp_path, 
 
     body = await _register(client, "fsrotate@example.com")
     fid = await _unit_id(client, body["access_token"])
-    kms = get_kms()
-    old_dek = kms.unwrap((await _family_key(fid)).wrapped_dek, aad=_family_aad(fid))
+    old_cipher = _cipher(fid)
     plaintext = b"%PDF-1.4 confidential scan bytes"
 
     async with _db.SessionLocal() as s:
@@ -502,9 +482,7 @@ async def test_rotate_family_dek_reencrypts_fs_offloaded_blob(client, tmp_path, 
         s.add(doc)
         await s.flush()  # assign id for AAD binding
         old_ref = new_ref(fid)
-        ciphertext = FamilyCipher(family_id=str(fid), _dek=old_dek).encrypt(
-            plaintext, context=doc.aad_context("content_ciphertext")
-        )
+        ciphertext = old_cipher.encrypt(plaintext, context=doc.aad_context("content_ciphertext"))
         await store.put(old_ref, ciphertext)
         doc.storage_ref = old_ref
         await s.commit()
@@ -512,7 +490,7 @@ async def test_rotate_family_dek_reencrypts_fs_offloaded_blob(client, tmp_path, 
         doc_aad = doc.aad_context("content_ciphertext")
 
     async with _db.SessionLocal() as s:
-        await rotate_family_dek(s, fid, Principal.worker("test"))
+        await change_family_keys(s, fid, Principal.worker("test"))
         await s.commit()
         # A command stopped right here, or a store that refuses, loses nothing: the old file is
         # queued by the rotation's own transaction and the worker deletes it.
@@ -521,21 +499,15 @@ async def test_rotate_family_dek_reencrypts_fs_offloaded_blob(client, tmp_path, 
         purged = await purge_rotation_blobs(s)
     assert purged == 1  # the superseded old ref was deleted post-commit
 
-    new_dek = kms.unwrap((await _family_key(fid)).wrapped_dek, aad=_family_aad(fid))
-    assert new_dek != old_dek
-
     async with _db.SessionLocal() as s:
         doc = await s.get(Document, doc_id)
         assert doc.storage_ref != old_ref  # written to a NEW ref (no in-place overwrite)
         new_bytes = await store.get(doc.storage_ref)
         # The blob decrypts under the NEW DEK with the same (id-bound) AAD.
-        assert (
-            FamilyCipher(family_id=str(fid), _dek=new_dek).decrypt(new_bytes, context=doc_aad)
-            == plaintext
-        )
+        assert _cipher(fid).decrypt(new_bytes, context=doc_aad) == plaintext
         # ...and NOT under the old DEK — proves it was actually re-encrypted, not copied.
         with pytest.raises(InvalidTag):
-            FamilyCipher(family_id=str(fid), _dek=old_dek).decrypt(new_bytes, context=doc_aad)
+            old_cipher.decrypt(new_bytes, context=doc_aad)
 
     # The old-DEK ciphertext file is gone (a leaked old DEK can't read it off disk anymore).
     with pytest.raises(BlobNotFound):
@@ -547,6 +519,8 @@ async def test_rewrap_master_refuses_credentials_neither_key_opens(monkeypatch, 
     """Finishing would send the operator on to replace the only key that opens them, for
     example after a second run with a different new key. What it moved is not saved either:
     otherwise no single key would open everything."""
+    from pydantic import SecretStr
+
     import app.db as _db
     import app.security.kms as kms_mod
     from app import cli
@@ -576,6 +550,9 @@ async def test_rewrap_master_refuses_credentials_neither_key_opens(monkeypatch, 
     families = await family_wraps()
 
     monkeypatch.setattr(cli, "SessionLocal", _db.SessionLocal)
+    monkeypatch.setattr(
+        get_settings(), "khs_seed", SecretStr(base64.b64encode(os.urandom(32)).decode())
+    )
     new_key = os.urandom(32)
     command = ["rewrap-master", "--new-key", base64.b64encode(new_key).decode()]
     with pytest.raises(SystemExit) as stopped:
@@ -602,12 +579,13 @@ async def test_rewrap_master_refuses_credentials_neither_key_opens(monkeypatch, 
 
 
 @pytest.mark.asyncio
-async def test_rotate_family_dek_reads_large_columns_one_row_at_a_time(client, monkeypatch):
+async def test_a_key_change_reads_large_columns_one_row_at_a_time(client, monkeypatch):
     """A family bigger than one batch is re-encrypted whole, and a column that can hold a file
     is never part of the batched read (that would hold a batch of files in memory)."""
     import app.db as _db
     from app.models.document import Document, DocumentType, ParseStatus
     from app.security import rotation
+    from tests.key_change_helpers import change_family_keys
 
     monkeypatch.setattr(rotation, "_REENCRYPT_BATCH", 2)
     body = await _register(client, "batches@example.com")
@@ -646,20 +624,21 @@ async def test_rotate_family_dek_reads_large_columns_one_row_at_a_time(client, m
     reads: list[str] = []
 
     def record(_conn, _cursor, statement, *_):
-        if statement.startswith("SELECT") and "documents.content_ciphertext" in statement:
+        # The other read of files takes only those still sealed one-way, and there are none.
+        if statement.startswith("SELECT documents.content_ciphertext"):
             reads.append(statement)
 
     async with _db.SessionLocal() as s:
         engine = s.get_bind()
         event.listen(engine, "before_cursor_execute", record)
         try:
-            await rotation.rotate_family_dek(s, fid, Principal.worker("test"))
+            await change_family_keys(s, fid, Principal.worker("test"))
         finally:
             event.remove(engine, "before_cursor_execute", record)
         await s.commit()
     assert len(reads) == 5 and all("WHERE documents.id = ?" in sql for sql in reads)
     # Five readings and five documents hold one encrypted field each.
-    assert reasons[-1].startswith("family DEK rotated: 10 fields re-encrypted")
+    assert reasons[-1].startswith("tno family keys rotated: 10 fields re-encrypted")
 
     for n, reading in enumerate(readings):
         assert await _read_measurement_value(fid, reading) == 60.0 + n
@@ -674,34 +653,21 @@ async def test_rotate_family_dek_reads_large_columns_one_row_at_a_time(client, m
 
 
 @pytest.mark.asyncio
-async def test_rotate_family_dek_missing_family_raises(client):
+async def test_a_key_change_missing_family_raises(client):
     import app.db as _db
-    from app.security.rotation import rotate_family_dek
+    from tests.key_change_helpers import change_family_keys
 
     await _register(client, "nokey@example.com")  # ensures the app/schema is up
     async with _db.SessionLocal() as s:
         with pytest.raises(LookupError):
-            await rotate_family_dek(s, uuid.uuid4(), Principal.worker("test"))
+            await change_family_keys(s, uuid.uuid4(), Principal.worker("test"))
 
 
 @pytest.mark.asyncio
-async def test_rotate_family_dek_refuses_a_zero_standing_key_family(client):
+async def test_a_key_change_rewraps_shared_record_ceks(client):
     import app.db as _db
-    from app.security.rotation import rotate_family_dek
-    from tests.test_tno_opaque_auth import _opaque_register_helper
-
-    reg = await _opaque_register_helper(client, email="rotate-v3@example.com", password=PW)
-    async with _db.SessionLocal() as s:
-        with pytest.raises(RuntimeError, match="not supported for Zero-Standing-Key"):
-            await rotate_family_dek(s, reg["family_id"], Principal.worker("test"))
-
-
-@pytest.mark.asyncio
-async def test_rotate_dek_rewraps_shared_record_ceks(client):
-    import app.db as _db
-    from app.security.kms import get_kms
-    from app.security.rotation import rotate_family_dek
     from app.services.sharing import read_shared, share_record
+    from tests.key_change_helpers import change_family_keys
 
     a = await _register(client, "owner@example.com")
     b = await _register(client, "recipient@example.com")
@@ -738,24 +704,20 @@ async def test_rotate_dek_rewraps_shared_record_ceks(client):
 
     # Rotate the RECIPIENT's DEK → its recipient-side CEK wrap must be re-wrapped.
     async with _db.SessionLocal() as s:
-        await rotate_family_dek(s, b_unit, Principal.worker("test"))
+        await change_family_keys(s, b_unit, Principal.worker("test"))
         await s.commit()
     assert await _recipient_reads() == "shared hereditary condition"
 
     # Rotate the OWNER's DEK → owner-side CEK wrap re-wrapped; recipient still reads;
     # and the owner-side wrap unwraps the CEK under the owner's NEW dek.
     async with _db.SessionLocal() as s:
-        await rotate_family_dek(s, a_unit, Principal.worker("test"))
+        await change_family_keys(s, a_unit, Principal.worker("test"))
         await s.commit()
     assert await _recipient_reads() == "shared hereditary condition"
 
     async with _db.SessionLocal() as s:
         sh = await s.get(SharedRecord, shared_id)
-        owner_dek = get_kms().unwrap(
-            (await _family_key(a_unit)).wrapped_dek, aad=_family_aad(a_unit)
-        )
-        owner_cipher = FamilyCipher(family_id=str(a_unit), _dek=owner_dek)
-        cek = owner_cipher.decrypt(
+        cek = _cipher(a_unit).decrypt(
             sh.cek_wrapped_owner, context=sh.cek_context("cek_wrapped_owner")
         )
         content = FamilyCipher(family_id=str(sh.id), _dek=cek)
@@ -764,39 +726,8 @@ async def test_rotate_dek_rewraps_shared_record_ceks(client):
 
 
 # ============================================================================
-# 5. Argon2 needs-rehash on login (patient + admin)
+# 5. Argon2 needs-rehash on operator login
 # ============================================================================
-
-
-async def _password_hash(email: str) -> str:
-    return (await _user_by_email(email)).password_hash
-
-
-@pytest.mark.asyncio
-async def test_login_rehashes_when_params_outdated(client, monkeypatch):
-    import app.api.auth as auth_mod
-
-    await _register(client, "rehash@example.com")
-    before = await _password_hash("rehash@example.com")
-    monkeypatch.setattr(auth_mod, "needs_rehash", lambda _h: True)
-
-    resp = await client.post("/auth/login", json={"email": "rehash@example.com", "password": PW})
-    assert resp.status_code == 200, resp.text
-    assert resp.json()["access_token"]
-    after = await _password_hash("rehash@example.com")
-    assert after != before  # the stored hash was upgraded
-    # The upgraded hash still verifies the same password (login continues to work).
-    again = await client.post("/auth/login", json={"email": "rehash@example.com", "password": PW})
-    assert again.status_code == 200
-
-
-@pytest.mark.asyncio
-async def test_login_does_not_rehash_by_default(client):
-    await _register(client, "norehash@example.com")
-    before = await _password_hash("norehash@example.com")
-    resp = await client.post("/auth/login", json={"email": "norehash@example.com", "password": PW})
-    assert resp.status_code == 200
-    assert await _password_hash("norehash@example.com") == before  # default params → no rehash
 
 
 @pytest.mark.asyncio

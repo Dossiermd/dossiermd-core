@@ -225,8 +225,8 @@ async def test_rotation_invalidates_retired_lease(db_session):
 async def assert_rotation_reopen_survives_commit(session, *, for_write):
     from app.models.family_key import FamilyKey
     from app.models.record import MedicalRecord, RecordType
-    from app.security.rotation import rotate_family_dek
     from app.services.records import create_record
+    from tests.key_change_helpers import change_family_keys
 
     seed = await seed_crypto_family(session)
     for private in (False, True):
@@ -245,7 +245,7 @@ async def assert_rotation_reopen_survives_commit(session, *, for_write):
     # Keep the identity-map row alive: refreshing it must not erase a pending rotation.
     key = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == seed.family_id))
     await session.commit()
-    phrase = await rotate_family_dek(session, seed.family_id, PRINCIPAL)
+    phrase = await change_family_keys(session, seed.family_id, PRINCIPAL)
     assert key.key_version == 2
     async with open_family_cipher(
         session, seed.family_id, PRINCIPAL, reason="reopen before commit", for_write=for_write
@@ -474,9 +474,9 @@ async def test_record_partial_edit_refreshes_a_cached_target_after_rotation(clie
     from app.models.record import MedicalRecord, RecordType
     from app.models.user import User
     from app.schemas import RecordUpdate
-    from app.security.rotation import rotate_family_dek
     from app.services.records import create_record
     from app.tasks import InlineDispatcher
+    from tests.key_change_helpers import change_family_keys
     from tests.test_assistant import _ctx
 
     _, family, member = await _ctx(client, "cached-record-edit@example.com")
@@ -499,7 +499,7 @@ async def test_record_partial_edit_refreshes_a_cached_target_after_rotation(clie
         assert await editing.get(MedicalRecord, row.id) is row
         await editing.commit()
         async with db.SessionLocal() as rotating:
-            await rotate_family_dek(rotating, family, PRINCIPAL)
+            await change_family_keys(rotating, family, PRINCIPAL)
             await rotating.commit()
         result = await update_record(
             family,

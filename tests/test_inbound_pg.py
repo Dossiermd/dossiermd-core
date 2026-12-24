@@ -79,6 +79,7 @@ from tests.inbound_mail_helpers import (
     trust,
     turn_on_email_in,
 )
+from tests.key_change_helpers import change_family_keys
 from tests.lock_bounds import bounded_lock_sessions
 from tests.test_inbound_foundation import consent_body
 from tests.test_inbox_records import _set_flag
@@ -239,7 +240,7 @@ async def test_pg_parser_holds_crypto_lock_until_commit(pg_account, pg_race, mon
     async def rotate():
         await opened.wait()
         async with db.SessionLocal() as session:
-            await rotation.rotate_family_dek(
+            await change_family_keys(
                 session, UUID(ctx.unit_id), Principal.worker("synthetic rotation")
             )
             await session.commit()
@@ -294,7 +295,7 @@ async def test_pg_parser_refreshes_key_after_rotation_during_extraction(pg_accou
         try:
             await asyncio.wait_for(extracted.wait(), WAIT_S)
             async with db.SessionLocal() as session:
-                await rotation.rotate_family_dek(
+                await change_family_keys(
                     session, UUID(ctx.unit_id), Principal.worker("synthetic rotation")
                 )
                 await session.commit()
@@ -353,7 +354,7 @@ async def test_pg_inline_reparse_waits_for_rotation_before_document_update(pg_ac
 
     async def rotate():
         async with db.SessionLocal() as session:
-            await rotation.rotate_family_dek(
+            await change_family_keys(
                 session, UUID(ctx.unit_id), Principal.worker("synthetic rotation")
             )
             await session.commit()
@@ -658,7 +659,7 @@ async def test_pg_receipt_waits_for_rotation_and_refreshes_cached_dek(pg_account
         async with db.SessionLocal() as session:
             pids["rotation"] = await _pid(session)
             await barrier.wait()
-            await rotation.rotate_family_dek(
+            await change_family_keys(
                 session, UUID(ctx.unit_id), Principal.worker("synthetic pg rotation")
             )
             rotated.set()
@@ -728,7 +729,7 @@ async def test_pg_rotation_waits_until_receipt_commits_then_reencrypts(
     async def rotate():
         async with db.SessionLocal() as session:
             await encrypted.wait()
-            await rotation.rotate_family_dek(
+            await change_family_keys(
                 session, UUID(ctx.unit_id), Principal.worker("synthetic pg rotation")
             )
             await session.commit()
@@ -1469,7 +1470,7 @@ async def test_pg_inline_parser_releases_lock_and_refuses_queued_admission(
 
     async def writer():
         async with db.SessionLocal() as session:
-            await rotation.rotate_family_dek(
+            await change_family_keys(
                 session, UUID(ctx.unit_id), Principal.worker("parser PG rotation")
             )
             await session.commit()

@@ -12,13 +12,13 @@ from sqlalchemy.exc import IntegrityError
 
 from app.models.record import MedicalRecord
 from app.security.boundary import open_family_cipher
-from app.security.rotation import rotate_family_dek
 from tests.crypto_write_cases import (
     PRINCIPAL,
     assert_cells_current,
     seed_crypto_family,
     write_record,
 )
+from tests.key_change_helpers import change_family_keys
 
 pytestmark = [pytest.mark.pg, pytest.mark.pg_race]
 ROOT = Path(__file__).resolve().parents[1]
@@ -166,7 +166,7 @@ async def test_committed_worker_terminate_rotate_restart_opens_current_lease(pg_
                 # The replacement process is alive before rotation, but its next
                 # actual write must open a fresh generation rather than cache a DEK.
                 async with pg_race.observer() as session:
-                    await rotate_family_dek(session, seed.family_id, PRINCIPAL)
+                    await change_family_keys(session, seed.family_id, PRINCIPAL)
                     await session.commit()
 
             async def write(worker=process, version=expected_version):

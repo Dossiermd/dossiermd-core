@@ -447,10 +447,10 @@ async def test_review_version_binds_candidate_revisions(creation_case, mutation)
             )
         ).status_code == 201
     elif mutation == "rotate":
-        from app.security.rotation import rotate_family_dek
+        from tests.key_change_helpers import change_family_keys
 
         async with db.SessionLocal() as session:
-            await rotate_family_dek(session, uuid.UUID(case.family_id), Principal.worker("test"))
+            await change_family_keys(session, uuid.UUID(case.family_id), Principal.worker("test"))
             await session.commit()
     else:
         version = "tampered" if mutation == "tamper" else None
