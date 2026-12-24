@@ -220,20 +220,25 @@ jobs:
           uv sync --locked --extra dev --extra s3 --group build --no-build-isolation --no-editable
           if [ -n "${DM_EXTENSION_DIR:-}" ]; then uv pip install --require-hashes --no-deps -r "$DM_EXTENSION_DIR/backend/requirements-extension.txt"; fi
           if [ -n "${DM_EXTENSION_DIR:-}" ]; then uv pip install --no-deps --no-build-isolation "./$DM_EXTENSION_DIR"; fi
-      - name: Create the second database the migration tests use
-        env:
-          PG_SERVICE_ID: ${{ job.services.db.id }}
-        run: docker exec "$PG_SERVICE_ID" createdb --username=dossiermd --owner=dossiermd dossiermd_migration
-      - name: Migrate the database
-        run: PYTHONPATH="$PWD" python -m app.cli migrate
+      # The PostgreSQL 16 client the image ships, for the regional backup and restore tests.
+      - name: Take the backup client from the image
+        run: |
+          docker build --quiet --target pg16-client --tag pg16-client .
+          id=$(docker create pg16-client)
+          docker cp "$id:/opt/pg16" "$RUNNER_TEMP/pg16"
+          docker rm "$id"
+          echo "DM_TEST_PG_TOOLS=$RUNNER_TEMP/pg16" >> "$GITHUB_ENV"
       # One process: the tests share the database. What the security lane runs is left to it.
       - name: Tests that need a real PostgreSQL
         env:
+          PG_SERVICE_ID: ${{ job.services.db.id }}
+          REDIS_SERVICE_ID: ${{ job.services.redis.id }}
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
-        run: >-
-          python scripts/ci_pytest_retry.py --
-          -m 'pg and not (pg_race or foundation_redis or security_foundation or parser_runtime)'
-          -p tests.ci_shard --shard "$SHARD" --durations=25
+        run: |
+          .github/scripts/fresh-test-database.sh
+          python scripts/ci_pytest_retry.py --before-retry .github/scripts/fresh-test-database.sh -- \
+            -m 'pg and not (pg_race or foundation_redis or security_foundation or parser_runtime)' \
+            -p tests.ci_shard --shard "$SHARD" --durations=25
 
   postgresql:
     # The PostgreSQL security foundation lane (~25 min on four to eight runners). It reads only the

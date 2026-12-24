@@ -384,6 +384,10 @@ def test_the_backend_workflow_runs_every_other_database_test():
     (tests,) = [s["run"] for s in job["steps"] if "ci_pytest_retry.py" in s.get("run", "")]
     strict_marks = STRICT_COMMAND.split("-m '")[1].split("'")[0]
     assert f"-m 'pg and not ({strict_marks})'" in tests
+    # A second run on used data fails on the first run's accounts, which would hide the flake.
+    assert "--before-retry .github/scripts/fresh-test-database.sh" in tests
+    # Without the client the regional backup and restore tests skip.
+    assert any("DM_TEST_PG_TOOLS=" in s.get("run", "") for s in job["steps"])
     assert not any("continue-on-error" in part for part in (job, *job["steps"]))
 
 
