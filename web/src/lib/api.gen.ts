@@ -18468,6 +18468,11 @@ export interface components {
              * @description Canonical name when metric_type is 'other'.
              */
             custom_metric?: string | null;
+            /**
+             * Document Id
+             * @description The document this reading was read from: one of the same person's. A document that no longer exists is not linked. Batch uploads ignore it.
+             */
+            document_id?: string | null;
             /** Measured At */
             measured_at?: string | null;
             /**
@@ -18707,6 +18712,11 @@ export interface components {
             canonical_version?: number | null;
             /** Custom Metric */
             custom_metric: string | null;
+            /**
+             * Document Id
+             * @description The document this reading was read from. Personal access tokens get null when that document is private.
+             */
+            document_id?: string | null;
             /**
              * Id
              * Format: uuid
@@ -20815,6 +20825,11 @@ export interface components {
             canonical_version?: number | null;
             /** Custom Metric */
             custom_metric: string | null;
+            /**
+             * Document Id
+             * @description The document this reading was read from. Personal access tokens get null when that document is private.
+             */
+            document_id?: string | null;
             /**
              * Id
              * Format: uuid

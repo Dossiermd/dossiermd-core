@@ -31,9 +31,11 @@ import {
   type RegimenLane,
   type RegimenSupplement,
 } from "@/lib/regimenOverlay";
+import { ReadingDocumentLink } from "@/components/ReadingDocumentLink";
 import { TimeRangeChips } from "@/components/TimeRangeChips";
 import { EmptyState } from "@/components/ui/feedback";
 import { bucketPlan, bucketReadingCount, SPARSE_READINGS, type BucketEdge, type BucketPoint, type Grain } from "@/lib/rollup";
+import { documentName } from "@/lib/documents";
 import { drawableBand, effectiveRange, isCumulativeMetric, measurementSeriesKey, type ResolvedBand } from "@/lib/schedule";
 import { GLUCOSE_AGP_SLOTS, GlucoseAnalyticsBody } from "@/components/GlucoseAnalyticsView";
 import { MetricAnalyticsPanel, UrgentReading } from "@/components/MetricAnalyticsPanel";
@@ -538,12 +540,17 @@ function OriginalReadings({ readings }: { readings: DatasetRows["measurements"][
   const boot = useBoot();
   const policy = archiveMeasurementPolicy(boot);
   const excluded = readings.filter(m => archiveMeasurement(m, policy) === null).length;
+  // Linked only when this archive carries the document: offline there is nothing to fetch it from.
+  const { rows: documents } = useDataset("documents");
+  const names = useMemo(() => new Map(documents.map((d) => [d.id, documentName(d)])), [documents]);
   return <section aria-label="Original readings">
     <h2 className="font-semibold">Original readings</h2>
     <p className="mt-1 text-sm text-muted-foreground">{readings.length - excluded} eligible readings · {excluded} excluded from calculations</p>
     <Table><THead><TR><TH>Taken</TH><TH>As entered</TH><TH>Calculation status</TH></TR></THead>
       <TBody>{[...readings].sort((a,b) => b.measured_at.localeCompare(a.measured_at)).map(m => <TR key={m.id}>
-        <TD>{formatDateTime(m.measured_at)}</TD><TD>{m.value}{m.value2 == null ? "" : `/${m.value2}`} {m.unit ?? ""}</TD>
+        <TD>{formatDateTime(m.measured_at)}</TD><TD>{m.value}{m.value2 == null ? "" : `/${m.value2}`} {m.unit ?? ""}
+          {m.document_id && names.has(m.document_id) &&
+            <span className="block"><ReadingDocumentLink documentId={m.document_id} name={names.get(m.document_id)!} /></span>}</TD>
         <TD>{archiveMeasurement(m, policy) ? "Included" : "Unit needs review — excluded from calculations"}</TD>
       </TR>)}</TBody>
     </Table>

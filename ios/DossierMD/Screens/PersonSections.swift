@@ -72,6 +72,7 @@ struct PersonHealthSections: View {
     /// The person page's own: it shows a failed action at the foot of the page.
     @ObservedObject var actions: ActionWrites
     let onOpenCollection: (String) -> Void
+    var onOpenDocument: (String) -> Void = { _ in }
     let onOpenSleep: () -> Void
     let onOpenCycle: () -> Void
     let onOpenNutrition: () -> Void
@@ -842,7 +843,9 @@ struct PersonHealthSections: View {
                     memberId: memberId,
                     onChanged: { measRefresh += 1 },
                     onDeleteReading: { m in deleteReading = m },
-                    me: explanationSession?.me
+                    me: explanationSession?.me,
+                    session: session,
+                    onOpenDocument: onOpenDocument
                 )
             }
         }
@@ -1493,6 +1496,8 @@ private struct MeasurementsBody: View {
     let onDeleteReading: (MeasurementOut) -> Void
     /// The signed-in account: the chart, range and axis read in its display unit.
     let me: Me?
+    let session: Session
+    let onOpenDocument: (String) -> Void
 
     @State private var selected: String? = nil
     @State private var editRangeOpen = false
@@ -1588,6 +1593,7 @@ private struct MeasurementsBody: View {
         let resolved = effectiveRange(policyRange, activeMetric, unit)
         let eff = drawableBand(resolved)
         let personal = resolved?.label == "Personal target"
+        let recent = Array(originals.reversed().prefix(8))
         let ownDays = lineDays(originals, days)
         let buckets = self.buckets
         let points = buckets?.compactMap { cardBucketPoint($0, cumulative: cumulative) } ?? personCardSeries(shownLine?.readings ?? originals, activeMetric, me).points
@@ -1655,16 +1661,23 @@ private struct MeasurementsBody: View {
             measurementDates: true
         )
         }
-        ForEach(Array(originals.reversed().prefix(8))) { m in
-            RowItem(
-                title: m.display(),
-                // Date AND time in the account's zone and format — two same-day readings were
-                // indistinguishable here too. The Measurements screen's row line.
-                subtitle: recentReadingLine(m) + (measurementForComputation(m) == nil ? " · Unit needs review — excluded from calculations" : "")
-                    + (readingStatus(m, current).map { " · " + measurementRowStatus(m.metric_type, rangeVerdictText($0)) } ?? "")
-                    + (editable ? " · tap to delete" : ""),
-                onClick: editable ? { onDeleteReading(m) } : nil
-            )
+        ReadingDocumentRows(repo: repo, session: session, rows: recent) { documents in
+            ForEach(recent) { m in
+                RowItem(
+                    title: m.display(),
+                    // Date AND time in the account's zone and format — two same-day readings were
+                    // indistinguishable here too. The Measurements screen's row line.
+                    subtitle: recentReadingLine(m) + (measurementForComputation(m) == nil ? " · Unit needs review — excluded from calculations" : "")
+                        + (readingStatus(m, current).map { " · " + measurementRowStatus(m.metric_type, rangeVerdictText($0)) } ?? "")
+                        + (editable ? " · tap to delete" : ""),
+                    onClick: editable ? { onDeleteReading(m) } : nil
+                )
+                .below {
+                    if let id = m.document_id {
+                        ReadingDocumentLink(session: session, documents: documents, documentId: id, onOpen: onOpenDocument)
+                    }
+                }
+            }
         }
         .sheet(isPresented: $editRangeOpen) {
             EditRangeDialog(

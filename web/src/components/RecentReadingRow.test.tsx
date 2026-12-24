@@ -17,6 +17,10 @@ import { AuthContext } from "@/providers/AuthProvider";
 import { UnitContext } from "@/providers/UnitProvider";
 import { RecentReadingRow, ViewAllReadingsLink } from "./RecentReadingRow";
 
+vi.mock("@/components/ReadingDocument", () => ({
+  ReadingDocument: ({ documentId }: { documentId: string }) => <span>document {documentId}</span>,
+}));
+
 const AT = "2026-08-25T07:42:00.000Z";
 
 // The dot is the reading's own canonical values against the DELIVERED server policy.
@@ -98,6 +102,14 @@ describe("RecentReadingRow", () => {
     // "Manual", never the raw enum "manual".
     expect(screen.getByText("Manual")).toBeTruthy();
     expect(screen.getByText(`${formatDateTime(AT)} · after run`)).toBeTruthy();
+  });
+
+  it("says which document a reading came from, and only for one that has a document", () => {
+    const { unmount } = wrap(<RecentReadingRow reading={reading({ document_id: null })} policy={NO_POLICY} />);
+    expect(screen.queryByText("document doc-1")).toBeNull();
+    unmount();
+    wrap(<RecentReadingRow reading={reading({ source: "lab_import", document_id: "doc-1" })} policy={NO_POLICY} />);
+    expect(screen.getByText("document doc-1")).toBeTruthy();
   });
 
   const bpReading = (value: number, value2: number) =>

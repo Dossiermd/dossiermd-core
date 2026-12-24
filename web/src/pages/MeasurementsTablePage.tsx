@@ -8,6 +8,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { AddMeasurementDialog } from "@/components/AddMeasurementDialog";
 import { PollReadError } from "@/components/PollReadError";
+import { ReadingDocument } from "@/components/ReadingDocument";
 import { EditMeasurementDialog } from "@/components/EditMeasurementDialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PageHeader } from "@/components/PageHeader";
@@ -425,7 +426,10 @@ function MeasurementsTableContent() {
                 </TD>
                 <TD className="text-muted-foreground">{m.unit ?? "—"}</TD>
                 {/* The one source humaniser ("Manual", never the raw enum). */}
-                <TD className="text-muted-foreground">{measurementSourceLabel(m)}</TD>
+                <TD className="text-muted-foreground">
+                  {measurementSourceLabel(m)}
+                  {m.document_id && <span className="block"><ReadingDocument documentId={m.document_id} /></span>}
+                </TD>
                 <TD>
                   {(() => {
                     const s = classifyStatus(m, policyFor(m));

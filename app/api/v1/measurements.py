@@ -14,7 +14,7 @@ import uuid
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse
 from redis.exceptions import RedisError
-from sqlalchemy import inspect
+from sqlalchemy import inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api import measurement as measurement_api
@@ -23,6 +23,7 @@ from app.api.v1.state import get_v1_redis
 from app.db import get_session
 from app.deps import OFFSET_MAX, ApiCaller, refresh_api_caller, require_scope
 from app.models.api_key import PersonalAccessToken
+from app.models.document import Document
 from app.models.measurement import MetricType
 from app.schemas import (
     MeasurementBatch,
@@ -37,10 +38,31 @@ from app.schemas.measurement_reference import (
 )
 from app.services.measurement import latest_per_series
 from app.services.members import get_member
+from app.services.private_egress import source_predicate
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["v1-measurements"])
+
+
+async def _without_private_documents(
+    session: AsyncSession, family_id: uuid.UUID, readings: list[MeasurementOut]
+) -> list[MeasurementOut]:
+    """A reading read from a private document stays; the link to the document goes."""
+    linked = {r.document_id for r in readings if r.document_id is not None}
+    if linked:
+        shown = set(
+            await session.scalars(
+                select(Document.id).where(
+                    Document.id.in_(linked),
+                    source_predicate("documents", family_id=family_id, check_scan=False),
+                )
+            )
+        )
+        for r in readings:
+            if r.document_id not in shown:
+                r.document_id = None
+    return readings
 
 
 async def _prepare_writer(request: Request, caller: ApiCaller, session: AsyncSession) -> ApiCaller:
@@ -155,7 +177,7 @@ async def list_measurements(
     caller: ApiCaller = Depends(require_scope("measurements:read")),
     session=Depends(get_session),
 ) -> list[MeasurementOut]:
-    return await measurement_api.get_measurements(
+    readings = await measurement_api.get_measurements(
         family_id=caller.family_id,
         response=response,
         tz=tz,
@@ -171,6 +193,7 @@ async def list_measurements(
         current=caller.as_current_user(),
         session=session,
     )
+    return await _without_private_documents(session, caller.family_id, readings)
 
 
 @router.get(
@@ -213,7 +236,8 @@ async def latest_measurements(
         active_days=active_days,
     )
     labels = await _source_labels(session, caller.family_id, {m.source_id for m, _ in rows})
-    return [_out(m, reading, labels.get(m.source_id)) for m, reading in rows]
+    readings = [_out(m, reading, labels.get(m.source_id)) for m, reading in rows]
+    return await _without_private_documents(session, caller.family_id, readings)
 
 
 @router.post(
@@ -250,6 +274,7 @@ async def create_measurement(
         if isinstance(result, MeasurementCreateReplayOut):
             # Already stored: the same minimal body as an Idempotency-Key replay.
             return JSONResponse(result.model_dump(mode="json"), status_code=201)
+        await _without_private_documents(session, fresh.family_id, [result])
         return result
 
     return await _idempotent(
@@ -290,7 +315,7 @@ async def batch_create_measurements(
 
     async def write() -> MeasurementBatchOut | list[MeasurementOut]:
         fresh = await _prepare_writer(request, caller, session)
-        return await measurement_api.batch_log_measurements(
+        result = await measurement_api.batch_log_measurements(
             family_id=fresh.family_id,
             req=req,
             report_skipped_cloud=report_skipped_cloud,
@@ -299,6 +324,13 @@ async def batch_create_measurements(
             session=session,
             redis=redis,
         )
+        # A reading that was already stored comes back with the link it has.
+        await _without_private_documents(
+            session,
+            fresh.family_id,
+            result.measurements if isinstance(result, MeasurementBatchOut) else result,
+        )
+        return result
 
     return await _idempotent(
         redis,

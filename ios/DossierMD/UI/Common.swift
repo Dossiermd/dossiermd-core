@@ -1130,6 +1130,7 @@ struct RowItem<Leading: View, Trailing: View>: View {
     var onLongClick: (() -> Void)? = nil
     let leading: Leading?
     let trailing: Trailing?
+    private var belowContent: AnyView? = nil
 
     init(
         title: String,
@@ -1150,8 +1151,16 @@ struct RowItem<Leading: View, Trailing: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             rowCore
+            belowContent
             Divider().overlay(Color.brandBorder)
         }
+    }
+
+    /// Content of this row under its text, above the divider (Android `RowItem` `below`).
+    func below<Content: View>(@ViewBuilder _ content: () -> Content) -> Self {
+        var row = self
+        row.belowContent = AnyView(content())
+        return row
     }
 
     @ViewBuilder private var rowCore: some View {
