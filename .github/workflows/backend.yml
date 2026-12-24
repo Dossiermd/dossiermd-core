@@ -9,11 +9,13 @@ name: Backend
 # no second gate: the pre-merge check would attest something the post-merge alarm no longer
 # runs.
 #
-# The work is split over four kinds of job:
+# The work is split over five kinds of job:
 #
 #   * checks  — lint, format, types, the `timing` tests and the hash locks.
 #   * shard   — the SQLite suite, split by tests/ci_shard.py into the matrix's shards so they
 #               run side by side. On one machine the whole suite took ~49 min in one job.
+#   * database — the tests marked `pg`, which need a real PostgreSQL and skip in `shard`. Only
+#               when the whole suite runs.
 #   * postgresql — the PostgreSQL security foundation lane (backend-pg-security.yml), only
 #               when the whole suite runs.
 #   * backend — the reported check: refuses unless every job above succeeded, then combines
@@ -161,6 +163,77 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
+  database:
+    name: Database tests ${{ matrix.shard }}/${{ strategy.job-total }}
+    if: inputs.tests == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    services:
+      db:
+        image: postgres:16-bookworm@sha256:13549a9e842d6c688c77087e518976f54fa998fb961eeb642e9f86ff0af27caa
+        env:
+          POSTGRES_USER: dossiermd
+          POSTGRES_PASSWORD: dossiermd
+          POSTGRES_DB: dossiermd
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U dossiermd"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+    env:
+      DM_DATABASE_URL: postgresql+asyncpg://dossiermd:dossiermd@127.0.0.1:5432/dossiermd
+      DM_TEST_DATABASE_URL: postgresql+asyncpg://dossiermd:dossiermd@127.0.0.1:5432/dossiermd
+      DM_TEST_MIGRATION_DATABASE_URL: postgresql+asyncpg://dossiermd:dossiermd@127.0.0.1:5432/dossiermd_migration
+      DM_TEST_REDIS_URL: redis://127.0.0.1:6379/15
+      DM_REDIS_URL: redis://127.0.0.1:6379/15
+      DM_MASTER_KEY: "DossierMDTestOnlyMasterKeyNotARealSecret000="
+      DM_JWT_SECRET: ci-test-only-jwt-secret-not-a-real-secret-0
+      DM_AUTO_CREATE_SCHEMA: "false"
+      DM_EMBEDDING_BACKEND: local-stub
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Load the extension tree
+        run: python3 scripts/load_extension_env.py
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          activate-environment: true
+          require-checksums: true
+          cache-dependency-glob: "**/uv.lock"
+      - run: |
+          uv sync --locked --only-group build
+          uv sync --locked --extra dev --extra s3 --group build --no-build-isolation --no-editable
+          if [ -n "${DM_EXTENSION_DIR:-}" ]; then uv pip install --require-hashes --no-deps -r "$DM_EXTENSION_DIR/backend/requirements-extension.txt"; fi
+          if [ -n "${DM_EXTENSION_DIR:-}" ]; then uv pip install --no-deps --no-build-isolation "./$DM_EXTENSION_DIR"; fi
+      - name: Create the second database the migration tests use
+        env:
+          PG_SERVICE_ID: ${{ job.services.db.id }}
+        run: docker exec "$PG_SERVICE_ID" createdb --username=dossiermd --owner=dossiermd dossiermd_migration
+      - name: Migrate the database
+        run: PYTHONPATH="$PWD" python -m app.cli migrate
+      # One process: the tests share the database. What the security lane runs is left to it.
+      - name: Tests that need a real PostgreSQL
+        env:
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: >-
+          python scripts/ci_pytest_retry.py --
+          -m 'pg and not (pg_race or foundation_redis or security_foundation or parser_runtime)'
+          -p tests.ci_shard --shard "$SHARD" --durations=25
+
   postgresql:
     # The PostgreSQL security foundation lane (~25 min on four to eight runners). It reads only the
     # server, so it runs with the WHOLE suite and skips for a client-only or
@@ -171,7 +244,7 @@ jobs:
 
   backend:
     name: Backend (lint + types + tests + coverage)
-    needs: [checks, shard]
+    needs: [checks, shard, database]
     # Runs whenever the workflow was not cancelled, so the check run always exists; the first
     # step turns any upstream result but success into a failure.
     if: ${{ !cancelled() }}
@@ -181,10 +254,14 @@ jobs:
         env:
           CHECKS: ${{ needs.checks.result }}
           SHARDS: ${{ needs.shard.result }}
+          DATABASE: ${{ needs.database.result }}
+          TESTS: ${{ inputs.tests }}
         run: |
-          echo "checks=$CHECKS shards=$SHARDS"
+          echo "checks=$CHECKS shards=$SHARDS database=$DATABASE"
           [ "$CHECKS" == "success" ] || { echo "::error::lint/types/timing tests: $CHECKS"; exit 1; }
           [ "$SHARDS" == "success" ] || { echo "::error::a test shard did not succeed: $SHARDS"; exit 1; }
+          # Skipped only for a client-only change, which runs a subset of the suite.
+          [ "$DATABASE" == "success" ] || { [ "$DATABASE" == "skipped" ] && [ -n "$TESTS" ]; } || { echo "::error::the database tests did not succeed: $DATABASE"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

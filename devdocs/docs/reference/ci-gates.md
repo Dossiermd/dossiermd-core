@@ -117,6 +117,8 @@ Workflow: [backend.yml](gh:.github/workflows/backend.yml).
   - `python scripts/lock_python.py --check` and the `network` lock tests, when a dependency input
     changed
   - the rest of `pytest` over SQLite, split into shards that run side by side, with coverage
+  - the tests marked `pg` on a real PostgreSQL 16 and Redis, split over three jobs, whenever the
+    full suite runs
   - a final job that fails unless every job above succeeded, combines coverage and holds the
     global floor (`fail_under = 55`, blocking)
   - patch coverage with `diff-cover` at 80% (advisory, pull requests only)
