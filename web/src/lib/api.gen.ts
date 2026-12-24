@@ -17996,11 +17996,15 @@ export interface components {
             };
             http: components["schemas"]["HttpMetrics"];
             jobs: components["schemas"]["JobMetrics"];
+            /** Recent Errors */
+            recent_errors: components["schemas"]["RecentError"][] | null;
             redis: components["schemas"]["RedisHealth"];
             /** Role */
             role: string;
             /** Uptime S */
             uptime_s: number;
+            /** Version */
+            version: string;
             /** Worker Age S */
             worker_age_s?: number | null;
             worker_pool?: components["schemas"]["PoolStat"] | null;
@@ -21827,6 +21831,41 @@ export interface components {
         /** RecentAuthRequiredResponse */
         RecentAuthRequiredResponse: {
             detail: components["schemas"]["RecentAuthRequiredDetail"];
+        };
+        /** RecentError */
+        RecentError: {
+            /**
+             * Count
+             * @default 1
+             */
+            count: number;
+            /** Error */
+            error?: string | null;
+            /**
+             * Extension
+             * @default false
+             */
+            extension: boolean;
+            /**
+             * Frames
+             * @default []
+             */
+            frames: string[];
+            /**
+             * Last At
+             * Format: date-time
+             */
+            last_at: string;
+            /** Method */
+            method: string;
+            /** Request Id */
+            request_id: string;
+            /** Route */
+            route: string;
+            /** Status */
+            status: number;
+            /** Version */
+            version: string;
         };
         /** RecordComparison */
         RecordComparison: {

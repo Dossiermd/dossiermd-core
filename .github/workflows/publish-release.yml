@@ -132,6 +132,7 @@ jobs:
           outputs: type=image,name=${{ env.REGISTRY }}/dossiermd-${{ matrix.image }},push-by-digest=true,name-canonical=true,push=true
           sbom: true
           provenance: mode=max
+          build-args: DOSSIERMD_BUILD=${{ github.sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.version=${{ needs.verify.outputs.version }}
