@@ -775,9 +775,10 @@ final class SpeechCapture: ObservableObject {
     /// The live transcript while listening.
     @Published var partial = ""
 
-    // Made on first use. The app shell always holds this object, and releasing a recogniser waits on
-    // the main thread for the system's speech service, which can take minutes to start.
-    private lazy var recognizer = SFSpeechRecognizer(locale: Locale.current)
+    // One for the life of the app. Releasing a recogniser waits on the main thread for the system's
+    // speech service, so a closing app shell froze the screen while that service was slow to start.
+    private static let sharedRecognizer = SFSpeechRecognizer(locale: Locale.current)
+    private let recognizer = SpeechCapture.sharedRecognizer
     private let engine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?

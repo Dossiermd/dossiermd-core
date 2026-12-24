@@ -436,13 +436,13 @@ final class VoiceCardTests: XCTestCase {
         XCTAssertEqual(SILENCE_STOP_SECONDS, 1.6)
     }
 
-    /// The app shell always holds a `SpeechCapture`. If that alone made a recogniser, closing the
-    /// shell would freeze the screen until the system's speech service answered.
-    @MainActor func testNoRecogniserExistsUntilVoiceIsUsed() {
-        let speech = SpeechCapture()
-        speech.cancel()
-        let held = Mirror(reflecting: speech).children
-        XCTAssertFalse(held.isEmpty)
-        XCTAssertFalse(held.contains { $0.value is SFSpeechRecognizer })
+    /// Releasing a recogniser can freeze the screen until the system's speech service answers, so
+    /// every app shell shares one that is never released.
+    @MainActor func testEveryShellSharesOneSpeechRecogniser() throws {
+        func recogniser() throws -> SFSpeechRecognizer {
+            try XCTUnwrap(Mirror(reflecting: SpeechCapture()).children.lazy.compactMap { $0.value as? SFSpeechRecognizer }.first)
+        }
+        let first = try recogniser(), second = try recogniser()
+        XCTAssertIdentical(first, second)
     }
 }
