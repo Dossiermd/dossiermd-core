@@ -979,10 +979,13 @@ final class MainViewModel: ObservableObject {
     func adoptErasedFamilySession() async throws {
         if leaveSessionFamilyId != nil {
             // A pending leave's refresh also adopts a changed family, and retries. Start it afresh, so
-            // it reads after the erase; two reads at once would end each other.
+            // it reads after the erase; two reads at once would end each other. The caller waits one
+            // read's time at most, and the refresh goes on behind it.
             pauseLeaveRecovery()
             refreshAfterLeave()
-            await leaveSessionJob?.value
+            if let refresh = leaveSessionJob {
+                _ = try await OfflinePolicy.withDeadline(deadlines.leaveRead) { await refresh.value }
+            }
             return
         }
         stopRecovery()

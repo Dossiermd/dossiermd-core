@@ -1379,10 +1379,11 @@ class MainViewModel(
     suspend fun adoptErasedFamilySession() {
         if (leaveSessionFamilyId != null) {
             // A pending leave's refresh also adopts a changed family, and retries. Start it afresh, so
-            // it reads after the erase; two reads at once would end each other.
+            // it reads after the erase; two reads at once would end each other. The caller waits one
+            // read's time at most, and the refresh goes on behind it.
             pauseLeaveRecovery()
             refreshAfterLeave()
-            leaveSessionJob?.join()
+            withTimeoutOrNull(OfflinePolicy.READ_DEADLINE_MS) { leaveSessionJob?.join() }
             return
         }
         stopRecovery()
