@@ -506,18 +506,10 @@ class Settings(BaseSettings):
     api_token_max_per_user: int = 20
 
     # --- Integrations -------------------------------------------------------
-    # LibreView (Abbott LibreLinkUp) server-side CGM pull. This makes *outbound* calls to
-    # LibreView's cloud with a user's own credentials to pull THEIR glucose IN
-    # (not PHI egress — no patient data leaves). OFF by default: it stores each user's
-    # reusable LibreView password server-side and calls an unofficial API from one server IP.
-    # The apps pull LibreView on-device instead; turning this off also
-    # stops existing server-pull integrations from syncing. Operator opt-in.
-    libreview_enabled: bool = False
-
     # OAuth2 health connectors (Shape B): Withings / Oura / Fitbit / Dexcom. Each
-    # pulls the user's OWN data from the vendor cloud over OAuth2 — inbound only,
-    # like LibreView (no patient data leaves) — but each is OFF until the operator
-    # registers a developer app with that vendor and sets its client id + secret.
+    # pulls the user's OWN data from the vendor cloud over OAuth2 — inbound only, no
+    # patient data leaves — but each is OFF until the operator registers a developer app
+    # with that vendor and sets its client id + secret.
     # See app/services/oauth_health.py.
     withings_client_id: str | None = None
     withings_client_secret: SecretStr | None = None
@@ -570,8 +562,8 @@ class Settings(BaseSettings):
     measurement_compaction: str = "off"  # off | shadow | on
     # Watermark: only readings whose measured_at is older than this many UTC days
     # compact. Routine syncs re-read only a short overlap (_SYNC_OVERLAP_DAYS in
-    # services/oauth_health.py; ~12h for services/libreview.py), so they never reach a
-    # chunk. Full OAuth/LibreView pulls dedup against chunks; /batch overwrite
+    # services/oauth_health.py), so they never reach a
+    # chunk. Full OAuth pulls dedup against chunks; /batch overwrite
     # replaces packed samples with rows.
     # Floor of 7 enforced: below reminder recency, satisfied_measurement_days would
     # silently break.

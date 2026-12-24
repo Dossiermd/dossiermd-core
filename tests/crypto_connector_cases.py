@@ -10,7 +10,7 @@ from app.models.exercise import WorkoutSession
 from app.models.integration import Integration
 from app.models.measurement import Measurement, MetricType
 from app.models.sleep import SleepEntry
-from app.services import libreview, oauth_health
+from app.services import oauth_health
 from app.services.connector_activity import (
     PulledNight,
     PulledWorkout,
@@ -57,10 +57,6 @@ async def prepare_grant(session, seed):
     await _prepare_grant(session, seed)
 
 
-async def prepare_libreview_grant(session, seed):
-    await _prepare_grant(session, seed, "libreview")
-
-
 async def prepare_retirement_grant(session, seed):
     await _prepare_grant(session, seed, "strava")
 
@@ -96,15 +92,6 @@ async def write_oauth_seal(session, seed):
         session, row, TOKEN_BUNDLE, PRINCIPAL
     )
     return [_cell(row, TOKEN_BUNDLE, "credentials_ciphertext")]
-
-
-async def write_libreview_credentials(session, seed):
-    from tests.crypto_write_cases import PRINCIPAL
-
-    row = await session.get(Integration, seed.rows["connector_grant"])
-    credentials = {"email": "synthetic@example.com", "password": "synthetic-secret"}
-    await libreview.encrypt_credentials(session, row, credentials, PRINCIPAL)
-    return [_cell(row, credentials, "credentials_ciphertext")]
 
 
 async def _write_samples(session, seed, *, corrected=False):
@@ -287,12 +274,6 @@ def connector_write_cases(WriteCase):
             ("app.services.oauth_health.seal_bundle",),
             write_oauth_seal,
             prepare_grant,
-        ),
-        WriteCase(
-            "connector-libreview-credentials",
-            ("app.services.libreview.encrypt_credentials",),
-            write_libreview_credentials,
-            prepare_libreview_grant,
         ),
         WriteCase(
             "connector-samples",

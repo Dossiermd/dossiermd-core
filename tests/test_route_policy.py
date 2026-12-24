@@ -1787,6 +1787,7 @@ def test_measurement_reference_sealed_input_amendment():
         ("DELETE", family + "/daily-checkins/{checkin_id}"),
         ("POST", "/admin/measurement-compaction/run"),
         ("POST", "/admin/reindex"),
+        ("POST", family + "/integrations/libreview"),
         ("GET", "/invitations/lookup"),
         ("POST", "/invitations/accept"),
         ("POST", "/auth/email/verify-link"),

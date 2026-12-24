@@ -45,8 +45,7 @@ stored readings, a stored reading at that time that can't be read, a copy in ano
 family that was edited, is unreadable or is read-only) is counted in
 `PulledCounts.conflicts`, stays as stored and never holds the cursor. A batch is refused, and the
 cursor held, only when a retry can help: an incomplete dedup read, or a copy's family that can't be
-opened now. A night or workout whose stored row can't be decrypted marks `<kind>:persist`. LibreView
-leaves out and counts malformed, future-dated and out-of-range points.
+opened now. A night or workout whose stored row can't be decrypted marks `<kind>:persist`.
 **An unreadable stored row, by path:** an `overwrite` upload replaces the row it matches, readable or
 not. It names that very reading and never compares or keeps what it replaces, so nothing more is lost
 and the day can be read again. A sync leaves the row: a correction has to compare the old value and

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import uuid
-from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from unittest.mock import AsyncMock
 
@@ -14,7 +13,7 @@ import app.db as db
 from app.models.family import Membership, Role
 from app.models.integration import Integration
 from app.security.principal import Principal
-from app.services import libreview, oauth_health
+from app.services import oauth_health
 from app.services.integrations import sync_integration
 from tests.connector_policy_support import configured_connectors  # noqa: F401
 from tests.test_profile_sync_permissions import measurement_count, mirror_case
@@ -28,15 +27,13 @@ class ConnectorActorCase:
     creator_user_id: uuid.UUID
 
 
-async def connector_actor_case(
-    client, *, actor_state: str, provider: str = "oura"
-) -> ConnectorActorCase:
+async def connector_actor_case(client, *, actor_state: str) -> ConnectorActorCase:
     _, fid, mid, dst, uid = await mirror_case(client)
     async with db.SessionLocal() as session:
         row = Integration(
             family_id=fid,
             member_id=mid,
-            provider=provider,
+            provider="oura",
             status="active",
             connected_by_user_id=None if actor_state == "unknown" else uid,
             credentials_ciphertext=b"unopened",
@@ -79,26 +76,17 @@ async def connector_actor_case(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("entry", ["dispatcher", "provider", "queue"])
-@pytest.mark.parametrize("provider", ["oura", "libreview"])
 @pytest.mark.parametrize(
     "actor_state", ["unknown", "deleted", "departed", "viewer", "inactive", "closing"]
 )
 async def test_connector_actor_denial_precedes_credentials_and_vendor(
-    client, monkeypatch, frozen_app_clock, provider, actor_state, entry
+    client, monkeypatch, frozen_app_clock, actor_state, entry
 ):
-    case = await connector_actor_case(client, actor_state=actor_state, provider=provider)
+    case = await connector_actor_case(client, actor_state=actor_state)
     load = AsyncMock(side_effect=AssertionError("denied credential open"))
     fetch = AsyncMock(side_effect=AssertionError("denied vendor call"))
     monkeypatch.setattr(oauth_health, "_load_bundle", load)
     monkeypatch.setattr(oauth_health, "fetch_readings", fetch)
-    monkeypatch.setattr(libreview, "fetch_glucose", fetch)
-
-    @asynccontextmanager
-    async def denied(*args, **kwargs):
-        raise AssertionError("denied credential open")
-        yield
-
-    monkeypatch.setattr(libreview, "open_family_cipher", denied)
     if entry == "queue":
         from app.worker import main as worker
 
@@ -109,13 +97,7 @@ async def test_connector_actor_denial_precedes_credentials_and_vendor(
         async with db.SessionLocal() as session:
             row = await session.get(Integration, case.integration_id)
             sync = (
-                sync_integration
-                if entry == "dispatcher"
-                else (
-                    libreview.sync_integration
-                    if provider == "libreview"
-                    else oauth_health.sync_oauth_integration
-                )
+                sync_integration if entry == "dispatcher" else oauth_health.sync_oauth_integration
             )
             assert await sync(session, row, Principal.worker("integrations")) == 0
             await session.commit()
@@ -210,40 +192,17 @@ async def test_reconnect_records_actual_admin_and_actor_delete_cannot_restart_sy
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("provider", ["oura", "libreview"])
 async def test_source_demotion_after_vendor_await_refuses_persistence(
-    client, monkeypatch, frozen_app_clock, provider
+    client, monkeypatch, frozen_app_clock
 ):
-    from app.services.libreview import GlucoseReading
     from tests.test_connector_ingest import sample
     from tests.test_oauth_sync import _make_integration
 
     _, fid, mid, dst, uid = await mirror_case(client)
-    if provider == "oura":
-        iid = await _make_integration(
-            str(fid), str(mid), {"access_token": "AT"}, connected_by_user_id=uid
-        )
-        monkeypatch.setattr(oauth_health, "ensure_fresh", AsyncMock(side_effect=lambda c, p, b: b))
-    else:
-        async with db.SessionLocal() as session:
-            row = Integration(
-                family_id=fid,
-                member_id=mid,
-                provider="libreview",
-                status="active",
-                connected_by_user_id=uid,
-                credentials_ciphertext=b"",
-            )
-            session.add(row)
-            await session.flush()
-            await libreview.encrypt_credentials(
-                session,
-                row,
-                {"email": "synthetic@example.com", "password": "synthetic"},
-                Principal.user(str(uid)),
-            )
-            await session.commit()
-            iid = row.id
+    iid = await _make_integration(
+        str(fid), str(mid), {"access_token": "AT"}, connected_by_user_id=uid
+    )
+    monkeypatch.setattr(oauth_health, "ensure_fresh", AsyncMock(side_effect=lambda c, p, b: b))
 
     async def demote():
         async with db.SessionLocal() as session:
@@ -255,24 +214,19 @@ async def test_source_demotion_after_vendor_await_refuses_persistence(
     async def fetch(*args, **kwargs):
         await demote()
         at = frozen_app_clock - datetime.timedelta(days=1)
-        return (
-            oauth_health.FetchResult([sample(at, 61)], [])
-            if provider == "oura"
-            else ([GlucoseReading(at, 108)], "EU", "pat-1")
-        )
+        return oauth_health.FetchResult([sample(at, 61)], [])
 
     import datetime
 
     monkeypatch.setattr(oauth_health, "fetch_readings", fetch)
-    monkeypatch.setattr(libreview, "fetch_glucose", fetch)
     async with db.SessionLocal() as session:
         row = await session.get(Integration, iid)
-        sync = (
-            oauth_health.sync_oauth_integration
-            if provider == "oura"
-            else libreview.sync_integration
+        assert (
+            await oauth_health.sync_oauth_integration(
+                session, row, Principal.worker("integrations")
+            )
+            == 0
         )
-        assert await sync(session, row, Principal.worker("integrations")) == 0
         assert row.status == "disabled"
         await session.commit()
     assert await measurement_count(fid) == await measurement_count(dst) == 0

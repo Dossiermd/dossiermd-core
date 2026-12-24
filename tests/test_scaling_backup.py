@@ -544,12 +544,6 @@ async def _seed(client, token, unit_id, self_id) -> dict:
         headers=h,
     )
     assert rec.status_code == 201, rec.text
-    ms = await client.post(
-        f"/families/{unit_id}/measurements",
-        json={"member_id": self_id, "metric_type": "weight", "value": 72.5, "unit": "kg"},
-        headers=h,
-    )
-    assert ms.status_code == 201, ms.text
     sup = await client.post(
         f"/families/{unit_id}/supplements",
         json={"member_id": self_id, "name": "Magnesium", "dose": 200, "dose_unit": "mg"},
@@ -563,6 +557,18 @@ async def _seed(client, token, unit_id, self_id) -> dict:
         headers=h,
     )
     assert doc.status_code == 201, doc.text
+    ms = await client.post(
+        f"/families/{unit_id}/measurements",
+        json={
+            "member_id": self_id,
+            "metric_type": "weight",
+            "value": 72.5,
+            "unit": "kg",
+            "document_id": doc.json()[0]["id"],
+        },
+        headers=h,
+    )
+    assert ms.status_code == 201, ms.text
     return {
         "record_id": rec.json()["id"],
         "measurement_id": ms.json()["id"],
@@ -1299,6 +1305,7 @@ async def test_backup_v2_zip_round_trip(
             cipher.decrypt_str(ms.value_ciphertext, context=ms.aad_context("value_ciphertext"))
         )
         assert value["value"] == 72.5
+        assert ms.document_id == uuid.UUID(ids["document_id"])
 
         sup = await db_session.get(Supplement, uuid.UUID(ids["supplement_id"]))
         assert sup is not None

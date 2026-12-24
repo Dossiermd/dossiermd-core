@@ -4523,6 +4523,11 @@ class MeasurementCreate(BaseModel):
     # Per-reading originating app under the integration (Health Connect writer, etc.), as a
     # friendly label. Tier-0. Set by the mobile sync per row; null otherwise.
     source_app: str | None = Field(default=None, max_length=120)
+    document_id: uuid.UUID | None = Field(
+        default=None,
+        description="The document this reading was read from: one of the same person's. "
+        "A document that no longer exists is not linked. Batch uploads ignore it.",
+    )
     # On re-import, replace any existing reading at the same (member, metric, time) instead
     # of adding a duplicate — used by the document-review flow.
     overwrite: bool = False
@@ -4665,6 +4670,11 @@ class MeasurementOut(BaseModel):
     # The originating app under the integration ("Fitbit", "Samsung Health", …), when the
     # sync captured it — the sub-provider half of the source display. Null otherwise.
     source_app: str | None = None
+    document_id: uuid.UUID | None = Field(
+        default=None,
+        description="The document this reading was read from. Personal access tokens get null "
+        "when that document is private.",
+    )
 
     # Nullable seam only: the reader hydrates these through the shared row/chunk reader.
     canonical_value: float | None = Field(
@@ -5497,6 +5507,10 @@ class PregnancyCreate(BaseModel):
     last_period_date: datetime.date | None = None
     started_on: datetime.date | None = None  # defaults to today server-side
     notes: ClinicalText | None = None
+    exclude_from_processing: bool | None = Field(
+        default=None,
+        description="Keep private. Omitted: the family's 'Private by default' setting.",
+    )
 
     @model_validator(mode="after")
     def _check_dates(self) -> PregnancyCreate:
@@ -5522,8 +5536,9 @@ class PregnancyUpdate(BaseModel):
     active: bool | None = None
     ended_on: datetime.date | None = None
     notes: ClinicalText | None = None
+    exclude_from_processing: bool | None = None
 
-    @field_validator("active")
+    @field_validator("active", "exclude_from_processing")
     @classmethod
     def _required_fields_not_null(cls, value: bool | None) -> bool:
         return _require_non_null(value)
@@ -5538,6 +5553,7 @@ class PregnancyOut(BaseModel):
     active: bool = True
     ended_on: datetime.date | None = None
     notes: str | None = None
+    exclude_from_processing: bool = False
 
 
 class PregnancyLogCreate(BaseModel):
@@ -6641,23 +6657,6 @@ class SupplementCatalogCreate(BaseModel):
     form: str | None = Field(default=None, max_length=30)
     category: str | None = Field(default=None, max_length=30)
     unii: str | None = Field(default=None, max_length=20)
-
-
-class LibreViewConnect(BaseModel):
-    """Configure a LibreView (LibreLinkUp) CGM pull for a person. Credentials are
-    stored encrypted under the family DEK and never returned."""
-
-    member_id: uuid.UUID
-    email: EmailStr
-    password: str = Field(min_length=1, max_length=200)
-    # Strict allowlist charset: this value is interpolated into the request host
-    # (api-{region}.libreview.io), so it must never carry path/authority separators.
-    region: str | None = Field(
-        default=None,
-        max_length=10,
-        pattern=r"^[a-z0-9]{2,10}$",
-        description="e.g. eu, us; auto-detected if omitted",
-    )
 
 
 class IntegrationOut(BaseModel):

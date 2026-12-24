@@ -17,6 +17,8 @@ struct MeasurementCreate: Codable, Hashable {
     var source_app: String?
     var custom_metric: String?
     var notes: String? = nil
+    // The document this reading was read from (document review only).
+    var document_id: String? = nil
     // Replace a same-(member,metric,time) reading instead of duplicating (re-import).
     @DefaultFalse var overwrite: Bool = false
 }
@@ -70,6 +72,8 @@ struct MeasurementOut: Codable, Hashable, Identifiable {
     var source_label: String?
     // The originating app under the integration ("Fitbit", "Samsung Health"…); null otherwise.
     var source_app: String?
+    // The document this reading was read from; nil for every other reading.
+    var document_id: String? = nil
     var custom_metric: String?
     // TWIN: Android ApiModels.kt / web types.ts. GET readers hydrate canonical fields; write receipts may omit them;
     // strings remain forward tolerant for future conversion states.
@@ -844,7 +848,7 @@ struct MeasurementUpdate: Codable, Hashable {
     }
 }
 
-// --- integrations (server-pulled sources, e.g. LibreView CGM) ------------
+// --- integrations (server-pulled sources, e.g. Withings) ------------
 
 struct IntegrationOut: Codable, Hashable, Identifiable {
     var id: String
@@ -858,13 +862,6 @@ struct IntegrationOut: Codable, Hashable, Identifiable {
     @DefaultZeroInt var reading_count: Int = 0
     @DefaultFalse var beta: Bool = false
     var unavailable: [String]? = nil
-}
-
-struct LibreViewConnect: Codable, Hashable {
-    var member_id: String
-    var email: String
-    var password: String
-    var region: String?
 }
 
 struct OAuthAuthorizeOut: Codable, Hashable {

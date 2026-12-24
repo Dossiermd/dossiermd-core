@@ -15,12 +15,13 @@ from datetime import UTC, datetime
 from urllib.parse import parse_qsl
 
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
-from starlette.requests import Request
+from starlette.requests import ClientDisconnect, Request
 from starlette.responses import Response
 from starlette.routing import BaseRoute, Match, Mount, Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.observability.metrics import METRICS
+from app.observability.recent_errors import Failure, describe, note_error
 
 # Only these method labels are recorded; anything else collapses to "OTHER" so an attacker
 # can't grow the counter dict unboundedly by sending arbitrary HTTP method tokens (the
@@ -155,6 +156,12 @@ def _secops_observe(scope: Scope, method: str, template: str, status: int) -> No
         _note_secops_fault(exc)
 
 
+def _is_disconnect(exc: BaseException) -> bool:
+    if isinstance(exc, BaseExceptionGroup):
+        return all(_is_disconnect(inner) for inner in exc.exceptions)
+    return isinstance(exc, ClientDisconnect)
+
+
 class AccessLogMiddleware:
     """URL-free outer ASGI boundary, including error responses and streamed bodies."""
 
@@ -190,6 +197,9 @@ class AccessLogMiddleware:
         request_id = str(uuid4())
         scope.setdefault("state", {})["request_id"] = request_id
         scope["state"]["started_at"] = started_at
+        root_app = scope.get("app")  # a mount replaces it
+        failure: Failure | None = None
+        hung_up = False
         secops_token = _secops_bind(scope)
 
         async def capture(message: Message) -> None:
@@ -214,6 +224,8 @@ class AccessLogMiddleware:
             # containing a URL/body to Uvicorn's traceback logger.
             from app.observability.private_logging import exception_class, exception_frames
 
+            failure = describe(exc)
+            hung_up = _is_disconnect(exc)
             logging.getLogger("dossiermd.errors").error(
                 "request failed request_id=%s error=%s frames=%s",
                 request_id,
@@ -261,3 +273,15 @@ class AccessLogMiddleware:
 
                 _secops_observe(scope, method, template, status)
                 unbind_scope(secops_token)
+        # A person who hung up and a network the operator blocked are not the server's errors.
+        if response_started and status >= 500 and not hung_up and not scope["state"].get("blocked"):
+            state = getattr(root_app, "state", None)
+            await note_error(
+                getattr(state, "redis", None),
+                method=method if method in _KNOWN_METHODS else "OTHER",
+                route=template,
+                status=status,
+                request_id=request_id,
+                endpoint=scope.get("endpoint"),
+                failure=failure or scope["state"].get("failure"),
+            )

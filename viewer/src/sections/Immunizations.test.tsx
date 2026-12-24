@@ -39,6 +39,16 @@ describe("immunisations", () => {
     expect(screen.getByText(/as of 21\/07\/2026/)).toBeTruthy();
   });
 
+  it("dates each open dose from the birth date and names the next one", () => {
+    deliverFixtureArchive();
+    showMember(THEO);
+    show();
+    expect(screen.getByRole("columnheader", { name: "Due" })).toBeTruthy();
+    expect(screen.getByText("Next: Hepatitis B dose 1, due 01/06/2019.")).toBeTruthy();
+    // MMR dose 2, at four years.
+    expect(screen.getAllByText("01/06/2023").length).toBeGreaterThan(0);
+  });
+
   it("drops the series whose window closed years ago rather than calling them overdue", () => {
     // Rotavirus is never given past ~8 months, so it is not a gap in an
     // 85-month-old's record and must not appear in the routine-schedule table at all.
@@ -63,6 +73,7 @@ describe("immunisations", () => {
     showMember(MAYA);
     show();
     expect(screen.getByText(/records no full date of birth for Maya Rivera/)).toBeTruthy();
+    expect(screen.queryByText(/^Next:/)).toBeNull();
   });
 
   it("says so plainly when the archive holds none", () => {
@@ -88,7 +99,7 @@ describe("immunisations", () => {
     expect(screen.getByText(/^Theo.* has died\.$/)).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Routine schedule" })).toBeNull();
     expect(screen.queryByText("Overdue")).toBeNull();
-    expect(screen.queryByText(/ due · /)).toBeNull();
+    expect(screen.queryByText(/ due · |^Next:/)).toBeNull();
   });
 
   it("never calls an adult overdue, and says when a dose has no date", () => {

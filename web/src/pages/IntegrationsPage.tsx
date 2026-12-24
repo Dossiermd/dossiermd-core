@@ -335,9 +335,6 @@ export function IntegrationsPage() {
     members.data?.[0]?.id ||
     "";
   const selfName = members.data?.find((m) => m.id === memberId)?.display_name ?? "this person";
-  const libre = (integrations.data ?? []).filter(
-    (i) => i.provider === "libreview" && i.member_id === memberId,
-  );
   const visibleOAuth = OAUTH_PROVIDERS.filter(
     (provider) =>
       flag(integrationFlagKey(provider.key)) ||
@@ -374,8 +371,7 @@ export function IntegrationsPage() {
       </div>
 
       <div className="space-y-4">
-        {/* A failed read is not "nothing connected": every card below reads this list, and the
-            LibreView card's existing connection is a live sync holding credentials. */}
+        {/* A failed read is not "nothing connected": the wearable cards below read this list. */}
         {integrations.isError && (
           <PollReadError
             message={
@@ -444,12 +440,6 @@ export function IntegrationsPage() {
             subtitle="FreeStyle Libre CGM — sync runs in the DossierMD phone app"
           />
           <div className="mt-4 space-y-3">
-            {/* A connection made before web dropped its connect form is a LIVE server-side sync
-                holding this person's LibreView credentials. It stays listed here — with its Sync
-                now / Remove controls — so nobody is stranded with a sync they can't switch off
-                from the app they're looking at. */}
-            {libre.length > 0 &&
-              libre.map((it) => <IntegrationRow key={it.id} familyId={activeUnit.id} it={it} />)}
             <LibreViewOnDeviceNote />
             <div className="space-y-2 rounded-xl border border-border bg-muted/40 p-3">
               <p className="text-sm font-semibold">Need your past weeks of data?</p>

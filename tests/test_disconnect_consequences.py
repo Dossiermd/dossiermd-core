@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import json
 import uuid
 
 import pytest
@@ -26,37 +25,15 @@ from tests.account_acceptance import valid_acceptance
 from tests.capability_client import report_content
 from tests.capability_helpers import link_token
 from tests.record_share_helpers import read_share, share_with
+from tests.recording_bus import RecordingBus
 from tests.test_breakglass import _setup
-from tests.window_counter import CountsInWindow
 
-
-class _Bus(CountsInWindow):
-    """Fake redis: records every realtime publish (and, via the fixture, every commit)."""
-
-    def __init__(self):
-        self.events, self.log = [], []
-
-    async def publish(self, channel, payload):
-        d = json.loads(payload)
-        self.events.append((d["family_id"], d["resource"]))
-        self.log.append(("publish", d["family_id"], d["resource"]))
-
-    async def incr(self, *_a, **_k):
-        return 1
-
-    async def expire(self, *_a, **_k):
-        return True
-
-    def __getattr__(self, _name):
-        async def _noop(*_a, **_k):
-            return None
-
-        return _noop
+pytestmark = pytest.mark.usefixtures("patient_hsm")
 
 
 @pytest.fixture
 def bus(client, monkeypatch):
-    b = _Bus()
+    b = RecordingBus()
     original_commit = AsyncSession.commit
 
     async def _commit(self):

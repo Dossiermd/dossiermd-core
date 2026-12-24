@@ -145,6 +145,11 @@ class Measurement(UUIDPrimaryKey, Timestamps, Base):
     # Health Connect merges across apps, so they have no single origin). This is the
     # sub-provider half of the source display; source_id/source_label is the integration.
     source_app: Mapped[str | None] = mapped_column(String(120), default=None)
+    # The document of this family the reading was read from, when it was saved from document
+    # review. Profile sync never copies it: the other family doesn't have the document.
+    document_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("documents.id", ondelete="SET NULL"), default=None, index=True
+    )
 
     # Profile mirror: when set, this row is a *copy* of a reading the same person
     # logged in another unit they belong to (re-encrypted under THIS family's DEK).

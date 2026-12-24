@@ -15,25 +15,25 @@
     },
     {
       "method": "get", "path": "/measurements", "scope": "measurements:read", "group": "measurements",
-      "operation_sha256": "3d08036f5ddc4fdbb52bf5be936dc041b32272d0a3c2acc12013d3470ec6967d",
+      "operation_sha256": "18183dcd8baf71d83440a5e79ac6cf387aec0c529c3af7943c248317a974353f",
       "notes": ["When start, end and limit are all absent, the last 90 days are returned. Pass an explicit start plus limit/offset paging for a full-history export."],
       "curl": "curl -H \"Authorization: Bearer dmk_...\" \"https://dossiermd.example.com/api/v1/measurements?metric_type=weight&limit=500&offset=0\""
     },
     {
       "method": "get", "path": "/measurements/latest", "scope": "measurements:read", "group": "measurements",
-      "operation_sha256": "eb9f8abe6d954d17eb6f3f3ccdd1beece148f04aa7420d2dd0a4cbc04216ae1a",
+      "operation_sha256": "3934542181007a21289f4877740b6a92297eaee027e4f0ba6a4556efcda243e0",
       "notes": ["Prefer this over GET /measurements for periodic polling: one request and one decrypt per active series."],
       "curl": "curl -H \"Authorization: Bearer dmk_...\" https://dossiermd.example.com/api/v1/measurements/latest"
     },
     {
       "method": "post", "path": "/measurements", "scope": "measurements:write", "group": "measurements",
-      "operation_sha256": "f31da008d4bccc7ed31a99b45e3c8dc29286b044e8db7fa62524cf23516b2ff4",
-      "notes": ["Supports Idempotency-Key (24 h cache); a concurrent duplicate gets 409.", "canonical_* fields are computed by the server and are output-only; sending one returns 422 server_derived_field. Refusals never echo the submitted values.", "source \"assistant\" is reserved for the AI assistant connector; sending it returns 422."],
+      "operation_sha256": "cc2a39462418298c6ab440e16f55bf1051a6622534d470bac8235ffb884729e4",
+      "notes": ["Supports Idempotency-Key (24 h cache); a concurrent duplicate gets 409.", "canonical_* fields are computed by the server and are output-only; sending one returns 422 server_derived_field. Refusals never echo the submitted values.", "source \"assistant\" is reserved for the AI assistant connector; sending it returns 422.", "document_id links the reading to the document it was read from. Another person's document returns 404; one that is missing or private is not linked, and the reading is still saved."],
       "curl": "curl -X POST -H \"Authorization: Bearer dmk_...\" -H \"content-type: application/json\" -H \"Idempotency-Key: fictional-scale-reading\" -d '{\"member_id\":\"<id>\",\"metric_type\":\"weight\",\"unit\":\"kg\",\"value\":72.5}' https://dossiermd.example.com/api/v1/measurements"
     },
     {
       "method": "post", "path": "/measurements/batch", "scope": "measurements:write", "group": "measurements",
-      "operation_sha256": "27951de85cb741166eaa39b7cedb2f2dcf06d827e6e3290368775445a8e13d4e",
+      "operation_sha256": "912abd35892e4f7e1426bfbd2d9fa3150265db9844de0b77d6a477aab4d09b5d",
       "notes": ["An empty measurements array is accepted only with a source_id: it records that the source synced.", "The measurements array contains raw objects validated individually against MeasurementCreate; invalid rows are skipped. An invalid batch envelope can still return 422.", "A canonical_* field anywhere in the request (envelope, row or nested) refuses the whole batch with 422 server_derived_field; nothing is saved.", "By default, 201 returns an array of saved measurements. Set report_rejections=true or report_skipped_cloud=true for a receipt with measurements, skipped_invalid, skipped_cloud and rejected. Each rejection identifies the zero-based input index and safe validation details; it does not echo the submitted reading.", "Supports Idempotency-Key for retried sync runs.", "source \"assistant\" is reserved for the AI assistant connector: on the envelope it returns 422; on a row, that row is skipped as invalid."]
     },
     {

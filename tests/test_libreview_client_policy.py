@@ -1,12 +1,10 @@
-"""The LibreView credential path is ON-DEVICE ONLY — no client UI may collect the password.
+"""LibreView is read ON THE PHONE ONLY (ADR-0086): no server connection, no form for the password.
 
-LibreView is the one connector that *can* be pulled server-side (there is an unofficial
-LibreLinkUp cloud API), and ``POST /families/{id}/integrations/libreview`` still does exactly
-that. But server-side pull means two things we no longer want to offer through a UI:
+A server-side pull of LibreLinkUp's unofficial API means two things we do not want:
 
-* every user's LibreLinkUp login arrives from ONE server IP — an aggregator signature against an
-  unofficial API (rate-limit / ToS / blast-radius risk), where a phone pulling for itself looks
-  like exactly what it is; and
+* every user's LibreLinkUp login arrives from ONE server IP — an aggregator signature
+  (rate-limit / ToS / blast-radius risk), where a phone pulling for itself looks like exactly
+  what it is; and
 * it means holding a reusable, resettable medical-account password server-side, for a vendor
   account that is not ours to hold.
 
@@ -16,15 +14,8 @@ only the resulting readings to ``/measurements/batch``. Web cannot do that — t
 reach ``api.libreview.io`` (CORS) — so web offers no live-sync connect path at all, just the
 credential-free CSV history import, and points at the app.
 
-This is a static scan rather than a runtime check because the regression is a one-liner: any
-re-added form, any "just wire the endpoint back up for desktop users" puts the credentials back
-on the wire. It fails on the reintroduction itself.
-
-The TRANSPORT layer is deliberately still allowed to declare the endpoint on the phone clients
-(``ApiService.kt`` / ``ApiService.swift`` and their ``LibreViewConnect`` DTO): the endpoint is
-live and supported for API/CLI consumers, and the Android DTO is pinned against
-``openapi.json`` by ``scripts/check_android_dtos.py``.
-What must not exist is a SCREEN that asks a human for the password.
+This is a static scan because the regression is a one-liner: any re-added form or endpoint puts
+the credentials back on the wire. It fails on the reintroduction itself.
 
 Siblings: ``tests/test_font_self_hosting.py`` (no third-party font fetches),
 ``tests/test_security_hardening.py`` (attack-surface statics).
@@ -32,125 +23,57 @@ Siblings: ``tests/test_font_self_hosting.py`` (no third-party font fetches),
 
 from __future__ import annotations
 
+import json
 import pathlib
-
-import pytest
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 
-_SKIP_DIRS = {"node_modules", "dist", ".vite", "coverage", "storybook-static", "test-results"}
-
-#: The connect endpoint's path, as it appears in any client that calls it.
 _ENDPOINT = "integrations/libreview"
+_HOST = "libreview.io"
 
-#: The generated client symbol for the same endpoint.
-_CLIENT_METHOD = "connectLibreview"
-
-#: Phone screens that render the Integrations UI. These may show the ON-DEVICE connector, but
-#: must never wire up the server-pull connect call.
-_PHONE_SCREENS = (
-    "android/app/src/main/java/com/dossiermd/ui/IntegrationsScreen.kt",
-    "ios/DossierMD/Screens/IntegrationsScreen.swift",
-)
-
-#: Phone files that MAY still name the endpoint: the transport mirrors of a live API contract.
-_TRANSPORT_ALLOWED = {
-    "android/app/src/main/java/com/dossiermd/data/ApiService.kt",
-    "android/app/src/main/java/com/dossiermd/data/ApiModels.kt",
-    "ios/DossierMD/Data/ApiService.swift",
-    "ios/DossierMD/Data/ApiModelsMeasurements.swift",
-}
+#: Generated from openapi.json, which test_the_server_has_no_libreview_connection covers.
+_GENERATED = {"api.gen.ts"}
 
 
-def _is_test_source(path: pathlib.Path) -> bool:
-    """Stories and unit tests, which are not part of the shipped bundle.
-
-    They are excluded because a test that asserts "no LibreView password field renders" has to
-    NAME the string it is asserting the absence of (see
-    ``web/src/pages/IntegrationsPage.stories.tsx``), and would otherwise trip this scan. The
-    guarantee is about code that reaches a user's browser, which these do not.
-    """
-    return ".stories." in path.name or ".test." in path.name
-
-
-def _web_sources() -> list[pathlib.Path]:
-    """Every hand-written source file the patient web app ships."""
-    root = _ROOT / "web" / "src"
+def _sources(root: str, *suffixes: str) -> list[pathlib.Path]:
+    """Every shipped source under ``root``. Stories and unit tests name what they assert is
+    absent, so they are left out."""
     files = [
         p
-        for p in root.rglob("*")
-        if p.is_file()
-        and p.suffix in {".ts", ".tsx"}
-        and not _is_test_source(p)
-        and not any(part in _SKIP_DIRS for part in p.relative_to(root).parts)
+        for p in (_ROOT / root).rglob("*")
+        if p.suffix in suffixes
+        and p.is_file()
+        and p.name not in _GENERATED
+        and ".stories." not in p.name
+        and ".test." not in p.name
+        and "node_modules" not in p.parts
     ]
-    assert files, "found no web sources to scan — the scan path is wrong, not the app clean"
+    assert files, f"found no sources under {root} — the scan path is wrong, not the app clean"
     return files
 
 
-def test_web_app_never_calls_the_libreview_connect_endpoint():
-    """No web source may reach the server-pull connector.
-
-    ``web/src/lib/api.gen.ts`` is EXCLUDED: it is generated wholesale from ``openapi.json`` and
-    still describes the endpoint truthfully (it exists). What matters is that nothing
-    hand-written calls it — a generated type declaration cannot post a password on its own.
-    """
-    offenders = []
-    for path in _web_sources():
-        if path.name == "api.gen.ts":
-            continue
-        text = path.read_text(encoding="utf-8", errors="ignore")
-        if _ENDPOINT in text or _CLIENT_METHOD in text:
-            offenders.append(str(path.relative_to(_ROOT)))
-    assert not offenders, (
-        "The web app must never collect or forward LibreView credentials — the pull belongs on "
-        "the user's own device, from their own IP. Offending file(s): "
-        + ", ".join(sorted(offenders))
+def _naming(files: list[pathlib.Path], text: str) -> list[str]:
+    return sorted(
+        str(p.relative_to(_ROOT))
+        for p in files
+        if text in p.read_text(encoding="utf-8", errors="ignore")
     )
+
+
+def test_the_server_has_no_libreview_connection():
+    paths = json.loads((_ROOT / "openapi.json").read_text())["paths"]
+    assert [path for path in paths if path.endswith(_ENDPOINT)] == []
+    assert _naming(_sources("app", ".py"), _HOST) == []
+
+
+def test_no_app_sends_libreview_credentials_to_the_server():
+    clients = [
+        *_sources("web/src", ".ts", ".tsx"),
+        *_sources("android/app/src/main", ".kt"),
+        *_sources("ios/DossierMD", ".swift"),
+    ]
+    assert _naming(clients, _ENDPOINT) == []
 
 
 def test_web_app_never_renders_a_libreview_password_field():
-    """Belt-and-braces: no LibreView credential form, even one wired to something else."""
-    offenders = []
-    for path in _web_sources():
-        text = path.read_text(encoding="utf-8", errors="ignore")
-        if "LibreView password" in text:
-            offenders.append(str(path.relative_to(_ROOT)))
-    assert not offenders, "A LibreView password field reappeared on web: " + ", ".join(
-        sorted(offenders)
-    )
-
-
-@pytest.mark.parametrize("rel", _PHONE_SCREENS)
-def test_phone_integrations_screen_offers_no_server_side_connect(rel: str):
-    """The phone apps keep the on-device connector as the ONLY LibreView connect path.
-
-    Both used to carry a second "Connect LibreView via our server" card as a fallback for the
-    web-less case. It sent the password to us exactly like web did, so it goes with the web form.
-    """
-    path = _ROOT / rel
-    assert path.exists(), f"{rel} moved — update _PHONE_SCREENS so this policy keeps applying"
-    text = path.read_text(encoding="utf-8", errors="ignore")
-    assert _CLIENT_METHOD not in text, (
-        f"{rel} wires the server-pull LibreView connector back into the UI. The on-device pull "
-        "(LibreLinkUpClient) is the only connect path a user may be offered."
-    )
-    assert "via our server" not in text, f"{rel} still offers a server-side LibreView connect card."
-
-
-def test_libreview_transport_allowlist_is_accurate():
-    """The transport allowlist must name files that really do still declare the endpoint.
-
-    Without this, a stale allowlist entry would silently widen the policy: someone deletes the
-    Retrofit method, the entry lingers, and a future re-add lands in an already-blessed file.
-    """
-    stale = []
-    for rel in sorted(_TRANSPORT_ALLOWED):
-        path = _ROOT / rel
-        if not path.exists():
-            stale.append(f"{rel} (missing)")
-            continue
-        text = path.read_text(encoding="utf-8", errors="ignore")
-        if _ENDPOINT not in text and _CLIENT_METHOD not in text and "LibreViewConnect" not in text:
-            stale.append(f"{rel} (no longer references the endpoint)")
-    assert not stale, "Stale LibreView transport allowlist entries: " + ", ".join(stale)
+    assert _naming(_sources("web/src", ".ts", ".tsx"), "LibreView password") == []

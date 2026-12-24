@@ -1002,6 +1002,7 @@ private fun MeasurementsContent(
             // Newest first by instant: the same readings as `recentReadings`, whose last is the hero's.
             val feed = recentReadings.asReversed()
             // Each row judged on its OWN canonical values against a covering server policy.
+            val documents = rememberReadingDocuments(repo, session, feed.take(4))
             val rowPolicy = rememberReadingPolicies(repo, fid, feed.take(4))
             ListState(
                 displayedRecent,
@@ -1027,6 +1028,7 @@ private fun MeasurementsContent(
                             title = m.display(),
                             subtitle = recentReadingLine(m) +
                                 if (largeText && statusLabel.isNotBlank()) " · $statusLabel" else "",
+                            below = m.document_id?.let { id -> { ReadingDocumentLink(session, id, documents[id]) { onNavigate("document/$it") } } },
                             trailing = if (!largeText && statusLabel.isNotBlank()) ({ StatusTag(statusLabel, measurementStatusTone(rowStatus.second)) }) else null,
                             // Latch the series on screen first: an implicit pick would
                             // re-resolve to whichever series is newest once the edit lands.
@@ -1389,6 +1391,45 @@ internal fun notesUntilMs(domainEndMs: Long, winEnd: String): Long = maxOf(domai
 internal fun recentReadingLine(m: MeasurementOut): String =
     listOf(fmtInstant(measuredMillis(m.measured_at)), sourceLabel(m.source, m.source_label, m.source_app))
         .filter { it.isNotBlank() }.joinToString(" · ")
+
+/** The documents [rows] were read from, each asked for once however many rows share it.
+ *  Twin: iOS `ReadingDocumentRows`. */
+@Composable
+internal fun rememberReadingDocuments(
+    repo: com.dossiermd.data.DossierMDRepository,
+    session: Session,
+    rows: List<MeasurementOut>,
+): Map<String, Result<com.dossiermd.data.DocumentOut>> {
+    val fid = session.activeFamilyId
+    val read = HashMap<String, Result<com.dossiermd.data.DocumentOut>>()
+    for (id in rows.mapNotNull { it.document_id }.distinct()) {
+        key(fid, id) {
+            val document by featureLoad(session, listOf("documents"), listOf(fid, id)) { repo.api.document(fid, id) }
+            document?.let { read[id] = it }
+        }
+    }
+    return read
+}
+
+/** Where a reading saved from document review came from, under its source line: "From <document>"
+ *  opens the document. Without the name (still loading, or the read failed) it says "From a
+ *  document"; a document deleted since the readings were loaded has no link. Twin: iOS
+ *  `ReadingDocumentLink`, web components/ReadingDocument.tsx. */
+@Composable
+internal fun ReadingDocumentLink(
+    session: Session,
+    documentId: String,
+    document: Result<com.dossiermd.data.DocumentOut>?,
+    onOpen: (String) -> Unit,
+) {
+    if (!session.flag("documents")) return
+    if ((document?.exceptionOrNull() as? retrofit2.HttpException)?.code() == 404) return
+    // Read-safe: only the name is missing; the link still opens the document.
+    val name = document?.getOrNull()?.displayName
+    TextButton(onClick = { onOpen(documentId) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+        Text(if (name == null) "From a document" else "From $name")
+    }
+}
 
 /** The delete confirmation's body — the same date and time as the row it came from.
  *  Twin: iOS `deleteReadingPrompt`. */

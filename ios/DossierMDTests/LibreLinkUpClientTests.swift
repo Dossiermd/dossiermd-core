@@ -202,8 +202,8 @@ final class LibreLinkUpClientTests: XCTestCase {
 
     // --- Which followed patient a connection imports --------------------------------------------
     // A LibreLinkUp account lists EVERY patient it follows; taking the first one filed one
-    // child's glucose under the other child. Twins: tests/test_integrations_libreview.py and
-    // android LibreLinkUpClientTest.kt.
+    // child's glucose under the other child. Twin: android
+    // LibreLinkUpClientTest.kt.
 
     private let twoPatients = #"{"data":[{"patientId":"pat-b"},{"patientId":"pat-a"}]}"#
 

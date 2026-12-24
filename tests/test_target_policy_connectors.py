@@ -669,32 +669,15 @@ async def test_connector_policy_denial_keeps_disconnect_available(client, monkey
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("provider", ["polar", "libreview"])
-async def test_connector_rechecks_before_each_vendor_request(client, monkeypatch, provider):
+async def test_connector_rechecks_before_each_vendor_request(client, monkeypatch):
     import httpx
 
-    from app.services import libreview
-
     case, iid = await prepare_connector(client)
-    if provider == "libreview":
-        monkeypatch.setattr(get_settings(), "libreview_enabled", True)
-        case.prepared_feature = "integration_libreview"
-        iid = await _make_integration(
-            str(case.denied_family_id),
-            str(case.denied_member_id),
-            {"email": "synthetic@example.com", "password": "synthetic"},
-            provider=provider,
-            connected_by_user_id=case.user_id,
-        )
     requests = []
 
     async def transport(request):
         requests.append(request.url.path)
         await case.set_denial("flag_off")
-        if request.url.path.endswith("login"):
-            return httpx.Response(
-                200, json={"data": {"authTicket": {"token": "synthetic"}, "user": {"id": "id"}}}
-            )
         return httpx.Response(200, json={"data": [{"patientId": "synthetic"}]})
 
     real_client = httpx.AsyncClient
@@ -714,16 +697,13 @@ async def test_connector_rechecks_before_each_vendor_request(client, monkeypatch
 
     monkeypatch.setattr(oauth_health, "ensure_fresh", fresh)
     monkeypatch.setattr(oauth_health, "fetch_readings", fetch)
-    sync = (
-        libreview.sync_integration
-        if provider == "libreview"
-        else oauth_health.sync_oauth_integration
-    )
     async with db.SessionLocal() as session:
         row = await session.get(Integration, iid)
-        assert await sync(session, row, Principal.worker("test")) == 0
+        assert (
+            await oauth_health.sync_oauth_integration(session, row, Principal.worker("test")) == 0
+        )
         await session.commit()
-    assert requests == (["/llu/auth/login"] if provider == "libreview" else ["/page-one"])
+    assert requests == ["/page-one"]
     async with db.SessionLocal() as session:
         row = await session.get(Integration, iid)
         assert (row.status, row.last_error) == ("disabled", "policy_denied")
@@ -811,14 +791,18 @@ async def test_oauth_complete_rechecks_admin_after_pre_exchange_commit(client, m
 
 
 @pytest.mark.asyncio
-async def test_libreview_connect_rechecks_policy_after_family_lock(
+async def test_oauth_connect_rechecks_policy_after_family_lock(
     client, monkeypatch, vendor_requests
 ):
     from app.services import profile_sync
 
     case, _ = await prepare_connector(client)
-    case.prepared_feature = "integration_libreview"
-    monkeypatch.setattr(get_settings(), "libreview_enabled", True)
+
+    async def exchange(*args, **kwargs):
+        return {"access_token": "synthetic"}
+
+    monkeypatch.setattr(oauth_health, "exchange_code", exchange)
+    state = oauth_health.sign_state("polar", case.denied_family_id, case.denied_member_id)
     original = profile_sync.lock_profile_families
     denied = False
 
@@ -833,13 +817,9 @@ async def test_libreview_connect_rechecks_policy_after_family_lock(
     monkeypatch.setattr(profile_sync, "lock_profile_families", lock)
     with no_policy_effects(monkeypatch) as effects:
         response = await client.post(
-            f"/families/{case.denied_family_id}/integrations/libreview",
+            f"/families/{case.denied_family_id}/integrations/oauth/polar/complete",
             headers=_auth(case.token),
-            json={
-                "member_id": str(case.denied_member_id),
-                "email": "synthetic@example.com",
-                "password": "synthetic",
-            },
+            json={"code": "synthetic", "state": state, "member_id": str(case.denied_member_id)},
         )
     assert response.status_code == 404, response.text
     assert response.json()["detail"] == "feature not available"

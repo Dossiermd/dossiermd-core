@@ -19,18 +19,11 @@ const withActiveMember: Decorator = (Story) => (
   </ActiveMemberProvider>
 );
 
-/**
- * A LibreView connection made back when the web app still had a server-side connect form.
- * Web no longer offers one (the pull belongs on the user's own device — see
- * tests/test_libreview_client_policy.py), but an existing connection MUST stay visible and
- * removable here: it is a live sync holding that person's LibreView credentials server-side,
- * and hiding the card outright would strand it behind a UI they can't reach.
- */
-const legacyLibreConnection = {
-  id: "int_libre_legacy",
+const connectedWithings = {
+  id: "int_withings",
   member_id: "mem_self",
   member_name: "Jane Doe",
-  provider: "libreview",
+  provider: "withings",
   beta: false,
   status: "active",
   reading_count: 288,
@@ -45,9 +38,9 @@ const meta = {
   decorators: [
     withActiveMember,
     withApp((qc) => {
-      qc.setQueryData(["feature-flags"], { ...demoFeatureFlags, integration_libreview: true });
+      qc.setQueryData(["feature-flags"], { ...demoFeatureFlags, integration_libreview: true, integration_withings: true });
       qc.setQueryData(["members", "fam_demo"], demoMembers);
-      qc.setQueryData(["integrations", "fam_demo"], [legacyLibreConnection]);
+      qc.setQueryData(["integrations", "fam_demo"], [connectedWithings]);
       qc.setQueryData(["health-sources", "fam_demo", "mem_self"], []);
     }),
   ],
@@ -61,11 +54,9 @@ export const Default: Story = {};
 /**
  * LibreView on web is app-only: no credential form, ever.
  *
- * The server-pull connector still exists as an API endpoint, but no web UI may collect the
- * password for it — the pull belongs on the user's own phone, from their own IP, with the
- * password sealed in the device keystore. What web keeps is a pointer to the app, management of
- * any connection made before the form was removed, and — now that file import has one home — a
- * pointer to /import-data for the CSV history rather than an importer of its own.
+ * The pull belongs on the user's own phone, from their own IP, with the password sealed in the
+ * device keystore. What web keeps is a pointer to the app and — now that file import has one
+ * home — a pointer to /import-data for the CSV history rather than an importer of its own.
  */
 export const LibreViewAppOnly: Story = {
   play: async ({ canvasElement }) => {
@@ -87,11 +78,6 @@ export const LibreViewAppOnly: Story = {
     // so this card links there instead of mounting a second importer.
     expect(canvas.queryByRole("button", { name: /Import LibreView history/i })).toBeNull();
     expect(canvas.getByRole("link", { name: "Import data" })).toBeInTheDocument();
-
-    // A connection made before the form was removed stays visible AND removable, so nobody is
-    // left with a server-side sync they can't switch off from the app they're looking at.
-    expect(canvas.getByText("288 reading(s)")).toBeInTheDocument();
-    expect(canvas.getByRole("button", { name: "Remove" })).toBeInTheDocument();
   },
 };
 
@@ -113,7 +99,7 @@ export const Interactive: Story = {
     expect(canvas.queryByText("Import from a file")).toBeNull();
     expect(canvas.getByRole("link", { name: /go to import data/i })).toBeInTheDocument();
 
-    // The only remaining reveal: the destructive-remove confirmation on the legacy connection.
+    // The only remaining reveal: the destructive-remove confirmation on the connection.
     await userEvent.click(canvas.getByRole("button", { name: "Remove" }));
 
     const dialog = await body.findByRole("dialog");

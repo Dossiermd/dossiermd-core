@@ -10,7 +10,8 @@ import { focusFirstAvailable, useDialogFocusScope, type DialogFocusOptions, type
 type DialogFocus = DialogFocusOptions & {
   modal: boolean;
   trigger: React.RefObject<HTMLButtonElement | null>;
-  active: React.RefObject<object | null>;
+  active: React.RefObject<DialogFocusOwner | null>;
+  parent: DialogFocus | null;
   scope: ReturnType<typeof useDialogFocusScope>;
 };
 const DialogFocusContext = createContext<DialogFocus | null>(null);
@@ -22,9 +23,9 @@ export function Dialog({ returnFocusRef, fallbackFocusRef, modal = true, ...prop
   // A child dialog returns locally inside its parent, without retiring the page's launch.
   const scope = parent ? null : inherited;
   const trigger = useRef<HTMLButtonElement | null>(null);
-  const active = useRef<object | null>(null);
+  const active = useRef<DialogFocusOwner | null>(null);
   return <DialogFocusContext.Provider value={{
-    trigger, active, scope, modal,
+    trigger, active, parent, scope, modal,
     returnFocusRef, fallbackFocusRef,
   }}><DialogPrimitive.Root {...props} modal={modal} /></DialogFocusContext.Provider>;
 }
@@ -83,9 +84,14 @@ const DialogSurface = forwardRef<ElementRef<typeof DialogPrimitive.Content>, Dia
     onOpenAutoFocus, onCloseAutoFocus, onInteractOutside, ...props }, ref) => {
     const owner = useContext(DialogFocusContext);
     const [saved] = useState(() => ({
-      token: { mounted: false, previous: null } as DialogFocusOwner,
+      token: { mounted: false, content: null, previous: null } as DialogFocusOwner,
       opener: document.activeElement as HTMLElement | null, registered: false, returned: false, interactedOutside: false,
     }));
+    const contentRef = useCallback((node: ElementRef<typeof DialogPrimitive.Content> | null) => {
+      saved.token.content = node;
+      if (typeof ref === "function") return ref(node);
+      if (ref) ref.current = node;
+    }, [ref, saved]);
     const active = owner?.active;
     const scopeActive = owner?.scope?.active;
     useLayoutEffect(() => {
@@ -101,7 +107,7 @@ const DialogSurface = forwardRef<ElementRef<typeof DialogPrimitive.Content>, Dia
     }, [active, scopeActive, saved]);
     return (
       <DialogPrimitive.Content
-        ref={ref}
+        ref={contentRef}
         className={cn(
           "fixed left-1/2 top-1/2 z-50 grid grid-cols-[minmax(0,1fr)] max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 overflow-auto overscroll-contain rounded-2xl border border-border bg-card p-6 shadow-xl data-[state=open]:animate-slide-up",
           className,
@@ -135,6 +141,7 @@ const DialogSurface = forwardRef<ElementRef<typeof DialogPrimitive.Content>, Dia
             owner?.trigger.current,
             saved.opener,
             (fallbackFocusRef ?? owner?.fallbackFocusRef ?? scope?.fallbackFocusRef)?.current,
+            (previous ?? owner?.parent?.active.current)?.content,
           ]);
           if (target) scope?.onReturnFocus?.();
         }}

@@ -210,10 +210,7 @@ async def test_polar_create_and_explicit_targeting_preserve_operator_choice(clie
 @pytest.mark.parametrize("key", ["withings", "oura", "fitbit", "dexcom", "polar"])
 @pytest.mark.parametrize("row", ["missing", "on", "allow"])
 async def test_unconfigured_offered_integration_flag_is_off(client, monkeypatch, key, row):
-    from app.config import get_settings
-
     monkeypatch.setattr(oh, "_credentials", lambda _: (None, None))
-    monkeypatch.setattr(get_settings(), "libreview_enabled", False)
     token, uid, _unit, _self = await _patient(client, "unconfigured-flag@example.com")
     if row != "missing":
         import app.db as _appdb
@@ -261,12 +258,9 @@ async def test_unconfigured_offered_integration_flag_is_off(client, monkeypatch,
 async def test_integration_flags_preserve_targeting_outside_unconfigured_oauth(
     client, monkeypatch, key, missing_value, server_configured, row
 ):
-    from app.config import get_settings
-
     monkeypatch.setattr(
         oh, "_credentials", lambda _: ("id", "secret") if server_configured else (None, None)
     )
-    monkeypatch.setattr(get_settings(), "libreview_enabled", server_configured)
     token, _uid, _unit, _self = await _patient(client, "configured-flag@example.com")
     if row != "missing":
         import app.db as _appdb
@@ -443,11 +437,7 @@ async def test_admin_beta_survives_list_and_targeting_update(client):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("legacy_server_pull", [False, True])
-async def test_libreview_phone_path_needs_no_server_config(client, monkeypatch, legacy_server_pull):
-    from app.config import get_settings
-
-    monkeypatch.setattr(get_settings(), "libreview_enabled", legacy_server_pull)
+async def test_libreview_phone_path_needs_no_server_config(client):
     token, _uid, _unit, _self = await _patient(client, "libre-phone@example.com")
     before = (
         await client.get(

@@ -1,12 +1,12 @@
 import XCTest
 @testable import DossierMD
 
-/// Pure-logic tests for the on-device CGM helpers — the twin of the backend
-/// `app/services/libreview.py` (region guard, timestamp rules, original mg/dL,
-/// minute-dedup) and of android CgmMappingTest.kt. Keep in lockstep.
+/// Pure-logic tests for the on-device CGM helpers — the twin of android
+/// CgmMappingTest.kt (region guard, timestamp rules, original mg/dL, minute-dedup). Keep in
+/// lockstep.
 final class CgmMappingTests: XCTestCase {
 
-    // --- Region host guard (SSRF defence) — twin of _host_for_region ----------------------
+    // --- Region host guard (SSRF defence) ----------------------
 
     func testHostForRegionHappyPath() throws {
         XCTAssertEqual("api.libreview.io", try hostForRegion(nil))

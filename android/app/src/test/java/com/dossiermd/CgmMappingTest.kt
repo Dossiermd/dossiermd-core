@@ -15,13 +15,13 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 /**
- * Pure-logic tests for the on-device CGM helpers — the twin of the backend
- * `app/services/libreview.py` (region guard, timestamp rules, original mg/dL, minute-dedup) and
- * of its tests (tests/test_libreview.py, tests/test_integrations_libreview.py). Keep in lockstep.
+ * Pure-logic tests for the on-device CGM helpers — the twin of iOS
+ * CgmMappingTests.swift (region guard, timestamp rules, original mg/dL, minute-dedup). Keep in
+ * lockstep.
  */
 class CgmMappingTest {
 
-    // --- Region host guard (SSRF defence) — twin of _host_for_region -----------------------
+    // --- Region host guard (SSRF defence) -----------------------
 
     @Test
     fun hostForRegion_happy_path() {

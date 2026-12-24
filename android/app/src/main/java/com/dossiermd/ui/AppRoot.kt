@@ -2133,7 +2133,8 @@ private fun MainShellContent(
                 )
             }
             appComposable(Dest.MeasurementData.route) {
-                MeasurementDataScreen(vm, state.session, onBack = { nav.popBackStack() })
+                MeasurementDataScreen(vm, state.session, onBack = { nav.popBackStack() },
+                    onOpenDocument = { nav.navigate("document/$it") })
             }
             appComposable(
                 "measurements/{memberId}?metric={metric}&unit={unit}",
@@ -3065,6 +3066,7 @@ private fun PersonDestination(
                     onSpeakEntry = onSpeakEntry,
                     onBack = { nav.popBackStack() },
                     onOpenCollection = { nav.navigate("collection/$it") },
+                    onOpenDocument = { nav.navigate("document/$it") },
                     onOpenConnections = { nav.navigate("connections") },
                     onOpenSleep = { nav.navigate("sleep/$it") },
                     onOpenCycle = { nav.navigate("cycle/$it") },

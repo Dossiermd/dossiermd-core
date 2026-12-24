@@ -339,6 +339,43 @@ final class FocusHandoffTests: XCTestCase {
         XCTAssertEqual(calls, ["launcher"])
     }
 
+    /// Add opened on the page it adds to: no route change follows the sheet. Android:
+    /// explicitlyRoutedSamePathAlsoWaitsForResume.
+    func testARoutedLaunchOntoTheRouteAlreadyShownReturnsToAdd() {
+        let host = makeHost()
+        host.routeChanged("tree", arrival: false)
+        host.registerHeading("tree", route: "tree", target: target("heading"))
+        let add = anchor("launcher")
+        let quickAdd = FocusPresentation()
+        host.begin(add.target)
+        host.open(quickAdd, from: nil, route: nil)
+        host.handoff(from: quickAdd, path: "tree")
+        host.dismissed(quickAdd)
+        let person = FocusPresentation()
+        host.open(person, from: nil, route: "tree")
+        host.destinationConsumed(route: "tree")
+        turns(3)
+        XCTAssertEqual(calls, [])
+        host.dismissed(person)
+        turns(2)
+        XCTAssertEqual(calls, ["launcher"])
+        nextDialogReturnsLocally(host, on: "tree")
+        XCTAssertEqual(calls, ["launcher", "heading"])
+    }
+
+    /// Every quick-add form claims Add's launch as it opens. A trigger that only flips its own flag
+    /// sends focus back to Add behind the sheet, and nowhere when the sheet closes.
+    func testThePersonFormClaimsAndEndsItsLaunch() throws {
+        let source = try String(contentsOf: URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("DossierMD/Screens/TreeScreen.swift"), encoding: .utf8)
+        XCTAssertTrue(source.contains("focusHost?.open(addSheet, from: launcher?.target, route: focusRoute)"))
+        XCTAssertTrue(source.contains("focusHost?.dismissed(addSheet)"))
+        // A save must leave the sheet's host mounted until onDismiss, or focus never returns.
+        XCTAssertTrue(source.contains("if addFinished { addFinished = false; addMembers = nil }"))
+        XCTAssertTrue(source.contains(".routeFocusFallback()"))
+    }
+
     func testAGateExpiresTheRoutedLaunch() {
         let host = makeHost()
         _ = routedLaunch(host, to: "medications/mem-1")

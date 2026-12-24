@@ -465,8 +465,11 @@ export interface DbHealth {
   top_tables?: { name: string; bytes: number; rows: number }[];
 }
 
+export type RecentError = Schemas["RecentError"];
+
 export interface LiveObservability {
   role: string;
+  version: string;
   uptime_s: number;
   http: HttpMetrics;
   assistant: AssistantMetrics;
@@ -476,6 +479,7 @@ export interface LiveObservability {
   worker_pool: PoolStat | null;
   worker_age_s: number | null;
   db: DbHealth;
+  recent_errors: RecentError[] | null; // null: they could not be read
 }
 
 export interface HistoryPoint {

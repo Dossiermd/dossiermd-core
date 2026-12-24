@@ -1,6 +1,6 @@
 """External data-source integrations that the *server* pulls from on a schedule.
 
-Today: LibreView (Abbott LibreLinkUp) CGM. The third-party credentials are
+Today: the OAuth health connectors. The provider's tokens are
 **Tier-1 — encrypted under the family DEK** like any other sensitive field (never
 stored in the clear), and decrypted only through the audited crypto boundary when a
 sync runs. Tier-0 status fields let the integrations list render without a key.
@@ -41,7 +41,7 @@ class Integration(UUIDPrimaryKey, Timestamps, Base):
     connected_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), default=None, index=True
     )
-    provider: Mapped[str] = mapped_column(String(40), default="libreview", index=True)
+    provider: Mapped[str] = mapped_column(String(40), index=True)
 
     # --- Tier 0: status (plaintext, listable without a key) -----------------
     status: Mapped[str] = mapped_column(String(20), default="active")  # active | error | disabled

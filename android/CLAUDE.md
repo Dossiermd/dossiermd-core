@@ -803,19 +803,16 @@ Twins: iOS `Data/Offline/OfflineQueue.swift` / `VaultKey.swift`.
 The mobile companion model: health data is read ON the phone and POSTed to
 `/measurements/batch` — no server-side credentials or egress (see `app/CLAUDE.md` →
 "Architecture: measurements" for the integration seam).
-**On-device LibreView CGM (Android, primary path):** the same on-device
+**On-device LibreView CGM:** the same on-device
 model applies to the FreeStyle Libre CGM — `android/…/data/LibreLinkUpClient.kt` (a
-1:1 port of `app/services/libreview.py`) pulls LibreLinkUp **on the phone**, sealing the
+1:1 twin of iOS `Data/LibreLinkUpClient.swift`) pulls LibreLinkUp **on the phone**, sealing the
 LibreView password in the device Keystore (`data/CgmCredentialStore.kt`, a non-user-auth
 key so the background `CgmSyncWorker` can decrypt headless) so it **never reaches the
 server**; only readings are POSTed via `/measurements/batch` (dedup = device watermark +
-`overwrite=true`, no new backend surface). **This is the only LibreView connect path any client
-offers.** The screen used to carry a second "Connect LibreView via our server" card, and web
-offered nothing else; both were removed, because either one hands us a reusable medical-account
-password and pulls every user's LibreLinkUp login from one server IP. The endpoint
-(`/integrations/libreview`) stays live for API/CLI consumers and existing connections, but no UI
-may collect those credentials again — enforced by `tests/test_libreview_client_policy.py`, a
-recorded parity exception (tracked as an issue). **On-device screen-time sync
+`overwrite=true`, no new backend surface). **This is the only live LibreView path.** The
+server has no LibreView connection (ADR-0086): one would hand us a reusable medical-account
+password and pull every user's LibreLinkUp login from one server IP. Web offers CSV import only, a
+recorded parity exception. `tests/test_libreview_client_policy.py` keeps it that way. **On-device screen-time sync
 (Android only):** `MetricType.screen_time` (minutes/day — digital wellbeing, a signal for sleep +
 mental health) is synced on the phone from **Android UsageStats** (NOT Health Connect — screen
 time isn't an HC type), via `android/…/health/ScreenTimeManager.kt` (the `PACKAGE_USAGE_STATS`

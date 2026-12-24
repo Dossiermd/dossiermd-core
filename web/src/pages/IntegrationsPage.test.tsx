@@ -19,9 +19,8 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), message: v
 
 /**
  * /integrations owns ONGOING, automated connections only — OAuth wearables, phone sync, and
- * the LibreView card, which is credential-free on web since an earlier change (the pull runs on the
- * user's own device; this page only points at the app and manages connections made before the
- * form was removed). Everything one-off and file-based moved to /import-data,
+ * the LibreView card, which only points at the app (the pull runs on the user's own device).
+ * Everything one-off and file-based moved to /import-data,
  * so this page must carry NO file-import entry point at all.
  *
  * Rendered directly rather than through a story because the story file is rewritten in a
@@ -376,11 +375,9 @@ describe("connector beta display", () => {
     expect(screen.getByText(betaNote("Withings"))).toBeTruthy();
   });
 
-  it("does not label LibreView's validated legacy row or phone guidance", () => {
-    renderPage([connection("libreview", false)]);
+  it("does not label LibreView's phone guidance", () => {
+    renderPage();
     const guidance = screen.getByText("LibreView", { selector: "p" }).closest("div.rounded-lg")!;
-    const row = screen.getByText("9 reading(s)").closest("div.rounded-xl")!;
-    expect(within(row as HTMLElement).queryByRole("note", { name: "Beta" })).toBeNull();
     expect(screen.queryByText(betaNote("LibreView"))).toBeNull();
     expect(within(guidance as HTMLElement).queryByRole("note", { name: "Beta" })).toBeNull();
   });
