@@ -27,6 +27,7 @@ from tests.kms_cases import (
     family_aad,
     inbound_aad,
     load_service,
+    request_mac,
     request_unwrap,
     request_wrap,
     totp_aad,
@@ -80,19 +81,16 @@ def test_probe_credential_cannot_touch_any_other_aad(service, service_client, aa
 def test_a_service_token_cannot_claim_probe_class_or_switch_its_key(service, service_client):
     """A body "class", an X-KMS-Class or X-Family-Id header cannot change privilege or key."""
     for _ in range(600):
-        assert request_wrap(service_client, SERVICE_TOKEN, family_aad(1)).status_code == 200
+        assert request_mac(service_client, SERVICE_TOKEN, 1).status_code == 200
     assert (
         request_wrap(service_client, SERVICE_TOKEN, b"readyz", **{"class": "probe"}).status_code
         == 422
     )
-    forged = service_client.post(
-        "/wrap",
-        json={"dek": b64(bytes(32)), "aad": b64(family_aad(1))},
-        headers={
-            "Authorization": f"Bearer {SERVICE_TOKEN}",
-            "X-KMS-Class": "probe",
-            "X-Family-Id": str(uuid.UUID(int=2)),
-        },
+    forged = request_mac(
+        service_client,
+        SERVICE_TOKEN,
+        1,
+        **{"X-KMS-Class": "probe", "X-Family-Id": str(uuid.UUID(int=2))},
     )
     assert forged.status_code == 503
     assert forged.json()["detail"]["code"] == "kms_busy"
@@ -149,20 +147,19 @@ _U = "abcdef01-2345-6789-abcd-ef0123456789"
 @pytest.mark.parametrize(
     ("aad", "fields"),
     [
-        (f"family:{_U.upper()}".encode(), {}),
-        (f"family:{_U} ".encode(), {}),
-        (f"family:urn:uuid:{_U}".encode(), {}),
-        (f"family:{uuid.UUID(_U).hex}".encode(), {}),
-        (f"family:{_U}:x".encode(), {}),
-        (b"family:\xff", {}),
-        (b"family:" + b"a" * 200, {}),
+        (f"totp:{_U.upper()}".encode(), {}),
+        (f"totp:{_U} ".encode(), {}),
+        (f"totp:urn:uuid:{_U}".encode(), {}),
+        (f"totp:{uuid.UUID(_U).hex}".encode(), {}),
+        (f"totp:{_U}:x".encode(), {}),
+        (b"totp:\xff", {}),
+        (b"totp:" + b"a" * 200, {}),
         (b"nonsense:" + _U.encode(), {}),
         (inbound_aad(1), {}),  # missing owner
         (inbound_aad(1), {"owner_id": ""}),
         (inbound_aad(1), {"owner_id": _U.upper()}),
-        (family_aad(1), {"owner_id": _U}),  # owner metadata on a family call
-        (totp_aad(1), {"owner_id": _U}),
-        (family_aad(1), {"padding": "x"}),  # unknown extra field
+        (totp_aad(1), {"owner_id": _U}),  # owner metadata on a login's call
+        (totp_aad(1), {"padding": "x"}),  # unknown extra field
     ],
 )
 def test_non_canonical_requests_are_refused_without_state(service, service_client, aad, fields):
@@ -185,15 +182,26 @@ def test_validation_errors_never_echo_the_submitted_input(service_client):
 
 
 def test_a_bad_tag_with_a_correct_aad_spends_its_owners_operation(service, service_client):
-    response = request_unwrap(service_client, SERVICE_TOKEN, family_aad(1), b64(bytes(60)))
+    response = request_unwrap(service_client, SERVICE_TOKEN, totp_aad(1), b64(bytes(60)))
     assert response.status_code == 400
     assert response.json() == {"detail": "unwrap failed"}
     assert service._BUDGETS.state_size() == 1
 
 
-def test_a_wrong_family_never_opens_another_familys_envelope(service_client):
-    wrapped = request_wrap(service_client, SERVICE_TOKEN, family_aad(1)).json()["wrapped"]
-    assert request_unwrap(service_client, SERVICE_TOKEN, family_aad(2), wrapped).status_code == 400
+def test_a_wrong_login_never_opens_another_logins_envelope(service_client):
+    wrapped = request_wrap(service_client, SERVICE_TOKEN, totp_aad(1)).json()["wrapped"]
+    assert request_unwrap(service_client, SERVICE_TOKEN, totp_aad(2), wrapped).status_code == 400
+
+
+def test_the_service_never_holds_a_familys_key(service, service_client):
+    """A family's keys are made and kept on its devices, so nothing may wrap or open one here."""
+    for refused in (
+        request_wrap(service_client, SERVICE_TOKEN, family_aad(1)),
+        request_unwrap(service_client, WORKER_TOKEN, family_aad(1), b64(bytes(60))),
+    ):
+        assert refused.status_code == 403
+        assert refused.json() == {"detail": "tno_enforce_forbids_family_dek"}
+    assert service._BUDGETS.state_size() == 0
 
 
 def test_inbound_owner_is_one_budget_across_addresses(service_client):
@@ -220,12 +228,12 @@ def test_inbound_owner_is_one_budget_across_addresses(service_client):
 def test_exhaust_a_while_b_still_unwraps(service, service_client):
     master = base64.b64decode(__import__("os").environ["DM_MASTER_KEY"])
     wrapped_b = {
-        "wrapped": b64(LocalKMS(master).wrap(bytes(32), aad=family_aad(2))),
-        "aad": b64(family_aad(2)),
+        "wrapped": b64(LocalKMS(master).wrap(bytes(32), aad=totp_aad(2))),
+        "aad": b64(totp_aad(2)),
     }
-    for _ in range(600):
-        assert request_wrap(service_client, SERVICE_TOKEN, family_aad(1)).status_code == 200
-    busy = request_wrap(service_client, SERVICE_TOKEN, family_aad(1))
+    for _ in range(60):
+        assert request_wrap(service_client, SERVICE_TOKEN, totp_aad(1)).status_code == 200
+    busy = request_wrap(service_client, SERVICE_TOKEN, totp_aad(1))
     assert busy.status_code == 503
     assert busy.json() == {"detail": {"code": "kms_busy", "message": "This is busy."}}
     assert int(busy.headers["Retry-After"]) >= 1
@@ -267,7 +275,7 @@ async def test_readiness_reserve_survives_patient_and_identity_saturation(
 ):
     counts = exhaust_patient_and_identity(service_client)
     assert counts == {"patient": 5400, "identity": 540}
-    assert request_wrap(service_client, SERVICE_TOKEN, family_aad(10)).status_code == 503
+    assert request_mac(service_client, SERVICE_TOKEN, 10).status_code == 503
     health, seen = _readiness_over(service, monkeypatch)
     assert health._PROBE_TTL_S == 10.0
     assert health._KMS_PROBE_TIMEOUT_S == 3.0
@@ -515,10 +523,14 @@ async def test_root_and_v1_answer_kms_busy_without_ending_the_session(client, mo
     assert logged.status_code == 201, logged.text
     async with db.SessionLocal() as session:
         before = (await session.scalars(__import__("sqlalchemy").select(User))).one().token_version
-    from app.config import get_settings
+    from app.security import boundary
 
-    current = kms_mod.get_kms()
-    monkeypatch.setattr(kms_mod, "_kms", _BusyOnUnwrap(get_settings().master_key_bytes()))
+    # Opening a family checks its public key with the key service.
+    async def busy(*_args, **_kwargs):
+        raise KMSBusy(7)
+
+    current = boundary.ensure_vault_bundle_checked
+    monkeypatch.setattr(boundary, "ensure_vault_bundle_checked", busy)
     root = await client.get(f"/families/{family_id}/measurements", headers=_auth(token))
     assert root.status_code == 503
     assert root.json() == {"detail": {"code": "kms_busy", "message": "This is busy."}}
@@ -528,7 +540,7 @@ async def test_root_and_v1_answer_kms_busy_without_ending_the_session(client, mo
     assert v1.status_code == 503
     assert v1.json() == {"error": {"code": "kms_busy", "message": "This is busy."}}
     assert v1.headers["Retry-After"] == "7"
-    monkeypatch.setattr(kms_mod, "_kms", current)
+    monkeypatch.setattr(boundary, "ensure_vault_bundle_checked", current)
     assert (await client.get("/me", headers=_auth(token))).status_code == 200
     async with db.SessionLocal() as session:
         after = (await session.scalars(__import__("sqlalchemy").select(User))).one().token_version
@@ -592,7 +604,8 @@ async def test_busy_totp_retries_never_lock_a_reauth_ceremony_out(client, monkey
     body = {"code": _code(secret), "current_password": "correct horse battery staple"}
     current = kms_mod.get_kms()
     monkeypatch.setattr(kms_mod, "_kms", _BusyOnUnwrap(secrets.token_bytes(32)))
-    for _ in range(6):
+    # Each try is a password proof of its own, and a fifth unfinished one would have to wait.
+    for _ in range(3):
         busy = await client.post("/auth/2fa/disable", json=body, headers=headers)
         assert busy.status_code == 503, busy.text
     monkeypatch.setattr(kms_mod, "_kms", current)
@@ -608,15 +621,15 @@ async def test_busy_totp_retries_never_lock_a_reauth_ceremony_out(client, monkey
 def test_structural_refusals_are_422_and_only_a_bad_tag_is_400(service, service_client):
     headers = {"Authorization": f"Bearer {SERVICE_TOKEN}"}
     assert request_wrap(service_client, SERVICE_TOKEN, b"nonsense:x").status_code == 422
-    assert request_wrap(service_client, SERVICE_TOKEN, family_aad(1), bytes(31)).status_code == 422
+    assert request_wrap(service_client, SERVICE_TOKEN, totp_aad(1), bytes(31)).status_code == 422
     not_b64 = service_client.post(
-        "/unwrap", json={"wrapped": "*" * 80, "aad": b64(family_aad(1))}, headers=headers
+        "/unwrap", json={"wrapped": "*" * 80, "aad": b64(totp_aad(1))}, headers=headers
     )
     assert not_b64.status_code == 422
     malformed = service_client.post("/wrap", json={"dek": 1}, headers=headers)
     assert malformed.status_code == 422
     assert malformed.json() == {"detail": "invalid request"}
-    bad_tag = request_unwrap(service_client, SERVICE_TOKEN, family_aad(1), b64(bytes(60)))
+    bad_tag = request_unwrap(service_client, SERVICE_TOKEN, totp_aad(1), b64(bytes(60)))
     assert (bad_tag.status_code, bad_tag.json()) == (400, {"detail": "unwrap failed"})
 
 

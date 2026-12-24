@@ -72,15 +72,22 @@ def request_unwrap(client, token: str, aad: bytes, wrapped: str, **fields):
     )
 
 
+def request_mac(client, token: str, family: int, **headers: str):
+    """Authenticate a family's public key: the one call that spends a family's own budget."""
+    return client.post(
+        "/pub-vault/mac",
+        json={"family_id": str(uuid.UUID(int=family)), "pub_key": b64(bytes(1216))},
+        headers={"Authorization": f"Bearer {token}", **headers},
+    )
+
+
 def exhaust_patient_and_identity(client) -> dict[str, int]:
     """Spend 5,400 patient and 540 identity operations through REAL requests (nine families,
     nine TOTP owners), counting only what the service admitted."""
     counts = {"patient": 0, "identity": 0}
     for n in range(1, 10):
         for _ in range(600):
-            counts["patient"] += (
-                request_wrap(client, SERVICE_TOKEN, family_aad(n)).status_code == 200
-            )
+            counts["patient"] += request_mac(client, SERVICE_TOKEN, n).status_code == 200
     for n in range(1, 10):
         for _ in range(60):
             counts["identity"] += request_wrap(client, WORKER_TOKEN, totp_aad(n)).status_code == 200
@@ -88,7 +95,8 @@ def exhaust_patient_and_identity(client) -> dict[str, int]:
 
 
 class ArmedKMS:
-    """The configured KMS, but every family unwrap is refused with ``KMSBusy`` while armed.
+    """The configured key service, refusing every call for a family, a connector or a login with
+    ``KMSBusy`` while armed.
 
     Adapter tests inject ONLY the remote refusal (``retry_after`` seconds) and
     run the real API/service/worker entrypoint around it."""
@@ -103,7 +111,7 @@ class ArmedKMS:
     def __getattr__(self, name: str) -> Any:
         return getattr(self._inner, name)
 
-    async def unwrap_async(self, *args: Any, **kwargs: Any) -> bytes:
+    def admit(self) -> None:
         if self.armed:
             from app.security.kms import KMSBusy
 
@@ -111,13 +119,29 @@ class ArmedKMS:
             if self.times is not None and self.refused >= self.times:
                 self.armed = False  # a transient refusal: the next call is admitted
             raise KMSBusy(self.retry_after)
+
+    async def wrap_async(self, *args: Any, **kwargs: Any) -> bytes:
+        self.admit()
+        return await self._inner.wrap_async(*args, **kwargs)
+
+    async def unwrap_async(self, *args: Any, **kwargs: Any) -> bytes:
+        self.admit()
         return await self._inner.unwrap_async(*args, **kwargs)
 
 
 def install_armed_kms(monkeypatch: pytest.MonkeyPatch) -> ArmedKMS:
-    """Route every family unwrap through an :class:`ArmedKMS` (the ``armed_kms`` fixture)."""
-    from app.security import boundary
+    """Route every key-service call through an :class:`ArmedKMS` (the ``armed_kms`` fixture)."""
+    from app.security import kms
+    from app.security.khs_client import KhsClient
 
-    proxy = ArmedKMS(boundary.get_kms())
-    monkeypatch.setattr(boundary, "get_kms", lambda: proxy)
+    proxy = ArmedKMS(kms.get_kms())
+    monkeypatch.setattr(kms, "_kms", proxy)
+    for name in ("compute_pub_vault_mac", "verify_pub_vault_mac"):
+        real = getattr(KhsClient, name)
+
+        async def call(self: Any, *args: Any, _real: Any = real, **kwargs: Any) -> Any:
+            proxy.admit()
+            return await _real(self, *args, **kwargs)
+
+        monkeypatch.setattr(KhsClient, name, call)
     return proxy

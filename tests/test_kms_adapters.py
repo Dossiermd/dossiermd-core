@@ -3,7 +3,7 @@
 Each test runs the real API/service/worker entrypoint and injects ONLY the remote refusal
 (``tests.kms_cases.ArmedKMS``, or a typed ``KMSBusy`` at the worker seam). A refusal is never
 a connector "error" status (a reconnect prompt), never a duplicate connect, never a scan
-verdict, never an assistant "done", and never a session end.
+verdict, and never a session end.
 """
 
 from __future__ import annotations
@@ -63,8 +63,8 @@ async def test_oauth_sync_busy_writes_no_error_status_and_keeps_the_cursor(
         assert integration.status == "active"  # no reconnect prompt
         assert integration.last_error is None
         assert integration.last_synced_at.replace(tzinfo=datetime.UTC) == last
-        bundle = await oh._load_bundle(session, integration, Principal.worker("test"))
-        assert bundle == {"access_token": "AT", "refresh_token": "RT"}  # the grant stays
+    # The grant stays.
+    assert await _stored_bundle(integration_id) == {"access_token": "AT", "refresh_token": "RT"}
     assert oh._retry_sleep_left.get() is None
 
 
@@ -206,70 +206,6 @@ async def test_reminder_tick_isolates_a_busy_family(monkeypatch):
     assert await worker.tick_reminders({}) == 2
 
 
-async def _assistant_ctx(client, email: str):
-    from tests.test_assistant import _ctx
-
-    return await _ctx(client, email)
-
-
-@pytest.mark.asyncio
-async def test_assistant_stream_initial_busy_is_a_503_before_headers(client, armed_kms):
-    from app.models.assistant import AssistantMessage, AssistantThread
-
-    token, unit, me = await _assistant_ctx(client, "kms-stream-initial@example.com")
-    armed_kms.armed = True
-    resp = await client.post(
-        f"/families/{unit}/assistant/chat/stream",
-        json={"question": "How am I doing?", "member_id": me},
-        headers=_auth(token),
-    )
-    assert resp.status_code == 503, resp.text
-    assert resp.headers["content-type"].startswith("application/json")
-    assert resp.json()["detail"]["code"] == "kms_busy"
-    assert resp.headers["retry-after"] == "7"
-    async with _db.SessionLocal() as session:
-        assert await session.scalar(select(func.count()).select_from(AssistantThread)) == 0
-        assert await session.scalar(select(func.count()).select_from(AssistantMessage)) == 0
-    armed_kms.armed = False
-    assert (await client.get("/me", headers=_auth(token))).status_code == 200
-
-
-@pytest.mark.asyncio
-async def test_assistant_stream_late_busy_is_one_typed_event_and_saves_nothing(
-    client, monkeypatch, armed_kms
-):
-    import app.api.assistant as assistant
-    from app.models.assistant import AssistantMessage, AssistantThread
-    from tests.test_assistant import _sse_events
-
-    token, unit, me = await _assistant_ctx(client, "kms-stream-late@example.com")
-
-    async def stream(*_args, **_kwargs):
-        yield "partial "
-        armed_kms.armed = True  # persisting the answer is refused after tokens went out
-
-    monkeypatch.setattr(assistant, "_stream_answer", stream)
-    resp = await client.post(
-        f"/families/{unit}/assistant/chat/stream",
-        json={"question": "How am I doing?", "member_id": me},
-        headers=_auth(token),
-    )
-    assert resp.status_code == 200
-    events = _sse_events(resp.text)
-    assert events[0] == {"type": "token", "text": "partial "}
-    assert events[-1] == {
-        "type": "error",
-        "code": "kms_busy",
-        "message": "This is busy.",
-        "retry_after": 7,
-    }
-    assert not any(event["type"] == "done" for event in events)
-    async with _db.SessionLocal() as session:
-        assert await session.scalar(select(func.count()).select_from(AssistantMessage)) == 0
-        # The new conversation's reservation is dropped with its unsaved exchange.
-        assert await session.scalar(select(func.count()).select_from(AssistantThread)) == 0
-
-
 async def _oauth_with_refresh(client, monkeypatch, email):
     _, unit, member = await _register(client, email)
     integration_id = await _make_integration(
@@ -289,7 +225,9 @@ async def _oauth_with_refresh(client, monkeypatch, email):
 async def _stored_bundle(integration_id):
     async with _db.SessionLocal() as session:
         integration = await session.get(Integration, integration_id)
-        return await oh._load_bundle(session, integration, Principal.worker("test"))
+        bundle = await oh._load_bundle(session, integration, Principal.worker("test"))
+        del bundle["_dedup_hmac_key"]  # random, made with the first seal
+        return bundle
 
 
 @pytest.mark.asyncio
