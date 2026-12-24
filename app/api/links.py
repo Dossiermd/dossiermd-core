@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import datetime
 import uuid
-from collections.abc import Collection, Mapping
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy import select
@@ -45,7 +44,7 @@ from app.services.exercise import create_routine
 from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
 from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.integration_authority import family_actor_allowed
-from app.services.members import family_names, get_member, require_member_present
+from app.services.members import get_member, require_member_present
 
 router = APIRouter(tags=["links"])
 
@@ -96,28 +95,8 @@ async def _member_in(
     return member
 
 
-async def _own_names(
-    session: AsyncSession, user_id: uuid.UUID, links: Collection[MemberLink]
-) -> dict[uuid.UUID, str]:
-    """The names on the caller's own side of these links. The other family's sealed names stay
-    closed: a request carries one family's key."""
-    sides: dict[uuid.UUID, set[uuid.UUID]] = {}
-    for link in links:
-        sides.setdefault(link.a_family_id, set()).add(link.a_member_id)
-        sides.setdefault(link.b_family_id, set()).update(
-            m for m in (link.b_member_id, link.suggested_b_member_id) if m
-        )
-    names: dict[uuid.UUID, str] = {}
-    for family_id, member_ids in sides.items():
-        if member_ids and await user_is_member(session, user_id, family_id):
-            names |= await family_names(session, family_id, member_ids)
-    return names
-
-
-async def _link_out(
-    session: AsyncSession, link: MemberLink, names: Mapping[uuid.UUID, str]
-) -> MemberLinkOut:
-    """``names`` are the caller's own family's (:func:`_own_names`)."""
+async def _link_out(session: AsyncSession, link: MemberLink) -> MemberLinkOut:
+    """Resolve members' display names (Tier-0, plaintext) for display."""
     a = await session.get(FamilyMember, link.a_member_id)
     b = await session.get(FamilyMember, link.b_member_id) if link.b_member_id else None
     sug = (
@@ -131,12 +110,12 @@ async def _link_out(
         status=link.status,
         a_family_id=link.a_family_id,
         a_member_id=link.a_member_id,
-        a_member_name=names.get(a.id, a.display_name) if a else "(unknown)",
+        a_member_name=a.display_name if a else "(unknown)",
         b_family_id=link.b_family_id,
         b_member_id=link.b_member_id,
-        b_member_name=names.get(b.id, b.display_name) if b else None,
+        b_member_name=b.display_name if b else None,
         suggested_member_id=sug.id if sug else None,
-        suggested_member_name=names.get(sug.id, sug.display_name) if sug else None,
+        suggested_member_name=sug.display_name if sug else None,
     )
 
 
@@ -232,7 +211,7 @@ async def propose_link(
                 due_on=datetime.date.today(),
             )
         )
-    out = await _link_out(session, link, await _own_names(session, current.user.id, [link]))
+    out = await _link_out(session, link)
     await session.commit()
     await _publish_links(redis, conn, notify=b_family)
     return out
@@ -313,7 +292,7 @@ async def confirm_link(
                 due_on=datetime.date.today(),
             )
         )
-    out = await _link_out(session, link, await _own_names(session, current.user.id, [link]))
+    out = await _link_out(session, link)
     conn = await session.get(UnitConnection, link.connection_id)
     await session.commit()
     if conn:
@@ -366,7 +345,7 @@ async def remove_link(
         resource=str(link.id),
     )
     await _clear_link_notification(session, link.id, link.b_family_id)
-    out = await _link_out(session, link, await _own_names(session, current.user.id, [link]))
+    out = await _link_out(session, link)
     conn = await session.get(UnitConnection, link.connection_id)
     await session.commit()
     if conn:
@@ -408,8 +387,7 @@ async def list_links(
             member_ids.add(link.suggested_b_member_id)
     if member_ids:
         await session.execute(select(FamilyMember).where(FamilyMember.id.in_(member_ids)))
-    names = await _own_names(session, current.user.id, links)
-    return [await _link_out(session, link, names) for link in links]
+    return [await _link_out(session, link) for link in links]
 
 
 @router.get(

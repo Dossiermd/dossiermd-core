@@ -192,7 +192,7 @@ async def _family_members(session: AsyncSession, family_id: uuid.UUID) -> list[F
             )
         ).scalars()
     )
-    await hydrate_member_display_names(session, family_id, members)
+    await hydrate_member_display_names(session, family_id, members, skip_damaged=True)
     return members
 
 

@@ -3330,7 +3330,6 @@
         "app.api.links._accepted_connection",
         "app.api.links._active_links_for",
         "app.api.links._link_out",
-        "app.api.links._own_names",
         "app.api.links._publish_links",
         "app.audit.log.record_audit",
         "app.models.member_link.MemberLink",
@@ -3357,7 +3356,6 @@
         "app.api.links._clear_link_notification",
         "app.api.links._link_out",
         "app.api.links._member_in",
-        "app.api.links._own_names",
         "app.api.links._publish_links",
         "app.audit.log.record_audit",
         "app.models.schedule.Notification",
@@ -3380,7 +3378,6 @@
       "direct_calls": [
         "app.api.links._clear_link_notification",
         "app.api.links._link_out",
-        "app.api.links._own_names",
         "app.api.links._publish_links",
         "app.audit.log.record_audit",
         "app.deps.user_is_admin",
@@ -3399,7 +3396,6 @@
       ],
       "direct_calls": [
         "app.api.links._link_out",
-        "app.api.links._own_names",
         "app.deps.user_is_member"
       ],
       "endpoint": "app.api.links.list_links",

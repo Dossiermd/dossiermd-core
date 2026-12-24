@@ -248,7 +248,9 @@ async def _revalidate_regimen_hits(
 
     public_hits = [hit for hit in public_hits if hit.kind != "supplement" or allowed(hit, False)]
     private_hits = [hit for hit in private_hits if allowed(hit, True)]
-    names = await family_names(session, family_id)
+    names = await family_names(
+        session, family_id, {hit.member_id for hit in private_hits if hit.member_id}
+    )
     for hit in private_hits:
         label = "Medication" if hit.regimen_kind == "medication" else "Supplement"
         hit.subtitle = f"{label} · {names[hit.member_id]}" if hit.member_id in names else label
@@ -305,7 +307,7 @@ async def search(
             )
         ).scalars()
     )
-    await hydrate_member_display_names(session, family_id, members)
+    await hydrate_member_display_names(session, family_id, members, skip_damaged=True)
     names = {m.id: m.display_name for m in members}
 
     def who(mid: uuid.UUID | None) -> str:

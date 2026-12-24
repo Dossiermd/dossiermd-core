@@ -585,7 +585,7 @@ async def create_grant(
         await publish_change(redis, fid, "break-glass")
         if ended:
             await publish_change(redis, fid, "notifications")  # the ended link's bells
-    names = await family_names(session, family_id, {grant.member_id})
+    names = await family_names(session, family_id, {grant.member_id}, work_done=True)
     return await _grant_out(session, grant, caller_id=current.user_id, names=names)
 
 
@@ -718,7 +718,7 @@ async def update_grant(
         await publish_change(redis, fid, "break-glass")
         if changes.get("active") is False or ended:
             await publish_change(redis, fid, "notifications")  # retired request bells
-    names = await family_names(session, family_id, {grant.member_id})
+    names = await family_names(session, family_id, {grant.member_id}, work_done=True)
     return await _grant_out(session, grant, caller_id=current.user_id, names=names)
 
 
@@ -789,7 +789,12 @@ async def list_incoming_requests(
     rows = list(
         (await session.execute(query.order_by(BreakGlassRequest.created_at.desc()))).scalars()
     )
-    names = await family_names(session, family_id)
+    subjects = await session.scalars(
+        select(BreakGlassGrant.member_id).where(
+            BreakGlassGrant.id.in_({r.grant_id for r in rows}),
+        )
+    )
+    names = await family_names(session, family_id, set(subjects))
     return [await _request_out(session, r, names=names) for r in rows]
 
 
@@ -829,7 +834,8 @@ async def veto(
     conn = await session.get(UnitConnection, grant.connection_id) if grant else None
     if conn is not None and conn.status == ConnectionStatus.accepted:  # not an ex-family
         await publish_change(redis, conn.other_family(req.family_id), "break-glass")
-    names = await family_names(session, family_id)
+    subjects = {grant.member_id} if grant else set()
+    names = await family_names(session, family_id, subjects, work_done=True)
     return await _request_out(session, req, names=names)
 
 
