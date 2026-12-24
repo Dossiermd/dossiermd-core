@@ -22,6 +22,14 @@ import uuid
 import pytest
 from sqlalchemy import select
 
+from app.security.boundary import open_family_cipher
+from app.security.principal import Principal
+from app.security.tno_metadata import is_blinded
+from app.services.measurement import (
+    decrypt_measurement,
+    stored_custom_name,
+    write_measurement_value,
+)
 from tests.account_acceptance import valid_acceptance
 from tests.quota_cases import legacy_create_unit
 
@@ -178,13 +186,23 @@ async def _other_rows(member_id: str) -> list[tuple[str | None, uuid.UUID | None
     from app.models.measurement import Measurement, MetricType
 
     async with _db.SessionLocal() as s:
-        rows = await s.execute(
-            select(Measurement.custom_metric, Measurement.origin_id).where(
-                Measurement.member_id == uuid.UUID(member_id),
-                Measurement.metric_type == MetricType.other,
+        rows = list(
+            await s.scalars(
+                select(Measurement).where(
+                    Measurement.member_id == uuid.UUID(member_id),
+                    Measurement.metric_type == MetricType.other,
+                )
             )
         )
-        return [(name, origin) for name, origin in rows.all()]
+        if not rows:
+            return []
+        assert all(is_blinded(row.custom_metric) for row in rows)
+        async with open_family_cipher(
+            s, rows[0].family_id, Principal.worker("test"), reason="series names"
+        ) as cipher:
+            for row in rows:
+                decrypt_measurement(cipher, row)
+            return [(stored_custom_name(row), row.origin_id) for row in rows]
 
 
 async def _post_synced(client, token, unit_id, member_id, *, via: str, measured_at: str) -> None:
@@ -297,14 +315,12 @@ async def test_history_packed_into_chunks_is_matched_too(client):
     assert stats.chunks_written == 1
     assert await _other_rows(self_id) == []  # every "Ketones" reading now lives in a chunk
     async with _db.SessionLocal() as s:
-        packed = (
-            await s.execute(
-                select(MeasurementChunk.custom_metric).where(
-                    MeasurementChunk.member_id == uuid.UUID(self_id)
-                )
+        [packed] = await s.scalars(
+            select(MeasurementChunk.custom_metric).where(
+                MeasurementChunk.member_id == uuid.UUID(self_id)
             )
-        ).scalars()
-        assert list(packed) == ["Ketones"]
+        )
+        assert is_blinded(packed)
 
     reading = await _log_other(client, token, unit_id, self_id, "ketones")
     assert reading["custom_metric"] == "Ketones"
@@ -448,12 +464,19 @@ async def _fork(client, token, unit_id, self_id, at: str, *names_and_sources) ->
         await _overwrite(
             client, token, unit_id, _ketones(self_id, f"fork {i}", 0.1, at), "single", source
         )
+    names = {f"fork {i}": name for i, (name, _) in enumerate(names_and_sources)}
     async with db.SessionLocal() as session:
-        for i, (name, _) in enumerate(names_and_sources):
-            row = await session.scalar(
-                select(Measurement).where(Measurement.custom_metric == f"fork {i}")
-            )
-            row.custom_metric = name
+        rows = await session.scalars(
+            select(Measurement).where(Measurement.member_id == uuid.UUID(self_id))
+        )
+        async with open_family_cipher(
+            session, uuid.UUID(unit_id), Principal.worker("test"), reason="fork", for_write=True
+        ) as cipher:
+            for row in rows:
+                reading = decrypt_measurement(cipher, row)
+                if name := names.get(stored_custom_name(row)):
+                    row.custom_metric = name
+                    write_measurement_value(cipher, row, reading=reading)
         await session.commit()
 
 

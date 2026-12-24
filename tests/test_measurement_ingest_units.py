@@ -404,7 +404,7 @@ async def test_provider_parser_commit_and_batch_keep_every_original(client, prov
                 originals.append(
                     (
                         row.metric_type.value,
-                        row.custom_metric,
+                        pair.get("custom_metric"),
                         pair["value"],
                         pair["value2"],
                         row.unit,
