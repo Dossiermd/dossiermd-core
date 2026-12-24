@@ -1293,11 +1293,11 @@ async def test_concurrent_enrollment_waits_for_the_user_lock(pg_client, monkeypa
         if endpoint == "setup":
             call = auth_api.twofa_setup(
                 req=TwoFASetupRequest(**PROOF),
-                redis_degraded=False,
                 request=Request({"type": "http", "headers": [], "client": None}),
                 current=CurrentUser(stale, Principal.user(str(stale.id))),
                 session=stale_session,
                 redis=redis,
+                redis_degraded=False,
             )
         else:
             call = auth_api.twofa_enable(

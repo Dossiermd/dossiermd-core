@@ -196,7 +196,8 @@ private fun RecordRowItem(row: RecordRow, onTint: Boolean) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         row.leading?.invoke()
-        Column(Modifier.weight(1f)) {
+        // A title on its own lines up with its chevron; with a subtitle the row starts at the top.
+        Column(Modifier.weight(1f).let { if (row.subtitle == null) it.align(Alignment.CenterVertically) else it }) {
             Text(
                 row.title,
                 style = MaterialTheme.typography.titleSmall,

@@ -6,6 +6,7 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -16,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -33,6 +35,10 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.ui.theme.ControlShape
 import com.dossiermd.ui.theme.LocalHighContrast
 import com.dossiermd.ui.theme.Space
+
+/** True on the sign-in cover (`ui/SignInCover.kt`), where fields and buttons are larger and the main
+ *  button is cream. It stands here because the operator app compiles this file without the cover. */
+internal val LocalOnCover = staticCompositionLocalOf { false }
 
 /**
  * The one text-input field style across the app: a label above a bordered, rounded
@@ -57,6 +63,8 @@ fun DossierTextField(
     onChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    /** The value is chosen elsewhere (a picker lies over the field), never typed. */
+    readOnly: Boolean = false,
     isError: Boolean = false,
     password: Boolean = false,
     placeholder: String? = null,
@@ -64,6 +72,8 @@ fun DossierTextField(
     contentType: ContentType? = null,
     imeAction: ImeAction = ImeAction.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    /** A control inside the box, at its end, such as Show password. */
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val interactions = remember { MutableInteractionSource() }
@@ -81,8 +91,10 @@ fun DossierTextField(
         value = value,
         onValueChange = onChange,
         enabled = enabled,
-        singleLine = true,
-        textStyle = MaterialTheme.typography.bodyMedium.copy(color = if (enabled) scheme.onSurface else disabledContent),
+        readOnly = readOnly,
+        // A chosen value wraps: nobody can scroll along it to read the rest.
+        singleLine = !readOnly,
+        textStyle = (if (LocalOnCover.current) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium).copy(color = if (enabled) scheme.onSurface else disabledContent),
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
         keyboardActions = keyboardActions,
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
@@ -99,14 +111,17 @@ fun DossierTextField(
                     color = scheme.surface,
                     border = BorderStroke(if (enabled && focused) 2.dp else 1.dp, outline),
                 ) {
-                    Box(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        if (value.isEmpty() && placeholder != null) {
-                            Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = if (enabled) scheme.onSurfaceVariant else disabledContent)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.weight(1f).heightIn(min = if (LocalOnCover.current) 56.dp else 48.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (value.isEmpty() && placeholder != null) {
+                                Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = if (enabled) scheme.onSurfaceVariant else disabledContent)
+                            }
+                            inner()
                         }
-                        inner()
+                        trailing?.invoke()
                     }
                 }
             }

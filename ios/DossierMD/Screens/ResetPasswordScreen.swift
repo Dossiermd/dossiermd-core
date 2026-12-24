@@ -37,7 +37,7 @@ func resetOtherServer(_ region: String, signedIn: Bool) -> String {
 }
 func resetUseRegion(_ region: String) -> String { "Continue in \(region)" }
 func resetWrongServer(_ host: String) -> String {
-    "This reset link is for \(host). Choose that server below, then use the link again."
+    "This reset link is for \(host). Go back to sign in, choose that server, then paste the link again."
 }
 
 /// An opened reset link. `env` is the official server the link names; nil for a pasted link, which
@@ -164,6 +164,7 @@ struct ResetPasswordScreen: View {
                             Button(backLabel) { onClose() }.disabled(busy)
                         }
                     }
+                    .signInCover()
             }
             .accessibilityIdentifier("reset.screen")
             .serverPinPrompt($pendingPin, onConfirmed: begin, onFailed: { error = $0 })
@@ -194,7 +195,7 @@ struct ResetPasswordScreen: View {
                     MutedText(resetOtherServer(env.label, signedIn: !signedOut))
                     if signedOut {
                         Button(resetUseRegion(env.label)) { vm.switchEnvironment(env) }
-                            .buttonStyle(.brandProminent)
+                            .buttonStyle(CoverButtonStyle())
                     }
                 }
             }
@@ -223,7 +224,7 @@ struct ResetPasswordScreen: View {
             Button { begin() } label: {
                 Text(busy ? "Checking…" : retry.label("start", "Continue")).frame(maxWidth: .infinity)
             }
-            .buttonStyle(.brandProminent)
+            .buttonStyle(CoverButtonStyle())
             .disabled(busy || email.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty || !retry.canRetry("start"))
             // A new link is asked for on the sign-in screen.
             if error != nil && signedOut { Button(RESET_NEW_LINK) { onClose() }.disabled(busy) }
@@ -251,7 +252,7 @@ struct ResetPasswordScreen: View {
             Button { finish(current) } label: {
                 Text(busy ? "Working…" : retry.label("finish", "Reset my password")).frame(maxWidth: .infinity)
             }
-            .buttonStyle(.brandProminent)
+            .buttonStyle(CoverButtonStyle())
             .disabled(busy || soleWithoutPhrase || !retry.canRetry("finish"))
             if owned.contains(where: { $0.sole_key_holder || $0.recovery_escrow }) {
                 Button(RESET_NO_PHRASE_TITLE) { noPhrase.toggle() }.disabled(busy)

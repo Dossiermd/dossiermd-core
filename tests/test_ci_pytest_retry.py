@@ -51,6 +51,21 @@ def test_a_test_that_passes_on_retry_passes_and_is_reported(tmp_path):
     assert "--last-failed" in out
 
 
+def test_the_retry_can_start_from_clean_state(tmp_path):
+    clean = tmp_path / "clean.sh"
+    clean.write_text("#!/bin/sh\nrm signed-up\n")
+    clean.chmod(0o755)
+    (tmp_path / "test_x.py").write_text(
+        "from pathlib import Path\n\ndef test_sign_up():\n"
+        "    Path('signed-up').touch(exist_ok=False)\n"
+        "    if not Path('blip').exists():\n"
+        "        Path('blip').touch()\n        assert False\n"
+    )
+    code, out, _ = _run(tmp_path, "--before-retry", str(clean), "--", "test_x.py")
+    assert code == 0, out
+    assert "::warning title=Flaky test::test_x.py::test_sign_up" in out
+
+
 def test_a_test_that_fails_twice_fails_the_step(tmp_path):
     (tmp_path / "test_x.py").write_text("def test_broken():\n    assert False\n")
     code, out, summary = _run(tmp_path, "--", "test_x.py")

@@ -37,11 +37,14 @@ class SigninCodeFlowTest {
         val vm = loggedOutModel()
         compose.renderScreen { LoginScreen(vm) }
         compose.onNodeWithText("Email", substring = false).performTextInput("person@example.test")
-        compose.onNodeWithText("Email me a sign-in link").performScrollTo().performClick()
-        compose.awaitText(EMAIL_LINK_REQUESTED)
+        compose.onNodeWithText(OTHER_WAYS_TO_SIGN_IN).performScrollTo().performClick()
+        compose.onNodeWithText(GET_SIGNIN_CODE).performScrollTo().performClick()
+        compose.onNodeWithText("Send code").performScrollTo().performClick()
+        compose.awaitText(SIGNIN_CODE_SENT)
         Assert.assertEquals(1, api.requests.count { it == "POST auth/signin-link/request" })
-        compose.onNodeWithText("Enter sign-in code").performScrollTo().performClick()
-        compose.onNodeWithText(EMAIL_ALTERNATIVE).assertExists()
+        // The code is asked for on the same screen, right after the email was sent.
+        compose.onNodeWithText("Sign-in code", substring = false).assertExists()
+        compose.capture("login-email-code-light")
         // No sign-in request of either kind: the legacy route, or the OPAQUE start the app uses.
         Assert.assertTrue(api.requests.none {
             it == "POST auth/login" || it == "POST auth/opaque/login/start" || it == "POST auth/signin-link/exchange"
@@ -50,6 +53,19 @@ class SigninCodeFlowTest {
 
     private fun exchange() {
         compose.onNodeWithText("Enter sign-in code").performScrollTo().performClick()
+        submitCode()
+    }
+
+    /** On the sign-in form a wait offers the code by itself. */
+    private fun exchangeOnSignIn() {
+        compose.onNodeWithText(GET_SIGNIN_CODE).performScrollTo().performClick()
+        compose.onNodeWithText("I already have a code").performScrollTo().performClick()
+        submitCode()
+        // An accepted code goes back to the form, with the password still in it.
+        compose.awaitText("Create account")
+    }
+
+    private fun submitCode() {
         compose.onNodeWithText("Sign-in code", substring = false).performScrollTo().performTextInput("00000-00000-00000-00000-000001")
         compose.onNodeWithText("Continue", substring = false).performScrollTo().performClick()
         compose.awaitText("Sign-in code accepted")
@@ -65,7 +81,7 @@ class SigninCodeFlowTest {
         compose.onNodeWithText("Email", substring = false).performTextInput("person@example.test")
         compose.onNodeWithText("Password", substring = false).performTextInput("retained-password")
         compose.onNodeWithText("Sign in", substring = false).assertIsNotEnabled()
-        exchange()
+        exchangeOnSignIn()
         Assert.assertTrue(api.requests.none { it.startsWith("POST auth/opaque/login/") || it == "POST auth/login" })
         compose.onNodeWithText("Sign in", substring = false).performScrollTo().performClick()
         compose.awaitText("Authentication code")
@@ -123,6 +139,33 @@ class SigninCodeFlowTest {
         Assert.assertEquals("This sign-in proof is invalid or has expired.", vm.loginError)
     }
 
+    @Test fun anAcceptedCodeSurvivesOpeningTheCodeScreenAgain() {
+        api.on("auth/signin-link/exchange", """{"attempt_grant":"grant","expires_in":300}""")
+        val vm = loggedOutModel()
+        vm.authRetries.recordRetry("password", parseAuthRetry("120", null, System.currentTimeMillis() / 1_000.0))
+        compose.renderScreen { LoginScreen(vm) }
+        compose.onNodeWithText("Email", substring = false).performTextInput("person@example.test")
+        exchangeOnSignIn()
+        compose.onNodeWithText(OTHER_WAYS_TO_SIGN_IN).performScrollTo().performClick()
+        compose.onNodeWithText(GET_SIGNIN_CODE).performScrollTo().performClick()
+        compose.awaitText("Create account")
+        compose.onNodeWithText("Sign in", substring = false).assertIsEnabled()
+        Assert.assertTrue(vm.signinCode.ready)
+    }
+
+    @Test fun correctingTheEmailKeepsTheTypedCode() {
+        val vm = loggedOutModel()
+        compose.renderScreen { LoginScreen(vm) }
+        compose.onNodeWithText(OTHER_WAYS_TO_SIGN_IN).performScrollTo().performClick()
+        compose.onNodeWithText(GET_SIGNIN_CODE).performScrollTo().performClick()
+        compose.onNodeWithText("I already have a code").performScrollTo().performClick()
+        compose.onNodeWithText("Sign-in code", substring = false).performTextInput("00000-00000")
+        compose.onNodeWithText("Email", substring = false).performTextInput("person@example.test")
+        compose.waitForIdle()
+        compose.onNodeWithText("Sign-in code", substring = false).assertExists()
+        Assert.assertEquals("00000-00000", vm.signinCode.code)
+    }
+
     @Test fun resetUsesPriorCodeOnlyInExplicitResetBody() {
         api.on("auth/request-reset", "null")
         val vm = loggedOutModel()
@@ -148,12 +191,13 @@ class SigninCodeFlowTest {
         compose.renderScreen { LoginScreen(vm) }
         compose.onNodeWithText("Email", substring = false).performTextInput("person@example.test")
         compose.onNodeWithText("Password", substring = false).performTextInput("retained-password")
-        compose.onNodeWithText("Enter sign-in code").performScrollTo().performClick()
+        compose.onNodeWithText(GET_SIGNIN_CODE).performScrollTo().performClick()
+        compose.onNodeWithText("I already have a code").performScrollTo().performClick()
         compose.onNodeWithText("Sign-in code", substring = false).performScrollTo().performTextInput("00000-00000-00000-00000-000001")
         compose.onNodeWithText("Continue", substring = false).performScrollTo().performClick()
         compose.onNodeWithText("Continue", substring = false).assertIsNotEnabled()
         compose.waitUntil(5_000) { ShadowLooper.idleMainLooper(); api.requests.contains("POST auth/signin-link/exchange") }
-        compose.onNodeWithText("Cancel sign-in code").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
         val canceledAt = System.nanoTime()
         compose.waitUntil(5_000) { ShadowLooper.idleMainLooper(); System.nanoTime() - canceledAt > 1_000_000_000L }
         compose.runOnIdle { Assert.assertFalse(vm.signinCode.ready) }
@@ -166,7 +210,9 @@ class SigninCodeFlowTest {
         val vm = loggedOutModel()
         compose.renderScreen { LoginScreen(vm) }
         compose.onNodeWithText("Email", substring = false).performTextInput("different@example.test")
-        compose.onNodeWithText("Enter sign-in code").performScrollTo().performClick()
+        compose.onNodeWithText(OTHER_WAYS_TO_SIGN_IN).performScrollTo().performClick()
+        compose.onNodeWithText(GET_SIGNIN_CODE).performScrollTo().performClick()
+        compose.onNodeWithText("I already have a code").performScrollTo().performClick()
         compose.onNodeWithText("Sign-in code", substring = false).performScrollTo().performTextInput("00000-00000-00000-00000-000001")
         compose.onNodeWithText("Continue", substring = false).performScrollTo().performClick()
         compose.awaitText("That sign-in code couldn't be used")

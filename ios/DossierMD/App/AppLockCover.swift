@@ -123,6 +123,11 @@ final class AppLockCoverAnchor: UIView {
 
 private struct AppLockCoverContent: View {
     @EnvironmentObject var vm: MainViewModel
+    @ObservedObject private var clientUpgrade = ClientUpgradeState.shared
+    @ObservedObject private var pendingReset = PendingReset.shared
+
+    /// A reset link stands on the sign-in cover, which is dark in both themes (as in AppRoot).
+    private var showsCover: Bool { !clientUpgrade.blocksApp && pendingReset.link != nil }
 
     var body: some View {
         ZStack {
@@ -130,6 +135,6 @@ private struct AppLockCoverContent: View {
             AppGates { LockScreen() }
         }
         .environment(\.overAppLock, true)
-        .dossierMDTheme(mode: vm.themeMode, accent: vm.accent, highContrast: vm.highContrast)
+        .dossierMDTheme(mode: showsCover ? .DARK : vm.themeMode, accent: vm.accent, highContrast: vm.highContrast)
     }
 }

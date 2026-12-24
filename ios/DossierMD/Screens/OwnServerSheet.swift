@@ -1,54 +1,89 @@
 import SwiftUI
 
-// TWIN: Android ui/EnvironmentUi.kt `AuthEnvironmentControls` + `OwnServerDialog`. The sign-in
-// screen's server choice: the two hosted regions (plus Dev in a DEBUG build) and "Your own server",
-// which opens `OwnServerSheet` to type a self-hosted server's address. While the own server is
-// chosen its host is shown plainly, with the trust warning. Copy: `ServerAddressCopy`.
+// TWIN: Android ui/EnvironmentUi.kt `ServerLine` + `ServerStep` + `OwnServerDialog`. The server
+// choice: the two hosted regions (plus Dev in a DEBUG build) and "Your own server", which opens
+// `OwnServerSheet` to type a self-hosted server's address. Copy: `ServerAddressCopy`.
 
-struct ServerChoiceSection: View {
+/// The sign-in form's last line: which server the form signs in to, and the way to change it.
+struct ServerLine: View {
     @EnvironmentObject var vm: MainViewModel
+    let onChange: () -> Void
+
+    var body: some View {
+        // An own server's address is always shown in full: the person must see where the password goes.
+        let server = vm.ownServerHost.map(ServerAddressCopy.signingInTo) ?? "Server: \(vm.apiEnv.label)"
+        VStack(alignment: .leading, spacing: 4) {
+            Button(action: onChange) {
+                HStack(spacing: 8) {
+                    AuthNote(server).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    Text("Change").font(.subheadline.weight(.medium))
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .disabled(vm.loggingIn)
+            .accessibilityLabel("\(server). Change")
+            .accessibilityIdentifier("server.line")
+            // ADR-0066: this warning stands where the password is typed.
+            if vm.ownServerHost != nil { AuthNote(ServerAddressCopy.trust_warning) }
+        }
+    }
+}
+
+struct ServerStep: View {
+    @EnvironmentObject var vm: MainViewModel
+    let onBack: () -> Void
     @State private var ownServerOpen = false
 
     var body: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 8) {
-                Text("Region:").font(.footnote).foregroundStyle(Color.brandMutedFg)
-                Menu {
-                    ForEach(ApiEnv.presets(), id: \.self) { env in
-                        Button { vm.switchEnvironment(env) } label: {
-                            if vm.apiEnv == env { Label(env.label, systemImage: "checkmark") } else { Text(env.label) }
-                        }
-                    }
-                    Button {
-                        vm.clearOwnServerError()
-                        ownServerOpen = true
-                    } label: {
-                        if vm.apiEnv == .custom {
-                            Label(ServerAddressCopy.own_server_label, systemImage: "checkmark")
-                        } else {
-                            Text(ServerAddressCopy.own_server_label)
-                        }
-                    }
-                    .accessibilityIdentifier("server.own")
-                } label: {
-                    Text(vm.apiEnv.label).font(.footnote.weight(.semibold))
+        AuthStep("Choose your server",
+                 intro: "Your account and records stay on the server you pick. Accounts are not shared between servers.",
+                 onBack: onBack) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(ApiEnv.presets(), id: \.self) { env in
+                    row(env.label, selected: vm.apiEnv == env) { vm.switchEnvironment(env) }
                 }
-                .disabled(vm.loggingIn)
+                row(ServerAddressCopy.own_server_label, selected: vm.apiEnv == .custom) {
+                    vm.clearOwnServerError()
+                    ownServerOpen = true
+                }
+                .accessibilityIdentifier("server.own")
             }
             if let host = vm.ownServerHost {
                 Text(ServerAddressCopy.signingInTo(host))
                     .font(.subheadline.weight(.semibold))
                     .accessibilityIdentifier("server.host")
-                Text(ServerAddressCopy.trust_warning)
-                    .font(.footnote)
-                    .foregroundStyle(Color.brandMutedFg)
-                    .multilineTextAlignment(.center)
+                AuthNote(ServerAddressCopy.trust_warning)
             }
+            Button("Done", action: onBack).buttonStyle(CoverButtonStyle())
+            Text("Encrypted with a key unique to your family")
+                .font(.subheadline)
+                .foregroundStyle(Cover.muted)
+                .accessibilityHint("DossierMD's service can decrypt data to run features you use. Access goes through an audited boundary. Keep-private items are excluded from sharing and the assistant.")
         }
         .sheet(isPresented: $ownServerOpen) {
             OwnServerSheet(initial: vm.ownServerHost ?? "", onClose: { ownServerOpen = false })
                 .environmentObject(vm)
         }
+    }
+
+    private func row(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(selected ? Cover.mint : Cover.muted)
+                    .accessibilityHidden(true)
+                Text(label).foregroundStyle(Cover.paper)
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

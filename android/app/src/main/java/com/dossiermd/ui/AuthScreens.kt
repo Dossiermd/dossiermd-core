@@ -5,12 +5,19 @@ import com.dossiermd.data.PIN_MIN_DIGITS
 import com.dossiermd.data.PIN_MIN_UNLOCK_DIGITS
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.FormDialog
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -24,6 +31,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -51,11 +60,16 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dossiermd.ui.design.ModalBottomSheet
@@ -395,31 +409,23 @@ internal fun LoginScreen(
     onOpenRecovery: ((String) -> Unit)? = null,
     passkeys: com.dossiermd.data.StepUpPasskeys =
         androidx.compose.ui.platform.LocalContext.current.let { context -> remember(context) { com.dossiermd.data.StepUpPasskeys.platform(context) } },
-) {
+) = SignInCover { SignedOutFlow(vm, onOpenRecovery, passkeys) }
+
+@Composable
+private fun SignedOutFlow(vm: MainViewModel, onOpenRecovery: ((String) -> Unit)?, passkeys: com.dossiermd.data.StepUpPasskeys) {
     val owner = vm.signinCode
     val resetOwner = rememberSigninCodeState(vm.repo, "reset")
     androidx.compose.runtime.DisposableEffect(owner) { onDispose { owner.clear() } }
-    val retries = vm.authRetries
-    val retryNow = authRetryNow()
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showSecretKey by remember { mutableStateOf(false) }
     var secretKey by remember { mutableStateOf("") }
-    var resetMsg by remember { mutableStateOf<String?>(null) }
-    var resetSent by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
-    var recoveryOpen by remember { mutableStateOf(false) }
-    var recoveryMsg by remember { mutableStateOf<String?>(null) }
-    var resetOpen by remember { mutableStateOf(false) }
+    var step by remember { mutableStateOf(SignInStep.FORM) }
     // The 72-hour recovery (ui/RecoveryEscrowScreen.kt): its screen, and the sign-in notice, which
     // re-reads the device record on each revision.
     val recoveryDevice = com.dossiermd.security.RecoveryEscrowDevice.of(androidx.compose.ui.platform.LocalContext.current)
     var recoveryScreenOpen by remember { mutableStateOf(false) }
-    var resetLink by remember { mutableStateOf("") }
-    var resetLinkError by remember { mutableStateOf<String?>(null) }
     var recoveryRevision by remember { mutableStateOf(0) }
-    val resetting = resetOwner.busy
     resetOwner.bind(email, "reset")
     owner.bind(email, "primary")
     ServerPinPrompt(vm)
@@ -431,253 +437,194 @@ internal fun LoginScreen(
         RecoveryEscrowScreen(vm, recoveryDevice, onBack = { recoveryScreenOpen = false; recoveryRevision++ })
         return
     }
-    if (recoveryOpen) FormDialog(
-        onDismissRequest = { retries.clear("recovery"); recoveryMsg = null; recoveryOpen = false },
-        title = { Text("Use your recovery phrase") },
-        text = {
-            Column {
-                Text("Continue in your browser to recover your account and choose a new password. Then return here to sign in. Your selected region is preserved.")
-                recoveryMsg?.let { Text(retries.errorMessage(it, retryNow, "recovery"), color = MaterialTheme.colorScheme.error) }
-            }
-        },
-        confirmButton = { TextButton(enabled = retries.canRetry("recovery", retryNow), onClick = {
-            if (!retries.canRetry("recovery")) return@TextButton
-            try {
-                val url = loginRecoveryUrl(vm.apiEnv)
-                if (onOpenRecovery != null) onOpenRecovery(url) else uriHandler.openUri(url)
-                retries.clear("recovery")
-                recoveryMsg = null
-                recoveryOpen = false
-            } catch (e: Exception) {
-                retries.record("recovery", e)
-                recoveryMsg = authRetryMessage(e) ?: "Couldn't open recovery. Try again."
-            }
-        }) { Text(retries.label("recovery", "Continue in browser", retryNow)) } },
-        dismissButton = { TextButton(onClick = { retries.clear("recovery"); recoveryMsg = null; recoveryOpen = false }) { Text("Cancel") } },
-    )
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            // Paint the themed background explicitly so the login screen always matches the
-            // light/dark theme (never the bare dark window background).
-            .background(MaterialTheme.colorScheme.background)
-            // imePadding + scroll so the user can scroll from email to password with the
-            // keyboard up (the content area shrinks above the keyboard instead of being hidden).
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .heightIn(min = (LocalConfiguration.current.screenHeightDp.dp - 48.dp).coerceAtLeast(0.dp))
-            .padding(horizontal = 24.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        horizontalAlignment = Alignment.Start,
-    ) {
-        androidx.compose.foundation.layout.Spacer(Modifier.heightIn(min = 48.dp))
-        // Brand mark: the boxed D at the old letter box's 44 dp (a teal box on light, a paper one on
-        // dark). Decorative — the "DossierMD" text below names it, so TalkBack hears the name once.
-        BrandMark(height = 44.dp, boxed = true)
-        Text("DossierMD", style = MaterialTheme.typography.headlineLarge.copy(fontSize = 32.sp), color = MaterialTheme.colorScheme.onBackground)
-        Text(
-            "Your family's medical record, kept on your own terms.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        // Testers can never mistake the environment: flag staging (or a stray dev) visibly.
-        // Renders nothing on production (the badge was defined but never called).
-        com.dossiermd.data.environmentBadge(vm.apiEnv)?.let { EnvironmentBadge(it) }
-        // 2FA step: after a password login on a 2FA account, ask for the one-time code.
-        if (vm.twofaChallenge != null) {
-            var code by remember { mutableStateOf("") }
-            Text(
-                "Enter the 6-digit code from your authenticator app (or a recovery code).",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            com.dossiermd.ui.design.DossierTextField(
-                value = code,
-                label = "Authentication code",
-                onChange = { code = it },
-            )
-            vm.loginError?.let {
-                AuthRetryNotice(retries, vm.factorRetryAction, authErrorMessage(it), retryNow)
-            }
-            Button(
-                onClick = { vm.verifyTwofa(code) },
-                enabled = !vm.loggingIn && code.isNotBlank() && retries.canRetry(vm.factorRetryAction, retryNow),
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (vm.loggingIn) "Verifying…" else retries.label(vm.factorRetryAction, "Verify", retryNow)) }
-            TextButton(onClick = { vm.cancelTwofa() }) { Text("Back") }
-            return@Column
+    if (vm.twofaChallenge != null || vm.passkeyChallenge != null) {
+        SecondFactorStep(vm, passkeys)
+        return
+    }
+    // An accepted code only lifts the wait: the form asks for the password next.
+    LaunchedEffect(owner.ready, step) { if (owner.ready && step == SignInStep.EMAIL_CODE) step = SignInStep.FORM }
+    val toForm = { step = SignInStep.FORM }
+    when (step) {
+        SignInStep.FORM -> SignInForm(
+            vm, owner, email, { email = it }, password, { password = it },
+            secretKey = secretKey.takeIf { showSecretKey }, onSecretKey = { secretKey = it },
+            onOpen = { step = it },
+        ) {
+            RecoveryWaitingNotice(recoveryDevice, recoveryRevision, onContinue = { recoveryScreenOpen = true })
         }
-        // Passkey step: a correct password on an account whose only factor is a passkey.
-        // TWIN: web PasskeyFactorStep.tsx ↔ iOS App/AppRoot.swift LoginScreen.
-        vm.passkeyChallenge?.let { challenge ->
-            androidx.compose.runtime.LaunchedEffect(challenge) { vm.completePasskeyFactor(passkeys) }
-            Text(
-                "Confirm it's you with your passkey to finish signing in.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            vm.loginError?.let {
-                AuthRetryNotice(retries, vm.factorRetryAction, authErrorMessage(it), retryNow)
+        SignInStep.OTHER_WAYS -> OtherWaysStep(toForm, onSecretKey = { showSecretKey = true; toForm() }, onOpen = { step = it })
+        SignInStep.EMAIL_CODE -> EmailCodeStep(vm, owner, email, { email = it }, onBack = { owner.clear(); toForm() })
+        SignInStep.PHRASE -> PhraseStep(vm, onOpenRecovery, toForm)
+        SignInStep.FORGOT -> ForgotPasswordStep(vm, resetOwner, email, { email = it }, onPasteLink = { step = SignInStep.RESET_LINK }, onBack = toForm)
+        SignInStep.RESET_LINK -> ResetLinkStep(vm, onBack = { step = SignInStep.FORGOT })
+        SignInStep.SERVER -> ServerStep(vm, toForm)
+    }
+}
+
+/** The sign-in form: everything on it fits one phone screen. The rest is one tap away. */
+@Composable
+private fun SignInForm(
+    vm: MainViewModel,
+    owner: SigninCodeState,
+    email: String,
+    onEmail: (String) -> Unit,
+    password: String,
+    onPassword: (String) -> Unit,
+    /** Null while the Secret Key field is not shown. */
+    secretKey: String?,
+    onSecretKey: (String) -> Unit,
+    onOpen: (SignInStep) -> Unit,
+    notice: @Composable () -> Unit,
+) {
+    val retries = vm.authRetries
+    val retryNow = authRetryNow()
+    val focusManager = LocalFocusManager.current
+    var showPassword by remember { mutableStateOf(false) }
+    var missing by remember { mutableStateOf(false) }
+    val waiting = !(owner.ready || retries.canRetry("password", retryNow))
+    val signIn = {
+        missing = email.isBlank() || password.isBlank()
+        if (!missing && !vm.loggingIn && !waiting) vm.login(email, password, secretKey = secretKey.orEmpty())
+    }
+    // imePadding + scroll so the user can scroll from email to password with the keyboard up (the
+    // content area shrinks above the keyboard instead of being hidden).
+    BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                // The height left between the system bars, so the server line sits at the bottom of
+                // what the person can see.
+                .heightIn(min = maxHeight).padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Decorative: the "DossierMD" beside it names it, so TalkBack hears the name once.
+                BrandMark(height = 40.dp, boxed = true)
+                Text("DossierMD", style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp))
             }
-            Button(
-                onClick = { vm.completePasskeyFactor(passkeys) },
-                enabled = !vm.loggingIn && retries.canRetry(vm.factorRetryAction, retryNow),
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (vm.loggingIn) "Verifying…" else retries.label(vm.factorRetryAction, "Use a passkey", retryNow)) }
-            TextButton(onClick = { vm.cancelTwofa() }) { Text("Back") }
-            return@Column
-        }
-        val focusManager = LocalFocusManager.current
-        LoginField(
-            "Email", email, { email = it }, KeyboardType.Email,
-            contentType = ContentType.Username,
-            imeAction = ImeAction.Next,
-            keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-        )
-        LoginField(
-            "Password", password, { password = it }, KeyboardType.Password, password = true,
-            contentType = ContentType.Password,
-            imeAction = if (showSecretKey || secretKey.isNotEmpty()) ImeAction.Next else ImeAction.Done,
-            keyboardActions = KeyboardActions(
-                onNext = { focusManager.moveFocus(FocusDirection.Down) },
-                onDone = {
-                    if (!vm.loggingIn && !resetting && !owner.busy && email.isNotBlank() && password.isNotBlank() && (owner.ready || retries.canRetry("password", retryNow))) {
-                        vm.login(email, password, secretKey = secretKey)
-                    }
+            Text(
+                buildAnnotatedString {
+                    append("Your health.\n")
+                    withStyle(SpanStyle(color = Cover.sand)) { append("In one record.") }
                 },
-            ),
-        )
-        if (!showSecretKey && secretKey.isEmpty()) {
-            TextButton(
-                enabled = !vm.loggingIn && !resetting,
-                onClick = { showSecretKey = true },
-            ) {
-                Text("Have a 31-character Secret Key?")
-            }
-        } else {
+                style = MaterialTheme.typography.displayLarge.copy(fontSize = 48.sp, lineHeight = 52.sp, letterSpacing = (-1).sp),
+                modifier = Modifier.padding(top = 20.dp, bottom = 12.dp).semantics { heading() },
+            )
+            // Testers can never mistake the environment. Renders nothing on production.
+            com.dossiermd.data.environmentBadge(vm.apiEnv)?.let { EnvironmentBadge(it) }
             LoginField(
-                SECRET_KEY_FIELD_LABEL, secretKey, { secretKey = it }, KeyboardType.Password, password = true,
-                imeAction = ImeAction.Done,
-                keyboardActions = KeyboardActions(onDone = {
-                    if (!vm.loggingIn && !resetting && !owner.busy && email.isNotBlank() && password.isNotBlank() && (owner.ready || retries.canRetry("password", retryNow))) {
-                        vm.login(email, password, secretKey = secretKey)
-                    }
-                }),
+                "Email", email, { missing = false; onEmail(it) }, KeyboardType.Email,
+                contentType = ContentType.Username,
+                imeAction = ImeAction.Next,
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
             )
-        }
-        vm.loginError?.let {
-            FormActionMessage(error = retries.errorMessage(authErrorMessage(it), retryNow, "password", "owner-password").takeIf { message -> message.isNotBlank() })
-        }
-        Button(
-            onClick = { vm.login(email, password, secretKey = secretKey) },
-            enabled = !vm.loggingIn && !resetting && !owner.busy && email.isNotBlank() && password.isNotBlank() && (owner.ready || retries.canRetry("password", retryNow)),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            shape = RoundedCornerShape(12.dp),
-        ) {
-            if (vm.loggingIn) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    strokeWidth = 2.dp,
-                )
-            } else {
-                Text(retries.label("password", "Sign in", retryNow))
+            // Large text has no room for both on the label's line: the link goes under the field.
+            val largeText = LocalDensity.current.fontScale >= 1.5f
+            val forgot: @Composable (Modifier) -> Unit = { modifier ->
+                TextButton(enabled = !vm.loggingIn, onClick = { onOpen(SignInStep.FORGOT) }, contentPadding = PaddingValues(0.dp), modifier = modifier) {
+                    Text(if (vm.loginError?.let(::authErrorMessage) == INVALID_SIGNIN || waiting) "Reset password" else "Forgot password?")
+                }
             }
-        }
-        SigninCodeEntry(vm.repo, owner, email, stage = "primary", enabled = !vm.loggingIn && !resetting)
-        // A sign-in in flight disables every other way off this form; on a network that is not
-        // answering, Cancel is the one that gives it back without waiting out the deadline.
-        if (vm.loggingIn) {
-            TextButton(onClick = vm::cancelSignIn, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
-        }
-        TextButton(enabled = !vm.loggingIn, onClick = vm::openSignup, modifier = Modifier.fillMaxWidth()) {
-            Text("Create account")
-        }
-        TextButton(enabled = !vm.loggingIn, onClick = { recoveryOpen = true }, modifier = Modifier.fillMaxWidth()) {
-            Text("Sign in with your recovery phrase")
-        }
-        TextButton(enabled = !vm.loggingIn && !resetting, onClick = { resetOpen = !resetOpen; if (!resetOpen) { resetOwner.clear(); resetMsg = null } }, modifier = Modifier.fillMaxWidth()) {
-            Text(if (vm.loginError?.let(::authErrorMessage) == INVALID_SIGNIN || !(owner.ready || retries.canRetry("password", retryNow))) "Reset password" else "Forgot password?")
-        }
-        if (resetOpen) {
-            Text("Request an email link, then open it on this phone to choose a new password.", style = MaterialTheme.typography.bodySmall)
-            com.dossiermd.ui.design.DossierTextField(resetOwner.code, label = "Prior sign-in code (optional)", onChange = { resetOwner.code = it }, enabled = !resetting)
-            val prior = resetOwner.code.takeIf { it.isNotBlank() }?.let(AuthMessages::normalizeSigninCode)
-            val resetAction = if (prior != null) "owner-reset" else "reset"
-            TextButton(enabled = email.isNotBlank() && !resetting && !vm.loggingIn && !owner.busy &&
-                (resetOwner.code.isBlank() || prior != null) && retries.canRetry(resetAction, retryNow), onClick = {
-                if (!retries.canRetry(resetAction)) return@TextButton
-                val ticket = resetOwner.begin() ?: return@TextButton
-                resetMsg = null
-                resetSent = false
-                val submittedEmail = email.trim()
-                scope.launch {
-                    try {
-                        withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) {
-                            vm.repo.rawApi.requestReset(com.dossiermd.data.RequestResetRequest(submittedEmail, prior_signin_code = prior))
-                            true
-                        } ?: throw java.io.InterruptedIOException("Reset request timed out")
-                        if (resetOwner.finish(ticket)) {
-                            resetOwner.clear()
-                            resetSent = true
-                            resetMsg = "If that email has an account, we've sent a reset link. Open it on this phone to choose a new password."
-                            retries.clear(resetAction)
+            Box {
+                LoginField(
+                    "Password", password, { missing = false; onPassword(it) }, KeyboardType.Password, password = !showPassword,
+                    contentType = ContentType.Password,
+                    imeAction = if (secretKey != null) ImeAction.Next else ImeAction.Done,
+                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }, onDone = { signIn() }),
+                    trailing = {
+                        IconButton(onClick = { showPassword = !showPassword }) {
+                            Icon(
+                                if (showPassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                contentDescription = if (showPassword) "Hide password" else "Show password",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
-                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    catch (e: Exception) {
-                        if (resetOwner.current(ticket)) {
-                            retries.record(resetAction, e)
-                            // TWIN: iOS AppRoot.LoginScreen reset deadline copy.
-                            resetMsg = authRetryMessage(e) ?: if (e is java.io.InterruptedIOException)
-                                "DossierMD didn't answer in time. Try again."
-                            else "Couldn't request a reset link. Your details are unchanged. Try again."
-                        }
-                    } finally { resetOwner.finish(ticket) }
+                    },
+                )
+                // Centred on the label's line, its touch area reaching into the gap above.
+                if (!largeText) forgot(Modifier.align(Alignment.TopEnd).offset { IntOffset(0, (9.sp.toPx() - 24.dp.toPx()).toInt()) })
+            }
+            if (largeText) forgot(Modifier)
+            if (secretKey != null) {
+                LoginField(
+                    SECRET_KEY_FIELD_LABEL, secretKey, onSecretKey, KeyboardType.Password, password = true,
+                    imeAction = ImeAction.Done, keyboardActions = KeyboardActions(onDone = { signIn() }),
+                )
+            }
+            if (missing) FormActionMessage(error = "Enter your email and password.")
+            vm.loginError?.let {
+                FormActionMessage(error = retries.errorMessage(authErrorMessage(it), retryNow, "password", "owner-password").takeIf { message -> message.isNotBlank() })
+            }
+            SigninCodeMessage(owner, retryNow)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = signIn,
+                    enabled = !vm.loggingIn && !owner.busy && !waiting,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = authButtonColors(),
+                ) {
+                    if (vm.loggingIn) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = LocalContentColor.current,
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Text(retries.label("password", "Sign in", retryNow), style = MaterialTheme.typography.titleMedium)
+                    }
                 }
-            }) { Text(if (resetting) "Requesting…" else if (prior != null) "Email me a new reset link" else retries.label("reset", "Send reset link", retryNow)) }
-            if (resetting) TextButton(onClick = { resetOwner.clear(); resetMsg = null }) { Text("Cancel reset request") }
-            // The link opens the app by itself on DossierMD's own servers; a self-hosted server's link
-            // (or a copied one) is pasted here and opens the same screen.
-            com.dossiermd.ui.design.DossierTextField(resetLink, label = RECOVERY_RESET_LINK_LABEL, onChange = { resetLink = it; resetLinkError = null }, enabled = !vm.loggingIn, keyboardType = KeyboardType.Uri)
-            com.dossiermd.ui.design.WriteError(resetLinkError)
-            TextButton(enabled = !vm.loggingIn && resetLink.isNotBlank(), onClick = {
-                when (val pasted = pastedResetLink(resetLink, vm.apiEnv.baseUrl)) {
-                    is PastedResetLink.Ready -> PendingReset.open(pasted.link)
-                    is PastedResetLink.Refused -> resetLinkError = pasted.message
+                // A sign-in in flight disables every other way off this form; on a network that is not
+                // answering, Cancel is the one that gives it back without waiting out the deadline.
+                if (vm.loggingIn) {
+                    TextButton(onClick = vm::cancelSignIn, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
+                } else {
+                    // The emailed code is what gets past a wait, so it is offered right there.
+                    if (waiting) TextButton(onClick = { onOpen(SignInStep.EMAIL_CODE) }, modifier = Modifier.fillMaxWidth()) { Text(GET_SIGNIN_CODE) }
+                    OutlinedButton(
+                        onClick = vm::openSignup,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onBackground),
+                    ) { Text("Create account", style = MaterialTheme.typography.titleMedium) }
+                    TextButton(onClick = { onOpen(SignInStep.OTHER_WAYS) }, modifier = Modifier.fillMaxWidth()) { Text(OTHER_WAYS_TO_SIGN_IN) }
                 }
-            }) { Text(RESET_USE_LINK) }
-        }
-        RecoveryWaitingNotice(recoveryDevice, recoveryRevision, onContinue = { recoveryScreenOpen = true })
-        resetMsg?.let {
-            Text(
-                if (resetSent) it else retries.errorMessage(it, retryNow, "reset", "owner-reset"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-        // Keep real region selection and version access above the bottom reassurance.
-        AuthEnvironmentControls(vm)
-        // Reassurance footer (design).
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                Icons.Outlined.Lock,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(14.dp),
-            )
-            Text(
-                "Your records are encrypted in storage. Access for processing is controlled and audited.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            }
+            notice()
+            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            ServerLine(vm, onClick = { onOpen(SignInStep.SERVER) })
         }
     }
 }
 
+/** The step after a correct password on an account with a second factor. */
+@Composable
+private fun SecondFactorStep(vm: MainViewModel, passkeys: com.dossiermd.data.StepUpPasskeys) {
+    val retries = vm.authRetries
+    val challenge = vm.passkeyChallenge
+    // Passkey step: a correct password on an account whose only factor is a passkey.
+    // TWIN: web PasskeyFactorStep.tsx ↔ iOS App/AppRoot.swift LoginScreen.
+    val byPasskey = vm.twofaChallenge == null && challenge != null
+    var code by remember(vm.twofaChallenge) { mutableStateOf("") }
+    if (byPasskey) LaunchedEffect(challenge) { vm.completePasskeyFactor(passkeys) }
+    AuthStep(
+        "Confirm it's you",
+        onBack = vm::cancelTwofa,
+        systemBack = leaveApp(),
+        intro = if (byPasskey) "Confirm it's you with your passkey to finish signing in."
+        else "Enter the 6-digit code from your authenticator app (or a recovery code).",
+    ) {
+        // Read where it is drawn: a clock read outside this block can lag a new wait by a tick.
+        val retryNow = authRetryNow()
+        if (!byPasskey) com.dossiermd.ui.design.DossierTextField(value = code, label = "Authentication code", onChange = { code = it })
+        vm.loginError?.let { AuthRetryNotice(retries, vm.factorRetryAction, authErrorMessage(it), retryNow) }
+        AuthButton(
+            if (vm.loggingIn) "Verifying…" else retries.label(vm.factorRetryAction, if (byPasskey) "Use a passkey" else "Verify", retryNow),
+            enabled = !vm.loggingIn && (byPasskey || code.isNotBlank()) && retries.canRetry(vm.factorRetryAction, retryNow),
+        ) { if (byPasskey) vm.completePasskeyFactor(passkeys) else vm.verifyTwofa(code) }
+    }
+}
 
 /** Existing web recovery route, derived only from the selected fixed environment.
  *  TWIN: iOS Data/Environments.swift `ApiEnvironment.recoveryUrl`. */
@@ -697,6 +644,7 @@ private fun LoginField(
     contentType: ContentType? = null,
     imeAction: ImeAction = ImeAction.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     // Without a declared contentType a password manager can neither fill this field nor offer to
     // save what was typed into it — no email/password field in the app had one. The look
@@ -710,6 +658,7 @@ private fun LoginField(
         contentType = contentType,
         imeAction = imeAction,
         keyboardActions = keyboardActions,
+        trailing = trailing,
     )
 }
 

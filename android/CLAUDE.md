@@ -647,6 +647,12 @@ Code: `security/VaultCustody.kt`, `security/TnoCrypto.kt`, the sign-in block of
   interceptor refuses an email change that still carries the password. An account with a Secret Key is refused with
   `SECRET_KEY_UNAVAILABLE` (the app cannot ask for it yet). A new password-bearing request needs no
   registration: the interceptor reads the body.
+- **Sign-in** is `LoginScreen` in `ui/AuthScreens.kt`: one form that fits a phone, and one short
+  screen per other step (`ui/SignInSteps.kt`, all in the `AuthStep` frame: back arrow, title, one
+  main button). A new way in gets its own step, never another block on the form. All of it is drawn on
+  `SignInCover` (`ui/SignInCover.kt`): the homepage's deep green in both themes, as a colour scheme,
+  between the system bars. Use the theme's colours and `AuthButton` there, never the app's own. The
+  lock and "can't reach" screens keep the app's theme, inside `InsideSystemBars` (`ui/AppRoot.kt`).
 - **Sign-up** is `ui/SignUpScreen.kt` (twin: web `pages/RegisterPage.tsx`, iOS
   `Screens/SignUpScreen.swift`): the live `GET /auth/account-policy` (a closed server shows its
   `signup_closed_message` and nothing else), `repo.startSignup` (keys and recovery phrase made on

@@ -258,8 +258,9 @@ final class AuthMessagesTests: XCTestCase {
         let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("DossierMD")
         let root = try String(contentsOf: app.appendingPathComponent("App/AppRoot.swift"), encoding: .utf8)
-        for action in ["signin", "factor"] {
-            XCTAssertTrue(root.contains("AuthRetryNotice(state: vm.authRetries, action: \"\(action)\")"))
+        let steps = try String(contentsOf: app.appendingPathComponent("Screens/SignInSteps.swift"), encoding: .utf8)
+        for (screen, action) in [(root, "signin"), (steps, "factor")] {
+            XCTAssertTrue(screen.contains("AuthRetryNotice(state: vm.authRetries, action: \"\(action)\")"))
         }
         let notice = try String(contentsOf: app.appendingPathComponent("UI/AuthRetryState.swift"), encoding: .utf8)
         XCTAssertTrue(notice.contains(".accessibilityAddTraits(.updatesFrequently)"))

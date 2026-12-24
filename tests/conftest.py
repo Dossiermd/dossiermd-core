@@ -656,7 +656,7 @@ async def pg_client(configured_parser_client, memory_auth_policy):
     """ASGI client backed by a REAL Postgres (pg_trgm + native enums), for
     ``@pytest.mark.pg`` tests that exercise behaviour SQLite can't model. Opt-in: SKIPPED
     unless ``DM_TEST_DATABASE_URL`` (or ``DM_DATABASE_URL``) points at a Postgres already
-    migrated to head. In CI this runs inside the smoke job after ``alembic upgrade head``;
+    migrated to head. In CI the "Database tests" jobs (backend.yml) run it;
     locally it's a no-op unless you point it at a Postgres. Additive, unique-per-test data —
     no schema teardown (the schema is owned by migrations, not the test)."""
     url = os.environ.get("DM_TEST_DATABASE_URL") or os.environ.get("DM_DATABASE_URL", "")
