@@ -269,10 +269,12 @@
     color: hsl(var(--muted-foreground));
   }
   /* Selected navigation needs a solid, readable pair only in high-contrast mode. */
-  .high-contrast .nav-row.text-primary {
+  .high-contrast .nav-row.text-primary,
+  .high-contrast .nav-tab.text-primary {
     color: hsl(var(--accent-foreground));
   }
-  .high-contrast .nav-row[aria-current="page"] {
+  .high-contrast .nav-row[aria-current="page"],
+  .high-contrast .nav-tab[aria-current="page"] {
     background-color: hsl(var(--accent));
   }
 

@@ -349,6 +349,32 @@ it("scrolls the menu to the current page, a sub-page that opens its hub included
   }
 });
 
+it("scrolls only the first of two current rows, so a shortcut just clicked stays put", () => {
+  const scrolled: (string | null)[] = [];
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this.textContent); };
+  try {
+    const hubs = NAV_GROUPS.flatMap((g) => g.items).find((i) => i.to === "/hubs")!;
+    render(
+      <MemoryRouter initialEntries={["/hubs/h1"]}>
+        <nav>
+          <NavRow item={{ ...hubs, to: "/hubs/h1", label: "Migraine" }} count={0} collapsed={false} />
+          <NavRow item={hubs} count={0} collapsed={false} />
+        </nav>
+      </MemoryRouter>,
+    );
+    expect(scrolled).toEqual(["Migraine"]);
+  } finally {
+    Element.prototype.scrollIntoView = original;
+  }
+});
+
+it("opens Sharing and data for someone whose saved sections predate it", () => {
+  localStorage.setItem("mm-nav-open-groups", JSON.stringify(["Track", "Sharing", "Data"]));
+  renderShell();
+  expect(screen.getByRole("button", { name: "Sharing and data" }).getAttribute("aria-expanded")).toBe("true");
+});
+
 it.each([
   ["/settings", "Settings"], ["/settings#features", "More features"], ["/help", "Help center"],
 ])("footer marks only the current page at %s", (path, current) => {

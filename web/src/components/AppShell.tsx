@@ -77,7 +77,7 @@ import { BrandMark } from "@dossiermd/shared/brand/BrandMark";
 import { eeWeb } from "#extension/web";
 
 const COLLAPSE_KEY = "mm-nav-collapsed";
-const GROUPS_KEY = "mm-nav-open-groups";
+const GROUPS_KEY = "mm-nav-open-sections";
 const ALL_GROUP_TITLES = MENU_GROUPS.map((g) => g.title).filter((t): t is string => !!t);
 
 function readCollapsed(): boolean {
@@ -140,12 +140,15 @@ function navigationClick(onNavigate?: () => void) {
   };
 }
 
-/** Brings the current page's row into view, so a page low in the menu still shows as selected. */
+/** Brings the current page's row into view, so a page low in the menu still shows as selected.
+ *  A starred hub has two such rows (its shortcut and Condition hubs): the first one wins. */
 function KeepInView() {
   const mark = useRef<HTMLSpanElement>(null);
   useEffect(() => {
+    const row = mark.current?.parentElement;
+    if (row?.closest("nav")?.querySelector('[aria-current="page"]') !== row) return;
     // jsdom has no scrollIntoView.
-    mark.current?.parentElement?.scrollIntoView?.({ block: "nearest" });
+    row?.scrollIntoView?.({ block: "nearest" });
   }, []);
   return <span ref={mark} className="hidden" />;
 }
@@ -459,7 +462,7 @@ function NavFooter({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?:
             aria-current={active ? "page" : undefined}
             onClick={navigationClick(onNavigate)}
             className={cn(
-              "flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-1 rounded-xl text-xs transition-colors",
+              "nav-tab flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-1 rounded-xl text-xs transition-colors",
               !collapsed && "py-1.5",
               active
                 ? "bg-card font-semibold text-primary shadow-card dark:bg-primary/20 dark:shadow-none"
