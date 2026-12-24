@@ -58,7 +58,6 @@ import {
   withPendingTwofaMuk,
 } from "./vaultCustody";
 import outwardFixture from "../../../tests/fixtures/outward_sharing_v1.json";
-import tnoPinsJson from "../../../shared/tno-pins.json" with { type: "json" };
 import { commitPrivate, commitStandard } from "./keyCommitment";
 
 function u64be(n: number): Uint8Array {
@@ -1287,48 +1286,5 @@ describe("resealStaleRecoveryCopies", () => {
     });
     expect(resealed).toBe(0);
     expect(pub).not.toHaveBeenCalled();
-  });
-});
-
-describe("holdsPasswordNeverSentEvidence and hosted pin entries", () => {
-  const origin = "https://hosted.example.org";
-  const empty = {
-    issuer_ed25519_b64u: null,
-    recovery_xwing_sha256_hex: null,
-    issuer_ed25519_backup_b64u: [],
-    recovery_xwing_sha256_backup_hex: [],
-  };
-
-  beforeEach(() => localStorage.clear());
-
-  // Regression: a hosted origin with placeholder pins never falls back to the password-sending
-  // login. Counting only populated entries let a fresh browser on a hosted origin be downgraded
-  // to sending its password whenever the server claimed to be password-era.
-  it("counts a placeholder entry with no issuer key", async () => {
-    const { holdsPasswordNeverSentEvidence } = await import("./vaultCustody");
-    expect(
-      holdsPasswordNeverSentEvidence(origin, { "hosted.example.org": empty } as never),
-    ).toBe(true);
-  });
-
-  it("counts the shipped table's hosted origins whatever their pin values", async () => {
-    const { holdsPasswordNeverSentEvidence } = await import("./vaultCustody");
-    const shipped = Object.keys(tnoPinsJson.hosts);
-    expect(shipped.length).toBeGreaterThan(0);
-    for (const host of shipped) expect(holdsPasswordNeverSentEvidence(`https://${host}`)).toBe(true);
-  });
-
-  it("does not count an origin with no hosted entry and nothing stored", async () => {
-    const { holdsPasswordNeverSentEvidence } = await import("./vaultCustody");
-    expect(holdsPasswordNeverSentEvidence("https://health.example.org", {} as never)).toBe(false);
-  });
-
-  it("counts an entry that names an issuer key", async () => {
-    const { holdsPasswordNeverSentEvidence } = await import("./vaultCustody");
-    expect(
-      holdsPasswordNeverSentEvidence(origin, {
-        "hosted.example.org": { ...empty, issuer_ed25519_b64u: "AAAA" },
-      } as never),
-    ).toBe(true);
   });
 });

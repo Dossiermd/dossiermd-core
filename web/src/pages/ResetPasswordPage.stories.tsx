@@ -1,7 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react";
 import { expect, userEvent, within } from "storybook/test";
 import { withApp } from "../../.storybook/withApp";
-import { primeServerPasswordMode } from "@/lib/useServerPasswordMode";
 import { ResetPasswordPage } from "./ResetPasswordPage";
 
 // Pre-auth page: no signed-in user, no seeded data. withApp captures the `#token=` link (a
@@ -11,12 +10,7 @@ const meta = {
   title: "Pages/ResetPassword",
   component: ResetPasswordPage,
   parameters: { layout: "fullscreen" },
-  // The page reads the server's password mode before it offers a form; this is a server whose
-  // accounts still send theirs (the form below). The other mode is `EnterEmailFirst`.
-  decorators: [
-    (Story) => { primeServerPasswordMode(false); return <Story />; },
-    withApp(undefined, { user: null, route: "/reset#token=tok_1" }),
-  ],
+  decorators: [withApp(undefined, { user: null, route: "/reset#token=tok_1" })],
 } satisfies Meta<typeof ResetPasswordPage>;
 
 export default meta;
@@ -35,10 +29,9 @@ export const Interactive: Story = {
   },
 };
 
-// A server whose logins never send their password: the reset starts with the email and the new
-// password, both used in the browser, and then asks for the recovery phrase.
+// The reset starts with the email and the new password, both used in the browser, and then asks
+// for the recovery phrase.
 export const EnterEmailFirst: Story = {
-  decorators: [(Story) => { primeServerPasswordMode(true); return <Story />; }],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByLabelText("Email")).toBeVisible();

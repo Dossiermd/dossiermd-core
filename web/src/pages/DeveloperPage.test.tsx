@@ -1,5 +1,8 @@
 import { establishSession as saveTokens } from "@/lib/browserSession.apiTestSupport";
 import { vi } from "vitest";
+
+vi.mock("@/lib/opaqueAccount", async (original) =>
+  (await import("@/test/passwordProof")).withoutExchange(await original()));
 vi.unmock("@/lib/api");
 const policy = vi.hoisted(() => ({ allowed: true }));
 vi.mock("@/lib/featureFlags", () => ({ useOperatorFlag: () => () => policy.allowed }));
@@ -20,9 +23,7 @@ import type { Schemas } from "@/lib/schema";
 import { FORM_WRITE_TIMEOUT_MS, UNCONFIRMED_WRITE_MESSAGE } from "@/lib/writeOutcome";
 import { UnitContext } from "@/providers/UnitProvider";
 import { DeveloperPage } from "./DeveloperPage";
-import { passwordHashAccount } from "@/test/accountMode";
-// These suites describe a password-hash account: the form sends its password as before.
-beforeEach(() => { passwordHashAccount(); });
+import { proofOf } from "@/test/passwordProof";
 
 const minted: Schemas["ApiTokenOut"] = {
   id: "key-1", name: "Home dashboard", family_id: "family-1", scopes: ["measurements:read"],
@@ -87,7 +88,7 @@ it("after passkey_required, the next create runs the passkey ceremony and sends 
   fireEvent.click(screen.getByRole("button", { name: "Create key" }));
   await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
   expect(begin).toHaveBeenCalledWith({ purpose: "reauth", family_id: "family-1" });
-  expect(create.mock.calls[1][0]).toMatchObject({ current_password: "current-password", passkey_handle: "h3", passkey_assertion: { id: "cred" } });
+  expect(create.mock.calls[1][0]).toMatchObject({ current_password: "", ...proofOf("current-password"), passkey_handle: "h3", passkey_assertion: { id: "cred" } });
 });
 
 // A ceremony that cannot begin sent nothing, so the key is not "unconfirmed".
@@ -465,7 +466,7 @@ it("sends the unchanged password and trimmed authenticator or recovery code, the
   expect(await screen.findByText(minted.token!)).toBeTruthy();
   expect(create).toHaveBeenCalledExactlyOnceWith({
     name: "Home dashboard", family_id: "family-1", scopes: ["read"], read_only: true, expires_in: "90d",
-    current_password: " current-password ", totp_code: "abcd-1234",
+    current_password: "", ...proofOf(" current-password "), totp_code: "abcd-1234",
   });
   fireEvent.click(screen.getByRole("button", { name: "Done — I've saved it" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -484,7 +485,7 @@ it("omits the factor field and code when two-factor authentication is off", asyn
   expect(screen.queryByLabelText(factorLabel)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Create key" }));
   await screen.findByText(minted.token!);
-  expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ current_password: "current-password" }));
+  expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ current_password: "", ...proofOf("current-password") }));
   expect(create.mock.calls[0][0]).not.toHaveProperty("totp_code");
 });
 
@@ -630,7 +631,7 @@ it.each(["two-factor code is required", "invalid two-factor code"])("reveals the
   await waitFor(() => expect(screen.getByRole("button", { name: "Create key" })).toHaveProperty("disabled", false));
   fireEvent.click(screen.getByRole("button", { name: "Create key" }));
   await screen.findByText(minted.token!);
-  expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ current_password: "new-password", totp_code: "recovery-code" }));
+  expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ current_password: "", ...proofOf("new-password"), totp_code: "recovery-code" }));
 });
 
 it.each([
@@ -747,10 +748,10 @@ it("bounds PAT creation at the security-form deadline and sends no idempotency k
     status: 201, headers: { "content-type": "application/json" },
   }));
   vi.stubGlobal("fetch", fetch);
-  await api.createApiToken({ name: "Home dashboard", current_password: "current-password", scopes: ["read"], read_only: true, expires_in: "90d", totp_code: "123456" });
+  await api.createApiToken({ name: "Home dashboard", current_password: "", ...proofOf("current-password"), scopes: ["read"], read_only: true, expires_in: "90d", totp_code: "123456" });
   const [url, request] = fetch.mock.calls[0];
   expect(url).toMatch(/\/me\/api-tokens$/);
-  expect(JSON.parse(request.body)).toEqual(expect.objectContaining({ current_password: "current-password", totp_code: "123456" }));
+  expect(JSON.parse(request.body)).toEqual(expect.objectContaining({ current_password: "", ...proofOf("current-password"), totp_code: "123456" }));
   expect(new Headers(request.headers).has("Idempotency-Key")).toBe(false);
   expect(deadline).toHaveBeenCalledWith(FORM_WRITE_TIMEOUT_MS);
 });
@@ -831,7 +832,7 @@ describe("API-key creation wire contract", () => {
     expect(creates()).toHaveLength(1);
     expect(JSON.parse(creates()[0][1].body as string)).toEqual({
       name: "Weight script", family_id: "family-1", scopes: ["read"], read_only: true, expires_in: "90d",
-      current_password: " current password ", ...(enabled ? { totp_code: "RECOVERY-CODE" } : {}),
+      current_password: "", ...proofOf(" current password "), ...(enabled ? { totp_code: "RECOVERY-CODE" } : {}),
     });
     expect(screen.queryByLabelText("Current password")).toBeNull();
   });

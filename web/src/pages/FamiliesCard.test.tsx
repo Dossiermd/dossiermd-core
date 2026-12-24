@@ -9,9 +9,9 @@ import { AuthContext } from "@/providers/AuthProvider";
 import { UnitContext } from "@/providers/UnitProvider";
 import { LeaveFamilyResultProvider, MOVE_OUT_UNCONFIRMED } from "@/providers/LeaveFamilyResultProvider";
 import { FamiliesCard } from "./SettingsPage";
-import { passwordHashAccount } from "@/test/accountMode";
-// These suites describe a password-hash account: the form sends its password as before.
-beforeEach(() => { passwordHashAccount(); });
+
+vi.mock("@/lib/opaqueAccount", async (original) =>
+  (await import("@/test/passwordProof")).withoutExchange(await original()));
 
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");

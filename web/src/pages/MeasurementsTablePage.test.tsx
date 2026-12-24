@@ -17,6 +17,9 @@ import type { Measurement, SeriesSummary } from "@/lib/types";
 import { summaryForScope, SUMMARY_UNAVAILABLE, type SummaryState } from "@/lib/measurementSummary";
 import { resolvedBand, scopeFor, summaryCase } from "@/test/measurementSummaryFixtures";
 
+vi.mock("@/lib/opaqueAccount", async (original) =>
+  (await import("@/test/passwordProof")).withoutExchange(await original()));
+
 // The pill classifies a row's own canonical values against the DELIVERED server policy.
 const policyFor = (s: SeriesSummary): SummaryState => summaryForScope(s, scopeFor(s));
 const bpSummary = summaryCase("bp_components");
@@ -24,10 +27,6 @@ const glucoseSummary = summaryCase("complete");
 import { ActiveMemberProvider } from "@/providers/ActiveMemberProvider";
 import { AuthContext } from "@/providers/AuthProvider";
 import { UnitContext } from "@/providers/UnitProvider";
-import { passwordHashAccount } from "@/test/accountMode";
-import { beforeEach as beforeEachAccountMode } from "vitest";
-// These suites describe a password-hash account: the form sends its password as before.
-beforeEachAccountMode(() => { passwordHashAccount(); });
 
 const bp = (value: number, value2: number): Measurement =>
   ({

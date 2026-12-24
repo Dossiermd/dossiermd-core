@@ -15,7 +15,7 @@ import {
   pendingKeyChange,
   requestKeyChange,
 } from "@/lib/familyKeyChange";
-import { forgetAccountCredentialKind, PasswordProofRefusal } from "@/lib/opaqueAccount";
+import { forgetAccountNeedsSecretKey, PasswordProofRefusal } from "@/lib/opaqueAccount";
 import {
   b64uDecode,
   b64uEncode,
@@ -60,7 +60,7 @@ beforeEach(async () => {
     acceptance: { age_confirmed: true, terms_version: "1", privacy_version: "1", health_consent: true } as never,
   });
   await (pending as PendingOpaqueSignup).finish(MAILED_CODE);
-  forgetAccountCredentialKind();
+  forgetAccountNeedsSecretKey();
   const account = server.accounts.get(EMAIL)!;
   userId = account.user_id;
   familyId = [...server.families.keys()][0];
@@ -78,7 +78,7 @@ beforeEach(async () => {
 afterEach(async () => {
   forgetKeyChange();
   setServerKeyConfirmHandler(null);
-  forgetAccountCredentialKind();
+  forgetAccountNeedsSecretKey();
   await clearVaultCustody();
   await clearTokens();
   localStorage.clear();

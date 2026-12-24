@@ -18,7 +18,7 @@ import { WriteGate } from "@/components/WriteGate";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { NewPasswordField } from "@/components/NewPasswordField";
-import { PASSWORD_LENGTH_MESSAGE, reauthFactorMessage, RESET_HOLD_PROOF_REQUIRED } from "@/lib/authMessages";
+import { reauthFactorMessage, RESET_HOLD_PROOF_REQUIRED } from "@/lib/authMessages";
 import { ACCOUNT_KIND_UNREADABLE, changeOpaquePassword, checkRecoveryPhrase, newPasswordLengthError, opaqueEmailChangeFields, PasswordProofRefusal } from "@/lib/opaqueAccount";
 import { RecentAuthDialog } from "@/components/RecentAuthDialog";
 import { REAUTH_PASSKEY_NOTE, reauthErrorMessage, SecondFactorFields, useSecondFactor } from "@/components/ReauthFields";
@@ -149,11 +149,8 @@ export function PasswordCard() {
   const mutation = useMutation({
     onMutate: () => retry.record,
     mutationFn: async () => {
-      setPasswordError(undefined);
       // The change is an exchange in this browser (the keys are wrapped again here); neither
       // password leaves it.
-      const short = newPasswordLengthError(next);
-      if (short) { setPasswordError(short); throw new PasswordProofRefusal(short); }
       if (!email) throw new PasswordProofRefusal(ACCOUNT_KIND_UNREADABLE);
       // The exchange proves the password; the enrolled factor rides the finish.
       const code = owner.factorCode.trim();
@@ -175,7 +172,6 @@ export function PasswordCard() {
       passkeyReauth.learn(err);
       const ceremony = err instanceof ApiError ? reauthFactorMessage(err) : reauthErrorMessage(err);
       if (ceremony) { toast.error(ceremony); return; }
-      if (err instanceof PasswordProofRefusal && err.message === PASSWORD_LENGTH_MESSAGE) return;
       toast.error(
         outcomeUnknown(err)
           ? "We couldn't confirm the change. If you get signed out, sign in with your new password; otherwise try again."
@@ -194,7 +190,9 @@ export function PasswordCard() {
         onSubmit={(e) => {
           e.preventDefault();
           if (mutation.isPending || (owner.busy || !owner.ready && !retry.canRetry("password")) || next !== confirm) return;
-          mutation.mutate();
+          const short = newPasswordLengthError(next);
+          setPasswordError(short ?? undefined);
+          if (!short) mutation.mutate();
         }}
       >
         <Field label="Current password" htmlFor="cur-pw">

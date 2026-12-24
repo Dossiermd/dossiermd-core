@@ -18,9 +18,17 @@ import type { InvitationLookup, Me } from "@/lib/types";
 import { AuthContext } from "@/providers/AuthProvider";
 import { AcceptInvitePage } from "./AcceptInvitePage";
 import { dropCapability, landOn, TEST_HANDLE } from "@/test/capability";
-import { passwordEraServer, passwordNeverSentServer } from "@/test/accountMode";
 import { accountPolicy } from "@/components/AccountAcceptanceFields.fixtures";
-import vectors from "../../../tests/fixtures/password_policy_errors.json";
+import { PASSWORD_HINT, PASSWORD_LENGTH_MESSAGE } from "@/lib/authMessages";
+
+// A new login's ceremony, so the page can be driven without the exchange. By default it is the
+// real one: the tests at the end of this file run it against the in-test server half.
+const invite = vi.hoisted(() => ({ real: undefined as unknown, start: vi.fn(), finish: vi.fn() }));
+vi.mock("@/lib/opaqueAccount", async (original) => {
+  const actual = await original<typeof import("@/lib/opaqueAccount")>();
+  invite.real = actual.startOpaqueInvitation;
+  return { ...actual, startOpaqueInvitation: invite.start };
+});
 
 // A fixed country so the create/graduate submit is enabled whatever the test machine's locale.
 vi.mock("@/lib/countryGuess", () => ({ guessCountryCode: () => "GB" }));
@@ -42,10 +50,7 @@ const graduation: InvitationLookup = {
   kind: "graduation",
 };
 
-function mount(lookup: InvitationLookup, policyRequest = Promise.resolve(accountPolicy), lookupError?: Error, entry = "/accept-invite#token=t", initialUser: Me | null = null, newMode = false) {
-  // The password-era ceremony is what a server that is not in the new mode runs; the page reads
-  // the mode before it sends a credential. The new mode is covered at the end of this file.
-  if (newMode) passwordNeverSentServer(); else passwordEraServer();
+function mount(lookup: InvitationLookup, policyRequest = Promise.resolve(accountPolicy), lookupError?: Error, entry = "/accept-invite#token=t", initialUser: Me | null = null) {
   vi.spyOn(api, "accountPolicy").mockReturnValue(policyRequest);
   vi.spyOn(api, "lookupInvitation").mockResolvedValue(lookup);
   if (lookupError) vi.mocked(api.lookupInvitation).mockRejectedValueOnce(lookupError);
@@ -127,8 +132,7 @@ it.each(["create", "graduate", "login", "factor", "accept"])("holds the denied i
     existing ? { email: data.email, units: [] } as never : null);
   const error = new ApiError(429, "raw limit");
   let denied;
-  if (action === "create") denied = vi.spyOn(api, "registerAndAccept").mockRejectedValue(error);
-  else if (action === "graduate") denied = vi.spyOn(api, "registerAndGraduate").mockRejectedValue(error);
+  if (action === "create" || action === "graduate") denied = invite.start.mockRejectedValue(error);
   else if (action === "login") denied = auth.login.mockRejectedValue(error);
   else if (action === "factor") {
     auth.login.mockResolvedValue("challenge" as never);
@@ -161,17 +165,24 @@ afterEach(async () => {
 const sent = { status: "verification_sent" as const, challenge_id: "11111111-1111-4111-8111-111111111111" };
 const accepted = { kind: "accepted", ...browserAccess(1, "access") } as const;
 const graduated = { ...accepted, kind: "graduated" as const, recovery_code: "one time recovery phrase", recovery_message: "Save your recovery phrase" };
+const FINISH_ELSEWHERE = /Finish this in the browser tab where you started/;
 const UNAVAILABLE = "This invitation is no longer available. Ask the person who invited you for a new link.";
 const LOST = "Your account may have been created. Sign in to check, then create a new recovery phrase in Settings → Open security settings → Recovery phrase → Reissue recovery phrase.";
 
-beforeEach(() => { localStorage.clear(); });
+const ceremony = (challengeId = sent.challenge_id) => ({ challengeId, finish: invite.finish, discard: vi.fn() });
 
-async function startCreate(graduate = false) {
+beforeEach(() => {
+  localStorage.clear();
+  invite.start.mockReset().mockImplementation(invite.real as never);
+  invite.finish.mockReset();
+});
+
+async function startCreate() {
   fireEvent.change(await screen.findByLabelText("Password"), { target: { value: "recipient chooses this password" } });
   await acceptAccountPolicy();
   await userEvent.click(screen.getByRole("button", { name: "Continue" }));
   await screen.findByLabelText("6-digit code");
-  expect(graduate ? api.registerAndGraduate : api.registerAndAccept).toHaveBeenCalledTimes(1);
+  expect(invite.start).toHaveBeenCalledTimes(1);
 }
 async function confirmCode() {
   fireEvent.change(await screen.findByLabelText("6-digit code"), { target: { value: "123 456" } });
@@ -183,31 +194,23 @@ async function signIn() {
   await userEvent.click(screen.getByRole("button", { name: "Continue" }));
 }
 
-it.each([join, graduation])("retains the $kind invitation on an inline password refusal at start", async (lookup) => {
-  const method = lookup.kind === "graduation" ? "registerAndGraduate" : "registerAndAccept";
-  const message = vectors.cases[0].expected!.message;
-  const call = vi.spyOn(api, method).mockRejectedValue(new ApiError(422, message, { code: "password_contains_context", field: "password" }, true));
-  const verify = vi.spyOn(api, "verifyInvitation");
+it.each([join, graduation])("retains the $kind invitation when the password is too short to accept", async (lookup) => {
   mount(lookup);
   const password = await screen.findByLabelText("Password");
-  expect(document.getElementById(password.getAttribute("aria-describedby") ?? "")?.textContent).toBe(vectors.hint);
+  expect(document.getElementById(password.getAttribute("aria-describedby") ?? "")?.textContent).toBe(PASSWORD_HINT);
   expect(password.hasAttribute("minLength")).toBe(false);
   fireEvent.change(password, { target: { value: "short" } });
   await acceptAccountPolicy();
   const submit = screen.getByRole("button", { name: "Continue" });
   await userEvent.click(submit);
-  expect((await screen.findByRole("alert")).textContent).toBe(message);
+  expect((await screen.findByRole("alert")).textContent).toBe(PASSWORD_LENGTH_MESSAGE);
   expect(document.activeElement).toBe(password);
-  expect(document.getElementById(password.getAttribute("aria-describedby") ?? "")?.textContent).toBe(message);
+  expect(document.getElementById(password.getAttribute("aria-describedby") ?? "")?.textContent).toBe(PASSWORD_LENGTH_MESSAGE);
   expect(password).toHaveProperty("value", "short");
   expect(screen.getByLabelText("Name")).toHaveProperty("value", lookup.invited_name);
   expect(screen.getByLabelText("Country")).toHaveProperty("value", "United Kingdom");
   for (const checkbox of screen.getAllByRole("checkbox")) expect(checkbox).toHaveProperty("checked", true);
-  await userEvent.click(submit);
-  expect(call).toHaveBeenCalledTimes(2);
-  expect(call).toHaveBeenLastCalledWith(TEST_HANDLE, expect.objectContaining({ password: "short", country: "GB" }));
-  expect(call.mock.calls[1][1]).not.toHaveProperty("token");
-  expect(verify).not.toHaveBeenCalled();
+  expect(invite.start).not.toHaveBeenCalled();
   expect(localStorage.getItem("mm-tokens")).toBeNull();
 });
 
@@ -217,93 +220,28 @@ it("keeps existing-account invite login free of new-password guidance", async ()
   const password = screen.getByLabelText("Password");
   expect(password.getAttribute("autocomplete")).toBe("current-password");
   expect(password.hasAttribute("minLength")).toBe(false);
-  expect(screen.queryByText(vectors.hint)).toBeNull();
-});
-
-it.each([join, graduation].map(lookup => ({ lookup, link: false })))(
-  "returns $lookup.kind proof (link=$link) to the password field after a policy refusal", async ({ lookup, link }) => {
-    const method = lookup.kind === "graduation" ? "registerAndGraduate" : "registerAndAccept";
-    const start = vi.spyOn(api, method).mockResolvedValue(sent);
-    const message = vectors.cases[0].expected!.message;
-    const verify = vi.spyOn(api, "verifyInvitation").mockRejectedValue(new ApiError(422, message, { code: "password_too_common", field: "password" }, true));
-    mount(lookup, undefined, undefined, link ? `/accept-invite#token=mailed-proof&challenge_id=${sent.challenge_id}` : undefined);
-    if (link) {
-      fireEvent.change(await screen.findByLabelText("Password"), { target: { value: "recipient chooses this password" } });
-      await userEvent.click(screen.getByRole("button", { name: "Confirm and continue" }));
-    } else {
-      await startCreate(lookup.kind === "graduation");
-      await confirmCode();
-    }
-    expect((await screen.findByRole("alert")).textContent).toBe(message);
-    const password = screen.getByLabelText("Password");
-    expect(document.activeElement).toBe(password);
-    expect(password).toHaveProperty("value", "recipient chooses this password");
-    expect(screen.queryByLabelText("6-digit code")).toBeNull();
-    await screen.findByText("Choose a different password, then start again to get a new code.");
-    expect(localStorage.getItem("mm-tokens")).toBeNull();
-    fireEvent.change(password, { target: { value: "independent replacement phrase" } });
-    for (const checkbox of screen.getAllByRole("checkbox")) {
-      if (!(checkbox as HTMLInputElement).checked) await userEvent.click(checkbox);
-    }
-    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
-    await screen.findByLabelText("6-digit code");
-    expect(start).toHaveBeenLastCalledWith(TEST_HANDLE, expect.objectContaining({ password: "independent replacement phrase" }));
-    expect(verify).toHaveBeenCalledTimes(1);
-  },
-);
-
-it.each([join, graduation])("keeps a $kind proof link's policy refusal in place: no restart, no Start again", async (lookup) => {
-  // A proof link carries no offer, so a refused ceremony password cannot start a new one.
-  const restart = vi.spyOn(api, lookup.kind === "graduation" ? "registerAndGraduate" : "registerAndAccept");
-  const message = vectors.cases[0].expected!.message;
-  const verify = vi.spyOn(api, "verifyInvitation").mockRejectedValue(new ApiError(422, message, { code: "password_too_common", field: "password" }, true));
-  mount(lookup, undefined, undefined, `/accept-invite#token=mailed-proof&challenge_id=${sent.challenge_id}`);
-  fireEvent.change(await screen.findByLabelText("Password"), { target: { value: "recipient chooses this password" } });
-  await userEvent.click(screen.getByRole("button", { name: "Confirm and continue" }));
-  expect((await screen.findByRole("alert")).textContent).toBe(message);
-  expect(verify).toHaveBeenCalledExactlyOnceWith(TEST_HANDLE, { challenge_id: sent.challenge_id, password: "recipient chooses this password" });
-  expect(restart).not.toHaveBeenCalled();
-  expect(screen.queryByRole("button", { name: "Start again" })).toBeNull();
-  expect(screen.getByText("To start again, open the invitation email again.")).toBeTruthy();
-  expect(screen.queryByLabelText("6-digit code")).toBeNull();
-});
-
-it.each([join, graduation])("returns $kind resend policy refusals to the retained password editor", async (lookup) => {
-  const method = lookup.kind === "graduation" ? "registerAndGraduate" : "registerAndAccept";
-  const message = vectors.cases[0].expected!.message;
-  const start = vi.spyOn(api, method).mockResolvedValueOnce(sent)
-    .mockRejectedValue(new ApiError(422, message, { code: "password_contains_context", field: "password" }, true));
-  mount(lookup);
-  await startCreate(lookup.kind === "graduation");
-  await userEvent.click(screen.getByRole("button", { name: "Didn't get it? Resend" }));
-  expect((await screen.findByRole("alert")).textContent).toBe(message);
-  expect(screen.getByLabelText("Password")).toHaveProperty("value", "recipient chooses this password");
-  expect(document.activeElement).toBe(screen.getByLabelText("Password"));
-  expect(screen.queryByLabelText("6-digit code")).toBeNull();
-  expect(screen.getByText("Choose a different password, then start again to get a new code.")).toBeTruthy();
-  expect(start).toHaveBeenCalledTimes(2);
-  expect(localStorage.getItem("mm-tokens")).toBeNull();
+  expect(screen.queryByText(PASSWORD_HINT)).toBeNull();
 });
 
 it("shows the code step before it saves a session or reveals a phrase", async () => {
-  vi.spyOn(api, "registerAndGraduate").mockResolvedValue(sent);
-  const verify = vi.spyOn(api, "verifyInvitation").mockResolvedValue(graduated);
+  invite.start.mockResolvedValue(ceremony());
+  const verify = invite.finish.mockResolvedValue(graduated);
   mount(graduation);
-  await startCreate(true);
+  await startCreate();
   expect(verify).not.toHaveBeenCalled();
   expect(localStorage.getItem("mm-tokens")).toBeNull();
   expect(screen.queryByText("Save your recovery phrase")).toBeNull();
   await confirmCode();
   await screen.findByText("Save your recovery phrase");
-  expect(verify).toHaveBeenCalledExactlyOnceWith(TEST_HANDLE, { challenge_id: sent.challenge_id, password: "recipient chooses this password", code: "123456" });
+  expect(verify).toHaveBeenCalledExactlyOnceWith("123456");
   expect(screen.getByText("recovery", { selector: "li span.font-medium" })).toBeTruthy();
   expect(localStorage.getItem("mm-tokens") ?? "").not.toContain("recipient");
   expect(localStorage.getItem("mm-tokens") ?? "").not.toContain("recovery phrase");
 });
 
 it("creates a join only after proof and uses the membership's actual pending role", async () => {
-  vi.spyOn(api, "registerAndAccept").mockResolvedValue(sent);
-  vi.spyOn(api, "verifyInvitation").mockResolvedValue(accepted);
+  invite.start.mockResolvedValue(ceremony());
+  invite.finish.mockResolvedValue(accepted);
   mount({ ...join, role: "owner" });
   vi.mocked(api.me).mockResolvedValue({ email: join.email, email_status: "verified", units: [{ id: join.family_id, role: "viewer", pending_role: "admin" }] } as never);
   await startCreate();
@@ -313,26 +251,13 @@ it("creates a join only after proof and uses the membership's actual pending rol
 });
 
 it.each(["member", "owner"])("preserves the completed join if profile read fails (%s)", async (role) => {
-  vi.spyOn(api, "registerAndAccept").mockResolvedValue(sent);
-  vi.spyOn(api, "verifyInvitation").mockResolvedValue(accepted);
+  invite.start.mockResolvedValue(ceremony());
+  invite.finish.mockResolvedValue(accepted);
   mount({ ...join, role } as InvitationLookup);
   vi.mocked(api.me).mockRejectedValue(new NetworkError());
   await startCreate(); await confirmCode();
   await screen.findByText(role === "owner" ? "Role waiting for confirmation" : "Family records");
-  expect(api.verifyInvitation).toHaveBeenCalledTimes(1);
-});
-
-it("requires a password and an explicit click for a cross-device fragment; GET never verifies", async () => {
-  const verify = vi.spyOn(api, "verifyInvitation").mockResolvedValue(graduated);
-  mount(graduation, undefined, undefined, `/accept-invite#token=mailed-proof&challenge_id=${sent.challenge_id}`);
-  expect(await screen.findByText("Enter the password you chose when you started this invitation.")).toBeTruthy();
-  expect(verify).not.toHaveBeenCalled();
-  expect(screen.getByRole("button", { name: "Confirm and continue" })).toHaveProperty("disabled", true);
-  fireEvent.change(screen.getByLabelText("Password"), { target: { value: "original password" } });
-  await userEvent.click(screen.getByRole("button", { name: "Confirm and continue" }));
-  await screen.findByText("Save your recovery phrase");
-  // The proof link opened as a proof handle: no raw offer or proof in the body.
-  expect(verify).toHaveBeenCalledExactlyOnceWith(TEST_HANDLE, { challenge_id: sent.challenge_id, password: "original password" });
+  expect(invite.finish).toHaveBeenCalledTimes(1);
 });
 
 it.each([
@@ -341,8 +266,8 @@ it.each([
   "/accept-invite#invite_token=o-sentinel&challenge_id=11111111-1111-4111-8111-111111111111&proof_token=p-sentinel&mode=create",
   "/accept-invite#token=o-sentinel&challenge_id=11111111-1111-4111-8111-111111111111&proof_token=p-sentinel",
 ])("refuses the retired invitation link %s without opening or previewing it", async (entry) => {
-  const start = vi.spyOn(api, "registerAndAccept");
-  const verify = vi.spyOn(api, "verifyInvitation");
+  const start = invite.start;
+  const verify = invite.finish;
   mount(join, undefined, undefined, entry);
   expect(await screen.findByText("This link format has expired. Ask for a new link.")).toBeTruthy();
   expect(screen.getByText("Ask the person who sent it to send you a new link.")).toBeTruthy();
@@ -354,7 +279,7 @@ it.each([
 });
 
 it("lets an already-signed-in account explicitly confirm a mailed existing-account proof", async () => {
-  const verify = vi.spyOn(api, "verifyInvitation");
+  const verify = invite.finish;
   const accept = vi.spyOn(api, "acceptInvitation").mockResolvedValue({ role: "member" } as never);
   mount(join, undefined, undefined, `/accept-invite#token=mailed-proof&challenge_id=${sent.challenge_id}`, { email: join.email, units: [] } as never);
   await screen.findByText("Confirm your email to accept this invitation.");
@@ -368,10 +293,10 @@ it("lets an already-signed-in account explicitly confirm a mailed existing-accou
 it("accepts a mailed proof link with its handle after normal sign-in, starting no new ceremony", async () => {
   const start = vi.spyOn(api, "startInvitationAccept");
   const accept = vi.spyOn(api, "acceptInvitation").mockResolvedValue({ role: "member" } as never);
-  const verify = vi.spyOn(api, "verifyInvitation");
+  const verify = invite.finish;
   // The new proof-only mail: the proof token plus nonauthoritative challenge/mode hints.
   const auth = mount(join, undefined, undefined, `/accept-invite#token=proof-sentinel&challenge_id=${sent.challenge_id}`);
-  await screen.findByText("Enter the password you chose when you started this invitation.");
+  await screen.findByText(FINISH_ELSEWHERE);
   await signIn();
   expect(auth.login).toHaveBeenCalledExactlyOnceWith(join.email, "existing password");
   expect(start).not.toHaveBeenCalled();
@@ -418,8 +343,8 @@ it("requires fresh inbox proof even for a signed-in verified account", async () 
 });
 
 it("a proved existing account returns to normal sign-in and still proves a fresh challenge", async () => {
-  vi.spyOn(api, "registerAndAccept").mockResolvedValue(sent);
-  vi.spyOn(api, "verifyInvitation").mockRejectedValue(new ApiError(409, "x", { code: "sign_in_required", message: "You already have an account. Sign in to accept this invitation." }));
+  invite.start.mockResolvedValue(ceremony());
+  invite.finish.mockRejectedValue(new ApiError(409, "x", { code: "sign_in_required", message: "You already have an account. Sign in to accept this invitation." }));
   vi.spyOn(api, "startInvitationAccept").mockResolvedValue(sent);
   const auth = mount(join);
   await startCreate(); await confirmCode();
@@ -434,8 +359,8 @@ it("a proved existing account returns to normal sign-in and still proves a fresh
 });
 
 it.each(["wrong", "expired", "consumed"])("shows the same bounded error for %s proof", async () => {
-  vi.spyOn(api, "registerAndAccept").mockResolvedValue(sent);
-  vi.spyOn(api, "verifyInvitation").mockRejectedValue(new ApiError(400, "x", { code: "code_invalid" }));
+  invite.start.mockResolvedValue(ceremony());
+  invite.finish.mockRejectedValue(new ApiError(400, "x", { code: "code_invalid" }));
   mount(join); await startCreate(); await confirmCode();
   await screen.findByText("That code is wrong or has expired.");
   expect(screen.getByText("Codes expire after 30 minutes. Request a new code if yours has expired.")).toBeTruthy();
@@ -443,14 +368,13 @@ it.each(["wrong", "expired", "consumed"])("shows the same bounded error for %s p
 });
 
 it.each([
-  [400, "password_mismatch", "That password doesn't match this invitation. Check it, or start again to get a new code."],
   [400, "invitation_unavailable", UNAVAILABLE],
   [413, "invitation_record_too_large", "This record is too large to hand over in one step. Ask the person who invited you for help."],
   [409, "person_reserved", PERSON_RESERVED_COPY],
 ])("preserves the terminal %s/%s refusal after mail", async (status, code, message) => {
-  vi.spyOn(api, "registerAndGraduate").mockResolvedValue(sent);
-  vi.spyOn(api, "verifyInvitation").mockRejectedValue(new ApiError(status, message, { code, message }));
-  mount(graduation); await startCreate(true); await confirmCode();
+  invite.start.mockResolvedValue(ceremony());
+  invite.finish.mockRejectedValue(new ApiError(status, message, { code, message }));
+  mount(graduation); await startCreate(); await confirmCode();
   await screen.findByText(message);
   expect(localStorage.getItem("mm-tokens")).toBeNull();
 });
@@ -462,14 +386,16 @@ it("shows the invited email read-only and explains how to correct a typo", async
 });
 
 it("resend rotates the challenge and reconnect never repeats verification", async () => {
-  vi.spyOn(api, "registerAndAccept").mockResolvedValueOnce(sent).mockResolvedValue({ ...sent, challenge_id: "newest-challenge" });
-  const verify = vi.spyOn(api, "verifyInvitation").mockRejectedValue(new ApiError(400, "x", { code: "code_invalid" }));
+  const older = vi.fn();
+  invite.start.mockResolvedValueOnce({ ...ceremony(), finish: older }).mockResolvedValue(ceremony("newest-challenge"));
+  const verify = invite.finish.mockRejectedValue(new ApiError(400, "x", { code: "code_invalid" }));
   const { qc } = mount(join); await startCreate();
   await userEvent.click(screen.getByRole("button", { name: "Didn't get it? Resend" }));
   await screen.findByText("Check your inbox and use the newest code you've received. Delivery may be delayed or limited.");
   expect(screen.getByRole("button", { name: "Didn't get it? Resend" })).toHaveProperty("disabled", true);
   await confirmCode(); await screen.findByText("That code is wrong or has expired.");
-  expect(verify).toHaveBeenCalledExactlyOnceWith(TEST_HANDLE, { challenge_id: "newest-challenge", password: "recipient chooses this password", code: "123456" });
+  expect(verify).toHaveBeenCalledExactlyOnceWith("123456");
+  expect(older).not.toHaveBeenCalled();
   await act(async () => { onlineManager.setOnline(false); onlineManager.setOnline(true); await qc.invalidateQueries(); });
   expect(verify).toHaveBeenCalledTimes(1);
   expect(api.lookupInvitation).toHaveBeenCalledTimes(1);
@@ -488,13 +414,13 @@ const MAY_JOINED = "You may already have joined. Sign in to check.";
 const HANDOVER_ACCOUNT = "This email address already has an account, so it can't receive a handover. Ask the person who invited you to send the handover to a different email address.";
 
 it("never offers graduation sign-in and explains an already-registered handover address", async () => {
-  vi.spyOn(api, "registerAndGraduate").mockResolvedValue(sent);
-  vi.spyOn(api, "verifyInvitation").mockRejectedValue(new ApiError(409, "x", { code: "sign_in_required", message: HANDOVER_ACCOUNT }, true));
+  invite.start.mockResolvedValue(ceremony());
+  invite.finish.mockRejectedValue(new ApiError(409, "x", { code: "sign_in_required", message: HANDOVER_ACCOUNT }, true));
   const start = vi.spyOn(api, "startInvitationAccept");
   const auth = mount(graduation);
   await screen.findByLabelText("Password");
   expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
-  await startCreate(true); await confirmCode();
+  await startCreate(); await confirmCode();
   await screen.findByText(HANDOVER_ACCOUNT);
   expect(screen.queryByLabelText("6-digit code")).toBeNull();
   expect(screen.queryByLabelText("Password")).toBeNull();
@@ -504,10 +430,10 @@ it("never offers graduation sign-in and explains an already-registered handover 
 });
 
 it.each([false, true])("preserves proof and password after a JSON 503 (graduation=%s)", async (graduate) => {
-  vi.spyOn(api, graduate ? "registerAndGraduate" : "registerAndAccept").mockResolvedValue(sent);
-  const verify = vi.spyOn(api, "verifyInvitation").mockRejectedValueOnce(new ApiError(503, "Please try later.", { code: "resource_busy", message: "Please try later." }, true))
+  invite.start.mockResolvedValue(ceremony());
+  const verify = invite.finish.mockRejectedValueOnce(new ApiError(503, "Please try later.", { code: "resource_busy", message: "Please try later." }, true))
     .mockResolvedValue(graduate ? graduated : accepted);
-  mount(graduate ? graduation : join); await startCreate(graduate); await confirmCode();
+  mount(graduate ? graduation : join); await startCreate(); await confirmCode();
   await screen.findByText("Please try later.");
   expect(screen.queryByText(LOST)).toBeNull();
   await confirmCode();
@@ -516,9 +442,9 @@ it.each([false, true])("preserves proof and password after a JSON 503 (graduatio
 });
 
 it.each([false, true])("retries an unknown outcome safely and succeeds (graduation=%s)", async (graduate) => {
-  vi.spyOn(api, graduate ? "registerAndGraduate" : "registerAndAccept").mockResolvedValue(sent);
-  const verify = vi.spyOn(api, "verifyInvitation").mockRejectedValueOnce(new NetworkError()).mockResolvedValue(graduate ? graduated : accepted);
-  mount(graduate ? graduation : join); await startCreate(graduate); await confirmCode();
+  invite.start.mockResolvedValue(ceremony());
+  const verify = invite.finish.mockRejectedValueOnce(new NetworkError()).mockResolvedValue(graduate ? graduated : accepted);
+  mount(graduate ? graduation : join); await startCreate(); await confirmCode();
   await screen.findByText(UNKNOWN);
   expect(screen.getByLabelText("6-digit code")).toBeTruthy();
   await confirmCode();
@@ -527,10 +453,10 @@ it.each([false, true])("retries an unknown outcome safely and succeeds (graduati
 });
 
 it.each([false, true])("recognizes spent invitation only after an unknown attempt (graduation=%s)", async (graduate) => {
-  vi.spyOn(api, graduate ? "registerAndGraduate" : "registerAndAccept").mockResolvedValue(sent);
-  const verify = vi.spyOn(api, "verifyInvitation").mockRejectedValueOnce(new NetworkError())
+  invite.start.mockResolvedValue(ceremony());
+  const verify = invite.finish.mockRejectedValueOnce(new NetworkError())
     .mockRejectedValue(new ApiError(400, UNAVAILABLE, { code: "invitation_unavailable", message: UNAVAILABLE }, true));
-  mount(graduate ? graduation : join); await startCreate(graduate); await confirmCode();
+  mount(graduate ? graduation : join); await startCreate(); await confirmCode();
   await screen.findByText(UNKNOWN); await confirmCode();
   await screen.findByText(graduate ? LOST : MAY_JOINED);
   expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe("/login");
@@ -538,18 +464,18 @@ it.each([false, true])("recognizes spent invitation only after an unknown attemp
 });
 
 it.each([false, true])("treats a non-JSON 5xx as unknown (graduation=%s)", async (graduate) => {
-  vi.spyOn(api, graduate ? "registerAndGraduate" : "registerAndAccept").mockResolvedValue(sent);
-  vi.spyOn(api, "verifyInvitation").mockRejectedValue(new ApiError(502, "Bad gateway"));
-  mount(graduate ? graduation : join); await startCreate(graduate); await confirmCode();
+  invite.start.mockResolvedValue(ceremony());
+  invite.finish.mockRejectedValue(new ApiError(502, "Bad gateway"));
+  mount(graduate ? graduation : join); await startCreate(); await confirmCode();
   await screen.findByText(UNKNOWN);
   expect(screen.getByLabelText("6-digit code")).toBeTruthy();
 });
 
 it.each([false, true])("does not label a JSON refusal then spent invite as unknown success (graduation=%s)", async (graduate) => {
-  vi.spyOn(api, graduate ? "registerAndGraduate" : "registerAndAccept").mockResolvedValue(sent);
-  vi.spyOn(api, "verifyInvitation").mockRejectedValueOnce(new ApiError(503, "Please try later.", { message: "Please try later." }, true))
+  invite.start.mockResolvedValue(ceremony());
+  invite.finish.mockRejectedValueOnce(new ApiError(503, "Please try later.", { message: "Please try later." }, true))
     .mockRejectedValue(new ApiError(400, UNAVAILABLE, { code: "invitation_unavailable", message: UNAVAILABLE }, true));
-  mount(graduate ? graduation : join); await startCreate(graduate); await confirmCode();
+  mount(graduate ? graduation : join); await startCreate(); await confirmCode();
   await screen.findByText("Please try later."); await confirmCode(); await screen.findByText(UNAVAILABLE);
   expect(screen.queryByText(graduate ? LOST : MAY_JOINED)).toBeNull();
 });
@@ -603,18 +529,6 @@ it("restores a failed initial lookup on reconnect", async () => {
   expect(api.lookupInvitation).toHaveBeenCalledTimes(2);
 });
 
-it("requires the ceremony password on a graduate's mailed link even with another active login", async () => {
-  const accept = vi.spyOn(api, "acceptInvitation");
-  const verify = vi.spyOn(api, "verifyInvitation").mockResolvedValue(graduated);
-  mount(graduation, undefined, undefined, `/accept-invite#token=mailed-proof&challenge_id=${sent.challenge_id}`, { email: "sender@example.com", units: [] } as never);
-  await screen.findByText("Enter the password you chose when you started this invitation.");
-  fireEvent.change(screen.getByLabelText("Password"), { target: { value: "recipient password" } });
-  await userEvent.click(screen.getByRole("button", { name: "Confirm and continue" }));
-  await screen.findByText("Save your recovery phrase");
-  expect(accept).not.toHaveBeenCalled();
-  expect(verify).toHaveBeenCalledExactlyOnceWith(TEST_HANDLE, { challenge_id: sent.challenge_id, password: "recipient password" });
-});
-
 it("clears existing-account proof when the auth context ends the session", async () => {
   vi.spyOn(api, "startInvitationAccept").mockResolvedValue(sent);
   const accept = vi.spyOn(api, "acceptInvitation");
@@ -640,36 +554,21 @@ it.each(["invalid challenge", "challenge expired, sign in again", "challenge alr
   expect(start).not.toHaveBeenCalled();
 });
 
-it("tells a cross-device recipient who forgot the bound password to reopen the invitation", async () => {
-  vi.spyOn(api, "verifyInvitation").mockRejectedValue(new ApiError(400, "x", {
-    code: "password_mismatch", message: "That password doesn't match this invitation. Check it, or start again to get a new code.",
-  }));
-  const restart = vi.spyOn(api, "registerAndGraduate").mockResolvedValue(sent);
-  mount(graduation, undefined, undefined, `/accept-invite#token=mailed-proof&challenge_id=${sent.challenge_id}`);
-  fireEvent.change(await screen.findByLabelText("Password"), { target: { value: "forgotten password" } });
-  await userEvent.click(screen.getByRole("button", { name: "Confirm and continue" }));
-  await screen.findByText("That password doesn't match this invitation. Check it, or start again to get a new code.");
-  // The proof link carries no offer, so no new ceremony can start from it.
-  expect(screen.queryByRole("button", { name: "Start again" })).toBeNull();
-  expect(screen.getByText("To start again, open the invitation email again.")).toBeTruthy();
-  expect(restart).not.toHaveBeenCalled();
-});
-
-
-it("uses a create-mode mailed link for anonymous verification even with the matching login", async () => {
+it.each([
+  [graduation, "", "sender@example.com"],
+  [join, "&mode=create", join.email!],
+])("sends a new login's mailed link back to the tab that started it, whoever is signed in", async (lookup, mode, email) => {
   const accept = vi.spyOn(api, "acceptInvitation");
-  const verify = vi.spyOn(api, "verifyInvitation").mockRejectedValue(new ApiError(409, "x", { code: "sign_in_required" }, true));
-  mount(join, undefined, undefined, `/accept-invite#token=mailed-proof&challenge_id=${sent.challenge_id}&mode=create`, { email: join.email, units: [] } as never);
-  fireEvent.change(await screen.findByLabelText("Password"), { target: { value: "ceremony password" } });
-  await userEvent.click(screen.getByRole("button", { name: "Confirm and continue" }));
-  await screen.findByText("You already have an account. Sign in to accept this invitation.");
+  mount(lookup, undefined, undefined, `/accept-invite#token=mailed-proof&challenge_id=${sent.challenge_id}${mode}`, { email, units: [] } as never);
+  expect(await screen.findByText(FINISH_ELSEWHERE)).toBeTruthy();
+  expect(screen.queryByLabelText("Password")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Confirm and continue" })).toBeNull();
   expect(accept).not.toHaveBeenCalled();
-  expect(verify).toHaveBeenCalledExactlyOnceWith(TEST_HANDLE, { challenge_id: sent.challenge_id, password: "ceremony password" });
 });
 
 it("asks a signed-out existing-mode link recipient to sign in, then accepts with the mailed proof", async () => {
   const accept = vi.spyOn(api, "acceptInvitation").mockResolvedValue({ role: "member" } as never);
-  const verify = vi.spyOn(api, "verifyInvitation");
+  const verify = invite.finish;
   const start = vi.spyOn(api, "startInvitationAccept");
   const auth = mount(join, undefined, undefined, `/accept-invite#token=mailed-proof&challenge_id=${sent.challenge_id}&mode=existing`);
   await screen.findByText("Sign in to the account that requested this code before you confirm.");
@@ -687,15 +586,10 @@ it("asks a signed-out existing-mode link recipient to sign in, then accepts with
   expect(verify).not.toHaveBeenCalled();
 });
 
-
-it.each([false, true])("keeps invitation proof and enforces confirmation retry (link=%s)", async (link) => {
-  vi.spyOn(api, "registerAndAccept").mockResolvedValue(sent);
-  const verify = vi.spyOn(api, "verifyInvitation").mockRejectedValue(new ApiError(429, "raw", undefined, true, undefined, 7));
-  if (link) {
-    mount(join, Promise.resolve(accountPolicy), undefined, `/accept-invite#token=secret&challenge_id=${sent.challenge_id}&mode=create`);
-    fireEvent.change(await screen.findByLabelText("Password"), { target: { value: "saved ceremony password" } });
-    await userEvent.click(screen.getByRole("button", { name: "Confirm and continue" }));
-  } else { mount(join); await startCreate(); await confirmCode(); }
+it("keeps invitation proof and enforces confirmation retry", async () => {
+  invite.start.mockResolvedValue(ceremony());
+  const verify = invite.finish.mockRejectedValue(new ApiError(429, "raw", undefined, true, undefined, 7));
+  mount(join); await startCreate(); await confirmCode();
   await screen.findByText("Too many attempts. Try again in 7 seconds.");
   expect(screen.getByRole("button", { name: "Confirm and continue" })).toHaveProperty("disabled", true);
   expect(verify).toHaveBeenCalledTimes(1);
@@ -741,17 +635,12 @@ it("ignores an invitation-start failure after its signed-in session ends", async
   expect(await screen.findByText("Reopen the original email link, or enter the email code in DossierMD.")).toBeTruthy();
 });
 
-
-// --- a server whose logins never send their password -----------------------------------------
-// The page reads the mode first. In the new mode the password stays in the browser: the server
-// gets a blinded element and a ceremony secret, then the keys built in this tab with the mailed
-// code. The password-era routes (`/auth/register-and-accept`, `/auth/invitations/verify`, which
-// took the password) are never called. Driven against the in-test server half.
-async function newModeServer(lookup: InvitationLookup) {
+// --- the ceremony itself ---------------------------------------------------------------------
+// The password stays in the browser: the server gets a blinded element and a ceremony secret,
+// then the keys built in this tab with the mailed code. Driven against the in-test server half.
+async function ceremonyServer(lookup: InvitationLookup) {
   const { FakeOpaqueServer } = await import("@/test/opaqueServer");
   const { setServerKeyConfirmHandler } = await import("@/lib/vaultCustody");
-  const { primeServerPasswordMode } = await import("@/lib/useServerPasswordMode");
-  primeServerPasswordMode(undefined); // nothing is assumed: the page asks the server
   const server = new FakeOpaqueServer();
   const familyId = "00000000-0000-4000-8000-00000000f001";
   server.addFamily(familyId);
@@ -759,13 +648,13 @@ async function newModeServer(lookup: InvitationLookup) {
   server.invitation = { email: lookup.email!, family_id: familyId, kind: lookup.kind === "graduation" ? "graduation" : "join", available: true };
   setServerKeyConfirmHandler(() => true);
   vi.stubGlobal("fetch", vi.fn(server.fetch));
-  // Only the page's own reads are answered here; the mode and the ceremony go to the server.
+  // Only the page's own reads are answered here; the ceremony goes to the server.
   vi.spyOn(api, "accountPolicy").mockResolvedValue(accountPolicy);
   vi.spyOn(api, "lookupInvitation").mockResolvedValue(lookup);
   vi.spyOn(api, "me").mockResolvedValue({ email: lookup.email, email_status: "verified", units: [{ id: familyId, role: "member", pending_role: null }] } as never);
   return { server, familyId };
 }
-async function endNewMode() {
+async function endCeremony() {
   const { setServerKeyConfirmHandler, clearVaultCustody } = await import("@/lib/vaultCustody");
   setServerKeyConfirmHandler(null);
   await clearVaultCustody();
@@ -773,7 +662,7 @@ async function endNewMode() {
 }
 const PW = "recipient chooses this password";
 
-function mountNewMode(entry = "/accept-invite#token=t") {
+function mountCeremony(entry = "/accept-invite#token=t") {
   const { cleanPath } = landOn(entry);
   const auth = { user: null, loading: false, sessionUnverified: false, login: vi.fn(), refreshUser: vi.fn().mockResolvedValue(undefined), completeTwofa: vi.fn(), completePasskeyFactor: vi.fn(), logout: vi.fn() };
   render(
@@ -791,14 +680,12 @@ function mountNewMode(entry = "/accept-invite#token=t") {
   return auth;
 }
 
-it("new mode: a new login joins with the mailed code and its password is never on the wire", async () => {
-  const { server, familyId } = await newModeServer(join);
+it("a new login joins with the mailed code and its password is never on the wire", async () => {
+  const { server, familyId } = await ceremonyServer(join);
   const { MAILED_CODE, expectNeverOnWire } = await import("@/test/opaqueServer");
   const { isAwaitingFamilyKey } = await import("@/lib/vaultCustody");
-  const legacyStart = vi.spyOn(api, "registerAndAccept");
-  const legacyVerify = vi.spyOn(api, "verifyInvitation");
   try {
-    mountNewMode();
+    mountCeremony();
     fireEvent.change(await screen.findByLabelText("Password"), { target: { value: PW } });
     await acceptAccountPolicy();
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
@@ -813,8 +700,6 @@ it("new mode: a new login joins with the mailed code and its password is never o
     const paths = server.requests.map((r) => r.path);
     expect(paths).toContain("/auth/opaque/invitations/start");
     expect(paths).toContain("/auth/opaque/invitations/finish");
-    expect(legacyStart).not.toHaveBeenCalled();
-    expect(legacyVerify).not.toHaveBeenCalled();
     const start = JSON.parse(server.requests.find((r) => r.path === "/auth/opaque/invitations/start")!.body);
     expect(start).toMatchObject({ kind: "join", country: "GB" });
     expect(Object.keys(start)).not.toContain("password");
@@ -822,45 +707,15 @@ it("new mode: a new login joins with the mailed code and its password is never o
     // The new member holds no family key yet: a waiting state by code, not a failure.
     expect(isAwaitingFamilyKey(familyId)).toBe(true);
   } finally {
-    await endNewMode();
+    await endCeremony();
   }
 }, 30_000);
 
-// Downgrade: the server now says it is not in the new mode, but this browser has pinned its
-// keys. The pin outranks the answer: the ceremony runs and no password-era route is called.
-it("never falls back to the password-era invitation once this browser has pinned the server", async () => {
-  const { server } = await newModeServer(join);
-  const { MAILED_CODE, expectNeverOnWire } = await import("@/test/opaqueServer");
-  const { serverPinStorageKey } = await import("@/lib/vaultCustody");
-  const { b64uEncode, ed25519PublicKeyFromSeed } = await import("@/lib/tnoCrypto");
-  server.mode = "compat";
-  localStorage.setItem(serverPinStorageKey(), JSON.stringify({
-    issuer_pk: b64uEncode(await ed25519PublicKeyFromSeed(new Uint8Array(32).fill(0x41))), recovery_sha256: null,
-  }));
-  const legacyStart = vi.spyOn(api, "registerAndAccept");
-  const legacyVerify = vi.spyOn(api, "verifyInvitation");
-  try {
-    mountNewMode();
-    fireEvent.change(await screen.findByLabelText("Password"), { target: { value: PW } });
-    await acceptAccountPolicy();
-    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
-    fireEvent.change(await screen.findByLabelText("6-digit code", undefined, { timeout: 8000 }), { target: { value: MAILED_CODE } });
-    await userEvent.click(screen.getByRole("button", { name: "Confirm and continue" }));
-    expect(await screen.findByText("Family records", undefined, { timeout: 8000 })).toBeTruthy();
-    expect(server.requests.map((r) => r.path)).toContain("/auth/opaque/invitations/start");
-    expect(legacyStart).not.toHaveBeenCalled();
-    expect(legacyVerify).not.toHaveBeenCalled();
-    expectNeverOnWire(server, PW);
-  } finally {
-    await endNewMode();
-  }
-}, 30_000);
-
-it("new mode: a handover runs the same ceremony and shows the phrase the server returns", async () => {
-  const { server } = await newModeServer(graduation);
+it("a handover runs the same ceremony and shows the phrase the server returns", async () => {
+  const { server } = await ceremonyServer(graduation);
   const { MAILED_CODE, expectNeverOnWire } = await import("@/test/opaqueServer");
   try {
-    mountNewMode();
+    mountCeremony();
     fireEvent.change(await screen.findByLabelText("Password"), { target: { value: PW } });
     await acceptAccountPolicy();
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
@@ -870,17 +725,17 @@ it("new mode: a handover runs the same ceremony and shows the phrase the server 
     expect(JSON.parse(server.requests.find((r) => r.path === "/auth/opaque/invitations/start")!.body).kind).toBe("graduation");
     expectNeverOnWire(server, PW);
   } finally {
-    await endNewMode();
+    await endCeremony();
   }
 }, 30_000);
 
-it("new mode: surfaces the server's refusal of a handover plainly", async () => {
-  const { server } = await newModeServer(graduation);
+it("surfaces the server's refusal of a handover plainly", async () => {
+  const { server } = await ceremonyServer(graduation);
   const { MAILED_CODE, expectNeverOnWire } = await import("@/test/opaqueServer");
   const { json } = await import("@/lib/browserSession.fixtures");
   server.extra.set("/auth/opaque/invitations/finish", () => json({ detail: { code: "invitation_unavailable", message: "This invitation is no longer available. Ask the person who invited you for a new link." } }, 400));
   try {
-    mountNewMode();
+    mountCeremony();
     fireEvent.change(await screen.findByLabelText("Password"), { target: { value: PW } });
     await acceptAccountPolicy();
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
@@ -889,42 +744,40 @@ it("new mode: surfaces the server's refusal of a handover plainly", async () => 
     expect(await screen.findByText(UNAVAILABLE)).toBeTruthy();
     expectNeverOnWire(server, PW);
   } finally {
-    await endNewMode();
+    await endCeremony();
   }
 }, 30_000);
 
-it("new mode: a too-short password is refused here, before any ceremony starts", async () => {
-  const { server } = await newModeServer(join);
+it("a too-short password is refused here, before any ceremony starts", async () => {
+  const { server } = await ceremonyServer(join);
   try {
-    mountNewMode();
+    mountCeremony();
     fireEvent.change(await screen.findByLabelText("Password"), { target: { value: "short" } });
     await acceptAccountPolicy();
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByText("Use 12 to 256 characters.")).toBeTruthy();
     expect(server.requests.map((r) => r.path)).not.toContain("/auth/opaque/invitations/start");
   } finally {
-    await endNewMode();
+    await endCeremony();
   }
 });
 
-it("new mode: a mailed proof link opened elsewhere offers no password field and posts nothing", async () => {
-  const { server } = await newModeServer(graduation);
-  const verify = vi.spyOn(api, "verifyInvitation");
+it("a mailed proof link opened elsewhere offers no password field and posts nothing", async () => {
+  const { server } = await ceremonyServer(graduation);
   try {
-    mountNewMode(`/accept-invite#token=mailed-proof&challenge_id=${sent.challenge_id}`);
-    expect(await screen.findByText(/Finish this in the browser tab where you started/)).toBeTruthy();
+    mountCeremony(`/accept-invite#token=mailed-proof&challenge_id=${sent.challenge_id}`);
+    expect(await screen.findByText(FINISH_ELSEWHERE)).toBeTruthy();
     expect(screen.queryByLabelText("Password")).toBeNull();
-    expect(verify).not.toHaveBeenCalled();
-    expect(server.requests.map((r) => r.path).filter((p) => p.startsWith("/auth/opaque/invitations/") || p === "/auth/invitations/verify")).toEqual([]);
+    expect(server.requests.map((r) => r.path).filter((p) => p.includes("invitations/"))).toEqual([]);
   } finally {
-    await endNewMode();
+    await endCeremony();
   }
 });
 
-it("an existing signed-in account accepts with its inbox proof and sends no password in either mode", async () => {
+it("an existing signed-in account accepts with its inbox proof and sends no password", async () => {
   const start = vi.spyOn(api, "startInvitationAccept").mockResolvedValue(sent as never);
   const accept = vi.spyOn(api, "acceptInvitation").mockResolvedValue({ id: join.family_id, name: "Doe family", role: "member", pending_role: null } as never);
-  mount(join, undefined, undefined, undefined, { email: join.email, units: [] } as never, true);
+  mount(join, undefined, undefined, undefined, { email: join.email, units: [] } as never);
   await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
   await confirmCode();
   await waitFor(() => expect(accept).toHaveBeenCalledExactlyOnceWith(TEST_HANDLE, { challenge_id: sent.challenge_id, code: "123456" }));

@@ -88,9 +88,6 @@ export class FakeOpaqueServer {
   readonly requests: RecordedRequest[] = [];
   readonly accounts = new Map<string, Account>();
   readonly families = new Map<string, FamilyRow>();
-  /** A legacy password-hash account: signed in, no password-wrapped keys. */
-  legacyUserId: string | null = null;
-  mode: "enforce" | "compat" = "enforce";
   verification = true;
   /** The signed-in login the bearer-less test session maps to. */
   current: string | null = null;
@@ -211,7 +208,7 @@ export class FakeOpaqueServer {
     const epoch = this.epoch;
     const account = this.me();
     if (!account) {
-      return { user_id: this.legacyUserId ?? uuid(1), has_secret_key: false, wrapped_user_keys: null, family_keys: [], pending_family_keys: [], demo_bundles: [], vault_epoch: epoch };
+      return { user_id: uuid(1), has_secret_key: false, wrapped_user_keys: null, family_keys: [], pending_family_keys: [], demo_bundles: [], vault_epoch: epoch };
     }
     const held: unknown[] = [];
     const pending: unknown[] = [];
@@ -293,7 +290,7 @@ export class FakeOpaqueServer {
   private async route(path: string, body: Record<string, unknown>, headers: Record<string, string>): Promise<Response> {
     const refused = (code: string, status = 400, message = code) => json({ detail: { code, message } }, status);
     if (path === "/auth/vault-epoch") {
-      return json({ epoch: await this.signedEpoch(), tno_mode: this.mode, recovery_escrow_enabled: this.escrow?.enabled ?? false, pub_recovery: null });
+      return json({ epoch: await this.signedEpoch(), tno_mode: "enforce", recovery_escrow_enabled: this.escrow?.enabled ?? false, pub_recovery: null });
     }
     if (path === "/auth/vault-keys") { await this.signedEpoch(); return json(this.vaultKeys()); }
 

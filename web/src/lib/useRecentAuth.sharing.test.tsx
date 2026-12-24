@@ -10,9 +10,10 @@ import { establishSession } from "./browserSession.apiTestSupport";
 import { fetchUrl } from "@/test/fetchUrl";
 import { RECENT_AUTH_REQUIRED, RECENT_AUTH_SHARING_CANCELLED, RECENT_AUTH_SHARING_DESCRIPTION } from "./recentAuth";
 import { RecentAuthBoundary, SharingAuthHost, useRecentAuth, withSharingAuth } from "./useRecentAuth";
-import { passwordHashAccount } from "@/test/accountMode";
-// These suites describe a password-hash account: the form sends its password as before.
-beforeEach(() => { passwordHashAccount(); });
+import { proofOf } from "@/test/passwordProof";
+
+vi.mock("@/lib/opaqueAccount", async (original) =>
+  (await import("@/test/passwordProof")).withoutExchange(await original()));
 
 const familyId = "00000000-0000-0000-0000-000000000001";
 const sharing428 = { detail: { code: "recent_auth_required", purpose: "sharing", max_age_seconds: 300, message: "Confirm it's you before sharing your records." } };
@@ -81,7 +82,7 @@ it("prompts once on a typed sharing 428, then retries once with the receipt and 
   await screen.findByText("Shared");
   expect(sent).toEqual([{ token: null, key: "same-key" }, { token: "receipt-1", key: "same-key" }]);
   expect(proofs).toHaveLength(1);
-  expect(proofs[0]).toMatchObject({ purpose: "sharing", family_id: familyId, current_password: "correct password" });
+  expect(proofs[0]).toMatchObject({ purpose: "sharing", family_id: familyId, ...proofOf("correct password") });
 });
 
 it("reuses the receipt for the next share without prompting", async () => {

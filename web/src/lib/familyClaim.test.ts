@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { api, clearTokens, type PendingOpaqueSignup } from "@/lib/api";
 import {
   claimRestoredFamily,
-  forgetAccountCredentialKind,
+  forgetAccountNeedsSecretKey,
   parseClaimFragment,
   RECOVERY_PHRASE_MISMATCH,
 } from "@/lib/opaqueAccount";
@@ -29,7 +29,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   setServerKeyConfirmHandler(null);
-  forgetAccountCredentialKind();
+  forgetAccountNeedsSecretKey();
   await clearVaultCustody();
   await clearTokens();
   localStorage.clear();
@@ -41,7 +41,7 @@ async function signUp(email: string, password: string) {
   const done = await (pending as PendingOpaqueSignup).finish(MAILED_CODE);
   const account = server.accounts.get(email)!;
   const family = [...server.families.values()].find((f) => f.roles.get(account.user_id) === "owner")!;
-  forgetAccountCredentialKind();
+  forgetAccountNeedsSecretKey();
   return { phrase: done.recovery_code!, userId: account.user_id, familyId: family.family_id };
 }
 

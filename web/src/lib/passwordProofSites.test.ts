@@ -6,8 +6,7 @@ import { describe, expect, it } from "vitest";
  * Every form that confirms the current password goes through the ONE helper
  * (`lib/useReauthPasskey.ts`: `usePasswordProof`, `usePasswordProofOmitting`,
  * `useReauthPasskey(...).reauth`, or `useReauthForm`, which wraps it). The helper is what keeps
- * the password off the wire for an account whose password is never sent, so a call site that
- * skips it would post the typed password. This gate reads the sources: a file that calls one of
+ * the password off the wire, so a call site that skips it would post the typed password. This gate reads the sources: a file that calls one of
  * the re-authenticated routes must use the helper, and no file may put a typed password under
  * `current_password` itself.
  */
@@ -17,12 +16,8 @@ const ROUTES = [
   "passkeyRegisterBegin", "deletePasskey", "reissueRecoveryPhrase", "cancelResetHold", "stepUp",
 ];
 const HELPER = /\b(usePasswordProof|usePasswordProofOmitting|useReauthForm)\b|\.reauth\(/;
-// The password-era calls for a password-hash account, each behind a kind check that runs first
-// (the email change also builds the rebind for an account whose password is never sent).
-const KIND_CHECKED: Record<string, RegExp> = {
-  changePassword: /accountCredentialKind\(\)\)\.opaque[\s\S]{0,700}api\.changePassword\(/,
-  changeEmail: /accountCredentialKind\(\)\)\.opaque[\s\S]{0,700}api\.changeEmail\(/,
-};
+// The email change builds its own proof and rebind, and `api.changeEmail` sends only those fields.
+const EMAIL_PROOF = /opaqueEmailChangeFields\([\s\S]{0,700}api\.changeEmail\(/;
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -41,10 +36,10 @@ describe("password confirmation call sites", () => {
     for (const file of found) expect(HELPER.test(file.text), `${file.path} calls api.${method} without the password-proof helper`).toBe(true);
   });
 
-  it.each(Object.keys(KIND_CHECKED))("api.%s is reached only after the account kind was read", (method) => {
-    const found = callers(method);
+  it("api.changeEmail is reached only after its proof was built", () => {
+    const found = callers("changeEmail");
     expect(found.length).toBeGreaterThan(0);
-    for (const file of found) expect(KIND_CHECKED[method].test(file.text), `${file.path}: api.${method} must follow the kind check`).toBe(true);
+    for (const file of found) expect(EMAIL_PROOF.test(file.text), `${file.path}: api.changeEmail must follow its proof`).toBe(true);
   });
 
   // A sign-in start is charged as a failed sign-in attempt that only a completed sign-in clears.

@@ -1,6 +1,5 @@
-// Forgot password and recovery on a server whose logins never send their password, and the
-// password-era pages left as they were on a server that is not in that mode. The page reads the
-// mode BEFORE it offers a form. Driven against the in-test server half (src/test/opaqueServer.ts).
+// Forgot password and recovery with the phrase, driven against the in-test server half
+// (src/test/opaqueServer.ts).
 import { vi } from "vitest";
 vi.unmock("@/lib/api");
 
@@ -11,10 +10,12 @@ import axe from "axe-core";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { RESET_NEW_LINK, RESET_NO_PHRASE_BODY, RESET_NO_PHRASE_TITLE, RESET_NOW_NOTE, RESET_OUTCOME_UNKNOWN, RESET_PHRASE_UNAVAILABLE, RESET_SOLE_HOLDER_NOTE } from "@/components/OpaqueResetFlow";
-import { api, ApiError, clearTokens, type PendingOpaqueSignup } from "@/lib/api";
-import { forgetAccountCredentialKind } from "@/lib/opaqueAccount";
+import { CapabilityOpenError } from "@/bootstrap/capability";
+import { api, ApiError, clearTokens, hasSession, type PendingOpaqueSignup } from "@/lib/api";
+import { forgetAccountNeedsSecretKey } from "@/lib/opaqueAccount";
+import { establishSession as saveTokens } from "@/lib/browserSession.apiTestSupport";
 import { clearVaultCustody, setServerKeyConfirmHandler } from "@/lib/vaultCustody";
-import { dropCapability, landReady, TEST_HANDLE } from "@/test/capability";
+import { dropCapability, landReady } from "@/test/capability";
 import { expectNeverOnWire, FakeOpaqueServer, MAILED_CODE, RESET_TOKEN } from "@/test/opaqueServer";
 import { RecoverAccountPage } from "./RecoverAccountPage";
 import { ResetPasswordPage } from "./ResetPasswordPage";
@@ -38,7 +39,7 @@ beforeEach(async () => {
   await clearVaultCustody();
   await clearTokens();
   server.current = null;
-  forgetAccountCredentialKind();
+  forgetAccountNeedsSecretKey();
   server.requests.length = 0;
 });
 afterEach(async () => {
@@ -68,7 +69,6 @@ function page(element: React.ReactNode, path: string) {
 describe("reset link + recovery phrase", () => {
   it("resets with the phrase; the new password and the phrase are never on the wire, and the hold is explained", async () => {
     const { cleanPath } = await landReady(`/reset#token=${RESET_TOKEN}`);
-    const legacy = vi.spyOn(api, "resetPassword");
     const user = userEvent.setup();
     const view = page(<ResetPasswordPage />, cleanPath);
 
@@ -94,9 +94,7 @@ describe("reset link + recovery phrase", () => {
     expect(screen.queryByText("Choose a new password")).toBeNull();
     expect(server.accounts.get(EMAIL)!.staged).toBeDefined();
 
-    // This browser pinned the server's key at sign-up, so the mode is not asked for again.
     expect(paths().filter((p) => p !== "/auth/vault-epoch")).toEqual(["/auth/opaque/reset/start", "/auth/opaque/reset/finish"]);
-    expect(legacy).not.toHaveBeenCalled();
     expectNeverOnWire(server, NEW_PASSWORD, phrase);
     // The link's token rides the request body only (never a URL).
     for (const r of server.requests) expect(r.url).not.toContain(RESET_TOKEN);
@@ -148,50 +146,39 @@ describe("reset link + recovery phrase", () => {
     expectNeverOnWire(server, NEW_PASSWORD);
   });
 
-  it("offers no form at all when the server's mode cannot be read", async () => {
-    localStorage.clear(); // a browser that has never seen this server
-    const { cleanPath } = await landReady(`/reset#token=${RESET_TOKEN}`);
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+  it("offers a new link for an expired one, asked for only with a click", async () => {
+    const { cleanPath } = await landReady("/reset#token=expired-proof", async () => { throw new CapabilityOpenError(404, { code: "capability_unavailable" }, undefined, 0); });
+    const resend = vi.spyOn(api, "requestPasswordReset").mockResolvedValue(undefined);
     page(<ResetPasswordPage />, cleanPath);
-    expect(await screen.findByText("We couldn't check how this server handles passwords, so nothing was sent.")).toBeTruthy();
+    fireEvent.change(await screen.findByLabelText("Email for a new reset link"), { target: { value: EMAIL } });
     expect(screen.queryByLabelText("New password")).toBeNull();
-  });
-
-  it("never falls back to the password-era reset once this browser has pinned the server", async () => {
-    // Downgrade: the server now claims it is not in the new mode. The stored pin outranks it.
-    server.mode = "compat";
-    const { cleanPath } = await landReady(`/reset#token=${RESET_TOKEN}`);
-    const legacy = vi.spyOn(api, "resetPassword").mockResolvedValue(undefined);
-    const user = userEvent.setup();
-    page(<ResetPasswordPage />, cleanPath);
-    await user.type(await screen.findByLabelText("Email"), EMAIL);
-    await user.type(screen.getByLabelText("New password"), NEW_PASSWORD);
-    expect(screen.queryByRole("button", { name: "Set new password" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Continue" }));
-    await waitFor(() => expect(paths()).toContain("/auth/opaque/reset/start"));
-    expect(legacy).not.toHaveBeenCalled();
-    expectNeverOnWire(server, NEW_PASSWORD);
-  }, 30_000);
-
-  it("keeps the password-era reset exactly as it was on a server that is not in the new mode", async () => {
-    localStorage.clear(); // a browser holding no evidence of the new mode
-    server.mode = "compat";
-    const { cleanPath } = await landReady(`/reset#token=${RESET_TOKEN}`);
-    const legacy = vi.spyOn(api, "resetPassword").mockResolvedValue(undefined);
-    const user = userEvent.setup();
-    page(<ResetPasswordPage />, cleanPath);
-    await user.type(await screen.findByLabelText("New password"), NEW_PASSWORD);
-    expect(screen.queryByLabelText("Email")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Set new password" }));
-    await waitFor(() => expect(legacy).toHaveBeenCalledExactlyOnceWith(TEST_HANDLE, NEW_PASSWORD));
-    expect(paths()).toEqual(["/auth/vault-epoch"]); // the mode was read first
+    expect(resend).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Email me a new reset link" }));
+    await screen.findByText(/If that email has an account/);
+    expect(resend).toHaveBeenCalledExactlyOnceWith(EMAIL, { prior_mail_token: "expired-proof" });
   });
 });
 
+it.each(["reset", "recover"])("%s keeps what was typed and waits out a refused attempt", async (which) => {
+  const { cleanPath } = await landReady(`/reset#token=${RESET_TOKEN}`);
+  vi.spyOn(api, "opaqueResetStart").mockRejectedValue(new ApiError(429, "raw limit"));
+  page(which === "reset" ? <ResetPasswordPage /> : <RecoverAccountPage />, which === "reset" ? cleanPath : "/recover");
+  fireEvent.change(await screen.findByLabelText("Email"), { target: { value: EMAIL } });
+  if (which === "recover") fireEvent.change(screen.getByLabelText("Recovery phrase"), { target: { value: phrase } });
+  fireEvent.change(screen.getByLabelText("New password"), { target: { value: NEW_PASSWORD } });
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByText("Too many attempts. Try again in 1 minute.", undefined, { timeout: 8000 })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Continue" })).toHaveProperty("disabled", true);
+  expect(screen.getByLabelText("Email")).toHaveProperty("value", EMAIL);
+  expect(screen.getByLabelText("New password")).toHaveProperty("value", NEW_PASSWORD);
+  if (which === "recover") expect(screen.getByLabelText("Recovery phrase")).toHaveProperty("value", phrase);
+}, 30_000);
+
 describe("recovering with only the phrase", () => {
-  it("recovers with only the phrase in the new mode: applied at once, the phrase sent once and the new password never", async () => {
-    const recover = vi.spyOn(api, "recoverAccount");
+  it("recovers with only the phrase: applied at once, the phrase sent once and the new password never", async () => {
     const user = userEvent.setup();
+    // Another login is still signed in here: recovering ends it, so the sign-in page opens.
+    await saveTokens({ access_token: "old-access", refresh_token: "old-refresh", token_type: "bearer" });
     const view = page(<RecoverAccountPage />, "/recover");
     await user.type(await screen.findByLabelText("Email"), EMAIL);
     fireEvent.change(screen.getByLabelText("Recovery phrase"), { target: { value: phrase } });
@@ -207,7 +194,8 @@ describe("recovering with only the phrase", () => {
     await waitFor(() => expect(paths()).toContain("/auth/opaque/reset/finish"), { timeout: 8000 });
     await waitFor(() => expect(server.accounts.get(EMAIL)!.cred_version).toBe(2));
     expect(server.accounts.get(EMAIL)!.staged).toBeUndefined();
-    expect(recover).not.toHaveBeenCalled();
+    expect(await screen.findByText("Your password has been changed. Sign in with your new password.")).toBeTruthy();
+    expect(hasSession()).toBe(false);
     expectNeverOnWire(server, NEW_PASSWORD);
     // The phrase is sent once, to the start: never again at the finish.
     expect(server.requests.filter((r) => r.body?.includes(phrase)).map((r) => r.path)).toEqual(["/auth/opaque/reset/start"]);
@@ -226,19 +214,4 @@ describe("recovering with only the phrase", () => {
     expect(server.accounts.get(EMAIL)!.cred_version).toBe(1);
   }, 30_000);
 
-  it("keeps the password-era form on a server that is not in the new mode, and moves an account whose password is never sent to its own form", async () => {
-    localStorage.clear(); // a browser holding no evidence of the new mode
-    server.mode = "compat";
-    const recover = vi.spyOn(api, "recoverAccount")
-      .mockRejectedValue(new ApiError(409, "This account uses OPAQUE authentication.", { code: "opaque_required", message: "This account uses OPAQUE authentication." }, true));
-    const user = userEvent.setup();
-    page(<RecoverAccountPage />, "/recover");
-    await user.type(await screen.findByLabelText("Email"), EMAIL);
-    fireEvent.change(screen.getByLabelText("Recovery phrase"), { target: { value: phrase } });
-    await user.type(screen.getByLabelText("New password"), NEW_PASSWORD);
-    await user.click(screen.getByRole("button", { name: "Recover my account" }));
-    await waitFor(() => expect(recover).toHaveBeenCalledTimes(1));
-    expect(await screen.findByRole("button", { name: "Continue" })).toBeTruthy();
-    expect(screen.queryByText("This account uses OPAQUE authentication.")).toBeNull();
-  });
 });

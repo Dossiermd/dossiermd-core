@@ -124,7 +124,7 @@ describe("isSessionRejected", () => {
       expect(new Request("https://api.example.com/api/auth/me", resource).credentials).toBe("same-origin");
       await api.verifyEmailLink("email-claim" as CapabilityHandle);
       fetchMock.mockResolvedValue(resp(200, TOKENS_B));
-      await api.login({ email: "test@example.com", password: "password" });
+      await api.opaqueLoginFinish({ ceremony_id: "ceremony", ke3: "proof" });
       expect(fetchMock.mock.calls.slice(1).every(([, init]) => init.credentials === (setting ?? "same-origin"))).toBe(true);
     } finally { vi.unstubAllEnvs(); }
   });
@@ -584,13 +584,14 @@ describe("SESSION_ENDED_EVENT", () => {
 // A password change bumps token_version, which kills the CALLER's tokens too, so the server
 // answers with a fresh pair. Dropping it left the next 401 to read as DossierMD ending the session:
 // signed out, drafts wiped, straight after a password change that worked.
-describe("changePassword", () => {
+describe("changing the password", () => {
+  const changePassword = () => api.opaqueChangePasswordFinish({ opaque_ceremony_id: "ceremony", opaque_ke3: "proof", new_ceremony_id: "new", opaque_record: "record", user_keys: {} } as never);
   const flush = () => new Promise((r) => setTimeout(r, 0));
   const refreshCalls = () =>
     fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/auth/refresh")).length;
   /** The server after the bump: the change answers with TOKENS_B, and only tok-B authenticates. */
   const afterTheBump = (url: string, init: RequestInit) => {
-    if (url.endsWith("/auth/change-password")) return Promise.resolve(resp(200, TOKENS_B));
+    if (url.endsWith("/auth/opaque/change-password/finish")) return Promise.resolve(resp(200, TOKENS_B));
     if (url.endsWith("/auth/refresh")) return Promise.resolve(resp(401, { detail: "invalid refresh token" }));
     const auth = (init.headers as Record<string, string>).authorization;
     return Promise.resolve(auth === "Bearer tok-B" ? resp(200, { id: "u1" }) : resp(401, { detail: "expired" }));
@@ -604,7 +605,7 @@ describe("changePassword", () => {
     window.addEventListener(SESSION_ENDED_EVENT, ended);
     try {
       fetchMock.mockImplementation(afterTheBump);
-      await api.changePassword("old-pw", "new-pw");
+      await changePassword();
       expect(storedTokens()).toMatchObject({ access_token: "tok-B" });
       await expect(api.me()).resolves.toEqual({ id: "u1" });
       // The SAME sign-in continues: the draft stays and nothing announced a sign-out.
@@ -628,7 +629,7 @@ describe("changePassword", () => {
     });
     const slow = api.me();
     await flush();
-    await api.changePassword("old-pw", "new-pw");
+    await changePassword();
     lateAnswer.resolve(resp(401, { detail: "expired" })); // tok-A died with the bump
     await expect(slow).resolves.toEqual({ id: "u1" });
     expect(refreshCalls()).toBe(0);
@@ -638,7 +639,7 @@ describe("changePassword", () => {
   it("a change answered after sign-out does not resurrect the session", async () => {
     const answer = deferred<Response>();
     fetchMock.mockReturnValueOnce(answer.promise);
-    const change = api.changePassword("old-pw", "new-pw").catch((e: unknown) => e);
+    const change = changePassword().catch((e: unknown) => e);
     await flush();
     clearTokens(); // the user signs out while the change is on the wire
     answer.resolve(resp(200, TOKENS_B));
@@ -650,7 +651,7 @@ describe("changePassword", () => {
     const sibling = createSiblingSession(); await sibling.bootstrap();
     const answer = deferred<Response>();
     fetchMock.mockReturnValueOnce(answer.promise);
-    const change = api.changePassword("old-pw", "new-pw").catch((e: unknown) => e);
+    const change = changePassword().catch((e: unknown) => e);
     await flush();
     sibling.end();
     answer.resolve(resp(200, TOKENS_B));
@@ -675,7 +676,7 @@ describe("changePassword", () => {
     const sibling = createSiblingSession(); await sibling.bootstrap();
     const answer = deferred<Response>();
     fetchMock.mockReturnValueOnce(answer.promise);
-    const change = api.changePassword("old-pw", "new-pw").catch((e: unknown) => e);
+    const change = changePassword().catch((e: unknown) => e);
     await flush();
     // Another tab: A signs out, then C signs in.
     sibling.end();
@@ -694,7 +695,7 @@ describe("changePassword", () => {
     const sibling = createSiblingSession(); await sibling.bootstrap();
     const answer = deferred<Response>();
     fetchMock.mockReturnValueOnce(answer.promise);
-    const change = api.changePassword("old-pw", "new-pw").catch((e: unknown) => e);
+    const change = changePassword().catch((e: unknown) => e);
     await flush();
     const refresh = sibling.refresh(sibling.snapshot());
     expect(refreshCalls()).toBe(0);
@@ -713,7 +714,7 @@ describe("changePassword", () => {
     ["a body with no tokens", resp(200, {})],
   ])("an answer that carries no browser session (%s) is unconfirmed and keeps the owner", async (_, answer) => {
     fetchMock.mockResolvedValueOnce(answer);
-    await expect(api.changePassword("old-pw", "new-pw")).rejects.toThrow(/confirm/);
+    await expect(changePassword()).rejects.toThrow(/confirm/);
     expect(storedTokens()).toMatchObject({ access_token: "tok-A" });
   });
 });

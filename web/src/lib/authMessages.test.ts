@@ -1,23 +1,8 @@
-import vectors from "../../../tests/fixtures/password_policy_errors.json";
-import { PASSWORD_HINT, PASSWORD_LENGTH_MESSAGE, PASSWORD_PREDICTABLE_MESSAGE, passwordPolicyError } from "./authMessages";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as messages from "./authMessages";
 import { formatDateTime, setUserFormatPreferences, clearUserFormatPreferences } from "./utils";
-
-it("keeps field and copy identical to the shared vectors", () => {
-  expect(PASSWORD_HINT).toBe(vectors.hint);
-  expect(PASSWORD_LENGTH_MESSAGE).toBe("Use 12 to 256 characters.");
-  expect(PASSWORD_PREDICTABLE_MESSAGE).toBe(vectors.cases[0].expected!.message);
-  for (const vector of vectors.cases) {
-    expect(passwordPolicyError(vector.status, vector.detail)).toEqual(vector.expected);
-    if (vector.expected) {
-      expect(passwordPolicyError(vector.status, { ...vector.detail, message: "Untrusted server copy" })).toEqual(vector.expected);
-    }
-  }
-  expect(passwordPolicyError(422, undefined)).toBeNull();
-});
 
 const fixture = JSON.parse(readFileSync(resolve(process.cwd(), "../tests/fixtures/auth_messages_v1.json"), "utf8")) as {
   signinCodeCases: { input: string; code: string | null }[];

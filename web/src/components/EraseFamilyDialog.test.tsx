@@ -8,9 +8,10 @@ import type { Unit } from "@/lib/types";
 import { AuthContext } from "@/providers/AuthProvider";
 import { UnitContext } from "@/providers/UnitProvider";
 import { EraseFamilyCard } from "./EraseFamilyDialog";
-import { passwordHashAccount } from "@/test/accountMode";
-// These suites describe a password-hash account: the form sends its password as before.
-beforeEach(() => { passwordHashAccount(); });
+import { proofOf } from "@/test/passwordProof";
+
+vi.mock("@/lib/opaqueAccount", async (original) =>
+  (await import("@/test/passwordProof")).withoutExchange(await original()));
 
 // "Your data" → owner-only "Delete this family" card + confirm dialog,
 // built on the whole-family crypto-shred backend.
@@ -141,7 +142,7 @@ describe("EraseFamilyCard", () => {
     expect(api.getErasureRequest).toHaveBeenCalledWith("erase-request");
     expect(screen.getByText("Copies you downloaded, and emails already sent, aren't affected.")).toBeTruthy();
     expect(api.eraseFamily).toHaveBeenCalledWith("fam_1", {
-      password: "hunter2",
+      password: "", ...proofOf("hunter2"),
       totp_code: undefined,
       confirm: "DELETE",
     });
@@ -166,7 +167,7 @@ describe("EraseFamilyCard", () => {
     await user.click(screen.getByRole("button", { name: "Delete everything" }));
     await screen.findByText("Ellison family is being deleted");
     expect(api.stepUpPasskeyBegin).toHaveBeenCalledWith({ purpose: "reauth", family_id: "fam_1" });
-    expect(vi.mocked(api.eraseFamily).mock.calls[1][1]).toMatchObject({ password: "hunter2", passkey_handle: "h-erase", passkey_assertion: { id: "cred" } });
+    expect(vi.mocked(api.eraseFamily).mock.calls[1][1]).toMatchObject({ password: "", ...proofOf("hunter2"), passkey_handle: "h-erase", passkey_assertion: { id: "cred" } });
   });
 
   it("sends the TOTP code once 2FA is known to be on", async () => {
@@ -181,7 +182,7 @@ describe("EraseFamilyCard", () => {
     await user.click(screen.getByRole("button", { name: "Delete everything" }));
     await screen.findByText("Ellison family is being deleted");
     expect(api.eraseFamily).toHaveBeenCalledWith("fam_1", {
-      password: "hunter2",
+      password: "", ...proofOf("hunter2"),
       totp_code: "123456",
       confirm: "DELETE",
     });

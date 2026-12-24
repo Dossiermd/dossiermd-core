@@ -11,10 +11,10 @@ import { establishSession } from "./browserSession.apiTestSupport";
 import { fetchUrl } from "@/test/fetchUrl";
 import type { Schemas } from "./schema";
 import { RecentAuthBoundary, useRecentAuth } from "./useRecentAuth";
-import { passwordHashAccount } from "@/test/accountMode";
-import { beforeEach as beforeEachAccountMode } from "vitest";
-// These suites describe a password-hash account: the form sends its password as before.
-beforeEachAccountMode(() => { passwordHashAccount(); });
+import { proofOf } from "@/test/passwordProof";
+
+vi.mock("@/lib/opaqueAccount", async (original) =>
+  (await import("@/test/passwordProof")).withoutExchange(await original()));
 
 // Exhaustive key maps: contract regeneration must also reconcile these wire checks.
 const beginFields = { family_id: true, purpose: true } satisfies Record<keyof Schemas["StepUpPasskeyBeginRequest"], true>;
@@ -79,7 +79,7 @@ it("passes the owner admission with password and enrolled factor on the existing
   expect(step).toHaveBeenCalledTimes(1);
   await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
   await screen.findByText("Admitted");
-  expect(step).toHaveBeenLastCalledWith({ family_id: familyId, purpose: "bulk_egress", current_password: "correct password", totp_code: "123456", attempt_grant: "owner-grant", preauth_nonce: exchange.mock.calls[0][0].preauth_nonce });
+  expect(step).toHaveBeenLastCalledWith({ family_id: familyId, purpose: "bulk_egress", ...proofOf("correct password"), totp_code: "123456", attempt_grant: "owner-grant", preauth_nonce: exchange.mock.calls[0][0].preauth_nonce });
 });
 
 // TWIN: Android RecentAuthTransportTest / iOS RecentAuthTests.

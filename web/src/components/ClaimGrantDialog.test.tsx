@@ -3,9 +3,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api, ApiError } from "@/lib/api";
 import { ClaimGrantDialog } from "./ClaimGrantDialog";
-import { passwordHashAccount } from "@/test/accountMode";
-// These suites describe a password-hash account: the form sends its password as before.
-beforeEach(() => { passwordHashAccount(); });
+import { proofOf } from "@/test/passwordProof";
+
+vi.mock("@/lib/opaqueAccount", async (original) =>
+  (await import("@/test/passwordProof")).withoutExchange(await original()));
 
 vi.mock("@/providers/AuthProvider", async () => ({ ...await vi.importActual<typeof import("@/providers/AuthProvider")>("@/providers/AuthProvider"), useAuth: () => ({ user: { id: "issuer" } }) }));
 vi.mock("@/lib/api", async (original) => {
@@ -39,7 +40,7 @@ it("selects only another verified write-role login, sends credentials, and keeps
   fireEvent.change(await screen.findByLabelText("Authentication code"), { target: { value: "123456" } });
   fireEvent.click(submit);
   expect(await screen.findByDisplayValue("one-use-secret")).toBeTruthy();
-  expect(api.createClaimGrant).toHaveBeenCalledWith("f1", "m1", { claimant_user_id: "claimant", current_password: "secret", totp_code: "123456" }, { stepUp: undefined });
+  expect(api.createClaimGrant).toHaveBeenCalledWith("f1", "m1", { claimant_user_id: "claimant", current_password: "", ...proofOf("secret"), totp_code: "123456" }, { stepUp: undefined });
   expect(JSON.stringify(client.getQueryCache().getAll().map(q => q.state.data))).not.toContain("one-use-secret");
   expect(client.getMutationCache().getAll()).toHaveLength(0);
   view.rerender(dialog(false, client));
@@ -129,7 +130,7 @@ it("after passkey_required, the next mint runs the passkey ceremony and sends th
   fireEvent.click(screen.getByRole("button", { name: "Create claim code" }));
   expect(await screen.findByDisplayValue("one-use-secret")).toBeTruthy();
   expect(api.stepUpPasskeyBegin).toHaveBeenCalledWith({ purpose: "reauth", family_id: "f1" });
-  expect(vi.mocked(api.createClaimGrant).mock.calls[1][2]).toMatchObject({ current_password: "secret", passkey_handle: "h-claim", passkey_assertion: { id: "cred" } });
+  expect(vi.mocked(api.createClaimGrant).mock.calls[1][2]).toMatchObject({ current_password: "", ...proofOf("secret"), passkey_handle: "h-claim", passkey_assertion: { id: "cred" } });
 });
 
 // A ceremony that cannot begin sent nothing, says so definitely and keeps the password.

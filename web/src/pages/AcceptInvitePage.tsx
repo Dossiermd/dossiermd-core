@@ -535,7 +535,10 @@ export function AcceptInvitePage() {
               <p className="text-sm text-muted-foreground">Codes expire after 30 minutes. Request a new code if yours has expired.</p>
               {existingProof && <p>Confirm your email to accept this invitation.</p>}
               {proof.viaHandle && !existingProof ? (
-                <p role="status" className="text-sm">{FINISH_WHERE_STARTED}</p>
+                <>
+                  <p role="status" className="text-sm">{FINISH_WHERE_STARTED}</p>
+                  {!graduation && hints?.mode !== "create" && <Button type="button" variant="link" disabled={busy} onClick={() => setChoice("login")}>Sign in</Button>}
+                </>
               ) : proof.viaHandle ? (
                 <form className="space-y-4" onSubmit={async (e) => {
                   e.preventDefault();
@@ -545,7 +548,6 @@ export function AcceptInvitePage() {
                 }}>
                   <FormError message={retry.message("confirm") ?? error} />
                   <Button type="submit" disabled={busy || !retry.canRetry("confirm")}>{retry.label("confirm", "Confirm and continue")}</Button>
-                  {!existing && !graduation && hints?.mode !== "create" && <Button type="button" variant="link" disabled={busy} onClick={() => setChoice("login")}>Sign in</Button>}
                   {/* A proof link carries no offer to start a new ceremony from. */}
                   {hints ? <p className="text-sm text-muted-foreground">{REOPEN_INVITATION}</p>
                     : <Button type="button" variant="link" disabled={busy} onClick={resetProof}>Start again</Button>}

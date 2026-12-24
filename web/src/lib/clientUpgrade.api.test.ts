@@ -5,7 +5,7 @@ import { vi } from "vitest";
 vi.unmock("@/lib/api");
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ApiError, LOCAL_PHI_CLEARED_EVENT, NetworkError, WORKOUT_DRAFT_KEY, api, assistantChatStream, deviceId, hasSession, isSessionRejected, serverRequiresOpaque, sessionIdentity } from "@/lib/api";
+import { ApiError, LOCAL_PHI_CLEARED_EVENT, NetworkError, WORKOUT_DRAFT_KEY, api, assistantChatStream, deviceId, hasSession, isSessionRejected, sessionIdentity, verifyServerKeys } from "@/lib/api";
 import { establishSession as saveTokens, storedSession } from "@/lib/browserSession.apiTestSupport";
 import { CLIENT_CAPABILITIES, CLIENT_VERSION, SERVER_NEEDS_NEWER_APP } from "@/lib/clientSignal";
 import { clearUpgradeRequired, upgradeRequired } from "@/lib/clientUpgrade";
@@ -150,25 +150,15 @@ describe("426 client_upgrade_required", () => {
   });
 });
 
-describe("serverRequiresOpaque: a mode this build does not know", () => {
+describe("verifyServerKeys: a sign-in mode this build does not know", () => {
   const epoch = (tno_mode: unknown) => resp(200, { epoch: {}, tno_mode, recovery_escrow_enabled: false, pub_recovery: null });
 
-  it.each(["strict", "ENFORCE", "", null, 1])("%j refuses, raises Update required and sends nothing further", async (mode) => {
+  it.each(["strict", "ENFORCE", "compat", "", null, 1])("%j refuses, raises Update required and sends nothing further", async (mode) => {
     fetchMock.mockResolvedValue(epoch(mode));
-    await expect(serverRequiresOpaque()).rejects.toThrow(SERVER_NEEDS_NEWER_APP);
+    await expect(verifyServerKeys()).rejects.toThrow(SERVER_NEEDS_NEWER_APP);
     expect(upgradeRequired()).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(String(fetchMock.mock.calls[0][0])).toContain("/auth/vault-epoch");
     expect(hasSession()).toBe(true);
-  });
-
-  it("still reads the two known modes, and a server that predates the endpoint", async () => {
-    fetchMock.mockResolvedValueOnce(epoch("compat"));
-    expect(await serverRequiresOpaque()).toBe(false);
-    fetchMock.mockResolvedValueOnce(epoch("enforce"));
-    expect(await serverRequiresOpaque()).toBe(true);
-    fetchMock.mockResolvedValueOnce(resp(404, { detail: "Not Found" }));
-    expect(await serverRequiresOpaque()).toBe(false);
-    expect(upgradeRequired()).toBe(false);
   });
 });

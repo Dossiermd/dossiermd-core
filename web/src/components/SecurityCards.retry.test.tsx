@@ -11,18 +11,19 @@ import { api, ApiError, clearTokens } from "@/lib/api";
 import { AuthContext } from "@/providers/AuthProvider";
 import type { Me } from "@/lib/types";
 import { EmailCard, PasswordCard, PasskeysCard, TwoFactorCard } from "./SecurityCards";
-import { passwordHashAccount } from "@/test/accountMode";
-import { beforeEach as beforeEachAccountMode } from "vitest";
-// These suites describe a password-hash account: the form sends its password as before.
-beforeEachAccountMode(() => { passwordHashAccount(); });
+import { changeOf, proofOf } from "@/test/passwordProof";
+
+vi.mock("@/lib/opaqueAccount", async (original) =>
+  (await import("@/test/passwordProof")).withoutExchange(await original()));
 
 afterEach(() => { vi.restoreAllMocks(); clearTokens(); });
 
 it("does not install a prior owner's mutation wait after a session switch", async () => {
   let reject!: (error: Error) => void;
-  vi.spyOn(api, "changePassword").mockImplementation(() => new Promise((_resolve, fail) => { reject = fail; }));
+  vi.spyOn(api, "opaqueChangePasswordFinish").mockImplementation(() => new Promise((_resolve, fail) => { reject = fail; }));
   const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
-  const card = () => <QueryClientProvider client={client}><PasswordCard /></QueryClientProvider>;
+  const auth = { user: { id: "owner", email: "ada@example.com" } } as never;
+  const card = () => <QueryClientProvider client={client}><AuthContext.Provider value={auth}><PasswordCard /></AuthContext.Provider></QueryClientProvider>;
   const { rerender } = render(card());
   for (const field of ["Current password", "New password", "Confirm new password"]) fireEvent.change(screen.getByLabelText(field), { target: { value: "long current password" } });
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Change password" })));
@@ -36,7 +37,7 @@ it.each(["password", "email change", "email verify", "email resend", "factor set
   vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: action === "factor disable", recovery_acknowledged: false, recovery_codes_remaining: action === "factor disable" ? 10 : 0, has_passkey: false });
   vi.spyOn(api, "listPasskeys").mockResolvedValue(action === "passkey remove" ? [{ id: "key", name: "Device", created_at: "2026-01-01T00:00:00Z" }] as never : []);
   vi.spyOn(api, "twofaSetup").mockResolvedValue({ secret: "secret", uri: "otpauth://totp/test" });
-  const method = ({ password: "changePassword", "email change": "changeEmail", "email verify": "startEmailVerify", "email resend": "resendEmailCode", "factor setup": "twofaSetup", "factor enable": "twofaEnable", "factor disable": "twofaDisable", "passkey add": "passkeyRegisterBegin", "passkey remove": "deletePasskey" } as const)[action];
+  const method = ({ password: "opaqueChangePasswordFinish", "email change": "changeEmail", "email verify": "startEmailVerify", "email resend": "resendEmailCode", "factor setup": "twofaSetup", "factor enable": "twofaEnable", "factor disable": "twofaDisable", "passkey add": "passkeyRegisterBegin", "passkey remove": "deletePasskey" } as const)[action];
   const denied = vi.spyOn(api, method!).mockRejectedValue(new ApiError(429, "raw limit"));
   const user = { id: "owner", email: "ada@example.com", email_status: "unverified", pending_email: action === "email resend" ? "pending@example.com" : null } as Me;
   const auth = { user, loading: false, sessionUnverified: false, login: vi.fn(), completeTwofa: vi.fn(), loginWithPasskey: vi.fn(), logout: vi.fn(), refreshUser: vi.fn(async () => {}) };
@@ -83,7 +84,7 @@ it.each(["password", "email change", "email verify", "email resend", "factor set
 
 it.each(["password", "email"])("uses a same-session owner code for %s reauth without replacing password/factor", async kind => {
   const exchange = vi.spyOn(api, "exchangeSigninLink").mockResolvedValue({ attempt_grant: "owner-grant", expires_in: 300 });
-  const change = vi.spyOn(api, kind === "password" ? "changePassword" : "changeEmail").mockRejectedValueOnce(new ApiError(429, "limit")).mockResolvedValue(undefined);
+  const change = vi.spyOn(api, kind === "password" ? "opaqueChangePasswordFinish" : "changeEmail").mockRejectedValueOnce(new ApiError(429, "limit")).mockResolvedValue(undefined);
   const user = { id: "owner", email: "ada@example.com" } as Me;
   const auth = { user, loading: false, sessionUnverified: false, login: vi.fn(), completeTwofa: vi.fn(), loginWithPasskey: vi.fn(), logout: vi.fn(), refreshUser: vi.fn(async () => {}) };
   const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
@@ -104,12 +105,14 @@ it.each(["password", "email"])("uses a same-session owner code for %s reauth wit
   else fireEvent.change(screen.getByLabelText("New email address"), { target: { value: "next@example.com" } });
   await act(async () => fireEvent.click(screen.getByRole("button", { name: kind === "password" ? "Change password" : "Change email" })));
   expect(exchange.mock.calls[0][0]).toMatchObject({ stage: "reauth", email: "ada@example.com" });
-  expect(change.mock.calls[1][2]).toEqual({ attempt_grant: "owner-grant", preauth_nonce: exchange.mock.calls[0][0].preauth_nonce, totp_code: "123456" });
+  // The password change is an exchange that takes the factor only; the email change spends the grant.
+  if (kind === "password") expect(change.mock.calls[1][0]).toMatchObject({ ...changeOf("current password", "new long password"), totp_code: "123456" });
+  else expect(change.mock.calls[1][2]).toMatchObject({ ...proofOf("current password"), attempt_grant: "owner-grant", preauth_nonce: exchange.mock.calls[0][0].preauth_nonce, totp_code: "123456" });
 });
 
 it("cannot submit credentials while its owner exchange is pending", async () => {
   vi.spyOn(api, "exchangeSigninLink").mockImplementation(() => new Promise(() => {}));
-  const change = vi.spyOn(api, "changePassword").mockResolvedValue(undefined);
+  const change = vi.spyOn(api, "opaqueChangePasswordFinish").mockResolvedValue(undefined);
   const user = { id: "owner", email: "ada@example.com" } as Me;
   const auth = { user, loading: false, sessionUnverified: false, login: vi.fn(), completeTwofa: vi.fn(), loginWithPasskey: vi.fn(), logout: vi.fn(), refreshUser: vi.fn(async () => {}) };
   const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
@@ -139,5 +142,5 @@ it("requires current password before spending the protected factor-disable grant
   expect(disable).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "current password" } });
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Disable" })));
-  expect(disable).toHaveBeenCalledWith("123456", expect.objectContaining({ current_password: "current password", attempt_grant: "owner-grant" }));
+  expect(disable).toHaveBeenCalledWith("123456", expect.objectContaining({ current_password: "", ...proofOf("current password"), attempt_grant: "owner-grant" }));
 });

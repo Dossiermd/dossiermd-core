@@ -14,9 +14,10 @@ import type {
 import { PersonPage } from "./PersonPage";
 import { UnitProvider } from "@/providers/UnitProvider";
 import { LeaveFamilyResultProvider } from "@/providers/LeaveFamilyResultProvider";
-import { passwordHashAccount } from "@/test/accountMode";
-// These suites describe a password-hash account: the form sends its password as before.
-beforeEach(() => { passwordHashAccount(); });
+import { proofOf } from "@/test/passwordProof";
+
+vi.mock("@/lib/opaqueAccount", async (original) =>
+  (await import("@/test/passwordProof")).withoutExchange(await original()));
 
 /**
  * Failed reads on the person profile. `(records.data ?? [])` typeset a failed records read as "No records
@@ -501,7 +502,7 @@ describe("person erasure acceptance", () => {
     await user.type(within(screen.getByRole("dialog")).getByLabelText("Your password"), "password123");
     await user.click(confirm);
     expect(await screen.findByText("People list")).toBeTruthy();
-    expect(api.deleteMember).toHaveBeenCalledWith("f1", "m1", expect.objectContaining({ password: "password123" }));
+    expect(api.deleteMember).toHaveBeenCalledWith("f1", "m1", expect.objectContaining({ password: "", ...proofOf("password123") }));
     expect(client.getQueryData<Member[]>(["members", "f1"])?.map((m) => m.id)).toEqual(["m2"]);
     expect(screen.queryByText("Person removed")).toBeNull();
     expect(screen.queryByText("Deleted")).toBeNull();

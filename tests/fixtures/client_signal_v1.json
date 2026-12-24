@@ -127,9 +127,9 @@
     { "status": 503, "body": { "detail": { "code": "client_upgrade_required" } }, "result": false }
   ],
   "tno_mode": {
-    "known": ["compat", "enforce"],
+    "known": ["enforce"],
     "cases": [
-      { "value": "compat", "result": "compat" },
+      { "value": "compat", "result": "update_required" },
       { "value": "enforce", "result": "enforce" },
       { "value": "strict", "result": "update_required" },
       { "value": "ENFORCE", "result": "update_required" },

@@ -1,10 +1,8 @@
 import { access as browserAccess } from "@/lib/browserSession.fixtures";
-import { passwordEraServer } from "@/test/accountMode";
-import { establishSession as saveTokens, storedSession, publishedSession } from "@/lib/browserSession.apiTestSupport";
+import { establishSession as saveTokens, storedSession } from "@/lib/browserSession.apiTestSupport";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import { dropCapability, landReady, TEST_HANDLE } from "@/test/capability";
+import { dropCapability, landReady } from "@/test/capability";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PublicOnly } from "@/App";
 import { api, ApiError, clearTokens } from "@/lib/api";
@@ -55,7 +53,6 @@ function SessionState() {
   return <p>{user ? `Signed in as ${user.email}` : "Signed out"}</p>;
 }
 
-beforeEach(() => { passwordEraServer(); });
 beforeEach(async () => {
   localStorage.clear();
   vi.mocked(api.verifyEmailLink).mockReset();
@@ -77,43 +74,6 @@ it("holds explicit email-link confirmation after an admission refusal", async ()
 });
 
 describe("VerifyEmailPage", () => {
-  it("hides and clears the signup password when the challenge expires", async () => {
-    vi.mocked(api.verifyEmailLink)
-      .mockRejectedValueOnce(new ApiError(400, "Enter your password.", { code: "password_required" }))
-      .mockRejectedValueOnce(new ApiError(400, "invalid", { code: "code_invalid" }))
-      .mockRejectedValueOnce(new ApiError(400, "Enter your password.", { code: "password_required" }));
-    await renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
-    const password = await screen.findByLabelText("The password you chose when you signed up");
-    fireEvent.change(password, { target: { value: "chosen password 123" } });
-    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
-
-    await screen.findByText("Request a new code from the app.");
-    expect(screen.queryByLabelText("The password you chose when you signed up")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
-    expect(await screen.findByLabelText("The password you chose when you signed up")).toHaveProperty("value", "");
-    expect(api.verifyEmailLink).toHaveBeenLastCalledWith(TEST_HANDLE, undefined);
-  });
-
-  it("submits the signup password once when Enter is pressed in its form", async () => {
-    vi.mocked(api.verifyEmailLink)
-      .mockRejectedValueOnce(new ApiError(400, "Enter your password.", { code: "password_required" }))
-      .mockImplementationOnce(() => publishedSession({
-        purpose: "signup", email: "ada@example.com", ...browserAccess(1, "signup-access"), token_type: "bearer", recovery_code: "zebra anchor", recovery_message: "Save your recovery phrase",
-      }));
-    await renderPage();
-    await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
-    const password = await screen.findByLabelText("The password you chose when you signed up");
-    await userEvent.type(password, "chosen password 123{Enter}");
-
-    await screen.findByText("Save your recovery phrase");
-    expect(password.closest("form")).not.toBeNull();
-    expect(api.verifyEmailLink).toHaveBeenCalledTimes(2);
-    expect(api.verifyEmailLink).toHaveBeenLastCalledWith(TEST_HANDLE, "chosen password 123");
-  });
-
-
-
   it.each([
     ["/verify-email", "Reopen the original email link, or enter the email code in DossierMD."],
     ["/verify-email#token=", "This link has expired or was already used. Request a new code from the app."],
@@ -137,35 +97,6 @@ describe("VerifyEmailPage", () => {
   it("the Confirm button has an accessible name", async () => {
     await renderPage();
     expect(screen.getByRole("button", { name: "Confirm" })).toHaveProperty("disabled", false);
-  });
-
-  it("saves only signup tokens and reveals the recovery phrase before continuing", async () => {
-    vi.mocked(api.verifyEmailLink).mockImplementation(() => publishedSession({
-      purpose: "signup",
-      email: "ada@example.com",
-      ...browserAccess(1, "signup-access"),
-      token_type: "bearer",
-      recovery_code: "zebra anchor puzzle harbour velvet cinder ladder mosaic",
-      recovery_message: "Write these words down — we can't recover them for you.",
-    }));
-    await renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
-
-    await screen.findByText("Save your recovery phrase");
-    expect(api.verifyEmailLink).toHaveBeenCalledExactlyOnceWith(TEST_HANDLE, undefined);
-    expect(storedSession()).toMatchObject({ access_token: "signup-access", transport: "browser", token_type: "bearer" });
-    expect(screen.getByText("zebra")).toBeTruthy();
-    expect(screen.getByText("mosaic")).toBeTruthy();
-    expect(Object.values(localStorage).join("\n")).not.toContain("zebra");
-    expect(refreshUser).not.toHaveBeenCalled();
-    expect(logout).not.toHaveBeenCalled();
-    const next = screen.getByRole("button", { name: "Continue to DossierMD" });
-    expect(next).toHaveProperty("disabled", true);
-
-    fireEvent.click(screen.getByRole("checkbox", { name: /saved my recovery phrase/i }));
-    fireEvent.click(next);
-    await screen.findByText("Account home");
-    expect(refreshUser).toHaveBeenCalledTimes(1);
   });
 
   it("shows the changed sign-in address and a button to sign in again", async () => {
@@ -233,71 +164,6 @@ describe("VerifyEmailPage", () => {
 
     expect((await screen.findByRole("alert")).textContent).toBe("That code is wrong or has expired.");
     expect(screen.getByText("Request a new code from the app.")).toBeTruthy();
-  });
-
-  it("asks for the signup password and resubmits it only on Confirm", async () => {
-    const message = "Enter the password you chose when you signed up.";
-    vi.mocked(api.verifyEmailLink).mockRejectedValueOnce(new ApiError(400, message, {
-      code: "password_required", message,
-    })).mockImplementationOnce(() => publishedSession({
-      purpose: "signup", email: "ada@example.com", ...browserAccess(1, "signup-access"), token_type: "bearer", recovery_code: "zebra anchor", recovery_message: "Save your recovery phrase",
-    }));
-    await renderPage();
-    expect(api.verifyEmailLink).not.toHaveBeenCalled();
-    expect(screen.queryByLabelText("The password you chose when you signed up")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
-
-    expect((await screen.findByRole("alert")).textContent).toBe(message);
-    const password = screen.getByLabelText("The password you chose when you signed up");
-    expect(password).toHaveProperty("type", "password");
-    expect(password.getAttribute("autocomplete")).toBe("current-password");
-    expect(screen.queryByText("Request a new code from the app.")).toBeNull();
-    expect(api.verifyEmailLink).toHaveBeenCalledExactlyOnceWith(TEST_HANDLE, undefined);
-    fireEvent.change(password, { target: { value: "chosen password 123" } });
-    expect(api.verifyEmailLink).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
-
-    await screen.findByText("Save your recovery phrase");
-    expect(api.verifyEmailLink).toHaveBeenLastCalledWith(TEST_HANDLE, "chosen password 123");
-    expect(storedSession()?.access_token).toBe("signup-access");
-  });
-
-  it("keeps the password field retryable after a password mismatch", async () => {
-    const required = "Enter the password you chose when you signed up.";
-    const mismatch = "That password doesn't match this sign-up. Check it, or start the sign-up again to get a new code.";
-    vi.mocked(api.verifyEmailLink).mockRejectedValueOnce(new ApiError(400, required, {
-      code: "password_required", message: required,
-    })).mockRejectedValueOnce(new ApiError(400, mismatch, {
-      code: "password_mismatch", message: mismatch,
-    })).mockImplementationOnce(() => publishedSession({
-      purpose: "signup", email: "ada@example.com", ...browserAccess(1, "signup-access"), token_type: "bearer", recovery_code: "zebra anchor", recovery_message: "Save your recovery phrase",
-    }));
-    await renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
-    const password = await screen.findByLabelText("The password you chose when you signed up");
-    fireEvent.change(password, { target: { value: "wrong password" } });
-    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
-
-    expect((await screen.findByRole("alert")).textContent).toBe(mismatch);
-    expect(screen.getByLabelText("The password you chose when you signed up")).toHaveProperty("value", "wrong password");
-    expect(screen.queryByText("Request a new code from the app.")).toBeNull();
-    expect(screen.getByRole("button", { name: "Confirm" })).toHaveProperty("disabled", false);
-    fireEvent.change(password, { target: { value: "chosen password 123" } });
-    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
-
-    await screen.findByText("Save your recovery phrase");
-    expect(api.verifyEmailLink).toHaveBeenLastCalledWith(TEST_HANDLE, "chosen password 123");
-  });
-
-  it("shows the server message for a structured signup-unavailable error", async () => {
-    vi.mocked(api.verifyEmailLink).mockRejectedValue(new ApiError(400, "signup_unavailable", {
-      code: "signup_unavailable", message: "This signup can no longer be completed.",
-    }));
-    await renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
-
-    expect((await screen.findByRole("alert")).textContent).toBe("This signup can no longer be completed.");
-    expect(screen.queryByText("That code is wrong or has expired.")).toBeNull();
   });
 
   it("shows when verification is disabled on the server", async () => {

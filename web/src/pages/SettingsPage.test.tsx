@@ -640,7 +640,6 @@ it("signs in through the password-never-sent exchange while retaining the settin
   vi.mocked(api.opaqueLogin).mockResolvedValueOnce({totp_required: true, challenge: "challenge"} as Awaited<ReturnType<typeof api.opaqueLogin>>);
   await expect(h.auth().login("owner@example.com", "password", proof)).resolves.toBe("challenge");
   expect(api.opaqueLogin).toHaveBeenCalledWith({email: "owner@example.com", password: "password", proof});
-  expect(api.login).not.toHaveBeenCalled();
   expect(h.auth().saveSettingsProfile).toBeTypeOf("function");
 });
 
@@ -670,7 +669,6 @@ it("orders a new family's feature intent after an already dispatched account-wid
   expect(h.confirmedHidden).toEqual(["future_key"]);
   expect((await api.me()).hidden_features).toEqual(["future_key"]);
 });
-
 
 it.each(["invalidated", "expired"])("the retained visibility writer uses confirmed %s flags during same-scope revalidation", async state => {
   const h = await renderSettings({hidden_features: ["journal"]});

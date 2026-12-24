@@ -20,6 +20,9 @@ import { establishSession as saveTokens, storedSession, browserReply } from "@/l
 // The story harness (vitest.setup.ts) globally vi.mock()s "@/lib/api"; undo that so the real
 // request() runs against a stubbed fetch.
 import { vi } from "vitest";
+
+vi.mock("@/lib/opaqueAccount", async (original) =>
+  (await import("@/test/passwordProof")).withoutExchange(await original()));
 vi.unmock("@/lib/api");
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), dismiss: vi.fn() } }));
 // The real OPAQUE client, wrapped so a test can stand in for the server's half of the exchange
@@ -90,10 +93,8 @@ import { clearUserFormatPreferences, formatDateTime, setUserFormatPreferences } 
 import { resetOfflineState } from "@/lib/offlineState";
 import type { Me } from "@/lib/types";
 import { AuthContext, AuthProvider } from "@/providers/AuthProvider";
-import vectors from "../../../tests/fixtures/password_policy_errors.json";
-import { passwordHashAccount } from "@/test/accountMode";
-// These suites describe a password-hash account: the form sends its password as before.
-beforeEach(() => { passwordHashAccount(); });
+import { PASSWORD_HINT, PASSWORD_LENGTH_MESSAGE } from "@/lib/authMessages";
+import { changeOf, proofOf } from "@/test/passwordProof";
 
 /** A DossierMD answer: JSON, errors included (anything else reads as an appliance's page). */
 function jsonResp(status: number, body: unknown) {
@@ -158,6 +159,11 @@ function renderCards(ui: ReactNode) {
   view = render(wrap(ui));
   return userEvent.setup();
 }
+
+/** The password card of a signed-in person. */
+const passwordCard = () => (
+  <AuthContext.Provider value={{ user: { id: "u1", email: "ada@example.com" } } as never}><PasswordCard /></AuthContext.Provider>
+);
 
 /** Fill the password form and submit it. */
 async function changePassword(user: ReturnType<typeof userEvent.setup>) {
@@ -268,40 +274,38 @@ describe("EncryptionKeysCard", () => {
 });
 
 describe("PasswordCard", () => {
-  it("keeps the form and session with a focused new-password policy error", async () => {
+  // The server never sees the password, so its length is checked here and nothing is sent.
+  it("refuses a short new password on the device and keeps the form and session", async () => {
     const originalSession = storedSession();
-    const message = vectors.cases[0].expected!.message;
-    fetchMock.mockResolvedValueOnce(jsonResp(422, { detail: { code: "password_contains_context", field: "new_password", message: "untrusted" } }));
-    const user = renderCards(<PasswordCard />);
-    expect(document.getElementById(screen.getByLabelText("New password").getAttribute("aria-describedby") ?? "")?.textContent).toBe(vectors.hint);
-    await changePassword(user);
-    expect((await screen.findByRole("alert")).textContent).toBe(message);
+    const user = renderCards(passwordCard());
+    expect(document.getElementById(screen.getByLabelText("New password").getAttribute("aria-describedby") ?? "")?.textContent).toBe(PASSWORD_HINT);
+    await user.type(screen.getByLabelText("Current password"), "old-password-1");
     const password = screen.getByLabelText("New password");
+    await user.type(password, "short");
+    await user.type(screen.getByLabelText("Confirm new password"), "short");
+    await user.click(screen.getByRole("button", { name: "Change password" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(PASSWORD_LENGTH_MESSAGE);
     expect(document.activeElement).toBe(password);
-    expect(document.getElementById(password.getAttribute("aria-describedby") ?? "")?.textContent).toBe(message);
+    expect(document.getElementById(password.getAttribute("aria-describedby") ?? "")?.textContent).toBe(PASSWORD_LENGTH_MESSAGE);
     expect(password.hasAttribute("minLength")).toBe(false);
-    expect(password).toHaveProperty("value", "CorrectHorse12");
+    expect(password).toHaveProperty("value", "short");
     expect(screen.getByLabelText("Current password")).toHaveProperty("value", "old-password-1");
-    expect(screen.getByLabelText("Confirm new password")).toHaveProperty("value", "CorrectHorse12");
     expect(storedSession()).toEqual(originalSession);
     expect(localStorage.getItem("mm-tokens")).toBeNull();
     expect(sessionEnded).not.toHaveBeenCalled();
-    expect(toast.success).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
-    await user.clear(password);
-    await user.type(password, "short");
-    const confirmation = screen.getByLabelText("Confirm new password");
-    expect(screen.getByRole("button", { name: "Change password" })).toHaveProperty("disabled", true);
-    await user.clear(confirmation);
-    await user.type(confirmation, "short");
+    for (const field of [password, screen.getByLabelText("Confirm new password")]) {
+      await user.clear(field);
+      await user.type(field, "CorrectHorse12");
+    }
     fetchMock.mockResolvedValueOnce(jsonResp(200, NEW));
     await user.click(screen.getByRole("button", { name: "Change password" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Password changed"));
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({ current_password: "old-password-1", new_password: "short" });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject(changeOf("old-password-1", "CorrectHorse12"));
   });
   it("aPasswordChangeKeepsTheSameUserSignedIn", async () => {
     fetchMock.mockResolvedValueOnce(jsonResp(200, NEW));
-    const user = renderCards(<PasswordCard />);
+    const user = renderCards(passwordCard());
     await changePassword(user);
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Password changed"));
 
@@ -318,7 +322,7 @@ describe("PasswordCard", () => {
 
   it("aLostPasswordChangeResponseIsNotReportedAsAFailure", async () => {
     fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
-    const user = renderCards(<PasswordCard />);
+    const user = renderCards(passwordCard());
     await changePassword(user);
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
 
@@ -335,7 +339,7 @@ describe("PasswordCard", () => {
     for (const lost of [() => Promise.reject(new TypeError("Failed to fetch")), () => Promise.resolve(jsonResp(401, { detail: "session expired" }))]) {
       vi.mocked(toast.success).mockClear(); fetchMock.mockReset();
       fetchMock.mockImplementationOnce(lost).mockResolvedValueOnce(jsonResp(200, { ...NEW, session_id: crypto.randomUUID() }));
-      const user = renderCards(<PasswordCard />);
+      const user = renderCards(passwordCard());
       await changePassword(user);
       await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Password changed"));
       const [change, recovery] = fetchMock.mock.calls.map((c) => JSON.parse(c[1].body));
@@ -350,7 +354,7 @@ describe("PasswordCard", () => {
 
   it("aWrongCurrentPasswordIsAnAnswerAndKeepsTheSession", async () => {
     fetchMock.mockResolvedValueOnce(jsonResp(403, { detail: "current password is incorrect" }));
-    const user = renderCards(<PasswordCard />);
+    const user = renderCards(passwordCard());
     await changePassword(user);
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("current password is incorrect"));
 
@@ -701,7 +705,7 @@ describe("EmailCard verification", () => {
     expect(assign).not.toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
     const change = fetchMock.mock.calls.find(([url]) => url.endsWith("/auth/change-email"))!;
-    expect(JSON.parse(change[1].body)).toEqual({ new_email: "new@example.com", current_password: "old-password-1" });
+    expect(JSON.parse(change[1].body)).toEqual({ new_email: "new@example.com", current_password: "", opaque_rebind: "record under new@example.com", ...proofOf("old-password-1") });
     await enterCode(user);
 
     await waitFor(() => expect(assign).toHaveBeenCalledWith("/login"));
@@ -790,10 +794,10 @@ describe("EmailCard verification", () => {
     await user.click(screen.getByRole("button", { name: "Change email" }));
 
     expect(await screen.findByText("If this address can be used, we sent a 6-digit code to different@example.com.")).toBeTruthy();
-    expect(changeEmail).toHaveBeenLastCalledWith("different@example.com", "old-password-1");
+    expect(changeEmail).toHaveBeenLastCalledWith("different@example.com", "", expect.objectContaining(proofOf("old-password-1")));
     const changes = fetchMock.mock.calls.filter(([url]) => url.endsWith("/auth/change-email"));
     expect(changes).toHaveLength(2);
-    expect(JSON.parse(changes[1][1].body)).toEqual({ new_email: "different@example.com", current_password: "old-password-1" });
+    expect(JSON.parse(changes[1][1].body)).toEqual({ new_email: "different@example.com", current_password: "", opaque_rebind: "record under different@example.com", ...proofOf("old-password-1") });
     expect(hasSession()).toBe(true);
     expect(assign).not.toHaveBeenCalled();
   });
@@ -861,7 +865,6 @@ describe("EmailCard verification", () => {
     expect(assign).not.toHaveBeenCalled();
   });
 });
-
 
 describe("DevicesCard provenance", () => {
   it("shows verified source copy and hides historic addresses while retaining sign-out", async () => {

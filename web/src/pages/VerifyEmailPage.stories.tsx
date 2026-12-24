@@ -8,7 +8,7 @@ import { VerifyEmailPage } from "./VerifyEmailPage";
 
 const withPage = withApp(undefined, { user: null, route: "/verify-email#token=story-token" });
 
-function withLinkResult(result: Schemas["BrowserSignupLinkOut"] | Schemas["EmailNonIssuingOut"] | ApiError): Decorator {
+function withLinkResult(result: Schemas["EmailNonIssuingOut"] | ApiError): Decorator {
   return (Story) => {
     useEffect(() => {
       const original = Object.getOwnPropertyDescriptor(api, "verifyEmailLink")!;
@@ -21,17 +21,6 @@ function withLinkResult(result: Schemas["BrowserSignupLinkOut"] | Schemas["Email
     return <Story />;
   };
 }
-
-/** A server that is not in the new mode: the only one where this page may ask for the sign-up
- *  password. The page reads the mode (`GET /auth/vault-epoch`) before it offers the field. */
-const passwordEraServer: Decorator = (Story) => {
-  useEffect(() => {
-    const original = Object.getOwnPropertyDescriptor(api, "vaultEpoch")!;
-    api.vaultEpoch = fn<typeof api.vaultEpoch>().mockResolvedValue({ epoch: {}, tno_mode: "compat", recovery_escrow_enabled: false });
-    return () => { Object.defineProperty(api, "vaultEpoch", original); };
-  }, []);
-  return <Story />;
-};
 
 const meta = {
   title: "Pages/VerifyEmail",
@@ -57,25 +46,6 @@ export const IncompleteLink: Story = {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText("Reopen the original email link, or enter the email code in DossierMD.")).toBeVisible();
     await expect(canvas.queryByRole("button", { name: "Confirm" })).toBeNull();
-  },
-};
-
-export const SignupRecovery: Story = {
-  decorators: [withPage, withLinkResult({
-    purpose: "signup",
-    email: "jane@example.com",
-    access_token: "story-access",
-    transport: "browser", session_id: "22222222-2222-4222-8222-222222222222", refresh_generation: 1,
-    session_expires_at: "2099-10-18T00:00:00Z", idle_expires_at: "2099-10-17T00:00:00Z",
-    token_type: "bearer",
-    recovery_code: "zebra anchor puzzle harbour velvet cinder ladder mosaic",
-    recovery_message: "Write these words down — we can't recover them for you.",
-  })],
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole("button", { name: "Confirm" }));
-    await expect(await canvas.findByText("Save your recovery phrase")).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Continue to DossierMD" })).toBeDisabled();
   },
 };
 
@@ -106,31 +76,6 @@ export const InvalidCode: Story = {
     await userEvent.click(await canvas.findByRole("button", { name: "Confirm" }));
     await expect(await canvas.findByRole("alert")).toHaveTextContent("That code is wrong or has expired.");
     await expect(canvas.getByText("Request a new code from the app.")).toBeVisible();
-  },
-};
-
-export const SignupPasswordRequired: Story = {
-  decorators: [withPage, passwordEraServer, withLinkResult(new ApiError(400, "password_required", {
-    code: "password_required", message: "Enter the password you chose when you signed up.",
-  }))],
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole("button", { name: "Confirm" }));
-    await expect(await canvas.findByLabelText("The password you chose when you signed up")).toBeVisible();
-    await expect(canvas.getByRole("alert")).toHaveTextContent("Enter the password you chose when you signed up.");
-    await expect(canvas.queryByText("Request a new code from the app.")).toBeNull();
-    await expect(canvas.getByRole("button", { name: "Confirm" })).toBeEnabled();
-  },
-};
-
-export const SignupUnavailable: Story = {
-  decorators: [withPage, withLinkResult(new ApiError(400, "unavailable", {
-    code: "signup_unavailable", message: "This signup can no longer be completed.",
-  }))],
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole("button", { name: "Confirm" }));
-    await expect(await canvas.findByRole("alert")).toHaveTextContent("This signup can no longer be completed.");
   },
 };
 

@@ -143,7 +143,7 @@ describe("auth retry transport and owner cooldown", () => {
     const response = retryResponse();
     response.json = () => new Promise((resolve) => { release = resolve; });
     fetchMock.mockResolvedValue(response);
-    const pending = api.login({ email: "person@example.com", password: "secret" }).catch((e: unknown) => e);
+    const pending = api.opaqueLoginFinish({ ceremony_id: "ceremony", ke3: "proof" }).catch((e: unknown) => e);
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(10_000);
     release({ detail: { code: "rate_limited", message: "Wait", retry_after_seconds: 2 } });
@@ -152,7 +152,7 @@ describe("auth retry transport and owner cooldown", () => {
 
   it("never displays an unrecognized validation object containing submitted secrets", async () => {
     fetchMock.mockResolvedValue(resp(422, { detail: { input: { password: "secret-password" } } }));
-    await expect(api.login({ email: "person@example.com", password: "secret-password" })).rejects.toMatchObject({ message: "STATUS_TEXT" });
+    await expect(api.opaqueLoginFinish({ ceremony_id: "ceremony", ke3: "proof" })).rejects.toMatchObject({ message: "STATUS_TEXT" });
   });
 
   it("keeps refresh cooldown available on self-hosted origins without WebCrypto", async () => {
@@ -221,7 +221,7 @@ describe("auth retry transport and owner cooldown", () => {
     const response = retryResponse();
     response.json = () => new Promise((resolve) => { release = resolve; });
     fetchMock.mockResolvedValue(response);
-    const pending = api.login({ email: "person@example.com", password: "secret" }).catch((e: unknown) => e);
+    const pending = api.opaqueLoginFinish({ ceremony_id: "ceremony", ke3: "proof" }).catch((e: unknown) => e);
     await vi.waitFor(() => expect(release).toBeTypeOf("function"));
     // The named mutation lock drains the first response before another sign-in can publish.
     clearTokens();
@@ -250,7 +250,7 @@ describe("auth retry transport and owner cooldown", () => {
   ])("retains authoritative header %s, structured fields and receipt deadline", async (header, body, seconds) => {
     vi.useFakeTimers(); vi.setSystemTime(new Date("2026-01-01T06:00:00Z"));
     fetchMock.mockResolvedValue(retryResponse(429, header as string | null, body as number));
-    await expect(api.login({ email: "person@example.com", password: "secret" })).rejects.toMatchObject({
+    await expect(api.opaqueLoginFinish({ ceremony_id: "ceremony", ke3: "proof" })).rejects.toMatchObject({
       status: 429, retryAfterSeconds: seconds, retryDeadlineEpochSeconds: Date.now() / 1000 + Number(seconds),
       detail: { next_action: "security_check", email_link_available: false },
     });
@@ -1227,7 +1227,7 @@ describe("a request that hits the deadline", () => {
   // A timed-out sign-in stored no tokens and a POST read wrote nothing, so there is nothing to
   // check: the sign-in form must keep saying "Can't reach", as Android `signInTimedOut` does.
   it.each([
-    ["login", () => api.login({ email: "a@b.c", password: "pw" })],
+    ["opaqueLoginFinish", () => api.opaqueLoginFinish({ ceremony_id: "ceremony", ke3: "proof" })],
     ["twofaVerify", () => api.twofaVerify("ch", "123456")],
     ["passkeyLoginBegin", () => api.passkeyLoginBegin("a@b.c")],
     ["passkeyLoginComplete", () => api.passkeyLoginComplete({ handle: "h", credential: {} })],
@@ -1852,7 +1852,6 @@ describe("Assistant domain refusals preserve the session", () => {
   });
 });
 
-
 describe("target-family availability", () => {
   it("sends only the selected family and preserves account-only discovery", async () => {
     fetchMock.mockResolvedValue(resp(200, { public_api: false }));
@@ -2220,7 +2219,7 @@ describe("TNO hardening (always-OPAQUE & 428 addressed family only)", () => {
   it("refuses a sign-in before it sends anything when the server's keys cannot be verified", async () => {
     const credentials = { email: "ada@example.com", password: "pw" };
     // 1. The check cannot be completed (no usable epoch): the fixed sentence, shared with iOS.
-    fetchMock.mockImplementation(async () => resp(200, { epoch: null, pub_recovery: null }));
+    fetchMock.mockImplementation(async () => resp(200, { epoch: null, pub_recovery: null, tno_mode: "enforce" }));
     const unverified = await api.opaqueLogin(credentials).catch((e: unknown) => e);
     expect(unverified).toBeInstanceOf(ApiError);
     expect((unverified as ApiError).message).toBe(SERVER_KEYS_UNVERIFIED_MESSAGE);
@@ -2229,7 +2228,7 @@ describe("TNO hardening (always-OPAQUE & 428 addressed family only)", () => {
 
     // 2. A first-use prompt the person declines.
     const epochA = await signedEpoch(0x41);
-    fetchMock.mockReset().mockImplementation(async () => resp(200, { epoch: epochA, pub_recovery: null }));
+    fetchMock.mockReset().mockImplementation(async () => resp(200, { epoch: epochA, pub_recovery: null, tno_mode: "enforce" }));
     setServerKeyConfirmHandler(() => false);
     await expect(api.opaqueLogin(credentials)).rejects.toMatchObject({
       message: "Server security key fingerprint was not confirmed.",
@@ -2239,12 +2238,12 @@ describe("TNO hardening (always-OPAQUE & 428 addressed family only)", () => {
     // 3. A pinned server whose issuer key changed: a hard refusal, with no way to accept it.
     setServerKeyConfirmHandler(() => true);
     fetchMock.mockReset().mockImplementation(async (url: string) =>
-      url.endsWith("/auth/vault-epoch") ? resp(200, { epoch: epochA, pub_recovery: null }) : resp(200, { ceremony_id: "c", ke2: "AAAA" }));
+      url.endsWith("/auth/vault-epoch") ? resp(200, { epoch: epochA, pub_recovery: null, tno_mode: "enforce" }) : resp(200, { ceremony_id: "c", ke2: "AAAA" }));
     await expect(api.opaqueLogin(credentials)).rejects.toMatchObject({ status: 401 });
     const epochB = await signedEpoch(0x99);
     const confirm = vi.fn().mockResolvedValue(true);
     setServerKeyConfirmHandler(confirm);
-    fetchMock.mockReset().mockImplementation(async () => resp(200, { epoch: epochB, pub_recovery: null }));
+    fetchMock.mockReset().mockImplementation(async () => resp(200, { epoch: epochB, pub_recovery: null, tno_mode: "enforce" }));
     const mismatch = await api.opaqueLogin(credentials).catch((e: unknown) => e);
     expect(mismatch).toBeInstanceOf(ApiError);
     expect((mismatch as ApiError).message).toBe(SERVER_KEY_MISMATCH_MESSAGE);
@@ -2261,7 +2260,7 @@ describe("TNO hardening (always-OPAQUE & 428 addressed family only)", () => {
     const credentials = { email: "ada@example.com", password: "pw" };
     const epoch = await signedEpoch(0x41);
     setServerKeyConfirmHandler(() => true);
-    fetchMock.mockImplementation(async () => resp(200, { epoch, pub_recovery: null }));
+    fetchMock.mockImplementation(async () => resp(200, { epoch, pub_recovery: null, tno_mode: "enforce" }));
     // Two hours fast: past the epoch's hour plus its five-minute grace.
     const realNow = Date.now();
     const clock = vi.spyOn(Date, "now").mockReturnValue(realNow + 2 * 3600 * 1000);
@@ -2275,7 +2274,7 @@ describe("TNO hardening (always-OPAQUE & 428 addressed family only)", () => {
     }
     // With the clock right, the same epoch passes the check and the sign-in goes on.
     fetchMock.mockReset().mockImplementation(async (url: string) =>
-      url.endsWith("/auth/vault-epoch") ? resp(200, { epoch, pub_recovery: null }) : resp(200, { ceremony_id: "c", ke2: "AAAA" }));
+      url.endsWith("/auth/vault-epoch") ? resp(200, { epoch, pub_recovery: null, tno_mode: "enforce" }) : resp(200, { ceremony_id: "c", ke2: "AAAA" }));
     await expect(api.opaqueLogin(credentials)).rejects.toMatchObject({ status: 401 });
     expect(pathsFetched()).toEqual(["/auth/vault-epoch", "/auth/opaque/login/start"]);
   });
@@ -2289,7 +2288,7 @@ describe("TNO hardening (always-OPAQUE & 428 addressed family only)", () => {
         });
       }
       // No usable epoch: the check cannot be completed. It used to be skipped in this case.
-      return resp(200, { epoch: null, pub_recovery: null });
+      return resp(200, { epoch: null, pub_recovery: null, tno_mode: "enforce" });
     });
     await expect(api.opaqueRegister({
       email: "ada@example.com", password: "s3cr3t-SignupPassword-42!", display_name: "Ada", family_name: "Lovelace",

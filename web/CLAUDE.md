@@ -430,21 +430,19 @@ Twin: iOS `Security/VaultCustody.swift` / `App/MainViewModel.swift`, Android
   opened (`markOpaqueSession`). A dictated note leaves as the day's whole sealed prose
   (`sealVoiceJournalAction`); with no key the save is refused, never sent as plain text.
 - **Account flows (second pass).** `lib/opaqueAccount.ts` holds every flow after sign-in for a
-  login whose password is never sent; the endpoints are thin `api.*` methods. Two rules bind
+  login (the password is never sent); the endpoints are thin `api.*` methods. Two rules bind
   all of them: (1) **no request carries the password** (or new password, or recovery phrase) in
   a URL, header or body: each flow has a test that fails if one does
   (`lib/opaqueAccount.test.ts`, `components/OpaqueAccountForms.test.tsx`, the new-mode cases in
   `pages/AcceptInvitePage.test.tsx` / `RegisterPage.test.tsx`, `pages/OpaqueResetPages.test.tsx`),
   all driven against the in-test server half `src/test/opaqueServer.ts` (`expectNeverOnWire`);
-  (2) **the kind is learnt before any credential is sent**, never from a refusal:
-  `serverRequiresOpaque()` (public `GET /auth/vault-epoch` → `tno_mode === "enforce"`) for a
-  signed-out page, `accountCredentialKind()` (the login's own `GET /auth/vault-keys` →
-  `wrapped_user_keys`) for a signed-in form. An answer that cannot be read sends nothing
-  (`PasswordProofRefusal`, `nothingSent`). A test of a password-era flow says so with
-  `src/test/accountMode.ts` (`passwordEraServer()` / `passwordHashAccount()`).
+  (2) **a proof that cannot be built sends nothing** (`PasswordProofRefusal`, `nothingSent`).
+  Whether the account also needs its Secret Key is read from its own `GET /auth/vault-keys`
+  (`accountNeedsSecretKey`), and a server whose `tno_mode` is not exactly `enforce` is refused
+  before the sign-in starts (`verifyServerKeys`).
   - **Re-auth is ONE helper.** `usePasswordProof()` / `useReauthPasskey(...).reauth(field, pw)`
-    (`lib/useReauthPasskey.ts`) return the body fields for any sensitive form: the password for
-    a password-hash account, or `opaque_ceremony_id` + `opaque_ke3` with the password field sent
+    (`lib/useReauthPasskey.ts`) return the body fields for any sensitive form:
+    `opaque_ceremony_id` + `opaque_ke3` with the password field sent
     EMPTY (left out via `usePasswordProofOmitting` for step-up and the reset-hold cancel, whose
     schemas refuse an empty one). Spread it LAST and build it last: one proof, one request. A
     new sensitive form uses it; it never puts a typed password in a body itself. An account with

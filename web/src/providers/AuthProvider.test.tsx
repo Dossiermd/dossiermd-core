@@ -154,7 +154,6 @@ beforeEach(async () => {
   vi.mocked(api.logout).mockClear();
   vi.mocked(api.me).mockReset();
   vi.mocked(api.updateProfile).mockReset();
-  vi.mocked(api.login).mockReset();
   vi.mocked(api.opaqueLogin).mockReset();
   vi.mocked(api.twofaVerify).mockReset();
   vi.mocked(api.passkeyLoginBegin).mockReset();
@@ -451,7 +450,6 @@ describe("a sign-in whose /me could not reach DossierMD", () => {
     await waitFor(() => expect(screen.getByTestId("outcome").textContent).toBe("resolved"));
     expect(JSON.parse(screen.getByTestId("result").textContent!)).toEqual({ passkey: "factor-1" });
     expect(storedSession()).toBeNull();
-    expect(api.login).not.toHaveBeenCalled();
   });
 
   it("aMailedCodesGrantGoesWithThePasswordSignIn", async () => {

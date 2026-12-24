@@ -8,9 +8,10 @@ import { api, ApiError } from "@/lib/api";
 import { ERASURE_COPY, noOwnerWarning } from "@/lib/erasure";
 import { AccountActions } from "./SettingsPage";
 import { LoginPage } from "./LoginPage";
-import { passwordHashAccount } from "@/test/accountMode";
-// These suites describe a password-hash account: the form sends its password as before.
-beforeEach(() => { passwordHashAccount(); });
+import { proofOf } from "@/test/passwordProof";
+
+vi.mock("@/lib/opaqueAccount", async (original) =>
+  (await import("@/test/passwordProof")).withoutExchange(await original()));
 // Replace the global Storybook mutation proxy with controlled receipt responses.
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
@@ -71,7 +72,7 @@ describe("close preview and shared-family choices", () => {
     await user.type(screen.getByLabelText("Your password"), "password123");
     await clickMode(user, /Leave shared copies in place/);
     await waitFor(() => expect(api.closeAccount).toHaveBeenCalledWith("keep", {
-      password: "password123", totp_code: undefined,
+      password: "", ...proofOf("password123"), totp_code: undefined,
       shared_families: [{ family_id: "f1", stays: "nothing", accept_no_owner: false }],
     }));
     expect(logout).toHaveBeenCalledTimes(1);
@@ -87,7 +88,7 @@ describe("close preview and shared-family choices", () => {
     vi.mocked(api.closeAccount).mockResolvedValue({ closed: true, shared_data: "keep", families_erased: 0, shares_revoked: 0, request_id: "r1" });
     await clickMode(user, /Leave shared copies in place/);
     await waitFor(() => expect(api.closeAccount).toHaveBeenCalledWith("keep", {
-      password: "password123", totp_code: undefined,
+      password: "", ...proofOf("password123"), totp_code: undefined,
       shared_families: [{ family_id: "f1", stays: "placeholder", accept_no_owner: false, new_owner_user_id: "u2" }],
     }));
   });
@@ -140,7 +141,7 @@ describe("close preview and shared-family choices", () => {
     await user.click(doe.getByRole("radio", { name: "Everything stays with the family" }));
     expect(screen.getByLabelText("Your password")).toBeTruthy();
     await clickMode(user, /Leave shared copies in place/);
-    await waitFor(() => expect(api.closeAccount).toHaveBeenCalledWith("keep", { password: "password123", totp_code: undefined, shared_families: [{ family_id: "f1", stays: "everything", accept_no_owner: false }, { family_id: "f2", stays: "everything", accept_no_owner: false }] }));
+    await waitFor(() => expect(api.closeAccount).toHaveBeenCalledWith("keep", { password: "", ...proofOf("password123"), totp_code: undefined, shared_families: [{ family_id: "f1", stays: "everything", accept_no_owner: false }, { family_id: "f2", stays: "everything", accept_no_owner: false }] }));
   });
 
   it("keeps a new_owner_required refusal inline instead of suggesting closure happened", async () => {
@@ -178,8 +179,8 @@ describe("close preview and shared-family choices", () => {
     await user.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(logout).toHaveBeenCalledTimes(1));
     expect(vi.mocked(api.closeAccount).mock.calls).toEqual([
-      ["revoke", { password: "password123", totp_code: "123456", shared_families: [{ family_id: "f1", stays: "nothing", accept_no_owner: false, new_owner_user_id: "u2" }, { family_id: "f2", stays: "everything", accept_no_owner: false }] }],
-      ["revoke", { password: "password123", totp_code: "123456", shared_families: [{ family_id: "f1", stays: "nothing", accept_no_owner: false, new_owner_user_id: "u2" }, { family_id: "f2", stays: "everything", accept_no_owner: false }] }],
+      ["revoke", { password: "", ...proofOf("password123"), totp_code: "123456", shared_families: [{ family_id: "f1", stays: "nothing", accept_no_owner: false, new_owner_user_id: "u2" }, { family_id: "f2", stays: "everything", accept_no_owner: false }] }],
+      ["revoke", { password: "", ...proofOf("password123"), totp_code: "123456", shared_families: [{ family_id: "f1", stays: "nothing", accept_no_owner: false, new_owner_user_id: "u2" }, { family_id: "f2", stays: "everything", accept_no_owner: false }] }],
     ]);
   });
 
@@ -207,7 +208,7 @@ describe("close preview and shared-family choices", () => {
     await user.click(within(screen.getByRole("group", { name: "Doe family" })).getByRole("radio", { name: "Only my name stays" }));
     await user.click(screen.getByRole("button", { name: "Confirm and close account" }));
     await waitFor(() => expect(logout).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(api.closeAccount).mock.calls[1]).toEqual(["keep", { password: "password123", totp_code: undefined, shared_families: [{ family_id: "f1", stays: "placeholder", accept_no_owner: false, new_owner_user_id: "u2" }, { family_id: "f3", stays: "everything", accept_no_owner: false }] }]);
+    expect(vi.mocked(api.closeAccount).mock.calls[1]).toEqual(["keep", { password: "", ...proofOf("password123"), totp_code: undefined, shared_families: [{ family_id: "f1", stays: "placeholder", accept_no_owner: false, new_owner_user_id: "u2" }, { family_id: "f3", stays: "everything", accept_no_owner: false }] }]);
   });
 
   it.each(["last owner", "added family", "removed family", "solely-used family", "owner candidates"])("leaves ambiguous mode when only %s changes in the refreshed preview", async (change) => {
@@ -272,8 +273,8 @@ describe("close preview and shared-family choices", () => {
     await user.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(logout).toHaveBeenCalledTimes(1));
     expect(vi.mocked(api.closeAccount).mock.calls).toEqual([
-      ["keep", { password: "password123", totp_code: undefined, shared_families: [{ family_id: "f1", stays: "everything", accept_no_owner: false }] }],
-      ["keep", { password: "password123", totp_code: undefined, shared_families: [{ family_id: "f1", stays: "everything", accept_no_owner: false }] }],
+      ["keep", { password: "", ...proofOf("password123"), totp_code: undefined, shared_families: [{ family_id: "f1", stays: "everything", accept_no_owner: false }] }],
+      ["keep", { password: "", ...proofOf("password123"), totp_code: undefined, shared_families: [{ family_id: "f1", stays: "everything", accept_no_owner: false }] }],
     ]);
   });
 });
@@ -302,7 +303,7 @@ describe("actual account closure", () => {
     expect(screen.getByText("Your choice: leave shared copies in place.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(logout).toHaveBeenCalledTimes(1));
-    expect(close.mock.calls).toEqual([["keep", { password: "password123", totp_code: undefined, shared_families: [] }], ["keep", { password: "password123", totp_code: undefined, shared_families: [] }]]);
+    expect(close.mock.calls).toEqual([["keep", { password: "", ...proofOf("password123"), totp_code: undefined, shared_families: [] }], ["keep", { password: "", ...proofOf("password123"), totp_code: undefined, shared_families: [] }]]);
   });
   it("keeps failure visible and retries revoke without changing payload", async () => {
     const close = vi.spyOn(api, "closeAccount")
@@ -315,7 +316,7 @@ describe("actual account closure", () => {
     expect(screen.getByText(/account closure may already have completed/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(logout).toHaveBeenCalledTimes(1));
-    expect(close.mock.calls).toEqual([["revoke", { password: "password123", totp_code: undefined, shared_families: [] }], ["revoke", { password: "password123", totp_code: undefined, shared_families: [] }]]);
+    expect(close.mock.calls).toEqual([["revoke", { password: "", ...proofOf("password123"), totp_code: undefined, shared_families: [] }], ["revoke", { password: "", ...proofOf("password123"), totp_code: undefined, shared_families: [] }]]);
   });
   it("blocks duplicate choices and close controls while pending", async () => {
     let resolve!: (
@@ -370,7 +371,7 @@ it("asks for credentials before shared-only everything-stays closure", async () 
   expect(api.closeAccount).not.toHaveBeenCalled();
   await user.type(password, "password123");
   await user.click(keep);
-  await waitFor(() => expect(api.closeAccount).toHaveBeenCalledWith("keep", { password: "password123", totp_code: undefined, shared_families: [] }));
+  await waitFor(() => expect(api.closeAccount).toHaveBeenCalledWith("keep", { password: "", ...proofOf("password123"), totp_code: undefined, shared_families: [] }));
 });
 
 it.each(["pending", "failed", "enabled"])("blocks closure while factor status is %s or missing its code", async (state) => {
@@ -419,7 +420,7 @@ it("allows an unused recovery code and sends the trimmed factor", async () => {
   await user.type(screen.getByLabelText("Your password"), "secret");
   await user.type(factor, "  unused-recovery-code  ");
   await user.click(screen.getByRole("button", { name: /Leave shared copies in place/ }));
-  await waitFor(() => expect(api.closeAccount).toHaveBeenCalledWith("keep", { password: "secret", totp_code: "unused-recovery-code", shared_families: [] }));
+  await waitFor(() => expect(api.closeAccount).toHaveBeenCalledWith("keep", { password: "", ...proofOf("secret"), totp_code: "unused-recovery-code", shared_families: [] }));
 });
 
 // A passkey-only account closes with its passkey as well as the password.
@@ -443,5 +444,5 @@ it("after passkey_required, the next close runs the passkey ceremony and sends t
   await clickMode(user, /Leave shared copies in place/);
   await waitFor(() => expect(api.closeAccount).toHaveBeenCalledTimes(2));
   expect(api.stepUpPasskeyBegin).toHaveBeenCalledWith({ purpose: "reauth", family_id: "fam-1" });
-  expect(vi.mocked(api.closeAccount).mock.calls[1][1]).toMatchObject({ password: "password123", passkey_handle: "h-close", passkey_assertion: { id: "cred" } });
+  expect(vi.mocked(api.closeAccount).mock.calls[1][1]).toMatchObject({ password: "", ...proofOf("password123"), passkey_handle: "h-close", passkey_assertion: { id: "cred" } });
 });
