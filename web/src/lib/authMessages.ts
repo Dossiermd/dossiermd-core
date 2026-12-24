@@ -3,16 +3,8 @@ export { parseAuthRetry, authResponseRetry, type AuthRetry } from "@dossiermd/sh
 // TWIN: Android ui/AuthMessages.kt ↔ ios/DossierMD/UI/AuthMessages.swift.
 // Copy/interpretation only: the server owns password screening.
 export const PASSWORD_HINT = "Use at least 12 characters. Several unrelated words work well. Avoid common passwords and personal details.";
-export const PASSWORD_PREDICTABLE_MESSAGE = "Choose a less predictable password. Avoid common passwords, your name, your email address and DossierMD.";
 export const PASSWORD_LENGTH_MESSAGE = "Use 12 to 256 characters.";
 
-export function passwordPolicyError(status: number, detail: unknown): { field: "password" | "new_password"; message: string } | null {
-  if (status !== 422 || typeof detail !== "object" || detail === null || Array.isArray(detail)) return null;
-  const { code, field } = detail as { code?: unknown; field?: unknown };
-  if (field !== "password" && field !== "new_password") return null;
-  if (code !== "password_too_common" && code !== "password_contains_context" && code !== "password_length") return null;
-  return { field, message: code === "password_length" ? PASSWORD_LENGTH_MESSAGE : PASSWORD_PREDICTABLE_MESSAGE };
-}
 // Twins: Android ui/AuthMessages.kt ↔ iOS UI/AuthMessages.swift. Keep parsing, exact copy,
 // upward rounding and receipt-anchored deadlines identical; tests read auth_messages_v1.json.
 export const INVALID_SIGNIN = "We couldn't sign you in. Check your email and password, or reset your password.";

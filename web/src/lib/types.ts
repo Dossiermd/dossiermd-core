@@ -24,7 +24,6 @@ export type RecordType = Schemas["RecordType"];
 export type InheritancePattern = Schemas["InheritancePattern"];
 
 export type TokenPair = Schemas["BrowserSessionOut"];
-export type RegisterResponse = Schemas["BrowserRegisterResponse"];
 
 export interface Unit {
   id: string;

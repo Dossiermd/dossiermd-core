@@ -88,7 +88,7 @@ describe("VerifyEmailPage", () => {
     fireEvent.change(password, { target: { value: "chosen password 123" } });
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
 
-    await screen.findByText("Request a new code from the app or sign-up page.");
+    await screen.findByText("Request a new code from the app.");
     expect(screen.queryByLabelText("The password you chose when you signed up")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     expect(await screen.findByLabelText("The password you chose when you signed up")).toHaveProperty("value", "");
@@ -116,7 +116,7 @@ describe("VerifyEmailPage", () => {
 
   it.each([
     ["/verify-email", "Reopen the original email link, or enter the email code in DossierMD."],
-    ["/verify-email#token=", "This link has expired or was already used. Request a new code from the app or sign-up page."],
+    ["/verify-email#token=", "This link has expired or was already used. Request a new code from the app."],
     // An old query link (even one with an empty token) is a retired format.
     ["/verify-email?token=", "This link format has expired. Ask for a new link."],
     ["/verify-email?token=v-sentinel", "This link format has expired. Ask for a new link."],
@@ -232,7 +232,7 @@ describe("VerifyEmailPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
 
     expect((await screen.findByRole("alert")).textContent).toBe("That code is wrong or has expired.");
-    expect(screen.getByText("Request a new code from the app or sign-up page.")).toBeTruthy();
+    expect(screen.getByText("Request a new code from the app.")).toBeTruthy();
   });
 
   it("asks for the signup password and resubmits it only on Confirm", async () => {
@@ -251,7 +251,7 @@ describe("VerifyEmailPage", () => {
     const password = screen.getByLabelText("The password you chose when you signed up");
     expect(password).toHaveProperty("type", "password");
     expect(password.getAttribute("autocomplete")).toBe("current-password");
-    expect(screen.queryByText("Request a new code from the app or sign-up page.")).toBeNull();
+    expect(screen.queryByText("Request a new code from the app.")).toBeNull();
     expect(api.verifyEmailLink).toHaveBeenCalledExactlyOnceWith(TEST_HANDLE, undefined);
     fireEvent.change(password, { target: { value: "chosen password 123" } });
     expect(api.verifyEmailLink).toHaveBeenCalledTimes(1);
@@ -280,7 +280,7 @@ describe("VerifyEmailPage", () => {
 
     expect((await screen.findByRole("alert")).textContent).toBe(mismatch);
     expect(screen.getByLabelText("The password you chose when you signed up")).toHaveProperty("value", "wrong password");
-    expect(screen.queryByText("Request a new code from the app or sign-up page.")).toBeNull();
+    expect(screen.queryByText("Request a new code from the app.")).toBeNull();
     expect(screen.getByRole("button", { name: "Confirm" })).toHaveProperty("disabled", false);
     fireEvent.change(password, { target: { value: "chosen password 123" } });
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));

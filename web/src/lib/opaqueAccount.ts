@@ -7,10 +7,9 @@
  * Rules every function here keeps:
  * - The password is an input to an exchange run in this browser. No request built here carries
  *   it, in a body, a header or a URL (`tests`: `src/lib/opaqueAccount.test.ts`).
- * - Which kind of account this is is learnt BEFORE any credential is sent: from the public
- *   `GET /auth/vault-epoch` (`serverRequiresOpaque`) for a signed-out flow, from the login's own
- *   `GET /auth/vault-keys` (`accountCredentialKind`) for a signed-in one. Never by posting a
- *   password and reading the refusal. An answer that cannot be read sends nothing.
+ * - Whether the account has a Secret Key is read from the login's own `GET /auth/vault-keys`
+ *   (`accountNeedsSecretKey`) before an exchange starts. An answer that cannot be read sends
+ *   nothing.
  *
  * Twins: Android `security/VaultCustody.kt` ↔ iOS `Security/VaultCustody.swift` (their account
  * ceremonies); the wire contract is `app/api/opaque_auth.py`.
@@ -37,7 +36,6 @@ import {
 } from "./tnoCrypto";
 import {
   buildOpaqueCredential,
-  holdsPasswordNeverSentEvidence,
   holdForVaultOpening,
   markOpaqueSession,
   notePendingFamilyKeys,
@@ -71,25 +69,18 @@ function errorCode(err: unknown): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
-/** The length rule the server applies to a password it can see; an account whose password is
- *  never sent has it checked here instead. Null when the password passes. */
+/** The length rule for a new password, checked here because the server never sees one. Null when
+ *  the password passes. */
 export function newPasswordLengthError(password: string): string | null {
   return password.length < 12 || password.length > 256 ? PASSWORD_LENGTH_MESSAGE : null;
 }
 
-// --- which kind of account -----------------------------------------------------------------
-
-export interface AccountCredentialKind {
-  /** The login holds password-wrapped keys: its password is proven, never sent. */
-  opaque: boolean;
-  /** Its password is combined with a Secret Key. */
-  hasSecretKey: boolean;
-}
+// --- the Secret Key, when the account has one -----------------------------------------------
 
 // Memory only, per session owner: a new session reads it again.
-const kinds = new Map<number, Promise<AccountCredentialKind>>();
+const secretKeyNeeds = new Map<number, Promise<boolean>>();
 if (typeof window !== "undefined") {
-  const forget = () => kinds.clear();
+  const forget = () => secretKeyNeeds.clear();
   // The session-boundary events (`api.ts` LOCAL_PHI_CLEARED_EVENT / SESSION_ENDED_EVENT,
   // `browserSession.ts` BROWSER_BOUNDARY_EVENT), by name as `vaultCustody.ts` listens for them.
   for (const name of ["dm-local-phi-cleared", "dm-session-ended", "dm-browser-boundary"]) {
@@ -98,46 +89,30 @@ if (typeof window !== "undefined") {
 }
 
 /**
- * How the signed-in login proves its password, from its own `GET /auth/vault-keys`. A server
- * without that endpoint (404/405) has only password-hash accounts. Any other failure throws a
- * `PasswordProofRefusal`: the caller sends nothing.
- *
- * The answer "this is a password-hash account" is believed only when this browser holds no
- * evidence to the contrary (`holdsPasswordNeverSentEvidence`: the session was opened by the
- * password-never-sent login, a server-key pin is stored, or the host has a bundled pin entry).
- * With any of those, that answer is a refusal too: a server cannot talk the browser into
- * posting the password by denying that the account has keys.
+ * Whether the signed-in login combines its password with a Secret Key, from its own
+ * `GET /auth/vault-keys`. An unreadable answer, or one without the login's password-wrapped
+ * keys, throws a `PasswordProofRefusal`: the caller sends nothing.
  */
-export function accountCredentialKind(): Promise<AccountCredentialKind> {
+export function accountNeedsSecretKey(): Promise<boolean> {
   const owner = sessionIdentity();
-  const known = kinds.get(owner);
+  const known = secretKeyNeeds.get(owner);
   if (known) return known;
-  const read = (async (): Promise<AccountCredentialKind> => {
-    let passwordHash: boolean;
-    try {
-      const vk = await api.vaultKeys();
-      notePendingFamilyKeys(vk);
-      if (vk.wrapped_user_keys) return { opaque: true, hasSecretKey: !!vk.has_secret_key };
-      passwordHash = true;
-    } catch (err) {
-      passwordHash = err instanceof ApiError && err.isApiResponse && (err.status === 404 || err.status === 405);
-    }
-    // Read AFTER the answer, so a mark or a pin that landed meanwhile still counts.
-    if (!passwordHash || holdsPasswordNeverSentEvidence()) throw new PasswordProofRefusal(ACCOUNT_KIND_UNREADABLE);
-    return { opaque: false, hasSecretKey: false };
+  const read = (async () => {
+    const vk = await api.vaultKeys().catch(() => null);
+    if (!vk?.wrapped_user_keys) throw new PasswordProofRefusal(ACCOUNT_KIND_UNREADABLE);
+    notePendingFamilyKeys(vk);
+    return !!vk.has_secret_key;
   })();
-  kinds.set(owner, read);
+  secretKeyNeeds.set(owner, read);
   // A failed read is not remembered: the next attempt asks again.
-  read.catch(() => { if (kinds.get(owner) === read) kinds.delete(owner); });
+  read.catch(() => { if (secretKeyNeeds.get(owner) === read) secretKeyNeeds.delete(owner); });
   return read;
 }
 
-/** Test seam and credential-change hook: the next read asks the server again. */
-export function forgetAccountCredentialKind(): void {
-  kinds.clear();
+/** Test seam: the next read asks the server again. */
+export function forgetAccountNeedsSecretKey(): void {
+  secretKeyNeeds.clear();
 }
-
-// --- the Secret Key, when the account has one -----------------------------------------------
 
 type SecretKeyPrompt = () => Promise<string | null>;
 let secretKeyPrompt: SecretKeyPrompt | null = null;
@@ -146,8 +121,8 @@ export function setSecretKeyPrompt(prompt: SecretKeyPrompt | null): void {
   secretKeyPrompt = prompt;
 }
 
-async function secretKeyFor(kind: AccountCredentialKind, supplied?: string | null): Promise<string | null> {
-  if (!kind.hasSecretKey) return null;
+async function secretKeyFor(supplied?: string | null): Promise<string | null> {
+  if (!(await accountNeedsSecretKey())) return null;
   const typed = supplied?.trim() || (secretKeyPrompt ? (await secretKeyPrompt())?.trim() : null);
   if (!typed) throw new PasswordProofRefusal(SECRET_KEY_REQUIRED);
   return typed;
@@ -188,10 +163,9 @@ export async function opaqueReauthProof(params: {
 }
 
 /**
- * The body fields that confirm the current password on a sensitive request: the password under
- * `field` for a password-hash account (as before), or the proof pair for an account whose
- * password is never sent. For that account the password field itself is sent EMPTY (the request
- * schemas that require the field accept `""` beside a proof), or left out with `omit` for the
+ * The body fields that confirm the current password on a sensitive request: the proof pair. The
+ * password field itself is sent EMPTY (the request schemas that require the field accept `""`
+ * beside a proof), or left out with `omit` for the
  * two requests that refuse an empty one (step-up, cancelling a held reset). Call it last, right
  * before the request: each proof is one ceremony, good for one request and five minutes. Every
  * re-auth form goes through this.
@@ -214,10 +188,8 @@ export async function passwordProofFields<K extends "password" | "current_passwo
   account: { email?: string | null } | null | undefined,
   opts: { omit?: boolean; secretKey?: string | null } = {},
 ): Promise<Partial<Record<K, string>> & Partial<OpaqueReauthProof>> {
-  const kind = await accountCredentialKind();
-  if (!kind.opaque) return { [field]: password } as Record<K, string>;
   if (!account?.email) throw new PasswordProofRefusal(ACCOUNT_KIND_UNREADABLE);
-  const sk = await secretKeyFor(kind, opts.secretKey);
+  const sk = await secretKeyFor(opts.secretKey);
   const proof = await opaqueReauthProof({ email: account.email, password, secretKey: sk });
   return (opts.omit ? proof : { [field]: "", ...proof }) as Partial<Record<K, string>> & OpaqueReauthProof;
 }
@@ -239,8 +211,7 @@ export async function changeOpaquePassword(params: {
    *  the finish: the exchange proves the password only. Called once per attempt. */
   secondFactor?: () => Promise<Partial<Pick<Schemas["OpaqueChangePasswordFinishIn"], "totp_code" | "passkey_handle" | "passkey_assertion">>>;
 }): Promise<void> {
-  const kind = await accountCredentialKind();
-  const secretKey = await secretKeyFor(kind, params.secretKey);
+  const secretKey = await secretKeyFor(params.secretKey);
   const identity = params.email.trim().toLowerCase();
   const attempt = async (): Promise<void> => {
     const vaultKeys = await api.vaultKeys();
@@ -292,7 +263,6 @@ export async function changeOpaquePassword(params: {
         wrapped_vk_journal: credential.body.wrapped_vk_journal,
         ...factor,
       });
-      forgetAccountCredentialKind();
       // The password changed; the keys did not. Open them again with the new wraps so this
       // session's vault is unlocked whatever the session publication cleared. A failure here
       // leaves a changed password and a vault the unlock prompt can open: never an error.
@@ -350,8 +320,7 @@ export async function opaqueEmailChangeFields(params: {
   password: string;
   secretKey?: string | null;
 }): Promise<OpaqueEmailChangeFields> {
-  const kind = await accountCredentialKind();
-  const secretKey = await secretKeyFor(kind, params.secretKey);
+  const secretKey = await secretKeyFor(params.secretKey);
   const vaultKeys = await api.vaultKeys();
   const state = await opaqueClientStartLogin({
     password: params.password,
@@ -709,9 +678,7 @@ export async function shareFamilyKeyWithMember(params: {
   password: string;
   secretKey?: string | null;
 }): Promise<{ settled: boolean }> {
-  const kind = await accountCredentialKind();
-  if (!kind.opaque) throw new PasswordProofRefusal(FAMILY_KEY_NOT_HELD);
-  const secretKey = await secretKeyFor(kind, params.secretKey);
+  const secretKey = await secretKeyFor(params.secretKey);
   const identity = params.email.trim().toLowerCase();
   const [vaultKeys, roster] = await Promise.all([api.vaultKeys(), api.memberPublicKeys(params.familyId)]);
   const own = (vaultKeys.family_keys ?? []).find((k) => k.family_id === params.familyId);
@@ -805,9 +772,7 @@ export async function claimRestoredFamily(params: {
   secretKey?: string | null;
   secondFactor: () => Promise<Partial<Pick<Schemas["FamilyClaimFinishIn"], "totp_code" | "passkey_handle" | "passkey_assertion">>>;
 }): Promise<Schemas["FamilyClaimFinishOut"]> {
-  const kind = await accountCredentialKind();
-  if (!kind.opaque) throw new PasswordProofRefusal(CLAIM_NEEDS_KEYS);
-  const secretKey = await secretKeyFor(kind, params.secretKey);
+  const secretKey = await secretKeyFor(params.secretKey);
   const started = await api.familyClaimStart({ family_id: params.familyId, token: params.token });
   let bundle: Uint8Array | null = null;
   let muk: Uint8Array | null = null;

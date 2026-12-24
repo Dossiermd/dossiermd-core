@@ -10,7 +10,7 @@ import { markOffline, markOnline } from "@/lib/offlineState";
 import { clientSignalHeaders, isClientUpgradeRequired, isVaultKeyEpochMismatch, SERVER_NEEDS_NEWER_APP, tnoModeOf, VAULT_KEY_EPOCH_CODE, VAULT_KEYS_CHANGED } from "@/lib/clientSignal";
 import { markUpgradeRequired } from "@/lib/clientUpgrade";
 import { FORM_WRITE_TIMEOUT_MS, UNCONFIRMED_WRITE_MESSAGE } from "@/lib/writeOutcome";
-import { isVerificationSent, normalizeCode } from "@/lib/emailVerification";
+import { normalizeCode } from "@/lib/emailVerification";
 import { scanErrorMessage } from "@/lib/fileScan";
 import { policyDeniedMessage } from "@/lib/targetPolicy";
 import { reportRetryDelaySeconds, retryAfterHeaderSeconds } from "@/lib/reportAvailability";
@@ -40,7 +40,6 @@ import {
   hasVaultBundle,
   holdForVaultOpening,
   heldKeyEpoch,
-  holdsPasswordNeverSentEvidence,
   journalKeyLockedError,
   markOpaqueSession,
   mustSealOwnJournal,
@@ -166,7 +165,6 @@ import type {
   Immunization,
   Pregnancy,
   PregnancyLog,
-  RegisterResponse,
   Relationship,
   SearchResults,
   ShareLink,
@@ -879,10 +877,9 @@ export interface SupplementWriteBody {
   exclude_from_processing?: boolean;
 }
 
-const ISSUERS = new Set(["/auth/login", "/auth/demo-session", "/auth/register", "/auth/register/verify",
-  "/auth/register-and-accept", "/auth/register-and-graduate", "/auth/invitations/verify",
+const ISSUERS = new Set(["/auth/demo-session",
   "/auth/passkeys/login/begin", "/auth/passkeys/login/complete", "/auth/2fa/verify",
-  "/auth/passkey-factor/begin", "/auth/passkey-factor/complete", "/capabilities/verify_email/confirm",
+  "/auth/passkey-factor/begin", "/auth/passkey-factor/complete",
   "/auth/opaque/register/finish", "/auth/opaque/login/finish", "/auth/opaque/invitations/finish"]);
 // Twins: Android ui/Roles.kt ↔ iOS UI/Roles.swift. Hub forms retain HubCopy.
 export function privateEgressMessage(status: number, code: string | null, action: "share" | "processing" = "share"): string | null {
@@ -1352,6 +1349,11 @@ export async function verifyServerKeys(pubRecovery?: string | null): Promise<Sig
   let epoch: SignedGrantEpochWire | null = null;
   try {
     const out = await api.vaultEpoch();
+    if (tnoModeOf(out.tno_mode) === "update_required") {
+      // A sign-in mode this build does not know: it is too old for the server.
+      markUpgradeRequired();
+      throw new ApiError(0, SERVER_NEEDS_NEWER_APP);
+    }
     epoch = parseSignedEpoch(out.epoch);
     if (!epoch) throw new Error("no usable grant epoch");
     await ensureServerKeysPinned({
@@ -1474,46 +1476,15 @@ export async function currentPasswordKey(
  *  page's memory only; it holds no password. Complete it in the tab that started it. */
 export interface PendingOpaqueSignup {
   status: "verification_sent";
-  legacy?: undefined;
   finish(code: string): Promise<OpaqueSignupResult>;
   /** Wipe the ceremony: the code step was left. A new start mints a new one. */
   discard(): void;
 }
 /** A finished sign-up. `keys_not_stored`: the account exists but this browser could not keep its
  *  keys; the recovery phrase is still returned, because it is never shown again. */
-export type OpaqueSignupResult = RegisterResponse & { keys_not_stored?: true };
-/** The password-era code step, offered only by a server that is not in the new mode. */
-export interface LegacySignupPending { status: "verification_sent"; legacy: true }
+export type OpaqueSignupResult = TokenPair & { recovery_code: string; keys_not_stored?: true };
 
 export const SIGNUP_NOT_STARTED = "We couldn't start your sign-up. Select Create account to try again.";
-
-/**
- * Whether this server accepts only password-never-sent logins (`tno_mode: "enforce"`). Read from
- * the public `GET /auth/vault-epoch` BEFORE any credential is built or sent; an answer that
- * cannot be read throws, and the caller sends nothing. A server without the endpoint (404/405)
- * predates the mode. A mode this build does not know (`tnoModeOf`) raises Update required and
- * throws too.
- *
- * The server's answer can only ever ADD the requirement. When this browser already holds
- * evidence of the mode (`holdsPasswordNeverSentEvidence`: a session that login opened, a stored
- * server-key pin, a bundled pin entry for this host), the answer is not asked for and cannot
- * take it away: a server that then will not run the new flow gets a refusal, never the password.
- */
-export async function serverRequiresOpaque(): Promise<boolean> {
-  if (holdsPasswordNeverSentEvidence()) return true;
-  try {
-    const mode = tnoModeOf((await api.vaultEpoch()).tno_mode);
-    if (mode === "update_required") {
-      // A mode this build does not know is never read as the password era: nothing is sent.
-      markUpgradeRequired();
-      throw new Error(SERVER_NEEDS_NEWER_APP);
-    }
-    return mode === "enforce";
-  } catch (err) {
-    if (err instanceof ApiError && err.isApiResponse && (err.status === 404 || err.status === 405)) return false;
-    throw err;
-  }
-}
 
 /** The one request primitive, for the hosted calls of a client extension. */
 export const apiRequest = request;
@@ -1539,7 +1510,7 @@ export const api = {
       read: true,
     }),
   opaqueRegisterFinish: (body: Schemas["OpaqueRegisterFinishIn"], recoveryCode?: string) =>
-    request<RegisterResponse>("/auth/opaque/register/finish", {
+    request<TokenPair>("/auth/opaque/register/finish", {
       method: "POST",
       body,
       auth: false,
@@ -1624,7 +1595,7 @@ export const api = {
     request<void>("/auth/opaque/reauth/finish", { method: "POST", body, retry: false }),
   opaqueChangePasswordStart: (body: Schemas["OpaqueChangePasswordStartIn"]) =>
     request<Schemas["OpaqueChangePasswordStartOut"]>("/auth/opaque/change-password/start", { method: "POST", body, retry: false, read: true }),
-  // Replaces the session like /auth/change-password: published through the ONE credential-change lock.
+  // Replaces the session: published through the ONE credential-change lock.
   opaqueChangePasswordFinish: (body: Schemas["OpaqueChangePasswordFinishIn"]) =>
     changePasswordOnFreshAccess("/auth/opaque/change-password/finish", body),
   opaqueResetStart: (body: Schemas["OpaqueResetStartIn"]) =>
@@ -1651,7 +1622,7 @@ export const api = {
     strict_tno?: boolean;
     /** A first-owner setup link's token (`bootstrap-owner`): opens a closed sign-up once. */
     setup_token?: string | null;
-  }): Promise<OpaqueSignupResult | PendingOpaqueSignup | LegacySignupPending> => {
+  }): Promise<OpaqueSignupResult | PendingOpaqueSignup> => {
     const { blindScalar, blindedElementB64 } = await prepareOpaqueRegistration(
       params.password,
       params.secretKey,
@@ -1665,12 +1636,6 @@ export const api = {
       acceptance: params.acceptance,
       ...(params.setup_token ? { setup_token: params.setup_token } : {}),
     });
-    if (isVerificationSent(startOut)) {
-      // The password-era reply shape: only a server that is not in the new mode may be given
-      // the password-era code step. The mode is read here, before that step exists.
-      if (await serverRequiresOpaque()) throw new ApiError(0, SIGNUP_NOT_STARTED);
-      return { status: "verification_sent", legacy: true };
-    }
     // Nothing has been sealed yet (the start request carries only the blinded element): the key
     // bundle and the recovery escrow are built only once this server's keys are authenticated.
     const parsedEpoch = await verifyServerKeys(startOut.pub_recovery);
@@ -1697,16 +1662,15 @@ export const api = {
     const finish = async (emailCode?: string): Promise<OpaqueSignupResult> => {
       if (wiped) throw new ApiError(0, SIGNUP_NOT_STARTED);
       const res = await api.opaqueRegisterFinish(emailCode ? { ...finishIn, email_code: emailCode } : finishIn, recoveryPhrase);
-      const recovery_code = res.recovery_code || recoveryPhrase;
       try {
         markOpaqueSession(startOut.user_id);
         await storeJournalKey(startOut.user_id, vkJournal, { persistReload: false });
         await storeVaultBundles([bundle], parsedEpoch);
-        return { ...res, recovery_code };
+        return { ...res, recovery_code: recoveryPhrase };
       } catch {
         // The account exists from here on, so its recovery phrase is returned whatever this
         // browser could keep: it is shown once, and a thrown error would lose it for good.
-        return { ...res, recovery_code, keys_not_stored: true };
+        return { ...res, recovery_code: recoveryPhrase, keys_not_stored: true };
       } finally {
         wipe();
       }
@@ -1828,8 +1792,6 @@ export const api = {
   },
 
   accountPolicy: () => request<Schemas["AccountPolicyOut"]>("/auth/account-policy", { auth: false }),
-  register: (input: Schemas["RegisterRequest"]) =>
-    request<RegisterResponse | Schemas["VerificationSentOut"]>("/auth/register", { method: "POST", body: input, auth: false }),
   /**
    * Whether someone in `country` may create an account, so the signup form can say so the
    * moment a country is picked rather than after the whole form is filled in.
@@ -1846,8 +1808,6 @@ export const api = {
     request<Schemas["AttemptGrantOut"]>("/capabilities/signin/exchange", {
       method: "POST", body, auth: body.stage === "reauth", retry: false, headers: capability(handle),
     }),
-  login: (input: Schemas["LoginRequest"]) =>
-    request<Schemas["BrowserSessionOut"] | Schemas["TwofaChallengeOut"] | Schemas["PasskeyFactorChallengeOut"]>("/auth/login", { method: "POST", body: input, auth: false, read: true }),
   // A correct password on an account whose factor is a passkey: the challenge opens one
   // assertion, and completing it issues the session /2fa/verify would have.
   passkeyFactorBegin: (body: Schemas["PasskeyFactorBeginRequest"]) =>
@@ -1911,14 +1871,6 @@ export const api = {
       auth: false,
       read: true,
     }),
-  changePassword: async (current_password: string, new_password: string, proof?: Pick<Schemas["ChangePasswordRequest"], "preauth_nonce" | "attempt_grant" | "totp_code">) =>
-    changePasswordOnFreshAccess("/auth/change-password", { current_password, new_password, ...proof }),
-  verifySignup: (email: string, code: string, password: string) =>
-    request<RegisterResponse>("/auth/register/verify", {
-      method: "POST",
-      body: { email, code: normalizeCode(code), password },
-      auth: false,
-    }),
   resendSignup: (email: string) =>
     request<Schemas["VerificationSentOut"]>("/auth/register/resend", {
       method: "POST",
@@ -1938,28 +1890,15 @@ export const api = {
   resendEmailCode: () =>
     request<Schemas["VerificationSentOut"]>("/auth/email/resend", { method: "POST" }),
   // An explicit confirmation of an opened verification link.
-  verifyEmailLink: (handle: CapabilityHandle, password?: string) =>
-    request<Schemas["BrowserSignupLinkOut"] | Schemas["EmailNonIssuingOut"]>("/capabilities/verify_email/confirm", {
+  verifyEmailLink: (handle: CapabilityHandle) =>
+    request<Schemas["EmailNonIssuingOut"]>("/capabilities/verify_email/confirm", {
       method: "POST",
-      body: password === undefined ? {} : { password },
+      body: {},
       auth: false,
       headers: capability(handle),
     }),
   requestPasswordReset: (email: string, evidence?: Pick<Schemas["RequestResetRequest"], "prior_mail_token" | "prior_signin_code">) =>
     request<void>("/auth/request-reset", { method: "POST", body: { email, ...evidence }, auth: false, retry: false }),
-  // Self-service password reset with your recovery phrase when the email link is unreachable.
-  // Sign-in is a separate step. Uniform 400 on any mismatch (no account enumeration).
-  recoverAccount: (body: { email: string; recovery_code: string; new_password: string }) =>
-    request<void>("/auth/recover-account", { method: "POST", body, auth: false }),
-  // An opened reset link: the same single-use reset; sign in separately.
-  // 204 applied it; 202 only placed a hold: nothing has changed yet.
-  resetPassword: (handle: CapabilityHandle, new_password: string) =>
-    request<Schemas["PasswordResetHeldOut"] | undefined>("/capabilities/reset/confirm", {
-      method: "POST",
-      body: { new_password },
-      auth: false,
-      headers: capability(handle),
-    }),
   // A mailed rescue link: public, sent once by an explicit press, never replayed.
   rescueAccount: (token: string) =>
     request<Schemas["AccountRescueOut"]>("/auth/rescue", { method: "POST", body: { token }, auth: false, retry: false }),
@@ -2121,24 +2060,6 @@ export const api = {
   lookupInvitation: (handle: CapabilityHandle) =>
     request<InvitationLookup>("/capabilities/invite/preview", {
       method: "POST", body: {}, auth: false, read: true, headers: capability(handle),
-    }),
-  registerAndAccept: (handle: CapabilityHandle, input: Schemas["RegisterAndAcceptRequest"]) =>
-    request<Schemas["InvitationProofSentOut"]>("/auth/register-and-accept", { method: "POST", body: input, auth: false, headers: capability(handle) }),
-  registerAndGraduate: (handle: CapabilityHandle, input: Schemas["RegisterAndGraduateRequest"]) =>
-    request<Schemas["InvitationProofSentOut"]>("/auth/register-and-graduate", { method: "POST", body: input, auth: false, headers: capability(handle) }),
-  verifyInvitation: (
-    handle: CapabilityHandle,
-    input: Schemas["InvitationVerifyRequest"],
-    graduationKey?: string | null,
-  ) =>
-    request<Schemas["BrowserInvitationVerifiedOut"]>("/auth/invitations/verify", {
-      method: "POST",
-      body: input,
-      auth: false,
-      headers: {
-        ...capability(handle),
-        ...(graduationKey ? { "X-Graduation-Key": graduationKey } : {}),
-      },
     }),
 
   // --- family users / memberships (Users page) ---

@@ -4,7 +4,6 @@ import { useNavigate } from "react-router-dom";
 import { eeWeb } from "#extension/web";
 import { Button } from "@/components/ui/button";
 import { useClipboard } from "@/lib/clipboard";
-import type { Schemas } from "@/lib/schema";
 import type { OpaqueSignupResult } from "@/lib/api";
 import { useAuth } from "@/providers/AuthProvider";
 import { browserSession } from "@/lib/browserSession";
@@ -15,9 +14,9 @@ export function useRegistrationRecovery(destination = "/") {
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
   const [keysNotStored, setKeysNotStored] = useState(false);
 
-  const completeRegistration = (res: OpaqueSignupResult | Schemas["BrowserSignupLinkOut"]) => {
-    setKeysNotStored("keys_not_stored" in res && res.keys_not_stored === true);
-    setRecoveryCode(res.recovery_code!);
+  const completeRegistration = (res: OpaqueSignupResult) => {
+    setKeysNotStored(res.keys_not_stored === true);
+    setRecoveryCode(res.recovery_code);
   };
 
   const onContinue = async () => {

@@ -1039,35 +1039,6 @@ export function isOpaqueSession(userId: string | null | undefined): boolean {
   }
 }
 
-/**
- * Whether this browser already holds evidence that this server's logins never send their
- * password: (a) the session open here was opened by that login (`markOpaqueSession`), (b) a
- * server-key pin is stored for this origin, or (c) the origin's host has an entry in
- * `shared/tno-pins.json` — populated or still a placeholder with null values. A hosted origin
- * has no password-era accounts, so a placeholder entry is evidence too: counting only populated
- * entries let a fresh browser be talked into the password-sending login. What the browser holds
- * outranks what the server says about itself:
- * with any of the three, no flow takes its password-era branch, whatever `GET /auth/vault-epoch`
- * or `GET /auth/vault-keys` answers (`api.ts` `serverRequiresOpaque`, `opaqueAccount.ts`
- * `accountCredentialKind`). A server that will not run the password-never-sent flow is refused;
- * it is never handed the password instead.
- */
-export function holdsPasswordNeverSentEvidence(
-  origin?: string,
-  hostedPinsOverride?: Record<string, HostedServerPin>,
-): boolean {
-  if (opaqueSessionUserId) return true;
-  try {
-    if (typeof localStorage !== "undefined" && localStorage.getItem(OPAQUE_SESSION_KEY)) return true;
-  } catch {
-    /* blocked storage: the other two signals still count */
-  }
-  return (
-    readStoredServerPin(origin) !== null ||
-    getHostedPin(origin, hostedPinsOverride) !== null
-  );
-}
-
 function clearOpaqueSession(): void {
   opaqueSessionUserId = null;
   demoSession = false;

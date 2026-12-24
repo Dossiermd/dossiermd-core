@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { EmailCodeStep } from "@/components/EmailCodeStep";
 import { NewPasswordField } from "@/components/NewPasswordField";
-import { passwordPolicyError } from "@/lib/authMessages";
 import { PasskeyFactorStep, passkeyFactorMessage, passkeyFactorRestartMessage } from "@/components/PasskeyFactorStep";
 import { TwoFactorCodeStep, twoFactorRestartMessage } from "@/components/TwoFactorCodeStep";
 import { AuthLayout } from "@/components/AuthLayout";
@@ -18,9 +17,8 @@ import { FormError } from "@/components/ui/form-error";
 import { Field } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { LoadError, LoadingScreen, Spinner } from "@/components/ui/feedback";
-import { api, ApiError, NetworkError, serverRequiresOpaque, sessionEpoch } from "@/lib/api";
+import { api, ApiError, NetworkError, sessionEpoch } from "@/lib/api";
 import { newPasswordLengthError, startOpaqueInvitation, type OpaqueInviteCeremony } from "@/lib/opaqueAccount";
-import { useServerPasswordMode } from "@/lib/useServerPasswordMode";
 import { clearPendingTwofaMuk } from "@/lib/vaultCustody";
 import { authRetryFromError, INVALID_SIGNIN } from "@/lib/authMessages";
 import { useAuthRetry } from "@/lib/useAuthRetry";
@@ -59,7 +57,12 @@ function invitationError(err: unknown): string {
   return err instanceof NetworkError ? err.message : "Could not complete this invitation. Please try again.";
 }
 
-type RegistrationInput = Omit<Schemas["RegisterAndAcceptRequest"], "token">;
+interface RegistrationInput {
+  password: string;
+  country: Schemas["OpaqueInviteStartIn"]["country"];
+  acceptance: Schemas["OpaqueInviteStartIn"]["acceptance"];
+  display_name?: string;
+}
 
 /** All invite mutations require an explicit click and independent recipient inbox proof.
  *  The bootstrap opened the mailed link: an offer (`#token=<offer>`) or an inbox
@@ -82,7 +85,6 @@ export function AcceptInvitePage() {
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [passwordError, setPasswordError] = useState<string>();
-  const [restartInvitation, setRestartInvitation] = useState(false);
   // Recorded like any account. An invitee or a graduate is NEVER refused by country —
   // cross-border families are legitimate, and refusing a graduate would strand them from
   // records that are already theirs.
@@ -101,7 +103,7 @@ export function AcceptInvitePage() {
   const retry = useAuthRetry();
   const retryRef = useRef(retry);
   retryRef.current = retry;
-  // The new login's ceremony on a server whose logins never send their password: memory only.
+  // The new login's ceremony: memory only.
   const ceremony = useRef<OpaqueInviteCeremony | null>(null);
   const dropCeremony = () => { ceremony.current?.discard(); ceremony.current = null; };
   useEffect(() => () => { ceremony.current?.discard(); }, []);
@@ -121,9 +123,6 @@ export function AcceptInvitePage() {
   const existingProof = proof?.explicitMode ? proof.mode === "existing" : proof?.mode === "existing" || existing;
   const creating = !!data?.valid && choice === "create" && !existing && !proof;
   const accountAcceptance = useAccountAcceptance(creating);
-  // A mailed proof link for a NEW login: on a server whose logins never send their password it
-  // cannot be finished here, so the password field is not offered at all.
-  const linkMode = useServerPasswordMode(cap.status === "ready" && !!proof?.viaHandle && !existingProof);
 
   useEffect(() => {
     if (signedIn && !user && !sessionUnverified) {
@@ -167,28 +166,22 @@ export function AcceptInvitePage() {
 
   const start = async (snapshot?: RegistrationInput) => {
     if (snapshot) {
-      // The mode is read before any credential is sent. In the new mode the password stays
-      // here: the server gets a blinded element, and later the keys built in this tab.
-      if (await serverRequiresOpaque()) {
-        dropCeremony();
-        const key = (cap as { clientKey?: () => string | null | undefined }).clientKey?.() ?? null;
-        const next = await startOpaqueInvitation({
-          withHandle: cap.withHandle,
-          kind: graduation ? "graduation" : "join",
-          email: data!.email!,
-          password: snapshot.password,
-          displayName: snapshot.display_name ?? undefined,
-          country: snapshot.country,
-          acceptance: snapshot.acceptance,
-          graduationKey: key,
-        });
-        ceremony.current = next;
-        setProof({ id: next.challengeId, mode: "create" });
-        return;
-      }
-      const res = await cap.withHandle((handle) =>
-        graduation ? api.registerAndGraduate(handle, snapshot) : api.registerAndAccept(handle, snapshot));
-      setProof({ id: res.challenge_id, mode: "create" });
+      // The password stays here: the server gets a blinded element, and later the keys built in
+      // this tab.
+      dropCeremony();
+      const key = (cap as { clientKey?: () => string | null | undefined }).clientKey?.() ?? null;
+      const next = await startOpaqueInvitation({
+        withHandle: cap.withHandle,
+        kind: graduation ? "graduation" : "join",
+        email: data!.email!,
+        password: snapshot.password,
+        displayName: snapshot.display_name,
+        country: snapshot.country,
+        acceptance: snapshot.acceptance,
+        graduationKey: key,
+      });
+      ceremony.current = next;
+      setProof({ id: next.challengeId, mode: "create" });
     } else {
       setSignedIn(true);
       const res = await cap.withHandle((handle) => api.startInvitationAccept(handle));
@@ -208,18 +201,6 @@ export function AcceptInvitePage() {
     setRegistration(null);
     setPassword("");
     await start();
-  };
-
-  const restartAfterPasswordRefusal = (err: unknown) => {
-    const issue = err instanceof ApiError ? passwordPolicyError(err.status, err.detail) : null;
-    // A proof link holds no offer to restart from; its refusal is shown where it happened.
-    if (issue?.field !== "password" || hints) return false;
-    // The proof binds this password. A replacement needs a fresh ceremony.
-    setPassword(registration?.password ?? password);
-    setProof(null); setRegistration(null);
-    setPasswordError(issue.message);
-    setRestartInvitation(true);
-    return true;
   };
 
   const onContinue = async (e: React.FormEvent) => {
@@ -248,7 +229,7 @@ export function AcceptInvitePage() {
       } else {
         if (!accountAcceptance.acceptance) return;
         const short = newPasswordLengthError(password);
-        if (short && await serverRequiresOpaque()) { setPasswordError(short); return; }
+        if (short) { setPasswordError(short); return; }
         const snapshot = {
           password, country, acceptance: accountAcceptance.acceptance,
           display_name: data?.invited_name || graduation ? undefined : displayName,
@@ -261,9 +242,7 @@ export function AcceptInvitePage() {
       if (sessionEpoch() !== expectedEpoch && !(err instanceof ApiError && err.authAttemptEpoch === sessionEpoch())) return;
       if (retryRef.current.record(authenticated ? "accept" : "primary", err)) return;
       accountAcceptance.refreshChangedPolicy(err);
-      const issue = err instanceof ApiError ? passwordPolicyError(err.status, err.detail) : null;
-      if (issue?.field === "password") setPasswordError(issue.message);
-      else setError(err instanceof ApiError && err.status === 401
+      setError(err instanceof ApiError && err.status === 401
         ? authenticated ? "Sign in again to continue." : INVALID_SIGNIN
         : invitationError(err));
     } finally {
@@ -362,29 +341,13 @@ export function AcceptInvitePage() {
         if (pending) { await refreshUser(); setPendingRole(pending); }
         else await finish();
       } else {
-        const graduationKey =
-          (cap as { clientKey?: () => string | null | undefined }).clientKey?.() ?? null;
-        let res: Awaited<ReturnType<typeof api.verifyInvitation>>;
-        if (ceremony.current && !proof.viaHandle) {
-          // The code completes the ceremony this tab started; the password is not sent.
-          res = await ceremony.current.finish(code!);
-          ceremony.current = null;
-        } else if (await serverRequiresOpaque()) {
-          // No ceremony in this tab (a mailed link opened elsewhere, or a reload): nothing here
-          // can finish it, and the password is never posted to find that out.
+        // No ceremony in this tab (a mailed link opened elsewhere): nothing here can finish it.
+        if (!ceremony.current || proof.viaHandle) {
           throw new ApiError(400, FINISH_WHERE_STARTED, { code: "invitation_error", message: FINISH_WHERE_STARTED }, true);
-        } else {
-          const verifyBody = {
-            challenge_id: proof.id,
-            password: registration?.password ?? password,
-            ...credentials,
-          };
-          res = await cap.withHandle((handle) =>
-            graduationKey
-              ? api.verifyInvitation(handle, verifyBody, graduationKey)
-              : api.verifyInvitation(handle, verifyBody),
-          );
         }
+        // The code completes the ceremony this tab started; the password is not sent.
+        const res = await ceremony.current.finish(code!);
+        ceremony.current = null;
         setProof(null);
         setPassword("");
         setRegistration(null);
@@ -396,7 +359,6 @@ export function AcceptInvitePage() {
         }
       }
     } catch (err) {
-      if (!existingProof && restartAfterPasswordRefusal(err)) return;
       const detail = err instanceof ApiError ? err.detail as { code?: string } : null;
       if (detail?.code === "sign_in_required") {
         setProof(null); setRegistration(null); setPassword("");
@@ -538,7 +500,7 @@ export function AcceptInvitePage() {
     retry.clear();
     dropCeremony();
     setProof(null); setRegistration(null); setPassword(""); setError(null);
-    setPasswordError(undefined); setRestartInvitation(false);
+    setPasswordError(undefined);
     setAcceptOutcomeUnknown(false); setJoinRecovery(null);
   };
 
@@ -572,7 +534,7 @@ export function AcceptInvitePage() {
             <div className="space-y-4">
               <p className="text-sm text-muted-foreground">Codes expire after 30 minutes. Request a new code if yours has expired.</p>
               {existingProof && <p>Confirm your email to accept this invitation.</p>}
-              {proof.viaHandle && !existingProof && linkMode.mode === true ? (
+              {proof.viaHandle && !existingProof ? (
                 <p role="status" className="text-sm">{FINISH_WHERE_STARTED}</p>
               ) : proof.viaHandle ? (
                 <form className="space-y-4" onSubmit={async (e) => {
@@ -581,11 +543,8 @@ export function AcceptInvitePage() {
                   setBusy(true);
                   try { await confirmProof(); } catch (err) { if (!retry.record("confirm", err)) setError(invitationError(err)); } finally { setBusy(false); }
                 }}>
-                  {!existingProof && <Field label="Password" htmlFor="ai-link-password" hint="Enter the password you chose when you started this invitation.">
-                    <Input id="ai-link-password" type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} />
-                  </Field>}
                   <FormError message={retry.message("confirm") ?? error} />
-                  <Button type="submit" disabled={busy || !retry.canRetry("confirm") || (!existingProof && !password)}>{retry.label("confirm", "Confirm and continue")}</Button>
+                  <Button type="submit" disabled={busy || !retry.canRetry("confirm")}>{retry.label("confirm", "Confirm and continue")}</Button>
                   {!existing && !graduation && hints?.mode !== "create" && <Button type="button" variant="link" disabled={busy} onClick={() => setChoice("login")}>Sign in</Button>}
                   {/* A proof link carries no offer to start a new ceremony from. */}
                   {hints ? <p className="text-sm text-muted-foreground">{REOPEN_INVITATION}</p>
@@ -593,10 +552,7 @@ export function AcceptInvitePage() {
                 </form>
               ) : <EmailCodeStep email={data.email!} sentCopy={inviteProofSentCopy(data.email!)} submitLabel="Confirm and continue"
                 resendSuccessCopy="Check your inbox and use the newest code you've received. Delivery may be delayed or limited."
-                onSubmit={confirmProof} onResend={async () => {
-                  try { await start(proof.mode === "create" ? registration! : undefined); }
-                  catch (err) { if (proof.mode !== "create" || !restartAfterPasswordRefusal(err)) throw err; }
-                }}
+                onSubmit={confirmProof} onResend={() => start(proof.mode === "create" ? registration! : undefined)}
                 onBack={resetProof} backLabel="Start again" />}
             </div>
           ) : (
@@ -649,7 +605,6 @@ export function AcceptInvitePage() {
                   value={password} onChange={(e) => setPassword(e.target.value)} />
               </Field>
             ))}
-            {creating && restartInvitation && <p className="text-sm text-muted-foreground">Choose a different password, then start again to get a new code.</p>}
             {creating && <AccountAcceptanceFields state={accountAcceptance} disabled={busy} />}
             <FormError message={retry.message(existing ? "accept" : "primary") ?? error} />
             <Button type="submit" className="w-full" disabled={busy || !retry.canRetry(existing ? "accept" : "primary") || (creating && (!country || !accountAcceptance.acceptance))}>

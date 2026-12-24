@@ -105,7 +105,7 @@ export const InvalidCode: Story = {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole("button", { name: "Confirm" }));
     await expect(await canvas.findByRole("alert")).toHaveTextContent("That code is wrong or has expired.");
-    await expect(canvas.getByText("Request a new code from the app or sign-up page.")).toBeVisible();
+    await expect(canvas.getByText("Request a new code from the app.")).toBeVisible();
   },
 };
 
@@ -118,7 +118,7 @@ export const SignupPasswordRequired: Story = {
     await userEvent.click(await canvas.findByRole("button", { name: "Confirm" }));
     await expect(await canvas.findByLabelText("The password you chose when you signed up")).toBeVisible();
     await expect(canvas.getByRole("alert")).toHaveTextContent("Enter the password you chose when you signed up.");
-    await expect(canvas.queryByText("Request a new code from the app or sign-up page.")).toBeNull();
+    await expect(canvas.queryByText("Request a new code from the app.")).toBeNull();
     await expect(canvas.getByRole("button", { name: "Confirm" })).toBeEnabled();
   },
 };
