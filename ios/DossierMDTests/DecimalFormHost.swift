@@ -169,10 +169,10 @@ import UIKit
     }
 
     func waitFor(file: StaticString = #filePath, line: UInt = #line, _ predicate: () -> Bool) async throws {
-        // Thirty seconds: on an overloaded CI simulator running two clones a save or a read has
-        // taken over ten; a settled form returns at once.
-        let deadline = Date().addingTimeInterval(30)
-        while Date() < deadline {
+        // At least thirty seconds: on an overloaded CI simulator running two clones a save or a read
+        // has taken over ten; a settled form returns at once. Counted in checks, so a stall of the
+        // whole simulator doesn't use up the wait.
+        for _ in 0..<1500 {
             if predicate() { return }
             try await Task.sleep(nanoseconds: 20_000_000)
         }
