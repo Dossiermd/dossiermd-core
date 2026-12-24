@@ -18,8 +18,9 @@ name: Backend
 #               when the whole suite runs.
 #   * postgresql — the PostgreSQL security foundation lane (backend-pg-security.yml), only
 #               when the whole suite runs.
-#   * backend — the reported check: refuses unless every job above succeeded, then combines
-#               the coverage of all of them, holds the global floor and runs diff-cover.
+#   * backend — the reported check: refuses unless `checks` and every shard succeeded, then combines
+#               their coverage, holds the global floor and runs diff-cover. Any other job that
+#               fails here fails the calling lane.
 #
 # Every job runs on GitHub's ubuntu-latest and reads no secret — keep it that way.
 
@@ -244,7 +245,7 @@ jobs:
 
   backend:
     name: Backend (lint + types + tests + coverage)
-    needs: [checks, shard, database]
+    needs: [checks, shard]
     # Runs whenever the workflow was not cancelled, so the check run always exists; the first
     # step turns any upstream result but success into a failure.
     if: ${{ !cancelled() }}
@@ -254,14 +255,10 @@ jobs:
         env:
           CHECKS: ${{ needs.checks.result }}
           SHARDS: ${{ needs.shard.result }}
-          DATABASE: ${{ needs.database.result }}
-          TESTS: ${{ inputs.tests }}
         run: |
-          echo "checks=$CHECKS shards=$SHARDS database=$DATABASE"
+          echo "checks=$CHECKS shards=$SHARDS"
           [ "$CHECKS" == "success" ] || { echo "::error::lint/types/timing tests: $CHECKS"; exit 1; }
           [ "$SHARDS" == "success" ] || { echo "::error::a test shard did not succeed: $SHARDS"; exit 1; }
-          # Skipped only for a client-only change, which runs a subset of the suite.
-          [ "$DATABASE" == "success" ] || { [ "$DATABASE" == "skipped" ] && [ -n "$TESTS" ]; } || { echo "::error::the database tests did not succeed: $DATABASE"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

@@ -372,6 +372,21 @@ def test_required_lane_is_pinned_migrated_and_unconditionally_strict():
             assert re.search(r"@[0-9a-f]{40} # v\d+\.\d+\.\d+$", line)
 
 
+def test_the_backend_workflow_runs_every_other_database_test():
+    """A `pg` test skips without a database, so one that no lane selects would never run."""
+    workflow = yaml.safe_load((WORKFLOWS / "backend.yml").read_text())
+    job = workflow["jobs"]["database"]
+    assert job["if"] == PG_SCOPE
+    assert (job["services"]["db"]["image"], job["services"]["redis"]["image"]) == (
+        PG_IMAGE,
+        REDIS_IMAGE,
+    )
+    (tests,) = [s["run"] for s in job["steps"] if "ci_pytest_retry.py" in s.get("run", "")]
+    strict_marks = STRICT_COMMAND.split("-m '")[1].split("'")[0]
+    assert f"-m 'pg and not ({strict_marks})'" in tests
+    assert not any("continue-on-error" in part for part in (job, *job["steps"]))
+
+
 def test_required_lane_provisions_separate_empty_migration_database(tmp_path):
     workflow, _ = load_workflows()
     job = workflow["jobs"]["shard"]
