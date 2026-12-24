@@ -120,10 +120,6 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
             ),
         )
     controls: tuple[tuple[str, KeySource, int, int], ...] = (
-        ("auth.login.network", "network", 20, 300),
-        ("auth.login.account", "user", 10, 300),
-        ("auth.register.network", "network", 10, 3600),
-        ("auth.register.account", "user", 5, 3600),
         ("auth.demo.network", "network", 30, 300),
         ("auth.factor.network", "network", 15, 300),
         ("auth.factor_setup.user", "user", 10, 3600),
@@ -131,11 +127,6 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         ("auth.change_email.user", "user", 5, 3600),
         ("auth.reset.network", "network", 10, 3600),
         ("auth.reset.account", "user", 5, 3600),
-        ("auth.reset_password.network", "network", 20, 3600),
-        ("auth.recover.network", "network", 10, 3600),
-        ("auth.recover.account", "user", 8, 3600),
-        ("auth.verify.network", "network", 30, 3600),
-        ("auth.verify.account", "user", 10, 3600),
         ("auth.resend.account", "user", 3, 3600),
         ("auth.email_resend.user", "user", 3, 3600),
         ("auth.email_confirm.user", "user", 10, 3600),
@@ -464,78 +455,14 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         "handler",
     )
     bind(
-        ("auth.login.network",),
-        (
-            "app.api.auth.login",
-            "app.services.ratelimit.network_rate_limit",
-            "app.services.ratelimit.rate_limit",
-        ),
-        "tests/test_devices.py::test_known_device_is_silent_new_device_alerts",
-        "handler",
-    )
-    bind(
-        ("auth.login.account",),
-        ("app.api.auth.login", "app.services.ratelimit.rate_limit"),
-        "tests/test_devices.py::test_known_device_is_silent_new_device_alerts",
-        "handler",
-    )
-    bind(
         ("auth.signin_method.user",),
         ("app.api.passkeys.register_begin", "app.services.ratelimit.rate_limit"),
         "tests/test_auth_step_up.py::test_passkey_begin_requires_password_and_enabled_factor",
         "handler",
     )
     bind(
-        ("auth.recover.network",),
-        (
-            "app.api.auth.recover_account",
-            "app.services.ratelimit.network_rate_limit",
-            "app.services.ratelimit.rate_limit",
-        ),
-        "tests/test_auth_session_end.py::test_recover_account_does_not_wait_on_smtp",
-        "handler",
-    )
-    bind(
-        ("auth.recover.account",),
-        ("app.api.auth.recover_account", "app.services.ratelimit.rate_limit"),
-        "tests/test_auth_session_end.py::test_recover_account_does_not_wait_on_smtp",
-        "handler",
-    )
-    bind(
-        ("auth.register.network",),
-        (
-            "app.api.auth.register",
-            "app.services.ratelimit.network_rate_limit",
-            "app.services.ratelimit.rate_limit",
-        ),
-        "tests/test_auth_flow.py::test_register_creates_personal_unit_with_recovery_code",
-        "handler",
-    )
-    bind(
-        ("auth.register.account",),
-        ("app.api.auth.register", "app.services.ratelimit.rate_limit"),
-        "tests/test_auth_flow.py::test_register_creates_personal_unit_with_recovery_code",
-        "handler",
-    )
-    bind(
         ("auth.resend.account",),
         ("app.api.auth_email.resend_signup", "app.services.ratelimit.rate_limit"),
-        "tests/test_email_verification.py::test_verify_creates_a_verified_account_with_a_recovery_phrase",
-        "handler",
-    )
-    bind(
-        ("auth.verify.network",),
-        (
-            "app.api.auth_email.verify_signup",
-            "app.services.ratelimit.network_rate_limit",
-            "app.services.ratelimit.rate_limit",
-        ),
-        "tests/test_email_verification.py::test_verify_creates_a_verified_account_with_a_recovery_phrase",
-        "handler",
-    )
-    bind(
-        ("auth.verify.account",),
-        ("app.api.auth_email.verify_signup", "app.services.ratelimit.rate_limit"),
         "tests/test_email_verification.py::test_verify_creates_a_verified_account_with_a_recovery_phrase",
         "handler",
     )
@@ -1192,44 +1119,7 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
             ),
         )
 
-    invitation_nodes = {
-        "register_and_accept": (
-            "tests/test_invitation_proof.py::test_pg_invitation_admission[join]"
-        ),
-        "register_and_graduate": (
-            "tests/test_invitation_proof.py::test_pg_invitation_admission[graduation]"
-        ),
-        "verify_invitation": (
-            "tests/test_invitation_proof.py::test_pg_invitation_admission[graduation]"
-        ),
-        "start_accept_invitation": (
-            "tests/test_invitation_proof.py::test_pg_invitation_admission[existing]"
-        ),
-    }
-    anonymous = (
-        "register_and_accept",
-        "register_and_graduate",
-        "verify_invitation",
-    )
-
-    def invite_ref(
-        name: str,
-        target: str,
-        phase: Literal["pre-lookup", "post-proof", "handler", "middleware"],
-        *helpers: str,
-    ) -> EnforcementRef:
-        module = (
-            "auth"
-            if name in ("register_and_accept", "register_and_graduate", "verify_invitation")
-            else "units"
-        )
-        return EnforcementRef(
-            target,
-            kind="service-call",
-            phase=phase,
-            call_chain=(f"app.api.{module}.{name}", *helpers, target),
-            regression_node=invitation_nodes[name],
-        )
+    existing_node = "tests/test_invitation_proof.py::test_pg_invitation_admission[existing]"
 
     invite_controls: tuple[tuple[str, KeySource, int | None, int | None, int | None, str], ...] = (
         (
@@ -1305,34 +1195,26 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         invite_concurrency,
         target,
     ) in invite_controls:
-        names = (
-            anonymous
-            if invite_id == "invitation.network"
-            else (
-                ("register_and_accept", "register_and_graduate", "start_accept_invitation")
-                if ".start" in invite_id
-                else ("verify_invitation",)
-                if ".verify" in invite_id
-                else ("verify_invitation",)
-            )
-        )
-        invite_refs = tuple(
-            invite_ref(
-                name,
-                target,
-                "pre-lookup" if invite_id == "invitation.network" else "post-proof",
-                *(
-                    ("app.api.auth._start_invite_registration",)
-                    if name.startswith("register_and_")
-                    else ()
-                ),
-                *(
-                    ("app.services.ratelimit.invitation_attempt_limit",)
-                    if ".email." in invite_id
-                    else ()
+        invite_refs = (
+            (
+                EnforcementRef(
+                    target,
+                    kind="service-call",
+                    phase="post-proof",
+                    call_chain=(
+                        "app.api.units.start_accept_invitation",
+                        *(
+                            ("app.services.ratelimit.invitation_attempt_limit",)
+                            if ".email." in invite_id
+                            else ()
+                        ),
+                        target,
+                    ),
+                    regression_node=existing_node,
                 ),
             )
-            for name in names
+            if ".start" in invite_id
+            else ()
         )
         definitions[invite_id] = LimiterDefinition(
             invite_id,
@@ -1346,52 +1228,9 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
             None,
             invite_refs,
         )
-    invite_refs = tuple(
-        invite_ref(
-            name,
-            "app.services.cost_admission.admit_anonymous",
-            "pre-lookup",
-            *(
-                ("app.api.auth._start_invite_registration",)
-                if name.startswith("register_and_")
-                else ()
-            ),
-        )
-        for name in anonymous
-    )
-    definitions["anonymous.global"] = replace(
-        definitions["anonymous.global"],
-        enforcement=(*definitions["anonymous.global"].enforcement, *invite_refs),
-    )
-    for invite_id in ("kdf.process", "kdf.family"):
-        definitions[invite_id] = replace(
-            definitions[invite_id],
-            enforcement=(
-                *definitions[invite_id].enforcement,
-                invite_ref(
-                    "verify_invitation",
-                    "app.services.cost_admission.run_kdf",
-                    "post-proof",
-                    "app.api.auth._invitation_kdf",
-                ),
-            ),
-        )
-    pg_node = "tests/test_invitation_proof.py::test_pg_invitation_admission[graduation]"
-    for invite_id in ("kdf.family", "invitation.graduation.family"):
-        definition = definitions[invite_id]
-        definitions[invite_id] = replace(
-            definition,
-            enforcement=tuple(
-                replace(ref, regression_node=pg_node)
-                if "app.api.auth.verify_invitation" in ref.call_chain
-                else ref
-                for ref in definition.enforcement
-            ),
-        )
     # Exact auth call paths; the real-store HTTP regression executes every binding.
     node = "tests/test_auth_admission_routes.py::test_real_redis_route_enforcement"
     routes: tuple[tuple[AuthPurpose, tuple[str, ...]], ...] = (
-        ("login", ("app.api.auth.login",)),
         ("factor", ("app.api.auth.twofa_verify",)),
         ("refresh", ("app.api.auth.refresh",)),
         (
@@ -1442,13 +1281,12 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
                 None,
                 (auth_binding((*admit_chain, "app.services.ratelimit.network_guess_admit")),),
             )
-        continuation = "auth_admit" if purpose == "login" else "auth_account_admit"
         account_chain = (
             *entry,
-            f"app.services.ratelimit.{continuation}",
+            "app.services.ratelimit.auth_account_admit",
             "app.services.ratelimit._reserve_auth",
         )
-        if purpose in ("login", "factor", "refresh", "passkey_complete"):
+        if purpose in ("factor", "refresh", "passkey_complete"):
             definitions[f"auth.{purpose}.account"] = LimiterDefinition(
                 f"auth.{purpose}.account",
                 "user",
@@ -1459,11 +1297,7 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
                 "closed",
                 None,
                 None,
-                (
-                    auth_binding(
-                        account_chain, "pre-lookup" if purpose == "login" else "post-proof"
-                    ),
-                ),
+                (auth_binding(account_chain, "post-proof"),),
             )
         for dimension in ("user", "session"):
             budget: tuple[int, int] | None = getattr(policy, dimension)
@@ -1483,17 +1317,7 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         definitions["anonymous.global"],
         enforcement=tuple(globals_bound),
     )
-    definitions["kdf.process"] = replace(
-        definitions["kdf.process"],
-        enforcement=(
-            *(
-                ref
-                for ref in definitions["kdf.process"].enforcement
-                if ref.call_chain and ref.call_chain[0] == "app.api.auth.verify_invitation"
-            ),
-            auth_binding(("app.api.auth.login", "app.services.cost_admission.run_kdf"), "handler"),
-        ),
-    )
+    definitions["kdf.process"] = replace(definitions["kdf.process"], enforcement=())
     definitions["auth.factor.ceremony"] = LimiterDefinition(
         "auth.factor.ceremony",
         "ceremony",
@@ -1577,7 +1401,6 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         ("passkey_enroll", "app.api.passkeys.register_complete", False),
         ("passkey_enroll", "app.api.passkeys.delete_passkey", True),
         ("pat_mint", "app.api.developer.create_api_token", True),
-        ("credential_change", "app.api.auth.change_password", True),
         ("credential_change", "app.api.auth.change_email", True),
         # Cancelling a reset hold re-proves the password or a passkey.
         ("credential_change", "app.api.auth.cancel_reset_hold", True),
@@ -1595,18 +1418,12 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         ("security_read", "app.api.users.security_activity", False),
     )
     public: tuple[tuple[AuthPurpose, str], ...] = (
-        ("register", "app.api.auth.register"),
-        ("register_accept", "app.api.auth.register_and_accept"),
-        ("register_graduate", "app.api.auth.register_and_graduate"),
-        ("invitation_verify", "app.api.auth.verify_invitation"),
         ("email_verify", "app.api.units.start_accept_invitation"),
-        ("signup_confirm", "app.api.auth_email.verify_signup"),
         ("signup_resend", "app.api.auth_email.resend_signup"),
         ("email_verify", "app.api.auth_email.start_email_verify"),
         ("email_resend", "app.api.auth_email.resend_email_code"),
         ("email_confirm", "app.api.auth_email.confirm_email"),
         ("request_reset", "app.api.auth.request_password_reset"),
-        ("recover", "app.api.auth.recover_account"),
         ("demo", "app.api.auth.demo_session"),
         ("country_availability", "app.api.auth.country_availability_check"),
         ("security_read", "app.api.auth.twofa_status"),
@@ -1621,13 +1438,7 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
                 phase="handler"
                 if id in {"kdf.process", "kdf.family", "auth.work.process", "bulk.passkey.state"}
                 else "post-proof"
-                if "app.api.auth.admit_authenticated" in chain
-                or id.endswith((".user", ".session"))
-                or (
-                    id.endswith(".recipient")
-                    and chain[0]
-                    in {"app.api.auth.register_and_accept", "app.api.auth.register_and_graduate"}
-                )
+                if "app.api.auth.admit_authenticated" in chain or id.endswith((".user", ".session"))
                 else "pre-lookup",
                 call_chain=chain,
                 regression_node=regression,
@@ -1770,18 +1581,6 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
             ("app.api.auth.step_up_passkey_begin", "app.api.auth.admit_authenticated"),
             begin_node,
         )
-        for id in ("kdf.process", "kdf.family"):
-            bind_control(
-                id,
-                (
-                    "app.api.auth.step_up",
-                    "app.api.auth.prepare_reauth",
-                    "app.api.auth.verify_reauth",
-                    "app.security.passwords.verify_password_async",
-                    "app.services.cost_admission.run_kdf",
-                ),
-                password_node,
-            )
         bind_control(
             "bulk.passkey.state",
             ("app.api.auth.step_up_passkey_begin", "app.services.passkeys.begin_step_up"),
@@ -1813,29 +1612,6 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
             else (handler,)
         )
         purpose_bindings(purpose, (*prefix, "app.api.auth.admit_authenticated"), mutation_node)
-        if proof:
-            chain = (
-                *prefix,
-                "app.api.auth.verify_reauth",
-                "app.security.passwords.verify_password_async",
-                "app.services.cost_admission.run_kdf",
-            )
-            if handler != "app.api.auth.twofa_disable":
-                bind_control("kdf.process", chain, mutation_node)
-            else:
-                bind_control(
-                    "kdf.process",
-                    chain,
-                    "tests/test_auth_owner_lane.py::test_real_redis_owner_factor_disable",
-                )
-            if purpose in (
-                "pat_mint",
-                "account_close",
-                "family_leave",
-                "family_erase",
-                "recovery_reissue",
-            ):
-                bind_control("kdf.family", chain, mutation_node)
     # A route whose password is proved by its own OPAQUE ceremony proves the enrolled second
     # factor first, under its own credential-change admission.
     tno_node = "tests/test_tno_opaque_auth.py::test_tno_route_admission_enforcement"
@@ -1849,34 +1625,21 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
             tno_node,
         )
     for purpose, handler in public:
-        prefix = (
-            (handler, "app.api.auth._start_invite_registration")
-            if purpose in ("register_accept", "register_graduate")
-            else (handler,)
-        )
         regression = (
             "tests/test_auth_admission_tip_merge.py::test_real_redis_tip_invitation_admission"
-            if purpose in ("register_accept", "register_graduate", "invitation_verify")
-            or handler.startswith("app.api.units.")
-            and "accept_invitation" in handler
+            if handler == "app.api.units.start_accept_invitation"
             else public_node
         )
-        purpose_bindings(purpose, (*prefix, "app.api.auth.admit_request"), regression)
+        purpose_bindings(purpose, (handler, "app.api.auth.admit_request"), regression)
         policy = AUTH_POLICIES[purpose]
         if policy.recipient:
             id = f"auth.{purpose}.recipient"
             definitions[id] = LimiterDefinition(
                 id, "recipient", *policy.recipient, None, 1, "closed", None, None, ()
             )
-            middle = (
-                ()
-                if purpose in ("register_accept", "register_graduate", "email_resend")
-                else ("app.api.auth.admit_request",)
-            )
+            middle = () if purpose == "email_resend" else ("app.api.auth.admit_request",)
             bind_control(
-                id,
-                (*prefix, *middle, "app.services.ratelimit.auth_recipient_admit"),
-                public_node if purpose in ("register_accept", "register_graduate") else regression,
+                id, (handler, *middle, "app.services.ratelimit.auth_recipient_admit"), regression
             )
     # The invitation preview's only route is /capabilities/invite/preview (bound in
     # _capability_bindings).
@@ -1908,32 +1671,6 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         ),
         public_node,
     )
-    # A reset proof is checked under global admission; only unproven probes spend the
-    # ordinary network ceiling. No state is kept per random token.
-    reset_network = cast(tuple[int, int], AUTH_POLICIES["reset_password"].network)
-    definitions["auth.reset_password.network"] = LimiterDefinition(
-        "auth.reset_password.network",
-        "network",
-        *reset_network,
-        None,
-        1,
-        "closed",
-        None,
-        None,
-        (),
-    )
-    for handler, wrapper in (
-        ("app.api.auth.register", "hash_password_async"),
-        ("app.api.auth.recover_account", "hash_password_async"),
-    ):
-        chain = (
-            handler,
-            f"app.security.passwords.{wrapper}",
-            "app.services.cost_admission.run_kdf",
-        )
-        bind_control("kdf.process", chain, public_node)
-        if handler.endswith(("register_and_accept", "register_and_graduate", "recover_account")):
-            bind_control("kdf.family", chain, public_node)
     definitions["auth.enrollment.user"] = LimiterDefinition(
         "auth.enrollment.user", "user", 5, 3600, None, 1, "closed", None, None, ()
     )
@@ -1968,27 +1705,6 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
             else ()
         )
         definitions[id] = replace(definitions[id], enforcement=(*prior, *refs))
-    for handler in (
-        ("app.api.auth_email.verify_signup",),
-        (
-            "app.api.capabilities.verify_email_confirm",
-            "app.api.auth_email.verify_email_link_action",
-        ),
-    ):
-        for work in (
-            ("app.security.passwords.verify_password_async",),
-            ("app.security.recovery.prepare_recovery_wrap", "app.security.recovery._prepare_async"),
-        ):
-            bind_control(
-                "kdf.process",
-                (
-                    *handler,
-                    "app.api.auth_email._prepare_signup",
-                    *work,
-                    "app.services.cost_admission.run_kdf",
-                ),
-                public_node,
-            )
     bind_control(
         "auth.work.process",
         (
@@ -1998,22 +1714,15 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         ),
         mutation_node,
     )
-    for handler, node in (
+    bind_control(
+        "auth.work.process",
         (
-            "app.api.auth.verify_invitation",
-            "tests/test_invitation_proof.py::test_pg_invitation_admission[graduation]",
+            "app.api.erasure.leave_family",
+            "app.services.moveout.prepare_move_out",
+            "app.services.ratelimit.auth_work_slot",
         ),
-        ("app.api.erasure.leave_family", mutation_node),
-    ):
-        bind_control(
-            "auth.work.process",
-            (
-                handler,
-                "app.services.moveout.prepare_move_out",
-                "app.services.ratelimit.auth_work_slot",
-            ),
-            node,
-        )
+        mutation_node,
+    )
     for id in ("kdf.process", "auth.work.process"):
         # Merge the additional parser/signup bindings without duplicating the prior ones.
         extra_refs = tuple(
@@ -2100,7 +1809,7 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         )
     cooldown_refs = []
     for handler, cooldown_prefix, node in (
-        ("app.api.auth.register", (), public_node),
+        ("app.api.opaque_auth.opaque_register_start", (), TNO_AUTH_NODE),
         ("app.api.auth_email.resend_signup", (), public_node),
         ("app.api.auth_email.start_email_verify", (), public_node),
         ("app.api.auth_email.resend_email_code", (), public_node),
@@ -2139,63 +1848,12 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
     )
     # E1 prepares recovery material before crypto/credential locks. Registry paths
     # follow the actual preparation core rather than the retired unwrap-then-KDF path.
-    nested = [
-        (
-            ("app.api.auth.change_password", "app.security.passwords.hash_password_async"),
-            mutation_node,
-        ),
-        (
-            (
-                "app.api.auth.recover_account",
-                "app.security.recovery.unwrap_dek_async",
-                "app.security.recovery.prepare_recovery_unwrap",
-                "app.security.recovery._prepare_async",
-            ),
-            public_node,
-        ),
-        (
-            (
-                "app.api.auth.recover_account",
-                "app.api.auth._burn_recovery_kdf",
-                "app.security.recovery.unwrap_dek_async",
-                "app.security.recovery.prepare_recovery_unwrap",
-                "app.security.recovery._prepare_async",
-            ),
-            public_node,
-        ),
-    ]
+    nested = []
     prepare_wrap = (
         "app.security.recovery.prepare_recovery_wrap",
         "app.security.recovery._prepare_async",
     )
     for prefix, regression in (
-        (
-            (
-                "app.api.auth.register",
-                "app.api.auth._create_account",
-                "app.security.boundary.prepared_recovery_wrap",
-            ),
-            public_node,
-        ),
-        (
-            (
-                "app.api.auth_email.verify_signup",
-                "app.api.auth_email._complete_signup",
-                "app.api.auth._create_account",
-                "app.security.boundary.prepared_recovery_wrap",
-            ),
-            public_node,
-        ),
-        (
-            (
-                "app.api.capabilities.verify_email_confirm",
-                "app.api.auth_email.verify_email_link_action",
-                "app.api.auth_email._complete_signup",
-                "app.api.auth._create_account",
-                "app.security.boundary.prepared_recovery_wrap",
-            ),
-            CAPABILITY_NODE,
-        ),
         (("app.api.units.reissue_unit_recovery_phrase",), mutation_node),
         (("app.api.erasure.leave_family", "app.services.moveout.prepare_move_out"), mutation_node),
         (
@@ -2218,10 +1876,7 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
     for prefix, regression in nested:
         chain = (*prefix, "app.services.cost_admission.run_kdf")
         bind_control("kdf.process", chain, regression)
-        if prefix[0] in (
-            "app.api.auth.recover_account",
-            "app.api.units.reissue_unit_recovery_phrase",
-        ):
+        if prefix[0] == "app.api.units.reissue_unit_recovery_phrase":
             bind_control("kdf.family", chain, regression)
     # Every adopted mint hasher, public verifier and archive passphrase
     # derive runs in the shared lane — two per process, one per known family.
@@ -2340,37 +1995,26 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         "closed",
         None,
         None,
-        tuple(
+        (
             EnforcementRef(
                 "app.services.ratelimit.auth_work_slot",
                 kind="service-call",
                 phase="post-proof",
                 call_chain=(
-                    handler,
+                    "app.api.erasure.leave_family",
                     "app.services.moveout.prepare_move_out",
                     "app.services.ratelimit.auth_work_slot",
                 ),
-                regression_node=regression,
-            )
-            for handler, regression in (
-                (
-                    "app.api.auth.verify_invitation",
-                    "tests/test_invitation_proof.py::test_pg_invitation_admission[graduation]",
-                ),
-                ("app.api.erasure.leave_family", mutation_node),
-            )
+                regression_node=mutation_node,
+            ),
         ),
     )
     # Retired auth counters remain only in the sealed historical debt, never as live policy.
     for id in (
-        "auth.register.account",
         "auth.signin_method.user",
         "auth.change_email.user",
         "auth.reset.network",
         "auth.reset.account",
-        "auth.recover.account",
-        "auth.verify.network",
-        "auth.verify.account",
         "auth.resend.account",
         "auth.email_link.network",
         "auth.email_confirm.user",
@@ -2729,26 +2373,6 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         ),
     )
     _capability_bindings(definitions)
-    for kdf_id in ("kdf.process", "kdf.family"):
-        definitions[kdf_id] = replace(
-            definitions[kdf_id],
-            enforcement=(
-                *definitions[kdf_id].enforcement,
-                EnforcementRef(
-                    "app.services.cost_admission.run_kdf",
-                    kind="service-call",
-                    phase="handler",
-                    call_chain=(
-                        "app.api.units.create_claim_grant",
-                        "app.api.auth.prepare_mutation_reauthentication",
-                        "app.api.auth.verify_reauth",
-                        "app.security.passwords.verify_password_async",
-                        "app.services.cost_admission.run_kdf",
-                    ),
-                    regression_node="tests/test_claim_grants.py::test_grant_budget_is_closed_and_precedes_effects[mint]",
-                ),
-            ),
-        )
     _operator_ceremony_bindings(definitions)
     _tno_auth_bindings(definitions)
     _outward_bindings(definitions)
@@ -2928,7 +2552,16 @@ def _tno_auth_bindings(definitions: dict[str, LimiterDefinition]) -> None:
         )
         definitions[id] = replace(definitions[id], enforcement=(*definitions[id].enforcement, ref))
 
-    for own in ("vault_epoch", "opaque_login_finish"):
+    for own in (
+        "vault_epoch",
+        "login",
+        "opaque_login_finish",
+        "register",
+        "signup_confirm",
+        "recover",
+        "invitation_verify",
+        "reset_password",
+    ):
         definitions[f"auth.{own}.network"] = LimiterDefinition(
             f"auth.{own}.network",
             "network",
@@ -2940,6 +2573,21 @@ def _tno_auth_bindings(definitions: dict[str, LimiterDefinition]) -> None:
             None,
             (),
         )
+    for own in ("register", "recover"):
+        definitions[f"auth.{own}.recipient"] = LimiterDefinition(
+            f"auth.{own}.recipient",
+            "recipient",
+            *cast(tuple[int, int], AUTH_POLICIES[own].recipient),
+            None,
+            1,
+            "closed",
+            None,
+            None,
+            (),
+        )
+    definitions["auth.login.account"] = LimiterDefinition(
+        "auth.login.account", "user", None, None, 5, 1, "closed", None, None, ()
+    )
     reauth = AUTH_POLICIES["reauth"]
     for dim, budget in (("account", None), ("user", reauth.user), ("session", reauth.session)):
         definitions[f"auth.reauth.{dim}"] = LimiterDefinition(
@@ -2985,15 +2633,19 @@ def _tno_auth_bindings(definitions: dict[str, LimiterDefinition]) -> None:
             (*admit, "app.services.ratelimit.network_guess_admit"),
             "pre-lookup",
         )
-    add_ref(
-        "auth.register.recipient",
-        (
-            "app.api.opaque_auth.opaque_register_start",
-            "app.api.auth.admit_request",
-            "app.services.ratelimit.auth_recipient_admit",
-        ),
-        "pre-lookup",
-    )
+    for own, endpoint in (
+        ("register", "app.api.opaque_auth.opaque_register_start"),
+        ("recover", "app.api.opaque_auth.opaque_reset_start"),
+    ):
+        add_ref(
+            f"auth.{own}.recipient",
+            (
+                endpoint,
+                "app.api.auth.admit_request",
+                "app.services.ratelimit.auth_recipient_admit",
+            ),
+            "pre-lookup",
+        )
     finish_admit = (
         "app.api.opaque_auth.opaque_login_finish",
         "app.services.ratelimit.auth_admit",
@@ -3832,36 +3484,6 @@ def _capability_bindings(definitions: dict[str, LimiterDefinition]) -> None:
         "invitation.email.verify.hour",
         (*attempt, "app.services.ratelimit.invitation_email_limit"),
         "post-proof",
-    )
-    reset = (f"{_CAPS}.reset_confirm", "app.services.capabilities.confirm_reset_capability")
-    bind(
-        "anonymous.global",
-        (*reset, "app.services.password_reset.admit_reset_request", *_GLOBAL),
-        "pre-lookup",
-    )
-    preflight = (
-        *reset,
-        "app.services.password_reset.confirm_reset_reference",
-        "app.services.password_reset.prepare_reset_confirmation",
-    )
-    # A reference gone stale between the handle and the preflight spends ordinary guessing.
-    bind(
-        "auth.reset_password.network",
-        (
-            *preflight,
-            "app.services.password_reset.reject_reset_proof",
-            "app.services.ratelimit.network_guess_admit",
-        ),
-        "handler",
-    )
-    bind(
-        "kdf.process",
-        (
-            *preflight,
-            "app.security.passwords.hash_password_async",
-            "app.services.cost_admission.run_kdf",
-        ),
-        "handler",
     )
     exchange = (f"{_CAPS}.signin_exchange", "app.services.auth_links.exchange_signin_link")
     bind("anonymous.global", (*exchange, *_GLOBAL), "pre-lookup")
