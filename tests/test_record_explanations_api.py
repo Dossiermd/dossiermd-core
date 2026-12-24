@@ -134,7 +134,9 @@ async def test_durable_generation_has_id_only_job_and_encrypted_result(client, m
     id = response.json()["id"]
     async with db.SessionLocal() as session:
         job = await session.scalar(select(AiJob))
-        assert job.payload == {"explanation_id": id}
+        # The family's key travels sealed to the worker, and leaves the row when the job ends.
+        assert set(job.payload) == {"explanation_id", "_worker_ticket", "_ticket_family_id"}
+        assert job.payload["explanation_id"] == id
         assert job.kind == "explain_record"
     assert await process_next_ai_job(db.SessionLocal)
     out = (await client.get(f"{url}/{id}", headers=headers)).json()
@@ -145,7 +147,8 @@ async def test_durable_generation_has_id_only_job_and_encrypted_result(client, m
         await session.refresh(row, ["payload_ciphertext"])
         assert row.inference_attempts == 1
         assert b"Synthetic explanation" not in row.payload_ciphertext
-        assert (await session.scalar(select(AiJob))).status == "done"
+        job = await session.scalar(select(AiJob))
+        assert job.status == "done" and job.payload == {"explanation_id": id}
     assert "generation_identity" not in out["result"]["provenance"]
 
 
