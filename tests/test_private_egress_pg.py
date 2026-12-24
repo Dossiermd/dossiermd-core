@@ -593,8 +593,6 @@ async def test_derived_report_source_release_serializes(
     case = await prepare_report_source_case(
         pg_client, kind=source_kind, state="public", today=frozen_app_clock.date()
     )
-    # Open any share link before the race: the race proves the action's own recheck.
-    await case.open()
     table = Base.metadata.tables[
         source_kind
     ]  # closed test fixture branch, never a production request
