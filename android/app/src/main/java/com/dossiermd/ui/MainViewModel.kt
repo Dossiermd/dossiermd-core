@@ -1377,6 +1377,15 @@ class MainViewModel(
      *  (a same-family reconnect); that guard means it would NEVER adopt a session whose family
      *  just changed underneath it. This unconditionally installs the fresh read instead. */
     suspend fun adoptErasedFamilySession() {
+        if (leaveSessionFamilyId != null) {
+            // A pending leave's refresh also adopts a changed family, and retries. Start it afresh, so
+            // it reads after the erase; two reads at once would end each other. The caller waits one
+            // read's time at most, and the refresh goes on behind it.
+            pauseLeaveRecovery()
+            refreshAfterLeave()
+            withTimeoutOrNull(OfflinePolicy.READ_DEADLINE_MS) { leaveSessionJob?.join() }
+            return
+        }
         stopRecovery()
         val epoch = reminderLifecycleEpoch
         val identity = repo.tokens.reminderAdoptionIdentity()
@@ -1424,7 +1433,13 @@ class MainViewModel(
                     // The ordinary recovery attempt mints access after an offline unlock and
                     // reads /me through membership-scoped cleanup. Only adoption differs here:
                     // a leave may change families, and dismissal/backgrounding cannot cancel it.
-                    val fresh = readRecoverySession(OfflinePolicy.READ_DEADLINE_MS, ::current, preferredFamilyId)
+                    val fresh = try {
+                        readRecoverySession(OfflinePolicy.READ_DEADLINE_MS, ::current, preferredFamilyId)
+                    } catch (cancelled: CancellationException) {
+                        // Another session read ended this one, as in requestRecovery: read again, so
+                        // the refresh never stops without an answer or its Retry.
+                        null
+                    }
                     currentCoroutineContext().ensureActive()
                     if (!current()) return@launch
                     if (fresh != null && fresh.me.id == userId) {

@@ -1,7 +1,8 @@
 import { cleanup, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ingest } from "~/data/loader";
 import { deliverFixtureArchive, resetArchive } from "~/test/archive";
-import { THEO } from "~/test/fixtures";
+import { FIXTURES, THEO } from "~/test/fixtures";
 import { renderSection, showMember } from "~/test/render";
 import { Pregnancy } from "./Pregnancy";
 
@@ -45,6 +46,18 @@ describe("pregnancy", () => {
     deliverFixtureArchive({}, ["pregnancies"]);
     show();
     expect(screen.getByText("No pregnancies in this archive")).toBeTruthy();
+  });
+
+  it("marks a pregnancy that was kept private", () => {
+    deliverFixtureArchive();
+    show();
+    expect(screen.queryByText("Kept private")).toBeNull();
+    cleanup();
+    resetArchive();
+    deliverFixtureArchive({}, ["pregnancies"]);
+    ingest(["pregnancies", 0, { rows: [{ ...FIXTURES.pregnancies[0], exclude_from_processing: true }] }]);
+    show();
+    expect(screen.getByText("Kept private")).toBeTruthy();
   });
 
   it("shows only the selected person's", () => {

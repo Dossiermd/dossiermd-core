@@ -105,6 +105,11 @@ function PregnancyCard({
         <Badge variant={pregnancy.active ? "success" : "secondary"}>
           {pregnancy.active ? "Active at export" : "Ended"}
         </Badge>
+        {pregnancy.exclude_from_processing && (
+          <Badge variant="outline" className="shrink-0">
+            Kept private
+          </Badge>
+        )}
       </div>
 
       <Card className="mt-3 p-4">

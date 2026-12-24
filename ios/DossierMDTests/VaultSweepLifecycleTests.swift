@@ -240,15 +240,23 @@ final class VaultSweepLifecycleTests: XCTestCase {
     /// write also goes through the sign-in's guard, which the wipe retires.
     func testAWipeStopsARecoverySweepWhoseOwnGuardIsStillLive() async throws {
         let account = try session()
-        RepoStubURLProtocol.respond { Self.sweepReply($0, delay: $0.url?.path.hasSuffix("/me") == true ? 0.5 : 0) }
+        // Held, not delayed: on a busy machine a timed answer can land before the wipe does.
+        let gate = RecoveryResponseGate()
+        defer { gate.release() }
+        RepoStubURLProtocol.respond { request in
+            var reply = Self.sweepReply(request)
+            if request.url?.path.hasSuffix("/me") == true { reply.gate = gate }
+            return reply
+        }
         let recovery = VaultRefreshGuard()
         let repo = self.repo!
         let sweep = Task { await repo.refreshVaultNow(account, publication: recovery) }
-        try await waitUntil("the sweep never asked for /me") { self.meRequests() == 1 }
+        try await waitUntil("the sweep never asked for /me") { gate.isPending }
 
         repo.wipeOfflineVault()
         let requestsAtWipe = RepoStubURLProtocol.requests.count
         let asksAtWipe = keys.asks
+        gate.release()
         await sweep.value
 
         XCTAssertTrue(recovery.active, "the point: the caller's own guard never stopped this sweep")
