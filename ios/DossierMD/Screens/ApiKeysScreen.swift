@@ -211,6 +211,13 @@ final class ApiKeyCreateState: ObservableObject {
     // A passkey-only account sends its passkey with the password.
     let reauth = ReauthPasskeyState()
 
+    // Typed secrets go at the app lock; a key shown once waits for the unlock.
+    private var boundary: NSObjectProtocol?
+    init() {
+        boundary = TokenStore.onSessionBoundary { [weak self] in self?.password = ""; self?.code = "" }
+    }
+    deinit { if let boundary { NotificationCenter.default.removeObserver(boundary) } }
+
     @Published private(set) var statusRefresh = 0
     var dismissBlocked: Bool { busy || token != nil }
     func retryStatus() { statusRefresh += 1 }

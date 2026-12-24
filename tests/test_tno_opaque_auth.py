@@ -1010,3 +1010,28 @@ async def test_strict_tno_needs_the_enrolled_second_factor(client):
     done = await toggle(totp_code=totp._hotp(secret, int(time.time()) // 30))
     assert done.status_code == 200, done.text
     assert done.json()["strict_tno"] is True
+
+
+@pytest.mark.parametrize("email", ["abc", "   ", "a@b", "x y@example.com", "Ann <ann@example.com>"])
+async def test_an_address_that_is_not_an_email_is_a_bad_request_not_a_crash(client, email):
+    ke1 = b64u_encode(opaque_client_start_login("Any-Password-1!", user_identity="a").ke1)
+    login = await client.post("/auth/opaque/login/start", json={"email": email, "ke1": ke1})
+    register = await client.post(
+        "/auth/opaque/register/start",
+        json={
+            "email": email,
+            "blinded_element": ke1[:44],
+            "display_name": "A",
+            "family_name": "B",
+            "country": "GB",
+            "acceptance": valid_acceptance(),
+        },
+    )
+    assert (login.status_code, register.status_code) == (422, 422)
+
+
+async def test_a_punycode_address_keeps_its_spelling_through_sign_up_and_sign_in(client):
+    email, password = "ann@xn--bcher-kva.com", "Punycode-Password-1!"
+    await _opaque_register_helper(client, email=email, password=password)
+    code, _, _ = await _opaque_login_helper(client, email=email, password=password)
+    assert code == 200

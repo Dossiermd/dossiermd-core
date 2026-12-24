@@ -12,7 +12,6 @@ import uuid
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.log import record_audit
@@ -52,6 +51,7 @@ from app.services.cycle import (
 )
 from app.services.day_revision import same_revision
 from app.services.feature_flags import PolicyAction
+from app.services.first_read import get_or_create_row
 from app.services.idempotency import queue_endpoint, reserve_idempotent
 from app.services.measurement import require_keys_to_replace
 from app.services.members import get_member
@@ -359,14 +359,9 @@ async def _require_member(
 async def _get_or_create_pref(
     session: AsyncSession, family_id: uuid.UUID, member_id: uuid.UUID
 ) -> CyclePreference:
-    pref = (
-        await session.execute(select(CyclePreference).where(CyclePreference.member_id == member_id))
-    ).scalar_one_or_none()
-    if pref is None:
-        pref = CyclePreference(family_id=family_id, member_id=member_id)
-        session.add(pref)
-        await session.flush()
-    return pref
+    return await get_or_create_row(
+        session, CyclePreference, "member_id", member_id=member_id, family_id=family_id
+    )
 
 
 @router.get("/cycle-preference", response_model=CyclePreferenceOut)

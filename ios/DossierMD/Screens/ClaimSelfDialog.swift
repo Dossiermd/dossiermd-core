@@ -10,7 +10,7 @@ struct ClaimSelfDialog: View {
     @State private var member: MemberDto?
     @State private var loading = true
     @State private var error: String?
-    @State private var code = ""
+    @UntilLock private var code = ""
     @State private var busy = false
     @State private var success: String?
     @State private var active = true

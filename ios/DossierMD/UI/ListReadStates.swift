@@ -53,7 +53,7 @@ struct PollReadError: View {
                 .font(.footnote)
                 .foregroundStyle(onDark ? Color.white : Color.brandDestructive)
                 .fixedSize(horizontal: false, vertical: true)
-                .onAppear { announced = text; wasChecking = checking; AccessibilityNotification.Announcement(text).post() }
+                .onAppear { announced = text; wasChecking = checking; announce(text) }
             if let succeededAt {
                 Text("Last loaded \(fmtInstant(succeededAt))")
                     .font(.caption).foregroundStyle(.secondary)
@@ -80,7 +80,7 @@ struct PollReadError: View {
             if repeated { explicit = false }
             if announced != text || repeated {
                 announced = text
-                AccessibilityNotification.Announcement(text).post()
+                announce(text)
             }
         }
     }

@@ -609,7 +609,7 @@ final class CreateFormWriteRetryTests: XCTestCase {
                 endpoint == "/lab-panels" ? $0.ids.contains("ios:ios/DossierMD/Screens/LabsScreen.swift:LabsScreen:createLabPanel:1") : $0.endpoint == endpoint
             })
             try await stage(endpoint) { try await self.runCase(journey: { window, repo, site in
-                NotificationCenter.default.post(name: TokenStore.sessionBoundaryChanged, object: repo.tokens)
+                NotificationCenter.default.post(name: TokenStore.formBoundaryChanged, object: repo.tokens)
                 try await self.stage("closed") {
                     do { try await self.waitFor { window.rootViewController?.presentedViewController == nil } } catch {
                         var chain: [String] = []

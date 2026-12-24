@@ -6,8 +6,10 @@ failed, and a job without keys was retried as a key service outage."""
 
 from __future__ import annotations
 
+import io
 import time
 import uuid
+import zipfile
 
 import pytest
 from fastapi import HTTPException
@@ -28,6 +30,7 @@ from app.security.grant_context import (
 )
 from app.security.principal import Principal
 from app.security.vault_grant import VaultKeyBundle, seal_vault_grant
+from app.services import export_jobs
 from app.services.ai_queue import KIND_PARSE_DOCUMENT, STATUS_FAILED, process_next_ai_job
 from app.services.documents import UploadedFile, store_documents
 from app.services.file_scan import scan_stored_file
@@ -36,6 +39,7 @@ from tests.session_cases import issue_access
 from tests.test_auth_step_up import MemoryRedis
 from tests.test_export_jobs import _allow_archive_import
 from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
+from tests.test_tno_one_way_measurements import MARKER, _reading
 
 pytestmark = pytest.mark.asyncio
 
@@ -156,10 +160,10 @@ async def test_a_worker_without_a_grant_epoch_still_reports_a_locked_vault(monke
 
 
 @pytest.mark.parametrize("path", ["exports", "exports/import", "exports/{job}/download"])
-async def test_a_background_archive_asks_for_the_private_key_up_front(client, path):
+async def test_a_background_archive_asks_for_its_keys_up_front(client, path):
     """Ordering, importing and downloading: a 428 the device answers, never a failed job or a
     server error."""
-    uid, fid, _mid, _tv, dk_std, dk_priv, _vkp, _vpkp = await _seed_tno_family(
+    uid, fid, _mid, _tv, dk_std, dk_priv, vkp, _vpkp = await _seed_tno_family(
         email=f"handover-{uuid.uuid4().hex}@example.com"
     )
     await _allow_archive_import(fid)
@@ -175,7 +179,7 @@ async def test_a_background_archive_asks_for_the_private_key_up_front(client, pa
     }[path]
     token = await issue_access(uid)
 
-    async def send(*, standard: bool, private: bool) -> tuple[int, str]:
+    async def send(*, standard: bool, private: bool, seed: bool = False) -> tuple[int, str]:
         headers = {"Authorization": f"Bearer {token}"}
         if standard:
             headers["X-Vault-Grant"] = seal_vault_grant(
@@ -185,6 +189,7 @@ async def test_a_background_archive_asks_for_the_private_key_up_front(client, pa
                     key_epoch=1,
                     dk_standard=bytearray(dk_std),
                     dk_private=bytearray(dk_priv) if private else None,
+                    priv_vault_seed=bytearray(vkp.seed) if seed else None,
                 ),
                 bearer_token=token,
                 method=method,
@@ -197,9 +202,60 @@ async def test_a_background_archive_asks_for_the_private_key_up_front(client, pa
 
     assert await send(standard=False, private=False) == (428, "vault_locked")
     assert await send(standard=True, private=False) == (428, "vault_private_key_required")
-    # With both keys it goes on to the route's next check.
-    status, code = await send(standard=True, private=True)
+    # A job that reads entries also needs the seed: readings stored without keys may arrive
+    # before it runs. With every key it goes on to the route's next check.
+    if not path.endswith("download"):
+        assert await send(standard=True, private=True) == (428, "vault_pending_batches")
+    status, code = await send(standard=True, private=True, seed=not path.endswith("download"))
     assert not code.startswith("vault_") and status < 500, (status, code)
     async with _appdb.SessionLocal() as session:
         jobs = await session.scalars(select(ExportJob.id).where(ExportJob.family_id == fid))
         assert len(jobs.all()) == 1
+
+
+async def test_a_background_archive_holds_the_readings_that_waited_for_keys(client, monkeypatch):
+    """The worker merges them with the seed its order carried."""
+    uid, fid, mid, _tv, dk_std, dk_priv, vkp, _vpkp = await _seed_tno_family(
+        email=f"handover-{uuid.uuid4().hex}@example.com"
+    )
+    stored = await client.post(
+        f"/families/{fid}/measurements",
+        headers={"Authorization": f"Bearer {await issue_access(uid)}", **MARKER},
+        json=_reading(mid, "2026-06-01T10:00:00Z"),
+    )
+    assert stored.status_code == 201, stored.text
+    async with _appdb.SessionLocal() as session:
+        job = ExportJob(family_id=fid, requested_by=uid, kind="archive", status="pending")
+        session.add(job)
+        await session.commit()
+        job_id = job.id
+
+    async def ordered(session, _job_id):  # the order's proof is tested in test_export_recent_auth
+        return await session.get(ExportJob, job_id, populate_existing=True)
+
+    built = {}
+
+    async def keep(_session, _job, data):
+        built["archive"] = data
+
+    monkeypatch.setattr(export_jobs, "require_export_execution", ordered)
+    monkeypatch.setattr(export_jobs, "store_artifact", keep)
+    ticket = wt.seal_vault_ticket(
+        VaultKeyBundle(
+            family_id=fid,
+            key_epoch=1,
+            dk_standard=bytearray(dk_std),
+            dk_private=bytearray(dk_priv),
+            priv_vault_seed=bytearray(vkp.seed),
+        ),
+        purpose="export",
+        resource_id=job_id,
+        allow_private=True,
+    )
+    async with _appdb.SessionLocal() as session:
+        await export_jobs.run_export_job(session, job_id, worker_ticket=ticket)
+    async with _appdb.SessionLocal() as session:
+        job = await session.get(ExportJob, job_id)
+        assert (job.status, job.error) == ("ready", None)
+    with zipfile.ZipFile(io.BytesIO(built["archive"])) as archive:
+        assert '"value": 68.0' in archive.read("data/measurements.json").decode()

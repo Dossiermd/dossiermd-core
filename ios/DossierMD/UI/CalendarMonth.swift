@@ -435,7 +435,7 @@ struct MonthGrid: View {
             if accessibleDate != nil { accessibleDate = activeDate }
             // TWIN: Android DateGridAnnouncement / web MonthGrid sr-only status — no visible text.
             let rangeAnnouncement = "Visible dates: \(fmtDate(start.description)) to \(fmtDate(start.plusDays(41).description)). Active date: \(fmtDate(activeDate))."
-            UIAccessibility.post(notification: .announcement, argument: rangeAnnouncement)
+            announce(rangeAnnouncement)
         }
         // All dates inspect without acting on an event; actions are in this agenda only.
         .sheet(item: $dayList, onDismiss: { focusedDate = activeDate; accessibleDate = activeDate }) { dl in

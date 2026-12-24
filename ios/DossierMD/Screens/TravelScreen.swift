@@ -176,7 +176,7 @@ struct TravelScreen: View {
         .onChange(of: "\(session.me.id)|\(fid)") { _, _ in
             rowWrites = rowWrites.filter { !$0.key.hasPrefix("vaccine|") }
         }
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             rowWrites = rowWrites.filter { !$0.key.hasPrefix("vaccine|") }
         }
         .loadTask(id: "members|\(fid)", into: $membersState) { try await repo.api.members(fid) }

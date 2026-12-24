@@ -2051,7 +2051,7 @@ final class TnoCryptoTwinTests: XCTestCase {
     /// A 428 `vault_private_key_required` is answered by ONE retry whose
     /// grant carries both keys; the next request goes back to the standard key alone. A server that
     /// keeps answering 428 (`vault_grant_stale` or `vault_private_key_required`) gets exactly one
-    /// rebuilt retry, never a loop. TWIN: Android data/Network.kt (single retry, per request).
+    /// rebuilt retry per code, never a loop. TWIN: Android data/Network.kt (per request).
     func testThePrivateKeyRidesOnlyTheOneRetryAndA428IsRetriedOnce() async throws {
         defer {
             VaultCustody.clearAll()
@@ -2134,6 +2134,36 @@ final class TnoCryptoTwinTests: XCTestCase {
         _ = try await api.members(fid)
         XCTAssertEqual(TnoStubURLProtocol.captured.count, 1)
         XCTAssertEqual(try grant(0).flags, 0x00)
+
+        // 3. The scopes of one request add up: an archive needs the private key AND the ingest
+        // seed. An export order is sent again too, though it never replays a lost answer.
+        let exportsPath = "/families/\(fid)/exports"
+        let job = #"{"id":"job","kind":"archive","status":"pending","created_at":"2026-01-01"}"#
+        for (method, sentPath, answer) in [("GET", path, "[]"), ("POST", exportsPath, job)] {
+            TnoStubURLProtocol.reset()
+            var sent = 0
+            TnoStubURLProtocol.handler = { _ in
+                sent += 1
+                switch sent {
+                case 1: return (428, "application/json", refusal("vault_private_key_required"))
+                case 2: return (428, "application/json", refusal("vault_pending_batches"))
+                default: return (200, "application/json", Data(answer.utf8))
+                }
+            }
+            if method == "GET" {
+                _ = try await api.members(fid)
+            } else {
+                _ = try await api.requestExport(fid, ExportRequest(kind: "archive"), stepUpToken: "sentinel")
+            }
+            let flags = try TnoStubURLProtocol.captured.map {
+                try openVaultGrantForTest(
+                    try XCTUnwrap($0.headers["X-Vault-Grant"]),
+                    epochKp: epochKp, bearerToken: bearer, method: method, path: sentPath
+                ).flags
+            }
+            // 0x07: the private ingest seed goes only with both.
+            XCTAssertEqual(flags, [0x00, 0x01, 0x07], sentPath)
+        }
     }
 
     /// ADR-0062: a 428 `vault_key_epoch_mismatch` gets ONE refresh of that family's keys and ONE

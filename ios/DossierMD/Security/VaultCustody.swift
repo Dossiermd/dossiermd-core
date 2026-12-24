@@ -779,6 +779,8 @@ enum VaultCustody {
         rebindCeremonyId: String? = nil,
         rebindKe3: String? = nil
     ) throws -> StrictTnoIn {
+        // The server cannot see it: an empty password would silently become the account's password.
+        guard !password.isEmpty else { throw TnoCryptoError.invalidInput("No password") }
         guard let wrappedUk = vaultKeys.wrapped_user_keys, !wrappedUk.isEmpty else {
             throw TnoCryptoError.invalidInput("No TNO v3 user key bundle")
         }
@@ -833,7 +835,7 @@ enum VaultCustody {
     /// Requires a verified server-key pin for `baseURL` (populated hosted pin or user-confirmed TOFU pin).
     ///
     /// Default grants carry ONLY `dk_standard` (`flags = 0x00`). Private keys (`0x01`) and
-    /// blind-ingest seeds (`0x02`) are attached only on an explicit single retry after a matching
+    /// blind-ingest seeds (`0x02`) are attached only on a re-send of the same request after a matching
     /// `428` (`vault_private_key_required` / `vault_pending_batches`).
     static func grantHeaderForRequest(
         rawPath: String,

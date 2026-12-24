@@ -55,7 +55,7 @@ struct SearchPickerSheet: View {
     private func updateFiltered() {
         filtered = rankIndex(index, query)
         if let announcement = pickerAnnouncement(query, filtered.count) {
-            AccessibilityNotification.Announcement(announcement).post()
+            announce(announcement)
         }
     }
 

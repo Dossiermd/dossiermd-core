@@ -506,7 +506,7 @@ struct AddWorkoutDialog: View {
         let read = await Task.detached { [repo] in
             WorkoutCaptureIdentity(
                 queue: repo.offlineQueue(),
-                owner: repo.tokens.refreshOwner()?.generation,
+                owner: repo.tokens.formEpoch(),
                 user: repo.offlineScope()?.user
             )
         }.value
@@ -522,7 +522,7 @@ struct AddWorkoutDialog: View {
         let pinned = await pinnedCapture()
         guard let owner = pinned.owner else { return false }
         return await Task.detached { [repo] in
-            repo.offlineQueue() === pinned.queue && repo.tokens.refreshOwner()?.generation == owner
+            repo.offlineQueue() === pinned.queue && repo.tokens.formEpoch() == owner
         }.value
     }
 
