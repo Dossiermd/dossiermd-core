@@ -60,7 +60,7 @@ Every lane below runs inside `ci.yml`, so each check on a pull request is shown 
 | Backend, including the PostgreSQL security lane | `backend.yml` → `backend-pg-security.yml` | yes |
 | Android | `android.yml` | yes |
 | iOS build | `ios.yml` | yes |
-| iOS tests (does not block a merge yet; see below) | `ios-tests.yml` | yes |
+| iOS tests | `ios-tests.yml` | yes |
 | Web SPA, unit test shards and coverage | `web.yml` | yes |
 | Web built browser | `web-browser.yml` | yes |
 | Browser session policy | `browser-session-policy.yml` | yes |
@@ -202,8 +202,7 @@ both called from `ci.yml`, on macOS runners.
     When more than two tests hit the limit, none of them is run again, because that points to a
     hang. A test that is named twice needs a look at whether the app itself hangs: the `samples`
     folder in the run's artifact shows what its main thread was doing, about once a minute.
-  - **iOS (build)** blocks a merge through **CI passed**. The unit-test lane does not yet: it joins
-    **CI passed** once three full runs in a row show no random failure.
+  - Both jobs block a merge through **CI passed**.
   - The UI tests (`DossierMDUITests`) are compiled but not run: they need a live server and a
     disposable account.
 - **Run locally:** on a Mac, the `xcodebuild test` command in

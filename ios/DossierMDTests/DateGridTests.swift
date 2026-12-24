@@ -103,7 +103,7 @@ final class DateGridTests: XCTestCase {
     }
 
     @MainActor func testNormalSizeMonthStillShowsLongEventSummaries() throws {
-        @MainActor func rendered(_ title: String, settle: TimeInterval) throws -> Data {
+        @MainActor func rendered(_ title: String) throws -> Data {
             let fixture = ["id": "event", "member_id": "person", "event_type": "appointment",
                 "scheduled_for": "2026-09-09", "status": "scheduled", "title": title]
             let event = try JSONDecoder().decode(EventOut.self, from: JSONSerialization.data(withJSONObject: fixture))
@@ -115,7 +115,7 @@ final class DateGridTests: XCTestCase {
             window.overrideUserInterfaceStyle = .light
             defer { window.isHidden = true }
             window.rootViewController = host; window.makeKeyAndVisible(); host.view.layoutIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(settle))
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
             let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
                 XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
             }
@@ -126,12 +126,7 @@ final class DateGridTests: XCTestCase {
         }
         // Accessibility labels contain titles even when their visible text disappears.
         // These images differ only if a normal-size cell still draws the (ellipsized) title.
-        // An overloaded simulator can need longer to settle, so a match is drawn again before it counts.
-        for settle in [0.3, 2, 10] {
-            if try rendered("Cardiology follow-up appointment", settle: settle)
-                != rendered("Dental assessment appointment", settle: settle) { return }
-        }
-        XCTFail("a normal-size cell no longer shows its event's title")
+        XCTAssertNotEqual(try rendered("Cardiology follow-up appointment"), try rendered("Dental assessment appointment"))
     }
 
     // TWIN: Android CycleCalendarTileParityTest — a future date cannot open the editor.
