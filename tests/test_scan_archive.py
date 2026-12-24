@@ -25,6 +25,7 @@ from app.main import app
 from app.models.document import Document, ScanStatus
 from app.models.family import FamilyMember
 from app.security.principal import Principal
+from app.security.tno_metadata import hydrate_document_names
 from app.tasks import InlineDispatcher
 from tests.quota_cases import family_owner
 from tests.recent_auth_cases import proof_headers
@@ -757,12 +758,11 @@ async def unavailable_import_case(client, source_status: str):
     outcome = await _import(blob, target[1])
     assert outcome.counts["record_document_links_dropped"] == 0
     async with _appdb.SessionLocal() as session:
-        docs = {
-            d.filename: d
-            for d in await session.scalars(
-                select(Document).where(Document.family_id == UUID(target[1]))
-            )
-        }
+        copies = list(
+            await session.scalars(select(Document).where(Document.family_id == UUID(target[1])))
+        )
+        await hydrate_document_names(session, UUID(target[1]), copies)
+        docs = {d.filename: d for d in copies}
     return target, {
         "unavailable": docs["unavailable.pdf"].id,
         "available": docs["control.pdf"].id,

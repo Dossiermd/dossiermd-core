@@ -605,7 +605,7 @@ ORCHESTRATION_CASES = (
         "retain restore recovery preparation before key reconstruction; hostile-input runner policy belongs to Tasks 4–6",
         (
             "tests/test_scaling_backup.py::test_backup_restores_no_sign_in_state",
-            "tests/test_scaling_backup.py::test_backup_v2_zip_round_trip",
+            "tests/test_scaling_backup.py::test_backup_zip_round_trip",
         ),
     ),
     OrchestrationCase(

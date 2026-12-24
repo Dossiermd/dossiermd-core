@@ -227,12 +227,12 @@ The separate recovery drill consumes a freshly restored and re-exported fictiona
 archive, not the viewer's assembled sample fixture. Rebuild the committed viewer
 twice under Node 24, verify identical hashes, rebuild API/worker images, then restore
 and export through the operator backup and export instructions.
-Select a **private** `tests/test_scaling_backup.py::test_backup_v2_zip_round_trip`
+Select a **private** `tests/test_scaling_backup.py::test_backup_zip_round_trip`
 case for this drill, for example (from the repository root, in the locked backend
 test environment):
 
 ```bash
-PYTHONPATH="$PWD" PYTHONDONTWRITEBYTECODE=1 python -m pytest -p no:cacheprovider -W ignore 'tests/test_scaling_backup.py::test_backup_v2_zip_round_trip[private-finite-pre-session-backup]'
+PYTHONPATH="$PWD" PYTHONDONTWRITEBYTECODE=1 python -m pytest -p no:cacheprovider -W ignore 'tests/test_scaling_backup.py::test_backup_zip_round_trip[private-finite-pre-session-backup]'
 ```
 
 Unpack that case's **fresh** `restored-archive.zip` from its pytest temporary
