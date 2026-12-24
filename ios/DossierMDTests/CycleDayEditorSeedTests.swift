@@ -136,11 +136,14 @@ import CryptoKit
         try tokens.save(TokenPair(access_token: "synthetic-access", refresh_token: "synthetic-refresh"))
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
         let vaultRepo = DossierMDRepository(api: api, rawApi: api, tokens: tokens, vault: vault)
-        vaultRepo.sessionUserId = "u1"
         let queue = try XCTUnwrap(vaultRepo.offlineQueue())
         let capture = #"{"member_id":"m1","logged_on":"\#(cycleTodayIso())","flow":"heavy","symptoms":[],"notes":"My capture","exclude_from_processing":false,"expected_updated_at":"r0"}"#
         try await queue.enqueue(.init(idempotencyKey: "unsent-day", kind: "cycle_log", familyId: "f1", pathSuffix: "cycle-logs", bodyJson: capture, capturedAtEpochMs: RetryClock.system.wallMs()))
         let vm = MainViewModel(repo: vaultRepo, startBackgroundWork: false)
+        // The model's own session read finds nobody here and clears the user: sign in once it has ended.
+        for _ in 0..<500 where vm.restoreError == nil { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertNotNil(vm.restoreError)
+        vaultRepo.sessionUserId = "u1"
         let host = DecimalFormHost(CycleScreen(vm: vm, session: session, preselectMemberId: "m1"), inScene: true)
         defer { host.close() }
         try await host.activate(CYCLE_DAY_EDIT_UNSENT)
@@ -150,10 +153,7 @@ import CryptoKit
         OfflineState.shared.markOffline(nil)
         try await host.reveal("Update day")
         try await host.activate("Update day")
-        for _ in 0..<100 {
-            if await queue.snapshot().first?.idempotencyKey != "unsent-day" { break }
-            try await Task.sleep(nanoseconds: 50_000_000)
-        }
+        try await host.waitFor { queue.openedProjection()?.first?.idempotencyKey != "unsent-day" }
         let rows = await queue.snapshot()
         XCTAssertEqual(rows.count, 1)
         let saved = try JSONDecoder().decode(CycleLogCreate.self, from: Data(try XCTUnwrap(rows.first).bodyJson.utf8))
