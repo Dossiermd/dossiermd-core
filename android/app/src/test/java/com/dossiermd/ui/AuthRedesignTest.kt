@@ -4,10 +4,17 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
+import com.dossiermd.data.OpaqueRegisterFinishIn
+import com.dossiermd.data.PendingSignup
+import com.dossiermd.security.TnoCrypto
 import com.dossiermd.ui.theme.ThemeMode
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -37,11 +44,116 @@ class AuthRedesignTest {
     @Test fun loginDark() = login("screen-login-redesign-dark", ThemeMode.DARK)
     @Test fun loginEnlarged() {
         login("screen-login-redesign-large-text", scale = 2f)
-        compose.onNodeWithText("Your records are encrypted in storage.", substring = true).performScrollTo()
+        compose.onNodeWithText("Server: ", substring = true).performScrollTo()
         compose.capture("screen-login-redesign-large-text-footer")
+    }
+    @Test fun stepsDark() {
+        login("screen-login-redesign-dark", ThemeMode.DARK)
+        compose.onNodeWithText(OTHER_WAYS_TO_SIGN_IN).performScrollTo().performClick()
+        compose.capture("login-other-ways-dark")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithTag("server.line").performScrollTo().performClick()
+        compose.capture("login-server-dark")
+    }
+    @Test fun signUpDark() {
+        api.on("auth/account-policy", policy)
+        login("screen-login-redesign-dark", ThemeMode.DARK)
+        compose.onNodeWithText("Create account", substring = false).performScrollTo().performClick()
+        compose.awaitText("Your name")
+        compose.capture("signup-form-dark")
     }
     private val policy = """{"minimum_age":16,"terms_version":"t1","privacy_version":"p1","health_consent_version":"h1",""" +
         """"age_statement":"I am 16 or older","terms_statement":"I agree to the terms","health_consent_statement":"I consent to health data"}"""
+
+    private fun pendingSignup() = PendingSignup(
+        email = "new@example.test", needsCode = true,
+        finishIn = OpaqueRegisterFinishIn(
+            ceremony_id = "c-1", opaque_record = "r", pub_user_kem = "k", pub_user_sign = "s",
+            wrapped_user_keys = "w", pub_vault = "v", pub_vault_private = "vp", wrapped_vk = "wv",
+            recovery_wrapped = "rw", kc_std = "a", kc_priv = "b",
+        ),
+        bundle = TnoCrypto.VaultKeyBundle(familyId = "fam-1", keyEpoch = 1, dkStandard = ByteArray(32) { 7 }),
+        recoveryPhrase = "alpha bravo", epoch = null,
+    )
+
+    /** The phone's Back leaves the app at a step that waits for an emailed code; only the screen's
+     *  own controls discard it. */
+    @Test fun thePhonesBackKeepsTheSignUpThatWaitsForItsCode() {
+        api.on("auth/account-policy", policy)
+        val vm = testViewModel(api.repository())
+        vm.openSignup()
+        val step = pendingSignup()
+        vm.signupPending = step
+        lateinit var back: androidx.activity.OnBackPressedDispatcher
+        compose.renderScreen {
+            back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+            LoginScreen(vm)
+        }
+        compose.awaitText("Check your email")
+        compose.runOnIdle { back.onBackPressed() }
+        compose.waitForIdle()
+        assertSame(step, vm.signupPending)
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.awaitText("Create your space")
+        assertNull(vm.signupPending)
+    }
+
+    @Test fun thePhonesBackKeepsTheSignInCodeStepThatWaitsForItsCode() {
+        val vm = testViewModel(api.repository())
+        lateinit var back: androidx.activity.OnBackPressedDispatcher
+        compose.renderScreen {
+            back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+            LoginScreen(vm)
+        }
+        compose.awaitText(OTHER_WAYS_TO_SIGN_IN)
+        compose.onNodeWithText(OTHER_WAYS_TO_SIGN_IN).performScrollTo().performClick()
+        compose.onNodeWithText(GET_SIGNIN_CODE).performClick()
+        compose.awaitText("I already have a code")
+        compose.onNodeWithText("I already have a code").performClick()
+        compose.awaitText("Sign-in code")
+        compose.runOnIdle { back.onBackPressed() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Sign-in code").assertExists()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.awaitText(OTHER_WAYS_TO_SIGN_IN)
+    }
+
+    @Test fun aRefusedPasswordAtTheCodeStepSaysWhyOnTheFirstPage() {
+        api.on("auth/account-policy", policy)
+        val vm = testViewModel(api.repository())
+        vm.openSignup()
+        val step = pendingSignup()
+        vm.signupPending = step
+        val refused = refusal(422, """{"detail":{"code":"password_too_common","field":"password","message":"x"}}""")
+        vm.signupFinishFailure = SignupFinishFailure(step, refused)
+        compose.renderScreen { LoginScreen(vm) }
+        compose.awaitText("Create your space")
+        compose.awaitText(AuthMessages.PASSWORD_PREDICTABLE_MESSAGE)
+    }
+
+    /** The link never lies over the Password label on a narrow phone with the largest text. */
+    @Test fun forgotPasswordClearsTheLabelAtTheLargestText() {
+        val vm = testViewModel(api.repository())
+        compose.renderScreen(widthDp = 360, fontScale = 2f) { LoginScreen(vm) }
+        compose.awaitText("Forgot password?")
+        val link = compose.onNodeWithText("Forgot password?").fetchSemanticsNode().boundsInRoot
+        val field = compose.onNodeWithText("Password", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertFalse(link.overlaps(field))
+    }
+
+    /** After a rotation the form is blank again, so its first page is what the refusal comes back to. */
+    @Test fun aRefusedSignUpSaysWhyOnTheFirstPage() {
+        api.on("auth/account-policy", policy)
+        val vm = testViewModel(api.repository())
+        vm.openSignup()
+        val step = pendingSignup()
+        vm.signupPending = step
+        vm.signupFinishFailure = SignupFinishFailure(step, retrofit2.HttpException(retrofit2.Response.error<Any>(400,
+            """{"detail":{"code":"signup_unavailable","message":"Start again, please."}}""".toResponseBody("application/json".toMediaType()))))
+        compose.renderScreen { LoginScreen(vm) }
+        compose.awaitText("Create your space")
+        compose.awaitText("Start again, please.")
+    }
 
     /** "Create account" opens the sign-up form with the server's live terms. */
     @Test fun createAccountOpensTheFormWithTheLiveTerms() {
@@ -49,11 +161,40 @@ class AuthRedesignTest {
         val vm = testViewModel(api.repository())
         compose.renderScreen { LoginScreen(vm) }
         compose.onNodeWithText("Create account", substring = false).performScrollTo().performClick()
-        compose.awaitText("I agree to the terms")
+        compose.awaitText("Your name")
         assertTrue(vm.signupOpen)
         assertNull(vm.loginError)
-        compose.onNodeWithText("Your name").assertIsDisplayed()
+        compose.capture("signup-form-light")
+        compose.onNodeWithText("Your name").performTextInput("Maya")
+        compose.onNodeWithText("What should we call your space?").performTextInput("The Ellisons")
+        compose.onNodeWithTag("signup.next").assertIsNotEnabled()
+        compose.onNodeWithText("Country").performClick()
+        compose.onNodeWithText("Search").performTextInput("Switz")
+        compose.onNodeWithText("Switzerland").performClick()
+        compose.onNodeWithTag("signup.next").performScrollTo().performClick()
+        compose.onNodeWithText("I agree to the terms").assertExists()
+        compose.capture("signup-sign-in-light")
+        // Back keeps what was typed.
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("The Ellisons").assertExists()
         assertTrue(compose.onAllNodesWithText("Creating an account isn't available", substring = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    /** Scrolling down to Continue must not open the next page part-way down. */
+    @Test fun theSecondSignUpPageOpensAtItsTop() {
+        api.on("auth/account-policy", policy)
+        val vm = testViewModel(api.repository())
+        vm.openSignup()
+        compose.renderScreen(heightDp = 480, fontScale = 2f) { LoginScreen(vm) }
+        compose.awaitText("Your name")
+        compose.onNodeWithText("Your name").performTextInput("Maya")
+        compose.onNodeWithText("What should we call your space?").performScrollTo().performTextInput("The Ellisons")
+        compose.onNodeWithContentDescription("Country picker").performScrollTo().performClick()
+        compose.onNodeWithText("Search").performTextInput("Switz")
+        compose.onNodeWithText("Switzerland").performClick()
+        compose.onNodeWithTag("signup.next").performScrollTo().performClick()
+        compose.awaitText("How you'll sign in")
+        compose.onNodeWithContentDescription("Back").assertIsDisplayed()
     }
 
     /** A server that takes invitations only says so, and asks for nothing. */
@@ -145,9 +286,8 @@ class AuthRedesignTest {
         vm.twofaChallenge = "fixture-challenge"
         compose.renderScreen(fontScale = 2f) { LoginScreen(vm) }
         compose.shows("or a recovery code")
-        compose.onNodeWithText("Back", substring = false).performScrollTo()
         compose.capture("screen-login-redesign-twofactor-large-text")
-        compose.onNodeWithText("Back", substring = false).performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
         assertNull(vm.twofaChallenge)
         compose.shows("Password")
     }

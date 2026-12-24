@@ -41,7 +41,10 @@ import SwiftUI
         defer { host.close() }
         try await host.waitFor { !host.fields.isEmpty }
         try await host.paste("person@example.test", into: host.field("Email"))
-        try await host.activate("Email me a new reset link")
+        try await host.activate("Forgot password?")
+        // The step keeps the address typed on the form.
+        try await host.waitFor { host.fields.contains { $0.text == "person@example.test" } }
+        try await host.activate("Send reset link")
         try await host.waitFor {
             host.accessibleObjects.contains { $0.accessibilityLabel == "DossierMD didn't answer in time. Try again." }
         }
@@ -49,6 +52,94 @@ import SwiftUI
         XCTAssertEqual(AuthStubURLProtocol.count(pathSuffix: "/auth/request-reset"), 1)
         XCTAssertFalse(host.accessibleObjects.contains { $0.accessibilityLabel?.hasPrefix("If that email has an account") == true })
         XCTAssertFalse(tokens.hasSession())
+    }
+
+    // TWIN: Android LoginRecoveryParityTest + AuthRedesignTest: every way in is reachable, and Back returns.
+    func testEveryOtherWayInHasItsOwnStep() async throws {
+        let tokens = TokenStore(); tokens.clear()
+        defer { tokens.clear(); AuthStubURLProtocol.reset() }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [AuthStubURLProtocol.self]
+        let api = ApiService(tokens: tokens, session: URLSession(configuration: configuration),
+                             baseURL: { URL(string: "https://example.test/")! })
+        let vm = MainViewModel(repo: DossierMDRepository(api: api, tokens: tokens), startBackgroundWork: false)
+        AuthStubURLProtocol.reset()
+        AuthStubURLProtocol.respond { _ in .init(status: 202, contentType: "application/json", body: "") }
+        let host = DecimalFormHost(LoginScreen().environmentObject(vm))
+        defer { host.close() }
+        func shows(_ label: String) -> Bool { host.accessibleObjects.contains { $0.accessibilityLabel == label } }
+
+        try await host.waitFor { shows("Your health. In one record.") }
+        add(host.picture("sign-in"))
+        try await host.paste("person@example.test", into: host.field("Email"))
+        try await host.activate(OTHER_WAYS_TO_SIGN_IN)
+        try await host.waitFor { shows(GET_SIGNIN_CODE) }
+        add(host.picture("other-ways"))
+        try await host.activate(GET_SIGNIN_CODE)
+        try await host.activate("Send code")
+        try await host.waitFor { shows(SIGNIN_CODE_SENT) }
+        add(host.picture("email-code"))
+        XCTAssertEqual(AuthStubURLProtocol.count(pathSuffix: "/auth/signin-link/request"), 1)
+        // Correcting the address keeps the typed code.
+        try await host.paste("ABCDE", into: host.field("Sign-in code"))
+        try await host.paste("person2@example.test", into: host.field("Email"))
+        XCTAssertEqual(try host.field("Sign-in code").text, "ABCDE")
+        try await host.activate("Back")
+
+        try await host.activate(OTHER_WAYS_TO_SIGN_IN)
+        try await host.activate(USE_RECOVERY_PHRASE)
+        try await host.waitFor { shows("Continue in browser") }
+        try await host.activate("Back")
+
+        try await host.activate(OTHER_WAYS_TO_SIGN_IN)
+        try await host.activate(USE_SECRET_KEY)
+        try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "Secret Key (strict mode)" || $0.placeholder == "Secret Key (strict mode)" } }
+
+        try await host.activate("Forgot password?")
+        try await host.waitFor { shows(PASTE_RESET_LINK) }
+        add(host.picture("forgot-password"))
+        try await host.activate(PASTE_RESET_LINK)
+        try await host.waitFor { shows(RESET_USE_LINK) }
+        try await host.activate("Back")
+        try await host.activate("Back")
+        try await host.waitFor { shows("Your health. In one record.") }
+        XCTAssertEqual(try host.field("Email").text, "person2@example.test")
+        try await host.activate("Server: \(vm.apiEnv.label). Change")
+        try await host.waitFor { shows("Choose your server") }
+        add(host.picture("server"))
+        XCTAssertFalse(tokens.hasSession())
+    }
+
+    // In a container, as AppRoot shows it: there a step change used to run the whole flow's clean-up.
+    // TWIN: Android SigninCodeFlowTest.copiedCodeBypassesOnlyPrimaryWaitAndStillRequiresEnrolledFactor.
+    func testAnAcceptedCodeAndTheTypedPasswordSurviveTheStepChange() async throws {
+        let tokens = TokenStore(); tokens.clear()
+        defer { tokens.clear(); AuthStubURLProtocol.reset() }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [AuthStubURLProtocol.self]
+        let api = ApiService(tokens: tokens, session: URLSession(configuration: configuration),
+                             baseURL: { URL(string: "https://example.test/")! })
+        let vm = MainViewModel(repo: DossierMDRepository(api: api, tokens: tokens), startBackgroundWork: false)
+        AuthStubURLProtocol.reset()
+        AuthStubURLProtocol.respond { _ in
+            .init(status: 200, contentType: "application/json", body: #"{"attempt_grant":"grant","expires_in":300}"#)
+        }
+        let host = DecimalFormHost(ZStack { LoginScreen() }.environmentObject(vm))
+        defer { host.close() }
+        try await host.waitFor { !host.fields.isEmpty }
+        try await host.paste("person@example.test", into: host.field("Email"))
+        try await host.paste("a long enough password", into: host.field("Password"))
+        try await host.activate(OTHER_WAYS_TO_SIGN_IN)
+        try await host.activate(GET_SIGNIN_CODE)
+        try await host.activate("I already have a code")
+        try await host.waitFor { host.fields.count == 2 }
+        try await host.paste("00000-00000-00000-00000-000001", into: host.field("Sign-in code"))
+        try await host.activate("Continue")
+        // Back on the form, which still holds the accepted code and the password.
+        try await host.waitFor {
+            host.accessibleObjects.contains { $0.accessibilityLabel == "Sign-in code accepted. Enter your password to continue." }
+        }
+        XCTAssertEqual(try host.field("Password").text, "a long enough password")
     }
 
     func testCopiedCodeUsesReceivingDeviceNonceAndOneUseGrant() throws {
@@ -328,5 +419,37 @@ final class SigninLinkApiTests: XCTestCase {
         XCTAssertNil(body["preauth_nonce"])
         XCTAssertNil(body["attempt_grant"])
         XCTAssertEqual(body["code"] as? String, "123456")
+    }
+}
+
+private final class CoverFlag: ObservableObject {
+    @Published var shown = true
+}
+
+private struct CoverThemeProbe: View {
+    @ObservedObject var cover: CoverFlag
+
+    var body: some View {
+        // As AppRoot does: dark while the sign-in cover shows, then the person's own choice.
+        Color.brandBackground.dossierMDTheme(mode: cover.shown ? .DARK : .SYSTEM)
+    }
+}
+
+/// The sign-in cover is dark on every phone; the app behind it must follow the phone again.
+@MainActor final class SignInCoverThemeTests: XCTestCase {
+    func testTheAppFollowsThePhoneAgainWhenTheCoverLeaves() async throws {
+        let cover = CoverFlag()
+        let controller = UIHostingController(rootView: CoverThemeProbe(cover: cover))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        defer { window.isHidden = true }
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        // The style the root asks for, not the one it ends up with: the test host is signed out, so its
+        // own cover makes the whole scene dark.
+        for _ in 0..<100 where controller.overrideUserInterfaceStyle != .dark { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(controller.overrideUserInterfaceStyle, .dark)
+        cover.shown = false
+        for _ in 0..<100 where controller.overrideUserInterfaceStyle != .unspecified { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(controller.overrideUserInterfaceStyle, .unspecified)
     }
 }

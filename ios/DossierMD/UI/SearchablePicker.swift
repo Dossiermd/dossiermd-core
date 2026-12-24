@@ -37,6 +37,7 @@ struct SearchablePickerField: View {
                     onPick(picked)
                     show = false
                 })
+                .environment(\.onCover, false)
         }
     }
 }

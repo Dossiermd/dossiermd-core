@@ -2,6 +2,7 @@ package com.dossiermd.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
 import com.dossiermd.data.LoginResult
@@ -121,7 +122,7 @@ class AccountTakeoverClientTest {
         signIn(vm, StepUpPasskeys { throw StepUpPasskeysUnavailable() })
         compose.awaitText(PASSKEY_FACTOR_UNAVAILABLE)
         assertEquals(LOGGED_OUT, vm.auth)
-        compose.onNodeWithText("Back").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
         ShadowLooper.idleMainLooper()
         compose.onNodeWithText("Sign in", substring = false).assertIsDisplayed()
         assertNull(vm.passkeyChallenge)

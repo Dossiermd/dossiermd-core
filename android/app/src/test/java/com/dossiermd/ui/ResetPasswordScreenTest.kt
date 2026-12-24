@@ -243,6 +243,7 @@ class ResetPasswordScreenTest {
         val vm = testViewModel(api.repository())
         compose.renderScreen { LoginScreen(vm) }
         compose.onNodeWithText("Forgot password?").performScrollTo().performClick()
+        compose.onNodeWithText(PASTE_RESET_LINK).performScrollTo().performClick()
         compose.onNodeWithText(RECOVERY_RESET_LINK_LABEL).performScrollTo().performTextInput("two words")
         compose.onNodeWithText(RESET_USE_LINK).performScrollTo().performClick()
         compose.onNodeWithText(RECOVERY_RESET_LINK_INVALID).assertExists()

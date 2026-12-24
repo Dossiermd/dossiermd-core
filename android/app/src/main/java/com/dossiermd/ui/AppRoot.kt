@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -982,6 +983,14 @@ fun AppRoot() {
 internal fun showsUpdateRequired(required: Boolean, viewingOffline: Boolean, signedOut: Boolean): Boolean =
     required && (!viewingOffline || signedOut)
 
+/** Keeps a screen shown outside the shell clear of the status bar, the navigation buttons, a camera
+ *  cut-out and the keyboard. Android 15 and later draw the app behind them; the shell's own bars
+ *  handle that for signed-in screens. */
+@Composable
+private fun InsideSystemBars(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) { content() }
+}
+
 /** What the root shows. "Update required" (ADR-0062) replaces EVERYTHING while
  *  [com.dossiermd.data.ClientUpgradeState] is set: the lock screen, sign-in and the shell. The one
  *  way past it is "View offline copy", which shows the normal app (the lock screen first) reading
@@ -990,7 +999,7 @@ internal fun showsUpdateRequired(required: Boolean, viewingOffline: Boolean, sig
 internal fun AppRootContent(vm: MainViewModel, foregroundServices: Boolean = true) {
     val upgrade = com.dossiermd.data.ClientUpgradeState
     if (showsUpdateRequired(upgrade.required, upgrade.viewingOffline, signedOut = vm.auth == AuthState.LoggedOut)) {
-        UpdateRequiredScreen(check = { vm.repo.checkClientPolicy() }, canViewOffline = { vm.repo.canViewOfflineCopy() })
+        InsideSystemBars { UpdateRequiredScreen(check = { vm.repo.checkClientPolicy() }, canViewOffline = { vm.repo.canViewOfflineCopy() }) }
     } else {
         val signedIn = (vm.auth as? AuthState.LoggedIn)?.takeIf { !vm.locked || vm.keepsShellBehindLock }
         // ONE call site, locked or not: the shell must stay the same composition for the person to
@@ -1006,8 +1015,9 @@ internal fun AppRootContent(vm: MainViewModel, foregroundServices: Boolean = tru
             }
         }
         if (reset != null) ResetPasswordScreen(vm, reset, onClose = PendingReset::close)
-        else if (vm.locked) LockScreen(vm)
-        else when (vm.auth) {
+        else if (vm.locked) InsideSystemBars { LockScreen(vm) }
+        else if (signedIn == null && vm.auth == AuthState.LoggedOut) LoginScreen(vm)
+        else if (signedIn == null) InsideSystemBars { when (vm.auth) {
             // A cold start that couldn't reach the server AND has no offline snapshot to
             // open instead: say so and offer a retry. Nothing has been signed out.
             AuthState.Loading ->
@@ -1025,9 +1035,8 @@ internal fun AppRootContent(vm: MainViewModel, foregroundServices: Boolean = tru
                         onReauthenticate = if (vm.refreshSignInRequired) ({ vm.reauthenticate() }) else null,
                     )
                 } ?: CenteredLoader()
-            AuthState.LoggedOut -> LoginScreen(vm)
-            is AuthState.LoggedIn -> Unit
-        }
+            else -> Unit
+        } }
     }
 }
 

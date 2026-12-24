@@ -8,6 +8,7 @@ struct AppRoot: View {
     @EnvironmentObject var vm: MainViewModel
     @State private var unreachableSignOut = false
     @ObservedObject private var clientUpgrade = ClientUpgradeState.shared
+    @ObservedObject private var pendingReset = PendingReset.shared
     @Environment(\.scenePhase) private var scenePhase
 
     /// Signed out: there is no offline copy to view, so the blocking screen comes back.
@@ -19,6 +20,13 @@ struct AppRoot: View {
     private var showsShell: Bool {
         guard case .LoggedIn = vm.auth else { return false }
         return !vm.locked || vm.keepsShellBehindLock
+    }
+
+    /// The sign-in cover, or a reset link opened over the app, is on screen. Over a locked app the
+    /// lock window shows the link instead (App/AppLockCover.swift).
+    private var showsCover: Bool {
+        !vm.lockedOverShell && !clientUpgrade.blocksApp && !(clientUpgrade.required && signedOut)
+            && (signedOut || pendingReset.link != nil)
     }
 
     var body: some View {
@@ -90,7 +98,8 @@ struct AppRoot: View {
             Text(MainViewModel.serverKeyPromptMessage(origin: pending.origin, fingerprint: pending.fingerprint,
                                                       reason: pending.reason))
         }
-        .dossierMDTheme(mode: vm.themeMode, accent: vm.accent, highContrast: vm.highContrast)
+        // The signed-out cover is dark in both themes: the status bar, keyboard and alerts follow it.
+        .dossierMDTheme(mode: showsCover ? .DARK : vm.themeMode, accent: vm.accent, highContrast: vm.highContrast)
     }
 }
 
@@ -451,242 +460,153 @@ struct PinLockScreen: View {
     }
 }
 
+/// The signed-out flow: one form that fits a phone, and one short screen per other step
+/// (Screens/SignInSteps.swift). TWIN: Android ui/AuthScreens.kt `LoginScreen`.
 struct LoginScreen: View {
     @EnvironmentObject var vm: MainViewModel
+    @State private var step = SignInStep.form
     @State private var email = ""
     @State private var password = ""
     @State private var showSecretKey = false
     @State private var secretKey = ""
-    @State private var resetMsg: String?
-    @State private var resetSucceeded = false
-    @State private var code = ""
-    @State private var resetting = false
     @StateObject private var resetRetry = AuthRetryState()
     @StateObject private var signinLink = SigninLinkState()
-    @State private var passkeys = StepUpPasskeys()
-    @State private var priorSigninCode = ""
-    @State private var resetGeneration = UUID()
     // The 72-hour recovery screen (web `/recovery`); its notice below only shows while this
     // device holds a request. `recoveryNoticeId` re-reads it when the screen closes.
     @State private var recoveryOpen = false
     @State private var recoveryNoticeId = UUID()
-    @State private var resetLink = ""
-    @State private var resetLinkError: String?
-    @State private var phraseRecoveryOpen = false
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
-        let resetAction = AuthMessages.resetRequestAction(priorSigninCode)
-        AuthRetryScope(state: vm.authRetries) {
-        ScrollView {
-            VStack(spacing: 16) {
-                // Brand mark: the boxed D at the old letter box's 64 pt (a teal box on light, a paper
-                // one on dark). Hidden from VoiceOver — it has no accessibilityName, and the
-                // "DossierMD" wordmark below names it.
-                BrandMark(height: 64, boxed: true)
-                HStack(spacing: 0) {
-                    Text("Dossier").font(.title.weight(.bold)).fontDesign(.serif)
-                    Text("MD").font(.title.weight(.bold)).fontDesign(.serif)
-                        .foregroundStyle(Color.brandPrimary)
-                }
-                Text("Sign in to your private health space.")
-                    .font(.subheadline)
-                    .foregroundStyle(Color.brandMutedFg)
-
-                if vm.twofaChallenge != nil {
-                    // 2FA step: after a password login on a 2FA account, ask for the code.
-                    Text("Enter the 6-digit code from your authenticator app (or a recovery code).")
-                        .font(.subheadline)
-                        .foregroundStyle(Color.brandMutedFg)
-                    TextField("Authentication code", text: $code)
-                        .textFieldStyle(.roundedBorder)
-                        .keyboardType(.numberPad)
-                        .textContentType(.oneTimeCode)
-                    AuthRetryNotice(state: vm.authRetries, action: "factor")
-                    if !vm.authRetries.showsRetry("factor"), let error = vm.loginError {
-                        Text(error).font(.footnote).foregroundStyle(Color.brandDestructive)
-                    }
-                    Button {
-                        vm.verifyTwofa(code)
-                    } label: {
-                        Text(vm.loggingIn ? "Verifying…" : vm.authRetries.label("factor", "Verify"))
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.brandProminent)
-                    .disabled(vm.loggingIn || code.isEmpty || !vm.authRetries.canRetry("factor"))
-                    Button("Back") { signinLink.clear(); code = ""; vm.cancelTwofa() }
-                } else if let challenge = vm.passkeyChallenge {
-                    // Passkey step: a correct password on an account whose only factor is a passkey.
-                    // TWIN: web PasskeyFactorStep.tsx ↔ Android ui/AuthScreens.kt LoginScreen.
-                    Text("Confirm it's you with your passkey to finish signing in.")
-                        .font(.subheadline)
-                        .foregroundStyle(Color.brandMutedFg)
-                    AuthRetryNotice(state: vm.authRetries, action: "factor")
-                    if !vm.authRetries.showsRetry("factor"), let error = vm.loginError {
-                        Text(error).font(.footnote).foregroundStyle(Color.brandDestructive)
-                    }
-                    Button {
-                        vm.completePasskeyFactor(passkeys)
-                    } label: {
-                        Text(vm.loggingIn ? "Verifying…" : vm.authRetries.label("factor", "Use a passkey"))
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.brandProminent)
-                    .disabled(vm.loggingIn || !vm.authRetries.canRetry("factor"))
-                    Button("Back") { signinLink.clear(); vm.cancelTwofa() }
-                        .task(id: challenge) { vm.completePasskeyFactor(passkeys) }
-                } else {
-                    TextField("Email", text: $email)
-                        .textFieldStyle(.roundedBorder)
-                        .keyboardType(.emailAddress)
-                        .textContentType(.username)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    SecureField("Password", text: $password)
-                        .textFieldStyle(.roundedBorder)
-                        .textContentType(.password)
-                    if !showSecretKey && secretKey.isEmpty {
-                        Button("Have a 31-character Secret Key?") { showSecretKey = true }
-                            .font(.footnote)
-                            .disabled(vm.loggingIn || resetting)
-                    } else {
-                        SecureField("Secret Key (strict mode)", text: $secretKey)
-                            .textFieldStyle(.roundedBorder)
-                            .textInputAutocapitalization(.characters)
-                            .autocorrectionDisabled()
-                    }
-                    AuthRetryNotice(state: vm.authRetries, action: "signin")
-                    if !vm.authRetries.showsRetry("signin"), let error = vm.loginError {
-                        Text(error).font(.footnote).foregroundStyle(Color.brandDestructive)
-                    }
-                    Button {
-                        vm.login(email, password, proof: signinLink.takeProof(vm.repo), secretKey: secretKey)
-                    } label: {
-                        Group {
-                            if vm.loggingIn {
-                                ProgressView().tint(Color.brandPrimaryFg)
-                            } else {
-                                Text(vm.authRetries.label("signin", "Sign in"))
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.brandProminent)
-                    .disabled(vm.loggingIn || email.isEmpty || password.isEmpty || !signinLink.canSubmit(vm.authRetries, "signin"))
-                    // TWIN: Android AuthScreens.kt `openSignup`.
-                    Button("New to DossierMD? Create account") { vm.openSignup() }
-                        .font(.footnote)
-                        .disabled(vm.loggingIn || resetting)
-                    // Recovery with the phrase alone runs on the web app of the chosen server.
-                    // TWIN: Android AuthScreens.kt `recoveryOpen` / `loginRecoveryUrl`.
-                    Button("Sign in with your recovery phrase") { phraseRecoveryOpen = true }
-                        .font(.footnote)
-                        .disabled(vm.loggingIn)
-                        .accessibilityIdentifier("login.phrase-recovery")
-                    // The round is bounded, but only Cancel gives the form back at once on a degraded
-                    // network. Twin: Android AuthScreens.kt `cancelSignIn`.
-                    if vm.loggingIn {
-                        Button("Cancel") { signinLink.clear(); vm.cancelSignIn() }
-                    }
-                    SigninCodeEntry(repo: vm.repo, state: signinLink, email: email, stage: "primary", disabled: vm.loggingIn || resetting)
-                    Field("Prior sign-in code (optional)", text: $priorSigninCode)
-                        .textInputAutocapitalization(.characters).autocorrectionDisabled()
-                        .disabled(resetting || vm.loggingIn)
-                    Button("Email me a new reset link") {
-                        guard !resetting, !vm.loggingIn, resetRetry.canRetry(resetAction), !email.isEmpty else { return }
-                        let priorCode = AuthMessages.normalizeSigninCode(priorSigninCode)
-                        guard priorSigninCode.isEmpty || priorCode != nil else {
-                            resetMsg = "Enter the complete sign-in code from your email."; return
-                        }
-                        let revision = resetGeneration, generation = vm.repo.tokens.displayGeneration()
-                        let address = email.trimmingCharacters(in: .whitespacesAndNewlines)
-                        resetting = true
-                        resetMsg = nil; resetSucceeded = false
-                        Task {
-                            defer { if revision == resetGeneration { resetting = false } }
-                            do {
-                                try await boundedFormWrite {
-                                    try await vm.repo.api.requestReset(
-                                        RequestResetRequest(email: address, prior_signin_code: priorCode))
-                                }
-                                guard resetGeneration == revision, vm.repo.tokens.displayGeneration() == generation else { return }
-                                resetRetry.clear(resetAction)
-                                priorSigninCode = ""; resetSucceeded = true
-                                resetMsg = "If that email has an account, we've sent a reset link. " +
-                                    "Open it on this phone to choose a new password."
-                            } catch {
-                                guard resetGeneration == revision, vm.repo.tokens.displayGeneration() == generation else { return }
-                                resetRetry.record(resetAction, error)
-                                // TWIN: Android AuthScreens.LoginScreen reset deadline copy.
-                                resetMsg = authErrorMessage(error) ?? ((error as? URLError)?.code == .timedOut
-                                    ? "DossierMD didn't answer in time. Try again."
-                                    : "Couldn't request a reset link. Your details are unchanged. Try again.")
-                            }
-                        }
-                    }
-                    .disabled(email.isEmpty || resetting || vm.loggingIn || signinLink.busy || !resetRetry.canRetry(resetAction))
-                    AuthRetryNotice(state: resetRetry, action: resetAction)
-                    if resetSucceeded || !resetRetry.showsRetry(resetAction), let resetMsg {
-                        Text(resetMsg)
-                            .font(.footnote)
-                            .foregroundStyle(Color.brandMutedFg)
-                    }
-                    // The link opens the app by itself on DossierMD's own servers; a self-hosted
-                    // server's link (or a copied one) is pasted here and opens the same screen.
-                    // TWIN: Android AuthScreens.LoginScreen `resetLink`.
-                    Field(RECOVERY_RESET_LINK_LABEL, text: $resetLink, keyboard: .URL)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .disabled(vm.loggingIn)
-                        .onChange(of: resetLink) { _, _ in resetLinkError = nil }
-                    if let resetLinkError { WriteErrorText(message: resetLinkError) }
-                    Button(RESET_USE_LINK) {
-                        switch pastedResetLink(resetLink, serverUrl: ApiEnvironment.baseUrl()) {
-                        case .ready(let link): PendingReset.shared.open(link)
-                        case .refused(let message): resetLinkError = message
-                        }
-                    }
-                    .disabled(vm.loggingIn || resetLink.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-
-                // TWIN: web `RecoveryWaitingNotice` on the sign-in and forgot-password pages.
-                RecoveryWaitingNotice(onContinue: { recoveryOpen = true })
-                    .id(recoveryNoticeId)
-
-                // The server choice: a hosted region or the person's own server.
-                ServerChoiceSection()
-
-                // Reassurance footer.
-                HStack(spacing: 6) {
-                    Image(systemName: "lock")
-                        .font(.caption2)
-                        .foregroundStyle(Color.brandMutedFg)
-                        .accessibilityHidden(true)
-                    Text("Encrypted with a key unique to your family")
-                        .font(.footnote)
-                        .foregroundStyle(Color.brandMutedFg)
-                        .accessibilityHint("DossierMD's service can decrypt data to run features you use. Access goes through an audited boundary. Keep-private items are excluded from sharing and the assistant.")
+        // A real container: a Group would hand the modifiers below to each step, and their clean-up
+        // would then run on every step change.
+        ZStack {
+            if vm.twofaChallenge != nil || vm.passkeyChallenge != nil {
+                SecondFactorStep(onBack: { signinLink.clear(); vm.cancelTwofa() })
+            } else {
+                switch step {
+                case .form: form
+                case .otherWays:
+                    OtherWaysStep(onBack: toForm, onSecretKey: { showSecretKey = true; toForm() }, onOpen: { step = $0 })
+                case .emailCode:
+                    EmailCodeStep(repo: vm.repo, state: signinLink, email: $email, onBack: { signinLink.clear(); toForm() })
+                case .phrase: PhraseStep(onBack: toForm)
+                case .forgot:
+                    ForgotPasswordStep(repo: vm.repo, retry: resetRetry, email: $email, onPasteLink: { step = .resetLink }, onBack: toForm)
+                case .resetLink: ResetLinkStep(onBack: { step = .forgot })
+                case .server: ServerStep(onBack: toForm)
                 }
             }
-            .frame(maxWidth: 420)
-            .padding(24)
-            .frame(maxWidth: .infinity)
         }
-        .scrollDismissesKeyboard(.interactively)
+        .signInCover()
         .fullScreenCover(isPresented: $recoveryOpen, onDismiss: { recoveryNoticeId = UUID() }) {
             RecoveryEscrowScreen(repo: vm.repo, onClose: { recoveryOpen = false })
         }
-        .alert("Use your recovery phrase", isPresented: $phraseRecoveryOpen) {
-            Button("Continue in browser") {
-                if let url = ApiEnvironment.recoveryUrl(baseUrl: ApiEnvironment.baseUrl()) { openURL(url) }
+        // An accepted code only lifts the wait: the form asks for the password next.
+        .onChange(of: signinLink.grant) { _, grant in if grant != nil && step == .emailCode { toForm() } }
+        // Correcting the address starts a new sign-in attempt, but keeps the code already typed.
+        .onChange(of: email) { _, _ in
+            let typed = signinLink.code
+            signinLink.clear()
+            signinLink.code = typed
+        }
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged)) { notification in
+            if (notification.object as? TokenStore) === vm.repo.tokens { signinLink.clear() }
+        }
+        .onDisappear { signinLink.clear(); password = "" }
+    }
+
+    private func toForm() { step = .form }
+
+    /// Everything on it fits one phone screen. The rest is one tap away.
+    private var form: some View {
+        AuthRetryScope(state: vm.authRetries) {
+            SigninLinkScope(state: signinLink) {
+                GeometryReader { area in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            HStack(spacing: 12) {
+                                // Decorative: the "DossierMD" beside it names it for VoiceOver.
+                                BrandMark(height: 40, variant: .reversed, boxed: true)
+                                Text("DossierMD").font(.title3.weight(.semibold))
+                            }
+                            (Text("Your health.\n") + Text("In one record.").foregroundColor(Cover.sand))
+                                .font(.system(size: headline, design: .serif))
+                                .minimumScaleFactor(0.7)
+                                .accessibilityLabel("Your health. In one record.")
+                                .accessibilityAddTraits(.isHeader)
+                                .padding(.top, 16)
+                                .padding(.bottom, 8)
+                            fields
+                            buttons
+                            // TWIN: web `RecoveryWaitingNotice` on the sign-in and forgot-password pages.
+                            RecoveryWaitingNotice(onContinue: { recoveryOpen = true })
+                                .id(recoveryNoticeId)
+                            Spacer(minLength: 0)
+                            ServerLine(onChange: { step = .server })
+                        }
+                        .frame(maxWidth: 420, alignment: .leading)
+                        .padding(.horizontal, 24)
+                        .padding(.top, 20)
+                        .padding(.bottom, 8)
+                        // The height left between the bars, so the server line sits at the bottom.
+                        .frame(maxWidth: .infinity, minHeight: area.size.height)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                }
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Continue in your browser to recover your account and choose a new password. Then return here to sign in. Your selected region is preserved.")
         }
-        .onChange(of: email) { _, _ in resetGeneration = UUID(); resetting = false; priorSigninCode = ""; resetSucceeded = false; resetMsg = nil }
-        .onDisappear {
-            signinLink.clear(); resetGeneration = UUID(); priorSigninCode = ""; password = ""; code = ""
+    }
+
+    @ScaledMetric(relativeTo: .largeTitle) private var headline: CGFloat = 44
+
+    private var waiting: Bool { !signinLink.hasGrant && !vm.authRetries.canRetry("signin") }
+
+    @ViewBuilder private var fields: some View {
+        Field("Email", text: $email, keyboard: .emailAddress)
+            .textContentType(.username)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+        VStack(alignment: .trailing, spacing: 0) {
+            SecureInput("Password", text: $password)
+                .textContentType(.password)
+            Button(vm.loginError == INVALID_SIGNIN || waiting ? "Reset password" : "Forgot password?") { step = .forgot }
+                .font(.subheadline.weight(.medium))
+                .frame(minHeight: 44)
+                .disabled(vm.loggingIn)
         }
+        if showSecretKey {
+            SecureInput("Secret Key (strict mode)", text: $secretKey)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+        }
+        AuthRetryNotice(state: vm.authRetries, action: "signin")
+        if !vm.authRetries.showsRetry("signin"), let error = vm.loginError { WriteErrorText(message: error) }
+        if signinLink.hasGrant, let message = signinLink.message { AuthNote(message) }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        Button {
+            vm.login(email, password, proof: signinLink.takeProof(vm.repo), secretKey: secretKey)
+        } label: {
+            if vm.loggingIn {
+                ProgressView().tint(Cover.cream)
+            } else {
+                Text(vm.authRetries.label("signin", "Sign in"))
+            }
+        }
+        .buttonStyle(CoverButtonStyle())
+        .disabled(vm.loggingIn || email.isEmpty || password.isEmpty || !signinLink.canSubmit(vm.authRetries, "signin"))
+        // The round is bounded, but only Cancel gives the form back at once on a degraded
+        // network. Twin: Android AuthScreens.kt `cancelSignIn`.
+        if vm.loggingIn {
+            CoverLink("Cancel") { signinLink.clear(); vm.cancelSignIn() }
+        } else {
+            // The emailed code is what gets past a wait, so it is offered right there.
+            if waiting { CoverLink(GET_SIGNIN_CODE) { step = .emailCode } }
+            // TWIN: Android AuthScreens.kt `openSignup`.
+            Button("Create account") { vm.openSignup() }
+                .buttonStyle(CoverOutlineButtonStyle())
+            CoverLink(OTHER_WAYS_TO_SIGN_IN) { step = .otherWays }
         }
     }
 }

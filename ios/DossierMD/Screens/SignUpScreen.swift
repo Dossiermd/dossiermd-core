@@ -90,104 +90,137 @@ struct SignUpScreen: View {
     @State private var resent = false
     @State private var done: DossierMDRepository.OpaqueRegisterOutcome?
 
+    /// Two short pages: who and where, then the sign-in details and the agreements.
+    @State private var signInPage = false
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                if let done {
-                    Text("Save your recovery phrase").font(.headline)
-                    MutedText("Save this recovery phrase. If you forget your password and have no other signed-in device, you need it to reset your password and keep your records. It won't be shown again.")
-                    PhraseBlock(phrase: done.recoveryPhrase)
-                    Button("Copy recovery phrase") { copyShareText(done.recoveryPhrase, sensitive: true) }
-                        .buttonStyle(.bordered)
-                    Button("I've written it down") { vm.signedUp(done) }
-                        .buttonStyle(.brandProminent)
-                        .accessibilityIdentifier("signup.done")
-                } else if let step = pending {
-                    codeStep(step)
-                } else {
-                    form
-                }
+        ZStack {
+            if let done {
+                phrase(done)
+            } else if let step = pending {
+                codeStep(step)
+            } else {
+                form
             }
-            .frame(maxWidth: 420)
-            .padding(24)
-            .frame(maxWidth: .infinity)
         }
-        .scrollDismissesKeyboard(.interactively)
+        .signInCover()
         .task(id: policyRead) { await loadPolicy() }
     }
 
-    @ViewBuilder private func codeStep(_ step: DossierMDRepository.PendingSignup) -> some View {
-        Text("Check your email").font(.title2.weight(.semibold))
-        Text(codeSentCopy(step.email))
-        Field("Code", text: $code, keyboard: .numberPad)
-            .textContentType(.oneTimeCode)
-            .onChange(of: code) { _, value in
-                let clean = String(normalizeCode(value).prefix(CODE_LENGTH))
-                if clean != value { code = clean }
-                error = nil
+    /// No Back here: the phrase is shown once, and only the person can say it is saved.
+    private func phrase(_ outcome: DossierMDRepository.OpaqueRegisterOutcome) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Save your recovery phrase")
+                    .font(.system(.largeTitle, design: .serif))
+                    .accessibilityAddTraits(.isHeader)
+                AuthNote("Save this recovery phrase. If you forget your password and have no other signed-in device, you need it to reset your password and keep your records. It won't be shown again.")
+                Text(outcome.recoveryPhrase)
+                    .font(.headline)
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Cover.raised))
+                Button("I've written it down") { vm.signedUp(outcome) }
+                    .buttonStyle(CoverButtonStyle())
+                    .accessibilityIdentifier("signup.done")
+                CoverLink("Copy recovery phrase") { copyShareText(outcome.recoveryPhrase, sensitive: true) }
             }
-            .disabled(busy)
-            .accessibilityIdentifier("signup.code")
-        if let error { errorLine(error) }
-        AuthRetryNotice(state: retries, action: "confirm")
-        Button {
-            confirm(step)
-        } label: {
-            Text(retries.label("confirm", "Continue")).frame(maxWidth: .infinity)
+            .frame(maxWidth: 420, alignment: .leading)
+            .padding(24)
+            .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.brandProminent)
-        .disabled(busy || !isCompleteCode(code) || !retries.canRetry("confirm"))
-        .accessibilityIdentifier("signup.confirm")
-        Button(resent ? "Sent." : RESEND_COPY) { resend(step) }
-            .disabled(busy || resent)
-        Button("Use a different email") { back() }
-            .disabled(busy)
     }
 
-    @ViewBuilder private var form: some View {
-        Text("Create your space").font(.title2.weight(.semibold))
-        MutedText("Your medical data is encrypted with a key unique to your family.")
-        if let policy {
-            if let closed = policy.signup_closed_message {
-                Text(closed).accessibilityIdentifier("signup.closed")
+    private func codeStep(_ step: DossierMDRepository.PendingSignup) -> some View {
+        AuthStep("Check your email", intro: codeSentCopy(step.email), backEnabled: !busy, onBack: back) {
+            Field("Code", text: $code, keyboard: .numberPad)
+                .textContentType(.oneTimeCode)
+                .onChange(of: code) { _, value in
+                    let clean = String(normalizeCode(value).prefix(CODE_LENGTH))
+                    if clean != value { code = clean }
+                    error = nil
+                }
+                .disabled(busy)
+                .accessibilityIdentifier("signup.code")
+            if let error { errorLine(error) }
+            AuthRetryNotice(state: retries, action: "confirm")
+            Button(retries.label("confirm", "Continue")) { confirm(step) }
+                .buttonStyle(CoverButtonStyle())
+                .disabled(busy || !isCompleteCode(code) || !retries.canRetry("confirm"))
+                .accessibilityIdentifier("signup.confirm")
+            CoverLink(resent ? "Sent." : RESEND_COPY) { resend(step) }
+                .disabled(busy || resent)
+            CoverLink("Use a different email") { back() }
+                .disabled(busy)
+        }
+    }
+
+    private var form: some View {
+        AuthStep(signInPage ? "How you'll sign in" : "Create your space",
+                 intro: signInPage ? nil : "Your medical data is encrypted with a key unique to your family.",
+                 backEnabled: !busy,
+                 onBack: { if signInPage { signInPage = false; error = nil } else { vm.signupOpen = false } }) {
+            if let policy {
+                if let closed = policy.signup_closed_message {
+                    Text(closed).accessibilityIdentifier("signup.closed")
+                } else if signInPage {
+                    signInFields(policy)
+                } else {
+                    spaceFields
+                }
+            } else if policyError {
+                errorLine(MainViewModel.cannotReach)
+                CoverLink("Try again") { policyRead += 1 }
             } else {
-                fields(policy)
+                AuthNote("Loading…")
             }
-        } else if policyError {
-            errorLine(MainViewModel.cannotReach)
-            Button("Try again") { policyRead += 1 }
-        } else {
-            MutedText("Loading…")
         }
-        Button("Already have an account? Sign in") { vm.signupOpen = false }
-            .font(.footnote)
-            .disabled(busy)
+        // Each page starts at its top.
+        .id(signInPage)
     }
 
-    @ViewBuilder private func fields(_ policy: AccountPolicyOut) -> some View {
-        Group {
-            Field("Your name", text: $name)
+    private var spaceReady: Bool {
+        !name.trimmingCharacters(in: .whitespaces).isEmpty && !space.trimmingCharacters(in: .whitespaces).isEmpty && !country.isEmpty
+    }
+
+    @ViewBuilder private var spaceFields: some View {
+        Field("Your name", text: $name)
+        VStack(alignment: .leading, spacing: 4) {
             Field("What should we call your space?", text: $space)
-            MutedText("e.g. your surname or “The Marshalls”. You can add more later.")
+            AuthNote("e.g. your surname or “The Marshalls”. You can add more later.")
+        }
+        VStack(alignment: .leading, spacing: 4) {
             SearchablePickerField(label: "Country", value: country, options: COUNTRIES, onPick: { country = $0 },
-                                  placeholder: "Search countries…",
-                                  supportingText: "Where you live. Affects regional defaults and which features are available.",
-                                  keywords: COUNTRY_ALIASES)
-            Field("Email", text: $email, keyboard: .emailAddress)
-                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                                  placeholder: "Search countries…", keywords: COUNTRY_ALIASES)
+            AuthNote("Where you live. Affects regional defaults and which features are available.")
+        }
+        Button("Continue") { error = nil; signInPage = true }
+            .buttonStyle(CoverButtonStyle())
+            .disabled(!spaceReady)
+            .accessibilityIdentifier("signup.next")
+        CoverLink("Already have an account? Sign in") { vm.signupOpen = false }
+    }
+
+    @ViewBuilder private func signInFields(_ policy: AccountPolicyOut) -> some View {
+        Field("Email", text: $email, keyboard: .emailAddress)
+            .textInputAutocapitalization(.never).autocorrectionDisabled()
+            .disabled(busy)
+        VStack(alignment: .leading, spacing: 4) {
             SecureInput("Password", text: $password)
                 .textContentType(.newPassword)
                 .onChange(of: password) { _, _ in passwordIssue = nil }
-            Text(passwordIssue ?? AuthMessages.PASSWORD_HINT)
-                .font(.footnote)
-                .foregroundStyle(passwordIssue != nil ? Color.red : Color.brandMutedFg)
-            if restartHint { MutedText(SIGNUP_RESTART_HINT) }
+                .disabled(busy)
+            if let passwordIssue { errorLine(passwordIssue) } else { AuthNote(AuthMessages.PASSWORD_HINT) }
         }
+        if restartHint { AuthNote(SIGNUP_RESTART_HINT) }
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(policy.age_statement, isOn: $age)
+            Toggle(policy.terms_statement, isOn: $terms)
+            Toggle(policy.health_consent_statement, isOn: $health)
+        }
+        .toggleStyle(CheckboxToggleStyle())
         .disabled(busy)
-        Toggle(policy.age_statement, isOn: $age).disabled(busy)
-        Toggle(policy.terms_statement, isOn: $terms).disabled(busy)
-        Toggle(policy.health_consent_statement, isOn: $health).disabled(busy)
-        HStack {
+        HStack(spacing: 24) {
             if let raw = policy.terms_url, let safe = safeAuthorizeUrl(raw), let url = URL(string: safe) {
                 Button("Terms") { openURL(url) }
             }
@@ -195,25 +228,22 @@ struct SignUpScreen: View {
                 Button("Privacy policy") { openURL(url) }
             }
         }
-        .font(.footnote)
+        .font(.subheadline.weight(.medium))
         if let error { errorLine(error) }
         if let keyError = vm.loginError { errorLine(keyError) }
         AuthRetryNotice(state: retries, action: "register")
         let acceptance = accountAcceptance(policy, ageConfirmed: age, termsAccepted: terms, healthDataConsent: health)
-        let ready = !name.trimmingCharacters(in: .whitespaces).isEmpty && !space.trimmingCharacters(in: .whitespaces).isEmpty
-            && !country.isEmpty && !email.trimmingCharacters(in: .whitespaces).isEmpty && !password.isEmpty && acceptance != nil
-        Button {
+        let ready = spaceReady && !email.trimmingCharacters(in: .whitespaces).isEmpty && !password.isEmpty && acceptance != nil
+        Button(retries.label("register", restartHint ? "Restart signup" : "Create account")) {
             if let acceptance { submit(acceptance) }
-        } label: {
-            Text(retries.label("register", restartHint ? "Restart signup" : "Create account")).frame(maxWidth: .infinity)
         }
-        .buttonStyle(.brandProminent)
+        .buttonStyle(CoverButtonStyle())
         .disabled(!ready || busy || !retries.canRetry("register"))
         .accessibilityIdentifier("signup.submit")
     }
 
     private func errorLine(_ text: String) -> some View {
-        Text(text).font(.footnote).foregroundStyle(.red)
+        Text(text).font(.footnote).foregroundStyle(Color.brandDestructive)
             .accessibilityAddTraits(.updatesFrequently)
     }
 

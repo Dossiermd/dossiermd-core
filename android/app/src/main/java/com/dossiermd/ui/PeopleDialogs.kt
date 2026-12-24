@@ -149,16 +149,13 @@ internal fun AddMemberDialog(
                     SearchablePickerField("Relation", term,
                         RELATION_OPTIONS.map { it.label to it.label } + (NO_RELATIONSHIP to NO_RELATIONSHIP_LABEL),
                         enabled = !locked, placeholder = RELATIONSHIP_PLACEHOLDER,
-                        // Material hides an unfocused placeholder; say it where it is always read.
-                        supportingText = if (term == UNSELECTED_RELATIONSHIP) RELATIONSHIP_PLACEHOLDER else null, onPick = {
+                        onPick = {
                             term = it
                             relationOption(it)?.sex?.let { s -> sex = s }
                         })
                 }, second = {
                     if (term != NO_RELATIONSHIP) SearchablePickerField("Of", anchorId, members.map { it.id to it.display_name }, enabled = !locked,
                         placeholder = RELATIONSHIP_ANCHOR_PLACEHOLDER,
-                        // Material hides an unfocused placeholder; say it where it is always read.
-                        supportingText = if (anchorId == UNSELECTED_RELATIONSHIP) RELATIONSHIP_ANCHOR_PLACEHOLDER else null,
                         onPick = { anchorId = it })
                 })
                 } else MutedText("Start this family's first person record. You can add relationships after another person is added.")

@@ -47,6 +47,16 @@ import UIKit
         // the current label and hint on the field.
         accessibleObjects.compactMap { $0 as? UITextField }.filter { $0.window === window && isShown($0) }
     }
+    /// What the window shows now, kept in the result bundle for a person to look at.
+    func picture(_ name: String) -> XCTAttachment {
+        let shown = XCTAttachment(image: UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        })
+        shown.name = name
+        shown.lifetime = .keepAlways
+        return shown
+    }
+
     var presentedController: UIViewController? { controller.presentedViewController }
     var hasWindowScene: Bool { window.windowScene != nil }
 
