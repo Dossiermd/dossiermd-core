@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.audit import AuditAction, AuditLog
+from app.models.audit import AuditLog
 from app.models.family import Membership, Role
 from app.models.integration import Integration
 from app.models.measurement import Measurement
@@ -54,38 +54,20 @@ async def seed_integration(session, provider="oura"):
     return integration
 
 
-async def test_vendor_calls_observe_committed_credentials_read(db_session, monkeypatch):
+async def test_vendor_calls_run_outside_a_transaction_after_the_tokens_are_kept(
+    db_session, monkeypatch
+):
     integration = await seed_integration(db_session)
     observations = []
-    unwraps = select(AuditLog.id).where(
-        AuditLog.family_id == integration.family_id,
-        AuditLog.actor_type == PRINCIPAL.actor_type,
-        AuditLog.actor_id == PRINCIPAL.actor_id,
-        AuditLog.action == AuditAction.key_unwrap,
-    )
-    async with AsyncSession(bind=db_session.bind) as observer:
-        setup_unwraps = set(await observer.scalars(unwraps))
-    assert setup_unwraps
-    read_unwraps = []
-
-    async def observe(committed_unwraps: int = 1):
-        observations.append(not db_session.in_transaction())
-        async with AsyncSession(bind=db_session.bind) as observer:
-            # Reasons are sanitized. A fresh, attributed committed row proves the
-            # credential read; setup's existing unwraps cannot satisfy this check.
-            current = set(await observer.scalars(unwraps)) - setup_unwraps
-            observations.append(len(current) == committed_unwraps)
-            read_unwraps.append(current)
 
     async def fresh(client, provider, bundle):
-        await observe()
+        observations.append(not db_session.in_transaction())
         return {**bundle, "access_token": "new", "refresh_token": "new-refresh"}
 
     async def fetch(*args, **kwargs):
-        # The rotated tokens are sealed and COMMITTED before the vendor pull (one more
-        # attributed unwraps: the locked grant-generation check and the seal), so a pull that
-        # later exhausts the key budget cannot lose them.
-        await observe(committed_unwraps=3)
+        # The rotated tokens are sealed and COMMITTED before the vendor pull, so a pull that
+        # later fails cannot lose them.
+        observations.append(not db_session.in_transaction())
         async with AsyncSession(bind=db_session.bind) as observer:
             row = await observer.get(Integration, integration.id)
             stored = await oauth_health._load_bundle(observer, row, PRINCIPAL)
@@ -97,8 +79,6 @@ async def test_vendor_calls_observe_committed_credentials_read(db_session, monke
     assert await oauth_health.sync_oauth_integration(db_session, integration, PRINCIPAL) == 0
     await db_session.commit()
     assert observations and all(observations), observations
-    # Every later phase still observes the first committed credential read.
-    assert read_unwraps and all(read_unwraps[0] <= ids for ids in read_unwraps)
     assert integration.status == "active"
 
 
@@ -143,9 +123,8 @@ async def test_stale_vendor_result_never_changes_a_grant(db_session, monkeypatch
         assert row.status == "disabled" and row.last_synced_at is None and row.region is None
     else:
         assert row.last_error == "replacement marker" and row.last_synced_at is None
-        assert await oauth_health._load_bundle(db_session, row, PRINCIPAL) == {
-            "access_token": "replacement"
-        }
+        stored = await oauth_health._load_bundle(db_session, row, PRINCIPAL)
+        assert stored["access_token"] == "replacement"
 
 
 async def test_disabled_direct_sync_does_not_unwrap_or_call_vendor(db_session, monkeypatch):

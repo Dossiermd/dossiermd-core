@@ -276,8 +276,9 @@ async def test_an_admins_reissued_phrase_cannot_recover_the_owner(client, *, mai
 async def test_a_disclosed_phrase_costs_the_same_kdf_work_as_a_wrong_one(
     client, monkeypatch, owned, *, mail
 ):
-    """Count actual Argon2 derivations, including the current-wrap legacy fallback.
-    Disclosed and wrong phrases spend the same work for each owned family."""
+    """One Argon2 derivation per try: a disclosed and a wrong phrase spend the same work."""
+    from app.api import opaque_auth
+
     email, _unit_id, phrase = await _admin_reissued_phrase(client, f"kdf-{owned}", mail=mail)
     families = 1
     if owned == "plus_an_unflagged_unit":
@@ -289,14 +290,14 @@ async def test_a_disclosed_phrase_costs_the_same_kdf_work_as_a_wrong_one(
         families = 2
 
     calls = 0
-    real = recovery_mod._derive_key
+    real = opaque_auth._try_phrase
 
     def counting(*args, **kwargs):
         nonlocal calls
         calls += 1
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(recovery_mod, "_derive_key", counting)
+    monkeypatch.setattr(opaque_auth, "_try_phrase", counting)
 
     async def kdf_runs(phrase: str) -> int:
         nonlocal calls
@@ -308,5 +309,4 @@ async def test_a_disclosed_phrase_costs_the_same_kdf_work_as_a_wrong_one(
 
     wrong = await kdf_runs(recovery_mod.generate_recovery_code())
     disclosed = await kdf_runs(phrase)
-    assert wrong == 2 * families, f"a wrong phrase ran {wrong} KDFs for {families} owned families"
-    assert disclosed == 2 * families, f"the disclosed phrase ran {disclosed} KDFs for {families}"
+    assert wrong == disclosed == max(families, opaque_auth._PHRASE_MIN_TRIES)

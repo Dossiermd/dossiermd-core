@@ -111,7 +111,9 @@ class LegacyParseJobResult:
 async def run_legacy_parse_job(harness, monkeypatch, *, rotate):
     from app.services import extract_llm
     from app.worker import main as worker
+    from tests.device_transport import open_families_on_the_server
 
+    open_families_on_the_server(monkeypatch.setattr)
     async with harness.observer() as setup:
         seed = await seed_file(setup, "document", parsing=True)
         seen_unwraps = await _unwrap_ids(setup, seed, worker.DOCUMENT_PARSER_PRINCIPAL)
