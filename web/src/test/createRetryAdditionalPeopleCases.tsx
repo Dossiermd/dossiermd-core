@@ -1,6 +1,5 @@
 import { screen } from "@testing-library/react";
 import { landOn } from "@/test/capability";
-import { MemberForm, MeasurementForm, GettingStartedWizard } from "@/components/GettingStartedWizard";
 import { EventDetailBody } from "@/components/EventDetail";
 import { SchedulePage } from "@/pages/SchedulePage";
 import { IntakeFillPage } from "@/pages/IntakeFillPage";
@@ -9,19 +8,6 @@ import { createRenderedCase, click, input, familyPath, fictionalMember as person
 const event = { id: "e1", member_id: "m1", title: "Fictional appointment", event_type: "appointment", scheduled_for: "2026-10-22", scheduled_time: "09:00", status: "scheduled", recurrence_interval: null, recurrence_unit: null, reminder_days_before: 1 } as CalendarEvent;
 const cid = (file: string, scope: string, adapter: string) => `web:web/src/components/${file}.tsx:${scope}:${adapter}:1`;
 export const createRetryAdditionalPeopleCases = [
-  createRenderedCase({ id: cid("GettingStartedWizard", "MemberForm", "createMember"), group: "people", path: `${familyPath}/members`,
-    view: () => <MemberForm familyId="f1" self={person} onDone={() => {}} />,
-    // The relationship is a deliberate choice (no Father default).
-    fill: async () => { input("Their name", "Fictional relative"); input("Relationship to you", "Father"); }, submit: () => click("Save"), draft: () => (screen.getByLabelText("Their name") as HTMLInputElement).value,
-  }),
-  createRenderedCase({ id: cid("GettingStartedWizard", "MeasurementForm", "createMeasurement"), group: "tracking", path: `${familyPath}/measurements`, fullReplay: false,
-    view: () => <MeasurementForm familyId="f1" self={person} onDone={() => {}} />,
-    fill: async () => { input(/Value/, "72.5"); }, submit: () => click("Save"), draft: () => (screen.getByLabelText(/Value/) as HTMLInputElement).value,
-  }),
-  createRenderedCase({ id: cid("GettingStartedWizard", "RecordStepForm", "createRecord"), group: "people", path: `${familyPath}/records`, reads: { [`${familyPath}/documents`]: [], [`${familyPath}/collections`]: [] },
-    view: () => <GettingStartedWizard open onOpenChange={() => {}} />,
-    fill: async () => { await click("Get started"); await click("Next"); await click("Next"); input(/^(What is it\?|Condition|Allergy|Medication)$/, "Fictional condition"); }, submit: () => click("Save"),
-  }),
   ...["resolveEventKeyed:resolveEvent", "EventDetailContent:resolveEventKeyed"].map((edge) => createRenderedCase({
     id: `web:web/src/components/EventDetail.tsx:${edge}:1`, group: "people", path: `${familyPath}/events/e1/resolve`, status: 200,
     view: () => <EventDetailBody familyId="f1" event={event} memberName={person.display_name} onDone={() => {}} />,

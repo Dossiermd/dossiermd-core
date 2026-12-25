@@ -83,8 +83,8 @@ vi.mock("@/providers/ActiveMemberProvider", () => ({
 }));
 vi.mock("@/components/DisclaimerGate", () => ({ DisclaimerGate: () => null }));
 vi.mock("@/components/OfflineBanner", () => ({ OfflineBanner: () => null }));
-vi.mock("@/components/GettingStartedWizard", () => ({
-  OnboardingProvider: ({ children }: { children: ReactNode }) => children,
+vi.mock("@/components/WelcomeSetup", () => ({
+  WelcomeSetupProvider: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock("@/components/QuickActions", () => ({
   QuickActionsProvider: ({ children }: { children: ReactNode }) => children,

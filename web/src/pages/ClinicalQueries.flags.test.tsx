@@ -13,7 +13,7 @@ import { CareTeamPage } from "./CareTeamPage";
 import { EmergencyCardPage } from "./EmergencyCardPage";
 import { EmergencyCard } from "@/components/EmergencyCard";
 import { ReportShareDialog } from "@/components/ReportShareDialog";
-import { GettingStartedWizard } from "@/components/GettingStartedWizard";
+import { WelcomeSetupProvider } from "@/components/WelcomeSetup";
 import { makeInApp } from "@/components/hubs/HubRichTile";
 import { ExplanationOriginal } from "@/components/record-explanations/OriginalRecordFields";
 import { InboxItemView } from "@/components/inbox/InboxItemView";
@@ -88,7 +88,7 @@ const cases: Case[] = [
   { name: "editorAndCopySelectorsKeepCoreAuthority ICE", node: () => <EmergencyCard familyId="family-a" member={memberFixture} />, key: null, methods: ["listRecords"] },
   { name: "editorAndCopySelectorsKeepCoreAuthority ICE page", node: () => <EmergencyCardPage />, key: null, methods: ["listRecords"], path: "/emergency/member-a", route: "/emergency/:memberId" },
   { name: "editorAndCopySelectorsKeepCoreAuthority report", node: () => <ReportShareDialog familyId="family-a" member={memberFixture} open />, key: null, methods: ["listRecords"] },
-  { name: "editorAndCopySelectorsKeepCoreAuthority wizard", node: () => <GettingStartedWizard open onOpenChange={() => {}} />, key: null, methods: ["listRecords"] },
+  { name: "editorAndCopySelectorsKeepCoreAuthority setup", node: () => <WelcomeSetupProvider>{null}</WelcomeSetupProvider>, key: null, methods: ["listRecords"] },
   { name: "hubEmbeddedDocumentsAndLabsRespectReadiness documents", node: () => makeInApp({ familyId: "family-a", member: memberFixture, recordId: "record-a", range: { preset: "all" } })({ id: "tile-a", kind: "documents", title: "Documents", selection: { mode: "all" } } as never), key: "documents", methods: ["listDocuments"] },
   { name: "hubEmbeddedDocumentsAndLabsRespectReadiness labs", node: () => makeInApp({ familyId: "family-a", member: memberFixture, recordId: "record-a", range: { preset: "all" } })({ id: "tile-a", kind: "lab_trend", title: "Labs", analytes: [{ key: "hba1c", label: "HbA1c" }] } as never), key: "labs", methods: ["getLabCatalog"] },
   { name: "explanationPickersAndOriginalsRespectReadiness original", node: () => <ExplanationOriginal familyId="family-a" source={{ kind: "document", id: "document-a" }} excluded={false} />, key: "documents", methods: ["getDocument"] },
@@ -198,7 +198,7 @@ describe.each(cases)("$name", (entry) => {
     const allowed = state !== "pending" && (entry.key === null || state === "enabled");
     for (const method of entry.methods) {
       // The document page's review section pins its own live read of the document (pinReview).
-      const twice = ["documentListsAndYearsRespectReadiness", "homeSignalsCannotDeclareClearBeforeFlags page"].includes(entry.name) && method === "listDocuments"
+      const twice = entry.name === "documentListsAndYearsRespectReadiness" && method === "listDocuments"
         || entry.name === "documentAndCollectionDetailsRespectReadiness document" && method === "getDocument";
       if (allowed) await waitFor(() => expect(api[method]).toHaveBeenCalledTimes(twice ? 2 : 1));
       else expect(api[method]).not.toHaveBeenCalled();
@@ -228,7 +228,7 @@ describe.each(cases)("$name", (entry) => {
           if (entry.name.includes("picker")) selection = {member_id: "member-a", limit: 200, offset: 0};
           else if (entry.name.endsWith("pedigree")) selection = {is_hereditary: true, limit: 2000};
           else if (entry.name.endsWith("caregiver")) selection = {member_id: "member-a", record_type: "incident"};
-          else if (entry.name.endsWith("wizard")) selection = {limit: 1};
+          else if (entry.name.endsWith("setup")) selection = {limit: 1};
           else if (["journal", "ICE page", "report", "history", "card", "timeline"].some(suffix => entry.name.endsWith(suffix))) selection = {member_id: "member-a"};
           expect(args[1]).toEqual(selection);
         }

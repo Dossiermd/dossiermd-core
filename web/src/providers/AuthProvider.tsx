@@ -470,7 +470,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const me = applyProfileUpdate(receipt, epoch, request) ? receipt : await readSettingsProfile(owner, epoch);
     for (const key of Object.keys(patch) as (keyof typeof patch)[]) {
       // ProfileUpdate normalizes an empty timezone to null (native adapters use the same cleared value).
-      const expected = key === "timezone" && patch[key] === "" ? null : patch[key];
+      // The server merges `onboarding`, so the receipt also holds the marks that were not sent.
+      const expected = key === "timezone" && patch[key] === "" ? null
+        : key === "onboarding" ? { ...me.onboarding, ...patch.onboarding } : patch[key];
       if (key !== "hidden_features" && JSON.stringify(me[key as keyof Me]) !== JSON.stringify(expected)) throw new Error("Preference not confirmed");
     }
     return me;

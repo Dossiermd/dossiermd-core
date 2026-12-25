@@ -93,7 +93,7 @@ function journey(page: Page) {
 
 /**
  * A new person's first use of a fresh production install, the way they do it: sign up, prove the
- * address, go through every setup step, open what they uploaded, take their data away, and sign out
+ * address, answer setup, take the first steps it suggests, open what they uploaded, take their data away, and sign out
  * and in again. The parts have their own tests; this one is the only run through the finished app.
  */
 test("a new person signs up, sets up, opens their files, downloads an archive and signs in again", async ({ page, request }) => {
@@ -142,105 +142,76 @@ test("a new person signs up, sets up, opens their files, downloads an archive an
     const disclaimer = page.getByRole("dialog", { name: "Before you start" });
     await disclaimer.getByRole("checkbox", { name: /does not provide medical advice/ }).check();
     await disclaimer.getByRole("button", { name: "I understand — continue" }).click();
-    await expect(heading("Welcome to DossierMD")).toBeVisible();
+    await expect(page.getByRole("heading", { name: /^Welcome/ })).toBeVisible();
   }, page.getByRole("list"));
 
   await step("Setup units", async () => {
-    await page.getByRole("radio", { name: /^Metric/ }).check();
-    await button("Get started").click();
-    await expect(heading("Complete your profile")).toBeVisible();
+    await page.getByText("Metric", { exact: true }).click();
+    await button("Continue").click();
+    await expect(heading("About you")).toBeVisible();
   });
 
-  await step("Setup profile", async () => {
+  await step("Setup about you", async () => {
     await page.getByLabel("Birth year").fill("1985");
     await page.getByLabel("Sex").selectOption("female");
-    await button("Save").click();
-    await expect(heading("Add a family member")).toBeVisible();
-  });
-
-  await step("Setup family member", async () => {
-    await page.getByLabel("Their name").fill("Jamie Selfhost");
-    await page.getByLabel("Relationship to you").selectOption({ label: "Father" });
-    await button("Save").click();
-    await expect(heading("Record a condition, medication or allergy")).toBeVisible();
-  });
-
-  await step("Setup record", async () => {
-    await page.getByRole("combobox", { name: "Condition", exact: true }).fill("Hay fever");
-    await button("Save").click();
-    await expect(heading("Log a measurement")).toBeVisible();
-  });
-
-  await step("Setup measurement", async () => {
-    await page.getByLabel("Value (kg)").fill("70");
-    await button("Save").click();
-    await expect(heading("Upload a document")).toBeVisible();
-  });
-
-  await step("Setup document", async () => {
-    await page.getByLabel("File", { exact: true }).setInputFiles({ name: "clinic-letter.pdf", mimeType: "application/pdf", buffer: pdf("Clinic letter") });
-    await button("Save").click();
-    await expect(page.getByText("What do you want to use DossierMD for?")).toBeVisible();
+    await button("Continue").click();
+    await expect(heading("What brings you here?")).toBeVisible();
   });
 
   await step("Setup goals", async () => {
-    for (const goal of await page.getByRole("checkbox").all()) await goal.check();
-    await button("Continue").click();
-    await expect(heading("Add a medication")).toBeVisible();
+    for (const goal of ["Manage a condition", "Track my family", "Store documents", "Track everyday health"]) {
+      await page.getByText(goal, { exact: true }).click();
+    }
+    await button("Open DossierMD").click();
+    await expect(heading("Good first steps")).toBeVisible();
   });
 
-  await step("Setup medication", async () => {
-    await page.getByRole("combobox", { name: "Medication" }).fill("Cetirizine");
-    await button("Add medication").click();
-    await expect(heading("Add a lab result")).toBeVisible();
+  await step("Add a family member", async () => {
+    await page.getByRole("button", { name: /^Add a family member/ }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Name", { exact: true }).fill("Jamie Selfhost");
+    await dialog.getByLabel("Relationship", { exact: true }).selectOption({ label: "Father" });
+    await dialog.getByRole("button", { name: "Add person", exact: true }).click();
+    await expect(page.getByRole("button", { name: /^Add a family member/ })).toHaveCount(0);
   });
 
-  await step("Setup lab result", async () => {
-    await page.getByRole("combobox", { name: "Test name" }).fill("HbA1c");
-    await page.getByLabel("Result", { exact: true }).fill("5.4");
-    await page.getByLabel("Unit").fill("%");
-    await button("Save result").click();
-    await expect(heading("Add your close relatives")).toBeVisible();
+  await step("Log a reading", async () => {
+    await page.getByRole("button", { name: /^Log a reading.*glucose/ }).click();
+    const dialog = page.getByRole("dialog", { name: "Record a measurement" });
+    await dialog.getByLabel("Measurement", { exact: true }).selectOption("weight");
+    await dialog.getByRole("textbox", { name: "Value", exact: true }).fill("70");
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("button", { name: /^Log a reading.*glucose/ })).toHaveCount(0);
   });
 
-  await step("Setup relatives", async () => {
-    await page.getByLabel("Their name").fill("Rose Selfhost");
-    await page.getByLabel("Relationship to you").selectOption({ label: "Mother" });
-    await button("Save").click();
-    await button("Done").click();
-    await expect(heading("Invite someone to join")).toBeVisible();
+  const upload = async (file: { name: string; mimeType: string; buffer: Buffer }) => {
+    const dialog = page.getByRole("dialog", { name: "Upload a document" });
+    await dialog.getByLabel("File", { exact: true }).setInputFiles(file);
+    await dialog.getByRole("button", { name: "Upload", exact: true }).click();
+    await expect(dialog).toBeHidden();
+  };
+
+  await step("Upload a document", async () => {
+    await page.getByRole("button", { name: /^Upload a document/ }).click();
+    await upload({ name: "clinic-letter.pdf", mimeType: "application/pdf", buffer: pdf("Clinic letter") });
+    await expect(page.getByRole("button", { name: /^Upload a document/ })).toHaveCount(0);
   });
 
-  await step("Setup invitation", async () => {
-    await page.getByLabel("Email", { exact: true }).fill(invited);
-    await button("Create invite").click();
+  await step("Upload another document", async () => {
+    await page.getByRole("button", { name: "Quick add" }).click();
+    await page.getByRole("menuitem", { name: "Upload a document" }).click();
+    await upload({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("Take the blue tablets with food.") });
+  });
+
+  await step("Invite someone", async () => {
+    await page.goto("/users");
+    await button("Invite user").click();
+    const dialog = page.getByRole("dialog", { name: "Invite a user" });
+    await dialog.getByLabel("Name", { exact: true }).fill("Alex Selfhost");
+    await dialog.getByLabel("Email", { exact: true }).fill(invited);
+    await dialog.getByRole("button", { name: "Create invite", exact: true }).click();
     await confirmPassword();
-    await expect(page.getByText("Invite created")).toBeVisible();
-  });
-
-  await step("Setup more documents", async () => {
-    await button("Done").click();
-    await expect(heading("Upload more documents")).toBeVisible();
-    await page.getByLabel("File", { exact: true }).setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("Take the blue tablets with food.") });
-    await button("Save").click();
-    await expect(page.getByText("1 document uploaded.")).toBeVisible();
-    await button("Done").click();
-    await expect(heading("Connect a device")).toBeVisible();
-  });
-
-  await step("Setup targets", async () => {
-    await button("Skip step").click();
-    await expect(heading("Set your targets")).toBeVisible();
-    await page.getByLabel("Daily steps").fill("8000");
-    await button("Save").click();
-    await expect(heading("You're all set")).toBeVisible();
-  });
-
-  await step("Finish setup", async () => {
-    await expect(page.getByText("clinic-letter.pdf")).toBeVisible();
-    await button("Finish").click();
-    await expect(heading("You're all set")).toBeHidden();
-    await expect(page.getByRole("navigation").first()).toBeVisible();
+    await page.getByRole("button", { name: "Done", exact: true }).click();
   });
 
   // Where uploads are scanned, a file opens only after the worker has checked it.

@@ -3,7 +3,6 @@ import { Toaster } from "sonner";
 import { vi } from "vitest";
 import { AddFoodDialog } from "@/components/AddFoodDialog";
 import { AddWorkoutDialog } from "@/components/AddWorkoutDialog";
-import { GettingStartedWizard } from "@/components/GettingStartedWizard";
 import { UploadCollectionDialog } from "@/components/UploadCollectionDialog";
 import { UploadDocumentDialog } from "@/components/UploadDocumentDialog";
 import { VoiceAssistantDialog } from "@/components/VoiceAssistantDialog";
@@ -256,20 +255,6 @@ export const createRetryExerciseCases: CreateRetryCase[] = [
       created_at: "2026-10-16T12:00:00Z", next_run_at: "2026-10-23T12:00:00Z", last_run_at: null,
       last_status: "", password_set: true, password: "fictional-password" }),
     replayResult: (saved) => ({ ...saved as object, password: "fictional-reissued-password" }),
-  }),
-  createRenderedCase({
-    id: "web:web/src/components/GettingStartedWizard.tsx:DocumentForm:uploadDocument:1", group,
-    path: `${familyPath}/documents`, reads: uploadReads, result: documentResult,
-    // The final tick uploads the chosen file, then records the walkthrough as done on /me.
-    responses: { "PATCH /api/me": {} },
-    view: () => <GettingStartedWizard open onOpenChange={() => {}} />,
-    async fill() {
-      await click("Get started");
-      for (let step = 0; step < 4; step++) await click(/^(Next|Skip step)$/);
-      await screen.findByLabelText("File");
-      selectFile("File", [file()]);
-    },
-    submit: () => click("Upload and continue"), draft: () => fileDraft("File"),
   }),
   createRenderedCase({
     id: "web:web/src/pages/SleepPage.tsx:SleepPage:createSleep:1", group: "tracking",

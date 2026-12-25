@@ -7,12 +7,11 @@ import { useQuery } from "@tanstack/react-query";
 import { Activity, ArrowRight, CalendarDays, FlaskConical, Inbox, Pill, TriangleAlert } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { useLaunchGettingStarted, useOnboardingState } from "@/components/GettingStartedWizard";
 import { ComingUpCard } from "@/components/home/ComingUpCard";
 import { HomeCard } from "@/components/home/HomeCard";
 import { MfaPromptCard } from "@/components/home/MfaPromptCard";
 import { RecoveryPhrasePromptCard } from "@/components/home/RecoveryPhrasePromptCard";
-import { GettingStartedPanel } from "@/components/home/GettingStartedPanel";
+import { FirstStepsCard } from "@/components/home/FirstStepsCard";
 import { NowLine, type LaneStatus } from "@/components/home/NowLine";
 import { TodayDoses } from "@/components/home/TodayDoses";
 import { WhatChanged } from "@/components/home/WhatChanged";
@@ -36,7 +35,8 @@ import {
   type Lookback,
   type TimelineLane,
 } from "@/lib/homeTimeline";
-import { useMarkOnboarding } from "@/lib/onboarding";
+import { onboardingStatus } from "@/lib/onboarding";
+import { FIRST_STEPS_KEY } from "@/lib/onboardingGoals";
 import { readState } from "@/lib/readState";
 import { useUnitRole } from "@/lib/roles";
 import { diffSignals, shiftDate, signalCoverage } from "@/lib/signals";
@@ -55,7 +55,7 @@ import { useUnit } from "@/providers/UnitProvider";
  * it all comes from `lib/signals.ts`, so it can't disagree with itself.
  *
  * Degrades on purpose: a one-person record gets lanes by kind of record; too little to draw
- * becomes a sentence; a brand-new account gets the getting-started panel instead; a failed read
+ * becomes a sentence; a new account also gets a list of first steps; a failed read
  * never lets any part of the page say "nothing needs you". Web-only by the user's decision.
  */
 
@@ -91,9 +91,6 @@ function HomeContent() {
   const input = useMemo(() => rawInput ? { ...rawInput,
     supplements: rawInput.supplements?.filter(s => aggregateRegimenVisible(s, privateDisplay.selfId, privateDisplay.unlocked, false)),
   } : rawInput, [rawInput, privateDisplay.selfId, privateDisplay.unlocked]);
-  const onboarding = useOnboardingState();
-  const launch = useLaunchGettingStarted();
-  const mark = useMarkOnboarding();
 
   const me =
     members.find((m) => m.user_id === user?.id) ?? members.find((m) => m.is_self) ?? members[0];
@@ -161,7 +158,6 @@ function HomeContent() {
   }
 
   const firstName = (user?.display_name ?? me.display_name).split(" ")[0];
-  const dayOne = onboarding.eligible && onboarding.allLoaded && !onboarding.hasRealActivity;
   const multiPerson = members.length > 1;
   const incomplete = failedReads.length > 0;
 
@@ -253,122 +249,115 @@ function HomeContent() {
         aria-label="Today"
         className="dark flex flex-col gap-3 rounded-[28px] border border-border bg-background p-2.5 text-foreground sm:p-3.5"
       >
-        {dayOne ? (
-          <GettingStartedPanel
-            firstName={firstName}
-            steps={onboarding.starterSteps}
-            onStart={launch}
-            onDismiss={() => void mark("welcome", "skipped")}
+        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]">
+          <div className="flex flex-col gap-4 p-3 sm:p-5">
+            <div className="flex items-center gap-3">
+              <Link to={`/people/${me.id}`} aria-label="Your profile" className="rounded-full">
+                <MemberAvatar
+                  familyId={activeUnit.id}
+                  memberId={me.id}
+                  name={me.display_name}
+                  hasPhoto={me.has_photo}
+                  photoScanStatus={me.photo_scan_status}
+                  className="size-10 text-[13px] ring-2 ring-primary ring-offset-2 ring-offset-background"
+                />
+              </Link>
+              <span className="text-[11.5px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+                {formatDate(day, { weekday: "long", day: "numeric", month: "long" })}
+              </span>
+            </div>
+            <h1 ref={routeHeading} tabIndex={-1} className="font-serif text-[34px] font-semibold leading-[1.02] tracking-tight sm:text-[42px]">
+              {greeting()}, {firstName}.
+            </h1>
+            <p className="max-w-[640px] text-[16px] leading-relaxed text-foreground/85 sm:text-[17px]">
+              {settled ? answer : "Checking everything…"}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              {needsList.length + watchList.length > 0 && (
+                <a
+                  href="#needs"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-primary px-4 text-[14px] font-bold text-primary-foreground hover:bg-primary/90"
+                >
+                  See what needs you
+                  <ArrowRight className="size-4" aria-hidden="true" />
+                </a>
+              )}
+              {canEdit && (
+                <Link
+                  to={`/measurements/${me.id}`}
+                  className="inline-flex min-h-[44px] items-center rounded-xl border border-border px-4 text-[14px] font-semibold hover:bg-muted/50"
+                >
+                  Log a reading
+                </Link>
+              )}
+              {topAllergy && (
+                <span className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-muted px-3.5 text-[13px] font-semibold">
+                  <TriangleAlert className="size-4 text-muted-foreground" aria-hidden="true" />
+                  {topAllergy.title} allergy ·{" "}
+                  {(ALLERGY_SEVERITY[String(topAllergy.details?.severity)]?.label ?? "Severe").toLowerCase()}
+                </span>
+              )}
+              {allergyRead.state === "unavailable" && (
+                <LoadError
+                  variant="inline"
+                  className="basis-full"
+                  title="Couldn't load your allergies."
+                  description="We couldn't check for a severe allergy just now."
+                  onRetry={() => void allergies.refetch()}
+                />
+              )}
+            </div>
+          </div>
+          <TodayDoses
+            familyId={activeUnit.id}
+            member={me}
+            members={members}
+            items={myDoses}
+            canEdit={canEdit}
+            failed={failed.includes("medications and supplements")}
+            onRetry={retry}
           />
-        ) : (
-          <>
-            <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]">
-              <div className="flex flex-col gap-4 p-3 sm:p-5">
-                <div className="flex items-center gap-3">
-                  <Link to={`/people/${me.id}`} aria-label="Your profile" className="rounded-full">
-                    <MemberAvatar
-                      familyId={activeUnit.id}
-                      memberId={me.id}
-                      name={me.display_name}
-                      hasPhoto={me.has_photo}
-                      photoScanStatus={me.photo_scan_status}
-                      className="size-10 text-[13px] ring-2 ring-primary ring-offset-2 ring-offset-background"
-                    />
-                  </Link>
-                  <span className="text-[11.5px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
-                    {formatDate(day, { weekday: "long", day: "numeric", month: "long" })}
-                  </span>
-                </div>
-                <h1 ref={routeHeading} tabIndex={-1} className="font-serif text-[34px] font-semibold leading-[1.02] tracking-tight sm:text-[42px]">
-                  {greeting()}, {firstName}.
-                </h1>
-                <p className="max-w-[640px] text-[16px] leading-relaxed text-foreground/85 sm:text-[17px]">
-                  {settled ? answer : "Checking everything…"}
-                </p>
-                <div className="flex flex-wrap items-center gap-2">
-                  {needsList.length + watchList.length > 0 && (
-                    <a
-                      href="#needs"
-                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-primary px-4 text-[14px] font-bold text-primary-foreground hover:bg-primary/90"
-                    >
-                      See what needs you
-                      <ArrowRight className="size-4" aria-hidden="true" />
-                    </a>
-                  )}
-                  {canEdit && (
-                    <Link
-                      to={`/measurements/${me.id}`}
-                      className="inline-flex min-h-[44px] items-center rounded-xl border border-border px-4 text-[14px] font-semibold hover:bg-muted/50"
-                    >
-                      Log a reading
-                    </Link>
-                  )}
-                  {topAllergy && (
-                    <span className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-muted px-3.5 text-[13px] font-semibold">
-                      <TriangleAlert className="size-4 text-muted-foreground" aria-hidden="true" />
-                      {topAllergy.title} allergy ·{" "}
-                      {(ALLERGY_SEVERITY[String(topAllergy.details?.severity)]?.label ?? "Severe").toLowerCase()}
-                    </span>
-                  )}
-                  {allergyRead.state === "unavailable" && (
-                    <LoadError
-                      variant="inline"
-                      className="basis-full"
-                      title="Couldn't load your allergies."
-                      description="We couldn't check for a severe allergy just now."
-                      onRetry={() => void allergies.refetch()}
-                    />
-                  )}
-                </div>
-              </div>
-              <TodayDoses
-                familyId={activeUnit.id}
-                member={me}
-                members={members}
-                items={myDoses}
-                canEdit={canEdit}
-                failed={failed.includes("medications and supplements")}
-                onRetry={retry}
+        </div>
+
+        <div className="flex flex-col gap-3 rounded-[22px] bg-card p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-serif text-[22px] font-semibold tracking-tight">
+              {timeline?.mode === "domains" ? "Your last few weeks" : "Everyone, over time"}
+            </h2>
+            <div className="flex items-center gap-3">
+              <span className="text-[12.5px] font-semibold text-muted-foreground">Look back</span>
+              <Segmented
+                size="sm"
+                label="Look back"
+                options={LOOKBACK_OPTIONS}
+                value={String(lookback)}
+                onChange={(v) => setPicked(Number(v) as Lookback)}
               />
             </div>
-
-            <div className="flex flex-col gap-3 rounded-[22px] bg-card p-4 sm:p-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-serif text-[22px] font-semibold tracking-tight">
-                  {timeline?.mode === "domains" ? "Your last few weeks" : "Everyone, over time"}
-                </h2>
-                <div className="flex items-center gap-3">
-                  <span className="text-[12.5px] font-semibold text-muted-foreground">Look back</span>
-                  <Segmented
-                    size="sm"
-                    label="Look back"
-                    options={LOOKBACK_OPTIONS}
-                    value={String(lookback)}
-                    onChange={(v) => setPicked(Number(v) as Lookback)}
-                  />
-                </div>
-              </div>
-              {picked == null && auto > 7 && (
-                <p className="text-[12.5px] text-muted-foreground">
-                  Nothing new in the last 7 days, so this reaches back {auto}.
-                </p>
-              )}
-              {timeline && settled ? (
-                <NowLine
-                  timeline={timeline}
-                  selectedId={selectedId}
-                  onSelect={(m) => setSelectedId(m?.id ?? null)}
-                  laneStatus={laneStatus}
-                  laneAvatar={laneAvatar}
-                  incomplete={incomplete}
-                />
-              ) : (
-                <p className="py-6 text-[14px] text-muted-foreground">Checking everything…</p>
-              )}
-            </div>
-          </>
-        )}
+          </div>
+          {picked == null && auto > 7 && (
+            <p className="text-[12.5px] text-muted-foreground">
+              Nothing new in the last 7 days, so this reaches back {auto}.
+            </p>
+          )}
+          {timeline && settled ? (
+            <NowLine
+              timeline={timeline}
+              selectedId={selectedId}
+              onSelect={(m) => setSelectedId(m?.id ?? null)}
+              laneStatus={laneStatus}
+              laneAvatar={laneAvatar}
+              incomplete={incomplete}
+            />
+          ) : (
+            <p className="py-6 text-[14px] text-muted-foreground">Checking everything…</p>
+          )}
+        </div>
       </section>
+
+      {canEdit && onboardingStatus(user, FIRST_STEPS_KEY) === "done" && (
+        <FirstStepsCard familyId={activeUnit.id} selfId={me.id} members={members} />
+      )}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_2px_minmax(0,1fr)] lg:gap-[22px]">
         <div className="flex min-w-0 flex-col gap-4">

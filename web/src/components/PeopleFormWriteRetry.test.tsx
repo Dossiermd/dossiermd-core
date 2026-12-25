@@ -10,7 +10,6 @@ import { fictionalMember, fictionalOther, commonReads } from "@/test/createRetry
 import { AddEventDialog } from "./AddEventDialog";
 import { AddMemberDialog } from "./AddMemberDialog";
 import { IntakeDialog } from "./IntakeDialog";
-import { MemberForm } from "./GettingStartedWizard";
 
 vi.mock("@/providers/AuthProvider", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -135,18 +134,6 @@ it("people/tree-member-relationship keeps server-owned relationship and cause of
   expect(JSON.parse(wire[0].body).cause_of_death).toBe("Fictional condition");
   expect(wire.every((w) => w.path.endsWith("/members"))).toBe(true);
 });
-it("people/onboarding freezes the member and its server-owned relationship together", async () => {
-  const done = vi.fn(); mount(<MemberForm familyId="f1" self={fictionalMember} onDone={done} />);
-  fireEvent.change(screen.getByLabelText("Their name"), { target: { value: "Fictional relative" } });
-  // A deliberate choice — the step no longer preselects Father.
-  fireEvent.change(screen.getByLabelText("Relationship to you"), { target: { value: "Father" } });
-  fireEvent.click(screen.getByRole("button", { name: /Save/ }));
-  await screen.findByRole("alert"); fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-  await waitFor(() => expect(done).toHaveBeenCalledTimes(1));
-  expect(wire).toHaveLength(2); expect(wire[1]).toEqual(wire[0]); expect(saved.size).toBe(1);
-  expect(JSON.parse(wire[0].body).relationship).toMatchObject({ other_member_id: "m1" });
-});
-
 it("people/local-intake retains the real wizard review and answers while hidden", async () => {
   extraReads["/api/families/f1/intake-catalog"] = { version: 1, groups: [{ key: "demographics", label: "About you", kind: "fields", questions: [
     { id: "sex", group: "demographics", kind: "choice", label: "Sex at birth", optional: true, options: [{ value: "female", label: "Female" }] },

@@ -17,6 +17,7 @@ import { Select } from "@/components/ui/input";
 import { DividedList, Dot, ListRow, SectionCard } from "@/components/ui/section";
 import { api } from "@/lib/api";
 import { historyWindow } from "@/lib/historyPage";
+import { useDoIntent } from "@/lib/intent";
 import { HistoryContinuation, HistoryTotalsUnavailable } from "@/components/HistoryContinuation";
 import {
   FLAG_LABEL,
@@ -475,6 +476,9 @@ export function LabsPage() {
   const [abnormalOnly, setAbnormalOnly] = useState(false);
   const [confirmPanel, setConfirmPanel] = useState<LabPanel | null>(null);
   const [editPanel, setEditPanel] = useState<LabPanel | null>(null);
+  // Home's "Add a lab result" (`?do=add-lab`). The dialog waits for the person and the catalogue.
+  const [addOpen, setAddOpen] = useState(false);
+  useDoIntent("add-lab", () => setAddOpen(true));
   // Which analyte the strip has pushed into the trend chart. `seq` increments on every click so
   // re-clicking a row re-focuses it even after the user has changed the chart's own selector.
   const [focus, setFocus] = useState<{ analyte: string; seq: number } | null>(null);
@@ -697,6 +701,9 @@ export function LabsPage() {
       )}
 
       {/* One dialog component serves create AND edit — `panel` switches it to PATCH. */}
+      {person && catalog.data && addOpen && (
+        <AddLabPanelDialog familyId={familyId} member={person} catalog={catalog.data} open onOpenChange={setAddOpen} />
+      )}
       {person && catalog.data && editPanel && (
         <AddLabPanelDialog
           familyId={familyId}

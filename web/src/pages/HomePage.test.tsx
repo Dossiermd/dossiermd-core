@@ -332,17 +332,6 @@ describe("HomePage — the timeline", () => {
   });
 });
 
-describe("HomePage — day one", () => {
-  it("replaces the answer and the line with getting started on a brand-new account", async () => {
-    members = [SELF];
-    renderHome({ onboarding: {} });
-    expect(await screen.findByRole("heading", { name: "Welcome, Jane." })).toBeTruthy();
-    expect(screen.getByText(/1 of 5 steps done/)).toBeTruthy();
-    expect(screen.getByText("Log a measurement")).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: /over time|last few weeks/ })).toBeNull();
-  });
-});
-
 const weekdaysOnly: DoseSchedule = {
   pattern: "weekdays",
   every: 1,
@@ -533,10 +522,8 @@ function FocusPageHeading() {
   const { requestHeadingFocus } = useRouteFocus();
   return <button onClick={requestHeadingFocus}>Focus page heading</button>;
 }
-it.each(["dashboard", "first-run"] as const)("registers its real h1 for route focus instead of the shell fallback on %s Home", async branch => {
-  if (branch === "first-run") members = [SELF];
-  renderHome({ onboarding: branch === "first-run" ? {} : demoMe.onboarding });
-  if (branch === "first-run") await screen.findByRole("heading", { name: "Welcome, Jane.", level: 1 });
+it("registers its real h1 for route focus instead of the shell fallback", async () => {
+  renderHome();
   await waitFor(() => expect(screen.queryByRole("heading", {name: "Health record"})).toBeNull());
   const heading = screen.getByRole("heading", {level: 1});
   expect(heading.tabIndex).toBe(-1);
@@ -610,7 +597,6 @@ it("opens with exactly these requests", async () => {
       'listRecords ["fam_demo",{"member_id":"mem_self"},{}]',
       'listSupplements ["fam_demo",{"member_id":"mem_self","include_inactive":true},{}]',
       'listSupplements ["fam_demo",{}]',
-      'unitUsage ["fam_demo"]',
     ];
     const changed = "Home's requests changed. If that is intended, edit `expected` in " +
       "web/src/pages/HomePage.test.tsx to match and say why in the pull request.";

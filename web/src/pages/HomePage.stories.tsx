@@ -12,6 +12,8 @@ import {
 import type { CalendarEvent } from "@/lib/types";
 import { signalDailyKey, signalDailyWindow, signalSummaryWindows } from "@/lib/useSignals";
 import { addDaysIso, effectiveTimeZone, today } from "@/lib/utils";
+import { QuickActionsProvider } from "@/components/QuickActions";
+import { ActiveMemberProvider } from "@/providers/ActiveMemberProvider";
 import { HomePage } from "./HomePage";
 
 // Home reads the active unit + signed-in user from context and resolves "me" from the members
@@ -161,27 +163,27 @@ export const SignalsIncomplete: Story = {
   },
 };
 
-// Day one: a brand-new, editable account gets the getting-started panel in the dark band
-// instead of an empty answer and an empty line.
-export const DayOne: Story = {
+// Just set up: the first steps sit under the dark band.
+export const FirstSteps: Story = {
   decorators: [
+    (Story) => <ActiveMemberProvider><QuickActionsProvider><Story /></QuickActionsProvider></ActiveMemberProvider>,
     withApp(
       (qc) => {
         qc.setQueryData(["members", "fam_demo"], [demoMembers[0]]);
         seedSweep(qc);
         seedMine(qc);
-        qc.setQueryData(["records", "fam_demo", "dashboard-probe"], []);
-        qc.setQueryData(["supplements", "fam_demo", "onboarding-probe"], []);
-        qc.setQueryData(["measurements", "fam_demo", "dashboard-probe"], []);
+        qc.setQueryData(["supplements", "fam_demo", "setup-probe"], []);
+        qc.setQueryData(["lab-panels", "fam_demo", "setup-probe"], { items: [], nextCursor: null });
+        qc.setQueryData(["measurements", "fam_demo", "first-steps"], []);
         qc.setQueryData(["documents", "fam_demo", { ungrouped: true }], []);
         qc.setQueryData(["collections", "fam_demo"], []);
       },
-      { user: { ...demoMe, onboarding: {} } },
+      { user: { ...demoMe, goals: ["condition"], onboarding: { welcome: "done", first_steps: "done" } } },
     ),
   ],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(await canvas.findByRole("heading", { name: "Welcome, Jane." })).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Get started" })).toBeVisible();
+    await expect(await canvas.findByRole("heading", { name: "Good first steps" })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: /^Add a medicine/ })).toBeVisible();
   },
 };
