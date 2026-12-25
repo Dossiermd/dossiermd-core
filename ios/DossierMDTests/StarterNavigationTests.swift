@@ -197,12 +197,12 @@ final class StarterNavigationTests: XCTestCase {
     }
 
     @MainActor func testYourDataKeepsImportAndIntegrationEntryPoints() async throws {
-        for destination in ["Import data", "Integrations"] {
+        for (destination, detail) in [("Import data", "Files and exports from other apps"), ("Integrations", "Connected apps and devices")] {
             let h = try await SettingsShellHarness.open(usageCase: "family", hidden: [])
             defer { h.close() }
             try await h.activate("Menu")
             try await h.activate("Your data")
-            try await h.activate(destination)
+            try await h.activate("\(destination), \(detail)")
             try await h.assertHeading(destination)
             h.assertSelectedPerson("member-1")
             XCTAssertTrue(h.recordedMethods.allSatisfy { $0 == "GET" })

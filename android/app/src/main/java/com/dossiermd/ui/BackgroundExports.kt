@@ -197,14 +197,19 @@ fun BackgroundExports(
         }
     }
 
+    var ready by remember(familyId) { mutableStateOf<ReadyExport?>(null) }
+
     fun downloadJob(job: ExportJobOut, trigger: FocusRequester) {
+        ready = null
+        writeError = null
         scope.launch {
             try {
                 auth.run(RecentAuthAction.Job(familyId, job.id), trigger) { token, captured, valid ->
                     val action = captured as RecentAuthAction.Job
-                    downloadZip(context, job.id, GeneratedFileFormat.ZIP, "Export", repo.tokens, valid) {
+                    val file = downloadZip(context, job.id, GeneratedFileFormat.ZIP, repo.tokens, valid) {
                         repo.api.downloadExportJob(action.familyId, action.jobId, token)
                     }
+                    ready = ReadyExport(job.id, file, GeneratedFileFormat.ZIP, "Your ${job.kind} is ready — choose where to save or share it.")
                 }
             } catch (e: RecentAuthCancelled) { writeError = null }
             catch (e: CancellationException) { throw e }
@@ -256,6 +261,7 @@ fun BackgroundExports(
                 onDelete = { deleteJob(job) },
                 onClaim = { claimMemberId = job.suggested_self_member_id },
             )
+            ready?.takeIf { it.id == job.id }?.let { ReadyExportActions(it, "Export") }
         }
     }
     mobileConfirm?.let { p ->

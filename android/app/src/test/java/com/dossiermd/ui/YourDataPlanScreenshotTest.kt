@@ -43,14 +43,16 @@ class YourDataPlanScreenshotTest {
     }
     @Test fun unavailableDarkLarge() = plan("portability-plan-unavailable-phone-dark-large", portabilityUsageStates()[3].copy(plan_summary = null), dark = true, large = true)
     @Test fun retryTablet() = plan("portability-plan-retry-tablet-light", portabilityUsageStates()[0], width = 840, failed = true)
-    private fun data(name: String, width: Int = 390, dark: Boolean = false, large: Boolean = false, contrast: Boolean = false, advanced: Boolean = false) {
+    private fun data(name: String, width: Int = 390, dark: Boolean = false, large: Boolean = false, contrast: Boolean = false, advanced: Boolean = false, protect: Boolean = false) {
         val vm = testViewModel(api.repository())
         compose.renderScreen(widthDp = width, theme = if (dark) ThemeMode.DARK else ThemeMode.LIGHT, fontScale = if (large) 2f else 1f, highContrast = contrast) {
             DataExportScreen(vm, testSession(role = "member", usage = portabilityUsageStates()[0],
                 featureFlags = mapOf("integration_file_import" to true, "support" to true)), onOpenSupport = {})
         }
-        compose.onNodeWithText("Import data").assertIsDisplayed()
+        compose.onNodeWithText("Import data").assertExists()
+        compose.onNodeWithText("Integrations").assertExists()
         compose.onNodeWithText("Download my archive").assertExists()
+        compose.settleFakeApi()
         if (advanced) {
             // ExpandSection prefixes the title with its disclosure arrow.
             val disclosure = compose.onNode(hasText("Advanced — JSON and FHIR", substring = true) and hasClickAction())
@@ -58,14 +60,19 @@ class YourDataPlanScreenshotTest {
             disclosure.assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "Expanded"))
             compose.onNodeWithText("JSON includes people, relationships, medical records and document metadata, without original file bytes.").assertExists()
             compose.onNodeWithText("FHIR includes Patient resources and mapped medical records. It does not include the relationship graph, uploaded-document metadata or original file bytes.").assertExists()
-            // Longer archive copy can scroll the top link out of this advanced capture.
-            compose.onNodeWithText("Import data").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("Integrations").assertIsDisplayed()
         }
+        if (protect) {
+            compose.onNodeWithContentDescription("Protect with a passphrase").performScrollTo().performClick()
+            compose.onNodeWithText("Archive passphrase").performScrollTo().performTextInput("correct horse battery")
+            compose.onNode(hasText("I'll keep the file and its passphrase safe.") and isToggleable()).performScrollTo().performClick()
+            compose.onNodeWithText("Download my archive").performScrollTo().assertIsEnabled()
+        }
+        if (contrast) compose.onNode(hasText("How restoring works", substring = true) and hasClickAction()).performScrollTo().performClick()
         if (contrast) compose.onNodeWithText("Contact support").performScrollTo().assertIsDisplayed()
         compose.capture(name)
     }
     @Test fun dataPhone() = data("portability-data-phone-light")
+    @Test fun dataPhoneDarkProtected() = data("portability-data-phone-dark-protected", dark = true, protect = true)
     @Test fun dataTabletAdvanced() = data("portability-data-tablet-dark", width = 840, dark = true, advanced = true)
     @Test fun dataContrastLarge() = data("portability-data-phone-contrast-large", large = true, contrast = true)
 }

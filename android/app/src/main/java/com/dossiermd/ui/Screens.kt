@@ -133,10 +133,12 @@ import com.dossiermd.ui.design.ListReadLoading
 import com.dossiermd.ui.design.ListReadSkeletonSection
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.WriteError
+import com.dossiermd.ui.theme.ControlShape
 import com.dossiermd.ui.theme.Motion
 import com.dossiermd.ui.theme.ThemeMode
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.successColor
+import com.dossiermd.ui.theme.toneTint
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -1341,9 +1343,7 @@ fun DataExportScreen(vm: MainViewModel, session: Session, onFamilyErased: () -> 
         MembersRefresh.bump()
         vm.reloadSession()
     }
-    ScreenColumn("Your data", eyebrow = "More · Data") {
-        if (canEdit(session)) TextButton(onClick = onOpenImport) { Text("Import data") }
-        TextButton(onClick = onOpenIntegrations) { Text("Integrations") }
+    ScreenColumn("Your data", eyebrow = "More · Data", intro = "Yours to take whenever you want it.") {
         // Download stays available to viewers; importing writes into the unit (and is off by
         // default at launch — DM_ARCHIVE_IMPORT_ENABLED, surfaced on usage).
         DataPortabilityCard(
@@ -1354,22 +1354,23 @@ fun DataExportScreen(vm: MainViewModel, session: Session, onFamilyErased: () -> 
             onImported = {},
             onClaimed = onClaimed,
             recentAuth = recentAuth,
+            onOpenSupport = onOpenSupport.takeIf { session.flag("support") },
+            onOpenImport = onOpenImport,
+            onOpenIntegrations = onOpenIntegrations,
         )
-        SectionCard("Recovery") {
-            MutedText(DataPortabilityCopy.restoreRecovery)
-            MutedText(DataPortabilityCopy.supportWarning)
-            if (session.flag("support")) onOpenSupport?.let { TextButton(onClick = it) { Text("Contact support") } }
-        }
-        var advancedOpen by remember { mutableStateOf(false) }
-        ExpandSection(DataPortabilityCopy.advancedTitle, open = advancedOpen, onOpenChange = { advancedOpen = it }) {
-            MutedText(DataPortabilityCopy.advancedIntro)
-            MutedText(DataPortabilityCopy.json)
-            MutedText(DataPortabilityCopy.fhir)
-            MutedText(DataPortabilityCopy.fhirLimit)
-        }
         // Very large families: prepare the archive/backup on the worker, download when ready.
         SectionCard("Large families") {
             BackgroundExports(vm.repo, session.activeFamilyId, canEdit(session), onClaimed = onClaimed, recentAuth = recentAuth)
+        }
+        SectionCard {
+            ExpandSection(DataPortabilityCopy.advancedTitle, alignStart = true) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MutedText(DataPortabilityCopy.advancedIntro)
+                    MutedText(DataPortabilityCopy.json)
+                    MutedText(DataPortabilityCopy.fhir)
+                    MutedText(DataPortabilityCopy.fhirLimit)
+                }
+            }
         }
         // Gate the delete action, keeping accepted status mounted if adoption changes the role.
         DeleteFamilyCard(
@@ -1429,6 +1430,9 @@ private fun DataPortabilityCard(
     onImported: () -> Unit,
     onClaimed: () -> Unit,
     recentAuth: RecentAuthState? = null,
+    onOpenSupport: (() -> Unit)?,
+    onOpenImport: () -> Unit,
+    onOpenIntegrations: () -> Unit,
 ) {
     val auth = recentAuth ?: rememberRecentAuth(repo, familyId)
     val archiveFocus = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -1436,15 +1440,25 @@ private fun DataPortabilityCard(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
+    // One line per card, so each result shows under the button that made it.
+    var archiveMessage by remember { mutableStateOf<String?>(null) }
+    var backupMessage by remember { mutableStateOf<String?>(null) }
+    var importMessage by remember { mutableStateOf<String?>(null) }
+    var unlockMessage by remember { mutableStateOf<String?>(null) }
+    var archiveReady by remember(familyId) { mutableStateOf<ReadyExport?>(null) }
+    var backupReady by remember(familyId) { mutableStateOf<ReadyExport?>(null) }
     // Gate the export: the archive is the DECRYPTED health data of EVERYONE in this family
     // (including relatives) leaving the encryption boundary. Asked again after a lock, which clears
     // the passphrase: a protected export must not turn into a plain one.
     var exportAck by rememberUntilLock { false }
-    // Optional archive passphrase (Argon2id + AES-256-GCM outer wrapper). Blank = plain ZIP.
+    // Optional archive passphrase (Argon2id + AES-256-GCM outer wrapper). Off = plain ZIP; on with
+    // nothing typed downloads nothing, so a protected export never turns into a plain one.
+    var protect by rememberUntilLock { false }
     var exportPassphrase by rememberUntilLock { "" }
+    var unlockOpen by remember { mutableStateOf(false) }
     var importPassphrase by rememberUntilLock { "" }
     val passTooShort = archivePassphraseTooShort(exportPassphrase)
+    val canDownload = !busy && exportAck && (!protect || (exportPassphrase.isNotEmpty() && !passTooShort))
     // The picked archive's bytes, kept so "Import anyway" can retry the SAME file with
     // force=true once the duplicate-import prompt is confirmed.
     var pendingBytes by remember { mutableStateOf<ByteArray?>(null) }
@@ -1468,7 +1482,7 @@ private fun DataPortabilityCard(
 
     suspend fun runImport(bytes: ByteArray, force: Boolean) {
         busy = true
-        message = "Importing…"
+        importMessage = "Importing…"
         val r = runCatching {
             val part = okhttp3.MultipartBody.Part.createFormData(
                 "file",
@@ -1481,7 +1495,7 @@ private fun DataPortabilityCard(
         r.onSuccess { c ->
             pendingBytes = null
             onImported()
-            message = "Imported ${c.counts["members"] ?: 0} people, ${c.counts["records"] ?: 0} " +
+            importMessage = "Imported ${c.counts["members"] ?: 0} people, ${c.counts["records"] ?: 0} " +
                 "records, ${c.counts["measurements"] ?: 0} measurements, " +
                 "${c.counts["documents"] ?: 0} documents." +
                 importLeftOut(c.counts)?.let { " $it" }.orEmpty()
@@ -1500,7 +1514,7 @@ private fun DataPortabilityCard(
                 // through to the raw HTTP error instead of the friendly line. Match on the
                 // response detail the same way.
                 val detail = http?.let { httpDetail(it) } ?: e.message ?: ""
-                message = when {
+                importMessage = when {
                     "archive_passphrase_required" in detail ->
                         "This archive is passphrase-protected — enter its passphrase and import again."
                     "archive_passphrase_incorrect" in detail -> "That passphrase didn't match the archive."
@@ -1517,7 +1531,7 @@ private fun DataPortabilityCard(
         afterUnlock { uri ->
         if (uri == null) return@afterUnlock
         busy = true
-        message = "Importing…"
+        importMessage = "Importing…"
         scope.launch {
             // `openInputStream` throws for a cloud-provider entry whose fetch fails, a file moved
             // since the picker listed it, or a revoked grant — and a `rememberCoroutineScope`
@@ -1533,7 +1547,7 @@ private fun DataPortabilityCard(
                 throw cancelled
             } catch (_: Exception) {
                 busy = false
-                message = "Couldn't read that file. It may have moved or the app may have lost " +
+                importMessage = "Couldn't read that file. It may have moved or the app may have lost " +
                     "permission to open it. Nothing was imported — pick it again."
                 return@launch
             }
@@ -1542,7 +1556,7 @@ private fun DataPortabilityCard(
             if (shouldConfirmLargeTransfer(size, wifiOnly, isMetered(context))) {
                 // Reading the file off the device cost nothing — the upload is what spends data.
                 busy = false
-                message = null
+                importMessage = null
                 mobileConfirm = PendingTransfer(size, "upload") {
                     scope.launch { runImport(bytes, force = false) }
                 }
@@ -1553,63 +1567,155 @@ private fun DataPortabilityCard(
     })
 
     SectionCard("Portable archive") {
-        MutedText(
-            "A browsable copy you own — structured data, raw files, photos, and a " +
-                "built-in offline viewer: open it in any browser to see the included record, " +
-                "charts and history with no internet. For backup, GDPR " +
-                "portability, and longevity. " +
-                "Archive contents depend on your current access. Health-history questionnaires and private journals are included only when you can access them.",
-        )
-        ToggleRow(
-            "I understand this exports everyone's decrypted health data, including relatives, " +
-                "leaving the app's encryption — and I'll store it securely.",
-            exportAck,
-        ) { exportAck = it }
-        OutlinedTextField(
-            value = exportPassphrase,
-            onValueChange = { exportPassphrase = it },
-            label = { Text("Protect with a passphrase (optional)") },
-            supportingText = {
-                Text(
-                    if (passTooShort) "At least 8 characters." else
-                        DataPortabilityCopy.passphrase,
-                )
-            },
-            isError = passTooShort,
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedButton(
-            enabled = !busy && exportAck && !passTooShort,
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(DataPortabilityCopy.archiveTitle, style = MaterialTheme.typography.titleMedium)
+            MutedText(DataPortabilityCopy.archiveIntro)
+        }
+        ExpandSection(DataPortabilityCopy.includedTitle, alignStart = true) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MutedText(DataPortabilityCopy.includedViewer)
+                MutedText(DataPortabilityCopy.includedData)
+                MutedText(DataPortabilityCopy.includedFiles)
+                MutedText(DataPortabilityCopy.includedAccess)
+            }
+        }
+        ToggleRow("Protect with a passphrase", protect) { on ->
+            protect = on
+            unlockOpen = on
+            // Agreeing to keep a protected file safe is not agreeing to a readable one.
+            if (!on) {
+                exportPassphrase = ""
+                exportAck = false
+            }
+        }
+        if (protect) {
+            // Shown as typed: a mistyped passphrase could never be recovered.
+            OutlinedTextField(
+                value = exportPassphrase,
+                onValueChange = { exportPassphrase = it },
+                label = { Text("Archive passphrase") },
+                supportingText = {
+                    Text(if (passTooShort) "At least 8 characters." else DataPortabilityCopy.passphrase)
+                },
+                isError = passTooShort,
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        ExportConsent(protect, exportAck) { exportAck = it }
+        Button(
+            enabled = canDownload,
             onClick = {
-                val capturedPassphrase = exportPassphrase.ifEmpty { null }
+                val capturedPassphrase = if (protect) exportPassphrase else null
                 val exportFileId = java.util.UUID.randomUUID().toString()
                 confirmOrRun(null, "download") {
                     busy = true
-                    message = "Building archive…"
+                    archiveReady = null
+                    archiveMessage = "Building archive…"
                     scope.launch {
                         val r = runCatching {
                             auth.run(RecentAuthAction.Archive(familyId, capturedPassphrase), archiveFocus) { token, captured, valid ->
                                 val action = captured as RecentAuthAction.Archive
-                                downloadZip(context, exportFileId, if (action.passphrase != null) GeneratedFileFormat.ENC else GeneratedFileFormat.ZIP, "Save or share archive", repo.tokens, valid) {
+                                val format = if (action.passphrase != null) GeneratedFileFormat.ENC else GeneratedFileFormat.ZIP
+                                val file = downloadZip(context, exportFileId, format, repo.tokens, valid) {
                                     repo.api.downloadArchive(action.familyId, action.passphrase?.let(::archivePassphraseHeader), token, action.memberIds)
                                 }
+                                ReadyExport(exportFileId, file, format, DataPortabilityCopy.archiveReady(action.passphrase != null))
                             }
                         }
                         busy = false
-                        message = r.fold(
-                            onSuccess = { DataPortabilityCopy.archiveReady(capturedPassphrase != null) },
+                        archiveReady = r.getOrNull()
+                        archiveMessage = r.exceptionOrNull()?.let {
                             // Carry through the friendly rate-limit message; else a generic one.
-                            onFailure = { if (it is RecentAuthCancelled) RECENT_AUTH_ACTION_CANCELLED else it.message?.takeIf { m -> m.startsWith("You can export") || m == RECENT_AUTH_UNAVAILABLE } ?: friendlyWriteError(it, "Could not build the archive.") },
-                        )
+                            if (it is RecentAuthCancelled) RECENT_AUTH_ACTION_CANCELLED else it.message?.takeIf { m -> m.startsWith("You can export") || m == RECENT_AUTH_UNAVAILABLE } ?: friendlyWriteError(it, "Could not build the archive.")
+                        }
                     }
                 }
             },
-            modifier = Modifier.fillMaxWidth().recentAuthTrigger(auth, archiveFocus, !busy && exportAck && !passTooShort),
+            modifier = Modifier.fillMaxWidth().recentAuthTrigger(auth, archiveFocus, canDownload),
         ) { Text(DataPortabilityCopy.archiveAction) }
-        // Import writes into the unit — download stays available to viewers. Off by default at
-        // launch (DM_ARCHIVE_IMPORT_ENABLED); shown only when the instance enables it.
-        if (editable && archiveImportEnabled) {
+        when {
+            busy -> Unit
+            !exportAck -> MutedText("Tick the box above to download.")
+            protect && exportPassphrase.isEmpty() -> MutedText("Enter a passphrase above to download.")
+        }
+        archiveMessage?.let { ExportStatus(it) }
+        archiveReady?.let { ReadyExportActions(it, "Share archive") }
+        ExpandSection(DataPortabilityCopy.unlockTitle, open = unlockOpen, onOpenChange = { unlockOpen = it }, alignStart = true) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MutedText(DataPortabilityCopy.offline)
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            unlockMessage = try {
+                                shareUnlockPage(context)
+                                null
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                "Could not save the unlock page."
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(DataPortabilityCopy.unlockAction) }
+                unlockMessage?.let { ExportStatus(it) }
+            }
+        }
+    }
+
+    SectionCard("Encrypted backup") {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(DataPortabilityCopy.backupTitle, style = MaterialTheme.typography.titleMedium)
+            MutedText(DataPortabilityCopy.recovery)
+        }
+        OutlinedButton(
+            enabled = !busy,
+            onClick = {
+                confirmOrRun(null, "download") {
+                    busy = true
+                    backupReady = null
+                    backupMessage = "Building backup…"
+                    val backupFileId = java.util.UUID.randomUUID().toString()
+                    scope.launch {
+                        val r = runCatching {
+                            auth.run(RecentAuthAction.Backup(familyId), backupFocus) { token, captured, valid ->
+                                val file = downloadZip(context, backupFileId, GeneratedFileFormat.ZIP, repo.tokens, valid) {
+                                    repo.api.downloadBackup(captured.familyId, token)
+                                }
+                                ReadyExport(backupFileId, file, GeneratedFileFormat.ZIP, "Encrypted backup ready — choose where to save it.")
+                            }
+                        }
+                        busy = false
+                        backupReady = r.getOrNull()
+                        backupMessage = r.exceptionOrNull()?.let {
+                            if (it is RecentAuthCancelled) RECENT_AUTH_ACTION_CANCELLED else it.message?.takeIf { m -> m.startsWith("You can export") || m == RECENT_AUTH_UNAVAILABLE } ?: "Could not build the backup."
+                        }
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth().recentAuthTrigger(auth, backupFocus, !busy),
+        ) { Text(DataPortabilityCopy.backupAction) }
+        backupMessage?.let { ExportStatus(it) }
+        backupReady?.let { ReadyExportActions(it, "Share backup") }
+        ExpandSection(DataPortabilityCopy.restoreTitle, alignStart = true) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MutedText(DataPortabilityCopy.restoreRecovery)
+                MutedText(DataPortabilityCopy.supportWarning)
+                onOpenSupport?.let { OutlinedButton(onClick = it, modifier = Modifier.fillMaxWidth()) { Text("Contact support") } }
+            }
+        }
+    }
+
+    IndexGroupCard("Bring data in") {
+        if (editable) HubRow("Import data", "Files and exports from other apps", onClick = onOpenImport)
+        HubRow("Integrations", "Connected apps and devices", onClick = onOpenIntegrations)
+    }
+
+    // Import writes into the unit — download stays available to viewers. Off by default at
+    // launch (DM_ARCHIVE_IMPORT_ENABLED); shown only when the instance enables it.
+    if (editable && archiveImportEnabled) {
+        SectionCard("Import an archive") {
             OutlinedTextField(
                 value = importPassphrase,
                 onValueChange = { importPassphrase = it },
@@ -1622,55 +1728,8 @@ private fun DataPortabilityCard(
                 onClick = { importPicker.launch("*/*") },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Import archive (.zip or .enc)") }
+            importMessage?.let { ExportStatus(it) }
         }
-        message?.let { MutedText(it) }
-    }
-
-    MutedText(DataPortabilityCopy.offline)
-    OutlinedButton(
-        onClick = {
-            scope.launch {
-                message = try {
-                    shareUnlockPage(context)
-                    null
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    "Could not save the unlock page."
-                }
-            }
-        },
-        modifier = Modifier.fillMaxWidth(),
-    ) { Text(DataPortabilityCopy.unlockAction) }
-    SectionCard("Encrypted backup") {
-        MutedText(
-            DataPortabilityCopy.recovery,
-        )
-        OutlinedButton(
-            enabled = !busy,
-            onClick = {
-                confirmOrRun(null, "download") {
-                    busy = true
-                    message = "Building backup…"
-                    val backupFileId = java.util.UUID.randomUUID().toString()
-                    scope.launch {
-                        val r = runCatching {
-                            auth.run(RecentAuthAction.Backup(familyId), backupFocus) { token, captured, valid ->
-                                downloadZip(context, backupFileId, GeneratedFileFormat.ZIP, "Save or share backup", repo.tokens, valid) {
-                                    repo.api.downloadBackup(captured.familyId, token)
-                                }
-                            }
-                        }
-                        busy = false
-                        message = r.fold(
-                            onSuccess = { "Encrypted backup ready — choose where to save it." },
-                            onFailure = { if (it is RecentAuthCancelled) RECENT_AUTH_ACTION_CANCELLED else it.message?.takeIf { m -> m.startsWith("You can export") || m == RECENT_AUTH_UNAVAILABLE } ?: "Could not build the backup." },
-                        )
-                    }
-                }
-            },
-            modifier = Modifier.fillMaxWidth().recentAuthTrigger(auth, backupFocus, !busy),
-        ) { Text(DataPortabilityCopy.backupAction) }
     }
 
     if (duplicateImportOpen) {
@@ -1711,17 +1770,42 @@ private fun DataPortabilityCard(
     }
 }
 
-/** Fetch a ZIP (portable archive or encrypted backup), write it to cache, and hand it to
- *  the system share/save sheet (the same pattern Documents.kt uses for decrypted files). */
+/** The deliberate step before readable health data leaves the app. [protected] changes what is agreed to. */
+@Composable
+private fun ExportConsent(protected: Boolean, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(ControlShape)
+            .background(toneTint(if (checked) Tone.TEAL else Tone.OCHRE))
+            .toggleable(value = checked, role = androidx.compose.ui.semantics.Role.Checkbox, onValueChange = onChange)
+            .padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        androidx.compose.material3.Checkbox(checked = checked, onCheckedChange = null)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                if (protected) DataPortabilityCopy.protectedAck else DataPortabilityCopy.plainAck,
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                if (protected) DataPortabilityCopy.protectedAckDetail else DataPortabilityCopy.plainAckDetail,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+            )
+        }
+    }
+}
+
+/** Fetch a ZIP (portable archive or encrypted backup) into the cache. [ReadyExportActions] saves or
+ *  shares the returned file. */
 internal suspend fun downloadZip(
     context: android.content.Context,
     fileId: String,
     format: GeneratedFileFormat,
-    shareTitle: String,
     tokens: com.dossiermd.data.TokenStore,
     ownerValid: () -> Boolean,
     fetch: suspend () -> retrofit2.Response<okhttp3.ResponseBody>,
-) {
+): java.io.File {
     val generation = LocalPhi.generation
     val sessionGeneration = tokens.sessionOwnerGeneration()
     var temp: java.io.File? = null
@@ -1754,14 +1838,10 @@ internal suspend fun downloadZip(
             if (!LocalPhi.withGeneration(generation) {
                 if (!prepared.first.renameTo(prepared.second)) error("Could not save download")
                 published = prepared.second
-                val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", prepared.second)
-                val share = Intent(Intent.ACTION_SEND).apply {
-                    type = generatedFileSafety(format).contentType; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                context.startActivity(Intent.createChooser(share, shareTitle))
             }) throw RecentAuthCancelled()
         }
         if (!admitted) throw RecentAuthCancelled()
+        return prepared.second
     } catch (e: Exception) {
         published?.delete()
         if (e is retrofit2.HttpException && e.code() == 429) error("You can export up to 6 times per hour — try again shortly.")
