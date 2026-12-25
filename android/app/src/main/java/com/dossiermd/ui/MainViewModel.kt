@@ -2107,6 +2107,7 @@ class MainViewModel(
                     // real account: the decoy must not open it.
                     PendingNav.route = null
                     PendingAdd.target = null
+                    WelcomeWizard.close()
                     PendingOAuth.clear()
                     locked = false
                     pinError = null

@@ -82,7 +82,6 @@ fun SettingsScreen(
     onOpenUsers: () -> Unit = {},
     onOpenHelp: () -> Unit = {},
     onOpenInbox: (() -> Unit)? = null,
-    onReplaySetup: () -> Unit = {},
     /** Opened immediately — see [settingsPanelForArg]. */
     initialPanel: String? = null,
     onNavigate: (String) -> Unit = {},
@@ -130,7 +129,7 @@ fun SettingsScreen(
             onOpenSecurity = onOpenSecurity, onOpenApiKeys = onOpenApiKeys, onOpenAiAssistants = onOpenAiAssistants, onOpenData = onOpenData,
             onOpenImport = onOpenImport, onOpenPlanUsage = onOpenPlanUsage, onOpenSupport = onOpenSupport,
             onOpenUsers = onOpenUsers, onOpenHelp = onOpenHelp, onOpenInbox = onOpenInbox,
-            onReplaySetup = onReplaySetup, onSignOut = signOut)
+            onSignOut = signOut)
     }
     SettingsDraftPrompt(guard)
 }
@@ -172,7 +171,6 @@ private fun SettingsDetail(
     onOpenUsers: () -> Unit,
     onOpenHelp: () -> Unit,
     onOpenInbox: (() -> Unit)?,
-    onReplaySetup: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     val repo = vm.repo
@@ -331,7 +329,7 @@ private fun SettingsDetail(
                     }
                 }
             }
-            if (canEdit(session)) TextButton(onClick = { WelcomeWizard.forceOpen = true; onReplaySetup() }) { Text("Replay setup") }
+            if (canEdit(session)) TextButton(onClick = { WelcomeWizard.open(session.me) }) { Text("Replay setup") }
         }
         if (panel == "notifications") {
             if (canEdit(session)) EmailInSettings(repo, session, onOpenHelp, onOpenInbox = onOpenInbox, focusOnOpen = focusEmailIn)

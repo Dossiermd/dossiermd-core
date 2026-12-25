@@ -44,6 +44,9 @@ fun ChoicePill(
     enabled: Boolean = true,
 ) {
     val highContrast = LocalHighContrast.current
+    val scheme = MaterialTheme.colorScheme
+    // The tones are the app's own colours, too dark to read on the green cover.
+    val onCover = LocalOnCover.current
     Box(
         modifier
             .selectable(selected = selected, onClick = onClick, enabled = enabled, role = role)
@@ -55,7 +58,7 @@ fun ChoicePill(
             Modifier
                 .alpha(if (enabled) 1f else 0.38f)
                 .clip(PillShape)
-                .background(if (selected) toneTint(tone) else MaterialTheme.colorScheme.surfaceVariant)
+                .background(if (!selected) scheme.surfaceVariant else if (onCover) scheme.primary else toneTint(tone))
                 .let {
                     if (selected && highContrast) {
                         it.border(1.dp, MaterialTheme.colorScheme.outline, PillShape)
@@ -69,7 +72,7 @@ fun ChoicePill(
                 text,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (selected) toneColor(tone) else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (!selected) scheme.onSurfaceVariant else if (onCover) scheme.onPrimary else toneColor(tone),
             )
         }
     }

@@ -49,7 +49,7 @@ class LeaveFamilyHostTest {
         previousEnvironment = ApiEnvironment.current
         ApiEnvironment.set(ApiEnv.PROD_EU)
         OfflineState.markOnline(); ActivePerson.memberId = "mem-1"
-        PendingNav.route = null; PendingAdd.target = null; WelcomeWizard.forceOpen = false
+        PendingNav.route = null; PendingAdd.target = null; WelcomeWizard.close()
         api = FakeApi().on(preview, """{"erase":[],"shared":[$family]}""")
             .on("auth/2fa/status", """{"enabled":false}""")
             .on("families/$FAMILY_ID/usage", "{}")
@@ -61,7 +61,7 @@ class LeaveFamilyHostTest {
     @After fun teardown() {
         if (::repo.isInitialized) compose.clearSessionStore(repo.tokens)
         api.stop(); ActivePerson.memberId = null; PendingNav.route = null; PendingAdd.target = null
-        WelcomeWizard.forceOpen = false; OfflineState.markOnline()
+        WelcomeWizard.close(); OfflineState.markOnline()
         ApiEnvironment.set(previousEnvironment)
         val context = RuntimeEnvironment.getApplication()
         File(context.cacheDir, "exports").deleteRecursively()

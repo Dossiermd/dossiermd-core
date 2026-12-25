@@ -431,19 +431,6 @@ class CaptureRedesignTest {
         compose.awaitText(CAPTURE_UNAVAILABLE)
         compose.onNodeWithText("Save reading").assertIsEnabled()
     }
-    @Test fun onboardingFailedProfileDoesNotAdvance() {
-        api.on("$base/members/mem-1", "{}", 503)
-        val repo = api.repository(); val vm = testViewModel(repo)
-        val session = testSession(onboarding=emptyMap()).let { it.copy(me=it.me.copy(disclaimer_acknowledged_at="2026-09-08T08:00:00Z")) }
-        val member = MemberDto("mem-1", "Maya Wilson", is_self=true)
-        compose.renderScreen { GettingStartedCard(vm, session, true, listOf(member), emptyList(), emptyList(), emptyList()) }
-        compose.onNodeWithText("Birth year").performTextInput("1985")
-        compose.onNodeWithText("Save").performScrollTo().performClick()
-        compose.awaitText("Couldn't save. Your fields are unchanged.")
-        compose.onNodeWithText("Complete your profile").assertExists()
-        compose.onNodeWithText("1985").assertExists()
-        compose.capture("onboarding-profile-failure")
-    }
     @Test fun recoveryAllActualWordsLight() {
         compose.renderScreen { RecoveryPhraseCard((1..24).joinToString(" ") { "word$it" }) }
         compose.onNodeWithText("word24").assertExists()

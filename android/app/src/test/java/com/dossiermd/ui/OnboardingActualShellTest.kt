@@ -1,6 +1,10 @@
 package com.dossiermd.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.AppGson
 import com.dossiermd.data.Me
@@ -26,10 +30,11 @@ class OnboardingActualShellTest {
     private fun json(body: String, code: Int = 200) = MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json").setBody(body)
 
     @Before fun setup() {
-        ActivePerson.memberId = null; PendingAdd.target = null; PendingNav.route = null
+        WelcomeWizard.close(); ActivePerson.memberId = null; PendingAdd.target = null; PendingNav.route = null
         OfflineState.markOnline()
         api = FakeApi().on("$base/members", """[{"id":"mem-1","display_name":"Robert","is_self":true}]""")
             .on("$base/notifications", "[]").on("$base/usage", "{}")
+            .on("$base/sleep-entries", "[]").on("$base/nutrition-goal", """{"member_id":"mem-1"}""").on("$base/cycle-preference", """{"member_id":"mem-1"}""")
             .on("$base/supplement-catalog", "[]").on("$base/lab-catalog", """{"analytes":[]}""")
             .onMethodResponse("me", "GET") { json(AppGson.toJson(me)) }
             .onMethodResponse("me", "PATCH") { request ->
@@ -43,86 +48,175 @@ class OnboardingActualShellTest {
                 val saved = """{"id":"mem-1","display_name":"Robert","is_self":true,"birth_year":1990,"sex":"male"}"""
                 api.on("$base/members", "[$saved]"); json(saved)
             }
-            .onMethod("$base/members", "POST", """{"id":"mem-2","display_name":"Anna"}""", 201)
-            .onMethod("$base/records", "POST", """{"id":"r1","member_id":"mem-1","record_type":"condition","title":"Asthma"}""", 201)
     }
-    @After fun teardown() { api.stop(); ActivePerson.memberId = null; OfflineState.markOnline() }
+    @After fun teardown() { api.stop(); WelcomeWizard.close(); ActivePerson.memberId = null; OfflineState.markOnline() }
 
-    private fun show(): MainViewModel {
-        val vm = compose.loggedInTestViewModel(api.repository(), testSession(onboarding = emptyMap()).copy(me = me))
-        compose.renderScreen { (vm.auth as? AuthState.LoggedIn)?.let { MainShell(vm, it, foregroundServices = false) } }
+    private fun show(featureFlags: Map<String, Boolean> = TEST_FEATURE_FLAGS): MainViewModel {
+        val vm = compose.loggedInTestViewModel(api.repository(), testSession(onboarding = emptyMap(), featureFlags = featureFlags).copy(me = me))
+        compose.renderScreen { AppRootContent(vm, foregroundServices = false) }
         return vm
     }
-    private fun chooseUnits() {
-        compose.awaitText("Measurement units")
-        tap("Metric (kg, cm, °C)"); tap("Get started")
-        compose.awaitText("Complete your profile")
+    private fun tap(text: String) = compose.onNode(hasText(text) and hasClickAction()).performClick()
+    private fun row(text: String) = compose.onNode(hasText(text) and hasClickAction()).performScrollTo()
+    private fun patches(path: String) = api.requestBodies.filter { it.first == "PATCH" && it.second == path }.map { it.third }
+    private fun neverAsked() = repeat(20) {
+        compose.waitForIdle()
+        compose.onNodeWithText(UNITS_QUESTION).assertDoesNotExist()
+        Thread.sleep(50)
     }
-    private fun tap(text: String) = compose.onNode(hasText(text) and hasClickAction()).performScrollTo().performClick()
 
-    @Test fun aWholeRunEndsOnTodayWithoutACrash() {
+    @Test fun threeQuestionsThenTodayWithTheStepsThatFit() {
         show()
-        chooseUnits()
-        compose.onNodeWithText("Birth year").performScrollTo().performTextInput("1990")
-        tap("Male"); tap("Save")
-        compose.awaitText("Their name")
-        compose.onNodeWithText("Their name").performScrollTo().performTextInput("Anna")
-        tap("Mother"); tap("Save")
-        compose.awaitText("What is it? (e.g. Asthma)")
-        compose.onNodeWithText("What is it? (e.g. Asthma)").performScrollTo().performTextInput("Asthma")
-        tap("Save")
-        compose.awaitText("Log a measurement")
-        tap("Skip step"); compose.awaitText("Upload a document")
-        tap("Skip step"); compose.awaitText(GOAL_GATE_TITLE)
-        for (goal in listOf("Manage a condition", "Track my family", "Store documents", "Track everyday health"))
-            compose.onNodeWithText(goal).performScrollTo().performClick()
-        tap("Next")
-        for (step in listOf("Add a medication", "Add a lab result", "Add your close relatives", "Invite someone to join", "Upload more documents")) {
-            compose.awaitText(step); compose.settleFakeApi(); tap("Skip step")
-        }
-        compose.settleFakeApi()
-        while (compose.onAllNodesWithText("Skip step").fetchSemanticsNodes().isNotEmpty()) { compose.settleFakeApi(); tap("Skip step") }
-        compose.awaitText("You're all set")
-        tap("Finish")
-        compose.waitUntilShowing(10_000) { me.onboarding["welcome"] == "done" }
-        compose.settleFakeApi()
-        compose.onNodeWithText("Welcome to DossierMD").assertDoesNotExist()
+        compose.awaitText(UNITS_QUESTION)
+        compose.onNodeWithText("Continue").assertIsNotEnabled()
+        tap("Metric"); compose.capture("setup-1-units"); tap("Continue")
+        compose.awaitText("About you")
+        compose.onNodeWithText("Birth year").performTextInput("1990")
+        tap("Male"); compose.capture("setup-2-about-you"); tap("Continue")
+        compose.awaitText("What brings you here?")
+        tap("Manage a condition"); tap("Store documents"); compose.capture("setup-3-goals"); tap("Open DossierMD")
+        compose.awaitText("Good first steps")
+        compose.onNodeWithText("0 of 4 done").assertExists()
+        for (step in listOf("Add a medicine", "Add a lab result", "Upload a document", "Log a reading")) row(step).assertExists()
+        // The card alone: the page around it shows today's date.
+        compose.captureTagged("first-steps", "setup-4-first-steps")
+        Assert.assertEquals(listOf("condition", "documents"), me.goals)
+        Assert.assertEquals(mapOf(FIRST_STEPS_KEY to "done", "welcome" to "done"), me.onboarding)
+        val profile = patches("$base/members/mem-1").single()
+        Assert.assertTrue(profile, profile.contains("\"birth_year\":1990") && profile.contains("\"sex\":\"male\""))
     }
 
-    @Test fun savingInEveryStepEndsOnTodayWithoutACrash() {
-        api.onMethod("$base/measurements", "POST", """{"id":"w1","member_id":"mem-1","metric_type":"weight","value":72.0,"unit":"kg","measured_at":"2026-09-07T10:00:00Z"}""", 201)
-            .onMethod("$base/supplements", "POST", """{"id":"med-1","member_id":"mem-1","kind":"medication","name":"Tonic"}""", 201)
-            .onMethod("$base/lab-panels", "POST", """{"id":"l1","member_id":"mem-1","panel_type":"custom","panel_name":"HbA1c","collected_on":"2026-09-07","results":[]}""", 201)
-            .on("$base/nutrition-goal", """{"member_id":"mem-1"}""").on("$base/workout-goal", """{"member_id":"mem-1"}""")
-            .on("$base/sleep-target", "{}")
-        val vm = compose.loggedInTestViewModel(api.repository(), testSession(onboarding = emptyMap(), featureFlags = TEST_FEATURE_FLAGS + ("email_in" to true)).copy(me = me))
-        compose.renderScreen { AppRootContent(vm, foregroundServices = false) }
-        fun field(label: String, text: String) = compose.onNode(hasSetTextAction() and hasText(label, substring = true)).performScrollTo().performTextInput(text)
-        fun at(step: String) { compose.awaitText(step); compose.settleFakeApi() }
-        chooseUnits(); field("Birth year", "1990"); tap("Male"); tap("Save")
-        at("Add a family member"); field("Their name", "Anna"); tap("Mother"); tap("Save")
-        at("What is it? (e.g. Asthma)"); field("What is it?", "Asthma"); tap("Save")
-        at("Log a measurement"); field("Value", "72"); tap("Save")
-        at("Upload a document"); tap("Skip step"); at(GOAL_GATE_TITLE)
-        for (goal in listOf("Manage a condition", "Track my family", "Store documents", "Track everyday health"))
-            compose.onNodeWithText(goal).performScrollTo().performClick()
-        tap("Next")
-        at("Add a medication"); field("Medication", "Tonic"); tap("Add medication")
-        at("Add a lab result"); field("Test name", "HbA1c"); field("Result", "6,2"); tap("Save result")
-        at("Add your close relatives"); field("Their name", "Ben"); tap("Brother"); tap("Save"); compose.awaitText("Add another"); tap("Done")
-        at("Invite someone to join"); tap("Skip step")
-        at("Upload more documents"); tap("Skip step")
-        compose.settleFakeApi()
-        if (compose.onAllNodes(hasText("Set up your email-in address")).fetchSemanticsNodes().isNotEmpty()) tap("Skip step")
-        at("Connect a device"); tap("Skip step")
-        at("Set your targets"); field("Daily steps", "8000"); tap("Save")
-        compose.settleFakeApi()
-        if (compose.onAllNodes(hasText("Set your targets")).fetchSemanticsNodes().isNotEmpty()) { tap("Skip step"); compose.waitForIdle()
-            if (compose.onAllNodes(hasText(DISCARD_TITLE)).fetchSemanticsNodes().isNotEmpty()) compose.onNodeWithText(DISCARD_CONFIRM).performClick() }
-        at("You're all set"); tap("Finish")
-        compose.waitUntilShowing(10_000) { me.onboarding["welcome"] == "done" }
-        compose.settleFakeApi()
-        compose.onNodeWithText("Welcome to DossierMD").assertDoesNotExist()
+    @Test fun onlyTheUnitsAreRequired() {
+        show()
+        compose.awaitText(UNITS_QUESTION)
+        compose.onNodeWithContentDescription("Back").assertDoesNotExist()
+        compose.onNodeWithText("Sign out").assertExists()
+        tap("Imperial"); tap("Continue")
+        compose.awaitText("About you"); tap("Skip")
+        compose.awaitText("What brings you here?"); tap("Open DossierMD")
+        compose.awaitText("Good first steps")
+        Assert.assertEquals("imperial", me.unit_system)
+        Assert.assertTrue(patches("$base/members/mem-1").isEmpty())
+    }
+
+    @Test fun aFailedSaveStaysOnItsPageAndKeepsTheAnswers() {
+        show()
+        compose.awaitText(UNITS_QUESTION); tap("Metric"); tap("Continue")
+        compose.awaitText("About you")
+        api.onMethodResponse("$base/members/mem-1", "PATCH") { json("{}", 503) }
+        compose.onNodeWithText("Birth year").performTextInput("1985"); tap("Continue")
+        compose.awaitText("Couldn't save. Try again, or skip this for now.")
+        compose.onNodeWithText("1985").assertExists()
+        tap("Skip"); compose.awaitText("What brings you here?")
+        api.onMethodResponse("me", "PATCH") { json("{}", 503) }; tap("Store documents"); tap("Open DossierMD")
+        compose.awaitText("Couldn't save your choices.")
+        compose.onNodeWithText("Store documents").assertIsOn()
+        tap("Open without saving")
+        compose.awaitText("Good first steps")
+    }
+
+    @Test fun aFirstStepOpensTheAppsOwnForm() {
+        me = me.copy(unit_system = "metric", goals = listOf("condition"), onboarding = mapOf("welcome" to "done", FIRST_STEPS_KEY to "done"))
+        show()
+        compose.awaitText("Good first steps"); row("Add a lab result").performClick()
+        compose.awaitText("Add lab panel"); compose.settleFakeApi()
+        compose.waitUntilShowing(10_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun whatTheAccountHoldsLeavesTheListAndHidingItLasts() {
+        me = me.copy(unit_system = "metric", goals = listOf("condition"), onboarding = mapOf("welcome" to "done", FIRST_STEPS_KEY to "done"))
+        api.on("$base/documents", """[{"id":"d1","member_id":"mem-1","filename":"letter.pdf","content_type":"application/pdf","document_type":"other","size_bytes":15,"linked_record_ids":[],"tags":[]}]""")
+        show()
+        compose.awaitText("1 of 4 done")
+        compose.onNodeWithText("Upload a document").assertDoesNotExist()
+        row("Hide this list").performClick()
+        compose.waitUntilShowing(10_000) { me.onboarding[FIRST_STEPS_KEY] == "skipped" }
+        compose.waitUntilShowing(10_000) { compose.onAllNodesWithText("Good first steps").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test fun anAccountThatHasItsUnitsIsNeverSetUpAgain() {
+        me = me.copy(unit_system = "metric")
+        show(); compose.settleFakeApi(); neverAsked()
+        compose.onNodeWithText("Good first steps").assertDoesNotExist()
+    }
+
+    @Test fun setupOpenedAgainShowsWhatIsStoredAndBackLeavesIt() {
+        me = me.copy(unit_system = "imperial", goals = listOf("documents"), onboarding = mapOf("welcome" to "done"))
+        show(); compose.settleFakeApi()
+        compose.runOnIdle { WelcomeWizard.open(me) }
+        compose.awaitText(UNITS_QUESTION)
+        compose.onNodeWithText("Imperial").assertIsSelected()
+        compose.onNodeWithText("Sign out").assertDoesNotExist()
+        tap("Continue"); compose.awaitText("About you")
+        // The same units again leave a temperature unit chosen in Settings alone.
+        Assert.assertFalse(patches("me").single(), patches("me").single().contains("temperature_unit"))
+        tap("Skip")
+        compose.awaitText("What brings you here?")
+        compose.onNodeWithText("Store documents").assertIsOn()
+        repeat(3) { compose.onNodeWithContentDescription("Back").performClick(); compose.waitForIdle() }
+        compose.onNodeWithText(UNITS_QUESTION).assertDoesNotExist()
+        Assert.assertEquals("done", me.onboarding["welcome"])
+    }
+
+    @Test fun goingBackShowsTheSavedYearAndAClearedOneIsSentAsNull() {
+        me = me.copy(unit_system = "metric")
+        show(); compose.settleFakeApi()
+        compose.runOnIdle { WelcomeWizard.open(me) }
+        compose.awaitText(UNITS_QUESTION); tap("Continue"); compose.awaitText("About you")
+        compose.onNodeWithText("Birth year").performTextInput("1990"); tap("Continue")
+        compose.awaitText("What brings you here?"); compose.onNodeWithContentDescription("Back").performClick()
+        compose.awaitText("1990")
+        compose.onNodeWithText("1990").performTextClearance(); tap("Continue")
+        compose.awaitText("What brings you here?")
+        val sent = patches("$base/members/mem-1").last()
+        Assert.assertTrue(sent, sent.contains("\"birth_year\":null"))
+    }
+
+    @Test fun aFullDateOfBirthIsNotAskedForAgain() {
+        me = me.copy(unit_system = "metric")
+        api.on("$base/members", """[{"id":"mem-1","display_name":"Robert","is_self":true,"birth_date":"1980-05-01","birth_year":1980}]""")
+        show(); compose.settleFakeApi()
+        compose.runOnIdle { WelcomeWizard.open(me) }
+        compose.awaitText(UNITS_QUESTION); tap("Continue"); compose.awaitText("About you"); compose.settleFakeApi()
+        compose.onNodeWithText("Birth year").assertDoesNotExist()
+    }
+
+    @Test fun setupIsNeverDueForSomeoneWhoCanOnlyView() {
+        Assert.assertTrue(WelcomeWizard.mayBeDue(testSession(onboarding = emptyMap()).copy(me = me)))
+        Assert.assertFalse(WelcomeWizard.mayBeDue(testSession(role = "viewer", onboarding = emptyMap()).copy(me = me)))
+    }
+
+    @Test fun aStepOpensItsPageForALoginWithoutItsOwnPerson() {
+        val session = testSession(selfMemberId = null)
+        for (step in FIRST_STEP_COPY.keys - "device") Assert.assertNotNull(step, firstStepTarget(session, step))
+    }
+
+    @Test fun turningThePhoneKeepsThePageAndTheAnswers() {
+        me = me.copy(unit_system = "metric")
+        val vm = compose.loggedInTestViewModel(api.repository(), testSession(onboarding = emptyMap()).copy(me = me))
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { com.dossiermd.ui.theme.DossierMDTheme { (vm.auth as? AuthState.LoggedIn)?.let { WelcomeSetup(vm, it.session) } } }
+        compose.awaitText(UNITS_QUESTION); tap("Continue"); compose.awaitText("About you")
+        compose.onNodeWithText("Birth year").performTextInput("1985")
+        restoration.emulateSavedInstanceStateRestore()
+        compose.awaitText("About you")
+        compose.onNodeWithText("1985").assertExists()
+    }
+
+    @Test fun answersRestoredAfterTheAppWasClosedAreNotShownToTheNextAccount() {
+        me = me.copy(unit_system = "metric")
+        val vm = compose.loggedInTestViewModel(api.repository(), testSession(onboarding = emptyMap()).copy(me = me))
+        var account by mutableStateOf(me.id)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            com.dossiermd.ui.theme.DossierMDTheme { (vm.auth as? AuthState.LoggedIn)?.let { WelcomeSetup(vm, it.session.copy(me = it.session.me.copy(id = account))) } }
+        }
+        compose.awaitText(UNITS_QUESTION); tap("Continue"); compose.awaitText("About you")
+        compose.onNodeWithText("Birth year").performTextInput("1985")
+        account = "someone-else"
+        restoration.emulateSavedInstanceStateRestore()
+        compose.awaitText(UNITS_QUESTION)
+        compose.onNodeWithText("1985").assertDoesNotExist()
     }
 
     /** Signed in while the phone still thinks it is offline: the first reads answered "nothing" without asking. */
@@ -130,14 +224,10 @@ class OnboardingActualShellTest {
         api.on("$base/records", """[{"id":"r1","member_id":"mem-1","record_type":"condition","title":"Asthma"}]""", bodyDelayMs = 1500)
         val vm = compose.loggedInTestViewModel(api.repository(), testSession(onboarding = emptyMap()).copy(me = me))
         OfflineState.markOffline(null)
-        compose.renderScreen { (vm.auth as? AuthState.LoggedIn)?.let { MainShell(vm, it, foregroundServices = false) } }
+        compose.renderScreen { AppRootContent(vm, foregroundServices = false) }
         compose.settleFakeApi()
         compose.runOnIdle { OfflineState.markOnline() }
-        repeat(20) {
-            compose.waitForIdle()
-            compose.onNodeWithText("Welcome to DossierMD").assertDoesNotExist()
-            Thread.sleep(100)
-        }
+        neverAsked()
     }
 
     /** The copy saved on the phone is empty, but it does not reach back to this account's data. */
@@ -151,27 +241,11 @@ class OnboardingActualShellTest {
         vault.write(me.id, FAMILY_ID, VaultDatasets.MEMBERS, """[{"id":"mem-1","display_name":"Robert","is_self":true}]""")
         for (dataset in listOf(VaultDatasets.RECORDS, VaultDatasets.SUPPLEMENTS, VaultDatasets.MEASUREMENTS)) vault.write(me.id, FAMILY_ID, dataset, "[]")
         OfflineState.markOffline(null)
-        compose.renderScreen { (vm.auth as? AuthState.LoggedIn)?.let { MainShell(vm, it, foregroundServices = false) } }
+        compose.renderScreen { AppRootContent(vm, foregroundServices = false) }
         compose.settleFakeApi()
         compose.runOnIdle { OfflineState.markOnline() }
-        repeat(20) {
-            compose.waitForIdle()
-            compose.onNodeWithText("Welcome to DossierMD").assertDoesNotExist()
-            Thread.sleep(100)
-        }
-    }
-
-    @Test fun theRecapOpensWhatWasSaved() {
-        show()
-        chooseUnits(); tap("Skip step"); compose.awaitText("Their name"); tap("Skip step")
-        compose.awaitText("What is it? (e.g. Asthma)")
-        compose.onNodeWithText("What is it? (e.g. Asthma)").performScrollTo().performTextInput("Asthma")
-        tap("Save")
-        compose.awaitText("Log a measurement"); tap("Skip step"); compose.awaitText("Upload a document"); tap("Skip step")
-        compose.awaitText(GOAL_GATE_TITLE); tap("Next")
-        compose.awaitText("You're all set")
-        compose.onNodeWithContentDescription("Open Asthma").performScrollTo().performClick()
-        compose.settleFakeApi()
-        compose.onNodeWithText("Welcome to DossierMD").assertDoesNotExist()
+        neverAsked()
     }
 }
+
+private const val UNITS_QUESTION = "Which units do you use? You can change this later."

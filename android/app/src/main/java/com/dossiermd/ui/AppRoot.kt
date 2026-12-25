@@ -253,13 +253,6 @@ object ActivePerson {
     }
 }
 
-/** Set true by Settings → "Getting started · Replay setup" to re-open the app-level welcome
- *  wizard on the dashboard regardless of the synced `onboarding.welcome` state; the dashboard
- *  clears it once the wizard closes. */
-object WelcomeWizard {
-    var forceOpen by mutableStateOf(false)
-}
-
 /** Bumped whenever a person is added, edited, or removed so member-derived UI (the top-bar
  *  person switcher, pickers) reloads reactively — the manual `load(...)` helpers key on this.
  *  The web equivalent is React Query invalidation of the ["members"] cache. */
@@ -1007,7 +1000,9 @@ internal fun AppRootContent(vm: MainViewModel, foregroundServices: Boolean = tru
         // An opened reset link covers the app, the lock included: it reads nothing kept here.
         val reset = PendingReset.link
         if (signedIn != null) LockableShell(hidden = vm.locked || reset != null) {
-            MainShell(vm, signedIn, foregroundServices)
+            // First-run setup stands in place of the app, so nothing the shell asks can lie over it.
+            if (WelcomeWizard.isOpen(signedIn.session.me)) WelcomeSetup(vm, signedIn.session)
+            else MainShell(vm, signedIn, foregroundServices)
             // One-time "informational only, not medical advice" gate, over everything
             // until acknowledged (recorded server-side, so it never reappears).
             if (signedIn.session.me.disclaimer_acknowledged_at == null) {
@@ -1202,10 +1197,10 @@ private fun MainShellContent(
 ) {
     LeaveFamilyResultHost(vm)
     if (foregroundServices) {
-        RequestNotificationPermission(ask = state.session.me.disclaimer_acknowledged_at != null)
+        RequestNotificationPermission(ask = state.session.me.disclaimer_acknowledged_at != null && !WelcomeWizard.mayBeDue(state.session))
     }
     // One-time offer to enable biometric unlock after a fresh sign-in.
-    if (vm.offerBiometricSetup) {
+    if (vm.offerBiometricSetup && !WelcomeWizard.mayBeDue(state.session)) {
         val ctx = LocalContext.current
         val activity = remember(ctx) { ctx.findFragmentActivity() }
         AlertDialog(
@@ -1750,7 +1745,7 @@ private fun MainShellContent(
         ) {
         NavHost(
             navController = nav,
-            // Everyone lands on Today: it hosts the getting-started wizard for a brand-new account
+            // Everyone lands on Today: it opens first-run setup for a brand-new account
             // and it is the tab the bar starts on for everybody else.
             //
             // A returning account used to start on Me instead, and that is what made Me a screen
@@ -2751,8 +2746,6 @@ private fun MainShellContent(
                     onOpenUsers = { nav.navigate(Dest.Users.route) },
                     onOpenHelp = { nav.navigate(Dest.Help.route) },
                     onOpenInbox = { nav.navigate(Dest.Inbox.route) },
-                    // The wizard is drawn over the dashboard, so replaying it means going there.
-                    onReplaySetup = { goTop(Dest.Home.route) },
                     initialPanel = entry.arguments?.getString("panel"),
                     onNavigate = { nav.navigate(it) },
                 )
