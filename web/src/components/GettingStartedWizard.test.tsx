@@ -596,7 +596,7 @@ describe("GettingStartedWizard record step, Medication", () => {
   it.each([[true, 0, true], [true, 1, false], [false, 1, true]])(
     "first run with Medications %s and %i medications opens by itself: %s", async (on, count, opens) => {
       unitState.role = "owner";
-      authState.user.disclaimer_acknowledged_at = "2026-01-01T00:00:00Z";
+      Object.assign(authState.user, { unit_system: null, disclaimer_acknowledged_at: "2026-01-01T00:00:00Z" });
       vi.mocked(mockedApi.listSupplements).mockResolvedValue(Array.from({ length: count }, () => ({ id: "med-1" })) as never);
       try {
         renderProvider("/", flags(on));
@@ -612,7 +612,7 @@ describe("GettingStartedWizard record step, Medication", () => {
 
 it("opens by itself on a first run while Documents is switched off", async () => {
   unitState.role = "owner";
-  authState.user.disclaimer_acknowledged_at = "2026-01-01T00:00:00Z";
+  Object.assign(authState.user, { unit_system: null, disclaimer_acknowledged_at: "2026-01-01T00:00:00Z" });
   vi.mocked(mockedApi.listDocuments).mockClear();
   try {
     renderProvider("/", { documents: false });
@@ -624,7 +624,7 @@ it("opens by itself on a first run while Documents is switched off", async () =>
 
 it("waits on a first run while it isn't known whether Documents is on", async () => {
   unitState.role = "owner";
-  authState.user.disclaimer_acknowledged_at = "2026-01-01T00:00:00Z";
+  Object.assign(authState.user, { unit_system: null, disclaimer_acknowledged_at: "2026-01-01T00:00:00Z" });
   // The fixture's flags never land, and the flag request itself fails.
   vi.spyOn(QueryClient.prototype, "setQueryData").mockImplementation(() => undefined);
   try {
@@ -1245,6 +1245,19 @@ describe("GettingStartedWizard required basics", () => {
   });
   afterEach(() => { delete authState.user.disclaimer_acknowledged_at; });
   const start = () => screen.getByRole("button", { name: "Get started" });
+  const choose = async (label: RegExp, unit_system: string) => {
+    fireEvent.click(await screen.findByRole("radio", { name: label }));
+    authState.user.unit_system = unit_system; // what the saved account answers
+    fireEvent.click(start());
+  };
+
+  it("doesn't set up an account again that has its units, even an empty one", async () => {
+    authState.user.unit_system = "metric";
+    renderProvider();
+    await waitFor(() => expect(vi.mocked(mockedApi.listMembers)).toHaveBeenCalled());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(screen.queryByRole("main")).toBeNull();
+  });
 
   it("stands in for the app as a page, not a dialog, and can't be left before units are chosen", async () => {
     renderProvider();
@@ -1292,9 +1305,9 @@ describe("GettingStartedWizard required basics", () => {
   });
 
   it("asks for the first reading in the chosen units", async () => {
-    Object.assign(authState.user, { unit_system: "imperial", temperature_unit: "f" });
+    authState.user.temperature_unit = "f";
     renderProvider();
-    fireEvent.click(await screen.findByRole("button", { name: "Get started" }));
+    await choose(/Imperial/, "imperial");
     for (let i = 0; i < 3; i++) fireEvent.click(await screen.findByRole("button", { name: /skip step/i }));
     expect(await screen.findByLabelText(/\(lb\)/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Metric"), { target: { value: "temperature" } });
@@ -1303,15 +1316,15 @@ describe("GettingStartedWizard required basics", () => {
   });
 
   it("moves focus to the app's heading when nothing opened the page", async () => {
-    authState.user.unit_system = "metric";
     renderProvider("/", undefined, <RouteFocusFallback label="Home" />);
+    await choose(/Metric/, "metric");
     fireEvent.click(await screen.findByRole("button", { name: "Finish later" }));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Home" })));
   });
 
   it("brings the app back on Finish later once units are chosen", async () => {
-    authState.user.unit_system = "metric";
     renderProvider();
+    await choose(/Metric/, "metric");
     fireEvent.click(await screen.findByRole("button", { name: "Finish later" }));
     await waitFor(() => expect(screen.queryByRole("main")).toBeNull());
     expect(screen.getByText("page").parentElement?.className).toBe("contents");

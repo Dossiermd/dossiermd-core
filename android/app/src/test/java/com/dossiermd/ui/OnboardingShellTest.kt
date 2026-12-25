@@ -2,7 +2,9 @@ package com.dossiermd.ui
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.runtime.mutableStateOf
 import com.dossiermd.data.MemberDto
+import com.dossiermd.ui.theme.DossierMDTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import org.junit.After
@@ -483,9 +485,9 @@ class OnboardingWizardShellTest {
     }
 
     /** First run (not a replay): the card decides for itself whether to open. */
-    private fun firstRun(medications: List<com.dossiermd.data.SupplementOut>?) {
+    private fun firstRun(medications: List<com.dossiermd.data.SupplementOut>?, units: String? = null) {
         val vm = testViewModel(api.repository())
-        val session = testSession(onboarding = emptyMap()).let { it.copy(me = it.me.copy(disclaimer_acknowledged_at = "2026-09-08T08:00:00Z")) }
+        val session = testSession(onboarding = emptyMap()).let { it.copy(me = it.me.copy(disclaimer_acknowledged_at = "2026-09-08T08:00:00Z", unit_system = units)) }
         compose.renderScreen {
             GettingStartedCard(vm, session, false, listOf(MemberDto("mem-1", "Robert Ellison", is_self = true)),
                 emptyList(), emptyList(), emptyList(), medications)
@@ -506,6 +508,33 @@ class OnboardingWizardShellTest {
     @Test fun anEmptySpaceStillOpensTheWizard() {
         firstRun(emptyList())
         compose.awaitText("Welcome to DossierMD")
+    }
+
+    /** The units are the first thing setup saves: an account that has them is not new, even with nothing else in it. */
+    @Test fun anAccountWithItsUnitsIsNotSetUpAgain() {
+        firstRun(emptyList(), units = "metric")
+        compose.onNodeWithText("Welcome to DossierMD").assertDoesNotExist()
+    }
+
+    @Test fun turningThePhoneKeepsSetupOnItsStep() {
+        val vm = testViewModel(api.repository())
+        val base = testSession(onboarding = emptyMap()).let { it.copy(me = it.me.copy(disclaimer_acknowledged_at = "2026-09-08T08:00:00Z", unit_system = null)) }
+        val session = mutableStateOf(base)
+        val online = mutableStateOf(true)
+        val restoration = androidx.compose.ui.test.junit4.StateRestorationTester(compose)
+        restoration.setContent {
+            DossierMDTheme { GettingStartedCard(vm, session.value, false, listOf(MemberDto("mem-1", "Robert Ellison", is_self = true)),
+                emptyList(), emptyList(), emptyList(), mayOpen = online.value) }
+        }
+        compose.awaitText("Measurement units")
+        compose.runOnIdle { session.value = base.copy(me = base.me.copy(unit_system = "metric")) }
+        compose.awaitText("Complete your profile")
+        compose.onNodeWithText("Skip step").performScrollTo().performClick()
+        compose.awaitText("Add a family member")
+        restoration.emulateSavedInstanceStateRestore()
+        compose.awaitText("Add a family member")
+        compose.runOnIdle { online.value = false }
+        compose.awaitText("Add a family member")
     }
 
     // --- The measurement units are required. TWIN: web GettingStartedWizard.test.tsx "required basics".

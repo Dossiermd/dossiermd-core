@@ -302,6 +302,9 @@ class VaultUnlockFailedException : IllegalStateException(VAULT_UNLOCK_FAILED)
 
 /** Single entry point the UI talks to (manual DI; held by [com.dossiermd.DossierMDApp]).
  *  Networking + auth + the Health Connect → encrypted-record sync. */
+/** The most readings one health batch carries. */
+private const val HEALTH_BATCH = 2000
+
 class DossierMDRepository(
     initialApi: ApiService,
     val tokens: TokenStore,
@@ -3288,51 +3291,11 @@ class DossierMDRepository(
             until.minus(365, ChronoUnit.DAYS)
         }
         val grantedPermissions = health.getGrantedPermissions()
-        val read = health.readSamples(since, until, grantedPermissions)
-        // Collapse only exact duplicates. Identical values from different writers stay apart
-        // so the server can drop the cloud-covered one and keep the other.
-        val samples = read.samples.distinct()
-        // Every row here has source=health_app. Include the persisted source_app identity so
-        // a different writer at the same timestamp never triggers a correction overwrite.
-        val duplicateKeys = samples.groupingBy {
-            Triple(it.metricType, it.customMetric, it.measuredAt) to it.originApp?.take(120)
-        }
-            .eachCount().filterValues { it > 1 }.keys
-        val measurements = samples.map {
-            MeasurementCreate(
-                member_id = memberId,
-                metric_type = it.metricType,
-                custom_metric = it.customMetric,
-                value = it.value,
-                value2 = it.value2,
-                unit = it.unit,
-                measured_at = DateTimeFormatter.ISO_INSTANT.format(it.measuredAt),
-                source = "health_app",
-                // The originating app under Health Connect (Fitbit / Samsung Health / …), for
-                // per-reading provenance. Null for aggregated daily totals (no single origin).
-                source_app = it.originApp?.take(120),
-                // `incremental` alone was wrong for a RESUMED first sync. The first pull is
-                // the largest (a full year, 50+ chunks of 2,000) and the most likely to be cut
-                // short; the single cursor advance happens after the whole loop, so a 502 at
-                // chunk 12 left no watermark and the automatic retry re-POSTed chunks 1-11 with
-                // overwrite=false — and nothing else dedups (no unique constraint on
-                // member/metric/measured_at). Cumulative metrics then read double.
-                //
-                // Unique non-CGM readings keep the fast insert path on a clean first run.
-                // Same-writer corrections overwrite only AFTER server validation, including
-                // across chunks. Incremental/resumed/CGM retries still request overwrite:
-                // the server replaces only the same phone writer (health_app and device count as
-                // one source family, keyed by source_app), preserving other apps' and manual
-                // readings at the same timestamp.
-                overwrite = incremental || firstSyncResumed || (it.metricType == "blood_glucose" && it.isCgm) ||
-                    (Triple(it.metricType, it.customMetric, it.measuredAt) to it.originApp?.take(120)) in duplicateKeys,
-            )
-        }
-        if (!incremental && measurements.isNotEmpty()) tokens.setHealthFirstSyncStarted(true)
         var accepted = 0
         var skippedCloud = 0
         var readingsSkippedCloud = 0
         var heldForKeys = 0
+        var found = 0
         // `rawApi`, like every background uploader here: `repo.api`'s known-offline
         // short-circuit fails the call without trying while the process is marked offline,
         // which a worker's process can stay for as long as it lives (no screen, no recovery).
@@ -3356,22 +3319,88 @@ class DossierMDRepository(
         }
         // The server refuses a whole keyless batch that holds one custom-series replacement
         // ([needsVaultKeysToReplace]), so those rows travel apart from the rest.
-        val (keyedRows, keylessRows) = measurements.partition(::needsVaultKeysToReplace)
+        val keylessRows = mutableListOf<MeasurementCreate>()
+        val keyedRows = mutableListOf<MeasurementCreate>()
         // Write-only: the marker keeps `X-Vault-Grant` off this upload whatever started
         // the sync, a worker or the Sync button, and tells the server to take it keyless.
-        keylessRows.chunked(2000).forEach { upload(it, Network.BACKGROUND_WRITE_VALUE) }
+        suspend fun sendKeyless(atLeast: Int) {
+            while (keylessRows.size >= atLeast) {
+                val chunk = keylessRows.take(HEALTH_BATCH)
+                upload(chunk, Network.BACKGROUND_WRITE_VALUE)
+                keylessRows.subList(0, chunk.size).clear()
+            }
+        }
         // An ordinary write: it carries the family's keys when this device holds them (an
         // unlocked app, or a worker on a phone with no app lock). A 428 means it does not, right
         // now: the rows stay on the phone and hold the cursor, so the next sync that has the
         // keys sends them. Any other failure fails the sync, as above.
-        keyedRows.chunked(2000).forEach { chunk ->
-            try {
-                upload(chunk, null)
-            } catch (e: retrofit2.HttpException) {
-                if (e.code() != 428) throw e
-                heldForKeys += chunk.size
+        suspend fun sendKeyed(atLeast: Int) {
+            // A replacement goes after the reading it replaces, which may still wait above.
+            if (keyedRows.size >= atLeast) sendKeyless(1)
+            while (keyedRows.size >= atLeast) {
+                val chunk = keyedRows.take(HEALTH_BATCH)
+                try {
+                    upload(chunk, null)
+                } catch (e: retrofit2.HttpException) {
+                    if (e.code() != 428) throw e
+                    heldForKeys += chunk.size
+                }
+                keyedRows.subList(0, chunk.size).clear()
             }
         }
+        // The newest reading so far of each series and writer. Pages come oldest first, so a later
+        // reading at or before it may correct one that was already sent.
+        val newest = mutableMapOf<Triple<String, String?, String?>, Instant>()
+        // Each part is sent as it is read: a year of heart rate does not fit in memory.
+        val readComplete = health.readSamples(since, until, grantedPermissions) { part ->
+            // Collapse only exact duplicates. Identical values from different writers stay apart
+            // so the server can drop the cloud-covered one and keep the other.
+            val samples = part.distinct()
+            // Every row here has source=health_app. Include the persisted source_app identity so
+            // a different writer at the same timestamp never triggers a correction overwrite.
+            fun series(s: com.dossiermd.health.HcSample) = Triple(s.metricType, s.customMetric, s.originApp?.take(120))
+            val duplicateKeys = samples.groupingBy { series(it) to it.measuredAt }
+                .eachCount().filterValues { it > 1 }.keys
+            val rows = samples.map {
+                MeasurementCreate(
+                    member_id = memberId,
+                    metric_type = it.metricType,
+                    custom_metric = it.customMetric,
+                    value = it.value,
+                    value2 = it.value2,
+                    unit = it.unit,
+                    measured_at = DateTimeFormatter.ISO_INSTANT.format(it.measuredAt),
+                    source = "health_app",
+                    // The originating app under Health Connect (Fitbit / Samsung Health / …), for
+                    // per-reading provenance. Null for aggregated daily totals (no single origin).
+                    source_app = it.originApp?.take(120),
+                    // `incremental` alone was wrong for a RESUMED first sync. The first pull is
+                    // the largest (a full year, 50+ chunks of 2,000) and the most likely to be cut
+                    // short; the single cursor advance happens after the whole loop, so a 502 at
+                    // chunk 12 left no watermark and the automatic retry re-POSTed chunks 1-11 with
+                    // overwrite=false — and nothing else dedups (no unique constraint on
+                    // member/metric/measured_at). Cumulative metrics then read double.
+                    //
+                    // Unique non-CGM readings keep the fast insert path on a clean first run.
+                    // Same-writer corrections overwrite only AFTER server validation, including
+                    // across chunks. Incremental/resumed/CGM retries still request overwrite:
+                    // the server replaces only the same phone writer (health_app and device count as
+                    // one source family, keyed by source_app), preserving other apps' and manual
+                    // readings at the same timestamp.
+                    overwrite = incremental || firstSyncResumed || (it.metricType == "blood_glucose" && it.isCgm) ||
+                        (series(it) to it.measuredAt) in duplicateKeys ||
+                        newest[series(it)]?.let { last -> it.measuredAt <= last } == true,
+                )
+            }
+            samples.forEach { newest.merge(series(it), it.measuredAt, ::maxOf) }
+            if (!incremental && found == 0) tokens.setHealthFirstSyncStarted(true)
+            found += rows.size
+            rows.forEach { (if (needsVaultKeysToReplace(it)) keyedRows else keylessRows) += it }
+            sendKeyless(HEALTH_BATCH)
+            sendKeyed(HEALTH_BATCH)
+        }
+        sendKeyless(1)
+        sendKeyed(1)
         // Sleep sessions and workouts go up one POST per item, and each can fail on its own. Every
         // failure used to vanish into runCatching, and the cursor then advanced on the measurements
         // alone — BACKFILL_LOOKBACK_DAYS behind it, a night that failed a week ago was never re-read.
@@ -3457,44 +3486,49 @@ class DossierMDRepository(
         // the flat exercise-minutes metric. Dedup mirrors the sleep import: re-syncs skip a
         // health_app session already recorded for the same day/type/length. Route points ride
         // the normal create path (server computes the Tier-0 summary + encrypts the track).
-        val hcWorkouts = health.readExerciseSessions(since, until, grantedPermissions)
-        if (hcWorkouts.isNotEmpty()) {
-            val startDay = since.atZone(zone).toLocalDate().toString()
-            fun key(day: String, activity: String, minutes: Long) = "$day|$activity|$minutes"
+        val startDay = since.atZone(zone).toLocalDate().toString()
+        fun key(day: String, activity: String, minutes: Long) = "$day|$activity|$minutes"
+        var workoutsListed = false
+        var existing: MutableSet<String>? = null
+        health.readExerciseSessions(since, until, grantedPermissions) { hcWorkouts ->
             // The ONLY duplicate check a workout has: its create carries no Idempotency-Key and the
             // server no uniqueness rule. So a lookup that failed is not "none on the server yet" —
             // read that way, it re-POSTed every run in the window (a held cursor re-reads a whole
             // year) as a second copy. Send none this time, and keep the window open instead.
-            val listed = try {
-                // Every page of the window, or none: a prefix would re-POST the unread rest.
-                api.workoutSessionHistory(familyId, memberId, start = startDay, end = null).takeIf { it.complete }?.items
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                null
-            }
-            val existing = listed
-                ?.map {
-                    val mins = it.duration_min?.toLong()
-                        ?: runCatching {
-                            java.time.Duration.between(
-                                Instant.parse(it.started_at), Instant.parse(it.ended_at),
-                            ).toMinutes()
-                        }.getOrDefault(0L)
-                    key(it.performed_on, it.activity_type, mins)
+            if (!workoutsListed && hcWorkouts.isNotEmpty()) {
+                workoutsListed = true
+                val listed = try {
+                    // Every page of the window, or none: a prefix would re-POST the unread rest.
+                    api.workoutSessionHistory(familyId, memberId, start = startDay, end = null).takeIf { it.complete }?.items
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
                 }
-                ?.toMutableSet()
+                existing = listed
+                    ?.map {
+                        val mins = it.duration_min?.toLong()
+                            ?: runCatching {
+                                java.time.Duration.between(
+                                    Instant.parse(it.started_at), Instant.parse(it.ended_at),
+                                ).toMinutes()
+                            }.getOrDefault(0L)
+                        key(it.performed_on, it.activity_type, mins)
+                    }
+                    ?.toMutableSet()
+            }
+            val known = existing
             hcWorkouts.forEach { w ->
                 val minutes = java.time.Duration.between(w.start, w.end).toMinutes()
                 if (minutes <= 0) return@forEach
-                if (existing == null) {
+                if (known == null) {
                     workoutsFailed++
                     unsent++
                     return@forEach
                 }
                 val day = w.start.atZone(zone).toLocalDate().toString()
                 val k = key(day, w.activityType, minutes)
-                if (k in existing) return@forEach
+                if (k in known) return@forEach
                 // Keyed per synced workout, as each night above: a re-send of this request (an auth
                 // refresh) replays its receipt; a later sync skips it by the read above.
                 val idempotencyKey = java.util.UUID.randomUUID().toString()
@@ -3519,7 +3553,7 @@ class DossierMDRepository(
                     )
                 }
                 when (upload) {
-                    HealthItemUpload.STORED, HealthItemUpload.ALREADY_STORED -> existing += k
+                    HealthItemUpload.STORED, HealthItemUpload.ALREADY_STORED -> known += k
                     HealthItemUpload.SKIPPED_CLOUD -> skippedCloud++
                     HealthItemUpload.REFUSED -> workoutsFailed++
                     HealthItemUpload.UNSENT -> { workoutsFailed++; unsent++ }
@@ -3534,10 +3568,10 @@ class DossierMDRepository(
         // Failed uploads throw; incomplete Health Connect reads, unsent sleep/workouts and
         // readings held for the family's keys keep the window open, so the cursor never moves
         // past data still eligible for retry.
-        if ((measurements.isNotEmpty() || sessions.isNotEmpty()) && read.complete && unsent == 0 && heldForKeys == 0) {
+        if ((found > 0 || sessions.isNotEmpty()) && readComplete && unsent == 0 && heldForKeys == 0) {
             // Nights alone post no readings, and only the batch records the sync on the source. The
             // nights are stored already, so a failure here only leaves "last synced" behind.
-            if (measurements.isEmpty()) {
+            if (found == 0) {
                 try {
                     upload(emptyList(), Network.BACKGROUND_WRITE_VALUE)
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -3553,7 +3587,7 @@ class DossierMDRepository(
         return HealthSyncResult(
             count = accepted,
             incremental = incremental,
-            submitted = measurements.size - readingsSkippedCloud - heldForKeys,
+            submitted = found - readingsSkippedCloud - heldForKeys,
             sleepImported = sleepImported,
             sleepFailed = sleepFailed,
             sleepFound = sessions.isNotEmpty(),

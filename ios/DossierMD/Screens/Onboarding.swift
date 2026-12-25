@@ -179,6 +179,9 @@ struct GettingStartedCard: View {
         let welcomeStatus = session.onboarding["welcome"] // nil = unstarted; "done" | "skipped"
         // Already finished/skipped and not explicitly replaying → nothing to show.
         if !forceOpen && welcomeStatus != nil { return nil }
+        // The units are the first thing setup saves, so an account that has them was set up before.
+        // TWIN: Android `GettingStartedCard`, web `OnboardingProvider`.
+        if !forceOpen && !begun && session.me.unit_system != nil { return nil }
         // Don't stack on top of the "not a medical device" disclaimer — wait until it's accepted,
         // then flow straight into onboarding (the session reload on accept recomposes us). Parity
         // with the web OnboardingProvider / Android gate.

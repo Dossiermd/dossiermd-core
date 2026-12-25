@@ -297,15 +297,19 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
   const [resume, setResume] = useState<{ step: string; saved: RecapItem[] } | null>(null);
   const resumeTaken = useRef(false);
   const disclaimerAcked = !!user?.disclaimer_acknowledged_at;
+  const unitsChosen = !!user?.unit_system;
 
   useEffect(() => {
     if (autoOpened.current) return;
     // Gate on the disclaimer being acknowledged: accepting it flips this true, which is what
     // chains onboarding directly out of the "not a medical device" tickbox — on any page.
+    // The units are the first thing setup saves, so an account that has them was set up before.
+    // TWIN: Android and iOS `GettingStartedCard`.
+    if (unitsChosen) return;
     if (!st.eligible || !disclaimerAcked || !st.allLoaded || st.hasRealActivity) return;
     autoOpened.current = true;
     setOpen(true);
-  }, [st.eligible, disclaimerAcked, st.allLoaded, st.hasRealActivity]);
+  }, [unitsChosen, st.eligible, disclaimerAcked, st.allLoaded, st.hasRealActivity]);
 
   useEffect(() => {
     if (resumeTaken.current || !user?.id || !st.canEdit || pathname === "/integrations/callback") return;

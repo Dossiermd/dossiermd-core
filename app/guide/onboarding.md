@@ -14,8 +14,11 @@ byte-for-byte identical: `welcome` (the app-level wizard) + one per setup page (
 - **App-level welcome wizard** — a stepped, re-launchable flow over the 5 essentials
   (`buildStarterSteps`): web `components/GettingStartedWizard.tsx` (a page of its own over the hidden app) ↔ Android
   `GettingStartedCard` in `ui/OnboardingScreens.kt` (a full-screen page) ↔ iOS `Screens/Onboarding.swift` (a `fullScreenCover`).
-  Auto-opens **once** for a fresh, editable, empty account when `onboarding.welcome` is unset (+ the
-  `hasRealActivity` gate); marks `welcome` `done`/`skipped`; re-launchable from Settings → "Getting
+  Auto-opens **once** for a fresh, editable, empty account when `onboarding.welcome` is unset and
+  `User.unit_system` is still null (+ the `hasRealActivity` gate). The units are the first thing setup
+  saves, so an account that has them is never set up again by itself, whatever the reads say; a read
+  that failed or could not run (offline) is a wait, never "nothing there". Once open it stays open
+  through a reload, a lost connection and, on Android, a turned phone; marks `welcome` `done`/`skipped`; re-launchable from Settings → "Getting
   started → Replay setup". Viewers excluded. **The trigger is app-level, NOT tied to one page (binding).**
   The landing screen is **Me**, not the Dashboard, so a Dashboard-only auto-open silently never fires on
   first login. Web mounts the wizard once in a `OnboardingProvider` in `AppShell` (outside the

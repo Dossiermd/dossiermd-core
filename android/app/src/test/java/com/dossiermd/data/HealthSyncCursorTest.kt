@@ -606,6 +606,20 @@ class HealthSyncCursorTest {
         api.stop()
     }
 
+    private class SampleRead(val samples: List<com.dossiermd.health.HcSample>, val complete: Boolean)
+
+    private suspend fun readSamples(since: Instant, until: Instant): SampleRead {
+        val samples = mutableListOf<com.dossiermd.health.HcSample>()
+        val complete = repo.health.readSamples(since, until) { samples += it }
+        return SampleRead(samples, complete)
+    }
+
+    private suspend fun readExerciseSessions(since: Instant, until: Instant): List<com.dossiermd.health.HcWorkout> {
+        val workouts = mutableListOf<com.dossiermd.health.HcWorkout>()
+        repo.health.readExerciseSessions(since, until) { workouts += it }
+        return workouts
+    }
+
     private fun useHealthConnect() {
         val handler = InvocationHandler { _, method, args ->
             when (method.name) {
@@ -693,6 +707,36 @@ class HealthSyncCursorTest {
         assertNotNull(repo.tokens.lastSync())
     }
 
+    @Test fun aLongHistoryIsSentWhileItIsReadInsteadOfHeldInMemory() = runBlocking {
+        heartRatePages = (0 until 20_000).map { heartRate(weighedAt.plusSeconds(it.toLong())) }.chunked(1000)
+        val pagesReadAtEachBatch = mutableListOf<Int>()
+        onRequest = { if (it == "batch") pagesReadAtEachBatch += recordReads.count { r -> r.recordType == HeartRateRecord::class } }
+        val result = repo.syncHealth(session)
+        assertEquals("a batch leaves as soon as it is full", (2..20 step 2).toList(), pagesReadAtEachBatch.take(10))
+        assertEquals(result.submitted, result.count)
+        val rows = batches.flatMap { it.measurements }.filter { it.metric_type == "heart_rate" }
+        assertEquals(20_000, rows.map { it.measured_at }.distinct().size)
+        assertTrue("a clean first sync replaces nothing", rows.none { it.overwrite })
+        assertNotNull(repo.tokens.lastSync())
+    }
+
+    @Test fun aCorrectionOnALaterPageReplacesTheReadingAlreadySent() = runBlocking {
+        val first = (0 until 1000).map { heartRate(weighedAt.plusSeconds(it.toLong())) }
+        heartRatePages = listOf(first, listOf(heartRate(weighedAt.plusSeconds(999), 90), heartRate(weighedAt.plusSeconds(1000))))
+        repo.syncHealth(session)
+        val rows = batches.flatMap { it.measurements }.filter { it.metric_type == "heart_rate" }
+        assertEquals(listOf(90.0), rows.filter { it.overwrite }.map { it.value })
+        assertEquals(1001, filedMeasurements.count { it.metric_type == "heart_rate" })
+    }
+
+    @Test fun aFailedUploadEndsTheReadInsteadOfCountingAsAReadFailure() = runBlocking {
+        heartRatePages = (0 until 5000).map { heartRate(weighedAt.plusSeconds(it.toLong())) }.chunked(1000)
+        batchFailure = httpError(503)
+        assertTrue(runCatching { repo.syncHealth(session) }.isFailure)
+        assertEquals("nothing more is read once an upload failed", 2, recordReads.count { it.recordType == HeartRateRecord::class })
+        assertNull(repo.tokens.lastSync())
+    }
+
     @Test fun permanentlyRejectedReadingDoesNotHoldTheCursor() = runBlocking {
         heartRatePages = listOf(listOf(heartRate(weighedAt, 5)))
         val result = repo.syncHealth(session)
@@ -732,7 +776,7 @@ class HealthSyncCursorTest {
     @Test fun permissionRevokedBetweenPagesLeavesTheWindowIncompleteAndHoldsTheCursor() = runBlocking {
         heartRatePages = listOf(listOf(heartRate(weighedAt)), listOf(heartRate(weighedAt.plusSeconds(60))))
         heartRateSecondPageFailure = SecurityException("read permission revoked after page one")
-        val read = repo.health.readSamples(weighedAt.minusSeconds(1), Instant.now())
+        val read = readSamples(weighedAt.minusSeconds(1), Instant.now())
         assertTrue("a discarded first page must not make the window complete", !read.complete)
         repo.syncHealth(session)
         assertNull("the cursor moved past unread heart rate", repo.tokens.lastSync())
@@ -741,7 +785,7 @@ class HealthSyncCursorTest {
     @Test fun ungrantedTypesAreSkippedAndTheGrantedWindowCanComplete() = runBlocking {
         grantedPermissions = setOf(HealthPermission.getReadPermission(WeightRecord::class))
         recordReadFailures = mapOf(HeartRateRecord::class to SecurityException("not granted"))
-        val read = repo.health.readSamples(weighedAt.minusSeconds(1), Instant.now())
+        val read = readSamples(weighedAt.minusSeconds(1), Instant.now())
         assertTrue(read.complete)
         assertEquals(listOf("weight"), read.samples.map { it.metricType })
         assertEquals(listOf(WeightRecord::class), recordReads.map { it.recordType })
@@ -756,14 +800,14 @@ class HealthSyncCursorTest {
     @Test fun ungrantedDailyTotalsAreSkippedWithoutMakingTheWindowIncomplete() = runBlocking {
         grantedPermissions = setOf(HealthPermission.getReadPermission(WeightRecord::class))
         dailyAggregateFailure = IOException("an ungranted aggregate must never be attempted")
-        val read = repo.health.readSamples(weighedAt.minusSeconds(1), Instant.now())
+        val read = readSamples(weighedAt.minusSeconds(1), Instant.now())
         assertTrue(read.complete)
         assertTrue(dailyAggregates.isEmpty())
     }
 
     @Test fun onlyGrantedDailyTotalsAreRequested() = runBlocking {
         grantedPermissions = setOf(HealthPermission.getReadPermission(StepsRecord::class))
-        assertTrue(repo.health.readSamples(weighedAt.minusSeconds(1), Instant.now()).complete)
+        assertTrue(readSamples(weighedAt.minusSeconds(1), Instant.now()).complete)
         val metrics = AggregateGroupByPeriodRequest::class.java.getDeclaredField("metrics")
             .apply { isAccessible = true }
         assertEquals(listOf(setOf(StepsRecord.COUNT_TOTAL)), dailyAggregates.map { metrics.get(it) })
@@ -771,7 +815,7 @@ class HealthSyncCursorTest {
 
     @Test fun revokedAggregatePermissionLeavesTheWindowIncompleteAndHoldsTheCursor() = runBlocking {
         dailyAggregateFailure = SecurityException("steps permission revoked during sync")
-        assertTrue(!repo.health.readSamples(weighedAt.minusSeconds(1), Instant.now()).complete)
+        assertTrue(!readSamples(weighedAt.minusSeconds(1), Instant.now()).complete)
         repo.syncHealth(session)
         assertNull(repo.tokens.lastSync())
     }
@@ -786,7 +830,7 @@ class HealthSyncCursorTest {
 
     @Test fun attemptedExercisePermissionFailureReachesTheCallerAndHoldsTheCursor() = runBlocking {
         recordReadFailures = mapOf(ExerciseSessionRecord::class to SecurityException("exercise permission revoked"))
-        val failure = runCatching { repo.health.readExerciseSessions(runStart, Instant.now()) }.exceptionOrNull()
+        val failure = runCatching { readExerciseSessions(runStart, Instant.now()) }.exceptionOrNull()
         assertTrue(failure is SecurityException)
         assertTrue(runCatching { repo.syncHealth(session) }.isFailure)
         assertNull(repo.tokens.lastSync())
@@ -794,7 +838,7 @@ class HealthSyncCursorTest {
 
     @Test fun attemptedWorkoutAggregateFailureReachesTheCallerAndHoldsTheCursor() = runBlocking {
         workoutAggregateFailure = SecurityException("distance permission revoked")
-        val failure = runCatching { repo.health.readExerciseSessions(runStart, Instant.now()) }.exceptionOrNull()
+        val failure = runCatching { readExerciseSessions(runStart, Instant.now()) }.exceptionOrNull()
         assertTrue(failure is SecurityException)
         assertTrue(runCatching { repo.syncHealth(session) }.isFailure)
         assertNull(repo.tokens.lastSync())
@@ -802,7 +846,7 @@ class HealthSyncCursorTest {
 
     @Test fun ungrantedWorkoutAggregatesAreSkipped() = runBlocking {
         grantedPermissions = setOf(HealthPermission.getReadPermission(ExerciseSessionRecord::class))
-        val workouts = repo.health.readExerciseSessions(runStart, Instant.now())
+        val workouts = readExerciseSessions(runStart, Instant.now())
         assertEquals(1, workouts.size)
         assertNull(workouts.single().distanceM)
         assertNull(workouts.single().calories)
@@ -811,19 +855,19 @@ class HealthSyncCursorTest {
 
     @Test fun cancelledWorkoutAggregateIsRethrown() = runBlocking {
         workoutAggregateFailure = CancellationException("sync cancelled")
-        val failure = runCatching { repo.health.readExerciseSessions(runStart, Instant.now()) }.exceptionOrNull()
+        val failure = runCatching { readExerciseSessions(runStart, Instant.now()) }.exceptionOrNull()
         assertTrue(failure is CancellationException)
     }
 
     @Test fun cancelledRecordReadIsRethrown() = runBlocking {
         heartRateReadFailure = CancellationException("sync cancelled")
-        val failure = runCatching { repo.health.readSamples(weighedAt, Instant.now()) }.exceptionOrNull()
+        val failure = runCatching { readSamples(weighedAt, Instant.now()) }.exceptionOrNull()
         assertTrue(failure is CancellationException)
     }
 
     @Test fun unsupportedGrantedTypeCanStillCompleteTheWindow() = runBlocking {
         heartRateReadFailure = UnsupportedOperationException("not supported by this device")
-        assertTrue(repo.health.readSamples(weighedAt, Instant.now()).complete)
+        assertTrue(readSamples(weighedAt, Instant.now()).complete)
         repo.syncHealth(session)
         assertNotNull(repo.tokens.lastSync())
     }
