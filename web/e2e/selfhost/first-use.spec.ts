@@ -171,6 +171,9 @@ test("a new person signs up, sets up, opens their files, downloads an archive an
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Name", { exact: true }).fill("Jamie Selfhost");
     await dialog.getByLabel("Relationship", { exact: true }).selectOption({ label: "Father" });
+    await dialog.getByLabel("Of", { exact: true }).selectOption({ label: "Sam Selfhost (you)" });
+    await dialog.getByRole("tab", { name: "Unknown" }).click();
+    await dialog.getByRole("checkbox", { name: /about another person/ }).check();
     await dialog.getByRole("button", { name: "Add person", exact: true }).click();
     await expect(page.getByRole("button", { name: /^Add a family member/ })).toHaveCount(0);
   });
