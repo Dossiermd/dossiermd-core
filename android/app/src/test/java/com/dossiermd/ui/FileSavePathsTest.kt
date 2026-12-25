@@ -90,7 +90,7 @@ class FileSavePathsTest {
                     Response.success(bytes.toResponseBody("text/html".toMediaType()), Headers.headersOf("Content-Disposition", "attachment; filename=evil.html"))
                 }
                 assertNull(shadowOf(context).nextStartedActivity)
-                shareExport(context, ReadyExport(id, file, format, ""), "Share export")
+                shareExport(context, ReadyExport(file, format, ""), "Share export")
                 assertShare(context, "$id.${format.suffix}", format.mime, bytes)
             }
         } finally { LocalPhi.cacheDir(context, "exports").listFiles()?.forEach { it.delete() } }

@@ -5,8 +5,13 @@ import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.core.app.ActivityOptionsCompat
 import java.io.File
@@ -40,7 +45,7 @@ class ReadyExportTest {
 
     private fun show(picker: Picker) = compose.renderScreen {
         CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
-            ReadyExportActions(ReadyExport("1", cached, GeneratedFileFormat.ENC, DataPortabilityCopy.archiveReady(true)), "Share archive")
+            ReadyExportActions(ReadyExport(cached, GeneratedFileFormat.ENC, DataPortabilityCopy.archiveReady(true)), "Share archive")
         }
     }
 
@@ -57,6 +62,34 @@ class ReadyExportTest {
         compose.awaitText("Saved. ${DataPortabilityCopy.unlockReminder}")
         assertEquals("archive bytes", saved.readText())
         compose.onNodeWithText("Share").assertIsEnabled()
+    }
+
+    @Test fun aRotationKeepsTheFinishedDownload() {
+        cached.writeText("archive bytes")
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides Picker(Uri.fromFile(saved))) {
+                var ready by rememberReadyExport("job")
+                TextButton(onClick = { ready = ReadyExport(cached, GeneratedFileFormat.ZIP, "Ready") }) { Text("Finish") }
+                ready?.let { ReadyExportActions(it, "Share archive") }
+            }
+        }
+        compose.onNodeWithText("Save to this phone").assertDoesNotExist()
+        compose.onNodeWithText("Finish").performClick()
+        compose.onNodeWithText("Ready").assertExists()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("Save to this phone").performClick()
+        compose.awaitText("Saved.")
+        assertEquals("archive bytes", saved.readText())
+    }
+
+    @Test fun sharingCountsTheHourFromTheShare() {
+        cached.writeText("archive bytes")
+        cached.setLastModified(1_000)
+        show(Picker(null))
+        // The test app has no file provider, so the share itself ends here.
+        runCatching { compose.onNodeWithText("Share").performClick(); compose.waitForIdle() }
+        assertTrue(cached.lastModified() > 1_000)
     }
 
     @Test fun aFileThatIsGoneSaysSo() {

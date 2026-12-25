@@ -22,6 +22,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -197,10 +198,7 @@ fun BackgroundExports(
         }
     }
 
-    var ready by remember(familyId) { mutableStateOf<ReadyExport?>(null) }
-
-    fun downloadJob(job: ExportJobOut, trigger: FocusRequester) {
-        ready = null
+    fun downloadJob(job: ExportJobOut, trigger: FocusRequester, onReady: (ReadyExport) -> Unit) {
         writeError = null
         scope.launch {
             try {
@@ -209,7 +207,7 @@ fun BackgroundExports(
                     val file = downloadZip(context, job.id, GeneratedFileFormat.ZIP, repo.tokens, valid) {
                         repo.api.downloadExportJob(action.familyId, action.jobId, token)
                     }
-                    ready = ReadyExport(job.id, file, GeneratedFileFormat.ZIP, "Your ${job.kind} is ready — choose where to save or share it.")
+                    onReady(ReadyExport(file, GeneratedFileFormat.ZIP, "Your ${job.kind} is ready — choose where to save or share it."))
                 }
             } catch (e: RecentAuthCancelled) { writeError = null }
             catch (e: CancellationException) { throw e }
@@ -247,21 +245,30 @@ fun BackgroundExports(
             )
         }
         jobs.forEach { job ->
-            ExportJobRow(
-                job,
-                editable,
-                auth,
-                onDownload = { trigger ->
-                    if (shouldConfirmLargeTransfer(job.byte_size, wifiOnly, isMetered(context))) {
-                        mobileConfirm = PendingTransfer(job.byte_size, "download") { downloadJob(job, trigger) }
-                    } else {
-                        downloadJob(job, trigger)
-                    }
-                },
-                onDelete = { deleteJob(job) },
-                onClaim = { claimMemberId = job.suggested_self_member_id },
-            )
-            ready?.takeIf { it.id == job.id }?.let { ReadyExportActions(it, "Export") }
+            // Keyed, so a new job above this one doesn't end a save here.
+            key(job.id) {
+                var ready by rememberReadyExport(job.id)
+                val download = { trigger: FocusRequester ->
+                    // A save that started meanwhile is writing this same file: let it finish.
+                    downloadJob(job, trigger) { if (ready?.saving != true) ready = it }
+                }
+                ExportJobRow(
+                    job,
+                    canDownload = ready?.saving != true,
+                    editable,
+                    auth,
+                    onDownload = { trigger ->
+                        if (shouldConfirmLargeTransfer(job.byte_size, wifiOnly, isMetered(context))) {
+                            mobileConfirm = PendingTransfer(job.byte_size, "download") { download(trigger) }
+                        } else {
+                            download(trigger)
+                        }
+                    },
+                    onDelete = { deleteJob(job) },
+                    onClaim = { claimMemberId = job.suggested_self_member_id },
+                )
+                ready?.let { ReadyExportActions(it, "Export") }
+            }
         }
     }
     mobileConfirm?.let { p ->
@@ -289,6 +296,7 @@ fun BackgroundExports(
 @Composable
 private fun ExportJobRow(
     job: ExportJobOut,
+    canDownload: Boolean,
     editable: Boolean,
     recentAuth: RecentAuthState,
     onDownload: (FocusRequester) -> Unit,
@@ -323,7 +331,7 @@ private fun ExportJobRow(
             MutedText(sub)
         }
         if (job.status == "ready" && job.kind != "import" && !expired) {
-            IconButton(onClick = { onDownload(downloadFocus) }, modifier = Modifier.recentAuthTrigger(recentAuth, downloadFocus)) {
+            IconButton(onClick = { onDownload(downloadFocus) }, enabled = canDownload, modifier = Modifier.recentAuthTrigger(recentAuth, downloadFocus, canDownload)) {
                 Icon(Icons.Outlined.Download, contentDescription = "Download export")
             }
         }

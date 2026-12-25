@@ -12,10 +12,13 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -29,7 +32,20 @@ import kotlinx.coroutines.launch
 
 /** A finished download waiting in the app's cache. It goes with the session, and an app lock removes
  *  it once it is an hour old ([LocalPhi]). */
-internal data class ReadyExport(val id: String, val file: File, val format: GeneratedFileFormat, val message: String)
+internal class ReadyExport(val file: File, val format: GeneratedFileFormat, val message: String) {
+    /** A save is being written: starting another download now would cut it off. */
+    var saving by mutableStateOf(false)
+}
+
+/** Kept through a rotation, which also happens while the system's file picker is open. */
+@Composable
+internal fun rememberReadyExport(key: String): MutableState<ReadyExport?> =
+    rememberSaveable(key, stateSaver = ReadyExportSaver) { mutableStateOf(null) }
+
+private val ReadyExportSaver = listSaver<ReadyExport?, String>(
+    save = { it?.run { listOf(file.path, format.name, message) }.orEmpty() },
+    restore = { (path, format, message) -> ReadyExport(File(path), GeneratedFileFormat.valueOf(format), message) },
+)
 
 private const val EXPORT_GONE = "This download is no longer on your phone. Download it again."
 
@@ -40,22 +56,21 @@ internal fun ExportStatus(text: String) {
 }
 
 /** What to do with a finished download. Android's share sheet often has no way to keep a file on the
- *  phone, so saving is its own button. Both stay until the next download, so a closed picker or
+ *  phone, so saving is its own button. Both stay until the next finished download, so a closed picker or
  *  sheet loses nothing. */
 @Composable
-internal fun ReadyExportActions(ready: ReadyExport, shareTitle: String) {
+internal fun ReadyExportActions(ready: ReadyExport, shareTitle: String, enabled: Boolean = true) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val owner = remember(ready) { DownloadOwner() }
     DisposableEffect(owner) { onDispose { owner.invalidate() } }
-    var saving by remember(ready) { mutableStateOf(false) }
     var message by remember(ready) { mutableStateOf(ready.message) }
     val prepared = remember(ready) {
         PreparedDocumentDownload(ready.file, generatedFileSafety(ready.format), ready.file.name)
     }
     val picker = rememberLauncherForActivityResult(PreparedDocumentContract(), afterUnlock { destination ->
         if (destination == null) return@afterUnlock
-        saving = true
+        ready.saving = true
         message = "Saving…"
         scope.launch {
             message = try {
@@ -66,14 +81,14 @@ internal fun ReadyExportActions(ready: ReadyExport, shareTitle: String) {
             } catch (_: Exception) {
                 if (ready.file.exists()) "Couldn't save the file. Try again." else EXPORT_GONE
             } finally {
-                saving = false
+                ready.saving = false
             }
         }
     })
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ExportStatus(message)
         Button(
-            enabled = !saving,
+            enabled = enabled && !ready.saving,
             onClick = {
                 when {
                     !ready.file.exists() -> message = EXPORT_GONE
@@ -87,7 +102,7 @@ internal fun ReadyExportActions(ready: ReadyExport, shareTitle: String) {
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Save to this phone") }
         OutlinedButton(
-            enabled = !saving,
+            enabled = enabled && !ready.saving,
             onClick = { if (ready.file.exists()) shareExport(context, ready, shareTitle) else message = EXPORT_GONE },
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Share") }
@@ -95,6 +110,8 @@ internal fun ReadyExportActions(ready: ReadyExport, shareTitle: String) {
 }
 
 internal fun shareExport(context: Context, ready: ReadyExport, title: String) {
+    // An app lock removes files that are an hour old: count from now, not from the download.
+    ready.file.setLastModified(System.currentTimeMillis())
     val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", ready.file)
     val share = Intent(Intent.ACTION_SEND).apply {
         type = ready.format.mime

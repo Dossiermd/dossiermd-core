@@ -1445,8 +1445,8 @@ private fun DataPortabilityCard(
     var backupMessage by remember { mutableStateOf<String?>(null) }
     var importMessage by remember { mutableStateOf<String?>(null) }
     var unlockMessage by remember { mutableStateOf<String?>(null) }
-    var archiveReady by remember(familyId) { mutableStateOf<ReadyExport?>(null) }
-    var backupReady by remember(familyId) { mutableStateOf<ReadyExport?>(null) }
+    var archiveReady by rememberReadyExport("archive:$familyId")
+    var backupReady by rememberReadyExport("backup:$familyId")
     // Gate the export: the archive is the DECRYPTED health data of EVERYONE in this family
     // (including relatives) leaving the encryption boundary. Asked again after a lock, which clears
     // the passphrase: a protected export must not turn into a plain one.
@@ -1458,7 +1458,7 @@ private fun DataPortabilityCard(
     var unlockOpen by remember { mutableStateOf(false) }
     var importPassphrase by rememberUntilLock { "" }
     val passTooShort = archivePassphraseTooShort(exportPassphrase)
-    val canDownload = !busy && exportAck && (!protect || (exportPassphrase.isNotEmpty() && !passTooShort))
+    val canDownload = !busy && archiveReady?.saving != true && exportAck && (!protect || (exportPassphrase.isNotEmpty() && !passTooShort))
     // The picked archive's bytes, kept so "Import anyway" can retry the SAME file with
     // force=true once the duplicate-import prompt is confirmed.
     var pendingBytes by remember { mutableStateOf<ByteArray?>(null) }
@@ -1468,7 +1468,8 @@ private fun DataPortabilityCard(
     // "Sync only on Wi-Fi" (Data & background settings). An archive/backup is built on the
     // server, so its size isn't knowable before the download — it always asks when it applies.
     var wifiOnly by remember { mutableStateOf(false) }
-    var mobileConfirm by remember { mutableStateOf<PendingTransfer?>(null) }
+    // The question goes at a lock with the passphrase and the acknowledgement it was asked with.
+    var mobileConfirm by rememberUntilLock<PendingTransfer?> { null }
     LaunchedEffect(Unit) { wifiOnly = repo.tokens.bgWifiOnly() }
 
     /** Ask before spending mobile data on a big transfer, then run [run] unchanged. */
@@ -1610,7 +1611,6 @@ private fun DataPortabilityCard(
                 val exportFileId = java.util.UUID.randomUUID().toString()
                 confirmOrRun(null, "download") {
                     busy = true
-                    archiveReady = null
                     archiveMessage = "Building archive…"
                     scope.launch {
                         val r = runCatching {
@@ -1620,11 +1620,11 @@ private fun DataPortabilityCard(
                                 val file = downloadZip(context, exportFileId, format, repo.tokens, valid) {
                                     repo.api.downloadArchive(action.familyId, action.passphrase?.let(::archivePassphraseHeader), token, action.memberIds)
                                 }
-                                ReadyExport(exportFileId, file, format, DataPortabilityCopy.archiveReady(action.passphrase != null))
+                                ReadyExport(file, format, DataPortabilityCopy.archiveReady(action.passphrase != null))
                             }
                         }
                         busy = false
-                        archiveReady = r.getOrNull()
+                        r.onSuccess { archiveReady = it }
                         archiveMessage = r.exceptionOrNull()?.let {
                             // Carry through the friendly rate-limit message; else a generic one.
                             if (it is RecentAuthCancelled) RECENT_AUTH_ACTION_CANCELLED else it.message?.takeIf { m -> m.startsWith("You can export") || m == RECENT_AUTH_UNAVAILABLE } ?: friendlyWriteError(it, "Could not build the archive.")
@@ -1640,7 +1640,7 @@ private fun DataPortabilityCard(
             protect && exportPassphrase.isEmpty() -> MutedText("Enter a passphrase above to download.")
         }
         archiveMessage?.let { ExportStatus(it) }
-        archiveReady?.let { ReadyExportActions(it, "Share archive") }
+        archiveReady?.let { ReadyExportActions(it, "Share archive", enabled = !busy) }
         ExpandSection(DataPortabilityCopy.unlockTitle, open = unlockOpen, onOpenChange = { unlockOpen = it }, alignStart = true) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 MutedText(DataPortabilityCopy.offline)
@@ -1664,17 +1664,17 @@ private fun DataPortabilityCard(
         }
     }
 
+    val canBackUp = !busy && backupReady?.saving != true
     SectionCard("Encrypted backup") {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(DataPortabilityCopy.backupTitle, style = MaterialTheme.typography.titleMedium)
             MutedText(DataPortabilityCopy.recovery)
         }
         OutlinedButton(
-            enabled = !busy,
+            enabled = canBackUp,
             onClick = {
                 confirmOrRun(null, "download") {
                     busy = true
-                    backupReady = null
                     backupMessage = "Building backup…"
                     val backupFileId = java.util.UUID.randomUUID().toString()
                     scope.launch {
@@ -1683,21 +1683,21 @@ private fun DataPortabilityCard(
                                 val file = downloadZip(context, backupFileId, GeneratedFileFormat.ZIP, repo.tokens, valid) {
                                     repo.api.downloadBackup(captured.familyId, token)
                                 }
-                                ReadyExport(backupFileId, file, GeneratedFileFormat.ZIP, "Encrypted backup ready — choose where to save it.")
+                                ReadyExport(file, GeneratedFileFormat.ZIP, "Encrypted backup ready — choose where to save it.")
                             }
                         }
                         busy = false
-                        backupReady = r.getOrNull()
+                        r.onSuccess { backupReady = it }
                         backupMessage = r.exceptionOrNull()?.let {
                             if (it is RecentAuthCancelled) RECENT_AUTH_ACTION_CANCELLED else it.message?.takeIf { m -> m.startsWith("You can export") || m == RECENT_AUTH_UNAVAILABLE } ?: "Could not build the backup."
                         }
                     }
                 }
             },
-            modifier = Modifier.fillMaxWidth().recentAuthTrigger(auth, backupFocus, !busy),
+            modifier = Modifier.fillMaxWidth().recentAuthTrigger(auth, backupFocus, canBackUp),
         ) { Text(DataPortabilityCopy.backupAction) }
         backupMessage?.let { ExportStatus(it) }
-        backupReady?.let { ReadyExportActions(it, "Share backup") }
+        backupReady?.let { ReadyExportActions(it, "Share backup", enabled = !busy) }
         ExpandSection(DataPortabilityCopy.restoreTitle, alignStart = true) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 MutedText(DataPortabilityCopy.restoreRecovery)
