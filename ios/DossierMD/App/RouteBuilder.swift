@@ -123,13 +123,13 @@ struct RouteView: View {
                     goTop(memberScopedRoute(Dest.Immunizations.route, memberId: memberId))
                 },
                 onOpenDashboard: { goTop(Dest.Home.route) },
+                // A "Running low" row opens its item (TWIN: Android TodayScreen → regimenSearchRoute).
+                onOpenRegimen: { openRegimenItem($0.kind, $0.member_id, $0.id) },
                 onFirstStep: { step in
                     let target = firstStepRoute(step, selfId: session.selfMemberId)
                     PendingAdd.shared.target = target.key
                     navigate(target.route)
-                },
-                // A "Running low" row opens its item (TWIN: Android TodayScreen → regimenSearchRoute).
-                onOpenRegimen: { openRegimenItem($0.kind, $0.member_id, $0.id) }
+                }
             )
         case "home":
             DashboardScreen(
