@@ -69,7 +69,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.time.LocalDate
 
 // TWIN: web components/WelcomeSetup.tsx ↔ iOS Screens/Onboarding.swift — the pages, their copy and what each saves.
 
@@ -275,7 +274,7 @@ private fun AboutYouPage(vm: MainViewModel, session: Session, self: MemberDto?, 
     var error by remember { mutableStateOf<String?>(null) }
     val year = typedYear ?: self?.birth_year?.toString().orEmpty()
     val sex = pickedSex ?: self?.sex.orEmpty()
-    val yearOk = birthYearOk(year, LocalDate.now().year)
+    val yearOk = birthYearOk(year, todayDate().year)
     SetupPage(
         2, "About you", "Normal ranges and reminders depend on your age and sex.", onBack, error,
         actions = {
