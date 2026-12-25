@@ -42,8 +42,8 @@ final class SharePasswordsTests: XCTestCase {
             .appendingPathComponent("DossierMD")
         let source = try String(contentsOf: root.appendingPathComponent("Screens/TwoFactorSettings.swift"), encoding: .utf8)
         XCTAssertTrue(source.contains("copyShareText(setup.secret, sensitive: true)"))
-        XCTAssertTrue(source.contains(".accessibilityLabel(\"Copy setup secret\")"))
-        XCTAssertTrue(source.contains("msg = \"Secret copied\""))
+        XCTAssertTrue(source.contains("keyCopied ? TOTP_KEY_COPIED : TOTP_COPY_KEY"))
+        XCTAssertTrue(source.contains("copyShareText(step.codes.joined(separator: \"\\n\"), sensitive: true)"))
         XCTAssertFalse(source.contains(".textSelection(.enabled)"))
         XCTAssertFalse(source.contains("UIPasteboard"))
     }

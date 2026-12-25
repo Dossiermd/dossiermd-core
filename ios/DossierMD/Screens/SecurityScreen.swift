@@ -6,15 +6,17 @@ import UIKit
 // Kotlin names verbatim (ios/PORTING.md). Form dialogs are `.sheet`s.
 
 /**
- * Security — the one home for account protection: password, two-factor, app lock and the
+ * Security — the one home for account protection: password, second checks (on their own screen,
+ * SignInProtection.swift), app lock and the
  * encryption-key explainer (parity with the web Security page). Reached from the drawer's
- * System group and from a pointer in Settings. iOS has no passkeys yet (tracked as an issue).
+ * System group and from a pointer in Settings.
  */
 struct SecurityScreen: View {
     @ObservedObject var vm: MainViewModel
     let session: Session
     var onOpenData: () -> Void = {}
     var onOpenHelp: () -> Void = {}
+    var onOpenProtection: () -> Void = {}
 
     @State private var changePwOpen = false
     @State private var holdToast: String?
@@ -53,6 +55,7 @@ struct SecurityScreen: View {
                 ResetHoldBanner(vm: vm, kind: session.me.reset_hold_kind, releaseAt: session.me.reset_hold_release_at,
                                 onCancelled: { holdToast = $0 })
             }
+            SignInProtectionCard(repo: repo, offline: offline.offline, onOpen: onOpenProtection)
             SectionCard("Email address") {
                 MutedText(
                     "The email you sign in with — currently \(session.me.email). Changing it signs you " +
@@ -147,7 +150,6 @@ struct SecurityScreen: View {
                 .buttonStyle(.bordered)
             }
             SectionCard("App lock") { BiometricLockSettings(vm: vm) }
-            SectionCard("Two-factor authentication") { TwoFactorSettings(repo: repo) }
             SectionCard("Devices") { DevicesCard(vm: vm, session: session) }
             SecurityActivityCard(repo: repo, accountId: session.me.id)
             SectionCard("Encryption keys") {
