@@ -4,6 +4,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.AppGson
 import com.dossiermd.data.Me
+import com.dossiermd.data.offline.VaultDatasets
 import okhttp3.mockwebserver.MockResponse
 import org.junit.*
 import org.junit.runner.RunWith
@@ -142,14 +143,13 @@ class OnboardingActualShellTest {
     /** The copy saved on the phone is empty, but it does not reach back to this account's data. */
     @Test fun anEmptySavedCopyDoesNotSetUpAnAccountInUse() {
         val key = javax.crypto.spec.SecretKeySpec(ByteArray(32) { 7 }, "AES")
-        val repo = api.repository(com.dossiermd.data.offline.OfflineVault(tmp.root, { key }).also { it.setActiveScope("user-1", FAMILY_ID) })
-        for (path in listOf("records", "documents", "supplements", "measurements")) api.on("$base/$path", "[]")
-        kotlinx.coroutines.runBlocking {
-            repo.api.members(FAMILY_ID); repo.api.records(FAMILY_ID, limit = 1); repo.api.documents(FAMILY_ID, ungrouped = true)
-            repo.api.supplements(FAMILY_ID, includeInactive = true, kind = "medication"); repo.api.measurements(FAMILY_ID, "mem-1", limit = 1)
-        }
+        val vault = com.dossiermd.data.offline.OfflineVault(tmp.root, { key })
+        val repo = api.repository(vault)
         api.on("$base/measurements", """[{"id":"w1","member_id":"mem-1","metric_type":"weight","value":72.0,"unit":"kg","measured_at":"2024-09-07T10:00:00Z"}]""", bodyDelayMs = 1500)
         val vm = compose.loggedInTestViewModel(repo, testSession(onboarding = emptyMap(), featureFlags = TEST_FEATURE_FLAGS + ("documents" to false)).copy(me = me))
+        vault.setActiveScope(me.id, FAMILY_ID)
+        vault.write(me.id, FAMILY_ID, VaultDatasets.MEMBERS, """[{"id":"mem-1","display_name":"Robert","is_self":true}]""")
+        for (dataset in listOf(VaultDatasets.RECORDS, VaultDatasets.SUPPLEMENTS, VaultDatasets.MEASUREMENTS)) vault.write(me.id, FAMILY_ID, dataset, "[]")
         OfflineState.markOffline(null)
         compose.renderScreen { (vm.auth as? AuthState.LoggedIn)?.let { MainShell(vm, it, foregroundServices = false) } }
         compose.settleFakeApi()
