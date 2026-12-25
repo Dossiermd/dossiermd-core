@@ -170,7 +170,7 @@ private fun DataQualityContent(
             // SectionCard, and a closed toggle made the per-person answer look absent.
             run {
                 SectionLabel("Freshness by person")
-                MutedText("Most recent entry per domain — em-dash = never tracked.")
+                MutedText("Most recent entry per domain — “—” means not tracked yet.")
                 data.members.forEach { m ->
                     val person = memberById[m.member_id] ?: return@forEach
                     SectionCard {
@@ -213,14 +213,11 @@ private fun MemberDomainRows(m: MemberDataQuality, today: java.time.LocalDate) {
                 MutedText("—")
             } else {
                 val s = staleness(domain.last, today)
+                val freshnessLabel = if (domain.last.isNullOrBlank()) "no date" else s.label
                 Text(
-                    "${domain.count} · ${s.label}",
+                    "${domain.count} · $freshnessLabel",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (s.stale && !m.is_deceased) {
-                        toneColor(Tone.OCHRE)
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

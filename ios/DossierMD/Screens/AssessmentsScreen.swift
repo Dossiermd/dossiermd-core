@@ -259,7 +259,7 @@ struct AssessmentsScreen: View {
                 )
             }
             MutedText(
-                "Standardized screening questionnaires — depression, anxiety, prostate symptoms, " +
+                "Standardised screening questionnaires — depression, anxiety, prostate symptoms, " +
                     "cognition, daily function, and fall risk. Screening aids, not diagnoses."
             )
             Spacer().frame(height: 8)

@@ -234,7 +234,7 @@ private fun ScopedAssessmentsScreen(
     }
 
     ScreenColumn("Assessments", eyebrow = "Track · Assessments",
-        intro = "Standardized screening questionnaires. Screening aids, not diagnoses.") {
+        intro = "Standardised screening questionnaires. Screening aids, not diagnoses.") {
         notice?.let { Text(it, modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }) }
         if (membersState?.isFailure == true) {
             ReadFactSection(membersState.readFact(), "people", onRetry = { refresh++ }) { }

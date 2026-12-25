@@ -26,7 +26,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.Straighten
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -968,7 +971,7 @@ private fun QuickLogTile(target: AddTarget, modifier: Modifier, onClick: () -> U
     // A tile that logs into a tracker wears that tracker's Trends icon and tone, so the two tabs
     // colour it alike; a reading is a metric, not a tracker, and keeps the metric icon in teal.
     val tracker = quickLogTracker(target.key)
-    val icon = tracker?.dest?.icon ?: Dest.Measurements.icon
+    val icon = quickLogIcon(target.key, tracker)
     val tone = tracker?.let(::trackerIconTone) ?: Tone.TEAL
     Surface(
         onClick = onClick,
@@ -998,6 +1001,15 @@ private fun QuickLogTile(target: AddTarget, modifier: Modifier, onClick: () -> U
             )
         }
     }
+}
+
+/** Distinct glyph per Quick Log action so sibling tiles (e.g. Weight vs Reading, Medication vs Dose
+ *  vs Supplement) remain visually distinguishable at a glance. */
+internal fun quickLogIcon(key: String, tracker: TrendTracker? = quickLogTracker(key)) = when (key) {
+    "dose" -> androidx.compose.material.icons.Icons.Outlined.CheckCircle
+    "supplement" -> androidx.compose.material.icons.Icons.Outlined.Science
+    "reading:weight" -> androidx.compose.material.icons.Icons.Outlined.Straighten
+    else -> tracker?.dest?.icon ?: Dest.Measurements.icon
 }
 
 /** The Trends tracker an add-sheet key logs into, or null for a reading (a metric, not a tracker). */

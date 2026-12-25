@@ -118,7 +118,7 @@ fun SettingsScreen(
             } }) {
             if (vm.acceptedLeave == null) LeaveSessionRefreshStatus(vm)
             RecordListBody(listOf(RecordSection("Settings sections", SETTINGS_SECTIONS.map { section ->
-                RecordRow(section.label, "", RowTrail.Chevron, onClick = { panel = section.id })
+                RecordRow(section.label, null, RowTrail.Chevron, onClick = { panel = section.id })
             })))
             LegalLinks(policy)
         }

@@ -186,7 +186,7 @@ internal fun GettingStartedCard(
             StartStep(
                 "profile",
                 "Complete your profile",
-                "Add a photo, birth year or sex so your record feels like yours.",
+                "Add your birth year or sex so your record feels like yours.",
                 profileDone, "Complete profile",
             ),
         )
@@ -362,8 +362,12 @@ internal fun GettingStartedCard(
         }
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             WelcomeTitle()
-            MutedText("A few quick steps to set up your private health space. Step ${stepIndex + 1} of ${steps.size}.")
-            LinearProgressIndicator(progress = { (stepIndex + 1).toFloat() / steps.size }, modifier = Modifier.fillMaxWidth())
+            MutedText("A few quick steps to set up your private health space. Step\u00A0${stepIndex + 1}\u00A0of\u00A0${steps.size}.")
+            LinearProgressIndicator(
+                progress = { (stepIndex + 1).toFloat() / steps.size },
+                modifier = Modifier.fillMaxWidth(),
+                drawStopIndicator = {},
+            )
             Text(s.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             MutedText(s.blurb)
             // The step's quick-add form is rendered INLINE right here (no dialog, no navigation).
@@ -402,10 +406,11 @@ internal fun GettingStartedCard(
                 // "Skip step" skips only THIS step (never the whole setup); once a step is done
                 // it reads "Next". "Finish later" and Back leave the wizard.
                 // Skipping over typed input asks first (`guarded`).
+                val flush = androidx.compose.foundation.layout.PaddingValues(0.dp)
                 when (s.key) {
-                    RECAP_KEY -> TextButton(onClick = { close("done") }) { Text("Finish") }
-                    GOAL_GATE_KEY -> TextButton(enabled = !savingGoals, onClick = ::saveGoalsAndAdvance) { Text("Next") }
-                    else -> TextButton(enabled = !unresolved, onClick = { guarded { step = stepIndex + 1 } }) { Text(if (s.done) "Next" else "Skip step") }
+                    RECAP_KEY -> TextButton(onClick = { close("done") }, contentPadding = flush) { Text("Finish") }
+                    GOAL_GATE_KEY -> TextButton(enabled = !savingGoals, onClick = ::saveGoalsAndAdvance, contentPadding = flush) { Text("Next") }
+                    else -> TextButton(enabled = !unresolved, onClick = { guarded { step = stepIndex + 1 } }, contentPadding = flush) { Text(if (s.done) "Next" else "Skip step") }
                 }
             }
         }
@@ -531,7 +536,12 @@ private val ONBOARD_METRICS = listOf(
 /** Shared "Save" button for the inline onboarding forms. */
 @Composable
 internal fun OnboardSaveButton(enabled: Boolean, label: String = "Save", onClick: () -> Unit) {
-    Button(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text(label) }
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text(label) }
 }
 
 /** A field for the integer birth year, so it opens a
@@ -561,6 +571,12 @@ private fun OnboardProfileForm(repo: DossierMDRepository, fid: String, member: M
         onDirty(birthYear != (member.birth_year?.toString() ?: "") || sex != (member.sex ?: ""))
     }
     numericField(birthYear, "Birth year") { birthYear = it.filter(Char::isDigit) }
+    Text(
+        "Sex",
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Medium,
+        color = MaterialTheme.colorScheme.onSurface,
+    )
     ChipRow(
         listOf("female" to "Female", "male" to "Male", "intersex" to "Intersex", "unknown" to "Unknown"),
         sex,

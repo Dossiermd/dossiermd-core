@@ -212,7 +212,7 @@ struct GettingStartedCard: View {
             StartStep(
                 key: "profile",
                 title: "Complete your profile",
-                blurb: "Add a photo, birth year or sex so your record feels like yours.",
+                blurb: "Add your birth year or sex so your record feels like yours.",
                 done: profileDone, cta: "Complete profile"
             ),
         ]

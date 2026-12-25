@@ -27,14 +27,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Medication
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -268,9 +271,25 @@ private fun SearchContent(
                     value = query,
                     onValueChange = { clearSelection(); hits = emptyList(); query = it },
                     placeholder = { Text("Search or jump to…") },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Outlined.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    trailingIcon = if (query.isNotEmpty()) ({
+                        IconButton(onClick = { clearSelection(); hits = emptyList(); query = "" }) {
+                            Icon(
+                                Icons.Outlined.Close,
+                                contentDescription = "Clear search",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }) else null,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(12.dp),
                 )
             },
             bodyContentModifier = Modifier.imePadding(),
@@ -321,7 +340,10 @@ private fun SearchContent(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     MutedText("Search includes document text and records available for processing. Your own private medications and supplements are included while this app is unlocked. Other private entries are excluded.")
                     if (q.isNotEmpty()) {
-                        TextButton(onClick = { navigationOpen = !navigationOpen }) {
+                        TextButton(
+                            onClick = { navigationOpen = !navigationOpen },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                        ) {
                             Text(if (navigationOpen) "Hide navigation and actions" else "Navigation and actions")
                         }
                     }

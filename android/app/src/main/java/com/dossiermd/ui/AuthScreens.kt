@@ -144,6 +144,7 @@ internal fun BiometricLockScreen(vm: MainViewModel) {
             Button(
                 onClick = { activity?.let { vm.unlock(it) } },
                 enabled = activity != null && !vm.unlocking,
+                shape = RoundedCornerShape(12.dp),
             ) { Text("Unlock") }
             TextButton(onClick = { confirmPassword = true }) { Text("Use password instead") }
         }
@@ -337,7 +338,7 @@ internal fun PinLockScreen(vm: MainViewModel) {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
             UnlockProgress(vm.unlocking)
-            Button(onClick = submit, enabled = canSubmit) { Text("Unlock") }
+            Button(onClick = submit, enabled = canSubmit, shape = RoundedCornerShape(12.dp)) { Text("Unlock") }
             TextButton(onClick = { confirmPassword = true }) { Text("Use password instead") }
         }
     }
@@ -731,7 +732,9 @@ internal fun PinSetupDialog(onDismiss: () -> Unit, onConfirm: (String, String?) 
                 error?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
+                androidx.compose.foundation.layout.Spacer(Modifier.heightIn(min = 4.dp))
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             if (largeText) {
                 Column(
                     Modifier.fillMaxWidth(),

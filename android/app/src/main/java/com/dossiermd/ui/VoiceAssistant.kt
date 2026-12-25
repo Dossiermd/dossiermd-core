@@ -1197,7 +1197,7 @@ internal fun CaptureListeningScreen(
                         Text(if (partial.isBlank()) "Listening…" else "“$partial”", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = onMicTap) { Text("Stop") }
-                            TextButton(onClick = onCancelListening) { Text("Cancel recording") }
+                            TextButton(onClick = onCancelListening) { Text("Discard") }
                         }
                     }
                     Text(

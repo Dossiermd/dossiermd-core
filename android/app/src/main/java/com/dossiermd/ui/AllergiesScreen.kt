@@ -511,8 +511,22 @@ private fun AllergyDetailBody(record: RecordOut) {
             codedTermLabel(record.code_system, record.code, record.code_display)?.let {
                 MutedText(it)
             }
-            record.details?.get("severity")?.takeIf { it.isNotBlank() }?.let {
-                AllergyDetailRow("Severity", severityLabel(it) ?: allergyFieldLabel(it))
+            record.details?.get("severity")?.takeIf { it.isNotBlank() }?.let { severity ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        "SEVERITY",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    com.dossiermd.ui.design.StatusTag(
+                        text = severityLabel(severity) ?: allergyFieldLabel(severity),
+                        tone = when {
+                            isEmergency(severity) -> Tone.CLAY
+                            severity == "moderate" -> Tone.OCHRE
+                            else -> Tone.MUTED
+                        },
+                    )
+                }
             }
             record.details?.get("reaction")?.takeIf { it.isNotBlank() }?.let {
                 AllergyDetailRow("Reaction", it)

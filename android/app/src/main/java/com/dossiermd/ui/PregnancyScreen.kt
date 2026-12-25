@@ -612,6 +612,9 @@ private fun StatusCard(p: PregnancyOut, ga: GestAge) {
     }
 }
 
+internal fun pregnancySizeArticle(size: String): String =
+    if (size.firstOrNull()?.lowercaseChar() in setOf('a', 'e', 'i', 'o', 'u')) "an" else "a"
+
 @Composable
 private fun ThisWeekCard(ga: GestAge) {
     val info = weekInfo(ga.weeks)
@@ -623,7 +626,7 @@ private fun ThisWeekCard(ga: GestAge) {
     }
     SectionCard(title = "Week ${info.week}") {
         val sizeLine = buildString {
-            append("About the size of a ${info.size}")
+            append("About the size of ${pregnancySizeArticle(info.size)} ${info.size}")
             info.lengthCm?.let { append(" · ~$it cm") }
             info.weightG?.let { w ->
                 append(if (w >= 1000) " · ~${"%.2f".format(w / 1000.0)} kg" else " · ~$w g")

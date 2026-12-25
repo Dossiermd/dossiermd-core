@@ -292,10 +292,23 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
                 accepted.forEach { c ->
                     SectionCard {
                         ConnHeader(c)
+                        var details by remember(c.id) { mutableStateOf(false) }
+                        TextButton(
+                            onClick = { details = !details },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                        ) { Text(if (details) "Hide people and access" else "People and access") }
+                        if (details) {
+                            ConnectionLinksPanel(repo, session, c.id, c.other_family_name, manageable = manageable)
+                            if (session.flag("break_glass")) BreakGlassPanel(repo, session, c)
+                        }
                         if (manageable) {
                             // Accepted: full disconnect dialog (preserve-vs-remove + revoke shares).
                             var showDisconnect by remember(c.id) { mutableStateOf(false) }
-                            OutlinedButton(enabled = !busy, onClick = { showDisconnect = true }) {
+                            OutlinedButton(
+                                enabled = !busy,
+                                onClick = { showDisconnect = true },
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                            ) {
                                 Text("Disconnect", color = MaterialTheme.colorScheme.error)
                             }
                             if (showDisconnect) {
@@ -311,12 +324,6 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
                                     },
                                 )
                             }
-                        }
-                        var details by remember(c.id) { mutableStateOf(false) }
-                        TextButton(onClick = { details = !details }) { Text(if (details) "Hide people and access" else "People and access") }
-                        if (details) {
-                            ConnectionLinksPanel(repo, session, c.id, c.other_family_name, manageable = manageable)
-                            if (session.flag("break_glass")) BreakGlassPanel(repo, session, c)
                         }
                     }
                 }

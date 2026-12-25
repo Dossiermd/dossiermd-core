@@ -117,7 +117,7 @@ private fun InboxListContent(repo: DossierMDRepository, session: Session, onOpen
     LazyScreenColumn("Inbox") {
         val state = items
         when {
-            state == null -> item { CircularProgressIndicator(Modifier.size(20.dp)) }
+            state == null -> item { com.dossiermd.ui.design.ListReadLoading("Loading inbox") }
             state.isFailure -> item { InboxReadError { retry++ } }
             else -> {
                 val list = state.getOrThrow()

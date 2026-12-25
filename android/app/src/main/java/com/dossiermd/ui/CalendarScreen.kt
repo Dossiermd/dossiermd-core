@@ -232,7 +232,10 @@ fun CalendarScreen(
             },
             filter = { memberFilter.isBlank() || it.member_id == memberFilter },
             headerAction = { roster ->
-                TextButton(onClick = { optionsOpen = !optionsOpen }) { Text("Calendar options") }
+                TextButton(
+                    onClick = { optionsOpen = !optionsOpen },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                ) { Text("Calendar options") }
                 if (optionsOpen) {
                     if (roster.size > 1) ChipRow(
                         options = listOf("" to "Everyone") + roster.map { it.id to it.display_name },
@@ -1044,7 +1047,7 @@ private fun EventGroup(
                         style = MaterialTheme.typography.labelSmall)
                     Text(date?.dayOfMonth?.toString()?.padStart(2, '0') ?: "—", style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (overdue) com.dossiermd.ui.theme.toneColor(Tone.CLAY) else MaterialTheme.colorScheme.onSurface)
+                        color = MaterialTheme.colorScheme.onSurface)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(LocalRegimenEventDisplay.current(event).title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
