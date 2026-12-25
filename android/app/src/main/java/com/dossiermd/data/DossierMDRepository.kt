@@ -300,11 +300,11 @@ const val VAULT_UNLOCK_FAILED = "Couldn't unlock your encryption keys on this de
  *  cause on purpose: nothing from the key material or the failed unwrap travels with it. */
 class VaultUnlockFailedException : IllegalStateException(VAULT_UNLOCK_FAILED)
 
-/** Single entry point the UI talks to (manual DI; held by [com.dossiermd.DossierMDApp]).
- *  Networking + auth + the Health Connect → encrypted-record sync. */
 /** The most readings one health batch carries. */
 private const val HEALTH_BATCH = 2000
 
+/** Single entry point the UI talks to (manual DI; held by [com.dossiermd.DossierMDApp]).
+ *  Networking + auth + the Health Connect → encrypted-record sync. */
 class DossierMDRepository(
     initialApi: ApiService,
     val tokens: TokenStore,
@@ -3348,7 +3348,7 @@ class DossierMDRepository(
                 keyedRows.subList(0, chunk.size).clear()
             }
         }
-        // The newest reading so far of each series and writer. Pages come oldest first, so a later
+        // The newest reading so far of each series and writer. Parts come in time order, so a later
         // reading at or before it may correct one that was already sent.
         val newest = mutableMapOf<Triple<String, String?, String?>, Instant>()
         // Each part is sent as it is read: a year of heart rate does not fit in memory.

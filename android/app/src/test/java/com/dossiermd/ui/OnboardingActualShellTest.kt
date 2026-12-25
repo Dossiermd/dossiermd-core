@@ -18,6 +18,7 @@ import org.robolectric.annotation.GraphicsMode
 class OnboardingActualShellTest {
     @get:Rule val sessionHarnessCleanup = SessionHarnessCleanupRule()
     @get:Rule val compose = createComposeRule()
+    @get:Rule val tmp = org.junit.rules.TemporaryFolder()
     private lateinit var api: FakeApi
     private val base = "families/$FAMILY_ID"
     @Volatile private var me: Me = testSession(onboarding = emptyMap()).me.copy(disclaimer_acknowledged_at = "2026-09-08T08:00:00Z", unit_system = null)
@@ -127,6 +128,28 @@ class OnboardingActualShellTest {
     @Test fun anAccountInUseIsNotSetUpAgainWhenItSignsInOnAFlakyConnection() {
         api.on("$base/records", """[{"id":"r1","member_id":"mem-1","record_type":"condition","title":"Asthma"}]""", bodyDelayMs = 1500)
         val vm = compose.loggedInTestViewModel(api.repository(), testSession(onboarding = emptyMap()).copy(me = me))
+        OfflineState.markOffline(null)
+        compose.renderScreen { (vm.auth as? AuthState.LoggedIn)?.let { MainShell(vm, it, foregroundServices = false) } }
+        compose.settleFakeApi()
+        compose.runOnIdle { OfflineState.markOnline() }
+        repeat(20) {
+            compose.waitForIdle()
+            compose.onNodeWithText("Welcome to DossierMD").assertDoesNotExist()
+            Thread.sleep(100)
+        }
+    }
+
+    /** The copy saved on the phone is empty, but it does not reach back to this account's data. */
+    @Test fun anEmptySavedCopyDoesNotSetUpAnAccountInUse() {
+        val key = javax.crypto.spec.SecretKeySpec(ByteArray(32) { 7 }, "AES")
+        val repo = api.repository(com.dossiermd.data.offline.OfflineVault(tmp.root, { key }).also { it.setActiveScope("user-1", FAMILY_ID) })
+        for (path in listOf("records", "documents", "supplements", "measurements")) api.on("$base/$path", "[]")
+        kotlinx.coroutines.runBlocking {
+            repo.api.members(FAMILY_ID); repo.api.records(FAMILY_ID, limit = 1); repo.api.documents(FAMILY_ID, ungrouped = true)
+            repo.api.supplements(FAMILY_ID, includeInactive = true, kind = "medication"); repo.api.measurements(FAMILY_ID, "mem-1", limit = 1)
+        }
+        api.on("$base/measurements", """[{"id":"w1","member_id":"mem-1","metric_type":"weight","value":72.0,"unit":"kg","measured_at":"2024-09-07T10:00:00Z"}]""", bodyDelayMs = 1500)
+        val vm = compose.loggedInTestViewModel(repo, testSession(onboarding = emptyMap(), featureFlags = TEST_FEATURE_FLAGS + ("documents" to false)).copy(me = me))
         OfflineState.markOffline(null)
         compose.renderScreen { (vm.auth as? AuthState.LoggedIn)?.let { MainShell(vm, it, foregroundServices = false) } }
         compose.settleFakeApi()

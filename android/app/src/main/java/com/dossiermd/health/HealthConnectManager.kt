@@ -291,7 +291,7 @@ class HealthConnectManager(private val context: Context) {
         client.permissionController.getGrantedPermissions().containsAll(cyclePermissions)
 
     /** Read every supported metric in [since, until], normalize it and hand it to [emit] a few
-     *  thousand readings at a time, oldest first within a type. A year of a watch's heart rate is
+     *  thousand readings at a time, in record order within a type. A year of a watch's heart rate is
      *  hundreds of thousands of readings: held at once, they do not fit in the app's memory. Each
      *  record type is isolated so a single missing permission/type can't sink the whole sync; a
      *  failure of [emit] ends the read. False when a type was capped or failed: the caller keeps
@@ -320,13 +320,13 @@ class HealthConnectManager(private val context: Context) {
 
         // Local function (not inline — Kotlin forbids local inline funcs); the record
         // type is passed as a KClass since ReadRecordsRequest takes one directly.
-        suspend fun <T : Record> read(type: KClass<T>, map: (T) -> Unit) {
+        suspend fun <T : Record> read(type: KClass<T>, pageSize: Int = 1000, map: (T) -> Unit) {
             if (HealthPermission.getReadPermission(type) !in granted) return
             var token: String? = null
             repeat(MAX_READ_PAGES) {
                 // Only the read is caught here: a failed upload in [emit] must reach the caller.
                 val page = try {
-                    client.readRecords(ReadRecordsRequest(type, range, pageToken = token))
+                    client.readRecords(ReadRecordsRequest(type, range, pageSize = pageSize, pageToken = token))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -334,6 +334,7 @@ class HealthConnectManager(private val context: Context) {
                     // leaves unread pages, so only an unsupported type can still close this window.
                     if (e !is UnsupportedOperationException) complete = false
                     DevLog.w(TAG) { "${type.simpleName} read failed: ${e.message}" }
+                    flush()
                     return
                 }
                 page.records.forEach { rec ->
@@ -350,9 +351,13 @@ class HealthConnectManager(private val context: Context) {
                     }
                     if (out.size >= EMIT_SAMPLES) flush()
                 }
-                flush()
-                token = page.pageToken ?: return
+                token = page.pageToken
+                if (token == null) {
+                    flush()
+                    return
+                }
             }
+            flush()
             complete = false
             DevLog.w(TAG) { "${type.simpleName} read exceeded the page safety cap; window remains incomplete" }
         }
@@ -420,7 +425,8 @@ class HealthConnectManager(private val context: Context) {
             out += custom("vo2max", it.vo2MillilitersPerMinuteKilogram, "mL/kg/min", it.time)
         }
         // Sleep is not a reading: a night goes up once, as a sleep entry ([readSleepSessions]).
-        read(ExerciseSessionRecord::class) {
+        // Each session carries its GPS route, so few are read at a time.
+        read(ExerciseSessionRecord::class, WORKOUT_PAGE) {
             val minutes = Duration.between(it.startTime, it.endTime).toMinutes().toDouble()
             out += custom("exercise", minutes, "min", it.endTime)
         }

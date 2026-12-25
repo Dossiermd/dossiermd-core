@@ -127,6 +127,7 @@ class HealthSyncCursorTest {
     private var sleepCloudOrigin: String? = null
     private var workoutCloudOrigin: String? = null
     private var exerciseRecords: List<Record>? = null
+    private var exercisePages: List<List<Record>>? = null
     private var sleepRecords: List<Record>? = null
     private var exerciseOrigin = "com.strava"
 
@@ -654,7 +655,11 @@ class HealthSyncCursorTest {
                         SleepSessionRecord::class -> sleepRecords ?: listOf(
                             SleepSessionRecord(nightStart, null, nightEnd, null, originMetadata("fi.polar.polarflow")),
                         )
-                        ExerciseSessionRecord::class -> exerciseRecords ?: listOf(
+                        ExerciseSessionRecord::class -> exercisePages?.let { pages ->
+                            val page = request.pageToken?.toInt() ?: 0
+                            next = if (page + 1 < pages.size) "${page + 1}" else null
+                            pages[page]
+                        } ?: exerciseRecords ?: listOf(
                             ExerciseSessionRecord(
                                 runStart, null, runEnd, null, originMetadata(exerciseOrigin),
                                 ExerciseSessionRecord.EXERCISE_TYPE_RUNNING,
@@ -721,12 +726,25 @@ class HealthSyncCursorTest {
     }
 
     @Test fun aCorrectionOnALaterPageReplacesTheReadingAlreadySent() = runBlocking {
-        val first = (0 until 1000).map { heartRate(weighedAt.plusSeconds(it.toLong())) }
-        heartRatePages = listOf(first, listOf(heartRate(weighedAt.plusSeconds(999), 90), heartRate(weighedAt.plusSeconds(1000))))
+        val sent = (0 until 2000).map { heartRate(weighedAt.plusSeconds(it.toLong())) }.chunked(1000)
+        heartRatePages = sent + listOf(listOf(heartRate(weighedAt.plusSeconds(1999), 90), heartRate(weighedAt.plusSeconds(2000))))
         repo.syncHealth(session)
         val rows = batches.flatMap { it.measurements }.filter { it.metric_type == "heart_rate" }
         assertEquals(listOf(90.0), rows.filter { it.overwrite }.map { it.value })
-        assertEquals(1001, filedMeasurements.count { it.metric_type == "heart_rate" })
+        assertEquals(2001, filedMeasurements.count { it.metric_type == "heart_rate" })
+    }
+
+    @Test fun workoutsAreReadAFewAtATimeAndOverlappingOnesReplaceNothing() = runBlocking {
+        fun run(start: Long, minutes: Long) = ExerciseSessionRecord(
+            runStart.plusSeconds(start), null, runStart.plusSeconds(start + minutes * 60), null,
+            originMetadata(exerciseOrigin), ExerciseSessionRecord.EXERCISE_TYPE_RUNNING)
+        exercisePages = listOf(listOf(run(0, 90)), listOf(run(600, 10)))
+        val result = repo.syncHealth(session)
+        assertEquals(2, workoutBodies.size)
+        assertTrue(batches.flatMap { it.measurements }.none { it.overwrite })
+        assertEquals(0, result.heldForKeys)
+        assertTrue(recordReads.filter { it.recordType == ExerciseSessionRecord::class }.all { it.pageSize == 20 })
+        assertNotNull(repo.tokens.lastSync())
     }
 
     @Test fun aFailedUploadEndsTheReadInsteadOfCountingAsAReadFailure() = runBlocking {

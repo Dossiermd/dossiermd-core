@@ -123,7 +123,7 @@ internal fun GettingStartedCard(
     val scope = rememberCoroutineScope()
     // What this run saved (the recap), the current form's unsaved-input flag (forms without a
     // draft holder report it), and the leave action waiting on "Discard what you've typed?".
-    val recapItems = remember { mutableStateListOf<RecapItem>() }
+    val recapItems = rememberSaveable(saver = RecapItemsSaver) { mutableStateListOf() }
     var formDirty by remember { mutableStateOf(false) }
     var pendingDiscard by remember { mutableStateOf<(() -> Unit)?>(null) }
     // Once the page has been shown, saving data must not retire it from under the user (the

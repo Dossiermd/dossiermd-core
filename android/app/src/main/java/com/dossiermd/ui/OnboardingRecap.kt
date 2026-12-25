@@ -9,6 +9,12 @@ package com.dossiermd.ui
  *  offline write); [route] is the in-app route its Open button goes to. */
 data class RecapItem(val kind: String, val id: String, val label: String, val route: String)
 
+/** Keeps the run's saved items when the phone is turned. */
+internal val RecapItemsSaver = androidx.compose.runtime.saveable.listSaver<androidx.compose.runtime.snapshots.SnapshotStateList<RecapItem>, String>(
+    save = { items -> items.flatMap { listOf(it.kind, it.id, it.label, it.route) } },
+    restore = { saved -> androidx.compose.runtime.mutableStateListOf<RecapItem>().apply { saved.chunked(4).forEach { add(RecapItem(it[0], it[1], it[2], it[3])) } } },
+)
+
 data class RecapGroup(val kind: String, val title: String, val items: List<RecapItem>)
 
 /** Display order of the groups; a kind not listed here follows, in first-saved order. */

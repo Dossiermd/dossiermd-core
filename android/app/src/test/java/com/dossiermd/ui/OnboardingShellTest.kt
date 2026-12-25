@@ -537,6 +537,18 @@ class OnboardingWizardShellTest {
         compose.awaitText("Add a family member")
     }
 
+    @Test fun whatWasSavedStaysInTheRecapWhenThePhoneIsTurned() {
+        val restoration = androidx.compose.ui.test.junit4.StateRestorationTester(compose)
+        lateinit var items: androidx.compose.runtime.snapshots.SnapshotStateList<RecapItem>
+        restoration.setContent {
+            items = androidx.compose.runtime.saveable.rememberSaveable(saver = RecapItemsSaver) { androidx.compose.runtime.mutableStateListOf() }
+        }
+        val saved = listOf(RecapItem("member", "p2", "Anna", "person/p2"), RecapItem("record", "", "Asthma", "records"))
+        compose.runOnIdle { items.addAll(saved) }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle { assertEquals(saved, items.toList()) }
+    }
+
     // --- The measurement units are required. TWIN: web GettingStartedWizard.test.tsx "required basics".
 
     private fun unitsNotChosen(): MainViewModel {
