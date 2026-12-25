@@ -32,8 +32,7 @@ struct DataExportScreen: View {
             vm.reloadSession()
         }
         ScreenColumn("Your data") {
-            if canEdit(session) { Button("Import data", action: onOpenImport) }
-            Button("Integrations", action: onOpenIntegrations)
+            MutedText("Yours to take whenever you want it.")
             // Download stays available to viewers; importing writes into the unit (and is off
             // by default at launch — DM_ARCHIVE_IMPORT_ENABLED, surfaced on usage).
             DataPortabilityCard(
@@ -41,28 +40,30 @@ struct DataExportScreen: View {
                 familyId: session.activeFamilyId,
                 editable: canEdit(session),
                 archiveImportEnabled: session.usage?.archive_import_enabled == true,
+                onOpenSupport: session.flag("support") ? onOpenSupport : nil,
+                onOpenImport: onOpenImport,
+                onOpenIntegrations: onOpenIntegrations,
                 onImported: {},
                 onClaimed: onClaimed, recentAuth: recentAuth
             )
-            SectionCard("Recovery") {
-                MutedText(DataPortabilityCopy.restoreRecovery)
-                MutedText(DataPortabilityCopy.supportWarning)
-                if session.flag("support"), let onOpenSupport {
-                    Button("Contact support", action: onOpenSupport).buttonStyle(.bordered)
-                }
-            }
-            DisclosureGroup(DataPortabilityCopy.advancedTitle, isExpanded: $advancedOpen) {
-                MutedText(DataPortabilityCopy.advancedIntro)
-                MutedText(DataPortabilityCopy.json)
-                MutedText(DataPortabilityCopy.fhir)
-                MutedText(DataPortabilityCopy.fhirLimit)
-            }
             // Very large families: prepare the archive/backup on the worker, download when ready.
             SectionCard("Large families") {
                 BackgroundExports(
                     repo: vm.repo, familyId: session.activeFamilyId, editable: canEdit(session),
                     onClaimed: onClaimed, recentAuth: recentAuth
                 )
+            }
+            SectionCard {
+                DisclosureGroup(DataPortabilityCopy.advancedTitle, isExpanded: $advancedOpen) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        MutedText(DataPortabilityCopy.advancedIntro)
+                        MutedText(DataPortabilityCopy.json)
+                        MutedText(DataPortabilityCopy.fhir)
+                        MutedText(DataPortabilityCopy.fhirLimit)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 8)
+                }
             }
             // Whole-family erasure — owner-only, immediate and irreversible.
             if session.role == "owner" {
@@ -131,6 +132,9 @@ private struct DataPortabilityCard: View {
     let familyId: String
     let editable: Bool
     let archiveImportEnabled: Bool
+    let onOpenSupport: (() -> Void)?
+    let onOpenImport: () -> Void
+    let onOpenIntegrations: () -> Void
     let onImported: () -> Void
     let onClaimed: () -> Void
     @ObservedObject var recentAuth: RecentAuthState
@@ -138,12 +142,20 @@ private struct DataPortabilityCard: View {
     @FocusState private var keyboardReturnFocus: String?
 
     @State private var busy = false
-    @State private var message: String?
+    // One line per card, so each result shows under the button that made it.
+    @State private var archiveMessage: String?
+    @State private var backupMessage: String?
+    @State private var importMessage: String?
+    @State private var includedOpen = false
+    @State private var unlockOpen = false
+    @State private var restoreOpen = false
     // Gate the export: the archive is the DECRYPTED health data of EVERYONE in this family
     // (including relatives) leaving the encryption boundary.
     // Asked again after a lock, which clears the passphrase: a protected export must not turn into a plain one.
     @UntilLock private var exportAck = false
-    // Optional archive passphrase (Argon2id + AES-256-GCM outer wrapper). Blank = plain ZIP.
+    // Optional archive passphrase (Argon2id + AES-256-GCM outer wrapper). Off = plain ZIP; on with
+    // nothing typed downloads nothing, so a protected export never turns into a plain one.
+    @UntilLock private var protect = false
     @UntilLock private var exportPassphrase = ""
     @UntilLock private var importPassphrase = ""
     @State private var importPickerOpen = false
@@ -162,52 +174,71 @@ private struct DataPortabilityCard: View {
     var body: some View {
         let passTooShort = archivePassphraseTooShort(exportPassphrase)
 
+        let canDownload = !busy && exportAck && (!protect || (!exportPassphrase.isEmpty && !passTooShort))
+
         SectionCard("Portable archive") {
-            MutedText(
-                "A browsable copy you own — structured data, raw files, photos, and a " +
-                "built-in offline viewer: open it in any browser to see the included record, " +
-                "charts and history with no internet. For backup, GDPR " +
-                "portability, and longevity. " +
-                "Archive contents depend on your current access. Health-history questionnaires and private journals are included only when you can access them."
-            )
-            ToggleRow(
-                label: "I understand this exports everyone's decrypted health data, including relatives, " +
-                    "leaving the app's encryption — and I'll store it securely.",
-                checked: exportAck
-            ) { exportAck = $0 }
-            Field("Protect with a passphrase (optional)", text: $exportPassphrase)
-                .textInputAutocapitalization(.never).autocorrectionDisabled()
-            Text(
-                passTooShort
-                    ? "At least 8 characters."
-                    : DataPortabilityCopy.passphrase
-            )
-            .font(.caption2)
-            .foregroundStyle(passTooShort ? Color.brandDestructive : Color.brandMutedFg)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(DataPortabilityCopy.archiveTitle).font(.headline)
+                MutedText(DataPortabilityCopy.archiveIntro)
+            }
+            DisclosureGroup(DataPortabilityCopy.includedTitle, isExpanded: $includedOpen) {
+                VStack(alignment: .leading, spacing: 8) {
+                    MutedText(DataPortabilityCopy.includedViewer)
+                    MutedText(DataPortabilityCopy.includedData)
+                    MutedText(DataPortabilityCopy.includedFiles)
+                    MutedText(DataPortabilityCopy.includedAccess)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 8)
+            }
+            ToggleRow(label: "Protect with a passphrase", checked: protect) { on in
+                protect = on
+                unlockOpen = on
+                // Agreeing to keep a protected file safe is not agreeing to a readable one.
+                if !on {
+                    exportPassphrase = ""
+                    exportAck = false
+                }
+            }
+            if protect {
+                // Shown as typed: a mistyped passphrase could never be recovered.
+                Field("Archive passphrase", text: $exportPassphrase)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Text(passTooShort ? "At least 8 characters." : DataPortabilityCopy.passphrase)
+                    .font(.caption2)
+                    .foregroundStyle(passTooShort ? Color.brandDestructive : Color.brandMutedFg)
+            }
+            ExportConsent(isProtected: protect, checked: $exportAck)
             Button {
                 confirmOrRun(.archiveDownload)
             } label: {
                 Text(DataPortabilityCopy.archiveAction).frame(maxWidth: .infinity)
             }
-            .buttonStyle(.bordered)
-            .disabled(busy || !exportAck || passTooShort)
+            .buttonStyle(.brandProminent)
+            .disabled(!canDownload)
             .accessibilityFocused($returnFocus, equals: "archive")
             .focused($keyboardReturnFocus, equals: "archive")
-            // Import writes into the unit — download stays available to viewers. Off by default
-            // at launch (DM_ARCHIVE_IMPORT_ENABLED); shown only when the instance enables it.
-            if editable && archiveImportEnabled {
-                Field("Archive passphrase (only if protected)", text: $importPassphrase)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                Button {
-                    importPickerOpen = true
-                } label: {
-                    Text("Import archive (.zip or .enc)").frame(maxWidth: .infinity)
+            if !busy {
+                if !exportAck {
+                    MutedText("Tick the box above to download.")
+                } else if protect && exportPassphrase.isEmpty {
+                    MutedText("Enter a passphrase above to download.")
                 }
-                .buttonStyle(.bordered)
-                .disabled(busy)
             }
-            if let message {
-                MutedText(message)
+            if let archiveMessage { MutedText(archiveMessage) }
+            DisclosureGroup(DataPortabilityCopy.unlockTitle, isExpanded: $unlockOpen) {
+                VStack(alignment: .leading, spacing: 8) {
+                    MutedText(DataPortabilityCopy.offline)
+                    // Built from viewer/unlock/; it holds no personal data.
+                    if let page = Bundle.main.url(forResource: "dossiermd-unlock", withExtension: "html") {
+                        ShareButton(item: page) {
+                            Text(DataPortabilityCopy.unlockAction).frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 8)
             }
         }
         .fileImporter(isPresented: $importPickerOpen, allowedContentTypes: [.data]) { result in
@@ -217,7 +248,7 @@ private struct DataPortabilityCard: View {
             // reads off disk — matches the Android twin and the other iOS .fileImporter sites
             // (ExerciseScreen.swift, MainViewModel.swift).
             busy = true
-            message = "Importing…"
+            importMessage = "Importing…"
             Task {
                 do {
                     let (_, _, bytes) = try MainViewModel.readPickedFile(url)
@@ -230,14 +261,14 @@ private struct DataPortabilityCard: View {
                         // Reading the file off the device cost nothing — the upload is what
                         // spends data, so stop looking busy while the prompt is up.
                         busy = false
-                        message = nil
+                        importMessage = nil
                         pendingTransfer = .archiveImport(bytes)
                     } else {
                         await runImport(bytes, force: false)
                     }
                 } catch {
                     busy = false
-                    message = friendlyError(error)
+                    importMessage = friendlyError(error)
                 }
             }
         }
@@ -285,18 +316,11 @@ private struct DataPortabilityCard: View {
             }
         }
 
-        MutedText(DataPortabilityCopy.offline)
-        // Built from viewer/unlock/; it holds no personal data.
-        if let page = Bundle.main.url(forResource: "dossiermd-unlock", withExtension: "html") {
-            ShareButton(item: page) {
-                Text(DataPortabilityCopy.unlockAction).frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-        }
         SectionCard("Encrypted backup") {
-            MutedText(
-                DataPortabilityCopy.recovery
-            )
+            VStack(alignment: .leading, spacing: 4) {
+                Text(DataPortabilityCopy.backupTitle).font(.headline)
+                MutedText(DataPortabilityCopy.recovery)
+            }
             Button {
                 confirmOrRun(.backupDownload)
             } label: {
@@ -306,6 +330,42 @@ private struct DataPortabilityCard: View {
             .focused($keyboardReturnFocus, equals: "backup")
             .buttonStyle(.bordered)
             .disabled(busy)
+            if let backupMessage { MutedText(backupMessage) }
+            DisclosureGroup(DataPortabilityCopy.restoreTitle, isExpanded: $restoreOpen) {
+                VStack(alignment: .leading, spacing: 8) {
+                    MutedText(DataPortabilityCopy.restoreRecovery)
+                    MutedText(DataPortabilityCopy.supportWarning)
+                    if let onOpenSupport {
+                        Button("Contact support", action: onOpenSupport).buttonStyle(.bordered)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 8)
+            }
+        }
+
+        SectionCard("Bring data in") {
+            if editable {
+                RowItem(title: "Import data", subtitle: "Files and exports from other apps", onClick: onOpenImport)
+            }
+            RowItem(title: "Integrations", subtitle: "Connected apps and devices", onClick: onOpenIntegrations)
+        }
+
+        // Import writes into the unit — download stays available to viewers. Off by default
+        // at launch (DM_ARCHIVE_IMPORT_ENABLED); shown only when the instance enables it.
+        if editable && archiveImportEnabled {
+            SectionCard("Import an archive") {
+                Field("Archive passphrase (only if protected)", text: $importPassphrase)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button {
+                    importPickerOpen = true
+                } label: {
+                    Text("Import archive (.zip or .enc)").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(busy)
+                if let importMessage { MutedText(importMessage) }
+            }
         }
     }
 
@@ -336,10 +396,10 @@ private struct DataPortabilityCard: View {
     @MainActor
     private func startArchiveDownload() {
         busy = true
-        message = "Building archive…"
+        archiveMessage = "Building archive…"
         // Read once: the failure copy must describe the archive that was asked for, even if the
         // field is edited while it builds.
-        let passphrase = exportPassphrase.isEmpty ? nil : exportPassphrase
+        let passphrase = protect ? exportPassphrase : nil
         let exportFileId = UUID().uuidString
         Task {
             do {
@@ -349,9 +409,9 @@ private struct DataPortabilityCard: View {
                         try await repo.api.downloadArchive(family,passphrase:passphrase,stepUpToken:token,memberIds:members)
                     }
                 }
-                message = DataPortabilityCopy.archiveReady(isProtected: passphrase != nil)
+                archiveMessage = DataPortabilityCopy.archiveReady(isProtected: passphrase != nil) + SHARE_SHEET_CLOSED_HINT
             } catch {
-                message = syncBuildFailureMessage(error, "archive", canPrepare: editable, passphraseSet: passphrase != nil)
+                archiveMessage = syncBuildFailureMessage(error, "archive", canPrepare: editable, passphraseSet: passphrase != nil)
             }
             busy = false
         }
@@ -360,7 +420,7 @@ private struct DataPortabilityCard: View {
     @MainActor
     private func startBackupDownload() {
         busy = true
-        message = "Building backup…"
+        backupMessage = "Building backup…"
         let backupFileId = UUID().uuidString
         Task {
             do {
@@ -369,9 +429,9 @@ private struct DataPortabilityCard: View {
                         try await repo.api.downloadBackup(captured.familyId,stepUpToken:token)
                     }
                 }
-                message = "Encrypted backup ready — choose where to save it."
+                backupMessage = "Encrypted backup ready — choose where to save it." + SHARE_SHEET_CLOSED_HINT
             } catch {
-                message = syncBuildFailureMessage(error, "backup", canPrepare: editable, passphraseSet: false)
+                backupMessage = syncBuildFailureMessage(error, "backup", canPrepare: editable, passphraseSet: false)
             }
             busy = false
         }
@@ -380,7 +440,7 @@ private struct DataPortabilityCard: View {
     @MainActor
     private func runImport(_ bytes: Data, force: Bool) async {
         busy = true
-        message = "Importing…"
+        importMessage = "Importing…"
         do {
             let part = MultipartPart(
                 name: "file",
@@ -398,9 +458,9 @@ private struct DataPortabilityCard: View {
             let imported = "Imported \(c.counts["members"] ?? 0) people, \(c.counts["records"] ?? 0) records, " +
                 "\(c.counts["measurements"] ?? 0) measurements, \(c.counts["documents"] ?? 0) documents."
             if let leftOut = importLeftOut(c.counts) {
-                message = "\(imported) \(leftOut)"
+                importMessage = "\(imported) \(leftOut)"
             } else {
-                message = imported
+                importMessage = imported
             }
             if let suggested = c.suggested_self_member_id { claimMemberId = suggested }
         } catch let e as ApiError where e.status == 409 && (e.detail?.hasPrefix("archive_already_imported") ?? false) {
@@ -410,14 +470,40 @@ private struct DataPortabilityCard: View {
         } catch {
             let m = friendlyError(error)
             if m.contains("passphrase_required") {
-                message = "This archive is passphrase-protected — enter its passphrase and import again."
+                importMessage = "This archive is passphrase-protected — enter its passphrase and import again."
             } else if m.contains("passphrase_incorrect") {
-                message = "That passphrase didn't match the archive."
+                importMessage = "That passphrase didn't match the archive."
             } else {
-                message = m.isEmpty ? "Import failed." : m
+                importMessage = m.isEmpty ? "Import failed." : m
             }
         }
         busy = false
+    }
+}
+
+/// The file goes when its share sheet closes, so this line outlives it (Android keeps the file and
+/// shows Save and Share buttons instead).
+private let SHARE_SHEET_CLOSED_HINT = " If you closed the share sheet without saving, download it again."
+
+/// The deliberate step before readable health data leaves the app. `isProtected` changes what is agreed to.
+private struct ExportConsent: View {
+    let isProtected: Bool
+    @Binding var checked: Bool
+
+    var body: some View {
+        let ack = isProtected ? DataPortabilityCopy.protectedAck : DataPortabilityCopy.plainAck
+        let detail = isProtected ? DataPortabilityCopy.protectedAckDetail : DataPortabilityCopy.plainAckDetail
+        Toggle(isOn: $checked) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(ack).font(.subheadline.weight(.semibold))
+                Text(detail).font(.footnote).opacity(0.8)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(ack) \(detail)")
+        }
+        .toggleStyle(CheckboxToggleStyle())
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12).fill(toneTint(checked ? .TEAL : .OCHRE)))
     }
 }
 

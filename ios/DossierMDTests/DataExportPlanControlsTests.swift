@@ -96,8 +96,16 @@ import UIKit
             label = DataPortabilityCopy.archiveAction
             try await host.reveal(label)
             XCTAssertTrue(host.accessibleObjects.contains { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.notEnabled) })
-            try await host.toggle("I understand this exports everyone's decrypted health data, including relatives, leaving the app's encryption — and I'll store it securely.")
-            try await host.paste("captured-passphrase", into: host.field("Protect with a passphrase (optional)"))
+            try await host.toggle("\(DataPortabilityCopy.plainAck) \(DataPortabilityCopy.plainAckDetail)")
+            // Off again forgets the agreement: it was given for a protected file.
+            try await host.toggle("Protect with a passphrase")
+            try await host.toggle("Protect with a passphrase")
+            try await host.reveal(label)
+            XCTAssertTrue(host.accessibleObjects.contains { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.notEnabled) })
+            try await host.toggle("Protect with a passphrase")
+            try await host.reveal("Archive passphrase")
+            try await host.paste("captured-passphrase", into: host.field("Archive passphrase"))
+            try await host.toggle("\(DataPortabilityCopy.protectedAck) \(DataPortabilityCopy.protectedAckDetail)")
         case "backup": label = DataPortabilityCopy.backupAction
         case "prepare-archive": label = "Prepare archive"
         case "prepare-backup": label = "Prepare backup"

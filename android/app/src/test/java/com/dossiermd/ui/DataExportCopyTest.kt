@@ -34,7 +34,8 @@ class DataExportCopyTest {
         val vm = testViewModel(api.repository())
         compose.renderScreen { DataExportScreen(vm, testSession(role = "owner").copy(usage = portabilityUsageStates()[index])) }
         compose.onNodeWithText("Download my archive").assertIsNotEnabled()
-        compose.onNodeWithContentDescription("I understand this exports", substring = true).performScrollTo().performClick()
+        compose.onNodeWithText("Tick the box above to download.").assertExists()
+        compose.onNode(hasText("This archive is not encrypted", substring = true) and isToggleable()).performScrollTo().performClick()
         compose.onNodeWithText("Download my archive").assertIsEnabled()
         compose.onNodeWithText("Download encrypted backup").assertIsEnabled()
         compose.onNodeWithText("An encrypted backup needs the recovery phrase that matches that backup. It does not contain login accounts.").assertExists()

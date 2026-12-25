@@ -44,6 +44,10 @@ import { useUnit } from "@/providers/UnitProvider";
 
 // Twins: Android ui/DataPortabilityCopy.kt ↔ iOS UI/DataPortabilityCopy.swift.
 const dataPortabilityCopy = {
+  "plainAck": "This archive is not encrypted — I'll look after it.",
+  "plainAckDetail": "It contains the readable health data you can access in this family, including relatives, leaving the app's protection. Anyone who opens the file can read it.",
+  "protectedAck": "I'll keep the file and its passphrase safe.",
+  "protectedAckDetail": "It contains the health data you can access in this family, including relatives. Anyone with the file and the passphrase can read it.",
   "archiveAction": "Download my archive",
   "backupAction": "Download encrypted backup",
   "recovery": "An encrypted backup needs the recovery phrase that matches that backup. It does not contain login accounts.",
@@ -258,11 +262,10 @@ function DataExportContent() {
               />
               <span>
                 <span className="block text-[14px] font-semibold leading-snug">
-                  This archive is not encrypted — I'll look after it.
+                  {passphrase ? dataPortabilityCopy.protectedAck : dataPortabilityCopy.plainAck}
                 </span>
                 <span className="mt-1 block text-[13px] leading-snug text-muted-foreground">
-                  It contains the readable health data you can access in this family, including
-                  relatives, leaving the app's protection. Anyone who opens the file can read it.
+                  {passphrase ? dataPortabilityCopy.protectedAckDetail : dataPortabilityCopy.plainAckDetail}
                 </span>
               </span>
             </label>
@@ -300,7 +303,11 @@ function DataExportContent() {
                     autoComplete="off"
                     placeholder="Leave blank for an unprotected file"
                     value={passphrase}
-                    onChange={(e) => setPassphrase(e.target.value)}
+                    onChange={(e) => {
+                      setPassphrase(e.target.value);
+                      // Agreeing to keep a protected file safe is not agreeing to a readable one.
+                      if (!e.target.value) setExportAck(false);
+                    }}
                     aria-invalid={passphraseTooShort}
                   />
                 </Field>

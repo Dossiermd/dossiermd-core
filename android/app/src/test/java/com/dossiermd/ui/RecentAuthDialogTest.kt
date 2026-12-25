@@ -223,11 +223,13 @@ class RecentAuthDialogTest {
     @Test fun sync_archive_cancel_keeps_acknowledgement_and_passphrase(){
         val repo=api.repository();val vm=testViewModel(repo)
         compose.renderScreen{DataExportScreen(vm,testSession(role="member"))}
-        val acknowledgement=compose.onNodeWithContentDescription("I understand this exports",substring=true)
+        compose.awaitUiWithFrames{runCatching{compose.onNodeWithContentDescription("Protect with a passphrase").assertExists()}.isSuccess}
+        compose.onNodeWithContentDescription("Protect with a passphrase").scrollIntoViewWithFrames(compose).performScrollTo().performClick()
+        val acknowledgement=compose.onNode(hasText("I'll keep the file and its passphrase safe.") and isToggleable())
         compose.awaitUiWithFrames{runCatching{acknowledgement.assertExists()}.isSuccess}
         acknowledgement.scrollIntoViewWithFrames(compose).performScrollTo().assertIsOff().performClick()
         compose.awaitUiWithFrames{runCatching{acknowledgement.assertIsOn()}.isSuccess}
-        compose.onNodeWithText("Protect with a passphrase (optional)").scrollIntoViewWithFrames(compose).performScrollTo().performTextInput("archive-secret")
+        compose.onNodeWithText("Archive passphrase").scrollIntoViewWithFrames(compose).performScrollTo().performTextInput("archive-secret")
         compose.awaitUiWithFrames{runCatching{compose.onNodeWithText("Download my archive").assertIsEnabled()}.isSuccess}
         compose.onNodeWithText("Download my archive").scrollIntoViewWithFrames(compose).performScrollTo().performClick();awaitProofReady()
         compose.onNodeWithContentDescription("Cancel").scrollIntoViewWithFrames(compose).performScrollTo().performClick()
@@ -372,10 +374,12 @@ class RecentAuthDialogTest {
                     else -> hasText("Download encrypted backup")
                 } and hasClickAction())
                 if (control == "archive") {
-                    val acknowledgement = compose.onNodeWithContentDescription("I understand this exports", substring = true)
-                    clickBulkControl(acknowledgement.assertIsOff())
+                    clickBulkControl(compose.onNodeWithContentDescription("Protect with a passphrase"))
+                    val acknowledgement = compose.onNode(hasText("I'll keep the file and its passphrase safe.") and isToggleable())
+                    compose.awaitUiWithFrames { runCatching { acknowledgement.assertIsOff() }.isSuccess }
+                    clickBulkControl(acknowledgement)
                     compose.awaitUiWithFrames { runCatching { acknowledgement.assertIsOn() }.isSuccess }
-                    compose.onNodeWithText("Protect with a passphrase (optional)").scrollIntoViewWithFrames(compose).performScrollTo().performTextInput("captured-secret")
+                    compose.onNodeWithText("Archive passphrase").scrollIntoViewWithFrames(compose).performScrollTo().performTextInput("captured-secret")
                 }
                 compose.awaitUiWithFrames { runCatching { trigger.assertIsEnabled() }.isSuccess }
                 val beforeFiles = files.listFiles().orEmpty().toSet()

@@ -17,6 +17,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -346,9 +347,9 @@ class AppLockKeepsPlaceTest {
         val vm = compose.loggedInTestViewModel(repository())
         compose.renderScreen { LockableShell(hidden) { DataExportScreen(vm, testSession()) } }
         compose.awaitText("Download my archive")
-        val agreed = compose.onNodeWithContentDescription("I understand this exports", substring = true)
-        agreed.performScrollTo().performClick().assertIsOn()
-        compose.onNodeWithText("Protect with a passphrase (optional)").performScrollTo().performTextReplacement("archive-secret")
+        compose.onNodeWithContentDescription("Protect with a passphrase").performScrollTo().performClick()
+        compose.onNodeWithText("Archive passphrase").performScrollTo().performTextReplacement("archive-secret")
+        compose.onNode(hasText("I'll keep the file and its passphrase safe.") and isToggleable()).performScrollTo().performClick().assertIsOn()
         compose.onNodeWithText("Download my archive").performScrollTo().performClick()
         compose.awaitText(RECENT_AUTH_TITLE)
 
@@ -359,7 +360,7 @@ class AppLockKeepsPlaceTest {
         assertEquals("a prompt for the locked session came back", 0,
             compose.onAllNodesWithText(RECENT_AUTH_TITLE).fetchSemanticsNodes().size)
         // The passphrase went at the lock, so one tap must not download an unprotected archive.
-        agreed.assertIsOff()
+        compose.onNode(hasText("This archive is not encrypted", substring = true) and isToggleable()).assertIsOff()
         compose.onNodeWithText("Download my archive").assertIsNotEnabled()
         assertFalse(api.requests.any { it == "GET $base/archive" })
     }
