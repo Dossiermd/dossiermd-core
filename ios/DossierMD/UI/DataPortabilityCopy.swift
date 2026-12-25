@@ -5,7 +5,7 @@ enum DataPortabilityCopy {
     static let includedTitle = "What's included"
     static let includedViewer = "A viewer that works offline: charts, history, documents and your family tree."
     static let includedData = "Your records as readable JSON files, with a FHIR bundle for another health system."
-    static let includedFiles = "Your original files and photos, exactly as you added them."
+    static let includedFiles = "Your original uploaded files, plus profile and meal photos."
     static let includedAccess = "Archive contents depend on your current access. Health-history questionnaires and private journals are included only when you can access them."
     static let plainAck = "This archive is not encrypted — I'll look after it."
     static let plainAckDetail = "It contains the readable health data you can access in this family, including relatives, leaving the app's protection. Anyone who opens the file can read it."

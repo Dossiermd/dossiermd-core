@@ -7,7 +7,7 @@ internal object DataPortabilityCopy {
     const val includedTitle = "What's included"
     const val includedViewer = "A viewer that works offline: charts, history, documents and your family tree."
     const val includedData = "Your records as readable JSON files, with a FHIR bundle for another health system."
-    const val includedFiles = "Your original files and photos, exactly as you added them."
+    const val includedFiles = "Your original uploaded files, plus profile and meal photos."
     const val includedAccess = "Archive contents depend on your current access. Health-history questionnaires and private journals are included only when you can access them."
     const val plainAck = "This archive is not encrypted — I'll look after it."
     const val plainAckDetail = "It contains the readable health data you can access in this family, including relatives, leaving the app's protection. Anyone who opens the file can read it."

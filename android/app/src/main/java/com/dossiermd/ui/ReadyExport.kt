@@ -79,7 +79,7 @@ internal fun ReadyExportActions(ready: ReadyExport, shareTitle: String, enabled:
     val picker = rememberLauncherForActivityResult(PreparedDocumentContract(), afterUnlock { destination ->
         if (destination == null) return@afterUnlock
         ready.saving = true
-        message = "Saving…"
+        message = "Saving… Stay on this page until it's done."
         scope.launch {
             message = try {
                 downloadDocument(context, prepared, destination, owner)

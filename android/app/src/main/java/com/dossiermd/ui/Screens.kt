@@ -1580,7 +1580,7 @@ private fun DataPortabilityCard(
                 MutedText(DataPortabilityCopy.includedAccess)
             }
         }
-        ToggleRow("Protect with a passphrase", protect) { on ->
+        ToggleRow("Protect with a passphrase", protect, enabled = !busy) { on ->
             protect = on
             unlockOpen = on
             // Agreeing to keep a protected file safe is not agreeing to a readable one.
@@ -1593,7 +1593,13 @@ private fun DataPortabilityCard(
             // Shown as typed: a mistyped passphrase could never be recovered.
             OutlinedTextField(
                 value = exportPassphrase,
-                onValueChange = { exportPassphrase = it },
+                onValueChange = {
+                    exportPassphrase = it
+                    // The finished file opens with the old passphrase only.
+                    if (archiveReady?.saving != true) archiveReady = null
+                },
+                enabled = !busy,
+                keyboardOptions = PassphraseKeyboard,
                 label = { Text("Archive passphrase") },
                 supportingText = {
                     Text(if (passTooShort) "At least 8 characters." else DataPortabilityCopy.passphrase)
@@ -1719,6 +1725,7 @@ private fun DataPortabilityCard(
             OutlinedTextField(
                 value = importPassphrase,
                 onValueChange = { importPassphrase = it },
+                keyboardOptions = PassphraseKeyboard,
                 label = { Text("Archive passphrase (only if protected)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -1769,6 +1776,9 @@ private fun DataPortabilityCard(
         )
     }
 }
+
+/** Shown as typed, but the keyboard neither corrects nor learns it. */
+private val PassphraseKeyboard = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password)
 
 /** The deliberate step before readable health data leaves the app. [protected] changes what is agreed to. */
 @Composable
