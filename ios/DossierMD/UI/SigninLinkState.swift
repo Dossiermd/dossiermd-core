@@ -39,6 +39,7 @@ extension ClaimGrantCreate: OwnerAdmissionRequest {}
 extension MoveOutRequest: OwnerAdmissionRequest {}
 extension MemberDeleteRequest: OwnerAdmissionRequest {}
 extension ResetHoldCancelRequest: OwnerAdmissionRequest {}
+extension PasskeyRegisterBeginRequest: OwnerAdmissionRequest {}
 
 @MainActor final class SigninLinkState: ObservableObject {
     struct Exchange {

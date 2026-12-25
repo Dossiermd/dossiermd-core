@@ -459,6 +459,7 @@ class JourneyInventoryTest {
             Dest.Settings.route to "Dates, times & units",
             Dest.PlanUsage.route to "Plan & limits",
             Dest.Security.route to "Security",
+            Dest.SignInProtection.route to PROTECT_INTRO,
             Dest.Devices.route to "Devices",
             Dest.Audit.route to "Activity log",
             Dest.Help.route to "Answers about your privacy and using the app",
