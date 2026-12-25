@@ -83,6 +83,31 @@ class ReadyExportTest {
         assertEquals("archive bytes", saved.readText())
     }
 
+    @Test fun aSaveStoppedByARotationSaysSo() {
+        cached.writeText("archive bytes")
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides Picker(null)) {
+                var ready by rememberReadyExport("job")
+                TextButton(onClick = { ready = ReadyExport(cached, GeneratedFileFormat.ZIP, "Ready").apply { saving = true } }) { Text("Finish") }
+                ready?.let { ReadyExportActions(it, "Share archive") }
+            }
+        }
+        compose.onNodeWithText("Finish").performClick()
+        compose.onNodeWithText("Save to this phone").assertIsNotEnabled()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("The save was interrupted. Save the file again.").assertExists()
+        compose.onNodeWithText("Save to this phone").assertIsEnabled()
+    }
+
+    @Test fun aReadableArchiveIsNotOfferedWhileProtectionIsOn() {
+        val readable = ReadyExport(cached, GeneratedFileFormat.ZIP, "")
+        assertTrue(readable.offered(protect = false))
+        assertFalse(readable.offered(protect = true))
+        assertTrue(ReadyExport(cached, GeneratedFileFormat.ENC, "").offered(protect = false))
+        assertTrue(ReadyExport(cached, GeneratedFileFormat.ENC, "").offered(protect = true))
+    }
+
     @Test fun sharingCountsTheHourFromTheShare() {
         cached.writeText("archive bytes")
         cached.setLastModified(1_000)

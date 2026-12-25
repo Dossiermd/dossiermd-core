@@ -1640,7 +1640,7 @@ private fun DataPortabilityCard(
             protect && exportPassphrase.isEmpty() -> MutedText("Enter a passphrase above to download.")
         }
         archiveMessage?.let { ExportStatus(it) }
-        archiveReady?.let { ReadyExportActions(it, "Share archive", enabled = !busy) }
+        archiveReady?.takeIf { it.offered(protect) }?.let { ReadyExportActions(it, "Share archive", enabled = !busy) }
         ExpandSection(DataPortabilityCopy.unlockTitle, open = unlockOpen, onOpenChange = { unlockOpen = it }, alignStart = true) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 MutedText(DataPortabilityCopy.offline)

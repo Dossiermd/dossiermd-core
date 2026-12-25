@@ -254,7 +254,7 @@ fun BackgroundExports(
                 }
                 ExportJobRow(
                     job,
-                    canDownload = ready?.saving != true,
+                    saving = ready?.saving == true,
                     editable,
                     auth,
                     onDownload = { trigger ->
@@ -296,7 +296,7 @@ fun BackgroundExports(
 @Composable
 private fun ExportJobRow(
     job: ExportJobOut,
-    canDownload: Boolean,
+    saving: Boolean,
     editable: Boolean,
     recentAuth: RecentAuthState,
     onDownload: (FocusRequester) -> Unit,
@@ -331,7 +331,7 @@ private fun ExportJobRow(
             MutedText(sub)
         }
         if (job.status == "ready" && job.kind != "import" && !expired) {
-            IconButton(onClick = { onDownload(downloadFocus) }, enabled = canDownload, modifier = Modifier.recentAuthTrigger(recentAuth, downloadFocus, canDownload)) {
+            IconButton(onClick = { onDownload(downloadFocus) }, enabled = !saving, modifier = Modifier.recentAuthTrigger(recentAuth, downloadFocus, !saving)) {
                 Icon(Icons.Outlined.Download, contentDescription = "Download export")
             }
         }
@@ -341,7 +341,7 @@ private fun ExportJobRow(
             TextButton(onClick = onClaim) { Text("Is this you?") }
         }
         if (editable) {
-            IconButton(onClick = onDelete) {
+            IconButton(onClick = onDelete, enabled = !saving) {
                 Icon(Icons.Outlined.Delete, contentDescription = "Delete export")
             }
         }

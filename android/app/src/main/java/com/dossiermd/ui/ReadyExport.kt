@@ -35,18 +35,26 @@ import kotlinx.coroutines.launch
 internal class ReadyExport(val file: File, val format: GeneratedFileFormat, val message: String) {
     /** A save is being written: starting another download now would cut it off. */
     var saving by mutableStateOf(false)
+
+    /** A file anyone can read isn't offered while protection is on: it would pass for the protected one. */
+    fun offered(protect: Boolean) = saving || !protect || format == GeneratedFileFormat.ENC
+
+    /** An app lock removes files that are an hour old: count from this use, not from the download. */
+    fun keepAnotherHour() { file.setLastModified(System.currentTimeMillis()) }
 }
 
-/** Kept through a rotation, which also happens while the system's file picker is open. */
+/** Kept through a rotation, which also happens while the system's file picker is open. A save that a
+ *  rotation stopped says so. */
 @Composable
 internal fun rememberReadyExport(key: String): MutableState<ReadyExport?> =
     rememberSaveable(key, stateSaver = ReadyExportSaver) { mutableStateOf(null) }
 
 private val ReadyExportSaver = listSaver<ReadyExport?, String>(
-    save = { it?.run { listOf(file.path, format.name, message) }.orEmpty() },
+    save = { it?.run { listOf(file.path, format.name, if (saving) SAVE_STOPPED else message) }.orEmpty() },
     restore = { (path, format, message) -> ReadyExport(File(path), GeneratedFileFormat.valueOf(format), message) },
 )
 
+private const val SAVE_STOPPED = "The save was interrupted. Save the file again."
 private const val EXPORT_GONE = "This download is no longer on your phone. Download it again."
 
 /** A line about an export, read out when it changes. */
@@ -93,6 +101,7 @@ internal fun ReadyExportActions(ready: ReadyExport, shareTitle: String, enabled:
                 when {
                     !ready.file.exists() -> message = EXPORT_GONE
                     else -> try {
+                        ready.keepAnotherHour()
                         picker.launch(prepared)
                     } catch (_: android.content.ActivityNotFoundException) {
                         message = "This phone has no app for saving files. Share it instead."
@@ -110,8 +119,7 @@ internal fun ReadyExportActions(ready: ReadyExport, shareTitle: String, enabled:
 }
 
 internal fun shareExport(context: Context, ready: ReadyExport, title: String) {
-    // An app lock removes files that are an hour old: count from now, not from the download.
-    ready.file.setLastModified(System.currentTimeMillis())
+    ready.keepAnotherHour()
     val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", ready.file)
     val share = Intent(Intent.ACTION_SEND).apply {
         type = ready.format.mime
