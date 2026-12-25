@@ -5736,12 +5736,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
             }
         }
 
-        let notes = try XCTUnwrap(fixture["onboarding_range_note"] as? [[String: Any]])
-        XCTAssertEqual(notes.count, 2)
-        for row in notes {
-            XCTAssertEqual(onboardingRangeNote(try XCTUnwrap(str(row, "band")), str(row, "unit")), str(row, "expected"))
-        }
-
         let ranges = try XCTUnwrap(fixture["seed_range"] as? [[String: Any]])
         XCTAssertEqual(ranges.count, 5)
         for row in ranges {

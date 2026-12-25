@@ -64,10 +64,11 @@ struct MeScreen: View {
     let onOpenDashboard: () -> Void
     /// Opens one regimen item (the doses cards' "Running low" rows).
     var onOpenRegimen: (SupplementOut) -> Void = { _ in }
+    var onFirstStep: (String) -> Void = { _ in }
 
     var body: some View {
         RegimenDisplayOwner(repo: vm.repo, session: session, unlocked: !vm.locked) { _ in
-            MeScreenContent(vm: vm, session: session, onOpenSecurity: onOpenSecurity, onOpenPerson: onOpenPerson, onOpenMedications: onOpenMedications, onOpenSupplements: onOpenSupplements, onOpenAllergies: onOpenAllergies, onOpenCalendar: onOpenCalendar, onOpenMeasurements: onOpenMeasurements, onOpenHistory: onOpenHistory, onOpenDocuments: onOpenDocuments, onOpenImmunizations: onOpenImmunizations, onOpenDashboard: onOpenDashboard, onOpenRegimen: onOpenRegimen)
+            MeScreenContent(vm: vm, session: session, onOpenSecurity: onOpenSecurity, onOpenPerson: onOpenPerson, onOpenMedications: onOpenMedications, onOpenSupplements: onOpenSupplements, onOpenAllergies: onOpenAllergies, onOpenCalendar: onOpenCalendar, onOpenMeasurements: onOpenMeasurements, onOpenHistory: onOpenHistory, onOpenDocuments: onOpenDocuments, onOpenImmunizations: onOpenImmunizations, onOpenDashboard: onOpenDashboard, onOpenRegimen: onOpenRegimen, onFirstStep: onFirstStep)
         }
     }
 }
@@ -87,6 +88,7 @@ private struct MeScreenContent: View {
     let onOpenImmunizations: (String) -> Void
     let onOpenDashboard: () -> Void
     var onOpenRegimen: (SupplementOut) -> Void = { _ in }
+    var onFirstStep: (String) -> Void = { _ in }
 
     // SupplementsRefresh: a dose logged from the quick-add sheet (or a realtime change) updates
     // "n/target today" here too — android MeScreen reloads the same way, web invalidates
@@ -117,6 +119,8 @@ private struct MeScreenContent: View {
     @State private var readRefresh = 0
     @State private var membersRetry = 0
     @State private var ranges: LoadState<[MetricRangeOut]> = .loading
+    /// The first steps already done; the card waits for the answer.
+    @State private var firstStepsDone: LoadState<Set<String>> = .loading
 
     /// The person this snapshot is about — my login's member, else the family's "self",
     /// else anyone (the Kotlin fallback chain).
@@ -148,6 +152,11 @@ private struct MeScreenContent: View {
             }
         }
         .observeCaptures(repo, captures, "\(session.me.id)|\(fid)")
+        .opensWelcomeSetup(repo, session)
+        .loadTask(id: "\(fid)|\(firstStepsWanted(session))|\(stepContext(session))", into: $firstStepsDone) {
+            guard firstStepsWanted(session) else { return [] }
+            return try await doneFirstSteps(repo.rawApi, session)
+        }
         .onAppear { doseLog.configure(session.me.id, fid) }
         .onChange(of: captures.confirmations) { _, _ in suppRefresh.bump() }
         .onChange(of: "\(session.me.id)|\(fid)|\(meId)|\(today())") { _, _ in doseProjection = PendingProjection<SupplementIntakeOut>() }
@@ -265,6 +274,10 @@ private struct MeScreenContent: View {
                         RecoveryPhrasePromptCard(session: session, onOpenSecurity: onOpenSecurity)
                         MfaPromptCard(me: session.me, onSetUp: onOpenSecurity,
                             onNotNow: { vm.markOnboarding(MFA_PROMPT_ONBOARDING_KEY, "skipped") })
+                        if firstStepsWanted(session), let done = firstStepsDone.value {
+                            FirstStepsCard(session: session, done: done, onStep: onFirstStep,
+                                onHide: { vm.markOnboarding(FIRST_STEPS_KEY, "skipped") })
+                        }
                     }
                     let shortcuts = pinnedHubs(hubFavorites.favorites(session), hubRecords.value ?? [], aliases: hubFavorites.aliases(session))
                     if session.flag("condition_hubs"), !shortcuts.isEmpty {

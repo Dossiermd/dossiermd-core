@@ -123,6 +123,11 @@ struct RouteView: View {
                     goTop(memberScopedRoute(Dest.Immunizations.route, memberId: memberId))
                 },
                 onOpenDashboard: { goTop(Dest.Home.route) },
+                onFirstStep: { step in
+                    let target = firstStepRoute(step, selfId: session.selfMemberId)
+                    PendingAdd.shared.target = target.key
+                    navigate(target.route)
+                },
                 // A "Running low" row opens its item (TWIN: Android TodayScreen → regimenSearchRoute).
                 onOpenRegimen: { openRegimenItem($0.kind, $0.member_id, $0.id) }
             )
@@ -133,8 +138,7 @@ struct RouteView: View {
                 onOpenHistory: { navigate("history") },
                 onOpenConnections: { navigate("connections") },
                 onOpenPeople: { navigate(Dest.People.route) },
-                onOpenNotifications: { navigate("reminders") },
-                onOpen: { navigate($0) }
+                onOpenNotifications: { navigate("reminders") }
             )
         case "health":
             VitalsScreen(vm: vm, session: session, onOpenReminders: { navigate("reminders") })
@@ -509,7 +513,6 @@ struct RouteView: View {
                 onOpenSupport: session.flag("support") ? { navigate(Dest.Support.route) } : nil,
                 onOpenInbox: { navigate("inbox") },
                 onNavigate: navigate,
-                onReplaySetup: { goTop(Dest.Home.route) },
                 initialPanel: query["panel"]
             ).id(vm.settingsOwnerKey(family: true))
         case "security":

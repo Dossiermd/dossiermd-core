@@ -875,7 +875,7 @@ struct FamilyMemberCreate: Codable, Hashable {
     @DefaultTrue var cause_of_death_hereditary: Bool = true
     // Relates the new person to someone already in the unit in the SAME transaction as the create
     // (POST /members): a failure leaves no unlinked person. Omitted when nil. Twin: web
-    // `newMemberRelationship` (lib/relationships.ts); the onboarding relatives step sends it.
+    // `newMemberRelationship` (lib/relationships.ts).
     var relationship: NewMemberRelationship?
 }
 

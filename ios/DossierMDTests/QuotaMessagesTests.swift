@@ -64,8 +64,6 @@ final class QuotaMessagesTests: XCTestCase {
                        "\(PERSON_CREATION_LIMIT_MESSAGE) Try again in 60 minutes.")
         XCTAssertEqual(friendlyWriteError(coded(409, "storage_limit_reached"), "fallback"), "server copy")
         XCTAssertEqual(claimPermissionError(coded(409, "user_limit_reached")), USER_LIMIT_MESSAGE)
-        XCTAssertEqual(peopleLimitRefusal(coded(409, "member_limit_reached"), billing: true)?.message, PEOPLE_LIMIT_COPY)
-        XCTAssertNil(peopleLimitRefusal(coded(403, "member_limit_reached"), billing: true))
     }
 
     func testAQuotaConflictIsNotASpentKey() {
