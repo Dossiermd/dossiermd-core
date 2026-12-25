@@ -441,27 +441,49 @@ async def test_an_added_family_or_membership_hint_closes_after_a_profile_hint(
 
 
 async def test_busy_traffic_cannot_postpone_the_heartbeat_check(client, enforced, monkeypatch):
+    """A beat that falls due while hints are queued still runs, ahead of the queue, and
+    costs one check like a forwarded hint."""
     body = await _signed_in(client, "sse-busy@example.com")
     family = (await _me(client, body["access_token"]))["units"][0]["id"]
     clock = {"now": 0.0}
     monkeypatch.setattr(events_api, "_clock", lambda: clock["now"])
     stream, subscriber = await _open(monkeypatch, await _ticket(client, body["access_token"]))
-    beats = []
-    real = events_api._stream_recovery_refusal
+    checks = []
+    real = events_api._current_scope
 
-    async def counted():
-        beats.append(1)
-        return await real()
+    async def counted(grant):
+        checks.append(1)
+        return await real(grant)
 
-    monkeypatch.setattr(events_api, "_stream_recovery_refusal", counted)
+    monkeypatch.setattr(events_api, "_current_scope", counted)
     try:
         for _ in range(3):
             subscriber.queue.put_nowait(_family_hint(family))
-        await anext(stream)  # inside the 20-second window: no heartbeat check
-        assert beats == []
+        assert (await anext(stream)).startswith("data: ")  # inside the 20-second window
+        assert checks == [1]
         clock["now"] = 21.0  # the deadline passes while the queue is still busy
-        await anext(stream)
-        assert beats == [1]
+        assert await anext(stream) == "event: ping\ndata: {}\n\n"  # the beat runs first
+        assert checks == [1, 1]
+        assert (await anext(stream)).startswith("data: ")  # then the queue resumes
+        assert checks == [1, 1, 1]
+    finally:
+        await stream.aclose()
+
+
+async def test_a_fence_refusal_on_a_forwarded_hint_sends_the_recovery_frame(
+    client, enforced, monkeypatch
+):
+    """Busy traffic cannot postpone the fence either: the hint's own check carries it."""
+    body = await _signed_in(client, "sse-busy-fence@example.com")
+    family = (await _me(client, body["access_token"]))["units"][0]["id"]
+    monkeypatch.setattr(events_api, "_clock", lambda: 0.0)  # never a heartbeat
+    stream, subscriber = await _open(monkeypatch, await _ticket(client, body["access_token"]))
+    try:
+        await _commit_pending_marker()
+        subscriber.queue.put_nowait(_family_hint(family))
+        assert await asyncio.wait_for(anext(stream), timeout=1) == RECOVERY_FRAME
+        await _ended(stream)
+        assert subscriber.registered == []
     finally:
         await stream.aclose()
 
@@ -469,7 +491,8 @@ async def test_busy_traffic_cannot_postpone_the_heartbeat_check(client, enforced
 async def test_each_forwarded_hint_and_heartbeat_uses_short_closed_sessions(
     client, enforced, monkeypatch
 ):
-    """No SQL session spans a send or a wait: one closed check per hint, two per beat."""
+    """No SQL session spans a send or a wait: one closed check per hint and per beat (the
+    beat's restore fence rides the same session as its authority check)."""
     body = await _signed_in(client, "sse-sessions@example.com")
     family = (await _me(client, body["access_token"]))["units"][0]["id"]
     clock = {"now": 0.0}
@@ -503,7 +526,7 @@ async def test_each_forwarded_hint_and_heartbeat_uses_short_closed_sessions(
         closed.clear()
         clock["now"] = 21.0
         assert await asyncio.wait_for(anext(stream), timeout=1) == "event: ping\ndata: {}\n\n"
-        assert len(opened) == 2 and len(closed) == 2
+        assert len(opened) == 1 and len(closed) == 1
     finally:
         await stream.aclose()
 
