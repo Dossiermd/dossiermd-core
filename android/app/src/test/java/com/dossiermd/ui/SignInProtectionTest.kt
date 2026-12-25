@@ -108,8 +108,9 @@ class SignInProtectionTest {
         compose.onNodeWithText("Remove passkey").performClick()
         compose.awaitText(UNCONFIRMED_WRITE_MESSAGE)
         compose.onNodeWithText("Cancel").performClick()
+        // The old list stays on screen until the new read lands.
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Android phone").fetchSemanticsNodes().isEmpty() }
         compose.awaitText(PASSKEY_ADD)
-        compose.onNodeWithText("Android phone").assertDoesNotExist()
         assertEquals(1, changes)
     }
 
