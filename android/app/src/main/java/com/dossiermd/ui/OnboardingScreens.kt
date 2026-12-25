@@ -24,6 +24,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -74,7 +75,7 @@ private data class StartStep(
  * Warm, one-time stepped welcome wizard for a brand-new account — mirrors the web
  * GettingStartedWizard: a full page of its own, not a sheet over Home. It opens on the measurement
  * units ([WelcomeUnits]), which are required: until they are saved the only way out is signing out.
- * Auto-opens once while the account is essentially empty; its dismissal
+ * Auto-opens once, while the account has no measurement units yet and is empty; its dismissal
  * is the SYNCED `onboarding.welcome` field (finishing → "done", skipping → "skipped"), so it
  * never re-opens on any device once dismissed. [forceOpen] (Settings → "Replay setup") re-opens
  * it regardless of that state. Read-only viewers are excluded. Each step's CTA routes to the
@@ -94,6 +95,8 @@ internal fun GettingStartedCard(
     medications: List<com.dossiermd.data.SupplementOut>? = emptyList(),
     /** Open an in-app route (the recap's Open buttons); the wizard closes first. */
     onOpen: (String) -> Unit = {},
+    /** False while offline: setup does not open then, but one already on screen stays. */
+    mayOpen: Boolean = true,
 ) {
     val repo = vm.repo
     val fid = session.activeFamilyId
@@ -120,12 +123,13 @@ internal fun GettingStartedCard(
     val scope = rememberCoroutineScope()
     // What this run saved (the recap), the current form's unsaved-input flag (forms without a
     // draft holder report it), and the leave action waiting on "Discard what you've typed?".
-    val recapItems = remember { mutableStateListOf<RecapItem>() }
+    val recapItems = rememberSaveable(saver = RecapItemsSaver) { mutableStateListOf() }
     var formDirty by remember { mutableStateOf(false) }
     var pendingDiscard by remember { mutableStateOf<(() -> Unit)?>(null) }
     // Once the page has been shown, saving data must not retire it from under the user (the
     // "already in use" gate below is for deciding whether to OPEN, not whether to stay open).
-    var begun by remember { mutableStateOf(false) }
+    // Saved with the step, so turning the phone does not close setup or start it over.
+    var begun by rememberSaveable { mutableStateOf(false) }
     // A retained save can be confirmed after the wizard was left and reopened: it must move the
     // wizard on screen, not the one it was sent from.
     var currentAdvance by remember { mutableStateOf<() -> Unit>({}) }
@@ -146,7 +150,7 @@ internal fun GettingStartedCard(
         documentsEnabled = documentsOn,
     )
     // Replay setup pre-ticks the stored goals.
-    var goals by remember { mutableStateOf(gateSelection(session.me.goals.orEmpty(), goalCtx)) }
+    var goals by rememberSaveable { mutableStateOf(gateSelection(session.me.goals.orEmpty(), goalCtx)) }
     var savingGoals by remember { mutableStateOf(false) }
     var goalsError by remember { mutableStateOf<String?>(null) }
     // Read-only viewers can't add data, so never nudge them (parity with the web canEdit gate).
@@ -154,23 +158,26 @@ internal fun GettingStartedCard(
     val welcomeStatus = session.onboarding["welcome"] // null = unstarted; "done" | "skipped"
     // Already finished/skipped and not explicitly replaying → nothing to show.
     if (!forceOpen && welcomeStatus != null) return
+    if (!begun && !mayOpen) return
+    // The units are the first thing setup saves, so an account that has them was set up before.
+    // TWIN: iOS `GettingStartedCard`, web `OnboardingProvider`.
+    if (!forceOpen && !begun && session.me.unit_system != null) return
     // Don't stack on top of the "not a medical device" disclaimer — wait until it's accepted, then
     // flow straight into onboarding (the session reload on accept recomposes us). Parity with the
     // web OnboardingProvider's disclaimer-acked gate.
     if (session.me.disclaimer_acknowledged_at == null) return
 
     // Wait for the underlying data before deciding anything (avoids a flash / wrong state).
-    if (members == null || records == null || measurements == null) return
-    // A page switched on while the wizard is open starts a read: that must not close it.
-    if (!begun && (documents == null || medications == null)) return
+    // Once open, a read that starts again (a page switched on, a reconnect) must not close it.
+    if (!begun && (members == null || records == null || measurements == null || documents == null || medications == null)) return
 
-    val self = members.firstOrNull { it.is_self }
+    val self = members.orEmpty().firstOrNull { it.is_self }
     val profileDone = self != null && (self.has_photo || self.birth_year != null || self.sex != null)
-    val membersDone = members.size > 1
+    val membersDone = members.orEmpty().size > 1
     // The record step saves a medication as a real one, so a medication completes it too.
-    val recordDone = records.isNotEmpty() || medications.orEmpty().isNotEmpty()
+    val recordDone = records.orEmpty().isNotEmpty() || medications.orEmpty().isNotEmpty()
     val medicationsOn = session.flag("medications")
-    val measurementDone = measurements.isNotEmpty()
+    val measurementDone = measurements.orEmpty().isNotEmpty()
     val documentDone = documents.orEmpty().isNotEmpty()
 
     // An account with any real health activity is clearly already in use — auto-open is for
@@ -244,9 +251,9 @@ internal fun GettingStartedCard(
 
     // Local guard so the page drops immediately on finish/skip; the synced write + session
     // reload then keeps it closed on every device. Reset when a replay is requested.
-    var closed by remember { mutableStateOf(false) }
+    var closed by rememberSaveable { mutableStateOf(false) }
     // Saved in this run: the page moves on without waiting for the session to be read again.
-    var unitsSaved by remember(session.me.id) { mutableStateOf(false) }
+    var unitsSaved by rememberSaveable(session.me.id) { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(forceOpen) { if (forceOpen) closed = false }
 
     // A one-time, step-by-step wizard. Finishing records `onboarding.welcome = "done"`,
@@ -258,13 +265,16 @@ internal fun GettingStartedCard(
         recordWrite.snapshot != null -> "record"
         else -> followUpWrites.entries.firstOrNull { it.value.snapshot != null }?.key
     }
-    var step by remember { mutableStateOf(replayStartStep(steps.map { it.key }, heldStep)) }
+    var step by rememberSaveable { mutableStateOf(replayStartStep(steps.map { it.key }, heldStep)) }
     val started = step > 0 // read here, so leaving the first screen recomposes and runs the effect
     androidx.compose.runtime.SideEffect { if (started && documentsPage == null && session.flagResolution == com.dossiermd.data.FlagResolution.RESOLVED) documentsPage = documentsOn }
     // Replay setup starts over with no leftovers from the last run (TWIN: iOS `onChange(of: forceOpen)`):
     // the recap, the goals (back to the stored ones), any goals error, and the first screen.
+    var replaying by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(forceOpen) {
-        if (forceOpen) {
+        val restarted = forceOpen && !replaying
+        replaying = forceOpen
+        if (restarted) {
             recapItems.clear()
             if (followUpWrites.values.none { it.snapshot != null }) stepCtx = null
             if (heldStep == null) documentsPage = null

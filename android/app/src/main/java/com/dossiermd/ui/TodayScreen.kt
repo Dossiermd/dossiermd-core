@@ -125,6 +125,13 @@ fun TodayScreen(
     }
 }
 
+/** [read], refusing an answer from the phone's saved copy, which can be empty or behind. */
+private suspend fun <T> fromServer(read: suspend () -> T): T {
+    val answer = withReadObservation(read)
+    if (answer.observation.failure != null) throw com.dossiermd.data.offline.KnownOfflineException()
+    return answer.value
+}
+
 @Composable
 private fun TodayScreenContent(
     vm: MainViewModel,
@@ -151,7 +158,8 @@ private fun TodayScreenContent(
     // it for the retry's round trip, and with it the selection (below).
     var rosterRetry by remember { mutableStateOf(0) }
     val members by load(fid to rosterRetry) { repo.api.members(fid) }
-    val records by featureLoad(session, emptyList(), fid to gsActive) { if (gsActive && !offline) repo.api.records(fid, limit = 1) else emptyList() }
+    // Whether the account is new. Only the server can say so: offline these fail, and a wait is not "none".
+    val records by featureLoad(session, emptyList(), fid to gsActive) { if (gsActive) fromServer { repo.api.records(fid, limit = 1) } else emptyList() }
     val favoriteHubs = HubShortcutFavorites.favorites(session)
     val hubRecords by load(listOf(fid, favoriteHubs, session.flag("condition_hubs"), offline,
         RecordExplanationsRefresh.version, HubsRefresh.layout, HubShortcutsRefresh.version)) {
@@ -165,10 +173,10 @@ private fun TodayScreenContent(
             resolved
         }
     }
-    val documents by featureLoad(session, listOf("documents"),fid to gsActive) { if (gsActive && !offline) repo.api.documents(fid, ungrouped = true) else emptyList() }
-    val medications by featureLoad(session, listOf("medications"), fid to gsActive) { if (gsActive && !offline) repo.api.supplements(fid, includeInactive = true, kind = "medication") else emptyList() }
+    val documents by featureLoad(session, listOf("documents"),fid to gsActive) { if (gsActive) fromServer { repo.api.documents(fid, ungrouped = true) } else emptyList() }
+    val medications by featureLoad(session, listOf("medications"), fid to gsActive) { if (gsActive) fromServer { repo.api.supplements(fid, includeInactive = true, kind = "medication") } else emptyList() }
     val measurements by load(listOf(Triple(fid, selfId, gsActive), displayZone().id)) {
-        if (gsActive && !offline) repo.api.measurements(fid, selfId, limit = 1) else emptyList()
+        if (gsActive) fromServer { repo.api.measurements(fid, selfId, limit = 1) } else emptyList()
     }
     val roster = members?.getOrNull()
     // The shell validates the selection against its own roster; Today's only confirms it. While
@@ -354,15 +362,12 @@ private fun TodayScreenContent(
         if (!offline) RecoveryPhrasePromptCard(session) { onOpen("security") }
         if (!offline) MfaPromptCard(session.me, onSetUp = { onOpen("security") },
             onNotNow = { vm.markOnboarding(MFA_PROMPT_ONBOARDING_KEY, "skipped") })
-        if (offline) {
-            OfflineHomeContent(queuedProjection, roster.orEmpty())
-        } else {
-            GettingStartedCard(vm, session, forceWelcome, roster, records?.getOrNull(),
-                measurements?.getOrNull(),
-                // Switched off, the read never runs: that is "none". Not knowing yet is a wait.
-                if (session.flag("documents") || session.flagResolution != com.dossiermd.data.FlagResolution.RESOLVED) documents?.getOrNull() else emptyList(),
-                if (session.flag("medications")) medications?.getOrNull() else emptyList(), onOpen)
-        }
+        if (offline) OfflineHomeContent(queuedProjection, roster.orEmpty())
+        GettingStartedCard(vm, session, forceWelcome, roster, records?.getOrNull(),
+            measurements?.getOrNull(),
+            // Switched off, the read never runs: that is "none". Not knowing yet is a wait.
+            if (session.flag("documents") || session.flagResolution != com.dossiermd.data.FlagResolution.RESOLVED) documents?.getOrNull() else emptyList(),
+            if (session.flag("medications")) medications?.getOrNull() else emptyList(), onOpen, mayOpen = !offline)
         // Nothing below renders until the person's own edits are known: a hidden card must never
         // flash in and out while the store is read.
         val shown = prefs

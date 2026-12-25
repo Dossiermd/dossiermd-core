@@ -78,9 +78,6 @@ data class HcSample(
     val isCgm: Boolean = false,
 )
 
-/** A capped or failed type read leaves the sync window open for a retry. */
-data class HcSampleRead(val samples: List<HcSample>, val complete: Boolean)
-
 /** Samsung Health's package. Its data reaches us THROUGH Health Connect (Samsung Health is a
  *  Health Connect writer), so the "Samsung Health integration" is that supported bridge —
  *  detect it + guide the one-time HC sharing toggle + attribute readings to it. */
@@ -293,23 +290,54 @@ class HealthConnectManager(private val context: Context) {
     suspend fun hasCyclePermissions(): Boolean =
         client.permissionController.getGrantedPermissions().containsAll(cyclePermissions)
 
-    /** Read every supported metric in [since, until] and normalize. Each record type
-     *  is isolated so a single missing permission/type can't sink the whole sync. */
-    suspend fun readSamples(since: Instant, until: Instant, grantedPermissions: Set<String>? = null): HcSampleRead {
+    /** Read every supported metric in [since, until], normalize it and hand it to [emit] a few
+     *  thousand readings at a time, in record order within a type. A year of a watch's heart rate is
+     *  hundreds of thousands of readings: held at once, they do not fit in the app's memory. Each
+     *  record type is isolated so a single missing permission/type can't sink the whole sync; a
+     *  failure of [emit] ends the read. False when a type was capped or failed: the caller keeps
+     *  the sync window open for a retry. */
+    suspend fun readSamples(
+        since: Instant,
+        until: Instant,
+        grantedPermissions: Set<String>? = null,
+        emit: suspend (List<HcSample>) -> Unit,
+    ): Boolean {
         val granted = grantedPermissions ?: getGrantedPermissions()
         val range = TimeRangeFilter.between(since, until)
         val out = mutableListOf<HcSample>()
         val sources = mutableSetOf<String>()
         var complete = true
+        var total = 0
         DevLog.i(TAG) { "readSamples window $since .. $until" }
+
+        suspend fun flush() {
+            if (out.isEmpty()) return
+            total += out.size
+            lastSources = sources.toSet()
+            emit(out.toList())
+            out.clear()
+        }
 
         // Local function (not inline — Kotlin forbids local inline funcs); the record
         // type is passed as a KClass since ReadRecordsRequest takes one directly.
-        suspend fun <T : Record> read(type: KClass<T>, map: (T) -> Unit) {
+        suspend fun <T : Record> read(type: KClass<T>, pageSize: Int = 1000, map: (T) -> Unit) {
             if (HealthPermission.getReadPermission(type) !in granted) return
-            val before = out.size
-            try {
-                readAllRecords(type, range).forEach { rec ->
+            var token: String? = null
+            repeat(MAX_READ_PAGES) {
+                // Only the read is caught here: a failed upload in [emit] must reach the caller.
+                val page = try {
+                    client.readRecords(ReadRecordsRequest(type, range, pageSize = pageSize, pageToken = token))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Ungranted types were skipped. Permission revocation during an attempted read
+                    // leaves unread pages, so only an unsupported type can still close this window.
+                    if (e !is UnsupportedOperationException) complete = false
+                    DevLog.w(TAG) { "${type.simpleName} read failed: ${e.message}" }
+                    flush()
+                    return
+                }
+                page.records.forEach { rec ->
                     val origin = rec.metadata.dataOrigin.packageName
                     sources += origin
                     // Stamp this record's originating app onto every sample it produced (a
@@ -321,16 +349,17 @@ class HealthConnectManager(private val context: Context) {
                     for (i in recStart until out.size) {
                         if (out[i].originApp == null) out[i] = out[i].copy(originApp = app)
                     }
+                    if (out.size >= EMIT_SAMPLES) flush()
                 }
-                DevLog.i(TAG) { "${type.simpleName}: +${out.size - before}" }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // Ungranted types were skipped. Permission revocation during an attempted read
-                // leaves unread pages, so only an unsupported type can still close this window.
-                if (e !is UnsupportedOperationException) complete = false
-                DevLog.w(TAG) { "${type.simpleName} read failed: ${e.message}" }
+                token = page.pageToken
+                if (token == null) {
+                    flush()
+                    return
+                }
             }
+            flush()
+            complete = false
+            DevLog.w(TAG) { "${type.simpleName} read exceeded the page safety cap; window remains incomplete" }
         }
 
         // --- cumulative/interval metrics → de-duplicated DAILY TOTALS ---
@@ -339,6 +368,7 @@ class HealthConnectManager(private val context: Context) {
         // and summing them double/triple-counts. Health Connect's aggregation API
         // de-duplicates across data origins, so we emit one correct total per day instead.
         if (!aggregateDailyTotals(since, until, out, granted)) complete = false
+        flush()
 
         // --- vitals with first-class backend metric types ---
         read(HeartRateRecord::class) { rec ->
@@ -395,15 +425,16 @@ class HealthConnectManager(private val context: Context) {
             out += custom("vo2max", it.vo2MillilitersPerMinuteKilogram, "mL/kg/min", it.time)
         }
         // Sleep is not a reading: a night goes up once, as a sleep entry ([readSleepSessions]).
-        read(ExerciseSessionRecord::class) {
+        // Each session carries its GPS route, so few are read at a time.
+        read(ExerciseSessionRecord::class, WORKOUT_PAGE) {
             val minutes = Duration.between(it.startTime, it.endTime).toMinutes().toDouble()
             out += custom("exercise", minutes, "min", it.endTime)
         }
         // distance / calories / floors / hydration are aggregated above (de-duplicated).
 
         lastSources = sources
-        DevLog.i(TAG) { "readSamples total = ${out.size}; sources = $sources" }
-        return HcSampleRead(out, complete)
+        DevLog.i(TAG) { "readSamples total = $total; sources = $sources" }
+        return complete
     }
 
     private suspend fun <T : Record> readAllRecords(type: KClass<T>, range: TimeRangeFilter): List<T> {
@@ -456,19 +487,34 @@ class HealthConnectManager(private val context: Context) {
     /** Wearable workouts in [since, until] as [HcWorkout]s: exercise sessions with their GPS
      *  route (when the route permission is granted — [ExerciseRouteResult.Data]) and
      *  per-session distance/calorie aggregates. Ungranted or unsupported types are skipped;
-     *  failures from attempted reads reach the caller so the sync window stays open. */
-    suspend fun readExerciseSessions(since: Instant, until: Instant, grantedPermissions: Set<String>? = null): List<HcWorkout> {
+     *  failures from attempted reads reach the caller so the sync window stays open. Handed to
+     *  [emit] a few at a time: a year of GPS routes does not fit in the app's memory. */
+    suspend fun readExerciseSessions(
+        since: Instant,
+        until: Instant,
+        grantedPermissions: Set<String>? = null,
+        emit: suspend (List<HcWorkout>) -> Unit,
+    ) {
         val granted = grantedPermissions ?: getGrantedPermissions()
-        if (HealthPermission.getReadPermission(ExerciseSessionRecord::class) !in granted) return emptyList()
+        if (HealthPermission.getReadPermission(ExerciseSessionRecord::class) !in granted) return
         val range = TimeRangeFilter.between(since, until)
-        val recs = try {
-            readAllRecords(ExerciseSessionRecord::class, range)
-        } catch (e: Exception) {
-            if (e !is UnsupportedOperationException) throw e
-            DevLog.w(TAG, e) { "readExerciseSessions failed" }
-            return emptyList()
+        var token: String? = null
+        repeat(MAX_READ_PAGES) {
+            val page = try {
+                client.readRecords(ReadRecordsRequest(ExerciseSessionRecord::class, range, pageSize = WORKOUT_PAGE, pageToken = token))
+            } catch (e: Exception) {
+                if (e !is UnsupportedOperationException) throw e
+                DevLog.w(TAG, e) { "readExerciseSessions failed" }
+                return
+            }
+            emit(workouts(page.records, granted))
+            token = page.pageToken ?: return
         }
-        return recs.map { rec ->
+        error("ExerciseSessionRecord read exceeded the page safety cap; window remains incomplete")
+    }
+
+    private suspend fun workouts(recs: List<ExerciseSessionRecord>, granted: Set<String>): List<HcWorkout> =
+        recs.map { rec ->
             val route = when (val rr = rec.exerciseRouteResult) {
                 is androidx.health.connect.client.records.ExerciseRouteResult.Data ->
                     rr.exerciseRoute.route.map {
@@ -509,7 +555,6 @@ class HealthConnectManager(private val context: Context) {
                 calories = calories,
             )
         }
-    }
 
     /** Sleep sessions with per-stage segments in [since, until], for the hypnogram. */
     suspend fun readSleepSessions(since: Instant, until: Instant, grantedPermissions: Set<String>? = null): List<HcSleepSession> {
@@ -699,5 +744,7 @@ class HealthConnectManager(private val context: Context) {
     private companion object {
         const val TAG = "MMHealth"
         const val MAX_READ_PAGES = 1000
+        const val EMIT_SAMPLES = 2000
+        const val WORKOUT_PAGE = 20
     }
 }
