@@ -190,6 +190,17 @@ class TwoFactorSettingsTest {
         confirm(TOTP_TURN_OFF).assertIsEnabled()
         api.assertNoUnmatchedRequests()
     }
+    @Test fun aLostTurnOffThatHappenedShowsItIsOff() {
+        api.on("auth/2fa/status", """{"enabled":true}""")
+        api.onMethod("auth/2fa/disable", "POST", "{}", statusCode = 503)
+        api.onMethod("auth/refresh", "POST", "{}", statusCode = 503)
+        openForm(api.repository(), TOTP_TURN_OFF, "Authenticator or recovery code", "a1b2c3d4")
+        api.on("auth/2fa/status", """{"enabled":false}""")
+        confirm(TOTP_TURN_OFF).performClick()
+        compose.awaitText("Disabled.")
+        compose.awaitText(TOTP_SETUP)
+    }
+
     @Test fun unknownEnableChecksStatusAndRetainsAWorkingRecoveryCodesRetry() {
         api.onMethod("auth/2fa/enable", "POST", "{}", statusCode = 503)
         api.onMethod("auth/refresh", "POST", "{}", statusCode = 503)

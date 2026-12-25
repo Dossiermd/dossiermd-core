@@ -248,6 +248,8 @@ struct TwoFactorSettings: View {
             if let step = recovery, !step.codes.isEmpty { recoveryCodes(step) } else { currentForm }
         }
         .onChange(of: active) { _, value in onActive(value) }
+        // A turn-off whose answer was lost: the status read after it says it happened.
+        .onChange(of: status.value?.enabled) { _, on in if form == .disable, on == false { landed("Disabled.") } }
         .onDisappear { ownerCode.clear(); password = ""; code = "" }
         .loadTask(id: refresh, into: $status) { try await repo.api.twofaStatus() }
     }

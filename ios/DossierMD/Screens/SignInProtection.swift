@@ -138,7 +138,8 @@ struct PasskeySettings: View {
             } catch {
                 retries.record(action, error)
                 failure = retries.showsRetry(action) ? nil : passkeyChangeError(error, fallback)
-                if formWriteOutcomeUnknown(error) { refresh += 1 }
+                // A lost answer may have changed the list and /me.
+                if !(error is PasskeyCreateRefused || error is ReauthPasskeyRefusal), formWriteOutcomeUnknown(error) { refresh += 1; onChanged() }
             }
         }
     }
@@ -151,6 +152,9 @@ struct PasskeySettings: View {
             try await HiddenShell.awaitUnlocked(repo.tokens, login: login)
             // Closing the phone's own prompt is a choice, not an error: the form stays as it was.
             guard let made = try await (passkeys ?? StepUpPasskeys()).create(raw) else { return }
+            // Another app may have saved it while this one locked: a request behind the lock is refused,
+            // and would leave a passkey the server never learnt about.
+            try await HiddenShell.awaitUnlocked(repo.tokens, login: login)
             let credential = try JSONDecoder().decode([String: JSONValue].self, from: JSONSerialization.data(withJSONObject: made))
             _ = try await boundedFormWrite {
                 try await repo.api.passkeyRegisterComplete(PasskeyRegisterCompleteRequest(credential: credential, name: "iPhone"))

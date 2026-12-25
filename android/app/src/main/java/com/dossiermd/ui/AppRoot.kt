@@ -895,7 +895,7 @@ internal val flagByRoute: Map<String, String> =
 // The drawn name of each route — derived from the nav groups for the same reason [flagByRoute] is,
 // so there is no second route -> label map to drift. Hub children carry their own label.
 private val labelByRoute: Map<String, String> =
-    (navGroups.flatMap { it.dests } + listOf(Dest.MeasurementData, Dest.ApiKeys))
+    (navGroups.flatMap { it.dests } + listOf(Dest.MeasurementData, Dest.ApiKeys, Dest.SignInProtection))
         .flatMap { d ->
             if (d.hub.isNotEmpty()) d.hub.map { c -> c.route to c.label } else listOf(d.route to d.label)
         }

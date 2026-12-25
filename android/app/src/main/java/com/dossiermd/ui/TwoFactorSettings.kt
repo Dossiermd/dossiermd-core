@@ -206,6 +206,9 @@ internal fun TwoFactorSettings(
         }, onSuccess = { recovery = null; landed("Disabled.") }, FACTOR_CHANGE_DEADLINE_MS)
     }
 
+    // A turn-off whose answer was lost: the status read after it says it happened.
+    LaunchedEffect(status) { if (form == TotpForm.DISABLE && status?.getOrNull()?.enabled == false) landed("Disabled.") }
+
     msg?.let { MutedText(it) }
 
     // Explicit acknowledgement of exactly the shown generation, with the published session.
@@ -352,7 +355,8 @@ internal fun TwoFactorSettings(
         }
         form == TotpForm.DISABLE -> {
             StepTitle("Turn off the authenticator app")
-            codeField("Authenticator or recovery code")
+            // A recovery code holds letters, so this keyboard is the full one.
+            DossierTextField(code, label = "Authenticator or recovery code", onChange = { code = it }, enabled = !busy)
             passwordField()
             problem()
             FormButtons(retries.label("disable", TOTP_TURN_OFF, retryNow), enabled = sendable, busy = busy, onConfirm = ::disable, onCancel = ::close)

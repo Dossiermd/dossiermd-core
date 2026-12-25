@@ -121,7 +121,7 @@ internal fun tabOwning(route: String?): String? {
             (path.startsWith("person/") && path.substringAfterLast('/').startsWith("reading")) -> TRENDS_ROUTE
         path == RECORDS_ROUTE || recordsDests.any { it.ownsRoute(path) } || path.startsWith("person/") ||
             listOf("condition/", "record/", "collection/", "document/", "document-share/", "extract").any(path::startsWith) -> RECORDS_ROUTE
-        path == MORE_ROUTE || path == Dest.PlanLimits.route || moreGroups.any { g -> g.dests.any { it.ownsRoute(path) } } || path == Dest.ApiKeys.route || path == Dest.AiAssistants.route -> MORE_ROUTE
+        path == MORE_ROUTE || path == Dest.PlanLimits.route || moreGroups.any { g -> g.dests.any { it.ownsRoute(path) } } || path == Dest.ApiKeys.route || path == Dest.AiAssistants.route || path == Dest.SignInProtection.route -> MORE_ROUTE
         else -> Dest.Home.route
     }
 }

@@ -33,6 +33,7 @@ class SignInProtectionTest {
         kotlinx.coroutines.runBlocking { api.repository().tokens.save(com.dossiermd.data.NativeRefreshFixtures.pair()) }
     }
     @After fun cleanup() {
+        HiddenShell.unmount()
         com.dossiermd.data.ApiEnvironment.init(null)
         kotlinx.coroutines.runBlocking { api.repository().tokens.clear() }
         api.stop()
@@ -94,6 +95,35 @@ class SignInProtectionTest {
         assertEquals(1, api.requests.count { it == "DELETE auth/passkeys/pk-1" })
         assertEquals(1, changes)
     }
+
+    @Test fun aRemovalWithALostAnswerReadsTheListAgain() {
+        api.on("auth/2fa/status", """{"enabled":false,"has_passkey":true}""").on("auth/passkeys", "[$key]")
+            .onMethod("auth/passkeys/pk-1", "DELETE", "{}", statusCode = 503)
+        render(StepUpPasskeys { null })
+        compose.awaitText("Android phone")
+        compose.onNodeWithContentDescription("Remove Android phone").performClick()
+        compose.awaitText(PASSKEY_REMOVE_BODY)
+        compose.onNode(hasText("Current password") and hasSetTextAction()).performTextInput("pw")
+        api.on("auth/passkeys", "[]")
+        compose.onNodeWithText("Remove passkey").performClick()
+        compose.awaitText(UNCONFIRMED_WRITE_MESSAGE)
+        compose.onNodeWithText("Cancel").performClick()
+        compose.awaitText(PASSKEY_ADD)
+        compose.onNodeWithText("Android phone").assertDoesNotExist()
+        assertEquals(1, changes)
+    }
+
+    @Test fun thePasskeyIsSentOnlyOnceTheAppIsUnlockedAgain() {
+        render(StepUpPasskeys(creator = { HiddenShell.mount(true); """{"id":"new"}""" }) { null })
+        add()
+        compose.waitUntil(5000) { HiddenShell.hidden }
+        compose.waitForIdle()
+        assertFalse(api.requests.contains("POST auth/passkeys/register/complete"))
+        HiddenShell.unmount()
+        compose.awaitText(PASSKEY_ADDED)
+    }
+
+    @Test fun theScreenBelongsToMore() = assertEquals(MORE_ROUTE, tabOwning(Dest.SignInProtection.route))
 
     @Test fun whereThePhoneCantUseOneItSaysSoInsteadOfOfferingIt() {
         render(StepUpPasskeys { null }, blocked = PASSKEY_OWN_SERVER)

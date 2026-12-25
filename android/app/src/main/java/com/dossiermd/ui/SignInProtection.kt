@@ -149,46 +149,55 @@ internal fun PasskeySettings(
     fun ready(action: String) = !write.busy && !owner.busy && password.isNotEmpty() && totp != null &&
         (totp == false || code.isNotBlank()) && (owner.ready || retries.canRetry(action, now))
 
-    /** One confirmed change: the password, plus whichever second factor the account has. */
-    suspend fun <T> confirmed(action: String, fallback: String, send: suspend (PasskeyRegisterBeginRequest) -> T): T = try {
-        reauth.send(familyId) { passkey ->
+    /** One change behind the form: every failure is recorded and worded here, and a lost answer reads
+     *  the list and `/me` again, since the change may have happened. */
+    fun change(action: String, fallback: String, deadlineMs: Long?, onDone: () -> Unit, work: suspend () -> Unit) {
+        msg = null
+        write.run(fallback, write = {
+            try { work() } catch (failure: Exception) {
+                if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
+                retries.record(action, failure)
+                if (failure !is PasskeyCreateRefused && failure !is ReauthPasskeyRefusal && passwordWriteOutcomeUnknown(failure)) {
+                    refresh++
+                    onChanged?.invoke()
+                }
+                throw IllegalStateException(passkeyChangeError(failure, fallback), failure)
+            }
+        }, onSuccess = onDone, deadlineMs)
+    }
+    /** The password, plus whichever second factor the account has. The entries are read once, before
+     *  anything suspends: a lock empties them. */
+    suspend fun <T> confirmed(send: suspend (PasskeyRegisterBeginRequest) -> T): T {
+        val entered = PasskeyRegisterBeginRequest(password, totp_code = code.trim().takeIf { totp == true })
+        return reauth.send(familyId) { passkey ->
             owner.attempt { proof ->
-                send(PasskeyRegisterBeginRequest(password, totp_code = code.trim().takeIf { totp == true },
-                    preauth_nonce = proof?.nonce, attempt_grant = proof?.grant,
+                send(entered.copy(preauth_nonce = proof?.nonce, attempt_grant = proof?.grant,
                     passkey_handle = passkey?.handle, passkey_assertion = passkey?.assertion))
             }
         }
-    } catch (failure: Exception) {
-        if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
-        retries.record(action, failure)
-        throw IllegalStateException(passkeyChangeError(failure, fallback), failure)
     }
     fun add() {
         var created = false
-        msg = null
-        write.run(PASSKEY_CREATE_FAILED, write = {
-            val options = confirmed("add", PASSKEY_CREATE_FAILED) { repo.api.passkeyRegisterBegin(it) }
+        change("add", PASSKEY_CREATE_FAILED, SHARING_WRITE_DEADLINE_MS, onDone = { if (created) landed(PASSKEY_ADDED) }) {
+            val options = confirmed { repo.api.passkeyRegisterBegin(it) }
+            HiddenShell.awaitShown() // the phone's prompt would open over the lock screen
             val credential = try { adapter.create(options.toString()) }
             catch (_: StepUpPasskeysUnavailable) { throw PasskeyCreateRefused(PASSKEY_CREATE_FAILED) }
             // Closing the phone's own prompt is a choice, not an error: the form stays as it was.
             if (credential != null) {
-                try { repo.api.passkeyRegisterComplete(PasskeyRegisterCompleteRequest(JsonParser.parseString(credential).asJsonObject, "Android phone")) }
-                catch (failure: Exception) {
-                    if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
-                    if (passwordWriteOutcomeUnknown(failure)) refresh++
-                    throw IllegalStateException(passkeyChangeError(failure, PASSKEY_CREATE_FAILED), failure)
-                }
+                // Another app may have saved it while this one locked: a request behind the lock is
+                // refused, and would leave a passkey the server never learnt about.
+                HiddenShell.awaitShown()
+                repo.api.passkeyRegisterComplete(PasskeyRegisterCompleteRequest(JsonParser.parseString(credential).asJsonObject, "Android phone"))
                 created = true
             }
-        }, onSuccess = { if (created) landed(PASSKEY_ADDED) }, SHARING_WRITE_DEADLINE_MS)
+        }
     }
-    fun remove(key: PasskeyOut) {
-        write.run("Could not remove the passkey.", write = {
-            confirmed("remove", "Could not remove the passkey.") { body ->
-                val answer = repo.api.deletePasskey(key.id, body)
-                if (!answer.isSuccessful) throw retrofit2.HttpException(answer)
-            }
-        }, onSuccess = { landed(PASSKEY_REMOVED) }, reauth.writeDeadlineMs)
+    fun remove(key: PasskeyOut) = change("remove", "Could not remove the passkey.", reauth.writeDeadlineMs, onDone = { landed(PASSKEY_REMOVED) }) {
+        confirmed { body ->
+            val answer = repo.api.deletePasskey(key.id, body)
+            if (!answer.isSuccessful) throw retrofit2.HttpException(answer)
+        }
     }
     val fields: @Composable (String) -> Unit = { action ->
         DossierTextField(password, label = "Current password", onChange = { password = it }, password = true, enabled = !write.busy,
@@ -249,6 +258,7 @@ internal fun PasskeySettings(
 /** TWIN: iOS Screens/SignInProtection.swift passkeyChangeError. */
 internal fun passkeyChangeError(error: Throwable, fallback: String): String =
     authRetryMessage(error) ?: securityHoldMessage(error) ?: reauthRefusalMessage(error)
+        ?: (error as? PasskeyCreateRefused)?.message
         ?: (if (error is com.dossiermd.data.offline.KnownOfflineException) OFFLINE_WRITE_MESSAGE else null)
         ?: (if (passwordWriteOutcomeUnknown(error)) UNCONFIRMED_WRITE_MESSAGE else null)
         ?: (error as? retrofit2.HttpException)?.let(::authDetail) ?: fallback
