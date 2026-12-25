@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -48,7 +47,6 @@ import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -72,7 +70,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -832,7 +829,8 @@ internal fun DataBackgroundSettings(vm: MainViewModel) {
 /**
  * Security — the one home for account protection: password, two-factor, app lock and the
  * encryption-key explainer (parity with the web Security page). Reached from the drawer's
- * System group and from a pointer in Settings. Android has no passkeys yet (tracked as an issue).
+ * System group and from a pointer in Settings. Passkeys and the authenticator app are set up on
+ * [SignInProtectionScreen].
  */
 @Composable
 fun SecurityScreen(
@@ -841,6 +839,7 @@ fun SecurityScreen(
     onOpenData: () -> Unit = {},
     onOpenHelp: () -> Unit = {},
     onOpenDevices: () -> Unit = {},
+    onOpenProtection: () -> Unit = {},
 ) {
     val repo = vm.repo
     val retries = rememberAuthRetryState(session.me.id)
@@ -887,6 +886,7 @@ fun SecurityScreen(
         if (session.me.reset_hold_kind != null || session.me.reset_hold_release_at != null) {
             ResetHoldBanner(vm, session.me.reset_hold_release_at, kind = session.me.reset_hold_kind)
         }
+        SignInProtectionCard(repo, offline, onOpenProtection)
         SectionCard("Email address") {
             MutedText(
                 "The email you sign in with — currently ${session.me.email}. Changing it signs you " +
@@ -971,7 +971,6 @@ fun SecurityScreen(
             }
         }
         SectionCard("App lock") { BiometricLockSettings(vm) }
-        SectionCard("Two-factor authentication") { TwoFactorSettings(repo) }
         // One devices surface, not two: the redesigned standalone screen owns the list, the
         // detail and revoking (Dest.Devices). This is the way in.
         SectionCard("Devices") {
@@ -2510,278 +2509,6 @@ internal fun twofaDisableError(error: Throwable): String {
     val http = error as? retrofit2.HttpException
     if (http?.code() == 422) return "Enter the 6-digit code from your app or a recovery code."
     return http?.let(::authDetail) ?: "Invalid code."
-}
-
-/** Two refreshes that may settle an earlier change, the change's own deadline, then the two that may
- *  ask what became of it (DossierMDRepository.replaceSession). Ending earlier would drop recovery
- *  codes that did arrive. TWIN: iOS `factorChangeDeadline`. */
-private const val FACTOR_CHANGE_DEADLINE_MS = OfflinePolicy.FORM_WRITE_DEADLINE_MS + 4 * OfflinePolicy.READ_DEADLINE_MS
-
-private fun recoveryStepOf(answer: com.dossiermd.data.TwoFAEnableResponse?): RecoveryStep =
-    answer?.let { recoveryStepFrom(it.recovery_codes, it.recovery_generation) } ?: recoveryStepNotShown()
-
-/** Two-factor (TOTP) enrolment/management — Android twin of the web Settings TwoFactorCard. */
-@Composable
-internal fun TwoFactorSettings(repo: DossierMDRepository) {
-    val owner = rememberSigninCodeState(repo)
-    val retries = rememberAuthRetryState(formEpoch(repo))
-    val retryNow = authRetryNow()
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var refresh by remember { mutableStateOf(0) }
-    val status by load(refresh) { repo.api.twofaStatus() }
-    val enabled = status?.getOrNull()?.enabled == true
-    // Kept at a lock: the person leaves for their authenticator app with it, and it does nothing
-    // until the password confirms it.
-    var setup by remember { mutableStateOf<com.dossiermd.data.TwoFASetupResponse?>(null) }
-    var code by rememberUntilLock { "" }
-    var password by rememberUntilLock { "" }
-    // ↔ web lib/twoFactorRecovery.ts ↔ iOS UI/TwoFactorRecovery.swift: codes and generation live
-    // only here, after the replacement session published.
-    var recovery by remember { mutableStateOf<RecoveryStep?>(null) }
-    var reissueCode by rememberUntilLock { "" }
-    var acknowledging by remember { mutableStateOf(false) }
-    var msg by remember { mutableStateOf<String?>(null) }
-    val write = rememberFormWrite(repo)
-    val busy = write.busy
-    var enableUnknown by remember { mutableStateOf(false) }
-    var checkedEnableStatus by remember { mutableStateOf<Result<Boolean>?>(null) }
-    fun checkEnableStatus() {
-        checkedEnableStatus = null
-        scope.launch {
-            checkedEnableStatus = try {
-                Result.success(kotlinx.coroutines.withTimeout(com.dossiermd.data.offline.OfflinePolicy.SESSION_DEADLINE_MS) {
-                    repo.rawApi.twofaStatus().enabled
-                })
-            } catch (failure: Exception) {
-                if (failure is kotlinx.coroutines.CancellationException && failure !is kotlinx.coroutines.TimeoutCancellationException) throw failure
-                Result.failure(failure)
-            }
-        }
-    }
-    fun enable() {
-        if ((!owner.ready && !retries.canRetry("enable"))) return
-        var codes: RecoveryStep? = null
-        write.run("Could not enable two-factor authentication.", write = {
-            try { codes = owner.attempt { proof -> recoveryStepOf(repo.twofaEnable(com.dossiermd.data.TwoFAEnableRequest(code.trim(), password, proof?.nonce, proof?.grant))) } }
-            catch (failure: Exception) {
-                retries.record("enable", failure)
-                if (failure is kotlinx.coroutines.CancellationException && failure !is kotlinx.coroutines.TimeoutCancellationException) throw failure
-                if (authRetryMessage(failure) == null && passwordWriteOutcomeUnknown(failure)) {
-                    enableUnknown = true
-                    checkEnableStatus()
-                }
-                if (failure is kotlinx.coroutines.CancellationException) throw failure
-                throw IllegalStateException(twofaEnableError(failure), failure)
-            }
-        }, onSuccess = {
-            retries.clear("enable")
-            recovery = codes; setup = null; code = ""; password = ""; enableUnknown = false
-            refresh++; msg = "Enabled."
-        }, FACTOR_CHANGE_DEADLINE_MS)
-    }
-
-    Text("Two-factor authentication", style = MaterialTheme.typography.bodyLarge)
-    MutedText("Require a one-time code from an authenticator app at sign-in.")
-    msg?.let { MutedText(it) }
-    write.error?.let { com.dossiermd.ui.design.WriteError(retries.errorMessage(it, retryNow, "enable", "disable", "setup", "reissue")) }
-    if (enableUnknown) {
-        when {
-            checkedEnableStatus == null -> CircularProgressIndicator(Modifier.size(18.dp))
-            checkedEnableStatus?.getOrNull() == true -> MutedText("Two-factor authentication is on, but the recovery codes weren't received. Press Get recovery codes to replace them and see the codes that work.")
-            checkedEnableStatus?.getOrNull() == false -> MutedText("Two-factor authentication is off. Press Confirm & enable to try again.")
-            else -> {
-                MutedText("Two-factor status couldn't be checked. Connect to the internet and try again.")
-                TextButton(onClick = ::checkEnableStatus) { Text("Retry") }
-            }
-        }
-    }
-
-    // Explicit acknowledgement of exactly the shown generation, with the published session.
-    fun finishRecovery() {
-        val step = recovery ?: return
-        val body = acknowledgeBody(step) ?: return
-        acknowledging = true
-        recovery = step.copy(phase = RecoveryPhase.SENDING)
-        scope.launch {
-            val status = try { repo.api.twofaAcknowledge(body); 204 }
-            catch (failure: retrofit2.HttpException) { failure.code() }
-            catch (failure: Exception) {
-                if (failure is kotlinx.coroutines.CancellationException) throw failure
-                0
-            }
-            acknowledging = false
-            val next = recovery?.let { afterAcknowledge(it, status) }
-            recovery = if (next?.phase == RecoveryPhase.DONE) null else next
-            if (status == 204 || status == 409) refresh++
-        }
-    }
-    recovery?.let { step ->
-        if (step.phase == RecoveryPhase.REPLACED) MutedText(RECOVERY_REPLACED)
-        if (step.phase == RecoveryPhase.NOT_SHOWN) MutedText(RECOVERY_NOT_SHOWN)
-        if (step.codes.isNotEmpty()) SectionCard("Save your recovery codes") {
-            MutedText("Each works once if you lose your device — store them safely; shown only now.")
-            step.codes.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
-            // The whole row (box and label) is one toggle, so tapping the label checks it.
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().toggleable(
-                    value = step.saved,
-                    enabled = step.phase != RecoveryPhase.SENDING,
-                    role = androidx.compose.ui.semantics.Role.Checkbox,
-                    onValueChange = { checked -> recovery = recovery?.copy(saved = checked) },
-                ),
-            ) {
-                androidx.compose.material3.Checkbox(
-                    checked = step.saved,
-                    enabled = step.phase != RecoveryPhase.SENDING,
-                    onCheckedChange = null,
-                )
-                Text(RECOVERY_SAVED_LABEL, style = MaterialTheme.typography.bodyMedium)
-            }
-            if (step.phase == RecoveryPhase.RETRY) MutedText(RECOVERY_ACK_RETRY)
-            TextButton(enabled = canFinish(step) && !acknowledging, onClick = ::finishRecovery) { Text(RECOVERY_FINISH) }
-        }
-    }
-
-    when {
-        status == null -> CircularProgressIndicator(Modifier.size(18.dp))
-        status?.isFailure == true -> {
-            MutedText("Two-factor status couldn't be checked. Connect to the internet and try again.")
-            OutlinedButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth()) { Text("Retry") }
-        }
-        enabled && !enableUnknown -> {
-            Text("On — codes are required at sign-in.", style = MaterialTheme.typography.bodyMedium)
-            OutlinedTextField(
-                value = code,
-                onValueChange = { code = it },
-                label = { Text("Enter a current code to disable") },
-                enabled = !busy,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            SigninCodeEntry(repo, owner, enabled = !busy, showFactor = false)
-            com.dossiermd.ui.design.DossierTextField(password, label = "Current password", onChange = { password = it }, password = true, enabled = !busy)
-            OutlinedButton(
-                enabled = !busy && !owner.busy && code.isNotBlank() && password.isNotBlank() && (owner.ready || retries.canRetry("disable", retryNow)),
-                onClick = {
-                    if (busy || owner.busy || password.isBlank() || (!owner.ready && !retries.canRetry("disable"))) return@OutlinedButton
-                    msg = null
-                    write.run("Could not disable two-factor authentication.", write = {
-                        try { owner.attempt { proof -> repo.twofaDisable(com.dossiermd.data.TwoFACodeRequest(code.trim(), proof?.nonce, proof?.grant, password)) } }
-                        catch (failure: Exception) {
-                            retries.record("disable", failure)
-                            if (failure is kotlinx.coroutines.CancellationException && failure !is kotlinx.coroutines.TimeoutCancellationException) throw failure
-                            if (authRetryMessage(failure) == null && passwordWriteOutcomeUnknown(failure)) refresh++
-                            if (failure is kotlinx.coroutines.CancellationException) throw failure
-                            throw IllegalStateException(twofaDisableError(failure), failure)
-                        }
-                    }, onSuccess = { retries.clear("disable"); code = ""; password = ""; recovery = null; refresh++; msg = "Disabled." }, FACTOR_CHANGE_DEADLINE_MS)
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(retries.label("disable", "Disable", retryNow)) }
-            // "Get new recovery codes": a new explicit mutation with fresh password + factor proof,
-            // never a retry of an earlier enable. ↔ web SecurityCards ↔ iOS TwoFactorSettings.
-            MutedText(RECOVERY_REISSUE_WARNING)
-            OutlinedTextField(
-                value = reissueCode,
-                onValueChange = { reissueCode = it },
-                label = { Text("Code for new recovery codes") },
-                enabled = !busy,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedButton(
-                enabled = !busy && !owner.busy && reissueCode.isNotBlank() && password.isNotBlank() && (owner.ready || retries.canRetry("reissue", retryNow)),
-                onClick = {
-                    if (busy || owner.busy || password.isBlank() || (!owner.ready && !retries.canRetry("reissue"))) return@OutlinedButton
-                    msg = null
-                    var step: RecoveryStep? = null
-                    write.run("Could not create new recovery codes.", write = {
-                        try { step = owner.attempt { proof -> recoveryStepOf(repo.twofaEnable(com.dossiermd.data.TwoFAEnableRequest(reissueCode.trim(), password, proof?.nonce, proof?.grant))) } }
-                        catch (failure: Exception) {
-                            retries.record("reissue", failure)
-                            if (failure is kotlinx.coroutines.CancellationException) throw failure
-                            throw IllegalStateException(twofaEnableError(failure), failure)
-                        }
-                    }, onSuccess = { retries.clear("reissue"); recovery = step; reissueCode = ""; password = ""; refresh++ }, FACTOR_CHANGE_DEADLINE_MS)
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(retries.label("reissue", RECOVERY_GET_NEW, retryNow)) }
-        }
-        setup != null -> {
-            MutedText("Scan this with your authenticator app, then enter the 6-digit code. Or type the secret in manually.")
-            val qr = remember(setup!!.uri) { qrBitmap(setup!!.uri) }
-            qr?.let { bmp ->
-                androidx.compose.foundation.Image(
-                    bitmap = bmp.asImageBitmap(),
-                    contentDescription = "Two-factor QR code",
-                    modifier = Modifier.size(200.dp).padding(vertical = 4.dp),
-                )
-            }
-            Text(setup!!.secret, style = MaterialTheme.typography.bodyMedium)
-            // ↔ iOS Screens/TwoFactorSettings.swift: only the protected Copy path.
-            OutlinedButton(
-                enabled = !busy,
-                modifier = Modifier.semantics { contentDescription = "Copy setup secret" },
-                onClick = {
-                    copyShareText(context, "Setup secret", setup!!.secret, sensitive = true)
-                    msg = "Secret copied"
-                },
-            ) { Text("Copy") }
-            OutlinedTextField(
-                value = code,
-                onValueChange = { code = it },
-                label = { Text("Code from app") },
-                enabled = !busy,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = { Text("Current password") },
-                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                enabled = !busy,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            SigninCodeEntry(repo, owner, enabled = !busy, showFactor = false)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    enabled = !busy && !owner.busy && code.isNotBlank() && password.isNotEmpty() && (owner.ready || retries.canRetry("enable", retryNow)),
-                    onClick = {
-                        if (busy) return@OutlinedButton
-                        msg = null
-                        enable()
-                    },
-                    modifier = Modifier.weight(1f),
-                ) { Text(retries.label("enable", if (enableUnknown && checkedEnableStatus?.getOrNull() == true) "Get recovery codes" else "Confirm & enable", retryNow)) }
-                TextButton(enabled = !busy && !enableUnknown, onClick = { owner.clear(); retries.clear(); write.clear(); setup = null; code = ""; password = "" }) { Text("Cancel") }
-            }
-        }
-        else -> {
-            // Setup needs the current password; it writes only a pending secret.
-            com.dossiermd.ui.design.DossierTextField(password, label = "Current password", onChange = { password = it }, password = true, enabled = !busy)
-            OutlinedButton(
-                enabled = !busy && password.isNotEmpty() && retries.canRetry("setup", retryNow),
-                onClick = {
-                    if (busy || password.isEmpty() || !retries.canRetry("setup")) return@OutlinedButton
-                    msg = null
-                    write.run("Could not start setup.", write = {
-                        try { setup = repo.twofaSetup(com.dossiermd.data.TwoFASetupRequest(current_password = password)) }
-                        catch (failure: Exception) {
-                            retries.record("setup", failure)
-                            throw if (authRetryMessage(failure) != null) IllegalStateException(authRetryMessage(failure), failure) else passwordWriteFailure(failure,
-                                (failure as? retrofit2.HttpException)?.let(::authDetail) ?: "Could not start setup.")
-                        }
-                    }, onSuccess = { retries.clear("setup") })
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(retries.label("setup", "Set up two-factor authentication", retryNow)) }
-        }
-    }
 }
 
 /** Bumped by the SSE `devices` event (a session signed in / was revoked elsewhere) so an

@@ -52,6 +52,7 @@ struct MeScreen: View {
     @ObservedObject var vm: MainViewModel
     let session: Session
     var onOpenSecurity: () -> Void = {}
+    var onOpenProtection: () -> Void = {}
     let onOpenPerson: (String) -> Void
     let onOpenMedications: (String) -> Void
     let onOpenSupplements: (String) -> Void
@@ -68,7 +69,7 @@ struct MeScreen: View {
 
     var body: some View {
         RegimenDisplayOwner(repo: vm.repo, session: session, unlocked: !vm.locked) { _ in
-            MeScreenContent(vm: vm, session: session, onOpenSecurity: onOpenSecurity, onOpenPerson: onOpenPerson, onOpenMedications: onOpenMedications, onOpenSupplements: onOpenSupplements, onOpenAllergies: onOpenAllergies, onOpenCalendar: onOpenCalendar, onOpenMeasurements: onOpenMeasurements, onOpenHistory: onOpenHistory, onOpenDocuments: onOpenDocuments, onOpenImmunizations: onOpenImmunizations, onOpenDashboard: onOpenDashboard, onOpenRegimen: onOpenRegimen, onFirstStep: onFirstStep)
+            MeScreenContent(vm: vm, session: session, onOpenSecurity: onOpenSecurity, onOpenProtection: onOpenProtection, onOpenPerson: onOpenPerson, onOpenMedications: onOpenMedications, onOpenSupplements: onOpenSupplements, onOpenAllergies: onOpenAllergies, onOpenCalendar: onOpenCalendar, onOpenMeasurements: onOpenMeasurements, onOpenHistory: onOpenHistory, onOpenDocuments: onOpenDocuments, onOpenImmunizations: onOpenImmunizations, onOpenDashboard: onOpenDashboard, onOpenRegimen: onOpenRegimen, onFirstStep: onFirstStep)
         }
     }
 }
@@ -77,6 +78,7 @@ private struct MeScreenContent: View {
     @ObservedObject var vm: MainViewModel
     let session: Session
     var onOpenSecurity: () -> Void = {}
+    var onOpenProtection: () -> Void = {}
     let onOpenPerson: (String) -> Void
     let onOpenMedications: (String) -> Void
     let onOpenSupplements: (String) -> Void
@@ -272,7 +274,7 @@ private struct MeScreenContent: View {
                     Group {
                         UrgentReadings(repo: repo, familyId: fid, country: session.me.country).id(fid)
                         RecoveryPhrasePromptCard(session: session, onOpenSecurity: onOpenSecurity)
-                        MfaPromptCard(me: session.me, onSetUp: onOpenSecurity,
+                        MfaPromptCard(me: session.me, onSetUp: onOpenProtection,
                             onNotNow: { vm.markOnboarding(MFA_PROMPT_ONBOARDING_KEY, "skipped") })
                         if firstStepsWanted(session), let done = firstStepsDone.value {
                             FirstStepsCard(session: session, done: done, onStep: onFirstStep,

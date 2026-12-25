@@ -620,6 +620,9 @@ internal sealed class Dest(
     // `mcp_connector` is on (gated in appComposable via [routeGateFlag]). TWIN: iOS Dest.AiAssistants.
     data object AiAssistants : Dest("ai-assistants", "AI assistants", Icons.Outlined.SmartToy, placement = NavPlacement.UTILITY)
     data object Security : Dest("security", "Security", Icons.Outlined.Lock, placement = NavPlacement.UTILITY)
+    // Like ApiKeys, NOT in navGroups: Today's "Protect your health records" card and Security open it.
+    // TWIN: iOS Dest.SignInProtection.
+    data object SignInProtection : Dest("sign-in-protection", PROTECT_TITLE, Icons.Outlined.Lock, placement = NavPlacement.UTILITY)
     data object Audit : Dest("audit", "Activity log", Icons.Outlined.History, placement = NavPlacement.UTILITY)
     data object Help : Dest("help", "Help", Icons.AutoMirrored.Outlined.HelpOutline, placement = NavPlacement.PINNED)
     data object Support : Dest("support", "Support", Icons.Outlined.SupportAgent, "support", placement = NavPlacement.UTILITY)
@@ -885,7 +888,7 @@ internal val flagByRoute: Map<String, String> =
 // The drawn name of each route — derived from the nav groups for the same reason [flagByRoute] is,
 // so there is no second route -> label map to drift. Hub children carry their own label.
 private val labelByRoute: Map<String, String> =
-    (navGroups.flatMap { it.dests } + listOf(Dest.MeasurementData, Dest.ApiKeys))
+    (navGroups.flatMap { it.dests } + listOf(Dest.MeasurementData, Dest.ApiKeys, Dest.SignInProtection))
         .flatMap { d ->
             if (d.hub.isNotEmpty()) d.hub.map { c -> c.route to c.label } else listOf(d.route to d.label)
         }
@@ -2762,8 +2765,10 @@ private fun MainShellContent(
                     onOpenData = { nav.navigate(Dest.DataExport.route) },
                     onOpenHelp = { nav.navigate(Dest.Help.route) },
                     onOpenDevices = { nav.navigate(Dest.Devices.route) },
+                    onOpenProtection = { nav.navigate(Dest.SignInProtection.route) },
                 )
             }
+            appComposable(Dest.SignInProtection.route) { SignInProtectionScreen(vm, state.session) }
             appComposable(Dest.Audit.route) { AuditScreen(vm.repo, state.session, onBack = { nav.popBackStack() }) }
             appComposable(Dest.Help.route) {
                 com.dossiermd.ui.help.HelpScreen(

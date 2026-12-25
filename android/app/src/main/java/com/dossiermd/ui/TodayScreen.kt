@@ -362,7 +362,7 @@ private fun TodayScreenContent(
             },
         )
         if (!offline) RecoveryPhrasePromptCard(session) { onOpen("security") }
-        if (!offline) MfaPromptCard(session.me, onSetUp = { onOpen("security") },
+        if (!offline) MfaPromptCard(session.me, onSetUp = { onOpen(Dest.SignInProtection.route) },
             onNotNow = { vm.markOnboarding(MFA_PROMPT_ONBOARDING_KEY, "skipped") })
         if (offline) OfflineHomeContent(queuedProjection, roster.orEmpty())
         // Switched off, a page's read never runs: that is "none". Not knowing yet is a wait.

@@ -55,32 +55,40 @@ final class TwoFAEnableRequestTests: XCTestCase {
         XCTAssertEqual(twofaEnableRecoveryNote(false), "Two-factor authentication is off. Press Confirm & enable to try again.")
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let source = try String(contentsOf: root.appendingPathComponent("DossierMD/Screens/TwoFactorSettings.swift"), encoding: .utf8)
-        XCTAssertTrue(source.contains("else if enabled && !enableUnknown && setup == nil"))
-        XCTAssertTrue(source.contains("if formWriteOutcomeUnknown(error) { enableUnknown = true; checkEnableStatus() }"))
-        XCTAssertTrue(source.contains("Text(retries.label(\"enable\", enableUnknown && checkedEnableStatus.value == true ? \"Get recovery codes\" : \"Confirm & enable\"))"))
-        XCTAssertTrue(source.contains(".disabled(busy || enableUnknown)"), "unknown enable retains its recovery-code path")
-        XCTAssertEqual(source.components(separatedBy: "try await boundedFormWrite").count - 1, 4, "setup, both enable paths and disable share the canonical write deadline")
+        XCTAssertTrue(source.contains("formWriteOutcomeUnknown(error) { enableUnknown = true; checkEnableStatus() }"))
+        XCTAssertTrue(source.contains("enableUnknown && checkedEnableStatus.value == true ? \"Get recovery codes\" : \"Confirm & enable\""))
+        XCTAssertTrue(source.contains("busy: busy || enableUnknown"), "unknown enable retains its recovery-code path")
+        XCTAssertEqual(source.components(separatedBy: "try await boundedFormWrite").count - 1, 3, "setup, enable and disable share the canonical write deadline")
         XCTAssertTrue(source.contains(".loadTask(id: refresh, into: $status) { try await repo.api.twofaStatus() }"), "the ordinary status read keeps the usual platform deadline")
         XCTAssertTrue(source.contains("LoadState<Bool>.bounded(within: OfflinePolicy.sessionDeadline"), "only the unknown-enable proof uses the four-second twin budget")
         XCTAssertTrue(source.contains("try await repo.rawApi.twofaStatus().enabled"))
-        XCTAssertTrue(source.contains("if status.isLoading && setup == nil"), "retained setup stays visible while ordinary status is pending")
-        XCTAssertTrue(source.contains("status.error != nil && setup == nil"), "retained setup stays visible if ordinary status fails")
         XCTAssertTrue(source.contains("switch checkedEnableStatus"), "a failed or pending proof does not replace the setup form")
         XCTAssertEqual(OfflinePolicy.formWriteDeadline, 20)
         XCTAssertEqual(OfflinePolicy.sessionDeadline, 4)
         XCTAssertEqual(OfflinePolicy.readDeadline, 20)
     }
 
-    func testRecoveryRegenerationIsOnlyOfferedForAnUnknownEnable() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let source = try String(contentsOf: root.appendingPathComponent("DossierMD/Screens/TwoFactorSettings.swift"), encoding: .utf8)
-        let enabled = try XCTUnwrap(source.range(of: "else if enabled && !enableUnknown && setup == nil {"))
-        let setup = try XCTUnwrap(source.range(of: "} else if let setup {"))
-        let ordinaryEnabled = source[enabled.lowerBound..<setup.lowerBound]
-        XCTAssertTrue(ordinaryEnabled.contains("Text(retries.label(\"disable\", \"Disable\"))"))
-        XCTAssertFalse(ordinaryEnabled.contains("Get recovery codes"))
-        XCTAssertEqual(source.components(separatedBy: "\"Get recovery codes\"").count - 1, 1)
-        XCTAssertTrue(source.contains("enableUnknown && checkedEnableStatus.value == true ? \"Get recovery codes\""))
-        XCTAssertTrue(source.contains("@State private var enableUnknown = false"), "a reopened ordinary screen has no unconfirmed-enable state")
+    func testOnlyAnAuthenticatorLinkIsOpened() {
+        XCTAssertNotNil(authenticatorURL("otpauth://totp/DossierMD?secret=example"))
+        for uri in ["https://example.com", "otpauth://hotp/x", "tel:1", ""] { XCTAssertNil(authenticatorURL(uri)) }
+    }
+
+    func testPasskeysAreOfferedOnlyWhereTheServersDomainNamesTheApp() {
+        for env in ApiEnv.regions { XCTAssertNil(passkeyBlockedReason(env)) }
+        XCTAssertEqual(passkeyBlockedReason(.custom), PASSKEY_OWN_SERVER)
+        XCTAssertEqual(passkeyBlockedReason(.dev), PASSKEY_OWN_SERVER)
+    }
+
+    func testARegistrationIsSentAsWebAuthnJSON() throws {
+        let made = StepUpPasskeys.registrationJSON(id: Data([0xfb, 0xff]), clientData: Data("a".utf8), attestation: Data("b".utf8))
+        XCTAssertEqual(made["id"] as? String, "-_8")
+        XCTAssertEqual(made["rawId"] as? String, "-_8")
+        XCTAssertEqual(made["type"] as? String, "public-key")
+        XCTAssertEqual(made["response"] as? [String: String], ["clientDataJSON": "YQ", "attestationObject": "Yg"])
+    }
+
+    func testAPasskeyRefusalIsShownInItsOwnWords() {
+        XCTAssertEqual(passkeyChangeError(PasskeyCreateRefused(message: PASSKEY_ALREADY_ADDED), "x"), PASSKEY_ALREADY_ADDED)
+        XCTAssertEqual(passkeyChangeError(URLError(.timedOut), "x"), UNCONFIRMED_WRITE_MESSAGE)
     }
 }

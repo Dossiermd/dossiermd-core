@@ -133,33 +133,37 @@ class AuthRetryFormsTest {
         waits("auth/2fa/setup")
         val repo = api.repository()
         compose.renderScreen { Column { TwoFactorSettings(repo) } }
-        compose.awaitText("Set up two-factor authentication")
+        compose.awaitText(TOTP_SETUP)
+        compose.onNodeWithText(TOTP_SETUP).performClick()
         // Setup needs the current password; the button stays disabled without it.
         compose.onNodeWithText("Current password").performTextInput("current-password")
-        compose.onNodeWithText("Set up two-factor authentication").performClick()
+        compose.onNodeWithText("Continue").performClick()
         compose.awaitText("Too many attempts. Try again in 2 minutes.")
-        compose.onNodeWithText("Set up two-factor authentication").assertIsNotEnabled()
+        compose.onNodeWithText("Continue").assertIsNotEnabled()
     }
 
     @Test fun factorEnableWaitKeepsTheCodePasswordAndCancel() {
         api.on("auth/2fa/status", """{"enabled":false}""")
-        api.on("auth/2fa/setup", """{"secret":"secret","uri":"otpauth://test"}""")
+        api.on("auth/2fa/setup", """{"secret":"secret","uri":"otpauth://totp/test"}""")
         waits("auth/2fa/enable")
         val repo = api.repository()
         kotlinx.coroutines.runBlocking { repo.tokens.save(com.dossiermd.data.TokenPair("access", "refresh")) }
         compose.renderScreen { Column { TwoFactorSettings(repo) } }
-        compose.awaitText("Set up two-factor authentication")
+        compose.awaitText(TOTP_SETUP)
+        compose.onNodeWithText(TOTP_SETUP).performClick()
         // The password typed to start setup is the one the enable step keeps.
         compose.onNodeWithText("Current password").performTextInput("current-password")
-        compose.onNodeWithText("Set up two-factor authentication").performClick()
-        compose.awaitText("Confirm & enable")
-        compose.onNodeWithText("Code from app").performTextInput("123456")
+        compose.onNodeWithText("Continue").performClick()
+        compose.awaitText(TOTP_ADDED)
+        compose.onNodeWithText(TOTP_ADDED).performClick()
+        compose.onNodeWithText("6-digit code").performTextInput("123456")
         compose.onNodeWithText("Confirm & enable").performClick()
         compose.awaitText("Too many attempts. Try again in 2 minutes.")
         compose.onNodeWithText("Confirm & enable").assertIsNotEnabled()
         compose.onNodeWithText("Cancel").assertIsEnabled()
-        compose.onNodeWithText("Code from app").assertTextContains("123456")
-        compose.onNodeWithText("Current password").assertTextContains("current-password")
+        compose.onNodeWithText("6-digit code").assertTextContains("123456")
+        // The emailed code lifts this wait, so it is offered now and not before.
+        compose.onNodeWithText("Email me a sign-in link").assertExists()
     }
 
     @Test fun recoveryReissueWaitKeepsThePasswordAndAllowsCancel() {

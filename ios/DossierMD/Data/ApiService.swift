@@ -1136,6 +1136,23 @@ class ApiService: @unchecked Sendable {
         try await request("POST", "auth/2fa/verify", body: body)
     }
 
+    // Passkeys: list, add (begin, then the platform prompt, then complete) and remove.
+    func listPasskeys() async throws -> [PasskeyOut] {
+        try await request("GET", "auth/passkeys")
+    }
+
+    func passkeyRegisterBegin(_ body: PasskeyRegisterBeginRequest) async throws -> [String: JSONValue] {
+        try await request("POST", "auth/passkeys/register/begin", body: body)
+    }
+
+    func passkeyRegisterComplete(_ body: PasskeyRegisterCompleteRequest) async throws -> PasskeyOut {
+        try await request("POST", "auth/passkeys/register/complete", body: body)
+    }
+
+    func deletePasskey(_ id: String, _ body: PasskeyRegisterBeginRequest) async throws {
+        try await requestVoid("DELETE", "auth/passkeys/\(p(id))", body: body)
+    }
+
     // The passkey check a correct password asked for, on an account with no authenticator app.
     func passkeyFactorBegin(_ body: PasskeyFactorBeginRequest) async throws -> PasskeyFactorOptionsOut {
         try await request("POST", "auth/passkey-factor/begin", body: body)

@@ -87,6 +87,7 @@ struct RouteView: View {
                 vm: vm,
                 session: session,
                 onOpenSecurity: { goTop(Dest.Security.route) },
+                onOpenProtection: { navigate(Dest.SignInProtection.route) },
                 onOpenPerson: { navigate("person/\($0)") },
                 onOpenMedications: { memberId in
                     goTop(memberScopedRoute(Dest.Medications.route, memberId: memberId))
@@ -520,8 +521,11 @@ struct RouteView: View {
                 vm: vm,
                 session: session,
                 onOpenData: { navigate(Dest.DataExport.route) },
-                onOpenHelp: { navigate(Dest.Help.route) }
+                onOpenHelp: { navigate(Dest.Help.route) },
+                onOpenProtection: { navigate(Dest.SignInProtection.route) }
             )
+        case "sign-in-protection":
+            SignInProtectionScreen(vm: vm, session: session)
         case "ai-assistants":
             AiAssistantsScreen(repo: vm.repo, session: session, onOpenHelp: { navigate(Dest.Help.route) })
         case "api-keys":

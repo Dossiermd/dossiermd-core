@@ -151,6 +151,19 @@ interface ApiService {
     @POST("auth/2fa/verify")
     suspend fun twofaVerify(@Body body: TwoFAVerifyRequest): TokenPair
 
+    @GET("auth/passkeys")
+    suspend fun listPasskeys(): List<PasskeyOut>
+
+    /** The creation options (WebAuthn JSON) for [com.dossiermd.data.StepUpPasskeys.create]. */
+    @POST("auth/passkeys/register/begin")
+    suspend fun passkeyRegisterBegin(@Body body: PasskeyRegisterBeginRequest): com.google.gson.JsonObject
+
+    @POST("auth/passkeys/register/complete")
+    suspend fun passkeyRegisterComplete(@Body body: PasskeyRegisterCompleteRequest): PasskeyOut
+
+    @HTTP(method = "DELETE", path = "auth/passkeys/{id}", hasBody = true)
+    suspend fun deletePasskey(@Path("id") id: String, @Body body: PasskeyRegisterBeginRequest): retrofit2.Response<Unit>
+
     // The passkey check a correct password asked for, on an account with no authenticator app.
     @POST("auth/passkey-factor/begin")
     suspend fun passkeyFactorBegin(@Body body: PasskeyFactorBeginRequest): PasskeyFactorOptionsOut

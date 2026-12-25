@@ -1316,6 +1316,18 @@ struct AttemptGrantOut: Codable, Hashable {
     var attempt_grant: String
     var expires_in: Int
 }
+// Passkey management. TWIN: Android data/ApiModels.kt.
+struct PasskeyOut: Codable, Hashable, Identifiable {
+    var id: String
+    var name: String
+    var created_at: String
+    var last_used_at: String? = nil
+}
+struct PasskeyRegisterCompleteRequest: Codable, Hashable, CustomStringConvertible {
+    var credential: [String: JSONValue]
+    var name: String
+    var description: String { "PasskeyRegisterCompleteRequest([redacted])" }
+}
 struct PasskeyRegisterBeginRequest: Codable, Hashable {
     var current_password: String
     var totp_code: String? = nil
