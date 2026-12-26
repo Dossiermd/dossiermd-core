@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useRouteHeading } from "@/components/RouteFocus";
 import { LoadGauge } from "./LoadGauge";
 import { StatIndex } from "./StatIndex";
 
@@ -13,6 +14,7 @@ import { StatIndex } from "./StatIndex";
 export function TrainingHero({
   eyebrow,
   headline,
+  as = "h2",
   ringValue,
   ringMax,
   ringUnit,
@@ -24,6 +26,7 @@ export function TrainingHero({
 }: {
   eyebrow: string;
   headline: string;
+  as?: "h1" | "h2";
   ringValue: number;
   ringMax: number;
   ringUnit: string;
@@ -35,6 +38,8 @@ export function TrainingHero({
   /** Slot rendered at the hero's top-right — e.g. Start workout / Log actions. */
   actions?: ReactNode;
 }) {
+  const Heading = as;
+  const routeHeading = useRouteHeading();
   const pct = ringMax > 0 ? Math.min(1, ringValue / ringMax) : 0;
   const r = 34;
   const circ = 2 * Math.PI * r;
@@ -82,9 +87,13 @@ export function TrainingHero({
         {/* Headline + load gauge */}
         <div className="min-w-[240px] flex-1">
           <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-sage">{eyebrow}</p>
-          <h2 className="mt-1.5 font-serif text-2xl font-semibold leading-tight text-[hsl(40_34%_95%)] sm:text-[28px]">
+          <Heading
+            ref={as === "h1" ? routeHeading : undefined}
+            tabIndex={as === "h1" ? -1 : undefined}
+            className="mt-1.5 font-serif text-2xl font-semibold leading-tight text-[hsl(40_34%_95%)] sm:text-[28px]"
+          >
             {headline}
-          </h2>
+          </Heading>
           {load && (
             <div className="mt-4 max-w-sm">
               <LoadGauge ratio={load.ratio} building={load.building} tone="dark" />

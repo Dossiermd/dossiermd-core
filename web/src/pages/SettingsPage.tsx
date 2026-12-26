@@ -10,6 +10,7 @@ import { useReauthOwner } from "@/lib/useOwnerAdmission";
 import { SaveReceipt } from "@/components/settings/SaveReceipt";
 import { useSettingsSave, useProfileSetting, useFamilySetting } from "@/components/settings/useSettingsSave";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronRight } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { reauthFactorMessage } from "@/lib/authMessages";
@@ -1130,8 +1131,8 @@ function SettingsSections() {
     <PageHeader title="Settings" actions={<UnitSwitcher />} />
     {mobile ? selected ? <Button variant="outline" className="mb-4" onClick={backToSettings}>Back to settings</Button> :
       <nav aria-label="Settings sections" className="space-y-2">{SETTINGS_SECTIONS.map(s =>
-        <Link className="block rounded-md border border-border p-4" key={s.id}
-          to={{pathname: location.pathname, search: location.search, hash: `#${s.id}`}} state={{settingsIndex: true}}>{s.label}</Link>)}</nav> :
+        <Link className="flex items-center justify-between rounded-xl border border-border bg-card p-4 font-medium transition-colors hover:bg-accent/40" key={s.id}
+          to={{pathname: location.pathname, search: location.search, hash: `#${s.id}`}} state={{settingsIndex: true}}><span>{s.label}</span><ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden /></Link>)}</nav> :
       <StickySectionNav items={[...SETTINGS_SECTIONS]} label="Settings sections" onSelect={select} activeId={active} onActiveChange={setActive} />}
     <div className="space-y-9">{SETTINGS_SECTIONS.filter(s => !mobile || s.id === selected).map(s =>
       <SettingsGroup key={s.id} id={s.id} title={s.label}>{sections[s.id]}</SettingsGroup>)}</div>

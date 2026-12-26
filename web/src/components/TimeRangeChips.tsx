@@ -83,7 +83,7 @@ export function TimeRangeChips({
     // Custom range — occupies the same space the presets did, in the same pill.
     <div
       key="custom"
-      className="inline-flex max-w-full animate-range-swap flex-wrap items-center gap-1.5 rounded-full border border-border bg-muted p-1"
+      className="inline-flex max-w-full animate-range-swap flex-wrap items-center gap-1.5 rounded-2xl border border-border bg-muted p-1"
     >
       {/* Formatted face, not the bare native control: these were the one pair of date inputs
           in the app still rendering in the browser locale, so the same page could show

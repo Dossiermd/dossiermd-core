@@ -250,7 +250,7 @@ export function LoginPage({ onDemoIntent }: { onDemoIntent?: () => void }) {
               {busy && <Spinner decorative className="size-4 text-primary-foreground" />}
               {retry.label("password", "Sign in")}
             </Button>
-            <OwnerCodeFields owner={owner} disabled={busy} />
+            <OwnerCodeFields owner={owner} disabled={busy} centered />
             <Button
               type="button"
               variant="outline"

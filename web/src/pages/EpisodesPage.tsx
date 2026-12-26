@@ -4,7 +4,7 @@ import { useFormWrite } from "@/lib/useFormWrite";
 import { DecimalInput } from "@/components/DecimalInput";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Zap } from "lucide-react";
+import { Trash2, Zap } from "lucide-react";
 import { useMemo, useState, useId } from "react";
 import { toast } from "sonner";
 import { MeasurementChart } from "@/components/MeasurementChart";
@@ -257,6 +257,13 @@ export function EpisodesPage() {
             <div className="flex items-end gap-2" aria-hidden>
               {monthly.map((m) => {
                 const max = Math.max(1, ...monthly.map((x) => x.count));
+                const monthKey = m.month.slice(5, 7);
+                const monthLabel =
+                  ({
+                    "01": "Jan", "02": "Feb", "03": "Mar", "04": "Apr",
+                    "05": "May", "06": "Jun", "07": "Jul", "08": "Aug",
+                    "09": "Sep", "10": "Oct", "11": "Nov", "12": "Dec",
+                  } as Record<string, string>)[monthKey] ?? monthKey;
                 return (
                   <div key={m.month} className="flex flex-1 flex-col items-center gap-1">
                     <span className="text-xs font-semibold tabular-nums">{m.count}</span>
@@ -264,7 +271,7 @@ export function EpisodesPage() {
                       className="w-full rounded-t bg-primary/70"
                       style={{ height: `${(m.count / max) * 64 + 2}px` }}
                     />
-                    <span className="text-[10px] text-muted-foreground">{m.month.slice(5)}</span>
+                    <span className="text-[10px] text-muted-foreground">{monthLabel}</span>
                   </div>
                 );
               })}
@@ -299,15 +306,22 @@ export function EpisodesPage() {
                     ]
                       .filter(Boolean)
                       .join(" · ")}
-                    onClick={canEdit ? () => setConfirm(e) : undefined}
+                    trailing={
+                      canEdit ? (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="shrink-0 text-muted-foreground hover:text-destructive"
+                          aria-label={`Delete ${episodeKindLabel(e.kind)}`}
+                          onClick={() => setConfirm(e)}
+                        >
+                          <Trash2 className="size-4" />
+                        </Button>
+                      ) : undefined
+                    }
                   />
                 ))}
               </DividedList>
-              {canEdit && (
-                <p className="mt-2 text-[11px] text-muted-foreground">
-                  Tap an episode to delete it.
-                </p>
-              )}
             </SectionCard>
           )}
           <HistoryContinuation queryKey={episodesKey} history={episodes.data} read={readEpisodes} />

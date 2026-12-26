@@ -967,13 +967,14 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
           {/* (1) Training hero — the ink "instrument" band: ring + load headline + acute:chronic
               gauge + hairline stat index. Leads the page. */}
           <TrainingHero
+            as="h1"
             eyebrow={isOverview ? "This week" : `${viewLabel} · this week`}
             headline={heroHeadline}
             ringValue={weekMinutes}
             ringMax={weeklyMinTarget}
             ringUnit="min"
             load={load}
-            note={load ? acwrLabel(load.ratio, load.building) : undefined}
+            note={load && !load.building ? acwrLabel(load.ratio, load.building) : undefined}
             stats={heroStats}
             topLeft={dayNav}
             actions={heroActions}

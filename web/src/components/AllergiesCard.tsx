@@ -44,13 +44,15 @@ export function AllergiesCard({ familyId, member }: { familyId: string; member: 
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0">
         <CardTitle className="flex items-center gap-2">
           <AlertTriangle className="size-4 text-muted-foreground" /> Allergies &amp; intolerances
         </CardTitle>
+        <Link to={`/allergies?member=${member.id}`} className="shrink-0 text-xs font-medium text-primary hover:underline">
+          Allergies
+        </Link>
       </CardHeader>
       <CardContent className="space-y-2">
-        <Link to={`/allergies?member=${member.id}`} className="block text-sm text-primary underline">Allergies</Link>
         {read.state === "pending" ? (
           <p className="py-4 text-center text-sm text-muted-foreground">Checking {subject}…</p>
         ) : read.state === "unavailable" ? (
@@ -103,12 +105,6 @@ export function AllergiesCard({ familyId, member }: { familyId: string; member: 
                 </button>
               );
             })}
-            <Link
-              to={`/allergies?member=${member.id}`}
-              className="block pt-1 text-center text-xs text-primary hover:underline"
-            >
-              Manage allergies
-            </Link>
           </>
         )}
       </CardContent>
