@@ -182,7 +182,7 @@ import XCTest
         var opened: [String] = [], hidden = 0
         let host = DecimalFormHost(ScrollView {
             FirstStepsCard(session: session, done: ["document"], onStep: { opened.append($0) }, onHide: { hidden += 1 }).padding()
-        })
+        }.background(Color.brandBackground).dossierMDTheme(mode: .LIGHT))
         defer { host.close() }
         try await host.reveal("1 of 4 done")
         XCTAssertFalse(host.accessibleObjects.contains { ($0.accessibilityLabel ?? "").hasPrefix("Upload a document") })

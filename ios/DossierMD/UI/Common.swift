@@ -732,6 +732,8 @@ struct Chip: View {
     let label: String
     let selected: Bool
     let onTap: () -> Void
+    /// The app's own chip colours are too dark to read on the green cover.
+    @Environment(\.onCover) private var onCover
 
     var body: some View {
         Button(action: onTap) {
@@ -749,13 +751,13 @@ struct Chip: View {
             .padding(.vertical, 7)
             .background(
                 RoundedRectangle(cornerRadius: 8)
-                    .fill(selected ? Color.brandAccent : Color.brandCard)
+                    .fill(onCover ? (selected ? Cover.mint : Cover.raised) : (selected ? Color.brandAccent : Color.brandCard))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
-                    .stroke(selected ? Color.clear : Color.brandBorder, lineWidth: 1)
+                    .stroke(selected ? Color.clear : onCover ? Cover.cream.opacity(0.46) : Color.brandBorder, lineWidth: 1)
             )
-            .foregroundStyle(selected ? Color.brandAccentFg : Color.brandForeground)
+            .foregroundStyle(onCover ? (selected ? Cover.ink : Cover.paper) : (selected ? Color.brandAccentFg : Color.brandForeground))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)

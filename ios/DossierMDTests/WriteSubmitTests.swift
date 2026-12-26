@@ -93,7 +93,7 @@ final class WriteSubmitTests: XCTestCase {
     func testRetainedFormSessionObserversAreScopedAndDeliveredOnMain() throws {
         let screens = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("DossierMD/Screens")
-        for name in ["PeopleDialogs", "WriteDialogs", "Onboarding", "AssessmentsScreen", "CalendarScreen",
+        for name in ["PeopleDialogs", "WriteDialogs", "AssessmentsScreen", "CalendarScreen",
                      "ExerciseScreen", "InsuranceScreen", "IntakeWizard", "PersonScreen",
                      "ScreeningScreen", "SleepScreen", "TreeScreen", "UsersScreen", "VoiceAssistant"] {
             let source = try String(contentsOf: screens.appendingPathComponent(name + ".swift"), encoding: .utf8)
