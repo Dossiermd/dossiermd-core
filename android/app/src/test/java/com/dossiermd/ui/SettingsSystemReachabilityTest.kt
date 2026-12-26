@@ -39,7 +39,7 @@ class SettingsSystemReachabilityTest {
         ActivePerson.memberId = "mem-1"
         PendingAdd.target = null
         PendingNav.route = null
-        WelcomeWizard.forceOpen = false
+        WelcomeWizard.close()
         OfflineState.markOnline()
         api = FakeApi()
             .on("$base/members", """[{"id":"mem-1","display_name":"Robert Ellison","is_self":true,"user_id":"user-1"},{"id":"mem-2","display_name":"Maya Ellison","user_id":"user-2"}]""")
@@ -55,7 +55,7 @@ class SettingsSystemReachabilityTest {
         ActivePerson.memberId = null
         PendingAdd.target = null
         PendingNav.route = null
-        WelcomeWizard.forceOpen = false
+        WelcomeWizard.close()
         OfflineState.markOnline()
     }
 

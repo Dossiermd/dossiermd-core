@@ -149,7 +149,6 @@ def test_repository_inventory_is_clean():
 FORM_FIELDS = {
     "D01": ("value", "value2"),
     "D02": ("low", "high", "target", "v2Low", "v2High"),
-    "D03": ("value", "value2"),
     "D04": ("value",),
     "D05": ("value", "value2", "water", "doseAmount", "quantity", "kcal", "distance"),
     "D06": ("value", "refLow", "refHigh"),
@@ -178,7 +177,6 @@ WEB_FORMS = (
     "components/AddMeasurementDialog",
     "components/EditMeasurementDialog",
     "components/EditRangeDialog",
-    "components/GettingStartedWizard",
     "components/VoiceReviewCard",
     "pages/ParseDocumentPage",
     "components/AddLabPanelDialog",

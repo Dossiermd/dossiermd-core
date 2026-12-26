@@ -43,68 +43,6 @@ class DecimalMeasurementFormsTest {
     private fun field(label: String) = compose.onNode(hasSetTextAction() and hasText(label, substring = true))
     private fun writes() = api.requestBodies.filter { it.first == "POST" && it.second == "$base/measurements" }
     private fun lastBody() = JsonParser.parseString(writes().last().third).asJsonObject
-    private fun setupForm() {
-        api.onMethod("$base/measurements", "POST", """{"id":"reading","member_id":"mem-1","metric_type":"blood_glucose","value":6.2,"unit":"mmol/L","measured_at":"2026-10-19T08:05:00Z"}""", 200)
-        val vm = testViewModel(api.repository()).also { models.put("setup", it); ownedTokens = it.repo.tokens }
-        val session = testSession(onboarding = emptyMap()).let { it.copy(me = it.me.copy(disclaimer_acknowledged_at = "2026-10-19T08:05:00Z")) }
-        compose.renderScreen { GettingStartedCard(vm, session, true, listOf(MemberDto("mem-1", "Alex", is_self = true)), emptyList(), emptyList(), emptyList()) }
-        repeat(3) { compose.onNodeWithText("Skip step").performScrollTo().performClick() }
-        compose.awaitText("Log a measurement")
-    }
-
-    // DECIMAL_FORM_CASE D03.value
-    // DECIMAL_FORM_CASE D03.value2
-    // Setup has no numeric prefill; the fresh form is blank.
-    @Test fun commaAndDotReachTheRealSave() {
-        setupForm()
-        compose.onNodeWithText("Blood glucose", substring = false).performScrollTo().performClick()
-        field("Value").performTextReplacement("6,2")
-        compose.onNodeWithText("Save", substring = false).performScrollTo().performClick()
-        compose.waitUntilShowing(10_000) { writes().isNotEmpty() }
-        Assert.assertEquals(6.2, lastBody()["value"].asDouble, 0.0)
-        Assert.assertEquals("mmol/L", lastBody()["unit"].asString)
-        Assert.assertEquals("mem-1", lastBody()["member_id"].asString)
-        Assert.assertEquals(1, writes().size)
-    }
-    @Test fun malformedNonblankBlocksTheRealSave() {
-        setupForm()
-        compose.onNodeWithText("Blood pressure", substring = false).performScrollTo().performClick()
-        field("Systolic").performTextReplacement("120,5")
-        for (raw in invalid) {
-            field("Diastolic").performTextReplacement(raw)
-            compose.onNodeWithText("Save", substring = false).assertIsNotEnabled()
-            field("Diastolic").assertTextContains(raw)
-            Assert.assertTrue(writes().isEmpty())
-        }
-        field("Diastolic").performTextReplacement("80,5")
-        compose.onNodeWithText("Save", substring = false).performScrollTo().performClick()
-        compose.waitUntilShowing(10_000) { writes().size == 1 }
-        Assert.assertEquals(120.5, lastBody()["value"].asDouble, 0.0)
-        Assert.assertEquals(80.5, lastBody()["value2"].asDouble, 0.0)
-    }
-    @Test fun blankKeepsExistingMeaning() {
-        setupForm(); field("Value").assertTextContains("")
-        compose.onNodeWithText("Save", substring = false).assertIsNotEnabled()
-        Assert.assertTrue(writes().isEmpty())
-    }
-
-    @Test fun failedSetupSaveRetainsTheCommaDraftForRetry() {
-        setupForm()
-        api.onMethod("$base/measurements", "POST", "{}", 503)
-        compose.onNodeWithText("Blood glucose", substring = false).performScrollTo().performClick()
-        field("Value").performTextReplacement("6,2")
-        compose.onNodeWithText("Save", substring = false).performScrollTo().performClick()
-        compose.waitUntilShowing(10_000) { writes().size == 1 }
-        compose.onNodeWithText("Log a measurement").assertExists()
-        // The unconfirmed attempt freezes the form: a locked field no longer offers SetText, so it is
-        // found by its label and the comma draft it still shows.
-        compose.awaitText(KEYED_WRITE_UNKNOWN)
-        compose.onNode(hasText("Value", substring = true) and hasText("6,2")).assertExists()
-        api.onMethod("$base/measurements", "POST", """{"id":"r","member_id":"mem-1","metric_type":"blood_glucose","value":6.2,"unit":"mmol/L","measured_at":"2026-10-19T08:05:00Z"}""", 200)
-        compose.retryUnknownWrite()
-        compose.waitUntilShowing(10_000) { writes().size == 2 }
-        Assert.assertEquals(6.2, lastBody()["value"].asDouble, 0.0)
-    }
 
     // DECIMAL_FORM_CASE D02.low
     // DECIMAL_FORM_CASE D02.high

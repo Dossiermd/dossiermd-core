@@ -190,63 +190,6 @@ class UploadReadCancelTest {
         assertEquals(0, sent.get())
     }
 
-    private var saved = false
-    private lateinit var vm: MainViewModel
-
-    private fun saveFromOnboarding(fake: FakeApi, uri: Uri) {
-        api = fake
-        vm = compose.loggedInTestViewModel(fake.repository())
-        compose.renderScreen {
-            Picking(uri) {
-                Column { OnboardDocumentForm(vm, testSession(), "mem-1", OnboardDocumentDraft(), onRecap = {}, onSaved = { saved = true }) }
-            }
-        }
-        compose.onNodeWithText("Cancel").assertDoesNotExist()
-        compose.onNodeWithText("Choose a file").performClick()
-        compose.awaitText("File selected")
-        compose.onNodeWithText("Save").assertIsEnabled().performClick()
-    }
-
-    @Test fun theOnboardingUploadCanBeCancelledWhileReading() {
-        val fake = FakeApi()
-        saveFromOnboarding(fake, stalled("read"))
-        compose.waitUntil(5_000) { provider.reading() }
-        compose.onNodeWithText("Save").assertIsNotEnabled()
-
-        compose.onNodeWithText("Cancel").assertIsDisplayed().performClick()
-
-        compose.waitUntil(5_000) { provider.closed.reached() }
-        compose.onNodeWithText("Cancel").assertDoesNotExist()
-        compose.onNodeWithText("File selected").assertIsEnabled()
-        compose.onNodeWithText("Save").assertIsEnabled()
-        assertFalse(fake.requests.contains("POST $UPLOADS"))
-    }
-
-    @Test fun theOnboardingUploadCanBeCancelledWhileUploading() {
-        val file = File(context.cacheDir, "letter.pdf").apply { writeText("fictional bytes") }
-        val sends = AtomicInteger()
-        val fake = FakeApi().onMethodResponse(UPLOADS, "POST") {
-            if (sends.incrementAndGet() == 1) MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
-            else MockResponse().setHeader("Content-Type", "application/json").setBody(
-                """[{"id":"doc-1","member_id":"mem-1","filename":"letter.pdf","content_type":"application/pdf","document_type":"other","size_bytes":15,"linked_record_ids":[],"tags":[]}]""")
-        }
-        saveFromOnboarding(fake, Uri.fromFile(file))
-        compose.waitUntil(5_000) { sends.get() == 1 && vm.uploading }
-
-        compose.onNodeWithText("Cancel").assertIsDisplayed().performClick()
-
-        // The send itself is stopped (its upload claim is released), not only hidden.
-        compose.waitForSessionCondition { !vm.uploading }
-        // It may have been stored, so the form offers the same upload again, never a fresh one.
-        compose.awaitText(KEYED_WRITE_UNKNOWN)
-        compose.onNodeWithText("Cancel").assertDoesNotExist()
-        assertFalse(saved)
-        compose.onNodeWithText("Retry").assertIsEnabled().performClick()
-        compose.waitForSessionCondition { saved }
-        val keys = fake.requestIdempotencyKeys.filter { it.first == UPLOADS }.map { it.second }
-        assertEquals(2, keys.size)
-        assertEquals(keys[0], keys[1])
-    }
 
     private companion object {
         const val AUTHORITY = "com.dossiermd.test.stalled"

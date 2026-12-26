@@ -1,4 +1,4 @@
-# Architecture: onboarding (first-run wizard + per-page setup)
+# Architecture: onboarding (first-run setup + per-page setup)
 
 Onboarding progress is a **synced per-user** map: `User.onboarding` (JSON `{key:
 "done"|"skipped"}`, on `MeResponse`/`ProfileUpdate`, **merge**-PATCHed via
@@ -7,66 +7,48 @@ event, exactly like `hidden_features`). Absent key = not started; "skipped" is d
 distinguishable from not-started, which is why it's server-synced, not device-local (it
 replaced the old per-device localStorage/DataStore dismissal). The **key registry is a twin**:
 `web/src/lib/onboarding.ts` `ONBOARDING_KEYS` ↔ Android `onboarding` keys — keep them
-byte-for-byte identical: `welcome` (the app-level wizard) + one per setup page (`nutrition`,
+byte-for-byte identical: `welcome` (first-run setup), `first_steps` (the list setup leaves on Home) + one per setup page (`nutrition`,
 `medications`, `supplements`, `measurements`, `people`, `records`), plus `hubs` and `mfa_prompt`
 (the "Protect your health records" card, `MfaPromptCard` on web Home, Android and iOS Today).
 
-- **App-level welcome wizard** — a stepped, re-launchable flow over the 5 essentials
-  (`buildStarterSteps`): web `components/GettingStartedWizard.tsx` (a page of its own over the hidden app) ↔ Android
-  `GettingStartedCard` in `ui/OnboardingScreens.kt` (a full-screen page) ↔ iOS `Screens/Onboarding.swift` (a `fullScreenCover`).
-  Auto-opens **once** for a fresh, editable, empty account when `onboarding.welcome` is unset and
-  `User.unit_system` is still null (+ the `hasRealActivity` gate). The units are the first thing setup
-  saves, so an account that has them is never set up again by itself, whatever the reads say; a read
-  that failed or could not run (offline) is a wait, never "nothing there". Once open it stays open
-  through a reload, a lost connection and, on Android, a turned phone; marks `welcome` `done`/`skipped`; re-launchable from Settings → "Getting
-  started → Replay setup". Viewers excluded. **The trigger is app-level, NOT tied to one page (binding).**
-  The landing screen is **Me**, not the Dashboard, so a Dashboard-only auto-open silently never fires on
-  first login. Web mounts the wizard once in a `OnboardingProvider` in `AppShell` (outside the
-  pathname-keyed boundary so it survives navigation) — `useOnboardingState` is the shared fresh-account
-  gate, and `useLaunchGettingStarted()` reopens it from the dashboard card; Android/iOS instead land a
-  fresh editable account on the **Dashboard** (`Dest.Home`) via a conditional NavHost start /
-  `MainShell` init. **It chains off the "not a medical device" disclaimer** (`DisclaimerGate`,
-  `User.disclaimer_acknowledged_at`): the auto-open is **gated on the disclaimer being acknowledged**, so
-  accepting the tickbox flows straight into onboarding and the two modals never stack (web
-  `disclaimerAcked` gate; Android/iOS `if (session.me.disclaimer_acknowledged_at == null) return` in the
-  card). When you move the landing screen again, keep the wizard trigger landing-independent. **Required basics (binding):** the
-  first screen asks for the measurement units (`User.unit_system`, null until chosen, saved with the
-  matching `temperature_unit`) and cannot be skipped, closed or swiped away on any client: until a
-  choice is saved the only way out is "Sign out", and nothing is recorded in `onboarding.welcome`, so
-  the next visit opens on the same screen. Everything after it is optional. **Full page +
-  self-contained flow (binding):** the wizard is a page, never a dialog or a sheet, so the empty app
-  never shows behind it, and each step renders
-  a **minimal quick-add form INLINE inside the wizard itself** (never a second modal, never a
-  navigate) — profile/member/record/measurement/document, saving via the same API the full editors
-  use, then auto-advancing. The full page editors stay canonical for detailed edits; these are
-  intentionally-minimal onboarding inputs (curated field/option subsets, no logic to drift). "Skip
-  step" skips only the current step (never the whole setup); "Finish later" (and Android Back)
-  leaves the wizard. Never reintroduce a per-step navigate, a nested modal, or a "skip whole
-  setup" button. The record step uses the app's catalogue pickers (condition/allergy: the coded
-  `ConditionCodingField` on web / `ConditionCatalogSelection` on mobile, stored with
-  `code_system`/`code`/`code_display`). Its Medication type saves a REAL medication (`POST
-  …/supplements`, never a `medication` record) through the `MedicationStep` the goals use, over the
-  name already typed; a medication counts towards the step's done check and the `hasRealActivity`
-  gate on all three clients, and the type is not offered while the `medications` flag is off. The
-  document step's button reads "Upload and continue" on web (Android/iOS use the form's own Save) —
-  it uploads the chosen file and moves on only on success; with nothing chosen it is "Skip step".
-- **Goal gate + follow-up steps**. After the five base steps the
-  wizard asks which goals the user has (`User.goals`, a closed set `condition`/`family`/`documents`/
-  `everyday`, deduped and fixed-order on write, merge-PATCHed via `/me`, `MeResponse.goals`; NOT in the
-  `onboarding` map, which only accepts done/skipped) and then runs the follow-up steps for each
-  ticked goal: condition → medication (a REAL `Supplement kind=medication` with a schedule preset) and
-  one lab result; family → close relatives (person + relationship in one request) and an invite;
-  documents → more uploads and the Email-in address; everyday → connect a device and targets
-  (calories, body weight, workouts, steps, sleep). Visibility is the pure registry `onboardingGoals`
-  (`web/src/lib/onboardingGoals.ts` ↔ Android `ui/OnboardingGoals.kt` ↔ iOS `UI/OnboardingGoals.swift`,
-  vectors `tests/fixtures/onboarding_goals_v1.json`): manager-only steps (device, invite, Email-in),
-  invite needs a free login seat, "family" hides on a 1-seat unit. Follow-up steps write to the user's
-  OWN profile only (no person picker). One discard guard (`Discard what you've typed?`) covers Skip,
-  Back and "Finish later"; the unconfirmed-save prompt wins. The run ends on a recap of what was
-  saved. Web "Connect a device" leaves for the provider's sign-in, so it saves a resume marker
-  (`lib/onboardingResume.ts`, sessionStorage `dm_onboarding_resume`, step keys + recap items only,
-  1 hour, same user) and `/integrations/callback` returns to `/` where the wizard reopens on that step.
-- **Targets**: steps target = `MetricRange.target` for `steps` (no new storage); sleep target =
+- **First-run setup: three questions, then the app** — units, about you (birth year and sex), and what
+  brings you here (`User.goals`): web `components/WelcomeSetup.tsx` ↔ Android `ui/OnboardingScreens.kt`
+  `WelcomeSetup` ↔ iOS `Screens/Onboarding.swift` `WelcomeSetup`. Each question saves as it is
+  answered; the last one saves the goals and `onboarding.welcome` = `done` together and opens the app.
+  **Binding:** it stays this short. Anything else a new person could do goes on the first-steps list
+  below, never in setup.
+- **When it opens by itself**: once, for an editor (not a viewer) whose `onboarding.welcome` is unset,
+  whose `User.unit_system` is null, who has accepted the "not a medical device" disclaimer, and whose
+  space holds at most themselves and no record, reading, document, collection or medication. The units
+  are the first thing setup saves, so an account that has them is never set up again by itself,
+  whatever the reads say. A read that failed or could not run (offline) is a wait, never "nothing
+  there", and the phones take "nothing" only from the server, never from a saved copy. Once open it
+  stays open through a reload, a lost connection and, on Android, a turned phone. Settings → "Getting
+  started → Replay setup" opens it again, and then it can be left with Back.
+- **The units are required (binding)**: the first question cannot be skipped, closed or swiped away on
+  any client. Until a choice is saved (`User.unit_system` with the matching `temperature_unit`) the only
+  way out is "Sign out", and nothing is recorded in `onboarding.welcome`, so the next visit opens on the
+  same question. The other two are optional, and a failed save of the goals offers "Open without saving".
+- **Full page (binding)**: setup is a page, never a dialog or a sheet, so the empty app never shows
+  behind it. The phones draw it on the deep-green cover of the sign-in screens (`SignInCover`); web uses
+  the light look of its own sign-in pages. On web it is mounted once around the shell
+  (`WelcomeSetupProvider` in `AppShell`), so it doesn't matter which page the person landed on; the
+  phones ask from the screen a new account lands on (Android Today, iOS Me).
+- **"Good first steps"**: the card on web Home (`components/home/FirstStepsCard.tsx`) ↔ Android Today
+  (`ui/FirstSteps.kt`) ↔ iOS Me (`Screens/FirstStepsCard.swift`). The registry (`onboardingGoals`: web
+  `lib/onboardingGoals.ts` ↔ Android `ui/OnboardingGoals.kt` ↔ iOS `UI/OnboardingGoals.swift`, vectors
+  `tests/fixtures/onboarding_goals_v1.json`) picks the steps of the ticked goals and tops a short list up
+  to four; steps the person can't do (a switched-off page, connecting a device without the managing
+  role, adding someone in a one-person space) are left out. A step leaves the list once the account
+  holds one of its kind, the card goes with the last step, and "Hide this list" sets
+  `onboarding.first_steps` to `skipped`. The units save writes `first_steps` = `done`, which is what
+  puts the list there: an account set up before the list existed never sees it. A failed read shows no
+  card rather than a step that may be done already. Each step opens the page's own editor, never a
+  second form.
+- **Goals** (`User.goals`): a closed set `condition`/`family`/`documents`/`everyday`, deduped and
+  fixed-order on write, merge-PATCHed via `/me`; NOT in the `onboarding` map, which only accepts
+  done/skipped. "family" is not offered in a one-person space.
+- **Targets** (set on their own pages): steps target = `MetricRange.target` for `steps` (no new storage); sleep target =
   `FamilyMember.sleep_target_min` (nullable, 240-840, `0` clears, written through the existing member
   PATCH, rides the archive/export/viewer; readers `sleepTargetMin` in web `lib/sleep.ts` ↔ Android
   `ui/SleepScreen.kt` ↔ iOS `Screens/SleepScreen.swift`, default `SLEEP_TARGET_MIN` 480).

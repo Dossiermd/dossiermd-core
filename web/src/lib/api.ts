@@ -3,7 +3,6 @@ import { effectiveTimeZone, formatDateTime, setUserMeasurementPrefs } from "@/li
 import { archivePassphraseHeader } from "@/lib/archivePassphrase";
 import { browserSession, BROWSER_BOUNDARY_EVENT } from "./browserSession";
 import { ASSESSMENT_DRAFT_PREFIX } from "./assessmentDraft";
-import { RESUME_KEY } from "./onboardingResume";
 import { browserCredentials, BrowserSessionError, PASSWORD_NOT_CHANGED, type BrowserOwner, type SigninReservation } from "@dossiermd/shared/browserSession";
 import { authResponseRetry, CHANGE_NOT_SAVED, DEVICE_CLOCK_WRONG, epochOutsideDeviceClock, REFRESH_SUPERSEDED, SECURITY_STORE_UNAVAILABLE, type AuthRetry } from "@/lib/authMessages";
 import { markOffline, markOnline } from "@/lib/offlineState";
@@ -275,7 +274,7 @@ export function sessionIdentity(): number {
  *  keeping one list instead of a `removeItem` per feature. */
 // `mm_share_recipients` (lib/shareRecipients.ts): the addresses this account last shared with.
 // `mm-active-unit` (providers/UnitProvider.tsx): the family id last selected on this browser.
-const LOCAL_PHI_KEYS: string[] = [WORKOUT_DRAFT_KEY, RESUME_KEY, "mm_share_recipients", VAULT_RELOAD_SESSION_KEY, OPAQUE_SESSION_KEY, "mm-active-unit"];
+const LOCAL_PHI_KEYS: string[] = [WORKOUT_DRAFT_KEY, "mm_share_recipients", VAULT_RELOAD_SESSION_KEY, OPAQUE_SESSION_KEY, "mm-active-unit"];
 
 /** The same rule for keys whose SUFFIX varies, matched by prefix: the journal editor's
  *  unsaved-draft rescue writes one `journal-draft:<userId>:<memberId>:<date>` per login, person and day

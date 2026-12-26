@@ -70,10 +70,10 @@ export function UploadDocumentDialog({
   // When there's only one possible person (e.g. on their profile) it's obvious —
   // pre-select them and hide the picker.
   const single = members.length === 1 ? members[0] : null;
-  const [memberId, setMemberId] = useState(
-    defaultMemberId ??
-    single?.id ?? members.find((m) => m.is_self)?.id ?? "",
-  );
+  // The person's own choice. The default is worked out on every render: the header's quick add
+  // mounts this dialog before the people have loaded.
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const memberId = pickedId ?? defaultMemberId ?? members.find((m) => m.is_self)?.id ?? "";
   const [type, setType] = useState<DocumentType>(defaultType ?? "letter");
   const [date, setDate] = useState("");
   const [name, setName] = useState("");
@@ -264,7 +264,7 @@ export function UploadDocumentDialog({
               </p>
             ) : (
               <Field label="Person" htmlFor="doc-member">
-                <Select id="doc-member" required value={memberId} onChange={(e) => setMemberId(e.target.value)}>
+                <Select id="doc-member" required value={memberId} onChange={(e) => setPickedId(e.target.value)}>
                   <option value="">Select…</option>
                   {members.map((m) => (
                     <option key={m.id} value={m.id}>

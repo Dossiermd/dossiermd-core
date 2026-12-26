@@ -2870,11 +2870,6 @@ class DossierMDRepository(
         api.updateProfile(ProfileUpdate(onboarding = mapOf(key to value)))
     }
 
-    /** Store the wizard's ticked goals. PATCH /me REPLACES the whole list; [] clears it. */
-    suspend fun saveOnboardingGoals(goals: List<String>) {
-        api.updateProfile(ProfileUpdate(goals = goals))
-    }
-
     /** Dry run: parse + stage a health-export file and return what committing it WOULD do.
      *  Nothing is written until [commitMeasurementImport]. [filename] is the file's REAL name
      *  (it becomes the import-history row's label), not a placeholder. [format] null lets the

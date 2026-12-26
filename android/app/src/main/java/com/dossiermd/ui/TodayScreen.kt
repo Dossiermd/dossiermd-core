@@ -148,8 +148,9 @@ private fun TodayScreenContent(
     val fid = session.activeFamilyId
     androidx.compose.runtime.key(repo, session.me.id, fid, session.role) {
     val selfId = session.selfMemberId
-    val forceWelcome = WelcomeWizard.forceOpen
-    val gsActive = session.onboarding["welcome"] == null || forceWelcome
+    // What the account holds is read only while setup may open by itself or the first steps are listed.
+    val setupMayOpen = WelcomeWizard.mayBeDue(session)
+    val gsActive = setupMayOpen || firstStepsWanted(session)
     val offline = OfflineState.offline
     val editable = canEdit(session)
     val zone = displayZone()
@@ -159,7 +160,7 @@ private fun TodayScreenContent(
     var rosterRetry by remember { mutableStateOf(0) }
     val members by load(fid to rosterRetry) { repo.api.members(fid) }
     // Whether the account is new. Only the server can say so: offline these fail, and a wait is not "none".
-    val records by featureLoad(session, emptyList(), fid to gsActive) { if (gsActive) fromServer { repo.api.records(fid, limit = 1) } else emptyList() }
+    val records by featureLoad(session, emptyList(), fid to setupMayOpen) { if (setupMayOpen) fromServer { repo.api.records(fid, limit = 1) } else emptyList() }
     val favoriteHubs = HubShortcutFavorites.favorites(session)
     val hubRecords by load(listOf(fid, favoriteHubs, session.flag("condition_hubs"), offline,
         RecordExplanationsRefresh.version, HubsRefresh.layout, HubShortcutsRefresh.version)) {
@@ -173,11 +174,12 @@ private fun TodayScreenContent(
             resolved
         }
     }
-    val documents by featureLoad(session, listOf("documents"),fid to gsActive) { if (gsActive) fromServer { repo.api.documents(fid, ungrouped = true) } else emptyList() }
+    val documents by featureLoad(session, listOf("documents"),fid to gsActive) { if (gsActive) fromServer { repo.api.documents(fid, limit = 1) } else emptyList() }
     val medications by featureLoad(session, listOf("medications"), fid to gsActive) { if (gsActive) fromServer { repo.api.supplements(fid, includeInactive = true, kind = "medication") } else emptyList() }
-    val measurements by load(listOf(Triple(fid, selfId, gsActive), displayZone().id)) {
-        if (gsActive) fromServer { repo.api.measurements(fid, selfId, limit = 1) } else emptyList()
+    val measurements by load(listOf(fid to gsActive, displayZone().id)) {
+        if (gsActive) fromServer { repo.api.measurements(fid, limit = 50) } else emptyList()
     }
+    val labPanels by featureLoad(session, listOf("labs"), fid to gsActive) { if (gsActive) fromServer { repo.api.labPanels(fid, limit = 1).body() ?: throw java.io.IOException("Lab results unavailable") } else emptyList() }
     val roster = members?.getOrNull()
     // The shell validates the selection against its own roster; Today's only confirms it. While
     // Today's roster is pending or has failed the selection stands: falling back to the signed-in
@@ -363,11 +365,35 @@ private fun TodayScreenContent(
         if (!offline) MfaPromptCard(session.me, onSetUp = { onOpen(Dest.SignInProtection.route) },
             onNotNow = { vm.markOnboarding(MFA_PROMPT_ONBOARDING_KEY, "skipped") })
         if (offline) OfflineHomeContent(queuedProjection, roster.orEmpty())
-        GettingStartedCard(vm, session, forceWelcome, roster, records?.getOrNull(),
-            measurements?.getOrNull(),
-            // Switched off, the read never runs: that is "none". Not knowing yet is a wait.
-            if (session.flag("documents") || session.flagResolution != com.dossiermd.data.FlagResolution.RESOLVED) documents?.getOrNull() else emptyList(),
-            if (session.flag("medications")) medications?.getOrNull() else emptyList(), onOpen, mayOpen = !offline)
+        // Switched off, a page's read never runs: that is "none". Not knowing yet is a wait.
+        val readings = measurements?.getOrNull()
+        fun <T> whenOn(flag: String, items: List<T>?): List<T>? =
+            if (session.flag(flag) || session.flagResolution != com.dossiermd.data.FlagResolution.RESOLVED) items else emptyList()
+        val files = whenOn("documents", documents?.getOrNull())
+        val medicines = whenOn("medications", medications?.getOrNull())
+        val labs = whenOn("labs", labPanels?.getOrNull())
+        if (!offline) {
+            OpenWelcomeSetupWhenNew(session, listOf(records?.getOrNull(), readings, files, medicines, labs), roster)
+            // A step counts as open until the server has said otherwise, so the card waits for every answer.
+            if (firstStepsWanted(session) && readings != null && files != null && medicines != null && labs != null && roster != null) {
+                val done = buildSet {
+                    if (medicines.isNotEmpty()) add("medication")
+                    if (labs.isNotEmpty()) add("lab")
+                    if (roster.size > 1) add("person")
+                    if (files.isNotEmpty()) add("document")
+                    if (readings.isNotEmpty()) add("reading")
+                    if (readings.any { it.source_id != null && !isUserEntered(it.source) }) add("device")
+                }
+                FirstStepsCard(session, done, onStep = { step ->
+                    if (step == "device") onOpen(Dest.Integrations.route)
+                    else firstStepTarget(session, step)?.let { onQuickLog(it, selfId) }
+                }, onHide = {
+                    vm.viewModelScope.launch {
+                        runCatching { vm.saveProfile(com.dossiermd.data.ProfileUpdate(onboarding = mapOf(FIRST_STEPS_KEY to "skipped"))) }
+                    }
+                })
+            }
+        }
         // Nothing below renders until the person's own edits are known: a hidden card must never
         // flash in and out while the store is read.
         val shown = prefs

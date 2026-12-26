@@ -1213,13 +1213,6 @@ interface ApiService {
         @Header("Idempotency-Key") idempotencyKey: String? = null,
     ): MemberDto
 
-    @PATCH("families/{familyId}/members/{memberId}")
-    suspend fun updateMember(
-        @Path("familyId") familyId: String,
-        @Path("memberId") memberId: String,
-        @Body body: FamilyMemberCreate,
-    ): MemberDto
-
     /** Scoped profile update permits intentional exact-DOB clearing without global Gson nulls. */
     @PATCH("families/{familyId}/members/{memberId}")
     suspend fun updateMemberProfile(

@@ -114,7 +114,6 @@ export function AddRecordDialog({
       setValue(v => ({ ...v, type: defaultType, title: defaultTitle || v.title, concept: defaultType === v.type ? v.concept : null }));
     }
   }, [open, defaultType, defaultTitle]);
-  // The coded condition/allergy picker is shared with the setup wizard's record step.
   const held = useQuery({
     queryKey: ["records", familyId, member.id, "conditions-held"],
     queryFn: ({ signal }) => api.listRecords(familyId, { member_id: member.id, record_type: "condition" }, signal),

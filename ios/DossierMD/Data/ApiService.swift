@@ -2095,15 +2095,8 @@ class ApiService: @unchecked Sendable {
         try await request("POST", "families/\(p(familyId))/members", bodyJson: bodyJson, headers: idempotency(idempotencyKey))
     }
 
-    func updateMember(_ familyId: String, _ memberId: String, _ body: FamilyMemberCreate) async throws -> MemberDto {
+    func updateMemberAbout(_ familyId: String, _ memberId: String, _ body: MemberAboutUpdate) async throws -> MemberDto {
         try await request("PATCH", "families/\(p(familyId))/members/\(p(memberId))", body: body)
-    }
-
-    // TWIN: Android updateMemberProfile(RequestBody). The onboarding sleep-target step PATCHes ONLY
-    // `sleep_target_min`: FamilyMemberCreate also holds fields with non-null defaults (is_deceased,
-    // …) that a partial update must never send.
-    func updateMemberSleepTarget(_ familyId: String, _ memberId: String, bodyJson: String) async throws -> MemberDto {
-        try await request("PATCH", "families/\(p(familyId))/members/\(p(memberId))", bodyJson: bodyJson)
     }
 
     // Only the name: a Settings rename renames the self person in each family (UI/SelfRename.swift).

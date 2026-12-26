@@ -36,7 +36,7 @@ import { useSettingsDraftGuard } from "@/components/settings/SettingsDraftGuard"
 import { FamilyKeyChangeBanner } from "@/components/FamilyKeyChangeCard";
 import { useSignOutConfirm } from "@/components/SignOutConfirm";
 import { OfflineBanner } from "@/components/OfflineBanner";
-import { OnboardingProvider } from "@/components/GettingStartedWizard";
+import { WelcomeSetupProvider } from "@/components/WelcomeSetup";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { GeneratedAvatar } from "@/components/GeneratedAvatar";
 import { RouteFocusFallback, RouteFocusProvider, useRouteFocus } from "@/components/RouteFocus";
@@ -910,7 +910,7 @@ function AppShellContent({ children }: { children?: ReactNode }) {
     {/* First-run setup is a page of its own, so it wraps the whole shell and stands in for it. Not
         tied to one route: it opens the moment a fresh account accepts the disclaimer, wherever
         they landed, and is not remounted on a navigation. */}
-    <OnboardingProvider>
+    <WelcomeSetupProvider>
     <div className="min-h-screen bg-background">
       <DisclaimerGate />
       <a href="#main" className="skip-link">
@@ -1116,7 +1116,7 @@ function AppShellContent({ children }: { children?: ReactNode }) {
         </main>
       </div>
     </div>
-    </OnboardingProvider>
+    </WelcomeSetupProvider>
     </QuickActionsProvider>
   );
 }

@@ -34,7 +34,7 @@ class DeleteFamilyHostTest {
         ActivePerson.memberId = "mem-1"
         PendingAdd.target = null
         PendingNav.route = null
-        WelcomeWizard.forceOpen = false
+        WelcomeWizard.close()
         ShadowToast.reset()
         api = FakeApi()
     }
@@ -50,7 +50,7 @@ class DeleteFamilyHostTest {
             ActivePerson.memberId = null
             PendingAdd.target = null
             PendingNav.route = null
-            WelcomeWizard.forceOpen = false
+            WelcomeWizard.close()
             OfflineState.markOnline()
             ShadowToast.reset()
         }

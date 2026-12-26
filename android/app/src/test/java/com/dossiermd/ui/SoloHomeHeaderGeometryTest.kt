@@ -39,13 +39,13 @@ class SoloHomeHeaderGeometryTest {
 
     @Before fun setup() {
         ActivePerson.memberId = null
-        WelcomeWizard.forceOpen = false
+        WelcomeWizard.close()
     }
 
     @After fun cleanup() {
         if (::api.isInitialized) api.stop()
         ActivePerson.memberId = null
-        WelcomeWizard.forceOpen = false
+        WelcomeWizard.close()
     }
 
     // Today is titled "Today" for everyone; a one-person unit still gets its own, quieter

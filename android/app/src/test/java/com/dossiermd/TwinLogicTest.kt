@@ -154,7 +154,6 @@ import com.dossiermd.ui.RANGE_UNREAD_NOTE
 import com.dossiermd.ui.REPORT_FLAG_NOT_MARKED
 import com.dossiermd.ui.REPORT_FLAG_OPTIONS
 import com.dossiermd.ui.SUGGESTED_SUFFIX
-import com.dossiermd.ui.onboardingRangeNote
 import com.dossiermd.ui.refSourceSuffix
 import com.dossiermd.ui.rowFlag
 import com.dossiermd.ui.flagLabel
@@ -4275,10 +4274,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
                     num(row, "value"), num(row, "ref_low"), num(row, "ref_high"), str(row, "value_text"), str(row, "ref_text")))
             }
         }
-
-        val notes = fixture["onboarding_range_note"].asJsonArray.map { it.asJsonObject }
-        assertEquals(2, notes.size)
-        for (row in notes) assertEquals(row["expected"].asString, onboardingRangeNote(row["band"].asString, str(row, "unit")))
 
         val ranges = fixture["seed_range"].asJsonArray.map { it.asJsonObject }
         assertEquals(5, ranges.size)

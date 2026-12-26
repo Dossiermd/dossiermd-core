@@ -68,7 +68,6 @@ vi.mock("sonner", async (importOriginal) => {
 });
 
 import { toast } from "sonner";
-import { RESUME_KEY } from "@/lib/onboardingResume";
 import { api, ApiError, sessionEpoch, clearTokens, hasSession, NetworkError, WORKOUT_DRAFT_KEY } from "@/lib/api";
 import {
   saveWorkoutDraft,
@@ -165,36 +164,6 @@ beforeEach(async () => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
-});
-
-describe("the onboarding resume marker", () => {
-  const MARKER = JSON.stringify({ userId: "u1", step: "device", saved: [], at: Date.now() });
-
-  it("survives a cold-start restore (the page reload during a provider round trip)", async () => {
-    sessionStorage.setItem(RESUME_KEY, MARKER);
-    vi.mocked(api.me).mockResolvedValue({ id: "u1" } as Me);
-    render(
-      <AuthProvider>
-        <Consumer />
-      </AuthProvider>,
-    );
-    await screen.findByText("signed in: u1");
-    expect(sessionStorage.getItem(RESUME_KEY)).toBe(MARKER);
-  });
-
-  it("is dropped by a real sign-out", async () => {
-    sessionStorage.setItem(RESUME_KEY, MARKER);
-    vi.mocked(api.me).mockResolvedValue({ id: "u1" } as Me);
-    render(
-      <AuthProvider>
-        <Consumer />
-      </AuthProvider>,
-    );
-    await screen.findByText("signed in: u1");
-    fireEvent.click(screen.getByRole("button"));
-    await waitFor(() => expect(screen.getByText("signed out")).toBeTruthy());
-    expect(sessionStorage.getItem(RESUME_KEY)).toBeNull();
-  });
 });
 
 describe("sign-out clears local PHI", () => {
@@ -1055,5 +1024,27 @@ describe("the server-key confirmation prompt", () => {
     await armed();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(settled[1]).toBe(false));
+  });
+});
+
+// The server merges `onboarding`, so its receipt holds more marks than the patch sent.
+it.each([
+  ["done", true],
+  ["skipped", false],
+])("confirms an onboarding mark from a merged receipt (%s)", async (kept, confirmed) => {
+  const me = { ...gbFormatMe, onboarding: { mfa_prompt: "skipped" } } as Me;
+  vi.mocked(api.me).mockResolvedValue(me);
+  vi.mocked(api.updateProfile).mockResolvedValue({ ...me, onboarding: { mfa_prompt: "skipped", first_steps: kept } } as Me);
+  let save!: () => Promise<Me>;
+  function Save() {
+    const { saveSettingsProfile } = useAuth();
+    save = () => saveSettingsProfile!({ onboarding: { first_steps: "done" } });
+    return null;
+  }
+  render(<AuthProvider><FormatProbe /><Save /></AuthProvider>);
+  await screen.findByText("22/06/2026 08:05");
+  await act(async () => {
+    if (confirmed) expect((await save()).onboarding).toMatchObject({ first_steps: "done" });
+    else await expect(save()).rejects.toThrow("Preference not confirmed");
   });
 });

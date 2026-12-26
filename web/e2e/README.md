@@ -27,7 +27,7 @@ Prepare that fixture once on the same isolated stack:
 2. Invite a new fictional login to that family as **viewer** and complete the invitation's
    real inbox proof. This is required even with signup email verification disabled; do not
    bypass the invitation guard. The viewer must have exactly this one family and its own
-   person, distinct from the document owner. Sign in once, finish/skip the welcome wizard
+   person, distinct from the document owner. Sign in once, finish setup
    and accept the disclaimer.
 3. Set `E2E_FLAG_VIEWER_EMAIL`, `E2E_FLAG_VIEWER_PASSWORD`, `E2E_FLAG_DOCUMENT_MEMBER_ID`
    (the owner's person ID) and `E2E_FLAG_DOCUMENT_ID` in the local test environment. Keep
@@ -72,7 +72,7 @@ receiving-off requires zero.
 Every test registers its own fresh account through the API with the password-never-sent
 sign-up the web client runs (the OPAQUE ceremony and the device-held key bundle, built with the
 app's own `src/lib/vaultCustody.ts`; `/auth/register` answers `409 opaque_required` when
-`DM_TNO_MODE=enforce`), finishes the welcome wizard with `PATCH /me` (the way the app persists
+`DM_TNO_MODE=enforce`), finishes first-run setup with `PATCH /me` (the way the app persists
 it), then signs in through the login page, answers the first-use "Verify server security keys"
 prompt ("Trust this server") and accepts the "Before you start" disclaimer there. Direct API
 calls go through `asUser`, which adds the vault grant (`X-Vault-Grant`) and re-sends once per
