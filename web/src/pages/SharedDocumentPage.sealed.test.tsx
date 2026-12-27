@@ -112,6 +112,17 @@ describe("a device-sealed document link", () => {
     expect(screen.queryByText("File unavailable")).toBeNull();
   });
 
+  it("says the link is unavailable when the whole collection has stopped", async () => {
+    const gone = new ApiError(404, "capability_unavailable");
+    vi.spyOn(api, "getShareMeta")
+      .mockResolvedValueOnce({ ...META, kind: "collection", files: 2 } as ShareLinkMeta)
+      .mockRejectedValue(gone);
+    vi.spyOn(api, "getSealedDocument").mockRejectedValue(gone);
+    await mount(`/share#token=tok_1&k=${K_B64}`);
+    expect(await screen.findByText("Link unavailable")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Next file" })).toBeNull();
+  });
+
   it.each([true, false])(
     "refuses a keyed link whose meta says it is not sealed (password %s): no gate, nothing read",
     async (requiresPassword) => {
