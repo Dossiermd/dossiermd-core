@@ -119,7 +119,7 @@ private val RECORD_VOCABULARY = mapOf(
     "family_history" to RecordVocabulary("e.g. Family history of asthma", "Recorded date", "Family history"),
     "medication" to RecordVocabulary("e.g. Amoxicillin", "Started", "Current"),
     "lab_result" to RecordVocabulary("e.g. Blood count", "Test date", "Test result"),
-    "immunization" to RecordVocabulary("e.g. Flu vaccination", "Given", "Immunization"),
+    "immunization" to RecordVocabulary("e.g. Flu vaccination", "Given", "Immunisation"),
 )
 
 fun recordVocabulary(type: String): RecordVocabulary =

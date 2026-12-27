@@ -1007,7 +1007,7 @@ struct FeedbackDialog: View {
                 ContentColumn {
                     VStack(alignment: .leading, spacing: 10) {
                         if done {
-                            MutedText("Your feedback was sent to the team. Thank you!")
+                            MutedText("Your feedback was sent to the team. Thank you.")
                         } else {
                             MutedText("Report a bug, suggest an idea, or tell us what's working.")
                             ChipRow(options: categories, selected: category) { category = $0 }
@@ -1019,7 +1019,7 @@ struct FeedbackDialog: View {
                 }
             }
             .background(Color.brandBackground)
-            .navigationTitle(done ? "Thanks!" : "Send feedback")
+            .navigationTitle(done ? "Thank you" : "Send feedback")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if !done {

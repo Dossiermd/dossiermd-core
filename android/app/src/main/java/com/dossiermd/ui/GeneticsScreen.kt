@@ -782,7 +782,7 @@ private fun VariantDialog(
                     label = { Text("Notes (optional)") },
                     modifier = Modifier.fillMaxWidth(),
                 enabled = !locked,)
-                ToggleRow("Allow processing (off = Tier-2, recommended)", allowProcessing, enabled = !locked) {
+                ToggleRow("Allow processing (off = kept private, recommended)", allowProcessing, enabled = !locked) {
                     if (!locked) allowProcessing = it
                 }
             }

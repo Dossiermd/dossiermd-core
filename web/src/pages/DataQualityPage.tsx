@@ -166,7 +166,7 @@ export function DataQualityPage() {
 
         <SectionCard
           label="Freshness by person"
-          action={<span className="text-xs text-muted-foreground">Most recent entry per domain — em-dash = never tracked</span>}
+          action={<span className="text-xs text-muted-foreground">Most recent entry per domain — &ldquo;—&rdquo; means not tracked yet.</span>}
         >
           <div className="overflow-x-auto">
             <table className="w-full min-w-[720px] text-sm">

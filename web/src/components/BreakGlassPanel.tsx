@@ -698,7 +698,7 @@ function GrantDialog({
               <span className="text-sm">
                 <span className="font-medium text-ink-1">Include private items</span>
                 <span className="block text-xs text-muted-foreground">
-                  Off by default. When on, records and documents you marked private (Tier-2) are
+                  Off by default. When on, records and documents you marked private are
                   included in the emergency report. Genetic data is never included.
                 </span>
               </span>

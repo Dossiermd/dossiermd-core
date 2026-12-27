@@ -80,7 +80,7 @@ struct DataQualityScreen: View {
                 }
 
                 SectionLabel("Freshness by person")
-                MutedText("Most recent entry per domain — em-dash = never tracked.")
+                MutedText("Most recent entry per domain — “—” means not tracked yet.")
                 ForEach(data.members) { m in
                     if let person = memberById[m.member_id] {
                         SectionCard {

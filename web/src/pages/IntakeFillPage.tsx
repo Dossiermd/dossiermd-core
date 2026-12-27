@@ -309,10 +309,10 @@ function Errored() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Something went wrong</CardTitle>
+        <CardTitle>Couldn&rsquo;t load this form</CardTitle>
       </CardHeader>
       <CardContent className="text-sm text-muted-foreground">
-        We couldn't load this form. Please try again later.
+        Check your connection and try refreshing the page, or try again in a few minutes.
       </CardContent>
     </Card>
   );

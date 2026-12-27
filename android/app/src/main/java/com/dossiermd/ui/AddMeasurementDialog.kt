@@ -603,7 +603,7 @@ private fun ManualReadingPage(
                 ) { Text("Delete reading", color = MaterialTheme.colorScheme.error) }
             }
             Text(
-                "Encrypted on save · visible to co-members of ${unitName?.removeSuffix(" household")?.let { "$it unit" } ?: "this unit"}",
+                "Encrypted on save · visible to co-members of ${unitName ?: "this family"}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

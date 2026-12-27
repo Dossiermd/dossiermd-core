@@ -224,7 +224,7 @@ internal fun RecoveryPhraseResultDialog(
                 }
                 ExpandSection("What is this, technically?") {
                     MutedText(
-                        "Your recovery phrase protects an encrypted recovery copy of this unit's key. " +
+                        "Your recovery phrase protects an encrypted recovery copy of this family's key. " +
                             "You don't need to understand the cryptography to use it.",
                     )
                 }

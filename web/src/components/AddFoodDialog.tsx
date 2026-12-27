@@ -1614,7 +1614,7 @@ export const AI_PHOTO_UPLOADER_CONSENT_REQUIRED = "The person who added this pho
 
 /** One place that turns the documented failure codes into something a person can act on. */
 function estimateErrorMessage(err: unknown): string {
-  if (!(err instanceof ApiError)) return "Something went wrong. Please try again.";
+  if (!(err instanceof ApiError)) return "Couldn't estimate that meal right now. Try again, or describe your meal instead.";
   // api.ts already turned a malware / scan rejection into its own sentence; the status mapping
   // below (422 "couldn't read that photo", 503 "estimating isn't available") would bury it.
   if (
@@ -1639,6 +1639,6 @@ function estimateErrorMessage(err: unknown): string {
     case 429:
       return "Too many tries just now — give it a moment.";
     default:
-      return err.message || "Something went wrong. Please try again.";
+      return err.message || "Couldn't estimate that meal right now. Try again, or describe your meal instead.";
   }
 }
