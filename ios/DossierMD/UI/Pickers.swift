@@ -17,7 +17,8 @@ private func dateFieldDate(_ value: String) -> Date? {
     comps.year = y
     comps.month = m
     comps.day = d
-    return Calendar.current.date(from: comps)
+    // ISO dates are Gregorian, whatever calendar the phone uses.
+    return Calendar(identifier: .gregorian).date(from: comps)
 }
 
 /// Tap-to-pick date field: displays per the family-wide date format; stores ISO
