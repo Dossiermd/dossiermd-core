@@ -24,8 +24,8 @@ export interface VaccineDose {
   /**
    * Shortest wait after the dose before; `late` replaces it from an age of either dose. CLINICAL
    * REFERENCE DATA from the CDC catch-up table (ages 18 or younger, July 2025). Where one wait
-   * covers several cases of the table, the longest stands, so a date is never before the official
-   * one. Pinned by the shared fixture's `intervals`.
+   * covers several cases of the table, the longest stands, so a dated dose never brings the next
+   * one too early. Pinned by the shared fixture's `intervals`.
    */
   after?: DoseWait;
   /** Age in months before which the wait never ends: a hepatitis A dose given for travel before the

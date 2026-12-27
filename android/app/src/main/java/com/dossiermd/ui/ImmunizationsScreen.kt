@@ -88,7 +88,7 @@ data class VaccineDose(
     val label: String,
     /** Shortest wait after the dose before; [late] replaces it from an age of either dose.
      *  CLINICAL REFERENCE DATA from the CDC catch-up table (ages 18 or younger, July 2025). Where one wait covers
-     *  several cases of the table, the longest stands, so a date is never before the official one.
+     *  several cases of the table, the longest stands, so a dated dose never brings the next one too early.
      *  Pinned by the shared fixture's `intervals`. */
     val after: DoseWait? = null,
     val late: LateWait? = null,
@@ -883,6 +883,9 @@ private fun RecordDoseCard(write: FormWriteState, memory: CreateFormMemory, toda
         ChipRow(VACCINES.map { it.code to it.name }, code, enabled = !write.editsLocked) { if (!write.editsLocked) code = it }
         field(dose, "Dose #", enabled = !write.editsLocked) { if (!write.editsLocked) dose = it.filter { c -> c.isDigit() } }
         DateField("Date given", givenOn, maxDate = today, enabled = !write.editsLocked) { if (!write.editsLocked) givenOn = it }
+        if (givenOn.isNotBlank()) {
+            TextButton(onClick = { givenOn = "" }, enabled = !write.editsLocked) { Text("Date unknown") }
+        }
         field(provider, "Provider (optional)", enabled = !write.editsLocked) { if (!write.editsLocked) provider = it }
         ClinicalTextError(provider)
         field(lot, "Lot # (optional)", enabled = !write.editsLocked) { if (!write.editsLocked) lot = it }

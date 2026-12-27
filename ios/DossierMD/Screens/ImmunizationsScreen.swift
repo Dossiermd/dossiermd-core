@@ -35,7 +35,7 @@ struct VaccineDose: Hashable {
     let label: String
     /// Shortest wait after the dose before; `late` replaces it from an age of either dose. CLINICAL REFERENCE DATA
     /// from the CDC catch-up table (ages 18 or younger, July 2025). Where one wait covers
-    /// several cases of the table, the longest stands, so a date is never before the official one. Pinned by the shared fixture's `intervals`.
+    /// several cases of the table, the longest stands, so a dated dose never brings the next one too early. Pinned by the shared fixture's `intervals`.
     let after: DoseWait?
     let late: LateWait?
     /// Age in months before which the wait never ends: a hepatitis A dose given for travel before
@@ -927,6 +927,11 @@ private struct RecordDoseCard: View {
                 keyboard: .numberPad
             )
             DateField("Date given", value: givenOn, max: today()) { givenOn = $0 }
+            if !givenOn.isEmpty {
+                Button("Date unknown") { givenOn = "" }
+                    .font(.footnote)
+                    .buttonStyle(.borderless)
+            }
             Field("Provider (optional)", text: $provider)
             ClinicalTextError(value: provider)
             Field("Lot # (optional)", text: $lot)
