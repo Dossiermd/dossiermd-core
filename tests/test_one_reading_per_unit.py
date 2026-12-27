@@ -18,7 +18,9 @@ from sqlalchemy import delete, func, select
 from app import db
 from app.backup.archive import _table_select
 from app.models.measurement import Measurement, MeasurementChunk
+from app.security.principal import Principal
 from app.services.erasure.sweep import delete_rows
+from app.services.measurement import backfill_rollups
 from app.services.measurement_compaction import compact_family
 from tests.quota_cases import legacy_create_unit
 from tests.recent_auth_cases import proof_headers
@@ -131,19 +133,39 @@ async def test_a_backup_leaves_out_what_the_unit_does_not_list(client):
     assert sorted(m.origin_id is None for m in rows) == [False, True]
 
 
+async def _erase(session, unit: str) -> None:
+    table = Measurement.__table__
+    await delete_rows(session, delete(table).where(table.c.family_id == uuid.UUID(unit)))
+    await session.commit()
+
+
 async def test_erasing_a_unit_keeps_only_the_copies_listed_elsewhere(client):
     token, a, a_self, b = await _two_units(client, "erased-once@example.com")
     b_self = await _self_in(client, token, b)
     await _send(client, token, b, reading(b_self, value=64))
     await _send(client, token, a, reading(a_self, value=60), reading(a_self, value=70, days_ago=2))
     async with db.SessionLocal() as session:
-        await delete_rows(
-            session,
-            delete(Measurement.__table__).where(Measurement.__table__.c.family_id == uuid.UUID(a)),
-        )
+        await _erase(session, a)
+        await backfill_rollups(session, uuid.UUID(b), Principal.worker("test"))
         await session.commit()
     assert await _listed(client, token, b, b_self) == [64, 70]
     assert await _stored(b) == 2
+
+
+@pytest.mark.parametrize("erased", [0, 1])
+async def test_erasing_a_unit_never_drops_a_copy_that_another_copy_hid(client, erased):
+    """The other unit's value may be the wrong one, so only a unit's own reading drops a copy."""
+    token, units = await _three_units(client, f"erased-hidden-{erased}@example.com")
+    for (unit, member), value in zip(units[:2], (60, 200), strict=True):
+        await _send(client, token, unit, reading(member, value=value))
+    c, c_self = units[2]
+    async with db.SessionLocal() as session:
+        await _erase(session, units[erased][0])
+        await backfill_rollups(session, uuid.UUID(c), Principal.worker("test"))
+        await session.commit()
+    # The erased unit's copy is the third unit's own reading now.
+    assert await _listed(client, token, c, c_self) == [(60, 200)[erased]]
+    assert await _stored(c) == 2
 
 
 @pytest.mark.parametrize("deleting", [0, 1])
@@ -237,8 +259,6 @@ async def test_the_index_lists_the_packed_reading(client, monkeypatch):
     for complete in (1000, 5):
         monkeypatch.setattr(index, "COMPLETE_READINGS", complete)
         async with db.SessionLocal() as session:
-            from app.security.principal import Principal
-
             user = (await client.get("/me", headers=_auth(token))).json()["id"]
             found = await index.measurement_index(
                 session,

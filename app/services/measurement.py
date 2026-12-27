@@ -2014,7 +2014,7 @@ class MeasurementReadTooLarge(RuntimeError):
     422 ``raw_window_too_large``; summaries keep ``measurement_summary_too_large``)."""
 
 
-def listed_once() -> ColumnElement[bool]:
+def listed_once(*, own_only: bool = False) -> ColumnElement[bool]:
     """Leaves out a copy from another unit when this unit already lists the same phone or device
     reading. Every query that lists or counts ``Measurement`` rows for a person applies it.
 
@@ -2022,7 +2022,9 @@ def listed_once() -> ColumnElement[bool]:
     the same unit's, so that a later upload elsewhere never changes what is listed here. Two
     readings of one unit are both kept. The copy stays stored, so nothing is lost: it is
     listed again when the reading that hid it goes. A packed reading can't be seen here:
-    readers compare ``writer_key``, and counts from plain columns include both."""
+    readers compare ``writer_key``, and counts from plain columns include both.
+
+    ``own_only`` leaves out only the copies that the unit's own reading hides."""
     other = aliased(Measurement)
     other_original = aliased(Measurement)
     original = aliased(Measurement)
@@ -2043,7 +2045,9 @@ def listed_once() -> ColumnElement[bool]:
             other.custom_metric.is_not_distinct_from(Measurement.custom_metric),
             # Every sealed name without an index of its own shares this one.
             other.custom_metric.is_distinct_from("h1:v3blind"),
-            or_(
+            other.origin_id.is_(None)
+            if own_only
+            else or_(
                 other.origin_id.is_(None),
                 other_original.family_id
                 < select(original.family_id)

@@ -479,10 +479,11 @@ def _table_select(model: type[Any], family_id: uuid.UUID):  # type: ignore[no-un
             .join(WorkoutSession, WorkoutExercise.session_id == WorkoutSession.id)
             .where(WorkoutSession.family_id == family_id)
         )
-    stmt = select(model).where(model.family_id == family_id)
-    # A restore turns the copies of other units' readings into this unit's own, so one that this
-    # unit doesn't list would come back as a duplicate.
-    return stmt.where(listed_once()) if model is Measurement else stmt
+    if model is Measurement:
+        # A restore turns the copies of other units' readings into this unit's own, so one that
+        # this unit doesn't list would come back as a duplicate.
+        return select(Measurement).where(Measurement.family_id == family_id, listed_once())
+    return select(model).where(model.family_id == family_id)
 
 
 async def _family_and_key(session: AsyncSession, family_id: uuid.UUID) -> tuple[Family, FamilyKey]:

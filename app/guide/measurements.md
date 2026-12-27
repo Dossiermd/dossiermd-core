@@ -627,8 +627,8 @@ deletes another unit's original. The extra copy stays stored but is left out by 
 query that lists or counts `Measurement` rows for a person applies (reads, rollups, CSV, archive, hubs, RAG,
 MCP): a unit's own phone or device reading hides a copy with the same metric, instant and app, and of copies
 from different units one unit's are listed, always the same unit's. A hidden copy is listed again when the reading that
-hid it is deleted. An encrypted backup leaves hidden copies out and erasing a unit deletes them, because both turn copies
-into the unit's own readings. A packed day is inside ciphertext, so the merged readers compare `writer_key` for a unit's own packed
+hid it is deleted. An encrypted backup leaves hidden copies out, and erasing a unit deletes those hidden by a unit's own reading, because
+both turn copies into the unit's own readings. A packed day is inside ciphertext, so the merged readers compare `writer_key` for a unit's own packed
 reading; counts from plain columns (hub catalog, MCP series list, data quality) can include both. Readings typed in, spoken or read from a document are never compared
 (`tests/test_one_reading_per_unit.py`). ALL ingest paths mirror via `mirror_measurement*` — the three
 manual/companion paths (`log`/`batch`/`import`) AND the server-pull connectors
