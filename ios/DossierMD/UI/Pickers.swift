@@ -88,6 +88,14 @@ struct DatePickerButton<Content: View>: View {
     }
 }
 
+/// The day the calendar opens on: the value, else today, but never past [max]. The phone can already
+/// be on the day after the account's today, and OK would then save a date past the limit.
+func datePickerStart(_ value: String, max: String?, now: Date = Date()) -> Date {
+    if let day = dateFieldDate(value) { return day }
+    guard let last = max.flatMap({ dateFieldDate($0) }) else { return now }
+    return min(now, last)
+}
+
 /// The shared graphical calendar sheet with Cancel/OK — commits the picked civil date as ISO.
 /// [min]/[max] (ISO) clamp the selectable range; either may be omitted.
 private struct DatePickerSheet: View {
@@ -103,7 +111,7 @@ private struct DatePickerSheet: View {
         self.min = min
         self.max = max
         self.onPick = onPick
-        self._date = State(initialValue: dateFieldDate(initial) ?? Date())
+        self._date = State(initialValue: datePickerStart(initial, max: max))
     }
 
     /// End-of-day for the upper bound so the capped day itself stays selectable.

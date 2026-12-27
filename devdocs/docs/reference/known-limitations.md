@@ -196,8 +196,9 @@ item says what does not work or is simplified and, where there is one, the worka
   models the shortest wait between two doses, so a late first dose moves the later ones, and the
   last day a rotavirus series can start. It does not model changed dose counts, so it can still ask
   for a dose that a late start makes unnecessary, and it names the third HPV dose needed after a
-  start at 15 or older without tracking it. A dose past its routine age reads "Not in the
-  routine schedule". Without a full date of birth, rows read "Age not recorded".
+  start at 15 or older without tracking it. A dose recorded without a date
+  counts as given on the first day it could have been, so the dose after it can read "Overdue"
+  early. A dose past its routine age reads "Not in the routine schedule". Without a full date of birth, rows read "Age not recorded".
 - Genetic variants are private by default and are left out of reports, hereditary analysis, the
   assistant, sharing and search. They travel only in the owner's portable archive. There is no
   variant lookup, no link from a variant to the family tree and no DNA-file import; upload the raw
