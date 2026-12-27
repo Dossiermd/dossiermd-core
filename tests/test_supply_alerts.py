@@ -1,5 +1,4 @@
-"""Refill alerts: the daily ``supply_alert_scan`` raises ``supply_low`` / ``supply_out`` for
-tracked items that may
+"""Refill alerts: a regimen read raises ``supply_low`` / ``supply_out`` for tracked items that may
 be processed, once per supply episode (dedup by existence; every stock write and
 settings change deletes the item's alerts), visible in civil hours on the item's own day, and
 the bell renders them with the regimen's name."""
@@ -14,13 +13,15 @@ import pytest
 from sqlalchemy import delete, select, update
 
 import app.db as _appdb
+from app.api import supplement as supplement_api
+from app.models.audit import AuditAction, AuditLog
 from app.models.family import FamilyMember, Membership, Role
 from app.models.schedule import Notification
 from app.models.supplement import Supplement, SupplementIntake
 from app.models.user import User
 from app.schemas import SupplementCreate
-from app.security.kms import KMSBusy
 from app.services import supplement as supplement_service
+from app.services import supply as supply_service
 from app.services.digest import digest_counts
 from app.services.supplement import create_supplement
 from app.services.supply import alert_due_at, find_supply_alerts
@@ -90,7 +91,7 @@ async def _doses(session, supp, n, *, taken_on=dt.date(2026, 11, 13)):
     await session.commit()
 
 
-# --- the worker ----------------------------------------------------------------------------
+# --- the check -----------------------------------------------------------------------------
 
 
 async def test_low_and_out_alerts_created_once_per_epoch(db_session):
@@ -451,57 +452,165 @@ async def test_digest_counts_a_supply_alert_only_while_its_item_may_be_processed
     assert (await digest_counts(db_session, seed.family_id, NOW.date())).unread == 0
 
 
-async def test_supply_alert_scan_runs_at_0540_and_isolates_each_family(client, monkeypatch, caplog):
-    from app.services import supply
-    from app.tasks import SUPPLY_PRINCIPAL
-    from app.worker import main as worker
+# --- raised on a regimen read ----------------------------------------------------------------
 
-    [job] = [
-        j for j in worker.WorkerSettings.cron_jobs if j.coroutine.__name__ == "supply_alert_scan"
-    ]
-    assert (job.hour, job.minute) == (5, 40)
-    assert SUPPLY_PRINCIPAL.actor_id == "supply-alerts"
 
-    families = []
-    for email in ("scan-busy@example.com", "scan-ok@example.com", "scan-broken@example.com"):
-        token, unit_id, _, sid = await _tracked(client, email)
-        resp = await client.post(
-            f"/families/{unit_id}/supplements/{sid}/stock",
-            json={"kind": "count", "quantity": 0},
-            headers=_auth(token),
-        )
-        assert resp.status_code == 200, resp.text
-        families.append(uuid.UUID(unit_id))
-    busy, ok, broken = families
-    real = supply.find_supply_alerts
-    principals = []
-
-    async def scan(session, family_id, now, principal):
-        principals.append(principal)
-        if family_id == busy:
-            raise KMSBusy(5)
-        if family_id == broken:
-            raise RuntimeError("PHI SQL parameters secret")
-        return await real(session, family_id, now, principal)
-
-    published = []
+@pytest.fixture
+def published(monkeypatch):
+    """What the regimen routes publish, in order."""
+    sent: list[str] = []
 
     async def publish(redis, family_id, resource):
-        published.append((family_id, resource))
+        sent.append(resource)
 
-    monkeypatch.setattr(supply, "find_supply_alerts", scan)
-    monkeypatch.setattr(worker, "publish_change", publish)
-    with caplog.at_level(logging.WARNING, logger="mm.worker"):
-        assert await worker.supply_alert_scan({}) == 1
-    assert published == [(ok, "notifications")]
-    assert set(principals) == {SUPPLY_PRINCIPAL}
-    assert str(busy) in caplog.text and "kms_busy" in caplog.text
-    assert str(broken) in caplog.text and "RuntimeError" in caplog.text
-    assert "PHI SQL parameters secret" not in caplog.text
-    assert all(record.exc_info is None for record in caplog.records)
+    monkeypatch.setattr(supplement_api, "publish_change", publish)
+    return sent
+
+
+async def _set_stock(client, token, unit_id, sid, quantity):
+    resp = await client.post(
+        f"/families/{unit_id}/supplements/{sid}/stock",
+        json={"kind": "count", "quantity": quantity},
+        headers=_auth(token),
+    )
+    assert resp.status_code == 200, resp.text
+    await _backdate_ledger(sid)  # later entries and doses sort after it on SQLite's 1 s clock
+
+
+async def _read(client, token, unit_id):
+    resp = await client.get(f"/families/{unit_id}/supplements", headers=_auth(token))
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+async def _kinds(unit_id) -> list[tuple[str, str]]:
     async with _appdb.SessionLocal() as session:
-        assert [k for _, k in await _stored(session, ok)] == ["supply_out"]
-        assert await _stored(session, busy) == {} and await _stored(session, broken) == {}
+        return sorted((str(s), k) for s, k in await _stored(session, uuid.UUID(unit_id)))
+
+
+def _count_checks(monkeypatch) -> list[uuid.UUID]:
+    checked: list[uuid.UUID] = []
+    real = supply_service.find_supply_alerts
+
+    async def spy(session, family_id, now, principal):
+        checked.append(family_id)
+        return await real(session, family_id, now, principal)
+
+    monkeypatch.setattr(supply_service, "find_supply_alerts", spy)
+    return checked
+
+
+async def test_reading_the_regimen_raises_the_missing_alert_once(client, published, monkeypatch):
+    """No job can open a family whose keys live on its devices, so the read that carries them
+    raises the alert."""
+    token, unit_id, _, sid = await _tracked(client, "read-raises@example.com")
+    checked = _count_checks(monkeypatch)
+    await _read(client, token, unit_id)
+    assert (checked, await _kinds(unit_id)) == ([], [])  # 30 left: nothing to look for
+
+    await _set_stock(client, token, unit_id, sid, 0)
+    published.clear()
+    [row] = await _read(client, token, unit_id)
+    assert row["supply"]["status"] == "out"
+    assert await _kinds(unit_id) == [(sid, "supply_out")]
+    assert published == ["notifications"]
+    async with _appdb.SessionLocal() as session:
+        audit = await session.scalar(
+            select(AuditLog).where(AuditLog.action == AuditAction.reminder_create)
+        )
+        assert audit.actor_id == "supply-alerts"
+
+    await _read(client, token, unit_id)
+    assert len(checked) == 1 and published == ["notifications"]
+
+    # A refill that still leaves it low starts a new episode, alerted by the very next read.
+    await _set_stock(client, token, unit_id, sid, 3)
+    assert await _kinds(unit_id) == []
+    await _read(client, token, unit_id)
+    assert await _kinds(unit_id) == [(sid, "supply_low")]
+
+
+async def test_a_dose_logged_without_keys_alerts_at_the_next_read_with_them(client):
+    token, unit_id, _, sid = await _tracked(client, "read-keyless@example.com")
+    await _set_stock(client, token, unit_id, sid, 1)
+    await _read(client, token, unit_id)
+    assert await _kinds(unit_id) == [(sid, "supply_low")]
+    logged = await client.post(
+        f"/families/{unit_id}/supplements/{sid}/log",
+        json={},
+        headers={**_auth(token), "X-Vault-Grant": ""},
+    )
+    assert logged.status_code == 201, logged.text
+    assert await _kinds(unit_id) == [(sid, "supply_low")]
+    await _read(client, token, unit_id)
+    assert await _kinds(unit_id) == [(sid, "supply_out")]
+
+
+async def test_a_private_item_a_viewer_and_the_demo_raise_nothing(client, monkeypatch):
+    token, unit_id, _, sid = await _tracked(client, "read-refused@example.com")
+    await _set_stock(client, token, unit_id, sid, 0)
+    checked = _count_checks(monkeypatch)
+
+    async def change(statement):
+        async with _appdb.SessionLocal() as session:
+            await session.execute(statement)
+            await session.commit()
+
+    item = update(Supplement).where(Supplement.id == uuid.UUID(sid))
+    member = update(Membership).where(Membership.family_id == uuid.UUID(unit_id))
+    login = update(User).where(User.email == "read-refused@example.com")
+    for refuse, allow in (
+        (item.values(exclude_from_processing=True), item.values(exclude_from_processing=False)),
+        (member.values(role=Role.viewer), member.values(role=Role.owner)),
+        (login.values(is_demo=True), login.values(is_demo=False)),
+    ):
+        await change(refuse)
+        [row] = await _read(client, token, unit_id)
+        assert row["supply"]["status"] == "out"
+        assert (checked, await _kinds(unit_id)) == ([], [])
+        await change(allow)
+    await _read(client, token, unit_id)
+    assert await _kinds(unit_id) == [(sid, "supply_out")]
+
+
+async def test_a_failed_check_never_fails_the_read(client, monkeypatch, caplog):
+    token, unit_id, _, sid = await _tracked(client, "read-fails@example.com")
+    await _set_stock(client, token, unit_id, sid, 0)
+    real = supply_service.find_supply_alerts
+
+    async def fail(session, family_id, now, principal):
+        raise RuntimeError("PHI SQL parameters secret")
+
+    monkeypatch.setattr(supply_service, "find_supply_alerts", fail)
+    with caplog.at_level(logging.WARNING, logger="mm.supply"):
+        [row] = await _read(client, token, unit_id)
+    assert row["supply"]["status"] == "out"
+    assert unit_id in caplog.text and "RuntimeError" in caplog.text
+    assert "PHI SQL parameters secret" not in caplog.text
+    monkeypatch.setattr(supply_service, "find_supply_alerts", real)
+    await _read(client, token, unit_id)
+    assert await _kinds(unit_id) == [(sid, "supply_out")]
+
+
+async def test_an_item_only_the_readers_day_calls_low_is_checked_once_in_a_while(
+    client, monkeypatch
+):
+    """The alert is judged on the item's own day. An item the reader's list calls low but that day
+    does not is not checked again by every read, only after the pause."""
+    token, unit_id, me, sid = await _tracked(client, "read-zones@example.com")
+    await _set_stock(client, token, unit_id, sid, 0)
+    async with _appdb.SessionLocal() as session:  # listed, but its person gets no alerts
+        await session.execute(
+            update(FamilyMember).where(FamilyMember.id == uuid.UUID(me)).values(is_deceased=True)
+        )
+        await session.commit()
+    checked = _count_checks(monkeypatch)
+    now = dt.datetime.now(dt.UTC)
+    for seconds, checks in ((0, 1), (30, 1), (90, 2)):
+        at = now + dt.timedelta(seconds=seconds)
+        monkeypatch.setattr(supplement_api, "_now", lambda at=at: at)
+        await _read(client, token, unit_id)
+        assert (len(checked), await _kinds(unit_id)) == (checks, [])
 
 
 async def test_a_supply_alert_falling_due_refreshes_open_clients(db_session):

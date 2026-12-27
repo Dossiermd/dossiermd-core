@@ -8952,6 +8952,7 @@
     },
     {
       "cost_evidence": [
+        "decrypt: app.api.supplement.get_supplements > app.api.supplement._alert_low_supply > app.services.supply.raise_supply_alerts > app.services.supply.find_supply_alerts > app.security.boundary.open_family_cipher",
         "decrypt: app.api.supplement.get_supplements > app.services.supplement.list_supplements > app.security.boundary.family_cipher_scope"
       ],
       "dependencies": [
@@ -8959,9 +8960,11 @@
         "app.deps.require_family_access > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
         "app.deps.require_family_access > app.db.get_session",
-        "app.api.supplement.get_supplements > app.db.get_session"
+        "app.api.supplement.get_supplements > app.db.get_session",
+        "app.api.supplement.get_supplements > app.deps.get_redis"
       ],
       "direct_calls": [
+        "app.api.supplement._alert_low_supply",
         "app.api.supplement._now",
         "app.services.members.get_member",
         "app.services.supplement.account_day",

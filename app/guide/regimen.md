@@ -256,8 +256,8 @@ viewer renders `describeSchedule` and computes adherence with `expectedDoses`. T
 reminder `calendar_events` with their `timezone`); the older JSON `export`/`/import` carries
 records/docs only.
 
-**Supply and refill alerts** (`app/services/supply.py`, the stock routes in `app/api/supplement.py`, the `supply-alerts`
-worker cron). An item can track how much is left, so the app says when a refill is due.
+**Supply and refill alerts** (`app/services/supply.py`, the stock routes and `_alert_low_supply` in
+`app/api/supplement.py`). An item can track how much is left, so the app says when a refill is due.
 - **The ledger.** `SupplementStockEvent` (`supplement_stock_events`) has four kinds: `count` and `refill`
   (entered by the person), `dose_size` (written by the server whenever `per_dose` is set or changed) and
   `rebase` (written only by archive import). `recorded_at` is the DATABASE clock, so an app/DB
@@ -289,7 +289,17 @@ worker cron). An item can track how much is left, so the app says when a refill 
   The PATCH's `supply.on_hand` is a COUNT, so `edit_supplement` takes the same optional `Idempotency-Key`
   (form kind `supplement_edit`): a replay answers `_find_out`, applies and publishes nothing, and a key
   reused on another item is the same 409.
-- **Alerts.** The daily `supply-alerts` cron (`supply_alert_scan`, 05:40; `find_supply_alerts`) works per
+- **Alerts** (ADR-0088). Raised inside `GET .../supplements`, with the keys that read carries: no job can open
+  a family whose keys live on its devices. When the list shows a non-private item low or out that has no
+  alert yet (`items_to_alert`: one Tier-0 query, and none while nothing is low), and the login may write to the family
+  and is not the demo's, `_alert_low_supply` ends the read's transaction and runs `raise_supply_alerts`. That takes
+  its own try-lock per family, never the family's exclusive lock (parallel reads would starve it), then
+  `find_supply_alerts`, which has the last word: the list is judged on the reader's day, the alert on the item's.
+  An item that check found nothing wrong with is checked again after a minute (`_recheck_at`, per process). The check waits
+  at most half a second for a writer of the family. A failure is logged, never fails the read, and the next read tries again. Stock only falls through a logged dose, so nothing is missed while nobody logs. Doses logged without keys (a
+  widget, "Taken" on a notification) are judged at the next read that has them. The server stores no
+  run-out date: that is health data. Writes need no hook: they publish `supplements`, and open clients read the list again.
+  `find_supply_alerts` works per
   family, takes the family shared read lock first, and decrypts only non-private items
   (`source_predicate`: an `exclude_from_processing` item gets in-app status only, never an alert). It
   raises `supply_low` / `supply_out` `Notification`s: family-shared, textless (`source_record_id` is the
@@ -297,7 +307,8 @@ worker cron). An item can track how much is left, so the app says when a refill 
   any alert of that kind for the item, read or not, blocks another, and a `supply_out` blocks a
   later `supply_low`. They are cleared (`clear_supply_alerts`) on any stock write, supply-settings change,
   flip to private, deactivation and delete, so the next low starts a fresh episode; each of those paths
-  also publishes `notifications`. `supply-alerts` is in the secops `WORKER_NAMES`.
+  also publishes `notifications`. The audit rows name the `supply-alerts` worker
+  principal, as the packing on a read names its own; it is in the secops `WORKER_NAMES`.
 - **Archive.** The portable archive carries each item's settings, an export-time `supply` snapshot and the
   ledger nested under it (with units). Import writes the ledger, then one `rebase` per tracked item at the
   snapshot on-hand, stamped by the database clock after the re-created doses, so those doses are never

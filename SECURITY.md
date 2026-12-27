@@ -605,7 +605,9 @@ audited** rather than make the host blind. Concretely:
   zero-standing-key family, so for those families the same code runs inside a keyed
   `GET /measurements/daily` (`pack_on_read`), with the keys that request carries and only for a
   login that may write to the family. Its audit rows name the same `measurement-compaction`
-  principal; no key leaves the request. Its chunk rows keep
+  principal; no key leaves the request. Refill alerts work the same way inside a keyed
+  `GET /families/{id}/supplements`, under the `supply-alerts` principal. The server keeps the alert
+  (which item, low or out, and when), never the date an item is expected to run out. Its chunk rows keep
   the tiering discipline: Tier-0 is identity + time window + count only —
   **never** value aggregates (min/max/avg are PHI even in aggregate); the
   per-reading timestamps move *into* the ciphertext, a strict Tier-0 reduction
