@@ -95,7 +95,8 @@ class AddMeasurementFutureTimeTest {
         picker.performClick()
         compose.onNodeWithContentDescription("Switch to text input mode").performClick()
         compose.onNode(hasSetTextAction() and hasText("Date", substring = false)).performTextReplacement("10172026")
-        compose.onNodeWithText("OK", substring = false).performClick()
+        compose.onNodeWithText("OK", substring = false).assertIsNotEnabled()
+        compose.onAllNodesWithText("Cancel", substring = false).onLast().performClick()
 
         picker.assert(hasStateDescription(today))
         compose.onNodeWithText("Done", substring = false).performClick()

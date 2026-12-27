@@ -70,15 +70,23 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         if tokens.lockedInPlace { throw KnownOfflineError(appLocked: true) }
         guard let scope = vault.activeScope() else { return nil }
         if let familyId, familyId != scope.family { return nil }
-        guard let stored = vault.read(scope.user, familyId ?? scope.family, dataset) else {
+        let observation = ReadObservation.current
+        // The copy and its note are read as one: a sweep replaces them together (VaultSync.writeCopy).
+        let (saved, lacksPrivate) = vault.exclusively {
+            (vault.read(scope.user, familyId ?? scope.family, dataset),
+             observation != nil && VaultSync.copyLacksPrivate(vault, scope.user, familyId ?? scope.family, dataset))
+        }
+        guard let stored = saved else {
             if vault.hasSnapshot(scope.user, familyId ?? scope.family, dataset) { throw SavedCopyUnreadableError() }
             return nil
         }
         let decoded: T?
-        do { decoded = try decode(stored.json) } catch { throw SavedCopyUnreadableError() }
+        do { decoded = try decode(stored.json) } catch let error as IncompleteSavedCopyError { throw error }
+        catch { throw SavedCopyUnreadableError() }
         guard let value = decoded else {
             return nil
         }
+        if lacksPrivate { observation?.recordPrivateLeftOut() }
         return (value, stored.syncedAt, stored.json)
     }
 
@@ -86,14 +94,14 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
     private func fallback<T: Decodable & Sendable>(
         _ familyId: String?,
         _ dataset: String,
-        filter: (T) -> T = { $0 },
+        filter: (T) throws -> T = { $0 },
         onCached: ((Int64, String) -> Void)? = nil,
         allowCached: Bool = true,
         _ call: @escaping @Sendable () async throws -> T
     ) async throws -> T {
         try await fallback(familyId, dataset, decode: { json in
             let data = try dataset == VaultDatasets.SUPPLEMENT_INTAKES ? intakeRowsData(json) : Data(json.utf8)
-            return filter(try self.offlineDecoder.decode(T.self, from: data))
+            return try filter(try self.offlineDecoder.decode(T.self, from: data))
         }, onCached: onCached, allowCached: allowCached, call)
     }
 
@@ -160,6 +168,11 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         let copy: (value: T, syncedAt: Int64, json: String)?
         do { copy = try cached(familyId, dataset, decode: decode) } catch {
             // DossierMD itself answered with an error: that, and its request ID, is what went wrong.
+            if error is IncompleteSavedCopyError {
+                // Known offline now, so a read that can use this copy gets it without waiting again.
+                await MainActor.run { OfflineState.shared.markOffline(nil) }
+                throw error
+            }
             throw readFailure(failure).kind == .server ? failure : error
         }
         guard let saved = copy else { throw failure }
@@ -208,7 +221,14 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
     ) async throws -> [RecordOut] {
         try await fallback(
             familyId, VaultDatasets.RECORDS,
-            filter: { list in list.filter { memberId == nil || $0.member_id == memberId } }
+            filter: { list in
+                // The copy was saved with one request, so at the server's cap it may have lost its oldest
+                // rows. A later page is never answered from it: that would splice old rows into live ones.
+                if (offset ?? 0) > 0 || (limit == ALL_RECORDS_PAGE && list.count >= ALL_RECORDS_PAGE) {
+                    throw IncompleteSavedCopyError()
+                }
+                return list.filter { memberId == nil || $0.member_id == memberId }
+            }
         ) { try await super.records(familyId, memberId: memberId, limit: limit, offset: offset) }
     }
 

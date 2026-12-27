@@ -112,6 +112,8 @@ targets:
       - path: DossierMDTests
       - path: ../tests/fixtures/measurement_summary_contract_v1.json
         buildPhase: resources
+      - path: ../tests/fixtures/agp_profile_v1.json
+        buildPhase: resources
       - path: ../tests/fixtures/measurement_summary_policy_v1.json
         buildPhase: resources
       - path: ../tests/fixtures/measurement_summary_snapshot_v1.json
@@ -203,6 +205,8 @@ targets:
       - path: ../tests/fixtures/key_commitments_v1.json
         buildPhase: resources
       - path: ../tests/fixtures/connection_scope_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/emergency_card_vectors.json
         buildPhase: resources
       - path: ../tests/fixtures/family_departure_v1.json
         buildPhase: resources

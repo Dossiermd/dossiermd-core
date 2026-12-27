@@ -17,6 +17,19 @@ import org.robolectric.annotation.Config
 class FormControlAuditTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun aTypedDatePastTheLimitCannotBeConfirmed() {
+        val picked = mutableListOf<String>()
+        compose.renderScreen { DateField("Date given", "2026-12-27", maxDate = "2026-12-27") { picked += it } }
+        compose.onNodeWithContentDescription("Date given picker").performClick()
+        compose.onNodeWithText("OK").assertIsEnabled()
+        compose.onNodeWithContentDescription("Switch to text input mode").performClick()
+        compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement("12272062")
+        compose.onNodeWithText("OK").assertIsNotEnabled()
+        compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement("12262026")
+        compose.onNodeWithText("OK").performClick()
+        compose.runOnIdle { Assert.assertEquals(listOf("2026-12-26"), picked) }
+    }
+
     @Test fun mountedAccountPickersUpdateWithoutChangingDraftOrOpenSelection() {
         val previous = DateFormatPrefs.context
         var changes = 0

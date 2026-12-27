@@ -222,8 +222,7 @@ enum WidgetRefresh {
                 // Unstamped when the readings read failed: `water` is then a 0 ml placeholder.
                 snap.readingsSyncedAt = startedAt
                 let stamp = latestReadingStamp(latestPerSeries)
-                snap.latestReadingAt = stamp.at
-                snap.latestReadingMetric = stamp.metric
+                stampLatestReading(&snap, at: stamp.at, metric: stamp.metric, zone: zone, context: formatContext)
             }
 
             // Readiness reuses the pure twin in UI/Readiness.swift — the same score the Me screen
@@ -410,8 +409,7 @@ enum WidgetRefresh {
         snap.zone = zone.identifier
         snap.readingsSyncedAt = startedAt
         let stamp = latestReadingStamp(latestPerSeries)
-        snap.latestReadingAt = stamp.at
-        snap.latestReadingMetric = stamp.metric
+        stampLatestReading(&snap, at: stamp.at, metric: stamp.metric, zone: zone, context: formatContext)
 
         // Same rule as `refresh`: a refresh cancelled mid-flight publishes nothing.
         guard !Task.isCancelled else { return }
@@ -548,8 +546,8 @@ enum WidgetRefresh {
         // age it from THIS reading's time, or a fresh reading would blank on the last one's deadline
         // and a stale one would outlive its own. (Kotlin re-stamps when it patched its head row.)
         if snap.vitals.first?.key == glucoseKey, let at = newest.measured_at.flatMap(isoMillis) {
-            snap.latestReadingAt = at
-            snap.latestReadingMetric = glucoseKey
+            stampLatestReading(&snap, at: at, metric: glucoseKey,
+                               zone: snap.zone.flatMap(TimeZone.init(identifier:)) ?? displayZone(context), context: context)
         }
 
         WidgetSnapshotStore.write(snap)
@@ -840,6 +838,16 @@ enum WidgetRefresh {
         fmt.timeZone = zone
         fmt.dateFormat = "HH:mm"
         return fmt.string(from: date)
+    }
+
+    /// The time is written out here because the extension cannot read the account's time format.
+    private static func stampLatestReading(_ snap: inout WidgetSnapshot, at: Int64?, metric: String?,
+                                           zone: TimeZone, context: FormatContext) {
+        snap.latestReadingAt = at
+        snap.latestReadingMetric = metric
+        snap.latestReadingTime = at.map { ms in
+            fmtTime(clock(Date(timeIntervalSince1970: Double(ms) / 1000), in: zone), context: context)
+        }
     }
 
     /// An instant as the API's ISO-8601 (UTC, whole seconds) — what `taken_at` carries.

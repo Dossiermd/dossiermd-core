@@ -271,7 +271,13 @@ function SearchPalette() {
             i.parentLabel?.toLowerCase().includes(ql) ||
             navAliasMatches(i.to, ql),
         )
-        .map((i) => ({ id: `nav:${i.to}:${i.label}`, label: i.label, icon: i.icon, run: () => goNav(i.to) })),
+        .map((i) => ({
+          id: `nav:${i.to}:${i.label}`,
+          label: i.label,
+          sublabel: i.parentLabel,
+          icon: i.icon,
+          run: () => goNav(i.to),
+        })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [ql, flag, capabilities.soloMembers, capabilities.soloUsers],
   );

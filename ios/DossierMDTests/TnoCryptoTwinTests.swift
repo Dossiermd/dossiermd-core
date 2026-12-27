@@ -1250,6 +1250,31 @@ final class TnoCryptoTwinTests: XCTestCase {
         let device = try XCTUnwrap(TnoStubURLProtocol.captured.first)
         XCTAssertNil(device.headers["X-Vault-Grant"])
         XCTAssertEqual(device.headers[ApiService.backgroundWriteHeader], "1")
+
+        // Overwrites of a custom series need the keys, so that batch is an ordinary write.
+        TnoStubURLProtocol.reset()
+        TnoStubURLProtocol.handler = { _ in (200, "application/json", Data("[]".utf8)) }
+        _ = try await api.batchDevice(fid, MeasurementBatch(source: "device", source_id: nil, measurements: []), keyless: false)
+        let keyed = try XCTUnwrap(TnoStubURLProtocol.captured.first)
+        XCTAssertNotNil(keyed.headers["X-Vault-Grant"])
+        XCTAssertNil(keyed.headers[ApiService.backgroundWriteHeader])
+
+        // The pending pass asks for private emergency copies only when it holds the private key.
+        // TWIN: Android OutwardSharesTest.the_pending_pass_refreshes_a_private_copy_only_with_the_private_key.
+        for (dkPrivate, asked) in [(Data(repeating: 0x22, count: 32) as Data?, "private_keys=true"), (nil, "private_keys=false")] {
+            try VaultCustody.storeBundles([
+                TnoCrypto.VaultKeyBundle(familyId: fid, keyEpoch: 1, dkStandard: Data(repeating: 0x11, count: 32), dkPrivate: dkPrivate, privVaultSeed: Data(repeating: 0x33, count: 32), privVaultPrivateSeed: nil),
+            ], epoch: ep, appLockEnabled: true, baseURL: baseUrl)
+            TnoStubURLProtocol.reset()
+            var query: String?
+            TnoStubURLProtocol.handler = { request in
+                query = request.url?.query
+                return (200, "application/json", Data(#"{"schedules":[],"emergency":[]}"#.utf8))
+            }
+            let done = try await OutwardShares.processPending(api, familyId: fid)
+            XCTAssertEqual(done, 0)
+            XCTAssertEqual(query, asked)
+        }
     }
 
     func testJournalV4AadBindsEntryId() throws {
@@ -2184,6 +2209,30 @@ final class TnoCryptoTwinTests: XCTestCase {
             }
             // 0x07: the private ingest seed goes only with both.
             XCTAssertEqual(flags, [0x00, 0x01, 0x07], sentPath)
+        }
+
+        // 4. A new API key or AI assistant connection names its family in the body, not the path.
+        let token = #"{"id":"t","name":"n","family_id":"\#(fid)","last_four":"abcd","created_at":"2026-01-01T00:00:00Z"}"#
+        let made = #"{"grant":{"id":"g","family_id":"\#(fid)","family_name":"F","name":"n","scope":"read","kind":"connector","created_at":"2026-01-01T00:00:00Z"},"token":"dmc_x"}"#
+        for (sentPath, answer) in [("/me/api-tokens", token), ("/me/mcp/tokens", made)] {
+            TnoStubURLProtocol.reset()
+            var sent = 0
+            TnoStubURLProtocol.handler = { _ in
+                sent += 1
+                return sent == 1 ? (428, "application/json", refusal("vault_pending_batches")) : (201, "application/json", Data(answer.utf8))
+            }
+            if sentPath == "/me/api-tokens" {
+                _ = try await api.createApiToken(ApiTokenCreate(name: "n", current_password: "", family_id: fid))
+            } else {
+                _ = try await api.createMcpToken(McpTokenCreate(family_id: fid, name: "n"))
+            }
+            let flags = try TnoStubURLProtocol.captured.map {
+                try openVaultGrantForTest(
+                    try XCTUnwrap($0.headers["X-Vault-Grant"]),
+                    epochKp: epochKp, bearerToken: bearer, method: "POST", path: sentPath
+                ).flags
+            }
+            XCTAssertEqual(flags, [0x00, 0x02], sentPath)
         }
     }
 

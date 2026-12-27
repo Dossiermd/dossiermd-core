@@ -43,11 +43,14 @@ export function useRecordDialog<Body, Result>(options: {
   /** The lists a save changes. */
   refresh: readonly QueryKey[];
   messages: { added: string; updated: string; updateFailed: string };
+  /** Plain words for a refusal this form knows; null leaves it to the shared copy. */
+  explainRefusal?: (error: ApiError) => string | null;
 }) {
   const { familyId, subjectId = "", endpoint, editing, reset, messages } = options;
   const [internalOpen, setInternalOpen] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const { user } = useAuth();
+  const explain = (err: unknown) => (err instanceof ApiError ? (options.explainRefusal?.(err) ?? null) : null);
   const qc = useQueryClient();
   const errorId = useId();
   const epoch = sessionEpoch();
@@ -69,12 +72,12 @@ export function useRecordDialog<Body, Result>(options: {
   const update = useMutation({
     mutationFn: options.update,
     onSuccess: saved,
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : messages.updateFailed),
+    onError: (err) => toast.error(explain(err) ?? (err instanceof ApiError ? err.message : messages.updateFailed)),
   });
   const write = useFormWrite<Body, Result>({
     owner: { epoch, userId: user?.id ?? "", familyId, subjectId, endpoint },
     send: options.send,
-    failureMessage: (err) => (err instanceof ApiError && err.status === 422 ? "Check the details you entered." : null),
+    failureMessage: (err) => explain(err) ?? (err instanceof ApiError && err.status === 422 ? "Check the details you entered." : null),
     onAcknowledged: saved,
   });
   const busy = update.isPending || write.busy;

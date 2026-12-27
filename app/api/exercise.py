@@ -233,7 +233,7 @@ async def log_workout(
     family_id: uuid.UUID,
     req: WorkoutSessionCreate,
     request: Request,
-    current: CurrentUser = Depends(require_family_member),
+    current: CurrentUser = Depends(require_locked_family_member),
     idempotency_key: str | None = Header(
         default=None,
         alias="Idempotency-Key",
@@ -245,13 +245,17 @@ async def log_workout(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> WorkoutSessionOut | JSONResponse:
-    await _require_family_member(session, family_id, req.member_id)
     # Family-scoped and body-free.
     reservation = await reserve_idempotent(
-        session, request, current.user.id, queue_endpoint("workout", family_id)
+        session,
+        request,
+        current.user.id,
+        queue_endpoint("workout", family_id),
+        subject={WorkoutSession.member_id: req.member_id},
     )
     if isinstance(reservation, JSONResponse):
         return reservation
+    await _require_family_member(session, family_id, req.member_id)
     # Same ordering as log_sleep: after the reservation, so a replay answers with its receipt.
     if await upload_is_cloud_covered(
         session,
@@ -382,6 +386,7 @@ async def import_workout_route(
         current.user_id,
         form_endpoint("route_import", family_id),
         resource=WorkoutSession,
+        subject={WorkoutSession.member_id: member_id},
     )
     if isinstance(receipt, Replayed):
         stored = await get_workout_session(session, family_id, receipt.resource_id)
@@ -495,6 +500,7 @@ async def add_routine(
         current.user_id,
         form_endpoint("routine", family_id),
         resource=WorkoutRoutine,
+        subject={WorkoutRoutine.member_id: req.member_id},
     )
     if isinstance(reservation, Replayed):
         row = await session.get(WorkoutRoutine, reservation.resource_id, populate_existing=True)
@@ -599,6 +605,7 @@ async def add_plan(
         current.user_id,
         form_endpoint("workout_plan", family_id),
         resource=WorkoutPlan,
+        subject={WorkoutPlan.member_id: req.member_id},
     )
     if isinstance(reservation, Replayed):
         row = await session.get(WorkoutPlan, reservation.resource_id, populate_existing=True)

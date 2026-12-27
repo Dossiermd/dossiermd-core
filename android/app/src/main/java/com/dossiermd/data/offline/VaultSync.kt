@@ -426,6 +426,10 @@ object VaultSync {
     fun showPrivateOmitted(vault: OfflineVault, uid: String, fid: String) =
         com.dossiermd.ui.PrivateOmitted.show(fid, copiesWithoutPrivate(vault, uid, fid))
 
+    /** Whether the offline copy of [dataset] lacks private entries. */
+    fun copyLacksPrivate(vault: OfflineVault, uid: String, fid: String, dataset: String): Boolean =
+        dataset in copiesWithoutPrivate(vault, uid, fid)
+
     private fun copiesWithoutPrivate(vault: OfflineVault, uid: String, fid: String): Map<String, String> = runCatching {
         vault.read(uid, fid, VaultDatasets.PRIVATE_OMITTED)?.first?.let { json ->
             com.google.gson.JsonParser.parseString(json).asJsonObject.entrySet().associate { it.key to it.value.asString }

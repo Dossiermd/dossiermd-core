@@ -8,9 +8,11 @@ import com.dossiermd.data.FoodEntryBatch
 import com.dossiermd.data.FoodEntryOut
 import com.dossiermd.data.NEXT_CURSOR_HEADER
 import com.dossiermd.data.MemberDto
+import com.dossiermd.data.offline.ALL_RECORDS_PAGE
 import com.dossiermd.data.offline.FoodHistoryRead
 import com.dossiermd.data.offline.FoodProjection
 import com.dossiermd.data.offline.FoodSnapshot
+import com.dossiermd.data.offline.IncompleteSavedCopyException
 import com.dossiermd.data.offline.OfflineFallbackApi
 import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.data.offline.OfflineVault
@@ -455,6 +457,43 @@ class OfflineVaultDomainReadTest {
         assertEquals("Live person", api.member("f", "m1").display_name)
         assertEquals(1, calls.get())
         assertFalse(OfflineState.offline)
+    }
+
+    // TWIN: iOS ReadFailureTests.testACopyThatLacksPrivateEntriesSaysSoWithItsRows.
+    @Test fun aCopyThatLacksPrivateEntriesSaysSoWithItsRows() = runBlocking {
+        val api = OfflineFallbackApi(deadApi(), vault)
+        vault.setActiveScope("u", "f")
+        for (omitted in listOf(true, false)) {
+            com.dossiermd.data.offline.VaultSync.writeCopy(vault, "u", "f", VaultDatasets.RECORDS, "[]", omitted)
+            val read = com.dossiermd.ui.withReadObservation("records", "m1") { api.records("f", "m1") }
+            assertEquals(omitted, read.observation.privateLeftOut)
+        }
+        com.dossiermd.ui.PrivateOmitted.clear()
+    }
+
+    // TWIN: iOS ReadFailureTests.testSavedRecordsAtTheServersCapNeverAnswerAReadThatNeedsEveryRecord.
+    @Test fun aSavedCopyAtTheServersCapNeverAnswersAReadThatNeedsEveryRecord() = runBlocking {
+        fun rows(count: Int) = (0 until count).joinToString(",", "[", "]") {
+            """{"id":"r$it","member_id":"${if (it == 0) "m1" else "m2"}","record_type":"allergy","title":"Peanuts"}"""
+        }
+        suspend fun refused(api: OfflineFallbackApi, offset: Int) =
+            runCatching { api.records("f", "m1", ALL_RECORDS_PAGE, offset) }.exceptionOrNull() is IncompleteSavedCopyException
+        val api = OfflineFallbackApi(deadApi(), vault)
+        vault.setActiveScope("u", "f")
+        for (knownOffline in listOf(true, false)) {
+            fun connection() { if (knownOffline) OfflineState.markOffline(1L) else OfflineState.markOnline() }
+            seed(VaultDatasets.RECORDS, rows(ALL_RECORDS_PAGE))
+            connection()
+            assertTrue(refused(api, 0))
+            // A read that does not claim every record still has the copy.
+            connection()
+            assertEquals(listOf("r0"), api.records("f", "m1").map { it.id })
+            seed(VaultDatasets.RECORDS, rows(ALL_RECORDS_PAGE - 1))
+            connection()
+            assertEquals(listOf("r0"), api.records("f", "m1", ALL_RECORDS_PAGE, 0).map { it.id })
+            connection()
+            assertTrue(refused(api, ALL_RECORDS_PAGE))
+        }
     }
 
     // TWIN: iOS OfflineResponsivenessTests.testSingleRecordRemainsReadableWhileAssociationsAreUnavailable.

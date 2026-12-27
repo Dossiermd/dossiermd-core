@@ -576,12 +576,12 @@ describe("regimen displays elsewhere", () => {
     };
     renderWithApp(<EmergencyCard familyId="fam_demo" member={demoMembers[0]} />, {
       seed: (qc) => {
-        qc.setQueryData(["records", "fam_demo"], []);
-        qc.setQueryData(["supplements", "fam_demo", "mem_self", "medication"], [notDueMed, legacy]);
+        qc.setQueryData(["records", "fam_demo", "complete", "mem_self"], { rows: [], privateLeftOut: false });
+        qc.setQueryData(["supplements", "fam_demo", "mem_self", "medication", "noted"], { rows: [notDueMed, legacy], privateLeftOut: false });
       },
     });
     expect(await screen.findByText(`Metformin · ${line}`)).toBeTruthy();
-    expect(screen.getByText("Lisinopril · 10 mg · Twice daily")).toBeTruthy();
+    expect(screen.getByText("Lisinopril · 10 mg · Every day · twice a day")).toBeTruthy();
   });
 
   // A stored label/time contradiction is never repaired on read — the emergency
@@ -591,8 +591,8 @@ describe("regimen displays elsewhere", () => {
     const nightly: Supplement = { ...notDueMed, id: "supp_conflict", name: "Nightly", schedule: conflict };
     renderWithApp(<EmergencyCard familyId="fam_demo" member={demoMembers[0]} />, {
       seed: (qc) => {
-        qc.setQueryData(["records", "fam_demo"], []);
-        qc.setQueryData(["supplements", "fam_demo", "mem_self", "medication"], [nightly]);
+        qc.setQueryData(["records", "fam_demo", "complete", "mem_self"], { rows: [], privateLeftOut: false });
+        qc.setQueryData(["supplements", "fam_demo", "mem_self", "medication", "noted"], { rows: [nightly], privateLeftOut: false });
       },
     });
     const text = describeSchedule(conflict, formatClock);

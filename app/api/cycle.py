@@ -22,6 +22,7 @@ from app.deps import (
     require_family_access,
     require_family_member,
     require_flag,
+    require_locked_family_member,
 )
 from app.models.audit import ActorType, AuditAction
 from app.models.cycle import CycleLog
@@ -112,7 +113,7 @@ async def log_cycle(
     req: CycleLogCreate,
     request: Request,
     _flag: CurrentUser = Depends(require_flag("cycle", action=PolicyAction("write"))),
-    current: CurrentUser = Depends(require_family_member),
+    current: CurrentUser = Depends(require_locked_family_member),
     idempotency_key: str | None = Header(
         default=None,
         alias="Idempotency-Key",
@@ -124,6 +125,17 @@ async def log_cycle(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> CycleLogOut | JSONResponse:
+    # `log_cycle_day` is a whole-day UPSERT, so the same body replays as a no-op; the
+    # receipt stops a LATE replay wiping an edit made meanwhile.
+    reservation = await reserve_idempotent(
+        session,
+        request,
+        current.user.id,
+        queue_endpoint("cycle_log", family_id),
+        subject={CycleLog.member_id: req.member_id},
+    )
+    if isinstance(reservation, JSONResponse):
+        return reservation
     await get_member(session, family_id, req.member_id)
     payload = {
         "flow": req.flow,
@@ -135,13 +147,6 @@ async def log_cycle(
         "cervical_mucus": req.cervical_mucus,
         "sexual_activity": req.sexual_activity,
     }
-    # `log_cycle_day` is a whole-day UPSERT, so the same body replays as a no-op; the
-    # receipt stops a LATE replay wiping an edit made meanwhile.
-    reservation = await reserve_idempotent(
-        session, request, current.user.id, queue_endpoint("cycle_log", family_id)
-    )
-    if isinstance(reservation, JSONResponse):
-        return reservation
     notifications_changed = await has_self_log_reminder_notifications(
         session, family_id, req.member_id, EventType.cycle, {req.logged_on}
     ) and not await satisfied_cycle_days(session, {(req.member_id, req.logged_on)})
@@ -235,7 +240,7 @@ async def log_intimacy(
     req: IntimacyLogCreate,
     request: Request,
     _flag: CurrentUser = Depends(require_flag("intimacy_log", action=PolicyAction("write"))),
-    current: CurrentUser = Depends(require_family_member),
+    current: CurrentUser = Depends(require_locked_family_member),
     idempotency_key: str | None = Header(
         default=None,
         alias="Idempotency-Key",
@@ -250,14 +255,18 @@ async def log_intimacy(
     """Standalone intimacy log — NOT gated by the menstrual-cycle flag and with no period/
     fertility fields, so anyone can record sexual activity (protected/unprotected) without any
     cycle context. Merges into the day's cycle entry, preserving any existing period data."""
-    await get_member(session, family_id, req.member_id)
     # Per-(person, day) MERGE — replaying the same body is a no-op, but the receipt
     # stops a LATE replay overwriting a later correction.
     reservation = await reserve_idempotent(
-        session, request, current.user.id, queue_endpoint("intimacy_log", family_id)
+        session,
+        request,
+        current.user.id,
+        queue_endpoint("intimacy_log", family_id),
+        subject={CycleLog.member_id: req.member_id},
     )
     if isinstance(reservation, JSONResponse):
         return reservation
+    await get_member(session, family_id, req.member_id)
     notifications_changed = await has_self_log_reminder_notifications(
         session, family_id, req.member_id, EventType.cycle, {req.logged_on}
     ) and not await satisfied_cycle_days(session, {(req.member_id, req.logged_on)})

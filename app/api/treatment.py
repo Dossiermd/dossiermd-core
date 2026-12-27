@@ -220,6 +220,7 @@ async def create_cycle(
         current.user.id,
         form_endpoint("treatment_cycle", family_id),
         resource=TreatmentCycle,
+        subject={TreatmentCycle.member_id: req.member_id},
     )
     if isinstance(reservation, Replayed):
         replayed = await _get_cycle(session, family_id, reservation.resource_id)

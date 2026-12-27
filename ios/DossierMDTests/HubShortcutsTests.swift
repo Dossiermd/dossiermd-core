@@ -206,7 +206,7 @@ final class HubShortcutsTests: XCTestCase {
         let repo = DossierMDRepository(api: fallback, rawApi: raw, tokens: TokenStore())
         let records = try await readHubShortcutRecords(repo, "f")
         XCTAssertEqual(records, [saved])
-        XCTAssertEqual(raw.offsets, [0, 500])
+        XCTAssertEqual(raw.offsets, [0, 499])
         XCTAssertEqual(fallback.offsets, [nil])
     }
 

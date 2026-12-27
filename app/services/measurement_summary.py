@@ -230,15 +230,21 @@ def _agp_profile(
     Slots are cut in the caller's timezone, because time-of-day only means anything on the
     person's own clock. A slot with no readings is omitted rather than interpolated: a gap in
     the profile is information (the sensor was off, or they were asleep and it was fine).
+
+    ``days_observed`` counts each slot's distinct dates on that same clock. The clients draw the
+    pattern only where enough days were observed (``agpPattern`` in web/src/lib/agp.ts).
     """
     if slots < 1:
         return []
     width = 1440 / slots
     buckets: dict[int, list[float]] = {}
+    days: dict[int, set[datetime.date]] = {}
     for t, v in points:
         local = _aware(t).astimezone(tz)
         minute = local.hour * 60 + local.minute
-        buckets.setdefault(min(slots - 1, int(minute / width)), []).append(v)
+        slot = min(slots - 1, int(minute / width))
+        buckets.setdefault(slot, []).append(v)
+        days.setdefault(slot, set()).add(local.date())
 
     out = []
     for slot in sorted(buckets):
@@ -249,6 +255,7 @@ def _agp_profile(
                 "from_minute": int(slot * width),
                 "to_minute": int((slot + 1) * width),
                 "n": len(vals),
+                "days_observed": len(days[slot]),
                 "p5": _quantile(vals, 0.05),
                 "p25": _quantile(vals, 0.25),
                 "p50": _quantile(vals, 0.5),
@@ -933,7 +940,7 @@ def is_known_minor(member: FamilyMember, tz: str | None, as_of: datetime.datetim
     """Whether a stored birth date or year makes them under 18 on that day in ``tz``.
 
     A deceased person is judged at their death. TWIN: ``isKnownMinor`` in
-    viewer/src/data/measurementSummary.ts and in Percentiles.kt / Percentiles.swift.
+    web/src/lib/analytics.ts and in Percentiles.kt / Percentiles.swift.
     """
     return is_underage(
         member,
@@ -1086,21 +1093,20 @@ async def summarise_with_cipher(
             as_of=generated_at.astimezone(ZoneInfo(window.tz)),
             charge=charge,
         )
-    # Only blood pressure is staged on adult cut-points here.
-    bp_people = {k.member_id for k in grouped if k.metric_type == MetricType.blood_pressure}
+    # Adult cut-points and the general adult reference are not for someone under 18.
     minors = (
         {
             person.id
             for person in (
                 await session.execute(
                     select(FamilyMember).where(
-                        FamilyMember.family_id == family_id, FamilyMember.id.in_(bp_people)
+                        FamilyMember.family_id == family_id, FamilyMember.id.in_(members)
                     )
                 )
             ).scalars()
             if is_known_minor(person, window.tz, generated_at)
         }
-        if bp_people
+        if members
         else set()
     )
     range_rows = (
@@ -1133,6 +1139,7 @@ async def summarise_with_cipher(
                     overrides.get((key.member_id, key.metric_type, key.custom_metric)),
                     contexts[key.member_id],
                     custom_metric=key.custom_metric,
+                    minor=key.member_id in minors,
                 ),
                 window=window,
                 generated_at=generated_at,

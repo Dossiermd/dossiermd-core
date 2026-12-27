@@ -28,7 +28,6 @@ from fastapi import (
 from fastapi.responses import StreamingResponse
 from sqlalchemy import delete, extract, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
 from starlette.background import BackgroundTask
 
 from app.audit.log import record_audit
@@ -83,6 +82,7 @@ from app.schemas.recent_auth import SHARING_RESPONSES
 from app.security.boundary import open_family_cipher
 from app.security.envelope import PrivateSlotUnavailableError
 from app.security.tno_metadata import (
+    REDACTED_FILENAME,
     hydrate_document_names,
     is_tno_v3_family,
     open_tno_grant_cipher,
@@ -96,13 +96,16 @@ from app.services.document_preparation import (
     wake_document_queue,
 )
 from app.services.documents import (
-    delete_document as delete_source_document,
-)
-from app.services.documents import (
+    MAX_UPLOAD_FILES,
+    UploadedFile,
     load_llm_candidates,
     prepare_upload_isolated,
     prepared_upload_files,
     store_documents,
+    upload_file_id,
+)
+from app.services.documents import (
+    delete_document as delete_source_document,
 )
 from app.services.email import (
     EMAIL_WAIT_S,
@@ -379,9 +382,10 @@ async def upload_document(
         form_endpoint("document", family_id),
         # The receipt names only the first file: with several, the others may still be stored.
         resource=Document if len(files) == 1 else None,
+        subject={Document.member_id: member_id},
     )
     if isinstance(reservation, Replayed):
-        return await _replayed_upload(session, family_id, reservation.resource_id)
+        return await _replayed_upload(session, family_id, reservation.resource_id, files)
 
     # Storage admission (actual bytes) happens inside store_documents.
     # An upload that doesn't say starts as the family's "Private by default" says, as
@@ -441,34 +445,41 @@ async def _dispatch_stored(
             await dispatch_document_parse(dispatcher, session, document)
 
 
+UPLOAD_CHANGED = (
+    "This upload was already saved, and its files are not the same now. Check your documents "
+    "before you upload again."
+)
+
+
 async def _replayed_upload(
-    session: AsyncSession, family_id: uuid.UUID, first_id: uuid.UUID
+    session: AsyncSession, family_id: uuid.UUID, first_id: uuid.UUID, files: list[UploadedFile]
 ) -> list[DocumentOut]:
-    """Every document one keyed upload stored — a .zip is N of them, and the receipt holds
-    only the first one's id. Its siblings are the upload's other rows: the same person,
-    no collection, and the same ``created_at``, a server default that PostgreSQL's ``now()``
-    fixes at the transaction's start, so every row one request inserted shares it. Matched
-    against the stored value itself (a subquery), never a Python round-trip of it."""
-    first = await _get_document(session, family_id, first_id)
-    stamp = aliased(Document)
+    """Every document one keyed upload stored. A .zip is N of them, and the receipt holds only
+    the first one's id, which gives the others (``upload_file_id``).
+
+    ``files`` is what the retry sent. When the stored documents are not exactly those files, by
+    name and size, the answer is 409: a changed or added file is never reported as saved. A
+    file deleted since cannot be told from an added one, so it is refused too."""
+    await _get_document(session, family_id, first_id)
+    ids = [upload_file_id(first_id, i) for i in range(MAX_UPLOAD_FILES)]
     documents = list(
         (
             await session.execute(
-                select(Document)
-                .where(
-                    Document.family_id == family_id,
-                    Document.member_id == first.member_id,
-                    Document.collection_id.is_(None),
-                    Document.created_at
-                    == select(stamp.created_at).where(stamp.id == first_id).scalar_subquery(),
-                )
-                .order_by(Document.filename, Document.id)
+                select(Document).where(Document.family_id == family_id, Document.id.in_(ids))
             )
         ).scalars()
     )
-    if documents:
-        await hydrate_document_names(session, family_id, documents)
-        documents.sort(key=lambda d: (d.filename, d.id))
+    await hydrate_document_names(session, family_id, documents)
+    sent = dict(zip(ids, files, strict=False))
+    if {d.id for d in documents} != sent.keys() or any(
+        # A name this device can't open (a private file) keeps its stand-in.
+        d.filename not in (sent[d.id].filename, REDACTED_FILENAME)
+        # A blocked file's bytes are deleted and its size set to 0.
+        or (d.scan_status is not ScanStatus.blocked and d.size_bytes != len(sent[d.id].data))
+        for d in documents
+    ):
+        raise HTTPException(status.HTTP_409_CONFLICT, UPLOAD_CHANGED)
+    documents.sort(key=lambda d: (d.filename, d.id))
     links = await _links_by_document(session, [d.id for d in documents])
     return [_to_out(d, links.get(d.id, [])) for d in documents]
 
@@ -589,7 +600,11 @@ async def upload_collection(
     # second set of encrypted slices, scan jobs or quota charge. After the family lock (the
     # receipt INSERT takes a user FK lock), before the quota the first attempt may now fill.
     reservation = await reserve(
-        session, request, current.user.id, form_endpoint("collection", family_id)
+        session,
+        request,
+        current.user.id,
+        form_endpoint("collection", family_id),
+        subject={DocumentCollection.member_id: member_id},
     )
     if isinstance(reservation, Replayed):
         result = await _collection_detail(session, family_id, reservation.resource_id)

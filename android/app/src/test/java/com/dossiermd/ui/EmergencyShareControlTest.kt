@@ -1,16 +1,22 @@
 package com.dossiermd.ui
 
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import com.dossiermd.data.MemberDto
+import com.dossiermd.data.offline.OfflineVault
+import com.dossiermd.data.offline.VaultDatasets
 import com.google.gson.Gson
 import java.time.LocalDate
+import javax.crypto.spec.SecretKeySpec
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -19,12 +25,12 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * The Emergency (ICE) card's "Share as text" control, driven through the real screen.
  *
- * The emergency card's headline safety claim rests on one expression -- `enabled = summary.anyKnown` --
+ * The emergency card's headline safety claim rests on one expression -- `enabled = card.shareable` --
  * and an `enabled` flag is exactly the kind of line a unit test over the pure functions cannot
  * see. `EmergencyCardTest` pins what the payload SAYS; this pins whether a human can get at it.
  *
  * The condition is deliberately "any section landed", not "all of them":
- *   - nothing landed   -> withheld. That document is three "could not be read" lines and a
+ *   - nothing landed   -> withheld. That document is only "could not be read" lines and a
  *                         caveat, handed over with no way to tell it apart from a real card.
  *   - something landed -> offered. The payload names the sections that did not, in place, so a
  *                         partial card informs rather than misleads -- and withholding it would
@@ -36,6 +42,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [36], application = android.app.Application::class)
 class EmergencyShareControlTest {
     @get:Rule val compose = createComposeRule()
+    @get:Rule val tmp = TemporaryFolder()
 
     private lateinit var api: FakeApi
     private val gson = Gson()
@@ -54,6 +61,11 @@ class EmergencyShareControlTest {
         """[{"id":"sup-1","member_id":"mem-1","kind":"medication","name":"Salbutamol",""" +
             """"active":true,"frequency":"as_needed","nutrients":{},"reminder_times":[]}]"""
 
+    private val aunt =
+        """[{"id":"cp-1","member_id":"mem-1","name":"Rosa Whitaker","phone":"555-0123","contact_relationship":"Aunt",""" +
+            """"roles":["care_provider","emergency_contact"],"record_ids":[]},""" +
+            """{"id":"cp-2","member_id":"mem-1","name":"Dr Marsh","phone":"555-0199","roles":["care_provider"],"record_ids":[]}]"""
+
     @Before fun setup() {
         ActivePerson.memberId = null
         OfflineState.markOnline()
@@ -61,6 +73,7 @@ class EmergencyShareControlTest {
         api.on("$base/members", gson.toJson(listOf(member)))
         api.on("$base/members/mem-1", gson.toJson(member))
         api.on("$base/usage", "{}")
+        api.on("$base/care-providers", aunt)
     }
 
     @After fun teardown() {
@@ -70,22 +83,23 @@ class EmergencyShareControlTest {
     }
 
     /** Open the person's Profile tab, where the ICE card lives. */
-    private fun openProfile() {
-        val repo = api.repository()
+    private fun openProfile(session: com.dossiermd.data.Session = testSession(), model: MainViewModel? = null, landmark: String = "No assessments yet") {
+        val vm = model ?: testViewModel(api.repository())
         compose.renderScreen(heightDp = 892) {
-            PersonScreen(testViewModel(repo), testSession(), "mem-1", {}, today = today)
+            PersonScreen(vm, session, "mem-1", {}, today = today)
         }
         // The tab row is drawn once the person has loaded: wait for it, and for the reads that
         // re-lay out the header, before tapping.
         compose.awaitText("Profile")
         compose.settleFakeApi()
         compose.onNodeWithText("Profile").performClick()
-        compose.awaitText("No assessments yet")
+        compose.awaitText(landmark)
     }
 
     @Test fun `share is withheld while nothing behind the card has landed`() {
         api.on("$base/records", "{}", 503)
         api.on("$base/supplements", "{}", 503)
+        api.on("$base/care-providers", "{}", 503)
         openProfile()
 
         compose.awaitText("this person's medications")
@@ -115,6 +129,25 @@ class EmergencyShareControlTest {
         compose.onNodeWithText("Share as text").performScrollTo().assertIsEnabled()
     }
 
+    @Test fun `an emergency contact shows with a link that dials it, and a doctor does not`() {
+        api.on("$base/records", peanuts)
+        api.on("$base/supplements", salbutamol)
+        openProfile()
+
+        compose.awaitText("Rosa Whitaker (Aunt)")
+        compose.onNodeWithContentDescription("Call Rosa Whitaker, 555-0123").assertExists()
+        compose.onNodeWithText("Dr Marsh", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun `an unchecked care team setting is said, and never reads as no contacts section`() {
+        api.on("$base/records", peanuts)
+        api.on("$base/supplements", salbutamol)
+        openProfile(testSession(featureFlags = emptyMap(), flagResolution = com.dossiermd.data.FlagResolution.ERROR))
+
+        compose.awaitText("this person's emergency contacts")
+        compose.onNodeWithText("No emergency contact recorded").assertDoesNotExist()
+    }
+
     @Test fun `a section that failed recovers on its own retry`() {
         api.on("$base/records", peanuts)
         api.on("$base/supplements", "{}", 503)
@@ -129,5 +162,18 @@ class EmergencyShareControlTest {
         compose.awaitText("Try again")
         compose.onNodeWithText("Try again").performScrollTo().performClick()
         compose.awaitText("Salbutamol")
+    }
+
+    @Test fun `a profile read from the saved roster is marked as a saved copy`() {
+        val vault = OfflineVault(tmp.root) { SecretKeySpec(ByteArray(32), "AES") }
+        val vm = testViewModel(api.repository(vault))
+        // A start with no sign-in clears the vault: let it finish before saving the roster.
+        compose.waitForSessionCondition { vm.auth is AuthState.LoggedOut }
+        vault.setActiveScope("u", FAMILY_ID)
+        vault.write("u", FAMILY_ID, VaultDatasets.MEMBERS, gson.toJson(listOf(member)))
+        api.on("$base/members/mem-1", "{}", 503)
+        openProfile(model = vm, landmark = "Saved copy")
+
+        compose.onNodeWithText("Saved copy", substring = true).performScrollTo().assertIsDisplayed()
     }
 }

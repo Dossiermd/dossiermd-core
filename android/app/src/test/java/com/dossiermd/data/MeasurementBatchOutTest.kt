@@ -11,9 +11,10 @@ class MeasurementBatchOutTest {
         """"unit":"bpm","measured_at":"2026-10-01T08:00:00Z","source":"health_app"}"""
 
     @Test fun countedReceiptDecodes() {
-        val out = gson.fromJson("""{"measurements":[$row],"skipped_cloud":3}""", MeasurementBatchOut::class.java)
+        val out = gson.fromJson("""{"measurements":[$row],"skipped_cloud":3,"skipped_stored":4}""", MeasurementBatchOut::class.java)
         assertEquals(listOf("m1"), out.measurements.map { it.id })
         assertEquals(3, out.skipped_cloud)
+        assertEquals(4, out.skipped_stored)
     }
 
     @Test fun olderServersPlainArrayDecodesWithNoSkips() {
@@ -23,6 +24,8 @@ class MeasurementBatchOutTest {
     }
 
     @Test fun aReceiptWithoutTheCountReadsAsNoSkips() {
-        assertEquals(0, gson.fromJson("""{"measurements":[]}""", MeasurementBatchOut::class.java).skipped_cloud)
+        val out = gson.fromJson("""{"measurements":[]}""", MeasurementBatchOut::class.java)
+        assertEquals(0, out.skipped_cloud)
+        assertEquals(0, out.skipped_stored)
     }
 }

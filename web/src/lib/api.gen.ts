@@ -3174,7 +3174,7 @@ export interface paths {
         put?: never;
         /**
          * Revoke Connection
-         * @description Either side may revoke a pending or accepted connection.
+         * @description Either side may revoke a pending or accepted connection, acting for ``family_id``.
          *
          *     ``mode='preserve'`` keeps the other family's people as managed members in your
          *     own tree before severing (so you don't lose the family history); ``'remove'``
@@ -9848,6 +9848,11 @@ export interface components {
          * @description One time-of-day slot of the day-overlay profile, as a percentile envelope.
          */
         AgpSlot: {
+            /**
+             * Days Observed
+             * @default 0
+             */
+            days_observed: number;
             /** From Minute */
             from_minute: number;
             /** N */
@@ -18402,6 +18407,12 @@ export interface components {
              * @default 0
              */
             skipped_invalid: number;
+            /**
+             * Skipped Stored
+             * @description Overwrite rows left out because the reading is already stored and the request carried no family keys to replace it with.
+             * @default 0
+             */
+            skipped_stored: number;
         };
         /** MeasurementBatchRejectionOut */
         MeasurementBatchRejectionOut: {
@@ -39073,7 +39084,9 @@ export interface operations {
     };
     revoke_connection_connections__connection_id__revoke_post: {
         parameters: {
-            query?: {
+            query: {
+                /** @description The family you act for: one side of the connection, where you are an owner or admin. Its tree keeps the people, and its shared records are the ones taken back. Any other family is a 404. */
+                family_id: string;
                 /** @description 'preserve': first copy the other unit's people (and their tree edges) into my unit as managed members, so the tree survives; then sever. Accepted connections only: a request that was never accepted has no shared tree, so preserve copies nobody and simply cancels it. 'remove' (default): just sever. Independent of revoke_shares. */
                 mode?: string;
                 /** @description True: also permanently revoke every record YOUR unit shared with the other unit (outgoing only). Records the other unit shared with you are never touched here; only their owner can revoke them. False (default): leave shared copies in place. Works with either mode. */

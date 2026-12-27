@@ -25,6 +25,7 @@ from app.deps import (
     get_redis,
     require_family_access,
     require_family_member,
+    require_locked_family_member,
     resolve_member_selector,
 )
 from app.models.audit import ActorType, AuditAction
@@ -179,7 +180,7 @@ async def create_checkin(
     family_id: uuid.UUID,
     req: DailyCheckinCreate,
     request: Request,
-    current: CurrentUser = Depends(require_family_member),
+    current: CurrentUser = Depends(require_locked_family_member),
     idempotency_key: str | None = Header(
         default=None,
         alias="Idempotency-Key",
@@ -191,15 +192,19 @@ async def create_checkin(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> DailyCheckinOut | JSONResponse:
-    await _member_in_family(session, family_id, req.member_id)
     # `log_checkin` is a per-(person, day) UPSERT, so replaying the same body is already
     # a no-op — the receipt is still recorded so a LATE replay
     # never re-applies a stale queued body over an edit made on another device meanwhile.
     reservation = await reserve_idempotent(
-        session, request, current.user.id, queue_endpoint("daily_checkin", family_id)
+        session,
+        request,
+        current.user.id,
+        queue_endpoint("daily_checkin", family_id),
+        subject={DailyCheckin.member_id: req.member_id},
     )
     if isinstance(reservation, JSONResponse):
         return reservation
+    await _member_in_family(session, family_id, req.member_id)
     entry = await log_checkin(
         session,
         family_id=family_id,
@@ -288,7 +293,7 @@ async def create_stand_test_endpoint(
     family_id: uuid.UUID,
     req: StandTestCreate,
     request: Request,
-    current: CurrentUser = Depends(require_family_member),
+    current: CurrentUser = Depends(require_locked_family_member),
     idempotency_key: str | None = Header(
         default=None,
         alias="Idempotency-Key",
@@ -300,6 +305,15 @@ async def create_stand_test_endpoint(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> StandTestOut | JSONResponse:
+    reservation = await reserve_idempotent(
+        session,
+        request,
+        current.user.id,
+        queue_endpoint("stand_test", family_id),
+        subject={StandTest.member_id: req.member_id},
+    )
+    if isinstance(reservation, JSONResponse):
+        return reservation
     await _member_in_family(session, family_id, req.member_id)
     payload = {
         "supine_hr": req.supine_hr,
@@ -309,11 +323,6 @@ async def create_stand_test_endpoint(
         "fluids": req.fluids,
         "notes": req.notes,
     }
-    reservation = await reserve_idempotent(
-        session, request, current.user.id, queue_endpoint("stand_test", family_id)
-    )
-    if isinstance(reservation, JSONResponse):
-        return reservation
     test = await create_stand_test(
         session,
         family_id=family_id,

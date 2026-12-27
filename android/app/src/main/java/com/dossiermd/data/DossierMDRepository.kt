@@ -135,6 +135,9 @@ data class HealthSyncResult(
     val sleepFound: Boolean = false,
     val workoutsFailed: Int = 0,
     val skippedCloud: Int = 0,
+    /** Readings the server already holds, left out because the upload carried no family keys to
+     *  replace them with. Not in [submitted]. */
+    val skippedStored: Int = 0,
     /** Readings left on the phone because replacing them needs the family's keys and this device
      *  holds none right now ([needsVaultKeysToReplace]). Not offered, so not in [submitted]; they
      *  hold the cursor, and the next sync that has the keys sends them. */
@@ -2641,6 +2644,9 @@ class DossierMDRepository(
                         it.willReplay && it.familyId == familyId && !com.dossiermd.data.offline.replayIndependent(it, entry)
                     }) return@launch
                     if (!prepareQueuedSend() || !current()) return@launch
+                    // A widget or notification tap can start the process, before any session read has
+                    // brought the family's keys back. TWIN: iOS sendCaptured.
+                    if (headless) restoreBackgroundKeys()
                     val captured = try { queue.prepareForSend(idempotencyKey, queue.retryClock.wallMs()) }
                         catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                         catch (_: Exception) { return@launch } ?: return@launch
@@ -2662,6 +2668,12 @@ class DossierMDRepository(
                             val status = http.code()
                             // Peek: the live editor still needs the same response body.
                             val refusalBody = http.response()?.errorBody()?.source()?.peek()?.readUtf8()
+                            // The family's keys are not on hand: no verdict on this entry. It stays
+                            // queued, and the replay that follows the unlock sends it, as in the drain.
+                            if (com.dossiermd.data.offline.replayAwaitsVaultKeys(status, refusalBody)) {
+                                noteReplayAwaitsVaultKeys()
+                                return@launch
+                            }
                             refusal = error
                             // The queue parks the refusal in memory even if sealing fails. Retry
                             // publication once; a persistent storage error must not escape this sender.
@@ -3299,6 +3311,7 @@ class DossierMDRepository(
         var accepted = 0
         var skippedCloud = 0
         var readingsSkippedCloud = 0
+        var skippedStored = 0
         var heldForKeys = 0
         var found = 0
         // `rawApi`, like every background uploader here: `repo.api`'s known-offline
@@ -3313,6 +3326,7 @@ class DossierMDRepository(
                 )
                 accepted += receipt.measurements.size
                 readingsSkippedCloud += receipt.skipped_cloud
+                skippedStored += receipt.skipped_stored
             } catch (e: retrofit2.HttpException) {
                 // Defence in depth: the server no longer 404s a batch over a deleted source
                 // (app/api/measurement.py batch_log_measurements treats an unknown-but-not-
@@ -3592,12 +3606,13 @@ class DossierMDRepository(
         return HealthSyncResult(
             count = accepted,
             incremental = incremental,
-            submitted = found - readingsSkippedCloud - heldForKeys,
+            submitted = found - readingsSkippedCloud - skippedStored - heldForKeys,
             sleepImported = sleepImported,
             sleepFailed = sleepFailed,
             sleepFound = sessions.isNotEmpty(),
             workoutsFailed = workoutsFailed,
             skippedCloud = skippedCloud + readingsSkippedCloud,
+            skippedStored = skippedStored,
             heldForKeys = heldForKeys,
         )
     }

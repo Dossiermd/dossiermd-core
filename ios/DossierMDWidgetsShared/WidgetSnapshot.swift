@@ -154,7 +154,7 @@ public struct VitalSnap: Codable, Equatable {
 }
 
 /// For the widgets, where every character counts. TWIN: Android ui/PrivateOmitted.kt
-/// `PRIVATE_OMITTED_SHORT`, web lib/privateOmitted.ts.
+/// `PRIVATE_OMITTED_SHORT`.
 public let PRIVATE_OMITTED_SHORT = "Private entries left out."
 
 /// Everything the widgets render.
@@ -224,6 +224,8 @@ public struct WidgetSnapshot: Codable, Equatable {
     /// iOS draws no measurements list at all.
     public var latestReadingAt: Int64?
     public var latestReadingMetric: String?
+    /// [latestReadingAt] as a time of day in the account's zone and format, for [staleReadingNote].
+    public var latestReadingTime: String?
     /// The zone the day's figures were built in, as an IANA id — so every reader ends "today" at
     /// the midnight the figures were computed against, including the extension, which cannot read
     /// the account zone. nil in a snapshot cached before it existed; the reader's zone then stands in.
@@ -310,7 +312,7 @@ public struct WearDeadlines: Equatable {
 ///  - **A figure with no stamp has no deadline.** A snapshot cached by a build that predates the
 ///    stamps, or a read that failed, vouches for nothing.
 public func wearDeadlines(_ snapshot: WidgetSnapshot, zone: TimeZone) -> WearDeadlines {
-    let built = snapshot.zone.flatMap { $0.isEmpty ? nil : TimeZone(identifier: $0) } ?? zone
+    let built = builtZone(snapshot, zone)
     let endOfBuildDay = endOfDay(snapshot.syncedAt, built)
     let latestReading: Int64?
     if let at = snapshot.latestReadingAt, at > 0 {
@@ -325,6 +327,11 @@ public func wearDeadlines(_ snapshot: WidgetSnapshot, zone: TimeZone) -> WearDea
         water: endOfDay(snapshot.readingsSyncedAt, built),
         latestReading: latestReading
     )
+}
+
+/// The zone [snapshot]'s day was built in, or [zone] when it names none.
+private func builtZone(_ snapshot: WidgetSnapshot, _ zone: TimeZone) -> TimeZone {
+    snapshot.zone.flatMap { $0.isEmpty ? nil : TimeZone(identifier: $0) } ?? zone
 }
 
 /// The midnight that ends the day [stampMs] fell on in [zone], or nil for an unknown stamp.
@@ -365,6 +372,30 @@ public func latestReadingFresh(_ snapshot: WidgetSnapshot, nowMs: Int64, zone: T
     standsAt(wearDeadlines(snapshot, zone: zone).latestReading, nowMs)
 }
 
+/// What the Vitals widget says of a head reading whose day has passed. Twin: Kotlin `NO_RECENT_READING`.
+public let NO_RECENT_READING = "No recent reading"
+
+/// What the home-screen Vitals widget says beside its head figure when that figure may no longer
+/// stand as the current reading, or nil when it may: when it was taken if that was today, else
+/// [NO_RECENT_READING]. The head figure is always the snapshot's latest reading here.
+/// Twin: Kotlin `staleReadingNote`.
+public func staleReadingNote(_ snapshot: WidgetSnapshot, nowMs: Int64, zone: TimeZone) -> String? {
+    if latestReadingFresh(snapshot, nowMs: nowMs, zone: zone) { return nil }
+    guard let at = snapshot.latestReadingAt, let time = snapshot.latestReadingTime else { return NO_RECENT_READING }
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = builtZone(snapshot, zone)
+    let sameDay = calendar.isDate(Date(timeIntervalSince1970: Double(at) / 1000),
+                                  inSameDayAs: Date(timeIntervalSince1970: Double(nowMs) / 1000))
+    return sameDay ? "at \(time)" : NO_RECENT_READING
+}
+
+/// Whether a widget is being drawn on a locked surface: the accessory families are the lock
+/// screen's and the watch's, and a home-screen family loses its background in StandBy and on the
+/// iPad Lock Screen. A tinted Home Screen may take the background away too, but draws accented.
+public func widgetOnLockScreen(accessory: Bool, showsBackground: Bool, accented: Bool) -> Bool {
+    accessory || (!showsBackground && !accented)
+}
+
 /// The next instant after [nowMs] at which [widgetFreshness] changes, or nil when nothing the
 /// home-screen widgets show will go stale by time alone. Twin: Kotlin `nextWidgetDeadline`.
 public func nextWidgetDeadline(_ snapshot: WidgetSnapshot, nowMs: Int64, zone: TimeZone) -> Int64? {
@@ -382,7 +413,9 @@ public func nextWidgetDeadline(_ snapshot: WidgetSnapshot, nowMs: Int64, zone: T
 /// offline phone never does.
 public func widgetTimelineDeadlines(_ snapshot: WidgetSnapshot, nowMs: Int64, zone: TimeZone) -> [Int64] {
     let deadlines = wearDeadlines(snapshot, zone: zone)
-    return Array(Set([deadlines.doses, deadlines.water, deadlines.latestReading,
+    // [staleReadingNote] names a glucose's time only until the day it was taken ends.
+    let latestDayEnd = endOfDay(snapshot.latestReadingAt, builtZone(snapshot, zone))
+    return Array(Set([deadlines.doses, deadlines.water, deadlines.latestReading, latestDayEnd,
                       snapshot.lockArmed == true ? snapshot.lockDueAtMs : nil,
                       snapshot.lockArmed == true ? snapshot.lockDeadline?.wallDueAtMs : nil,
                       snapshot.lockArmed == true ? snapshot.foregroundLease?.wallDueAtMs : nil]
@@ -406,21 +439,28 @@ public extension WidgetSnapshot {
         readingsSyncedAt = other.readingsSyncedAt
         latestReadingAt = other.latestReadingAt
         latestReadingMetric = other.latestReadingMetric
+        latestReadingTime = other.latestReadingTime
     }
 
-    /// Extensions cannot read a live token. An armed persisted session requires clock/boot proof.
-    /// Android can trust a live in-process token without a record (widget/WidgetData.kt).
-    func mode(at nowMs: Int64, clock: LockClock = .now()) -> WidgetMode {
+    /// Whether the app lock is shut, as far as the extension can tell. It cannot read a live token,
+    /// so an armed persisted session requires clock/boot proof. Android can trust a live in-process
+    /// token without a record (widget/WidgetData.kt).
+    func isLockShut(at nowMs: Int64, clock: LockClock = .now()) -> Bool {
         let record = lockDeadline ?? foregroundLease
-        if (lockArmed ?? true) && record == nil { return .LOCKED }
-        return widgetMode(lockArmed: lockArmed ?? true, hasSession: hasSession ?? false,
-                          onKeyguard: false, lockScreenDetail: true,
-                          lockDueAtMs: lockDueAtMs ?? record?.wallDueAtMs, nowMs: nowMs,
-                          lockDeadline: record, clock: clock)
+        if (lockArmed ?? true) && record == nil { return true }
+        return appLockShut(lockArmed: lockArmed ?? true, hasSession: hasSession ?? false,
+                           lockDueAtMs: lockDueAtMs ?? record?.wallDueAtMs, nowMs: nowMs,
+                           lockDeadline: record, clock: clock)
+    }
+
+    /// The home screen keeps the last values while the app lock is shut; the lock screen and the
+    /// watch hide them. Until the app has published a lock policy, nothing is shown anywhere.
+    func mode(at nowMs: Int64, onLockScreen: Bool, clock: LockClock = .now()) -> WidgetMode {
+        lockArmed == nil || (onLockScreen && isLockShut(at: nowMs, clock: clock)) ? .LOCKED : .FULL
     }
 
     func canWrite(at nowMs: Int64, clock: LockClock = .now()) -> Bool {
-        hasSession == true && mode(at: nowMs, clock: clock) != .LOCKED
+        hasSession == true && !isLockShut(at: nowMs, clock: clock)
     }
 
     /// The app holds the live token; Instant's extension lease must not disable in-app work.
@@ -454,7 +494,8 @@ public extension WidgetSnapshot {
 }
 
 /// App-side twin: android/app/…/widget/WidgetData.kt. A live token permits foreground work
-/// without a deadline. iOS extension callers must use WidgetSnapshot.mode/canWrite for lease proof.
+/// without a deadline. iOS extension callers must use WidgetSnapshot.mode/isLockShut/canWrite for
+/// lease proof.
 public enum WidgetMode { case LOCKED, REDACTED, FULL }
 
 public func appLockDueAt(backgroundedAtMs: Int64, timeoutMinutes: Int) -> Int64 {
@@ -466,18 +507,27 @@ public func widgetMode(
     lockDueAtMs: Int64? = nil, nowMs: Int64 = widgetEpochMs(Date()),
     lockDeadline: AppLockDeadline? = nil, clock: LockClock? = nil
 ) -> WidgetMode {
-    if lockArmed && (!hasSession || lockDueAtMs.map { nowMs >= $0 } == true ||
-        lockDeadline.map { deadline in clock.map { deadline.isDue($0) } ?? true } == true) { return .LOCKED }
+    if onKeyguard && appLockShut(lockArmed: lockArmed, hasSession: hasSession, lockDueAtMs: lockDueAtMs,
+                                 nowMs: nowMs, lockDeadline: lockDeadline, clock: clock) { return .LOCKED }
     if onKeyguard && !lockScreenDetail { return .REDACTED }
     return .FULL
+}
+
+/// An app lock is armed and nobody has unlocked since it fell due. Twin: Kotlin `appLockShut`.
+public func appLockShut(
+    lockArmed: Bool, hasSession: Bool, lockDueAtMs: Int64? = nil, nowMs: Int64 = widgetEpochMs(Date()),
+    lockDeadline: AppLockDeadline? = nil, clock: LockClock? = nil
+) -> Bool {
+    lockArmed && (!hasSession || lockDueAtMs.map { nowMs >= $0 } == true ||
+        lockDeadline.map { deadline in clock.map { deadline.isDue($0) } ?? true } == true)
 }
 
 public func canWriteFromWidget(
     lockArmed: Bool, hasSession: Bool, lockDueAtMs: Int64? = nil, nowMs: Int64 = widgetEpochMs(Date()),
     lockDeadline: AppLockDeadline? = nil, clock: LockClock? = nil
 ) -> Bool {
-    hasSession && widgetMode(lockArmed: lockArmed, hasSession: hasSession, onKeyguard: false,
-                             lockScreenDetail: true, lockDueAtMs: lockDueAtMs, nowMs: nowMs, lockDeadline: lockDeadline, clock: clock) != .LOCKED
+    hasSession && !appLockShut(lockArmed: lockArmed, hasSession: hasSession, lockDueAtMs: lockDueAtMs,
+                               nowMs: nowMs, lockDeadline: lockDeadline, clock: clock)
 }
 
 /// Atomic, backup-excluded App Group content, fenced by the persisted session generation.

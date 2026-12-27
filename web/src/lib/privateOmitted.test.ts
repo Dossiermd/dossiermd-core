@@ -5,6 +5,7 @@ import { BROWSER_BOUNDARY_EVENT } from "./browserSession";
 import {
   clearPrivateOmitted,
   hasPrivateOmitted,
+  notePrivateLeftOut,
   notePrivateOmitted,
   omittedRead,
   pageLeftPrivateOut,
@@ -55,6 +56,18 @@ describe("reads that left private entries out", () => {
     expect(pageLeftPrivateOut(id, "records", 200)).toBe(true);
     expect(pageLeftPrivateOut(id, "records", 0)).toBe(false);
     expect(pageLeftPrivateOut(id, "documents", 200)).toBe(false);
+  });
+
+  it("keeps the note with the rows it is about, whoever else is read", async () => {
+    const read = (who: string, omitted: boolean) => notePrivateLeftOut("records", ana, async () => {
+      notePrivateOmitted(`${family}/records?member_id=${who}`, omitted);
+      return [1];
+    });
+    const short = await read(ana, true);
+    clearPrivateOmitted("11111111-2222-3333-4444-555555555555");
+    expect(short).toEqual({ rows: [1], privateLeftOut: true });
+    expect((await read(ben, true)).privateLeftOut).toBe(false);
+    expect((await read(ana, false)).privateLeftOut).toBe(false);
   });
 
   it("keeps one condition page apart from another", () => {

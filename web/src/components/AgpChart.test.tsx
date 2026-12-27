@@ -2,6 +2,7 @@ import { summaryCase } from "@/test/measurementSummaryFixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { AgpChart, agpRunPoints } from "./AgpChart";
+import { AGP_NOT_ENOUGH } from "@/lib/agp";
 import type { AgpSlot } from "@/lib/types";
 
 import { clearUserFormatPreferences, setUserFormatPreferences } from "@/lib/utils";
@@ -24,9 +25,10 @@ afterEach(() => { cleanup(); clearUserFormatPreferences(); vi.useRealTimers(); }
 function slot(n: number, p50: number, spread = 1): AgpSlot {
   return {
     slot: n,
-    from_minute: n * 60,
-    to_minute: (n + 1) * 60,
+    from_minute: n * 30,
+    to_minute: (n + 1) * 30,
     n: 12,
+    days_observed: 12,
     p5: p50 - spread * 2,
     p25: p50 - spread,
     p50,
@@ -35,11 +37,15 @@ function slot(n: number, p50: number, spread = 1): AgpSlot {
   };
 }
 
+/** Half-hour slots from `from` to `to`, inclusive. */
+const slots = (from: number, to: number, p50 = 6) =>
+  Array.from({ length: to - from + 1 }, (_, i) => slot(from + i, p50));
+
 describe("AgpChart", () => {
   it("breaks the envelope across missing slots rather than spanning them", () => {
-    // Readings only between 01:00–03:00 and 14:00–15:00. A single ribbon across the eleven
-    // unmeasured hours would assert a glucose range nobody recorded.
-    const profile = [1, 2, 3, 14, 15].map((h) => slot(h, 6));
+    // Nothing between 06:00 and 14:00. A single ribbon across the eight unmeasured hours would
+    // assert a glucose range nobody recorded.
+    const profile = [...slots(0, 11), ...slots(28, 43)];
     const { container } = render(<AgpChart profile={profile} unit="mmol/L" />);
 
     // One <g> per contiguous run, each carrying its 5–95 band, 25–75 band and median line.
@@ -48,16 +54,23 @@ describe("AgpChart", () => {
     groups.forEach((g) => expect(g.querySelectorAll("path")).toHaveLength(3));
   });
 
+  it("draws a slot with too few readings or days as a gap", () => {
+    const thin = [{ n: 2 }, { days_observed: 2 }].map((few) =>
+      slots(0, 47).map((p) => (p.slot === 20 ? { ...p, ...few } : p)));
+    for (const profile of thin) {
+      const { container, unmount } = render(<AgpChart profile={profile} unit="mmol/L" />);
+      expect(container.querySelectorAll("svg > g")).toHaveLength(2);
+      unmount();
+    }
+    expect(AGP_NOT_ENOUGH).toContain("Your recorded readings are shown in the chart above.");
+  });
+
   it("exposes the pattern as text, not only as a picture", () => {
     // The binding a11y convention: an SVG data chart carries role="img" + an aria-label that
     // says what it shows. A screen-reader user must be able to learn "mornings run high"
     // without seeing the envelope.
-    const profile = [
-      slot(3, 5.2),
-      slot(4, 5.4),
-      slot(8, 11.6), // the post-breakfast peak
-      slot(9, 9.1),
-    ];
+    const profile = slots(0, 30, 5.2);
+    profile[16] = slot(16, 11.6); // the post-breakfast peak
     render(<AgpChart profile={profile} unit="mmol/L" />);
 
     const chart = screen.getByRole("img");
@@ -67,29 +80,32 @@ describe("AgpChart", () => {
   });
 
   it("says so plainly when there is not enough of a day to overlay", () => {
-    // One slot is a reading, not a pattern. Drawing a one-point "envelope" would imply a
-    // daily shape from a single time of day.
-    render(<AgpChart profile={[slot(9, 6)]} unit="mmol/L" />);
-    expect(screen.queryByRole("img")).toBeNull();
-    expect(screen.getByText(/not enough readings across the day/i)).toBeTruthy();
+    // Two isolated finger-sticks used to draw two "envelopes". They are readings, not a pattern.
+    for (const profile of [[slot(18, 6)], [slot(13, 5), slot(41, 7)], []]) {
+      const { unmount } = render(<AgpChart profile={profile} unit="mmol/L" />);
+      expect(screen.queryByRole("img")).toBeNull();
+      expect(screen.getByText(AGP_NOT_ENOUGH)).toBeTruthy();
+      unmount();
+    }
   });
 
   it("draws a slot with no neighbours across its own width", () => {
-    // Finger-sticks at fixed times fill slots that never touch: one point per run paints nothing.
-    const { container } = render(<AgpChart profile={[slot(6, 5), slot(20, 7)]} unit="mmol/L" />);
-    const medians = [...container.querySelectorAll("path.stroke-primary")].map((p) => p.getAttribute("d") ?? "");
+    // A slot between two gaps is one point, and one point per run paints nothing.
+    const profile = [...slots(0, 23), slot(26, 5), slot(40, 7)];
+    const { container } = render(<AgpChart profile={profile} unit="mmol/L" />);
+    const medians = [...container.querySelectorAll("path.stroke-primary")].map((p) => p.getAttribute("d") ?? "").slice(1);
     expect(medians).toHaveLength(2);
     for (const d of medians) {
       const [from, to] = d.replace("M ", "").split(" L ").map((point) => Number(point.split(" ")[0]));
       expect(to).toBeGreaterThan(from);
     }
-    expect(agpRunPoints([slot(6, 5)]).map((p) => p.minute)).toEqual([360, 420]);
-    expect(agpRunPoints([slot(6, 5), slot(7, 5)]).map((p) => p.minute)).toEqual([390, 450]);
+    expect(agpRunPoints([slot(12, 5)]).map((p) => p.minute)).toEqual([360, 390]);
+    expect(agpRunPoints([slot(12, 5), slot(13, 5)]).map((p) => p.minute)).toEqual([375, 405]);
   });
 
   it("labels both axes", () => {
     // Binding chart convention (root CLAUDE.md): a chart with no axis labels is a bug.
-    const profile = [6, 7, 8].map((h) => slot(h, 6));
+    const profile = slots(12, 40);
     render(<AgpChart profile={profile} unit="mmol/L" />);
     expect(screen.getByText("Time of day")).toBeTruthy();
     expect(screen.getByText("Glucose (mmol/L)")).toBeTruthy();
@@ -98,27 +114,27 @@ describe("AgpChart", () => {
   it.each([["mg/dL", "Glucose (mg/dL)"], [null, "Glucose"], ["  ", "Glucose"]])(
     "titles the value axis for %s",
     (unit, title) => {
-      render(<AgpChart profile={[6, 7, 8].map((h) => slot(h, 6))} unit={unit} />);
+      render(<AgpChart profile={slots(12, 40)} unit={unit} />);
       expect(screen.getByText("Time of day")).toBeTruthy();
       expect(screen.getByText(title)).toBeTruthy();
       expect(screen.getByRole("img").getAttribute("aria-label")).toContain("overlaid on one 24-hour clock");
     },
   );
 
-  it("draws the server profile of the complete case, two runs across a missing slot", () => {
+  it("draws no pattern from the complete case, five readings on one morning", () => {
     const complete = summaryCase("complete");
-    const { container } = render(<AgpChart profile={(complete.profile ?? []).filter((p) => p.slot !== 19)} unit="mmol/L" low={3.9} high={10} />);
-    // One median path per consecutive run: slots 18 and 20 are never bridged.
-    expect(container.querySelectorAll("path.stroke-primary")).toHaveLength(2);
+    render(<AgpChart profile={complete.profile ?? []} unit="mmol/L" low={3.9} high={10} />);
+    expect(screen.getByText(AGP_NOT_ENOUGH)).toBeTruthy();
     expect((complete.profile ?? []).map((p) => [p.slot, p.n, p.p50])).toEqual([[18, 2, 4.45], [19, 2, 8.5], [20, 1, 12]]);
   });
 });
 
 
 it("updates AGP ticks and accessible peak clocks without changing the 0–24 domain", () => {
-  const profile = [slot(3, 5.2), slot(8, 11.6)];
+  const profile = slots(0, 30, 5.2);
+  profile[16] = slot(16, 11.6);
   // The peak starts at a non-hour slot boundary: preserve its actual wall-clock minutes.
-  profile[1].from_minute = 8 * 60 + 5;
+  profile[16].from_minute = 8 * 60 + 5;
   const { container } = render(<AgpChart profile={profile} unit="mmol/L" />);
   const ticks = () => [...container.querySelectorAll("svg > text")].slice(3, 8);
   expect(ticks().map((node) => node.textContent)).toEqual(["00:00", "06:00", "12:00", "18:00", "00:00"]);

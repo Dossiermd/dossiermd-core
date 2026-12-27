@@ -7,13 +7,16 @@ import { GeneratedAvatar } from "@/components/GeneratedAvatar";
 import { PageHeader } from "@/components/PageHeader";
 import { WriteGate } from "@/components/WriteGate";
 import { RecordDialog, useRecordDialog } from "@/components/RecordDialog";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { BlurredPreview, LoadingScreen, PageSkeleton } from "@/components/ui/feedback";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { DividedList, SectionCard } from "@/components/ui/section";
-import { api } from "@/lib/api";
+import { Switch } from "@/components/ui/switch";
+import { api, type ApiError } from "@/lib/api";
+import { EMERGENCY_CONTACT_NEEDS, emergencyContactChange, isEmergencyContact } from "@/lib/emergencyCard";
 import { historyWindow } from "@/lib/historyPage";
 import { HistoryContinuation } from "@/components/HistoryContinuation";
 import type { Schemas } from "@/lib/schema";
@@ -110,7 +113,10 @@ export function CareTeamPage() {
                   <div key={p.id} className="flex items-start gap-3 py-3">
                     <GeneratedAvatar name={p.name} provider className="size-9 text-xs" decorative />
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold text-ink-1">{p.name}</p>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <p className="text-sm font-semibold text-ink-1">{p.name}</p>
+                        {isEmergencyContact(p) && <Badge>Emergency contact</Badge>}
+                      </div>
                       <div className="mt-0.5 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground">
                         {p.phone && (
                           <a
@@ -137,6 +143,7 @@ export function CareTeamPage() {
                       {p.member_id && memberName(p.member_id) && (
                         <p className="mt-0.5 text-xs text-muted-foreground">
                           For {memberName(p.member_id)}
+                          {isEmergencyContact(p) && p.contact_relationship && ` · ${p.contact_relationship}`}
                         </p>
                       )}
                       {(p.record_ids ?? []).some((rid) => conditionTitle(rid)) && (
@@ -213,8 +220,14 @@ function providerFields(p?: Provider) {
     notes: p?.notes ?? "",
     memberId: p?.member_id ?? "",
     recordIds: p?.record_ids ?? [],
+    emergency: isEmergencyContact(p),
+    relationship: p?.contact_relationship ?? "",
   };
 }
+
+const explainRefusal = (error: ApiError) =>
+  (error.detail as { code?: unknown } | null | undefined)?.code === "invalid_emergency_contact"
+    ? EMERGENCY_CONTACT_NEEDS : null;
 
 function ProviderDialog({
   familyId,
@@ -254,7 +267,9 @@ function ProviderDialog({
       updated: "Provider updated",
       updateFailed: "Could not save this provider. Your details are still here.",
     },
+    explainRefusal,
   });
+  const contactReady = !f.emergency || (f.memberId !== "" && f.phone.trim() !== "" && f.name.trim() !== "");
   const submit = () => {
     const text = (s: string) => s.trim() || (existing ? "" : null);
     dialog.save({
@@ -266,6 +281,7 @@ function ProviderDialog({
       address: text(f.address),
       notes: text(f.notes),
       record_ids: f.recordIds,
+      ...emergencyContactChange(existing, f.emergency, f.relationship),
     });
   };
 
@@ -278,8 +294,8 @@ function ProviderDialog({
         </Button>
       }
       title={existing ? "Edit provider" : "Add a provider"}
-      description="A doctor, clinic or pharmacy. Your medical data is encrypted with a key unique to your family."
-      valid={f.name.trim() !== ""}
+      description="A doctor, clinic or pharmacy, or someone to call in an emergency. Your medical data is encrypted with a key unique to your family."
+      valid={f.name.trim() !== "" && contactReady}
       submitLabel={existing ? "Save changes" : "Add provider"}
       onSubmit={submit}
     >
@@ -292,6 +308,34 @@ function ProviderDialog({
           placeholder="e.g. Dr Elena Marsh, Greenway Pharmacy"
         />
       </Field>
+      <div className="space-y-3 rounded-md border border-border p-3">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <label htmlFor="cp-emergency" className="text-sm font-medium">Emergency contact</label>
+            <p id="cp-emergency-hint" className="text-xs text-muted-foreground">
+              Show their name and phone number on the person&apos;s emergency card.
+            </p>
+          </div>
+          <Switch
+            id="cp-emergency"
+            aria-describedby="cp-emergency-hint"
+            checked={f.emergency}
+            onCheckedChange={(emergency) => set({ emergency })}
+          />
+        </div>
+        {f.emergency && (
+          <Field label="Relationship" htmlFor="cp-relationship" hint="Optional.">
+            <Input
+              id="cp-relationship"
+              maxLength={100}
+              value={f.relationship}
+              onChange={(e) => set({ relationship: e.target.value })}
+              placeholder="e.g. Sister, neighbour"
+            />
+          </Field>
+        )}
+        <p role="status" className="text-sm text-ochre empty:hidden">{contactReady ? "" : EMERGENCY_CONTACT_NEEDS}</p>
+      </div>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Specialty" htmlFor="cp-specialty" hint="Optional.">
           <Input
@@ -301,9 +345,10 @@ function ProviderDialog({
             placeholder="e.g. General practice"
           />
         </Field>
-        <Field label="Mainly for" htmlFor="cp-member" hint="Optional.">
+        <Field label="Mainly for" htmlFor="cp-member" hint={f.emergency ? "The person this contact is for." : "Optional."}>
           <Select
             id="cp-member"
+            required={f.emergency}
             value={f.memberId}
             onChange={(e) => set({ memberId: e.target.value })}
           >
@@ -317,10 +362,11 @@ function ProviderDialog({
         </Field>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Phone" htmlFor="cp-phone" hint="Optional.">
+        <Field label="Phone" htmlFor="cp-phone" hint={f.emergency ? "The number to call." : "Optional."}>
           <Input
             id="cp-phone"
             type="tel"
+            required={f.emergency}
             value={f.phone}
             onChange={(e) => set({ phone: e.target.value })}
           />

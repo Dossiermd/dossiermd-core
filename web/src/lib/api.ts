@@ -757,7 +757,8 @@ interface RequestOptions {
   _grantIncludePrivate?: boolean;
   /** Internal grant flag: attach the ingest seed (`flags & 0x02`); set only by the server's 428. */
   _grantIncludeBlindSeeds?: boolean;
-  /** Optional explicit family UUID override for sealing `X-Vault-Grant` on non-`/families/` routes. */
+  /** The family whose keys the request needs, where its path names none: a new API key or AI
+   *  assistant connection wraps them. TWIN: Android `NamesFamily` ↔ iOS `keysOf`. */
   familyIdOverride?: string;
 }
 
@@ -1993,7 +1994,7 @@ export const api = {
   listApiTokens: () => request<Schemas["ApiTokenOut"][]>("/me/api-tokens"),
   // The response's `token` field is present ONLY here — shown once, never again.
   createApiToken: (body: Schemas["ApiTokenCreate"]) =>
-    requestWithin<Schemas["ApiTokenOut"]>("/me/api-tokens", { method: "POST", body }, FORM_WRITE_TIMEOUT_MS),
+    requestWithin<Schemas["ApiTokenOut"]>("/me/api-tokens", { method: "POST", body, familyIdOverride: body.family_id ?? undefined }, FORM_WRITE_TIMEOUT_MS),
   revokeApiToken: (id: string) => request<void>(`/me/api-tokens/${seg(id)}`, { method: "DELETE" }),
   apiTokenUsage: (id: string, days = 30) =>
     request<Schemas["ApiUsageOut"]>(`/me/api-tokens/${seg(id)}/usage?days=${days}`),
@@ -2002,14 +2003,14 @@ export const api = {
   mcpOverview: () => request<Schemas["McpOverviewOut"]>("/me/mcp"),
   // An outward share: callers wrap it in withSharingAuth. The raw `token` is returned only here.
   createMcpToken: (body: Schemas["McpTokenCreate"], opts?: CreateOptions) =>
-    requestWithin<Schemas["McpTokenCreatedOut"]>("/me/mcp/tokens", { method: "POST", body, headers: idempotencyHeader(opts) }, FORM_WRITE_TIMEOUT_MS),
+    requestWithin<Schemas["McpTokenCreatedOut"]>("/me/mcp/tokens", { method: "POST", body, headers: idempotencyHeader(opts), familyIdOverride: body.family_id }, FORM_WRITE_TIMEOUT_MS),
   revokeMcpGrant: (id: string) =>
     requestWithin<void>(`/me/mcp/grants/${seg(id)}`, { method: "DELETE" }, FORM_WRITE_TIMEOUT_MS),
   mcpAuthorizeRequest: (handle: string) =>
     request<Schemas["McpAuthorizeRequestOut"]>(`/me/mcp/authorize/${seg(handle)}`),
   // Approving is an outward share (withSharingAuth); the request handle is single use.
   decideMcpAuthorization: (handle: string, body: Schemas["McpAuthorizeDecision"], opts?: CreateOptions) =>
-    requestWithin<Schemas["McpAuthorizeRedirectOut"]>(`/me/mcp/authorize/${seg(handle)}`, { method: "POST", body, headers: idempotencyHeader(opts) }, FORM_WRITE_TIMEOUT_MS),
+    requestWithin<Schemas["McpAuthorizeRedirectOut"]>(`/me/mcp/authorize/${seg(handle)}`, { method: "POST", body, headers: idempotencyHeader(opts), familyIdOverride: body.family_id }, FORM_WRITE_TIMEOUT_MS),
   // Denying shares nothing, so it needs no sharing proof (the server checks it on approve only).
   denyMcpAuthorization: (handle: string, familyId: string) =>
     requestWithin<Schemas["McpAuthorizeRedirectOut"]>(`/me/mcp/authorize/${seg(handle)}`, { method: "POST", body: { family_id: familyId, scope: "read", approve: false } }, FORM_WRITE_TIMEOUT_MS),
@@ -2732,8 +2733,8 @@ export const api = {
   batchMeasurements: async (familyId: string, body: Schemas["MeasurementBatch"]): Promise<Omit<Required<Schemas["MeasurementBatchOut"]>, "measurements"> & { measurements: Measurement[] }> => {
     const response=await request<Schemas["MeasurementBatchOut"] | Measurement[]>(`/families/${seg(familyId)}/measurements/batch?report_rejections=true`, {method:"POST",body});
     return Array.isArray(response)
-      ? {measurements:response,skipped_cloud:0,skipped_invalid:0,rejected:[]}
-      : {...response,skipped_cloud:response.skipped_cloud ?? 0,skipped_invalid:response.skipped_invalid ?? 0,rejected:response.rejected ?? []};
+      ? {measurements:response,skipped_cloud:0,skipped_invalid:0,skipped_stored:0,rejected:[]}
+      : {...response,skipped_cloud:response.skipped_cloud ?? 0,skipped_invalid:response.skipped_invalid ?? 0,skipped_stored:response.skipped_stored ?? 0,rejected:response.rejected ?? []};
   },
   getMeasurementBounds: () => request<MetricBounds[]>("/measurement-bounds"),
   /**
@@ -4250,6 +4251,8 @@ export const api = {
   rejectConnection: (connectionId: string) =>
     request<Connection>(`/connections/${seg(connectionId)}/reject`, { method: "POST" }),
   revokeConnection: (
+    /** The family whose page this is: its tree keeps the people and its shares are taken back. */
+    familyId: string,
     connectionId: string,
     /** The status on screen. If it changed meanwhile the server answers 409 and does nothing. */
     expected_status: "pending" | "accepted",
@@ -4257,7 +4260,7 @@ export const api = {
     revoke_shares = false,
   ) =>
     request<Schemas["ConnectionRevokeOut"]>(
-      `/connections/${seg(connectionId)}/revoke?expected_status=${expected_status}&mode=${mode}&revoke_shares=${revoke_shares}`,
+      `/connections/${seg(connectionId)}/revoke?family_id=${seg(familyId)}&expected_status=${expected_status}&mode=${mode}&revoke_shares=${revoke_shares}`,
       { method: "POST" },
     ),
 
@@ -4437,11 +4440,12 @@ export const api = {
   // client offers a "type instead" fallback rather than treating it as a hard error).
   // `hints` = the person's regimen names (≤600 chars) — biases the sidecar's Whisper toward
   // "levothyroxine". They go only where the audio goes (the in-deployment sidecar).
+  // The server reads the regimen to check them, so the request carries this family's keys.
   transcribeAudio: (familyId: string, blob: Blob, hints?: string) => {
     const form = new FormData();
     form.append("file", blob, "audio.webm");
     if (hints) form.append("hints", hints.slice(0, 600));
-    return request<Schemas["VoiceTranscribeOut"]>(`/voice/transcribe?family_id=${encodeURIComponent(familyId)}`, { method: "POST", body: form });
+    return request<Schemas["VoiceTranscribeOut"]>(`/voice/transcribe?family_id=${encodeURIComponent(familyId)}`, { method: "POST", body: form, familyIdOverride: familyId });
   },
   // Parse an utterance into a PROPOSED action (no write) — the client renders a confirm card.
   parseVoiceIntent: (familyId: string, body: Schemas["VoiceIntentRequest"]) =>

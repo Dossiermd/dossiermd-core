@@ -35,7 +35,9 @@ import java.util.Locale
 const val PRIVATE_OMITTED_HEADER = "X-Vault-Private-Omitted"
 const val PRIVATE_OMITTED_MESSAGE =
     "Private entries are left out, because this device doesn't have the key for them."
-/** For the widgets, where every character counts. TWIN: iOS WidgetSnapshot.swift, web `PRIVATE_OMITTED_SHORT`. */
+/** What an empty list says then: nothing found is no proof that there is nothing. */
+internal const val PRIVATE_NONE_SHOWN = "None shown. Private entries are left out."
+/** For the widgets, where every character counts. TWIN: iOS WidgetSnapshot.swift. */
 internal const val PRIVATE_OMITTED_SHORT = "Private entries left out."
 
 private const val LINKS = "document-links"
@@ -73,7 +75,7 @@ object PrivateOmitted {
     private var saved by mutableStateOf<Map<String, String>>(emptyMap())
     /** The family on screen. */
     private var family by mutableStateOf<String?>(null)
-    private val answers = mutableMapOf<String, Int>()
+    private val answers = mutableMapOf<OmittedRead, Int>()
 
     /** Remember what the latest answer to this read said. A condition page's tiles are one address
      *  for every page of a person, so they are kept by [hubId]. */
@@ -81,14 +83,19 @@ object PrivateOmitted {
     fun note(path: String, omitted: Boolean, hubId: String? = null) {
         val families = path.indexOf("/families/").takeIf { it >= 0 } ?: return
         val key = path.substring(families) + hubId?.let { "#$it" }.orEmpty()
-        if (omitted) omittedRead(key)?.let { answers.merge(it.resource, 1, Int::plus) }
+        if (omitted) omittedRead(key)?.let { answers.merge(it, 1, Int::plus) }
         if ((key in reads) != omitted) reads = if (omitted) reads + key else reads - key
     }
 
     /** How many answers so far left something out of [resource]: a rise across a fetch means that
      *  fetch did (or one beside it, which errs towards saying so). */
     @Synchronized
-    fun answers(resource: String): Int = answers[resource] ?: 0
+    fun answers(resource: String): Int = answers.entries.sumOf { if (it.key.resource == resource) it.value else 0 }
+
+    /** The same for the reads of one person, or with null of the whole family. */
+    @Synchronized
+    fun answers(resource: String, memberId: String?): Int =
+        answers[OmittedRead(resource, memberId?.lowercase(Locale.ROOT))] ?: 0
 
     /** Forget everything, or one family's reads once this phone holds its private key. The offline
      *  copies stay as they were saved, so what is known of them stays too. */

@@ -22,6 +22,7 @@ from app.deps import (
     get_redis,
     require_family_access,
     require_family_member,
+    require_locked_family_member,
 )
 from app.models.audit import ActorType, AuditAction
 from app.models.episode import Episode
@@ -138,7 +139,7 @@ async def create_episode(
     family_id: uuid.UUID,
     req: EpisodeCreate,
     request: Request,
-    current: CurrentUser = Depends(require_family_member),
+    current: CurrentUser = Depends(require_locked_family_member),
     idempotency_key: str | None = Header(
         default=None,
         alias="Idempotency-Key",
@@ -150,15 +151,19 @@ async def create_episode(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> EpisodeOut | JSONResponse:
-    await get_member(session, family_id, req.member_id)
-    if req.ended_at is not None and _aware(req.ended_at) < _aware(req.started_at):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "ended_at before started_at")
     # Offline-replay dedup: the receipt commits with the row.
     reservation = await reserve_idempotent(
-        session, request, current.user.id, queue_endpoint("episode", family_id)
+        session,
+        request,
+        current.user.id,
+        queue_endpoint("episode", family_id),
+        subject={Episode.member_id: req.member_id},
     )
     if isinstance(reservation, JSONResponse):
         return reservation
+    await get_member(session, family_id, req.member_id)
+    if req.ended_at is not None and _aware(req.ended_at) < _aware(req.started_at):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "ended_at before started_at")
     episode = await create_episode_row(
         session,
         family_id=family_id,

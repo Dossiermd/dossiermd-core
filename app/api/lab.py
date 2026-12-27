@@ -141,7 +141,12 @@ async def create_lab_panel(
     # created — every analyte decrypted and flagged like any read — instead of a second panel
     # that doubles every point on the analyte's trend chart.
     reservation = await reserve(
-        session, request, current.user.id, form_endpoint("lab_panel", family_id), resource=LabPanel
+        session,
+        request,
+        current.user.id,
+        form_endpoint("lab_panel", family_id),
+        resource=LabPanel,
+        subject={LabPanel.member_id: req.member_id},
     )
     if isinstance(reservation, Replayed):
         replayed = await session.get(LabPanel, reservation.resource_id)

@@ -11,8 +11,8 @@ import { useSyncExternalStore } from "react";
 export const PRIVATE_OMITTED_HEADER = "X-Vault-Private-Omitted";
 export const PRIVATE_OMITTED_MESSAGE =
   "Private entries are left out, because this device doesn't have the key for them.";
-/** For the scanned emergency summary (web only), where every character counts. */
-export const PRIVATE_OMITTED_SHORT = "Private entries left out.";
+/** What an empty list says then: nothing found is no proof that there is nothing. */
+export const PRIVATE_NONE_SHOWN = "None shown. Private entries are left out.";
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
@@ -47,6 +47,8 @@ export function omittedRead(path: string): OmittedRead | null {
 
 let reads: ReadonlyMap<string, OmittedRead> = new Map();
 const listeners = new Set<() => void>();
+const answers = new Map<string, number>();
+const answerKey = (resource: string, memberId: string | null) => `${resource}|${memberId?.toLowerCase() ?? ""}`;
 
 function publish(next: ReadonlyMap<string, OmittedRead>) {
   reads = next;
@@ -57,13 +59,38 @@ function publish(next: ReadonlyMap<string, OmittedRead>) {
  *  for every page of a person, so they are kept by page: resource `hub-data/<hub id>`. */
 export function notePrivateOmitted(path: string, omitted: boolean, hubId?: string): void {
   const key = hubId ? `${path}#${hubId}` : path;
-  if (reads.has(key) === omitted) return;
   const read = omittedRead(path);
   if (!read) return;
+  if (omitted) {
+    const count = answerKey(read.resource, read.memberId);
+    answers.set(count, (answers.get(count) ?? 0) + 1);
+  }
+  if (reads.has(key) === omitted) return;
   const next = new Map(reads);
   if (omitted) next.set(key, hubId ? { ...read, resource: `${read.resource}/${hubId}` } : read);
   else next.delete(key);
   publish(next);
+}
+
+/** How many answers so far left something out of this read of one person's `resource` (null: of the
+ *  whole family's). A rise across a fetch means that fetch did, or one beside it, which errs towards
+ *  saying so. */
+export const privateOmittedAnswers = (resource: string, memberId: string | null) =>
+  answers.get(answerKey(resource, memberId)) ?? 0;
+
+/** Rows with whether private entries are missing from them, for a page that must never show one
+ *  without the other: the note of a read ends when the key arrives, before the rows are read again. */
+export interface NotedRows<T> {
+  rows: T[];
+  privateLeftOut: boolean;
+}
+
+export async function notePrivateLeftOut<T>(
+  resource: string, memberId: string | null, read: () => Promise<T[]>,
+): Promise<NotedRows<T>> {
+  const before = privateOmittedAnswers(resource, memberId);
+  const rows = await read();
+  return { rows, privateLeftOut: privateOmittedAnswers(resource, memberId) !== before };
 }
 
 const isOf = (familyId: string, key: string) =>

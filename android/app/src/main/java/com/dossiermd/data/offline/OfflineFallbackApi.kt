@@ -59,6 +59,13 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 // A UTF-8 byte ceiling keeps whole-response snapshots bounded (canonical P6 constant name).
 internal const val HUB_DATA_VAULT_MAX_CHARS = 262_144
 
+/** The server's cap on one records request: the page size of a read that must have every record. */
+internal const val ALL_RECORDS_PAGE = 2_000
+
+/** A saved copy that can't prove it holds every record a read asked for. TWIN: iOS
+ *  `IncompleteSavedCopyError`. */
+class IncompleteSavedCopyException : IOException("The saved copy may be incomplete")
+
 /**
  * The read fallback: wraps the Retrofit [ApiService] so the vaulted
  * dataset GETs stay **network-first** while connected, switch to immediate vault reads once known
@@ -119,7 +126,13 @@ class OfflineFallbackApi(
             // AndroidKeyStore may process bulk GCM in slow secure-element chunks. Neither
             // disk/crypto nor JSON decoding may run on the caller's UI dispatcher.
             if (vault.activeScope() != scope) return@withContext null
-            val stored = vault.read(scope.first, familyId ?: scope.second, dataset)
+            val observation = currentCoroutineContext()[ReadObservation]
+            // The copy and its note are read as one: a sweep replaces them together (VaultSync.writeCopy).
+            val (saved, lacksPrivate) = synchronized(vault) {
+                vault.read(scope.first, familyId ?: scope.second, dataset) to
+                    (observation != null && VaultSync.copyLacksPrivate(vault, scope.first, familyId ?: scope.second, dataset))
+            }
+            val stored = saved
                 ?: if (vault.hasSnapshot(scope.first, familyId ?: scope.second, dataset)) throw SavedCopyUnreadableException()
                 else return@withContext null
             val parsed = runCatching {
@@ -127,6 +140,7 @@ class OfflineFallbackApi(
                 else gson.fromJson<T>(if (dataset == VaultDatasets.SUPPLEMENT_INTAKES) intakeRowsJson(stored.first) else stored.first, type.type) ?: throw SavedCopyUnreadableException()
             }.getOrElse { throw SavedCopyUnreadableException() } ?: return@withContext null
             if (vault.activeScope() != scope) return@withContext null
+            if (lacksPrivate) observation?.recordPrivateLeftOut()
             Triple(filter(parsed), stored.second, stored.first)
         }
     }
@@ -191,6 +205,10 @@ class OfflineFallbackApi(
         if (!allowCached) throw failure
         val saved = try {
             cached(familyId, dataset, type, filter, decode)
+        } catch (incomplete: IncompleteSavedCopyException) {
+            // Known offline now, so a read that can use this copy gets it without waiting again.
+            OfflineState.markOffline(null)
+            throw incomplete
         } catch (unreadable: SavedCopyUnreadableException) {
             throw savedCopyFailure(failure, unreadable)
         } ?: throw failure
@@ -244,7 +262,14 @@ class OfflineFallbackApi(
         offset: Int?,
     ): List<RecordOut> = fallback(
         familyId, VaultDatasets.RECORDS, object : TypeToken<List<RecordOut>>() {},
-        filter = { list -> list.filter { memberId == null || it.member_id == memberId } },
+        filter = { list ->
+            // The copy was saved with one request, so at the server's cap it may have lost its oldest
+            // rows. A later page is never answered from it: that would splice old rows into live ones.
+            if ((offset ?: 0) > 0 || (limit == ALL_RECORDS_PAGE && list.size >= ALL_RECORDS_PAGE)) {
+                throw IncompleteSavedCopyException()
+            }
+            list.filter { memberId == null || it.member_id == memberId }
+        },
     ) { delegate.records(familyId, memberId, limit, offset) }
 
     override suspend fun supplements(

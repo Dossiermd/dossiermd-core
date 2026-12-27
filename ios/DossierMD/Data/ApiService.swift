@@ -226,7 +226,8 @@ class ApiService: @unchecked Sendable {
     /// "1", to the two measurement routes of `takesBackgroundWriteMarker`: the server takes a
     /// keyless write from a signed-in session only from a request that carries it (without it, and
     /// without keys, the answer is 428 `vault_locked`; a keyless `overwrite` of a custom series is
-    /// 428 even with it). `batch` / `batchDevice` always pass it.
+    /// 428 even with it). `batch` and `batchDevice` pass it, except for a `batchDevice` call with
+    /// `keyless: false` (those custom series).
     /// TWIN: Android Network.kt `BACKGROUND_WRITE_HEADER` (same name, value "1").
     static let backgroundWriteHeader = "X-DossierMD-Background-Write"
 
@@ -345,8 +346,10 @@ class ApiService: @unchecked Sendable {
     }
 
     /// Attaches the bearer and retries a 401 once through the owner-bound refresh flight.
+    /// `keysOf` names the family whose keys the request needs where its path names none: a new API
+    /// key or AI assistant connection wraps them. TWIN: Android `NamesFamily` ↔ web `familyIdOverride`.
     /// TWIN: Android AuthInterceptor + TokenAuthenticator in Network.kt.
-    private func execute(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    private func execute(_ req: URLRequest, keysOf familyId: String? = nil) async throws -> (Data, HTTPURLResponse) {
         try refuseWhileViewingOffline(req.url)
         var request = req
         let isBackgroundWrite = request.value(forHTTPHeaderField: Self.backgroundWriteHeader) != nil ||
@@ -393,7 +396,8 @@ class ApiService: @unchecked Sendable {
                    rawPath: rawPath,
                    method: request.httpMethod ?? "GET",
                    bearerToken: access,
-                   baseURL: reqOriginUrl
+                   baseURL: reqOriginUrl,
+                   familyId: familyId
                ) {
                 request.setValue(grant, forHTTPHeaderField: "X-Vault-Grant")
             }
@@ -418,7 +422,8 @@ class ApiService: @unchecked Sendable {
                         rawPath: rawPath,
                         method: request.httpMethod ?? "GET",
                         bearerToken: refreshed,
-                        baseURL: reqOriginUrl
+                        baseURL: reqOriginUrl,
+                        familyId: familyId
                     ) {
                         request.setValue(grant, forHTTPHeaderField: "X-Vault-Grant")
                     } else {
@@ -437,7 +442,7 @@ class ApiService: @unchecked Sendable {
         // go again with them. TWIN: Android Network.kt isExportOrder.
         if !isBackgroundWrite, let bearer = activeBearer, !nonReplayable || capturedPreparation,
            let resent = try await resendWithVaultKeys(&request, data, response, owner: owner, bearer: bearer,
-                                                      rawPath: rawPath, origin: reqOriginUrl) {
+                                                      rawPath: rawPath, familyId: familyId, origin: reqOriginUrl) {
             (data, response) = resent
         }
         // The keys could not be refreshed, or the one re-send got the same answer: say so. Never a
@@ -470,13 +475,13 @@ class ApiService: @unchecked Sendable {
     /// TWIN: Android Network.kt AuthInterceptor's 428 loop, web lib/api.ts `escalatedGrantScope`.
     private func resendWithVaultKeys(
         _ request: inout URLRequest, _ data: Data, _ response: HTTPURLResponse,
-        owner: TokenStore.RefreshOwner?, bearer: String, rawPath: String, origin: URL
+        owner: TokenStore.RefreshOwner?, bearer: String, rawPath: String, familyId: String?, origin: URL
     ) async throws -> (Data, HTTPURLResponse)? {
         var codes: Set<String> = []
         var answer: (Data, HTTPURLResponse)?
         while let next = try await resendOnceWithVaultKeys(
             &request, answer?.0 ?? data, answer?.1 ?? response, answered: &codes,
-            owner: owner, bearer: bearer, rawPath: rawPath, origin: origin
+            owner: owner, bearer: bearer, rawPath: rawPath, familyId: familyId, origin: origin
         ) { answer = next }
         return answer
     }
@@ -487,7 +492,7 @@ class ApiService: @unchecked Sendable {
     /// a 428, its code was answered already, or no grant can be sealed (no keys on this device).
     private func resendOnceWithVaultKeys(
         _ request: inout URLRequest, _ data: Data, _ response: HTTPURLResponse, answered: inout Set<String>,
-        owner: TokenStore.RefreshOwner?, bearer: String, rawPath: String, origin: URL
+        owner: TokenStore.RefreshOwner?, bearer: String, rawPath: String, familyId: String?, origin: URL
     ) async throws -> (Data, HTTPURLResponse)? {
         guard response.statusCode == 428,
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -498,7 +503,7 @@ class ApiService: @unchecked Sendable {
                 code == VAULT_KEY_EPOCH_CODE else { return nil }
         // ONLY re-send keys for the family the original request addressed.
         // If `detail.family_id` names a different family (or the path had none), send NO keys.
-        let addressedFamilyId = VaultCustody.familyIdFromPath(rawPath)
+        let addressedFamilyId = familyId?.lowercased() ?? VaultCustody.familyIdFromPath(rawPath)
         let rawDetailFamily = (detail["family_id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let serverFamilyId = (rawDetailFamily?.isEmpty == false) ? rawDetailFamily : nil
         guard let addressedFamilyId, serverFamilyId == nil || serverFamilyId == addressedFamilyId,
@@ -524,7 +529,8 @@ class ApiService: @unchecked Sendable {
             bearerToken: bearer,
             baseURL: origin,
             includePrivate: answered.contains("vault_private_key_required"),
-            includeBlindSeeds: answered.contains("vault_pending_batches")
+            includeBlindSeeds: answered.contains("vault_pending_batches"),
+            familyId: addressedFamilyId
         ) else { return nil }
         request.setValue(retryGrant, forHTTPHeaderField: "X-Vault-Grant")
         let resent = try await dataResponse(for: request)
@@ -1278,7 +1284,7 @@ class ApiService: @unchecked Sendable {
         }
         if let bearer = activeBearer,
            let resent = try await resendWithVaultKeys(&request, data, response, owner: owner, bearer: bearer,
-                                                      rawPath: rawPath, origin: origin) {
+                                                      rawPath: rawPath, familyId: nil, origin: origin) {
             (data, response) = resent
         }
         // Same strict acknowledgement as the typed queue adapters; no read DTO or PHI retained.
@@ -1317,7 +1323,7 @@ class ApiService: @unchecked Sendable {
         var request = makeRequest("POST", "me/api-tokens", query: [], bodyData: encoded,
                                   contentType: "application/json", headers: [:])
         request.timeoutInterval = OfflinePolicy.formWriteDeadline
-        let (data, _) = try await execute(request)
+        let (data, _) = try await execute(request, keysOf: body.family_id)
         return try decodeBody(data)
     }
 
@@ -1337,7 +1343,11 @@ class ApiService: @unchecked Sendable {
 
     /// Sharing step-up: callers wrap it in `runSharing` (twin: Android SharingCallSitesTest).
     func createMcpToken(_ body: McpTokenCreate, idempotencyKey: String? = nil, stepUpToken: String? = nil) async throws -> McpTokenCreatedOut {
-        try await request("POST", "me/mcp/tokens", body: body, headers: keyedStepUp(idempotencyKey, stepUpToken))
+        let encoded = try await encodeBody(body)
+        let request = makeRequest("POST", "me/mcp/tokens", query: [], bodyData: encoded,
+                                  contentType: "application/json", headers: keyedStepUp(idempotencyKey, stepUpToken))
+        let (data, _) = try await execute(request, keysOf: body.family_id)
+        return try decodeBody(data)
     }
 
     func revokeMcpGrant(_ grantId: String) async throws {
@@ -2039,10 +2049,13 @@ class ApiService: @unchecked Sendable {
         try await request("GET", "measurement-reference")
     }
 
-    func batchDevice(_ familyId: String, _ body: MeasurementBatch, reportRejections: Bool = false) async throws -> MeasurementBatchOut {
+    /// `keyless` marks it a write that carries no family keys; false sends an ordinary write, for
+    /// rows only the keys can replace (`needsVaultKeysToReplace`).
+    func batchDevice(_ familyId: String, _ body: MeasurementBatch, reportRejections: Bool = false,
+                     keyless: Bool = true) async throws -> MeasurementBatchOut {
         try await request("POST", "families/\(p(familyId))/measurements/batch",
                           query: [("report_skipped_cloud", "true"), ("report_rejections", String(reportRejections))],
-                          body: body, headers: [Self.backgroundWriteHeader: "1"],
+                          body: body, headers: keyless ? [Self.backgroundWriteHeader: "1"] : [:],
                           timeout: OfflinePolicy.longRequestDeadline)
     }
 
@@ -2188,12 +2201,15 @@ class ApiService: @unchecked Sendable {
         try await request("POST", "connections/\(p(connectionId))/reject")
     }
 
-    /// 'preserve' copies the other unit's people into your tree as managed members
-    /// before disconnecting; 'remove' severs cleanly. revoke_shares (remove only)
-    /// also drops the recipient's access to anything you shared with them.
-    func revokeConnection(_ connectionId: String, mode: String = "remove", revokeShares: Bool = false) async throws -> ConnectionRevokeOut {
+    /// Ends the connection for [familyId]. [expectedStatus] is the status the person saw: anything else by
+    /// then is a 409 `connection_changed` and nothing ends. 'preserve' copies the other family's people
+    /// into your tree as managed members first; 'remove' severs cleanly. revoke_shares, in either mode,
+    /// also ends their access to the records you shared with them.
+    func revokeConnection(_ connectionId: String, familyId: String, expectedStatus: String,
+                          mode: String = "remove", revokeShares: Bool = false) async throws -> ConnectionRevokeOut {
         try await request("POST", "connections/\(p(connectionId))/revoke",
-                          query: [("mode", mode), ("revoke_shares", q(revokeShares))])
+                          query: [("family_id", familyId), ("expected_status", expectedStatus),
+                                  ("mode", mode), ("revoke_shares", q(revokeShares))])
     }
 
     // Member-linking across an accepted connection.

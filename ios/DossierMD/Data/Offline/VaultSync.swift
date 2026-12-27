@@ -241,6 +241,11 @@ enum VaultSync {
         PrivateOmitted.shared.show(fid, copiesWithoutPrivate(vault, uid, fid))
     }
 
+    /// Whether the offline copy of `dataset` lacks private entries.
+    static func copyLacksPrivate(_ vault: OfflineVault, _ uid: String, _ fid: String, _ dataset: String) -> Bool {
+        copiesWithoutPrivate(vault, uid, fid)[dataset] != nil
+    }
+
     private static func copiesWithoutPrivate(_ vault: OfflineVault, _ uid: String, _ fid: String) -> [String: String] {
         vault.read(uid, fid, VaultDatasets.PRIVATE_OMITTED)
             .flatMap { try? JSONDecoder().decode([String: String].self, from: Data($0.json.utf8)) } ?? [:]

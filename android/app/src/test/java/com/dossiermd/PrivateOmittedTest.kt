@@ -145,6 +145,11 @@ class PrivateOmittedTest {
             assertEquals(answers + 1, PrivateOmitted.answers("records"))
             assertTrue(PrivateOmitted.has(listOf("hub-data/hub-1"), null))
             assertNull(omittedRead(""))
+            // The note stays with the rows when the key arrives, and is only that person's.
+            val read = runBlocking { com.dossiermd.ui.withReadObservation("records", ana) { api.records(fid, ana) } }
+            PrivateOmitted.clear(fid)
+            assertTrue(read.observation.privateLeftOut)
+            assertFalse(runBlocking { com.dossiermd.ui.withReadObservation("supplements", ana) { api.records(fid, ana) } }.observation.privateLeftOut)
         } finally {
             server.shutdown()
         }

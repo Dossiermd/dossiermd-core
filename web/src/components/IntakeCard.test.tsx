@@ -156,6 +156,8 @@ it("sends one approve for a double tap and refreshes the list and detail only af
   await act(async () => { finish({ ...detail, status: "applied" }); });
   await waitFor(() => expect(toast.success).toHaveBeenCalledOnce());
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ["intake-submissions", "family_1"] });
+  // An intake can hold a birth date, which decides the ranges the measurements card suggests.
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["measurements", "family_1"] });
 });
 
 it.each([

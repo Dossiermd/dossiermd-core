@@ -32,7 +32,9 @@ The portable archive and the readable export are decrypted, private items includ
 
 ## The one opt-in
 
-An emergency (break-glass) release to a connected family is the only outward path that can carry a private record. It does so only if the grant was set up in advance to include private items ([`include_private`](gh:app/models/breakglass.py#BreakGlassGrant.include_private), off by default), and for a person with their own login only that person can make that choice ([the check](gh:app/api/breakglass.py#_private_needs_subject)). Even then the family-history section of the release leaves private hereditary conditions out.
+An emergency (break-glass) release to a connected family is the only outward path from the server that can carry a private record. It does so only if the grant was set up in advance to include private items ([`include_private`](gh:app/models/breakglass.py#BreakGlassGrant.include_private), off by default), and for a person with their own login only that person can make that choice ([the check](gh:app/api/breakglass.py#_private_needs_subject)). Even then the family-history section of the release leaves private hereditary conditions out.
+
+The [emergency card](../explanation/security/data-tiers.md#the-emergency-card) is separate: a family member prints or shares it from the app, and it lists private allergies, conditions and medications too.
 
 ## What the operator can read
 

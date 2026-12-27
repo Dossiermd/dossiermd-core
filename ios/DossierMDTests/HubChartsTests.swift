@@ -117,7 +117,7 @@ final class HubChartsTests: XCTestCase {
     func test_controlled_glucose_uses_all_rows_already_bounded_in_the_response_zone() {
         // These UTC instants both belong to March 8 in New York, across the DST transition.
         let rows: [MeasurementOut] = decode(#"[{"id":"a","member_id":"m1","metric_type":"blood_glucose","unit":"mmol/L","measured_at":"2026-03-08T05:00:00Z","value":6},{"id":"b","member_id":"m1","metric_type":"blood_glucose","unit":"mmol/L","measured_at":"2026-03-09T03:59:59Z","value":7}]"#)
-        let card = GlucoseAnalyticsCard(points: rows, controlledWindow: TimeRangeSel(preset: "custom", start: "2026-03-08", end: "2026-03-08"))
+        let card = GlucoseAnalyticsCard(points: rows, unit: "mmol/L", controlledWindow: TimeRangeSel(preset: "custom", start: "2026-03-08", end: "2026-03-08"))
         XCTAssertEqual(rows, card.windowPoints)
     }
 

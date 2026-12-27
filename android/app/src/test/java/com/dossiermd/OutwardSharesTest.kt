@@ -369,7 +369,7 @@ class OutwardSharesTest {
     private val recoveryKp = TnoCrypto.xwingKeygenDerand(ByteArray(32) { 0x44 })
     private val pinOrigin = "https://outward.example.test"
 
-    private fun holdFamilyKeys() {
+    private fun holdFamilyKeys(dkPrivate: ByteArray? = null) {
         val nowSec = System.currentTimeMillis() / 1000L
         val issuerSeed = ByteArray(32) { (it + 11).toByte() }
         val issuerPub = TnoCrypto.ed25519PublicKeyFromSeed(issuerSeed)
@@ -383,7 +383,7 @@ class OutwardSharesTest {
             TnoCrypto.b64uEncode(issuerPub), TnoCrypto.b64uEncode(TnoCrypto.ed25519Sign(issuerSeed, msg)))
         VaultCustody.confirmServerKeyPin("https://outward.example.test", TnoCrypto.b64uEncode(issuerPub),
             TnoCrypto.b64uEncode(recoveryKp.publicKey), app)
-        VaultCustody.storeBundles(listOf(TnoCrypto.VaultKeyBundle(fid, 1, dkStd.copyOf(), null, vaultSeed.copyOf(), null)), ep, app)
+        VaultCustody.storeBundles(listOf(TnoCrypto.VaultKeyBundle(fid, 1, dkStd.copyOf(), dkPrivate?.copyOf(), vaultSeed.copyOf(), null)), ep, app)
         assertTrue(OutwardShares.sealsOnDevice(fid))
     }
 
@@ -745,6 +745,30 @@ class OutwardSharesTest {
         val reqs = requests()
         assertEquals("/units/$fid/connections", reqs[2].path)
         assertTrue(reqs.none { it.method == "PATCH" || it.path!!.contains("snapshot") })
+    }
+
+    /** TWIN: iOS TnoCryptoTwinTests (the keyless batch test). */
+    @Test
+    fun the_pending_pass_refreshes_a_private_copy_only_with_the_private_key() = runBlocking {
+        // Without the private key the server is not asked for private copies.
+        holdFamilyKeys()
+        server.enqueue(json("""{"schedules":[],"emergency":[]}"""))
+        assertEquals(0, OutwardShares.processPending(api, fid))
+        assertEquals("/families/$fid/outward/pending?private_keys=false", requests().single().path)
+
+        val dkPrivate = ByteArray(32) { 0x44 }
+        holdFamilyKeys(dkPrivate)
+        val k = ByteArray(32) { (it * 5).toByte() }
+        val wrapped = OutwardSeal.wrapUnderFamilyKey(dkPrivate, OutwardSeal.SLOT_PRIVATE, k, OutwardSeal.emergencyKeyAad(grant, 4))
+        server.enqueue(json("""{"schedules":[],"emergency":[{"grant_id":"$grant","reason":"stale"}]}"""))
+        server.enqueue(json("""{"blob_id":"$blobA","blob_ids":["$blobA"],"as_of":"$asOf","expires_at":"2027-01-01T00:00:00Z",
+            "purpose":"emergency","grant_id":"$grant","epoch":4,"wrapped_key":"${TnoCrypto.b64uEncode(wrapped)}","report":{"member_name":"Alex","sections":["profile"]}}"""))
+        server.enqueue(ok204()); server.enqueue(ok204())
+        assertEquals(1, OutwardShares.processPending(api, fid))
+        val reqs = requests()
+        assertEquals("/families/$fid/outward/pending?private_keys=true", reqs[0].path)
+        assertNotNull(OutwardSeal.open(reqs[2].body.readByteArray(), k, null))
+        assertEquals(4, reqs.size)
     }
 
     @Test

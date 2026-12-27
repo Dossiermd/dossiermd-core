@@ -47,11 +47,11 @@ class RangeEditorSuggestionTest {
         states = RangeStatesOut(low = "available", high = "available", target = "absent", value2_low = "available", value2_high = "available"),
     )
 
-    private fun open(override: MetricRangeOut?, suggested: ResolvedRangeOut?, summaryDelivered: Boolean = false) {
+    private fun open(override: MetricRangeOut?, suggested: ResolvedRangeOut?, summaryDelivered: Boolean = false, minor: Boolean = false) {
         val repo = api.repository()
         compose.renderScreen {
             EditRangeDialog(repo, FAMILY_ID, "mem-1", "Alex", "blood_pressure", null, "mmHg", override, {}, {},
-                suggested = suggested, summaryDelivered = summaryDelivered)
+                suggested = suggested, summaryDelivered = summaryDelivered, minor = minor)
         }
         compose.awaitText("Reference range · Blood pressure")
     }
@@ -102,6 +102,14 @@ class RangeEditorSuggestionTest {
         )
         compose.onNodeWithText("Systolic low (mmHg)").assertTextContains("90")
         compose.onNodeWithText("Diastolic high (mmHg)").assertTextContains("80")
+    }
+
+    // The built-in band is an adult's: a child's editor opens empty, with nothing suggested.
+    @Test fun noSummaryNeverOffersAChildTheBuiltInAdultBand() {
+        open(null, null, summaryDelivered = false, minor = true)
+        compose.onNodeWithText("Systolic low (mmHg)").assert(!hasText("90", substring = true))
+        compose.onNodeWithText("Diastolic high (mmHg)").assert(!hasText("80", substring = true))
+        compose.onAllNodesWithText("Suggested:", substring = true).assertCountEquals(0)
     }
 
     // The note shows whenever the suggestion has at least one edge (the person already set the other side).

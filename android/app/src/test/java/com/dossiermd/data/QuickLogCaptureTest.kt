@@ -456,6 +456,29 @@ class QuickLogCaptureTest {
         assertTrue(repo.offlineQueue()!!.snapshot().isEmpty()); assertEquals(0, server.requestCount)
     }
 
+    /** No family keys on hand is no verdict on the entry: it waits, and the unlock sends it.
+     *  TWIN: iOS QuickLogCaptureTests.testAVaultKeys428KeepsTheEntryAndTheUnlockSendsIt. */
+    @Test fun aVaultKeys428KeepsTheEntryAndTheUnlockSendsIt() = runSessionIo {
+        val queue = repo.offlineQueue()!!
+        var replays = 0
+        repo.scheduleSessionReplay = { replays++ }
+        answer(428, "application/json", """{"detail":{"code":"vault_locked","family_id":"$FAMILY"}}""")
+        assertEquals(QuickLogOutcome.CAPTURED, repo.logSupplementIntake(FAMILY, "s", SupplementIntakeCreate(), headless = true, awaitSync = true))
+        requireNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+        val kept = queue.snapshot().single()
+        assertTrue(kept.willReplay); assertNull(kept.failureStatus)
+        assertFalse(OfflineState.offline); assertTrue(repo.hasSession())
+        repo.onVaultUnlocked()
+        assertEquals("the unlock asks for a replay", 1, replays)
+        queue.remove(kept.idempotencyKey)
+
+        // Any other 428 is still a refusal.
+        answer(428, "application/json", """{"detail":"Precondition required"}""")
+        assertTrue(runCatching { repo.logSupplementIntake(FAMILY, "s", SupplementIntakeCreate(), headless = true, awaitSync = true) }
+            .exceptionOrNull() is RefusedForReviewException)
+        assertEquals(428, queue.snapshot().single().failureStatus)
+    }
+
     @Test fun aProxy503DuringARestartCapturesTheReading() = runSessionIo {
         answer(503, "text/html", "<html><body><h1>503 Service Temporarily Unavailable</h1></body></html>")
 

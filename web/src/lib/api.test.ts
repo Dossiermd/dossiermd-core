@@ -2603,6 +2603,22 @@ describe("TNO minimal X-Vault-Grant retry and voice journal sealing", () => {
     expect(retryFlags & 0x02).toBe(0x02);
   });
 
+  it.each([
+    ["an API key", "/me/api-tokens", () => api.createApiToken({ name: "Home Assistant", current_password: "", family_id: familyId, expires_in: "90d", read_only: true })],
+    ["an AI assistant connection", "/me/mcp/tokens", () => api.createMcpToken({ family_id: familyId, name: "Claude Desktop", scope: "read", expires_in: "90d" })],
+    ["an approved AI assistant", "/me/mcp/authorize/handle-1", () => api.decideMcpAuthorization("handle-1", { family_id: familyId, scope: "read", approve: true })],
+  ])("sends %s the keys of the family its body names, and the seed when asked", async (_what, path, send) => {
+    const { epoch, epochKp } = await setupUnlockedFamily();
+    fetchMock
+      .mockResolvedValueOnce(resp(428, { detail: { code: "vault_pending_batches", family_id: familyId } }))
+      .mockResolvedValueOnce(resp(200, {}));
+    await send();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const flags = await Promise.all(fetchMock.mock.calls.map(([, init]) =>
+      extractGrantFlags(init as RequestInit, epoch, epochKp, "POST", path)));
+    expect(flags).toEqual([0x00, 0x02]);
+  });
+
   it("enforces family scoping on 428 vault_private_key_required with mismatched detail.family_id (no retry)", async () => {
     await setupUnlockedFamily();
     fetchMock.mockResolvedValueOnce(
@@ -2614,6 +2630,14 @@ describe("TNO minimal X-Vault-Grant retry and voice journal sealing", () => {
       message: expect.stringMatching(/different family/i),
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends a dictated clip with the keys of its family, so the server can check the names it was given", async () => {
+    const { epoch, epochKp } = await setupUnlockedFamily();
+    fetchMock.mockResolvedValueOnce(resp(200, { text: "took metformin" }));
+    await expect(api.transcribeAudio(familyId, new Blob(["audio"]), "Metformin")).resolves.toEqual({ text: "took metformin" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await extractGrantFlags(fetchMock.mock.calls[0][1] as RequestInit, epoch, epochKp, "POST", "/voice/transcribe")).toBe(0x00);
   });
 
   it("answers each 428 once, carrying what was already sent, so a request that needs both gets both", async () => {

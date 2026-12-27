@@ -89,6 +89,16 @@ import XCTest
         XCTAssertFalse(omitted.pageLeftOut(fid, "documents", offset: 500))
     }
 
+    func testTheNoteStaysWithTheRowsWhenTheKeyArrives() async {
+        let path = "\(family)/records?member_id=\(ana)"
+        let read = await withReadObservation("records", ana) { PrivateOmitted.shared.note(path, omitted: true) }
+        PrivateOmitted.shared.clear(fid)
+        XCTAssertTrue(read.observation.privateLeftOut)
+        let other = await withReadObservation("supplements", ana) { PrivateOmitted.shared.note(path, omitted: true) }
+        XCTAssertFalse(other.observation.privateLeftOut)
+        PrivateOmitted.shared.clear()
+    }
+
     func testAnOfflineCopyKeepsItsNoteUntilThatCopyIsWrittenAgain() {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("omitted-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }

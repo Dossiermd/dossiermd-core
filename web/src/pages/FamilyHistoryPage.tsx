@@ -67,7 +67,7 @@ function EntryCard({ entry, subjectLabel, subjectId }: { entry: FamilyHistoryEnt
             {[
               entry.degree === 0 ? subjectLabel : (entry.source_member_name ?? "A relative"),
               entry.degree === 0 ? null : sharedRelationLabel(entry),
-              `shared by ${entry.owner_family_name ?? "another unit"}`,
+              `shared by ${entry.owner_family_name ?? "another family"}`,
               sharedEntryDateLabel(entry),
               onsetAgeLabel(entry),
             ]

@@ -66,21 +66,9 @@ func readFamilyHubs(_ repo: DossierMDRepository, _ familyId: String) async throw
     if OfflineState.shared.offline { return try await repo.api.records(familyId) }
     do {
         guard let records = try await OfflinePolicy.withDeadline(OfflinePolicy.readDeadline, {
-            var records: [RecordOut] = []
-            var indices: [String: Int] = [:]
-            var offset = 0
-            while true {
-                try await MainActor.run { try admission?() }
-                let page = try await repo.rawApi.records(familyId, limit: 500, offset: offset)
-                try await MainActor.run { try admission?() }
-                for record in page {
-                    if let index = indices[record.id] { records[index] = record }
-                    else { indices[record.id] = records.count; records.append(record) }
-                }
-                // A page that left private entries out can be short, or empty, without being the last.
-                if page.count < 500, !PrivateOmitted.shared.pageLeftOut(familyId, "records", offset: offset) { return records }
-                offset += 500
-            }
+            try await collectAllRecords(pageSize: 500, admission: admission, leftOutAnswers: { PrivateOmitted.shared.answers("records", nil) }, readPage: { limit, offset in
+                try await repo.rawApi.records(familyId, limit: limit, offset: offset)
+            })
         }) else { throw URLError(.timedOut) }
         try Task.checkCancellation()
         return records

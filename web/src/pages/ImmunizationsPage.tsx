@@ -42,7 +42,6 @@ import {
   HAD_IT_DATE_UNKNOWN,
   type ScheduleDose,
   VACCINES,
-  ageInMonths,
   doseDetails,
   doseStatusLabel,
   doseTiming,
@@ -105,12 +104,13 @@ export function ImmunizationsPage() {
     enabled: !!familyId && !!activeMember,
   });
 
-  const ageMonths = member ? ageInMonths(member, today()) : null;
+  const birthDate = member?.birth_date;
+  const day = today();
   // Someone who has died has recorded doses and no schedule: nothing is due or upcoming.
   const deceased = !!member?.is_deceased;
   const schedule = useMemo(
-    () => (deceased ? [] : scheduleStatus(imms.data ?? [], ageMonths)),
-    [imms.data, ageMonths, deceased],
+    () => (deceased ? [] : scheduleStatus(imms.data ?? [], birthDate, day)),
+    [imms.data, birthDate, day, deceased],
   );
   const summary = summarize(schedule, imms.data ?? []);
 
@@ -216,8 +216,8 @@ export function ImmunizationsPage() {
         {/* "Recorded" counts RECORDS, not credited schedule rows — the tile and the list of
             recorded doses on the same screen must not disagree. */}
         <Stat label="Recorded" value={String(summary.recorded)} />
-        <Stat label="Due now" value={String(summary.due)} tone="text-ochre" />
-        <Stat label="Overdue" value={String(summary.overdue)} tone="text-destructive" />
+        <Stat label="Due now" value={String(summary.due)} tone={summary.due > 0 ? "text-ochre" : undefined} />
+        <Stat label="Overdue" value={String(summary.overdue)} tone={summary.overdue > 0 ? "text-destructive" : undefined} />
       </div>}
 
       {/* `grid-cols-1` (minmax(0,1fr)) below lg: without a template the implicit column
@@ -663,6 +663,7 @@ function RecordDoseCard({
   const [givenOn, setGivenOn] = useState(today());
   const [provider, setProvider] = useState("");
   const [lot, setLot] = useState("");
+  const [dateError, setDateError] = useState("");
   const [textErrors, setTextErrors] = useState<Partial<Record<(typeof IMMUNIZATION_TEXT_FIELDS)[number], string>>>({});
   const { user } = useAuth();
   const errorId = useId();
@@ -677,7 +678,10 @@ function RecordDoseCard({
     // 16 KiB of UTF-8 per free-text field: refuse here, keep the draft, send nothing.
     const errors = clinicalTextFieldErrors(body as Record<string, unknown>, IMMUNIZATION_TEXT_FIELDS);
     setTextErrors(errors);
-    if (Object.keys(errors).length > 0) return;
+    // `max` stops the picker, not a typed date.
+    const inFuture = givenOn > today();
+    setDateError(inFuture ? "Date given can't be in the future." : "");
+    if (inFuture || Object.keys(errors).length > 0) return;
     write.correct(body); void write.submit(body);
   };
   useEffect(() => { setProvider(""); setLot(""); setCode(VACCINES[0].code); setDose("1"); setGivenOn(today()); }, [familyId, memberId, user?.id]);
@@ -710,10 +714,11 @@ function RecordDoseCard({
               onChange={(e) => setDose(e.target.value)}
             />
           </Field>
-          <Field label="Date given" htmlFor="im-date">
+          <Field label="Date given" htmlFor="im-date" error={dateError}>
             <Input
               id="im-date"
               type="date"
+              max={today()}
               value={givenOn}
               onChange={(e) => setGivenOn(e.target.value)}
             />

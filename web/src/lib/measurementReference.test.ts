@@ -27,5 +27,5 @@ it("decodes counted rejection receipts and defaults older server responses",asyn
   const counted=await api.batchMeasurements("f",body);
   expect(counted.skipped_cloud).toBe(0);
   expect(counted.rejected[0].detail).toMatchObject({field:"value2",entered_unit:"kPa",max:29.3});
-  expect(await api.batchMeasurements("f",body)).toEqual({measurements:[],skipped_cloud:0,skipped_invalid:0,rejected:[]});
+  expect(await api.batchMeasurements("f",body)).toEqual({measurements:[],skipped_cloud:0,skipped_invalid:0,skipped_stored:0,rejected:[]});
 });

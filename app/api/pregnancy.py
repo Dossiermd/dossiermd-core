@@ -118,7 +118,12 @@ async def create_preg(
     await get_member(session, family_id, req.member_id)
     principal = current.principal
     reservation = await reserve(
-        session, request, current.user_id, form_endpoint("pregnancy", family_id), resource=Pregnancy
+        session,
+        request,
+        current.user_id,
+        form_endpoint("pregnancy", family_id),
+        resource=Pregnancy,
+        subject={Pregnancy.member_id: req.member_id},
     )
     if isinstance(reservation, Replayed):
         row = await session.get(Pregnancy, reservation.resource_id, populate_existing=True)
@@ -257,7 +262,7 @@ async def create_log(
     req: PregnancyLogCreate,
     request: Request,
     _flag: CurrentUser = Depends(require_flag("pregnancy", action=PolicyAction("write"))),
-    current: CurrentUser = Depends(require_family_member),
+    current: CurrentUser = Depends(require_locked_family_member),
     idempotency_key: str | None = Header(
         default=None,
         alias="Idempotency-Key",
@@ -269,16 +274,20 @@ async def create_log(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> PregnancyLogOut | JSONResponse:
+    # Offline-replay dedup: the receipt commits with the row.
+    reservation = await reserve_idempotent(
+        session,
+        request,
+        current.user.id,
+        queue_endpoint("pregnancy_log", family_id),
+        subject={PregnancyLog.pregnancy_id: req.pregnancy_id},
+    )
+    if isinstance(reservation, JSONResponse):
+        return reservation
     preg = await session.get(Pregnancy, req.pregnancy_id)
     if preg is None or preg.family_id != family_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "pregnancy not found")
     payload = {"count": req.count, "intensity": req.intensity, "notes": req.notes}
-    # Offline-replay dedup: the receipt commits with the row.
-    reservation = await reserve_idempotent(
-        session, request, current.user.id, queue_endpoint("pregnancy_log", family_id)
-    )
-    if isinstance(reservation, JSONResponse):
-        return reservation
     log = await add_pregnancy_log(
         session,
         family_id=family_id,

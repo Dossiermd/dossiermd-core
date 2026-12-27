@@ -870,6 +870,7 @@ internal fun HubGlucosePanel(ctx: HubTileContext) {
     ) { points ->
         GlucoseAnalyticsCard(
             points.sortedBy { it.measured_at },
+            accountGlucoseUnit(ctx.session.me),
             controlledWindow = TimeRangeSel("custom", start.toString(), winEnd.toString()),
             windowNote = "Individual readings since ${fmtDate(start.toString())} — time in range needs every " +
                 "reading, so it looks back at most $RAW_TIR_DAYS days.",

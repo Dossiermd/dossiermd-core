@@ -114,7 +114,8 @@ eliminating standing per-family decryption keys from both PostgreSQL and the KMS
   grant for that family an `overwrite` never deletes or replaces a stored reading. A reading
   already stored at the same person, metric, instant and writer is skipped (a changed value waits
   for a keyed sync); a custom series, whose name cannot be matched without keys, is refused with
-  428 `vault_locked`. Connector pulls follow the same rule: a keyless pull never replaces a stored
+  428 `vault_locked`, so a phone that holds the keys sends those rows apart, with a grant, and one
+  that does not keeps them until it does. Connector pulls follow the same rule: a keyless pull never replaces a stored
   reading. It treats a sample the connector has already recorded as unchanged, because without
   keys a provider's correction cannot be told from a repeat (`_persist_blind_tno_samples` in
   `app/services/connector_ingest.py`). A correction that only a background, keyless pull sees is
@@ -1818,7 +1819,10 @@ GitHub issues, which are the source of truth.
   stored zone falls back to UTC, marked `assumed_utc`, never an error.
 - **Tier-2 (`exclude_from_processing`) is enforced on every egress** — RAG, propagation,
   manual sharing, AND the physician report builder (`report_share.py` / `hereditary.py`)
-  all exclude it. Treat any new export/egress path the same way.
+  all exclude it. Treat any new export/egress path the same way. Two outward exceptions exist: a
+  break-glass release whose grant includes private records and documents, and the emergency card,
+  which a family member prints or shares from the app; the app says on screen first when it holds
+  private entries.
 - Operator-supplied **import URLs are SSRF-guarded** (`app/services/net_guard.py`,
   redirects disabled, private/loopback/metadata addresses blocked) and local-file paths
   are CLI-only.

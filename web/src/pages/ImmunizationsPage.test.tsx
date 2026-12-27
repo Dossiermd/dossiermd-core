@@ -55,6 +55,32 @@ describe("what is due, and when", () => {
   }
   const hepb = { id: "a", member_id: "m1", vaccine_code: "hepb", dose_number: 1, given_on: "2019-01-02" };
 
+  it("refuses a dose dated in the future and sends nothing", async () => {
+    gate.writable = true;
+    vi.mocked(api.createImmunization).mockReset().mockResolvedValue({ id: "i1" } as Awaited<ReturnType<typeof api.createImmunization>>);
+    await open(person);
+    const date = document.querySelector<HTMLInputElement>("#im-date")!;
+    fireEvent.change(date, { target: { value: "2062-07-01" } });
+    await userEvent.click(screen.getByRole("button", { name: "Record dose" }));
+    expect(screen.getByText("Date given can't be in the future.")).toBeTruthy();
+    expect(api.createImmunization).not.toHaveBeenCalled();
+    fireEvent.change(date, { target: { value: "2022-07-01" } });
+    await userEvent.click(screen.getByRole("button", { name: "Record dose" }));
+    await waitFor(() => expect(api.createImmunization).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("Date given can't be in the future.")).toBeNull();
+  });
+
+  it("colours the due and overdue counts only when there is something to do", async () => {
+    const tone = (label: string) =>
+      screen.getAllByText(label).map((n) => n.parentElement!).find((n) => /^\d+$/.test(n.textContent!.replace(label, "")))!.innerHTML;
+    await open(person);
+    expect(tone("Overdue")).toContain("text-destructive");
+    cleanup();
+    await open({ ...person, birth_date: "1980-01-01" });
+    expect(tone("Overdue")).not.toContain("text-destructive");
+    expect(tone("Due now")).not.toContain("text-ochre");
+  });
+
   it("names the next dose and dates every dose still to have", async () => {
     await open(person, [hepb]);
     expect(screen.getByText(`Next: Hepatitis B dose 2, due ${formatDate("2019-02-01")}`)).toBeTruthy();

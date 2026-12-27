@@ -11,6 +11,8 @@ import SwiftUI
 let PRIVATE_OMITTED_HEADER = "X-Vault-Private-Omitted"
 let PRIVATE_OMITTED_MESSAGE =
     "Private entries are left out, because this device doesn't have the key for them."
+/// What an empty list says then: nothing found is no proof that there is nothing.
+let PRIVATE_NONE_SHOWN = "None shown. Private entries are left out."
 
 private let LINKS = "document-links"
 /// The resource of one record's linked files.
@@ -18,7 +20,7 @@ func linkedDocumentsOf(_ recordId: String) -> String { "\(LINKS)/\(recordId.lowe
 
 /// `resource` is the last part of the path that isn't an id ("lab-panels"); `memberId` is whose
 /// entries, or nil for a read of the whole family.
-struct OmittedRead: Equatable {
+struct OmittedRead: Hashable {
     let resource: String
     let memberId: String?
 }
@@ -55,7 +57,7 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
     private var saved: [String: String] = [:]
     /// The family on screen.
     private var family: String?
-    private var answers: [String: Int] = [:]
+    private var answers: [OmittedRead: Int] = [:]
 
     private func update(_ change: (inout Set<String>) -> Void) {
         let changed = lock.withLock { () -> Bool in
@@ -74,7 +76,7 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
         guard let families = path.range(of: "/families/") else { return }
         let key = String(path[families.lowerBound...]) + (hubId.map { "#\($0)" } ?? "")
         if omitted, let read = omittedRead(key) {
-            lock.withLock { answers[read.resource, default: 0] += 1 }
+            lock.withLock { answers[read, default: 0] += 1 }
         }
         update { reads in
             if omitted { reads.insert(key) } else { reads.remove(key) }
@@ -85,7 +87,12 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
     /// How many answers so far left something out of `resource`: a rise across a fetch means that
     /// fetch did (or one beside it, which errs towards saying so).
     func answers(_ resource: String) -> Int {
-        lock.withLock { answers[resource] ?? 0 }
+        lock.withLock { answers.reduce(0) { $1.key.resource == resource ? $0 + $1.value : $0 } }
+    }
+
+    /// The same for the reads of one person, or with nil of the whole family.
+    func answers(_ resource: String, _ memberId: String?) -> Int {
+        lock.withLock { answers[OmittedRead(resource: resource, memberId: memberId?.lowercased())] ?? 0 }
     }
 
     /// Forget everything, or one family's reads once this phone holds its private key. The offline

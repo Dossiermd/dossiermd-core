@@ -17,6 +17,7 @@ import {
   isAllergyRecord,
 } from "@/lib/allergies";
 import { api } from "@/lib/api";
+import { PRIVATE_NONE_SHOWN, usePrivateOmitted } from "@/lib/privateOmitted";
 import { readState, sectionReadError } from "@/lib/readState";
 import type { Member, MedicalRecord } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -40,17 +41,20 @@ export function AllergiesCard({ familyId, member }: { familyId: string; member: 
       .filter((r) => r.member_id === member.id && isAllergyRecord(r) && !r.ended_on)
       .sort((a, b) => allergySeverityRank(b) - allergySeverityRank(a)),
   );
+  const privateLeftOut = usePrivateOmitted(["records"], member.id, familyId);
   const subject = "this person's allergies";
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
         <CardTitle className="flex items-center gap-2">
           <AlertTriangle className="size-4 text-muted-foreground" /> Allergies &amp; intolerances
         </CardTitle>
+        <Link to={`/allergies?member=${member.id}`} className="py-2 text-sm font-medium text-primary hover:underline">
+          Manage allergies
+        </Link>
       </CardHeader>
       <CardContent className="space-y-2">
-        <Link to={`/allergies?member=${member.id}`} className="block text-sm text-primary underline">Allergies</Link>
         {read.state === "pending" ? (
           <p className="py-4 text-center text-sm text-muted-foreground">Checking {subject}…</p>
         ) : read.state === "unavailable" ? (
@@ -61,7 +65,7 @@ export function AllergiesCard({ familyId, member }: { familyId: string; member: 
           />
         ) : read.value.length === 0 ? (
           <p className="py-4 text-center text-sm text-muted-foreground">
-            None recorded.
+            {privateLeftOut ? PRIVATE_NONE_SHOWN : "None recorded."}
             <WriteGate>
               {" "}
               <Link to={`/allergies?member=${member.id}`} className="text-primary hover:underline">
@@ -103,12 +107,6 @@ export function AllergiesCard({ familyId, member }: { familyId: string; member: 
                 </button>
               );
             })}
-            <Link
-              to={`/allergies?member=${member.id}`}
-              className="block pt-1 text-center text-xs text-primary hover:underline"
-            >
-              Manage allergies
-            </Link>
           </>
         )}
       </CardContent>

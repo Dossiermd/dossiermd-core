@@ -289,8 +289,11 @@ answer. To make both safe, keyed creates accept an `Idempotency-Key` header (8 t
 digits, `-` or `_`). [`app/services/idempotency.py`](gh:app/services/idempotency.py) reserves the
 key in the same transaction as the write, before anything is written. A replay with the same key
 gets the original result instead of a second row. For most forms, when that row was deleted in the
-meantime, the same key creates it again. The same key used against a different endpoint
-or family is a client bug and answers 409. The table stores the key, the endpoint and the new
+meantime, the same key creates it again. The same key used against a different endpoint,
+family or person is a client bug and answers 409. So is a retried invitation with another email
+address or role, and a retried upload of another file. A write from the phones' offline queue is
+answered before its person is checked, so an entry that was stored leaves the queue even when that
+person was deleted since. The table stores the key, the endpoint and the new
 row's ID, never the request or response content. The worker prunes old keys.
 
 ## Live updates
