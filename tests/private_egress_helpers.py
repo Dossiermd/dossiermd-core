@@ -273,13 +273,13 @@ async def prepare_egress_case(client, *, operation: str, state: str) -> EgressCa
             )
             cid = await _accept_connection(client, token, fid, recipient_token, other)
             proposal = await client.post(
-                f"/connections/{cid}/links",
+                f"/families/{fid}/connections/{cid}/links",
                 headers=_auth(token),
-                json={"member_id": mid, "suggested_member_id": other_mid},
+                json={"member_id": mid},
             )
             assert proposal.status_code == 201, proposal.text
             confirmation = await client.post(
-                f"/links/{proposal.json()['id']}/confirm",
+                f"/families/{other}/links/{proposal.json()['id']}/confirm",
                 headers=_auth(recipient_token),
                 json={"member_id": other_mid},
             )

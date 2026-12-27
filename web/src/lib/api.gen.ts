@@ -3085,29 +3085,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/connections/{connection_id}/candidate-members": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Candidate Members
-         * @description The *other* connected unit's members (Tier-0 only) so an owner/admin can pick who to
-         *     link. Owner/admin only — proposing and confirming a link need that role, so nobody else
-         *     needs the roster. Disclosed to users before a request is sent or accepted
-         *     (ConnectionScopeNotice).
-         */
-        get: operations["list_candidate_members_connections__connection_id__candidate_members_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/connections/{connection_id}/copy-routine": {
         parameters: {
             query?: never;
@@ -3122,24 +3099,6 @@ export interface paths {
          * @description Copy a connected unit's shared routine into the caller's family (a fresh, owned copy).
          */
         post: operations["copy_shared_routine_connections__connection_id__copy_routine_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/connections/{connection_id}/links": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Links */
-        get: operations["list_links_connections__connection_id__links_get"];
-        put?: never;
-        /** Propose Link */
-        post: operations["propose_link_connections__connection_id__links_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3882,6 +3841,31 @@ export interface paths {
         get: operations["condition_pack_catalog_families__family_id__condition_pack_catalog_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/families/{family_id}/connections/{connection_id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Links
+         * @description The people linked over this connection, as this family may see them.
+         */
+        get: operations["list_links_families__family_id__connections__connection_id__links_get"];
+        put?: never;
+        /**
+         * Propose Link
+         * @description Offer one of this family's people to the connected family, which says who that is among
+         *     its own. The person's name is sealed for the other family, whose apps show it.
+         */
+        post: operations["propose_link_families__family_id__connections__connection_id__links_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5619,6 +5603,47 @@ export interface paths {
          * @description Cut the caller's access, optionally copying before queuing the chosen purge.
          */
         post: operations["leave_family_families__family_id__leave_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/families/{family_id}/links/{link_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Link
+         * @description Say which of this family's people the other family offered. Refused when the offered
+         *     person's name can't be read: nobody should confirm someone they can't name.
+         */
+        post: operations["confirm_link_families__family_id__links__link_id__confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/families/{family_id}/links/{link_id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove Link
+         * @description Either side's admin may sever the identity link.
+         */
+        post: operations["remove_link_families__family_id__links__link_id__remove_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8376,43 +8401,6 @@ export interface paths {
         put?: never;
         /** Start Accept Invitation */
         post: operations["start_accept_invitation_invitations_accept_start_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/links/{link_id}/confirm": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Confirm Link */
-        post: operations["confirm_link_links__link_id__confirm_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/links/{link_id}/remove": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Remove Link
-         * @description Either side's admin may sever the identity link.
-         */
-        post: operations["remove_link_links__link_id__remove_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12124,7 +12112,7 @@ export interface components {
             /** Degree */
             degree: number | null;
             /** Display Name */
-            display_name: string;
+            display_name: string | null;
             /** Generation */
             generation?: number | null;
             /** Is Deceased */
@@ -17920,28 +17908,6 @@ export interface components {
             detail: components["schemas"]["SessionValidationItem"][];
         };
         /**
-         * LinkCandidateOut
-         * @description A member of the *other* connected unit, offered (Tier-0 only) so the
-         *     proposer can pick / suggest who to link to. Deliberately leaner than
-         *     FamilyMemberOut — no cross-tenant login/photo leakage.
-         */
-        LinkCandidateOut: {
-            /** Birth Year */
-            birth_year: number | null;
-            /** Display Name */
-            display_name: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Is Deceased */
-            is_deceased: boolean;
-            /** Is Self */
-            is_self: boolean;
-            sex: components["schemas"]["BiologicalSex"] | null;
-        };
-        /**
          * LinkStatus
          * @enum {string}
          */
@@ -19174,16 +19140,15 @@ export interface components {
              * Format: uuid
              */
             a_family_id: string;
+            /** A Member Birth Year */
+            a_member_birth_year?: number | null;
             /**
              * A Member Id
              * Format: uuid
              */
             a_member_id: string;
-            /**
-             * A Member Name
-             * @default
-             */
-            a_member_name: string;
+            /** A Member Name */
+            a_member_name?: string | null;
             /**
              * B Family Id
              * Format: uuid
@@ -19217,11 +19182,6 @@ export interface components {
              * @description One of YOUR unit's members, to be linked to a person in the connected unit.
              */
             member_id: string;
-            /**
-             * Suggested Member Id
-             * @description Optional: the likely matching person in the OTHER unit, pre-filling the confirmer's choice. They still confirm (or change it).
-             */
-            suggested_member_id?: string | null;
         };
         /** MemberPublicKeyOut */
         MemberPublicKeyOut: {
@@ -38896,39 +38856,6 @@ export interface operations {
             };
         };
     };
-    list_candidate_members_connections__connection_id__candidate_members_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                connection_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LinkCandidateOut"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     copy_shared_routine_connections__connection_id__copy_routine_post: {
         parameters: {
             query?: never;
@@ -38955,76 +38882,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RoutineOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_links_connections__connection_id__links_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                connection_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MemberLinkOut"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    propose_link_connections__connection_id__links_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                connection_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MemberLinkPropose"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MemberLinkOut"];
                 };
             };
             /** @description Validation Error */
@@ -41208,6 +41065,78 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_links_families__family_id__connections__connection_id__links_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                family_id: string;
+                connection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberLinkOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    propose_link_families__family_id__connections__connection_id__links_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                family_id: string;
+                connection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemberLinkPropose"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberLinkOut"];
                 };
             };
             /** @description Validation Error */
@@ -46128,6 +46057,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SecurityStoreError"];
+                };
+            };
+        };
+    };
+    confirm_link_families__family_id__links__link_id__confirm_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                family_id: string;
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemberLinkConfirm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberLinkOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_link_families__family_id__links__link_id__remove_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                family_id: string;
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberLinkOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -54147,76 +54148,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-        };
-    };
-    confirm_link_links__link_id__confirm_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                link_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MemberLinkConfirm"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MemberLinkOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    remove_link_links__link_id__remove_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                link_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MemberLinkOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
             };
         };
     };

@@ -665,6 +665,8 @@ ORCHESTRATION_CASES += (
     OrchestrationCase(
         (
             "app.services.connection_authority.lock_connection_sides",
+            "app.api.links.propose_link",
+            "app.api.links._lock_link",
             "app.api.links.confirm_link",
             "app.api.links.remove_link",
         ),

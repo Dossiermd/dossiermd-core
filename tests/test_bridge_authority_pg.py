@@ -105,6 +105,7 @@ async def test_revoke_serializes_with_independent_consent(
                         )
                     else:
                         await links.confirm_link(
+                            pair.bf,
                             pair.link_id,
                             MemberLinkConfirm(member_id=member),
                             current=current,
@@ -149,7 +150,7 @@ async def test_revoke_serializes_with_independent_consent(
         assert shared.status == ShareStatus.revoked and shared.cek_wrapped_recipient is None
     # A delayed retry cannot resurrect authority after either ordering.
     refused = await pg_client.post(
-        f"/links/{pair.link_id}/confirm",
+        f"/families/{pair.bf}/links/{pair.link_id}/confirm",
         headers={"Authorization": "Bearer " + pair.b},
         json={"member_id": str(member)},
     )

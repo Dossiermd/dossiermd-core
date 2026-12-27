@@ -349,21 +349,21 @@ private struct ConnectionsContent: View {
     }
 }
 
-/// The link a person is about to make, held while its confirmation is open.
+/// The link a person is about to make, with the other family's name, held while its confirmation is open.
 enum LinkIntent: Identifiable {
-    case propose(MemberDto, LinkCandidateOut)
-    case confirm(MemberLinkOut, MemberDto)
+    case propose(MemberDto, String)
+    case confirm(MemberLinkOut, MemberDto, String)
 
     var id: String {
         switch self {
-        case .propose(let ours, let theirs): return "propose|\(ours.id)|\(theirs.id)"
-        case .confirm(let link, let person): return "confirm|\(link.id)|\(person.id)"
+        case .propose(let ours, _): return "propose|\(ours.id)"
+        case .confirm(let link, let person, _): return "confirm|\(link.id)|\(person.id)"
         }
     }
     var question: String {
         switch self {
-        case .propose(let ours, let theirs): return "Link “\(ours.display_name)” to “\(theirs.display_name)”?"
-        case .confirm(let link, let person): return "Link “\(link.a_member_name)” to “\(person.display_name)”?"
+        case .propose(let ours, let family): return "Ask \(family) to link “\(ours.display_name)”?"
+        case .confirm(let link, let person, let family): return "Link “\(link.offeredPerson(family))” to “\(person.display_name)”?"
         }
     }
     var confirmLabel: String {
@@ -436,10 +436,8 @@ private struct ConnectionLinksPanel: View {
 
     @State private var refresh = 0
     @State private var links: LoadState<[MemberLinkOut]> = .loading
-    @State private var candidates: LoadState<[LinkCandidateOut]> = .loading
     @State private var members: LoadState<[MemberDto]> = .loading
     @State private var mine: String?
-    @State private var theirs: String?
     /// The person picked for each incoming proposal; the proposer's suggestion until then.
     @State private var chosen: [String: String] = [:]
     @State private var linking: LinkIntent?
@@ -467,14 +465,12 @@ private struct ConnectionLinksPanel: View {
                 MutedText("No people linked yet.")
             } else {
                 ForEach(active) { link in
-                    let iAmProposer = link.a_family_id == fid
+                    let names = link.names(fid, otherFamilyName)
                     if link.status == "confirmed" {
-                        let mineName = iAmProposer ? link.a_member_name : (link.b_member_name ?? "?")
-                        let theirsName = iAmProposer ? (link.b_member_name ?? "?") : link.a_member_name
                         LinkSummaryRow(
                             icon: "link",
                             tint: toneColor(.SAGE),
-                            title: "\(mineName) ↔ \(theirsName)",
+                            title: "\(names.mine) ↔ \(names.theirs)",
                             status: bridgeLinkStatus(link.status, link.b_family_id, fid)
                         )
                     } else if link.b_family_id == fid {
@@ -482,7 +478,7 @@ private struct ConnectionLinksPanel: View {
                         LinkSummaryRow(
                             icon: "bell.badge",
                             tint: Color.brandPrimary,
-                            title: link.a_member_name,
+                            title: names.theirs,
                             status: bridgeLinkStatus(link.status, link.b_family_id, fid)
                         )
                     } else {
@@ -490,7 +486,7 @@ private struct ConnectionLinksPanel: View {
                         LinkSummaryRow(
                             icon: "hourglass",
                             tint: toneColor(.OCHRE),
-                            title: link.a_member_name,
+                            title: names.mine,
                             status: bridgeLinkStatus(link.status, link.b_family_id, fid)
                         )
                     }
@@ -505,52 +501,55 @@ private struct ConnectionLinksPanel: View {
             }
             if manageable && managing {
                 ForEach(active) { link in
+                    let names = link.names(fid, otherFamilyName)
                     if link.status == "confirmed" {
                         RowItem(
-                            title: "\(link.a_member_name) ↔ \(link.b_member_name ?? "?")",
+                            title: "\(names.mine) ↔ \(names.theirs)",
                             subtitle: "Linked · tap to remove",
-                            onClick: { removal = LinkRemoval(link: link, kind: .remove) }
+                            onClick: { removal = LinkRemoval(link: link, kind: .remove, names: names) }
                         )
                     } else if link.b_family_id == fid {
                         // They proposed; my side confirms by picking one of my people.
                         VStack(alignment: .leading, spacing: 6) {
-                            MutedText("They want to link “\(link.a_member_name)” to one of your people:")
-                            ReadFactSection(members, subject: "your people", onRetry: { refresh += 1 }) { myList in
-                                let person = myList.first { $0.id == (chosen[link.id] ?? link.suggested_member_id) }
-                                ChipRow(
-                                    options: myList.map { ($0.id, $0.display_name) },
-                                    selected: person?.id ?? ""
-                                ) { chosen[link.id] = $0 }
-                                Button("Confirm") {
-                                    if let person { linking = .confirm(link, person) }
+                            if link.a_member_name?.isEmpty != false {
+                                MutedText(unreadableOfferNote(otherFamilyName))
+                            } else {
+                                MutedText("They want to link “\(link.offeredPerson(otherFamilyName))” to one of your people:")
+                                ReadFactSection(members, subject: "your people", onRetry: { refresh += 1 }) { myList in
+                                    let person = myList.first { $0.id == (chosen[link.id] ?? link.suggested_member_id) }
+                                    ChipRow(
+                                        options: myList.map { ($0.id, $0.display_name) },
+                                        selected: person?.id ?? ""
+                                    ) { chosen[link.id] = $0 }
+                                    Button("Confirm") {
+                                        if let person { linking = .confirm(link, person, otherFamilyName) }
+                                    }
+                                    .buttonStyle(.brandProminent)
+                                    .disabled(person == nil)
                                 }
-                                .buttonStyle(.brandProminent)
-                                .disabled(person == nil)
                             }
-                            Button("Dismiss") { removal = LinkRemoval(link: link, kind: .dismiss) }
+                            Button("Dismiss") { removal = LinkRemoval(link: link, kind: .dismiss, names: names) }
                                 .buttonStyle(.plain)
                                 .foregroundStyle(Color.brandDestructive)
                         }
                     } else {
                         // I proposed; waiting for them.
                         RowItem(
-                            title: link.a_member_name,
+                            title: names.mine,
                             subtitle: "Waiting for them to confirm · tap to cancel",
-                            onClick: { removal = LinkRemoval(link: link, kind: .cancel) }
+                            onClick: { removal = LinkRemoval(link: link, kind: .cancel, names: names) }
                         )
                     }
                 }
 
-                // Propose a new link: my person ↔ their person.
-                ReadFactSection(zipKnown(members, candidates), subject: "who can be linked", onRetry: { refresh += 1 }) { lists in
-                    proposeLink(lists.0, lists.1)
-                }
+                // Offer one of our people; the other family says who it is among its own.
+                ReadFactSection(members, subject: "your people", onRetry: { refresh += 1 }) { proposeLink($0) }
             }
         }
         .alert(removal?.title ?? "", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
                presenting: removal) { removal in
             Button(removal.confirmLabel, role: .destructive) {
-                act("remove|\(removal.link.id)") { _ = try await repo.api.removeLink(removal.link.id) }
+                act("remove|\(removal.link.id)") { _ = try await repo.api.removeLink(fid, removal.link.id) }
             }
             Button("Keep link", role: .cancel) {}
         } message: { Text($0.message) }
@@ -558,48 +557,42 @@ private struct ConnectionLinksPanel: View {
             ConnectionScopeConfirm(
                 repo: repo, familyId: fid, title: "Link people", question: intent.question,
                 stage: .LINK, otherFamilyName: otherFamilyName, confirmLabel: intent.confirmLabel,
-                write: { [repo, connectionId] _ in
+                write: { [repo, connectionId, fid] _ in
                     switch intent {
-                    case .propose(let ours, let theirs):
-                        _ = try await repo.api.proposeLink(connectionId, MemberLinkPropose(member_id: ours.id, suggested_member_id: theirs.id))
-                    case .confirm(let link, let person):
-                        _ = try await repo.api.confirmLink(link.id, MemberLinkConfirm(member_id: person.id))
+                    case .propose(let ours, _):
+                        _ = try await repo.api.proposeLink(fid, connectionId, MemberLinkPropose(member_id: ours.id))
+                    case .confirm(let link, let person, _):
+                        _ = try await repo.api.confirmLink(fid, link.id, MemberLinkConfirm(member_id: person.id))
                     }
                 },
                 onClose: { sent, saved in
-                    if saved, case .propose = intent { mine = nil; theirs = nil }
+                    if saved, case .propose = intent { mine = nil }
                     linking = nil
                     if sent { refresh += 1 }
                 }
             )
         }
         .loadTask(id: "\(connectionId)|\(refresh)", into: $links) {
-            try await repo.api.connectionLinks(connectionId)
-        }
-        .loadTask(id: "\(connectionId)|\(refresh)|c", into: $candidates) {
-            try await repo.api.candidateMembers(connectionId)
+            try await repo.api.connectionLinks(fid, connectionId)
         }
         .loadTask(id: "\(fid)|\(refresh)", into: $members) {
             try await repo.api.members(fid)
         }
     }
 
-    @ViewBuilder private func proposeLink(_ myList: [MemberDto], _ theirList: [LinkCandidateOut]) -> some View {
-        if !myList.isEmpty && !theirList.isEmpty {
+    @ViewBuilder private func proposeLink(_ myList: [MemberDto]) -> some View {
+        if !myList.isEmpty {
             MutedText("Link a person")
-            MutedText("Your person")
             ChipRow(options: myList.map { ($0.id, $0.display_name) }, selected: mine ?? "") { mine = $0 }
-            MutedText("Their person")
-            ChipRow(options: theirList.map { ($0.id, $0.display_name) }, selected: theirs ?? "") { theirs = $0 }
+            MutedText(offerNote(otherFamilyName))
             let mineRow = myList.first { $0.id == mine }
-            let theirsRow = theirList.first { $0.id == theirs }
             Button {
-                if let mineRow, let theirsRow { linking = .propose(mineRow, theirsRow) }
+                if let mineRow { linking = .propose(mineRow, otherFamilyName) }
             } label: {
                 Text("Propose link").frame(maxWidth: .infinity)
             }
             .buttonStyle(.brandProminent)
-            .disabled(mineRow == nil || theirsRow == nil)
+            .disabled(mineRow == nil)
         }
     }
 
@@ -614,6 +607,7 @@ private struct LinkRemoval {
     enum Kind { case remove, dismiss, cancel }
     let link: MemberLinkOut
     let kind: Kind
+    let names: (mine: String, theirs: String)
 
     var title: String {
         switch kind {
@@ -624,9 +618,9 @@ private struct LinkRemoval {
     }
     var message: String {
         switch kind {
-        case .remove: "“\(link.a_member_name) ↔ \(link.b_member_name ?? "?")” will no longer be linked across the two families."
-        case .dismiss: "“\(link.a_member_name)” will no longer be waiting for your confirmation."
-        case .cancel: "“\(link.a_member_name)” will no longer be waiting for the other family to confirm."
+        case .remove: "“\(names.mine) ↔ \(names.theirs)” will no longer be linked across the two families."
+        case .dismiss: "“\(names.theirs)” will no longer be waiting for your confirmation."
+        case .cancel: "“\(names.mine)” will no longer be waiting for the other family to confirm."
         }
     }
     var confirmLabel: String {

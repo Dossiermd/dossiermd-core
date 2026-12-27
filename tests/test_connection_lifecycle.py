@@ -63,10 +63,15 @@ async def _connect(client, a_token, a_unit, b_token, b_unit) -> str:
     return conn["id"]
 
 
+async def _own_family(client, token) -> str:
+    return (await client.get("/me", headers=_auth(token))).json()["units"][0]["id"]
+
+
 async def _propose(client, a_token, conn_id, member_id) -> dict:
+    fid = await _own_family(client, a_token)
     return (
         await client.post(
-            f"/connections/{conn_id}/links",
+            f"/families/{fid}/connections/{conn_id}/links",
             json={"member_id": member_id},
             headers=_auth(a_token),
         )
@@ -74,8 +79,11 @@ async def _propose(client, a_token, conn_id, member_id) -> dict:
 
 
 async def _confirm(client, b_token, link_id, member_id):
+    fid = await _own_family(client, b_token)
     return await client.post(
-        f"/links/{link_id}/confirm", json={"member_id": member_id}, headers=_auth(b_token)
+        f"/families/{fid}/links/{link_id}/confirm",
+        json={"member_id": member_id},
+        headers=_auth(b_token),
     )
 
 
@@ -86,7 +94,10 @@ async def _notif_kinds(client, token, unit_id) -> list[str]:
 
 async def _assert_removed_link(client, token, conn_id, link_id):
     # A revoked connection exposes no person names, including its historical links.
-    response = await client.get(f"/connections/{conn_id}/links", headers=_auth(token))
+    fid = await _own_family(client, token)
+    response = await client.get(
+        f"/families/{fid}/connections/{conn_id}/links", headers=_auth(token)
+    )
     assert response.status_code == 409, response.text
     assert response.json() == {"detail": "connection is not accepted"}
     async with db.SessionLocal() as session:
@@ -190,7 +201,9 @@ async def test_reconnect_has_no_orphan_links_and_allows_fresh_link(client):
     assert conn2 != conn1
 
     # The new connection carries NO links — the old (removed) link stays on the old connection.
-    assert (await client.get(f"/connections/{conn2}/links", headers=_auth(a_token))).json() == []
+    assert (
+        await client.get(f"/families/{a_unit}/connections/{conn2}/links", headers=_auth(a_token))
+    ).json() == []
     await _assert_removed_link(client, a_token, conn1, link1["id"])
 
     # A fresh link can be proposed + confirmed on the new connection (the old one doesn't block).
@@ -253,7 +266,9 @@ async def test_revoke_with_a_stale_expected_status_changes_nothing(client):
         )
         assert (stale.status_code, stale.json()) == (409, changed)
     assert await _status(client, a_token, a_unit, conn_id) == "accepted"
-    links = (await client.get(f"/connections/{conn_id}/links", headers=_auth(a_token))).json()
+    links = (
+        await client.get(f"/families/{a_unit}/connections/{conn_id}/links", headers=_auth(a_token))
+    ).json()
     assert [row["status"] for row in links] == ["confirmed"]
 
     # Someone in neither family still can't tell that the connection exists.

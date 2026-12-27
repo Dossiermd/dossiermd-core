@@ -13,7 +13,8 @@ import { ConnectionScopeNotice } from "@/components/ConnectionScopeNotice";
 import { api, ApiError } from "@/lib/api";
 import { refreshRealtimeResources } from "@/lib/realtime";
 import { useUnitRole } from "@/lib/roles";
-import type { Connection, LinkCandidate, Member, MemberLink } from "@/lib/types";
+import { offerNote, ownRelativeName, relativeName, unreadableOfferNote } from "@/lib/linkedNames";
+import type { Connection, Member, MemberLink } from "@/lib/types";
 
 // ↔ Android ConnectionsScreen.kt / iOS Screens/ConnectionsScreen.swift.
 export function bridgeLinkStatus(status: string, bFamilyId: string, familyId: string): string {
@@ -72,7 +73,7 @@ export function ConnectionLinksSummary({
 }) {
   const links = useQuery({
     queryKey: ["links", familyId, connection.id],
-    queryFn: () => api.listLinks(connection.id),
+    queryFn: () => api.listLinks(familyId, connection.id),
   });
   const active = (links.data ?? []).filter((l) => l.status !== "removed");
   const failed = readFailed(links);
@@ -115,8 +116,7 @@ export function ConnectionLinksSummary({
         <div className="flex flex-wrap gap-x-6 gap-y-3">
           {active.map((l) => {
             const iAmProposer = l.a_family_id === familyId;
-            const mineName = iAmProposer ? l.a_member_name : l.b_member_name;
-            const theirsName = iAmProposer ? l.b_member_name : l.a_member_name;
+            const { mineName, theirsName } = linkNames(l, familyId, connection.other_family_name);
             let Icon = Hourglass;
             let tone = "text-ochre";
             let label: string;
@@ -127,12 +127,12 @@ export function ConnectionLinksSummary({
               label = `${mineName} ↔ ${theirsName}`;
               status = bridgeLinkStatus(l.status, l.b_family_id, familyId);
             } else if (iAmProposer) {
-              label = l.a_member_name;
+              label = mineName;
               status = bridgeLinkStatus(l.status, l.b_family_id, familyId);
             } else {
               Icon = BellDot;
               tone = "text-primary";
-              label = l.a_member_name;
+              label = theirsName;
               status = bridgeLinkStatus(l.status, l.b_family_id, familyId);
             }
             return (
@@ -151,23 +151,19 @@ export function ConnectionLinksSummary({
   );
 }
 
-const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
-/** Best-guess match of a name against the other unit's members: exact, else first name. */
-function bestMatchId(name: string, candidates: LinkCandidate[]): string {
-  const n = norm(name);
-  if (!n) return "";
-  const exact = candidates.find((c) => norm(c.display_name) === n);
-  if (exact) return exact.id;
-  const first = n.split(" ")[0];
-  const byFirst = candidates.find((c) => norm(c.display_name).split(" ")[0] === first);
-  return byFirst ? byFirst.id : "";
+/** Both people of a link as this family sees them, never blank. */
+function linkNames(l: MemberLink, familyId: string, otherFamily: string) {
+  const iAmProposer = l.a_family_id === familyId;
+  return {
+    mineName: ownRelativeName(iAmProposer ? l.a_member_name : l.b_member_name),
+    theirsName: relativeName(iAmProposer ? l.b_member_name : l.a_member_name, otherFamily),
+  };
 }
 
 /**
  * Per-connection "linked people" UI: assert which person in the other family is
- * the same person you track here. You propose one of your people *and* the likely
- * match on their side (auto-suggested); the other unit reviews and confirms (with
- * your suggestion pre-filled). Confirmed links merge the two trees and gate
+ * the same person you track here. You offer one of your people; the other family
+ * sees their name and says who it is among its own. Confirmed links merge the two trees and gate
  * hereditary auto-sharing.
  */
 export function ConnectionLinks({
@@ -190,7 +186,6 @@ export function ConnectionLinks({
   // controls hide for everyone else.
   const { canManage } = useUnitRole();
   const [proposeId, setProposeId] = useState("");
-  const [proposeSuggestId, setProposeSuggestId] = useState("");
   const [confirmSel, setConfirmSel] = useState<Record<string, string>>({});
   // A confirmed link pending unlink — gated by a confirmation dialog (broad impact:
   // un-merges the trees, stops hereditary sharing). Pending links unlink instantly.
@@ -200,35 +195,25 @@ export function ConnectionLinks({
   // [resource, family_id]) can refresh it when the other side proposes/confirms.
   const links = useQuery({
     queryKey: ["links", familyId, connection.id],
-    queryFn: () => api.listLinks(connection.id),
+    queryFn: () => api.listLinks(familyId, connection.id),
   });
-  // The other unit's roster (Tier-0), so you can pick/suggest who to link to. Owner/admin
-  // only on the server, and only the manager's propose form reads it — nobody else asks.
-  const candidates = useQuery({
-    queryKey: ["link-candidates", familyId, connection.id],
-    queryFn: () => api.listCandidateMembers(connection.id),
-    enabled: canManage,
-  });
-
   // The same keys the realtime "links" event refreshes (links, connected tree, family history).
   const invalidate = () => void refreshRealtimeResources(qc, familyId, ["links"]);
   const onErr = (err: unknown) =>
     toast.error(err instanceof ApiError ? err.message : "Could not update link.");
 
   const propose = useMutation({
-    mutationFn: ({ memberId, suggestedId }: { memberId: string; suggestedId: string }) =>
-      api.proposeLink(connection.id, memberId, suggestedId || null),
+    mutationFn: (memberId: string) => api.proposeLink(familyId, connection.id, memberId),
     onSuccess: () => {
       invalidate();
       setProposeId("");
-      setProposeSuggestId("");
       toast.success("Proposed — waiting for them to confirm");
     },
     onError: onErr,
   });
   const confirm = useMutation({
     mutationFn: ({ linkId, memberId }: { linkId: string; memberId: string }) =>
-      api.confirmLink(linkId, memberId),
+      api.confirmLink(familyId, linkId, memberId),
     onSuccess: () => {
       invalidate();
       toast.success("People linked");
@@ -236,7 +221,7 @@ export function ConnectionLinks({
     onError: onErr,
   });
   const remove = useMutation({
-    mutationFn: (linkId: string) => api.removeLink(linkId),
+    mutationFn: (linkId: string) => api.removeLink(familyId, linkId),
     onSuccess: () => {
       invalidate();
       toast.success("Link removed");
@@ -251,22 +236,9 @@ export function ConnectionLinks({
       .filter((x): x is string => !!x),
   );
   const availableMine = members.filter((m) => !usedMine.has(m.id));
-  // The other unit's already-linked members (the side whose family isn't ours).
-  const usedTheirs = new Set(
-    active
-      .map((l) => (l.a_family_id !== familyId ? l.a_member_id : l.b_member_id))
-      .filter((x): x is string => !!x),
-  );
-  const availableTheirs = (candidates.data ?? []).filter((c) => !usedTheirs.has(c.id));
   const confirmedCount = active.filter((l) => l.status === "confirmed").length;
 
-  // Picking your person auto-suggests the most likely match on their side.
-  const onSelectMine = (id: string) => {
-    setProposeId(id);
-    const mine = members.find((m) => m.id === id);
-    setProposeSuggestId(mine ? bestMatchId(mine.display_name, availableTheirs) : "");
-  };
-  // The confirmer's choice defaults to the proposer's suggestion until overridden.
+  // The confirmer's choice defaults to the person a move-out suggests until overridden.
   const confirmValue = (l: MemberLink) => confirmSel[l.id] ?? l.suggested_member_id ?? "";
 
   return (
@@ -283,8 +255,7 @@ export function ConnectionLinks({
         <ul className="space-y-1.5">
           {active.map((l) => {
             const iAmProposer = l.a_family_id === familyId;
-            const mineName = iAmProposer ? l.a_member_name : l.b_member_name;
-            const theirsName = iAmProposer ? l.b_member_name : l.a_member_name;
+            const { mineName, theirsName } = linkNames(l, familyId, connection.other_family_name);
             // Kinship of the person on *my* side, relative to me — the design's
             // per-row relation descriptor under each linked pair.
             const mineId = iAmProposer ? l.a_member_id : l.b_member_id;
@@ -331,7 +302,7 @@ export function ConnectionLinks({
                   <div className="flex min-w-0 items-center gap-2.5">
                     <Hourglass className="size-4 shrink-0 text-ochre" />
                     <div className="min-w-0">
-                      <p className="truncate font-medium">{l.a_member_name}</p>
+                      <p className="truncate font-medium">{mineName}</p>
                       <p className="truncate text-[11px] font-medium text-muted-foreground">
                         Waiting to confirm
                       </p>
@@ -348,10 +319,15 @@ export function ConnectionLinks({
             // Incoming pending — they proposed; I confirm with one of my people.
             return (
               <li key={l.id} className="space-y-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
-                <p>
-                  They want to link their <span className="font-medium">{l.a_member_name}</span> to one
-                  of your people.
-                </p>
+                {l.a_member_name ? (
+                  <p>
+                    They want to link their <span className="font-medium">{l.a_member_name}</span>
+                    {l.a_member_birth_year ? ` (born ${l.a_member_birth_year})` : ""} to one of your
+                    people.
+                  </p>
+                ) : (
+                  <p>They want to link someone to one of your people.</p>
+                )}
                 {l.suggested_member_name && (
                   <p className="text-xs text-muted-foreground">
                     They think this is{" "}
@@ -359,7 +335,16 @@ export function ConnectionLinks({
                     pre-selected below; change it if that’s not right.
                   </p>
                 )}
-                {canManage && !loadedMembers ? (
+                {canManage && !l.a_member_name ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs text-muted-foreground">
+                      {unreadableOfferNote(connection.other_family_name)}
+                    </p>
+                    <Button className="shrink-0" variant="ghost" onClick={() => remove.mutate(l.id)}>
+                      Dismiss
+                    </Button>
+                  </div>
+                ) : canManage && !loadedMembers ? (
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-xs text-muted-foreground">
                       You can confirm this once your people have loaded.
@@ -420,58 +405,28 @@ export function ConnectionLinks({
       {canManage && loadedMembers && (
       <div className="space-y-2 border-t pt-3">
         <p className="text-xs font-medium">Link a new person</p>
-        {readFailed(candidates) && (
-          <LoadError
-            variant="inline"
-            title={`Couldn't load the people in ${connection.other_family_name}`}
-            onRetry={() => void candidates.refetch()}
-            retrying={candidates.isFetching}
-          />
-        )}
-        <div className="grid gap-2 sm:grid-cols-[1fr_auto_1fr]">
-          <Select
-            value={proposeId}
-            onChange={(e) => onSelectMine(e.target.value)}
-            aria-label="Your person"
-          >
-            <option value="">
-              {availableMine.length ? "Your person…" : "No one to link yet"}
+        <Select
+          value={proposeId}
+          onChange={(e) => setProposeId(e.target.value)}
+          aria-label="Your person"
+        >
+          <option value="">
+            {availableMine.length ? "Your person…" : "No one to link yet"}
+          </option>
+          {availableMine.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.display_name}
             </option>
-            {availableMine.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.display_name}
-              </option>
-            ))}
-          </Select>
-          <span className="hidden self-center text-muted-foreground sm:inline">↔</span>
-          <Select
-            value={proposeSuggestId}
-            onChange={(e) => setProposeSuggestId(e.target.value)}
-            aria-label={`Matching person in ${connection.other_family_name}`}
-            disabled={!availableTheirs.length}
-          >
-            <option value="">
-              {availableTheirs.length
-                ? `Who this is in ${connection.other_family_name}…`
-                : candidates.data ? "No one to link there yet" : "Their people haven't loaded"}
-            </option>
-            {availableTheirs.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.display_name}
-                {c.is_self ? " (them)" : ""}
-              </option>
-            ))}
-          </Select>
-        </div>
+          ))}
+        </Select>
         <p className="text-xs text-muted-foreground">
-          Pick who this is in {connection.other_family_name} — we suggest the likely match. They
-          review and confirm.
+          {offerNote(connection.other_family_name)}
         </p>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <AddMemberDialog
             familyId={familyId}
             members={members}
-            onCreated={(m) => onSelectMine(m.id)}
+            onCreated={(m) => setProposeId(m.id)}
             trigger={
               <button type="button" className="text-xs font-medium text-primary hover:underline">
                 The person isn’t in your tree yet? Add them first
@@ -481,7 +436,7 @@ export function ConnectionLinks({
           <Button
             className="shrink-0"
             disabled={!proposeId || propose.isPending}
-            onClick={() => propose.mutate({ memberId: proposeId, suggestedId: proposeSuggestId })}
+            onClick={() => propose.mutate(proposeId)}
           >
             {propose.isPending ? <Spinner className="size-4 text-primary-foreground" /> : <Plus />}
             Propose

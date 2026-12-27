@@ -3327,20 +3327,24 @@
         "app.api.links.propose_link > app.deps.get_redis"
       ],
       "direct_calls": [
+        "app.api.connections._require_admin",
         "app.api.links._accepted_connection",
         "app.api.links._active_links_for",
-        "app.api.links._link_out",
+        "app.api.links._links_out",
         "app.api.links._publish_links",
+        "app.api.links._require_side",
         "app.audit.log.record_audit",
         "app.models.member_link.MemberLink",
         "app.models.schedule.Notification",
         "app.services.connection_authority.lock_connection_sides",
-        "app.services.connection_authority.require_bridge_admin",
-        "app.services.members.require_member_present"
+        "app.services.link_names.seal_link_name",
+        "app.services.link_names.shown_name",
+        "app.services.members.get_member",
+        "app.services.ratelimit.connection_admit"
       ],
       "endpoint": "app.api.links.propose_link",
       "middleware": 0,
-      "operation": "POST /connections/{connection_id}/links"
+      "operation": "POST /families/{family_id}/connections/{connection_id}/links"
     },
     {
       "dependencies": [
@@ -3350,21 +3354,26 @@
         "app.api.links.confirm_link > app.deps.get_redis"
       ],
       "direct_calls": [
+        "app.api.connections._require_admin",
         "app.api.links._accepted_connection",
         "app.api.links._active_links_for",
         "app.api.links._clear_link_notification",
-        "app.api.links._link_out",
+        "app.api.links._links_out",
+        "app.api.links._lock_link",
         "app.api.links._publish_links",
         "app.audit.log.record_audit",
         "app.models.schedule.Notification",
         "app.realtime.publish_change",
-        "app.services.connection_authority.lock_connection_sides",
-        "app.services.connection_authority.require_bridge_admin",
-        "app.services.members.require_member_present"
+        "app.security.tno_metadata.open_tno_grant_cipher",
+        "app.services.link_names.open_link_name",
+        "app.services.link_names.seal_link_name",
+        "app.services.members.get_member",
+        "app.services.members.require_member_present",
+        "app.services.ratelimit.connection_admit"
       ],
       "endpoint": "app.api.links.confirm_link",
       "middleware": 0,
-      "operation": "POST /links/{link_id}/confirm"
+      "operation": "POST /families/{family_id}/links/{link_id}/confirm"
     },
     {
       "dependencies": [
@@ -3374,45 +3383,38 @@
         "app.api.links.remove_link > app.deps.get_redis"
       ],
       "direct_calls": [
+        "app.api.connections._require_admin",
         "app.api.links._clear_link_notification",
-        "app.api.links._link_out",
+        "app.api.links._links_out",
+        "app.api.links._lock_link",
         "app.api.links._publish_links",
         "app.audit.log.record_audit",
-        "app.deps.user_is_admin",
-        "app.services.connection_authority.lock_connection_sides",
-        "app.services.integration_authority.family_actor_allowed"
+        "app.services.link_names.forget_link_names",
+        "app.services.ratelimit.connection_admit"
       ],
       "endpoint": "app.api.links.remove_link",
       "middleware": 0,
-      "operation": "POST /links/{link_id}/remove"
+      "operation": "POST /families/{family_id}/links/{link_id}/remove"
     },
     {
       "dependencies": [
-        "app.api.links.list_links > app.deps.get_current_user",
+        "app.api.links.list_links > app.deps.require_family_access",
+        "app.deps.require_family_access > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
-        "app.api.links.list_links > app.db.get_session"
-      ],
-      "direct_calls": [
-        "app.api.links._link_out",
-        "app.deps.user_is_member"
-      ],
-      "endpoint": "app.api.links.list_links",
-      "middleware": 0,
-      "operation": "GET /connections/{connection_id}/links"
-    },
-    {
-      "dependencies": [
-        "app.api.links.list_candidate_members > app.deps.get_current_user",
-        "app.deps.get_current_user > app.db.get_session",
-        "app.api.links.list_candidate_members > app.db.get_session"
+        "app.deps.require_family_access > app.db.get_session",
+        "app.api.links.list_links > app.db.get_session",
+        "app.api.links.list_links > app.deps.get_redis"
       ],
       "direct_calls": [
         "app.api.links._accepted_connection",
-        "app.deps.user_is_admin"
+        "app.api.links._links_out",
+        "app.api.links._require_side",
+        "app.deps.user_is_admin",
+        "app.services.ratelimit.connection_admit"
       ],
-      "endpoint": "app.api.links.list_candidate_members",
+      "endpoint": "app.api.links.list_links",
       "middleware": 0,
-      "operation": "GET /connections/{connection_id}/candidate-members"
+      "operation": "GET /families/{family_id}/connections/{connection_id}/links"
     },
     {
       "dependencies": [

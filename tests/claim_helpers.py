@@ -141,13 +141,15 @@ async def link_claim_target(client, case):
     accepted = await client.post(f"/connections/{cid}/accept", headers=_auth(other))
     assert accepted.status_code == 200, accepted.text
     link = await client.post(
-        f"/connections/{cid}/links",
+        f"/families/{case['fid']}/connections/{cid}/links",
         headers=_auth(case["owner"]),
-        json={"member_id": case["mid"], "suggested_member_id": other_mid},
+        json={"member_id": case["mid"]},
     )
     assert link.status_code == 201, link.text
     confirmed = await client.post(
-        f"/links/{link.json()['id']}/confirm", headers=_auth(other), json={"member_id": other_mid}
+        f"/families/{other_fid}/links/{link.json()['id']}/confirm",
+        headers=_auth(other),
+        json={"member_id": other_mid},
     )
     assert confirmed.status_code == 200, confirmed.text
 

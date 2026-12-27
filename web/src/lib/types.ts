@@ -1420,18 +1420,17 @@ export interface MemberLink {
   status: "pending" | "confirmed" | "removed";
   a_family_id: string;
   a_member_id: string;
-  a_member_name: string;
+  // Null when it can't be read here, or before an admin has answered the offer.
+  a_member_name: string | null;
+  // Only for the other family's person, to tell namesakes apart.
+  a_member_birth_year: number | null;
   b_family_id: string;
   b_member_id: string | null;
   b_member_name: string | null;
-  // Proposer's suggested counterpart in the other unit (pre-fills confirm).
+  // The counterpart a move-out suggests (pre-fills confirm).
   suggested_member_id: string | null;
   suggested_member_name: string | null;
 }
-
-// A member of the *other* connected unit, offered so the proposer can pick /
-// suggest who to link to (Tier-0 only).
-export type LinkCandidate = Schemas["LinkCandidateOut"];
 
 export interface ConnectedTreeRep {
   family_id: string;
@@ -1441,7 +1440,8 @@ export interface ConnectedTreeRep {
 }
 export interface ConnectedTreeNode {
   logical_id: string;
-  display_name: string;
+  // Null for another family's person whose name only that family can read.
+  display_name: string | null;
   sex: BiologicalSex | null;
   birth_year: number | null;
   is_deceased: boolean;

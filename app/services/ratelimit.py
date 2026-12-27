@@ -1173,7 +1173,9 @@ async def browser_auth_admission(
 
 
 # Discovery uses the auth store deadline/HMAC infrastructure, never password progression.
-ConnectionPurpose = Literal["read", "mint", "revoke", "resolve", "notify"]
+ConnectionPurpose = Literal[
+    "read", "mint", "revoke", "resolve", "notify", "links_read", "link_offer", "link_answer"
+]
 CONNECTION_POLICIES: Mapping[ConnectionPurpose, tuple[tuple[str, KeySource, int, int], ...]] = (
     MappingProxyType(
         {
@@ -1188,6 +1190,11 @@ CONNECTION_POLICIES: Mapping[ConnectionPurpose, tuple[tuple[str, KeySource, int,
                 ("connections.resolve.source", "family", 30, 3600),
             ),
             "notify": (("connections.notify.target", "family", 30, 3600),),
+            "links_read": (("connections.links.read.user", "user", 120, 60),),
+            # Each offer to a family that holds its own keys uses up one of the unread one-way
+            # writes others may leave it, which forwarded mail and shared records need too.
+            "link_offer": (("connections.links.offer.family", "family", 50, 86_400),),
+            "link_answer": (("connections.links.answer.user", "user", 60, 60),),
         }
     )
 )

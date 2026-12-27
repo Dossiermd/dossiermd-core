@@ -2447,7 +2447,17 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
             "revoke": "delete_connection_code",
             "resolve": "request_connection",
             "notify": "request_connection",
-        }[connection_purpose]
+        }.get(connection_purpose)
+        handlers = {
+            "links_read": ("links.list_links",),
+            "link_offer": ("links.propose_link",),
+            "link_answer": ("links.confirm_link", "links.remove_link"),
+        }.get(connection_purpose, (f"connections.{handler}",))
+        regression_node = (
+            "tests/test_connection_codes.py::test_real_redis_connection_route_enforcement"
+            if handler
+            else "tests/test_links.py::test_link_routes_have_their_own_budgets"
+        )
         for id, source, cap, window in policies:
             definitions[id] = LimiterDefinition(
                 id,
@@ -2459,18 +2469,19 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
                 "closed",
                 None,
                 None,
-                (
+                tuple(
                     EnforcementRef(
                         "app.services.ratelimit.connection_admit",
                         arguments=(("purpose", connection_purpose),),
                         kind="service-call",
                         phase="handler",
                         call_chain=(
-                            f"app.api.connections.{handler}",
+                            f"app.api.{name}",
                             "app.services.ratelimit.connection_admit",
                         ),
-                        regression_node="tests/test_connection_codes.py::test_real_redis_connection_route_enforcement",
-                    ),
+                        regression_node=regression_node,
+                    )
+                    for name in handlers
                 ),
             )
     grant_refs = tuple(

@@ -291,6 +291,36 @@
       "change": "operation-removed POST /families/{family_id}/integrations/libreview",
       "reason": "It was off by default, and the server refused it for every family that holds its own keys. No released app calls it: the phone apps read LibreView on the phone, and the web app imports the CSV file.",
       "added": "2026-12-23"
+    },
+    {
+      "change": "operation-removed GET /connections/{connection_id}/links",
+      "reason": "Linking people never worked for families that hold their own keys, which is every new family. The routes now name the family the caller acts for. A released phone app gets an error on its linking screen until it is updated; it could not finish a link before either.",
+      "added": "2026-12-27"
+    },
+    {
+      "change": "operation-removed POST /connections/{connection_id}/links",
+      "reason": "Linking people never worked for families that hold their own keys, which is every new family. The routes now name the family the caller acts for. A released phone app gets an error on its linking screen until it is updated; it could not finish a link before either.",
+      "added": "2026-12-27"
+    },
+    {
+      "change": "operation-removed POST /links/{link_id}/confirm",
+      "reason": "Linking people never worked for families that hold their own keys, which is every new family. The routes now name the family the caller acts for. A released phone app gets an error on its linking screen until it is updated; it could not finish a link before either.",
+      "added": "2026-12-27"
+    },
+    {
+      "change": "operation-removed POST /links/{link_id}/remove",
+      "reason": "Linking people never worked for families that hold their own keys, which is every new family. The routes now name the family the caller acts for. A released phone app gets an error on its linking screen until it is updated; it could not finish a link before either.",
+      "added": "2026-12-27"
+    },
+    {
+      "change": "operation-removed GET /connections/{connection_id}/candidate-members",
+      "reason": "The list of the other family's people is gone: the server can't read it, and the other family now says who a person is. Released phone apps showed it with blank names.",
+      "added": "2026-12-27"
+    },
+    {
+      "change": "response-nullable GET /families/{family_id}/tree/connected 200 nodes[].display_name",
+      "reason": "A relative in another family whose name the server can't read now comes back without one, and the apps say whose relative it is. Before, the name was an empty text, shown as a blank.",
+      "added": "2026-12-27"
     }
   ]
 }

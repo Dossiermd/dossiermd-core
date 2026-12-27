@@ -237,13 +237,13 @@ async def test_graduation_invite_409s_for_an_identity_linked_person(client):
         await client.post(f"/connections/{conn['id']}/accept", headers=_auth(owner_b))
     ).status_code == 200
     proposed = await client.post(
-        f"/connections/{conn['id']}/links",
+        f"/families/{unit_a}/connections/{conn['id']}/links",
         json={"member_id": mine["id"]},
         headers=_auth(owner_a),
     )
     assert proposed.status_code == 201, proposed.text
     confirmed = await client.post(
-        f"/links/{proposed.json()['id']}/confirm",
+        f"/families/{unit_b}/links/{proposed.json()['id']}/confirm",
         json={"member_id": theirs["id"]},
         headers=_auth(owner_b),
     )
@@ -448,7 +448,9 @@ async def test_graduation_happy_path(client, monkeypatch, *, mail):
     conns = (await client.get(f"/units/{unit}/connections", headers=_auth(owner))).json()
     bridge = next(c for c in conns if c["other_family_id"] == new_family)
     assert bridge["status"] == "pending" and bridge["direction"] == "outgoing"
-    unavailable = await client.get(f"/connections/{bridge['id']}/links", headers=_auth(owner))
+    unavailable = await client.get(
+        f"/families/{unit}/connections/{bridge['id']}/links", headers=_auth(owner)
+    )
     assert unavailable.status_code == 409, unavailable.text
     owner_id = uuid.UUID((await client.get("/me", headers=_auth(owner))).json()["id"])
     async with db.SessionLocal() as session:
@@ -468,14 +470,20 @@ async def test_graduation_happy_path(client, monkeypatch, *, mail):
     # The graduate separately accepts the connection and confirms the suggested person.
     accepted = await client.post(f"/connections/{bridge['id']}/accept", headers=_auth(grad_token))
     assert accepted.status_code == 200 and accepted.json()["status"] == "accepted"
-    pending = (await client.get(f"/connections/{bridge['id']}/links", headers=_auth(owner))).json()
+    pending = (
+        await client.get(f"/families/{unit}/connections/{bridge['id']}/links", headers=_auth(owner))
+    ).json()
     assert len(pending) == 1 and pending[0]["status"] == "pending"
     assert pending[0]["b_member_id"] is None
     confirmed = await client.post(
-        f"/links/{link_id}/confirm", headers=_auth(grad_token), json={"member_id": new_self["id"]}
+        f"/families/{new_family}/links/{link_id}/confirm",
+        headers=_auth(grad_token),
+        json={"member_id": new_self["id"]},
     )
     assert confirmed.status_code == 200, confirmed.text
-    links = (await client.get(f"/connections/{bridge['id']}/links", headers=_auth(owner))).json()
+    links = (
+        await client.get(f"/families/{unit}/connections/{bridge['id']}/links", headers=_auth(owner))
+    ).json()
     assert len(links) == 1
     assert links[0]["status"] == "confirmed"
     assert links[0]["a_member_id"] == kid["id"]

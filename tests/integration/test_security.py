@@ -216,14 +216,18 @@ async def test_member_link_across_connection(client):
     # A tracks "Sibling" locally; that person is B's own self record.
     sibling = await add_member(client, a, "Sibling")
     proposal = await client.post(
-        f"/connections/{conn_id}/links", json={"member_id": sibling}, headers=a.h
+        f"/families/{a.family_id}/connections/{conn_id}/links",
+        json={"member_id": sibling},
+        headers=a.h,
     )
     assert proposal.status_code == 201, proposal.text
     link = proposal.json()
     assert link["status"] == "pending" and link["b_member_id"] is None
 
     confirmed = await client.post(
-        f"/links/{link['id']}/confirm", json={"member_id": b.self_member_id}, headers=b.h
+        f"/families/{b.family_id}/links/{link['id']}/confirm",
+        json={"member_id": b.self_member_id},
+        headers=b.h,
     )
     assert confirmed.status_code == 200, confirmed.text
     assert confirmed.json()["status"] == "confirmed"

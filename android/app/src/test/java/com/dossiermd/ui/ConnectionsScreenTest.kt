@@ -52,7 +52,7 @@ class ConnectionsScreenTest {
         compose.onNodeWithText("Accept").assertIsDisplayed()
         compose.onNodeWithText("Reject").assertIsDisplayed()
         Assert.assertEquals(0, compose.countOf("Linked"))
-        Assert.assertFalse(api.requests.contains("GET connections/c1/links"))
+        Assert.assertFalse(api.requests.contains("GET families/$FAMILY_ID/connections/c1/links"))
     }
 
     @Test fun backChevronCallsOnBack() {
@@ -146,8 +146,7 @@ class ConnectionsScreenTest {
 
     private fun openLinks(links: String) {
         api.on(path, """[{"id":"c1","status":"accepted","direction":"incoming","other_family_id":"fam-2","other_family_name":"Nguyen household"}]""")
-            .on("connections/c1/links", links)
-            .on("connections/c1/candidate-members", """[{"id":"x1","display_name":"Linh Nguyen"}]""")
+            .on("families/$FAMILY_ID/connections/c1/links", links)
             .on("families/$FAMILY_ID/members", """[{"id":"mem-1","display_name":"Robert Ellison"},{"id":"mem-2","display_name":"Maya Ellison"}]""")
         val repo = api.repository()
         compose.renderScreen { ConnectionsScreen(repo, testSession()) }
@@ -161,37 +160,45 @@ class ConnectionsScreenTest {
     private val linkNotice = connectionScopeText(ConnectionScopeStage.LINK, "Nguyen household")
 
     @Test fun confirmingALinkTakesAPersonThenANoticeThenAConfirmation() {
-        api.on("links/l1/confirm", "{}")
-        openLinks("""[{"id":"l1","connection_id":"c1","status":"pending","a_family_id":"fam-2","a_member_id":"x1","a_member_name":"Linh Nguyen","b_family_id":"$FAMILY_ID","suggested_member_id":"mem-1"}]""")
+        api.on("families/$FAMILY_ID/links/l1/confirm", "{}")
+        openLinks("""[{"id":"l1","connection_id":"c1","status":"pending","a_family_id":"fam-2","a_member_id":"x1","a_member_name":"Linh Nguyen","a_member_birth_year":1961,"b_family_id":"$FAMILY_ID","suggested_member_id":"mem-1"}]""")
         fun writes() = api.requestBodies.filter { it.first == "POST" }
         // The first is the incoming proposal's chip; the propose form below lists the same people.
         compose.onAllNodesWithText("Maya Ellison").onFirst().performScrollTo().performClick()
         compose.waitForIdle()
         Assert.assertEquals("picking a person writes nothing", emptyList<Any>(), writes())
         compose.onNodeWithText("Confirm").performScrollTo().performClick()
-        compose.onNodeWithText("Link “Linh Nguyen” to “Maya Ellison”?").assertIsDisplayed()
+        compose.onNodeWithText("Link “Linh Nguyen (born 1961)” to “Maya Ellison”?").assertIsDisplayed()
         compose.onNodeWithText(linkNotice).assertExists()
         Assert.assertEquals(emptyList<Any>(), writes())
         compose.onNodeWithText("Confirm link").performClick()
         compose.waitUntil(5_000) { writes().isNotEmpty() }
-        Assert.assertEquals("links/l1/confirm", writes().single().second)
+        Assert.assertEquals("families/$FAMILY_ID/links/l1/confirm", writes().single().second)
         Assert.assertEquals("""{"member_id":"mem-2"}""", writes().single().third)
     }
 
+    @Test fun anOfferWithoutANameCanOnlyBeDismissed() {
+        openLinks("""[{"id":"l1","connection_id":"c1","status":"pending","a_family_id":"fam-2","a_member_id":"x1","a_member_name":null,"b_family_id":"$FAMILY_ID"}]""")
+        compose.onNodeWithText("Relative from Nguyen household").assertExists()
+        compose.onNodeWithText(unreadableOfferNote("Nguyen household")).assertExists()
+        compose.onNodeWithText("Confirm").assertDoesNotExist()
+        compose.onNodeWithText("Dismiss").assertExists()
+    }
+
     @Test fun proposingALinkShowsTheNoticeBeforeItWrites() {
-        api.onMethod("connections/c1/links", "POST", "{}")
+        api.onMethod("families/$FAMILY_ID/connections/c1/links", "POST", "{}")
         openLinks("[]")
         compose.onNodeWithText("Maya Ellison").performScrollTo().performClick()
-        compose.onNodeWithText("Linh Nguyen").performScrollTo().performClick()
+        compose.onNodeWithText("Nguyen household will see this person's name and birth year, and choose who it is in their family.").assertExists()
         compose.onNodeWithText("Propose link").performScrollTo().performClick()
-        compose.onNodeWithText("Link “Maya Ellison” to “Linh Nguyen”?").assertIsDisplayed()
+        compose.onNodeWithText("Ask Nguyen household to link “Maya Ellison”?").assertIsDisplayed()
         compose.onNodeWithText(linkNotice).assertExists()
         Assert.assertFalse(api.requests.any { it.startsWith("POST") })
         compose.onAllNodesWithText("Propose link").onLast().performClick()
         compose.waitUntil(5_000) { api.requests.any { it.startsWith("POST") } }
         val sent = api.requestBodies.single { it.first == "POST" }
-        Assert.assertEquals("connections/c1/links", sent.second)
-        Assert.assertEquals("""{"member_id":"mem-2","suggested_member_id":"x1"}""", sent.third)
+        Assert.assertEquals("families/$FAMILY_ID/connections/c1/links", sent.second)
+        Assert.assertEquals("""{"member_id":"mem-2"}""", sent.third)
     }
 
     @Test fun cancellingASentRequestNeedsConfirmationNotAnArmedToggle() {

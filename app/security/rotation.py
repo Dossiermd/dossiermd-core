@@ -82,6 +82,7 @@ from app.models.lab import LabPanel, LabResult
 from app.models.lifestyle import SocialHistory
 from app.models.mcp_connector import McpGrant, McpToken
 from app.models.measurement import Measurement, MeasurementChunk, MeasurementDailyRollup
+from app.models.member_link import MemberLink
 from app.models.metric_range import MetricRange
 from app.models.newborn import NewbornLog
 from app.models.nutrition import FoodEntry, MealPhoto
@@ -466,6 +467,17 @@ ENCRYPTED_MODELS: tuple[EncryptedModel, ...] = (
             ),
             _Field("display_name_ciphertext", "member"),
         ),
+    ),
+    # The name on a person link is sealed to the family that READS it, the other side's.
+    EncryptedModel(
+        MemberLink,
+        (_Field("a_name_ciphertext", "member_link"),),
+        scope=lambda model, fid: model.b_family_id == fid,
+    ),
+    EncryptedModel(
+        MemberLink,
+        (_Field("b_name_ciphertext", "member_link"),),
+        scope=lambda model, fid: model.a_family_id == fid,
     ),
     # --- child models (no family_id — scoped via their parent) --------------
     EncryptedModel(

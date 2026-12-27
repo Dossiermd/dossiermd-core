@@ -7,7 +7,6 @@ import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ReadFactSection
 import com.dossiermd.ui.design.readFact
-import com.dossiermd.ui.design.zipKnown
 import com.dossiermd.ui.design.SectionReadError
 import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.horizontalScroll
@@ -453,11 +452,9 @@ private fun ConnectionLinksPanel(
     val fid = session.activeFamilyId
     val scope = rememberCoroutineScope()
     var refresh by remember { mutableStateOf(0) }
-    val links by load(connectionId to refresh) { repo.api.connectionLinks(connectionId) }
-    val candidates by load(connectionId to refresh) { repo.api.candidateMembers(connectionId) }
+    val links by load(connectionId to refresh) { repo.api.connectionLinks(fid, connectionId) }
     val members by load(fid to refresh) { repo.api.members(fid) }
     var mine by remember { mutableStateOf<String?>(null) }
-    var theirs by remember { mutableStateOf<String?>(null) }
     var confirmPropose by remember { mutableStateOf(false) }
 
     var busy by remember { mutableStateOf(false) }
@@ -498,24 +495,21 @@ private fun ConnectionLinksPanel(
         }
     } else {
         active.forEach { link ->
-            val iAmProposer = link.a_family_id == fid
+            val (mineName, theirsName) = link.names(fid, otherFamilyName)
             when {
-                link.status == "confirmed" -> {
-                    val mineName = if (iAmProposer) link.a_member_name else link.b_member_name
-                    val theirsName = if (iAmProposer) link.b_member_name else link.a_member_name
+                link.status == "confirmed" ->
                     LinkSummaryRow(
                         Icons.Outlined.Link,
                         toneColor(Tone.SAGE),
-                        "${mineName} ↔ ${theirsName ?: "?"}",
+                        "$mineName ↔ $theirsName",
                         bridgeLinkStatus(link.status, link.b_family_id, fid),
                     )
-                }
                 // They proposed; my side needs to confirm.
                 link.b_family_id == fid ->
                     LinkSummaryRow(
                         Icons.Outlined.NotificationsActive,
                         MaterialTheme.colorScheme.primary,
-                        link.a_member_name,
+                        theirsName,
                         bridgeLinkStatus(link.status, link.b_family_id, fid),
                     )
                 // I proposed; waiting for them.
@@ -523,7 +517,7 @@ private fun ConnectionLinksPanel(
                     LinkSummaryRow(
                         Icons.Outlined.HourglassTop,
                         toneColor(Tone.OCHRE),
-                        link.a_member_name,
+                        mineName,
                         bridgeLinkStatus(link.status, link.b_family_id, fid),
                     )
             }
@@ -542,11 +536,12 @@ private fun ConnectionLinksPanel(
     if (manageable && managing) {
         active.forEachIndexed { index, link ->
             val isLast = index == active.lastIndex
+            val (mineName, theirsName) = link.names(fid, otherFamilyName)
             when {
                 link.status == "confirmed" -> {
                     var confirmRemove by remember(link.id) { mutableStateOf(false) }
                     RowItem(
-                        title = "${link.a_member_name} ↔ ${link.b_member_name ?: "?"}",
+                        title = "$mineName ↔ $theirsName",
                         subtitle = "Linked",
                         trailing = {
                             OutlinedButton(enabled = !busy, onClick = { confirmRemove = true }) {
@@ -558,12 +553,12 @@ private fun ConnectionLinksPanel(
                     if (confirmRemove) {
                         ConfirmDialog(
                             title = "Remove this link?",
-                            body = "“${link.a_member_name} ↔ ${link.b_member_name ?: "?"}” will no longer be linked across the two families.",
+                            body = "“$mineName ↔ $theirsName” will no longer be linked across the two families.",
                             confirmLabel = "Remove link",
                             destructive = true,
                             busy = busy,
                             error = error,
-                            onConfirm = { act(onSuccess = { confirmRemove = false }) { repo.api.removeLink(link.id) } },
+                            onConfirm = { act(onSuccess = { confirmRemove = false }) { repo.api.removeLink(fid, link.id) } },
                             onDismiss = { dismiss { confirmRemove = false } },
                         )
                     }
@@ -572,23 +567,27 @@ private fun ConnectionLinksPanel(
                 link.b_family_id == fid -> {
                     var confirmDismiss by remember(link.id) { mutableStateOf(false) }
                     Column(Modifier.fillMaxWidth()) {
-                        MutedText("They want to link “${link.a_member_name}” to one of your people:")
-                        ReadFactSection(members.readFact(), "your people", onRetry = { refresh++ }) { myList ->
-                            var chosen by remember(link.id) { mutableStateOf(link.suggested_member_id) }
-                            var confirmLink by remember(link.id) { mutableStateOf(false) }
-                            val person = myList.find { it.id == chosen }
-                            ChipRow(myList.map { it.id to it.display_name }, chosen ?: "", enabled = !busy) { chosen = it }
-                            Button(enabled = person != null && !busy, onClick = { error = null; confirmLink = true }) { Text("Confirm") }
-                            if (confirmLink && person != null) {
-                                ConfirmDialog(
-                                    title = "Link “${link.a_member_name}” to “${person.display_name}”?",
-                                    body = connectionScopeText(ConnectionScopeStage.LINK, otherFamilyName),
-                                    confirmLabel = "Confirm link",
-                                    busy = busy,
-                                    error = error,
-                                    onConfirm = { act(onSuccess = { confirmLink = false }) { repo.api.confirmLink(link.id, MemberLinkConfirm(person.id)) } },
-                                    onDismiss = { dismiss { confirmLink = false } },
-                                )
+                        if (link.a_member_name.isNullOrEmpty()) {
+                            MutedText(unreadableOfferNote(otherFamilyName))
+                        } else {
+                            MutedText("They want to link “${link.offeredPerson(otherFamilyName)}” to one of your people:")
+                            ReadFactSection(members.readFact(), "your people", onRetry = { refresh++ }) { myList ->
+                                var chosen by remember(link.id) { mutableStateOf(link.suggested_member_id) }
+                                var confirmLink by remember(link.id) { mutableStateOf(false) }
+                                val person = myList.find { it.id == chosen }
+                                ChipRow(myList.map { it.id to it.display_name }, chosen ?: "", enabled = !busy) { chosen = it }
+                                Button(enabled = person != null && !busy, onClick = { error = null; confirmLink = true }) { Text("Confirm") }
+                                if (confirmLink && person != null) {
+                                    ConfirmDialog(
+                                        title = "Link “${link.offeredPerson(otherFamilyName)}” to “${person.display_name}”?",
+                                        body = connectionScopeText(ConnectionScopeStage.LINK, otherFamilyName),
+                                        confirmLabel = "Confirm link",
+                                        busy = busy,
+                                        error = error,
+                                        onConfirm = { act(onSuccess = { confirmLink = false }) { repo.api.confirmLink(fid, link.id, MemberLinkConfirm(person.id)) } },
+                                        onDismiss = { dismiss { confirmLink = false } },
+                                    )
+                                }
                             }
                         }
                         OutlinedButton(enabled = !busy, onClick = { confirmDismiss = true }) {
@@ -598,12 +597,12 @@ private fun ConnectionLinksPanel(
                     if (confirmDismiss) {
                         ConfirmDialog(
                             title = "Dismiss this link request?",
-                            body = "“${link.a_member_name}” will no longer be waiting for your confirmation.",
+                            body = "“$theirsName” will no longer be waiting for your confirmation.",
                             confirmLabel = "Dismiss request",
                             destructive = true,
                             busy = busy,
                             error = error,
-                            onConfirm = { act(onSuccess = { confirmDismiss = false }) { repo.api.removeLink(link.id) } },
+                            onConfirm = { act(onSuccess = { confirmDismiss = false }) { repo.api.removeLink(fid, link.id) } },
                             onDismiss = { dismiss { confirmDismiss = false } },
                         )
                     }
@@ -612,7 +611,7 @@ private fun ConnectionLinksPanel(
                 else -> {
                     var confirmCancelLink by remember(link.id) { mutableStateOf(false) }
                     RowItem(
-                        title = link.a_member_name,
+                        title = mineName,
                         subtitle = "Waiting for them to confirm",
                         trailing = {
                             OutlinedButton(enabled = !busy, onClick = { confirmCancelLink = true }) {
@@ -624,12 +623,12 @@ private fun ConnectionLinksPanel(
                     if (confirmCancelLink) {
                         ConfirmDialog(
                             title = "Cancel this link?",
-                            body = "“${link.a_member_name}” will no longer be waiting for the other family to confirm.",
+                            body = "“$mineName” will no longer be waiting for the other family to confirm.",
                             confirmLabel = "Cancel link",
                             destructive = true,
                             busy = busy,
                             error = error,
-                            onConfirm = { act(onSuccess = { confirmCancelLink = false }) { repo.api.removeLink(link.id) } },
+                            onConfirm = { act(onSuccess = { confirmCancelLink = false }) { repo.api.removeLink(fid, link.id) } },
                             onDismiss = { dismiss { confirmCancelLink = false } },
                         )
                     }
@@ -637,32 +636,27 @@ private fun ConnectionLinksPanel(
             }
         }
 
-        // Propose a new link: my person ↔ their person.
-        val linkable = zipKnown(members.readFact(), candidates.readFact()) { ours, others -> ours to others }
-        ReadFactSection(linkable, "who can be linked", onRetry = { refresh++ }) { (myList, theirList) ->
-            if (myList.isNotEmpty() && theirList.isNotEmpty()) {
+        // Offer one of our people; the other family says who it is among its own.
+        ReadFactSection(members.readFact(), "your people", onRetry = { refresh++ }) { myList ->
+            if (myList.isNotEmpty()) {
                 MutedText("Link a person")
-                MutedText("Your person")
                 ChipRow(myList.map { it.id to it.display_name }, mine ?: "") { mine = it }
-                MutedText("Their person")
-                ChipRow(theirList.map { it.id to it.display_name }, theirs ?: "") { theirs = it }
+                MutedText(offerNote(otherFamilyName))
                 val mineRow = myList.find { it.id == mine }
-                val theirsRow = theirList.find { it.id == theirs }
                 Button(
-                    enabled = mineRow != null && theirsRow != null && !busy,
+                    enabled = mineRow != null && !busy,
                     onClick = { error = null; confirmPropose = true },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Propose link") }
-                if (confirmPropose && mineRow != null && theirsRow != null) {
+                if (confirmPropose && mineRow != null) {
                     ConfirmDialog(
-                        title = "Link “${mineRow.display_name}” to “${theirsRow.display_name}”?",
+                        title = "Ask $otherFamilyName to link “${mineRow.display_name}”?",
                         body = connectionScopeText(ConnectionScopeStage.LINK, otherFamilyName),
                         confirmLabel = "Propose link",
                         busy = busy,
                         error = error,
                         onConfirm = {
-                            val request = MemberLinkPropose(mineRow.id, theirsRow.id)
-                            act(onSuccess = { confirmPropose = false; mine = null; theirs = null }) { repo.api.proposeLink(connectionId, request) }
+                            act(onSuccess = { confirmPropose = false; mine = null }) { repo.api.proposeLink(fid, connectionId, MemberLinkPropose(mineRow.id)) }
                         },
                         onDismiss = { dismiss { confirmPropose = false } },
                     )

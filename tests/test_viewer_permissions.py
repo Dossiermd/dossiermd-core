@@ -125,6 +125,12 @@ _WALKER_BODY = {
         "cadence": "weekly",
     },
     ("post", "/units/{family_id}/connections"): lambda: {"target_family_id": str(uuid.uuid4())},
+    ("post", "/families/{family_id}/connections/{connection_id}/links"): lambda: {
+        "member_id": str(uuid.uuid4())
+    },
+    ("post", "/families/{family_id}/links/{link_id}/confirm"): lambda: {
+        "member_id": str(uuid.uuid4())
+    },
     ("patch", "/families/{family_id}/assistant/threads/{thread_id}"): lambda: {"title": "new"},
     ("post", "/families/{family_id}/assistant/chat"): lambda: {"question": "repeat"},
     ("post", "/families/{family_id}/assistant/chat/stream"): lambda: {"question": "repeat"},
@@ -162,6 +168,7 @@ _POLICY_REFUSALS = {
     ("post", "/families/{family_id}/assistant/chat/stream"),
     ("post", "/families/{family_id}/assistant/threads"),
     ("post", "/families/{family_id}/collections/{collection_id}/share-links"),
+    ("post", "/families/{family_id}/connections/{connection_id}/links"),
     ("post", "/families/{family_id}/cycle-logs"),
     ("post", "/families/{family_id}/documents/{document_id}/share-links"),
     ("post", "/families/{family_id}/exports/import"),
@@ -173,6 +180,8 @@ _POLICY_REFUSALS = {
     ("post", "/families/{family_id}/immunizations"),
     ("post", "/families/{family_id}/insurance-claims"),
     ("post", "/families/{family_id}/insurance-policies"),
+    ("post", "/families/{family_id}/links/{link_id}/confirm"),
+    ("post", "/families/{family_id}/links/{link_id}/remove"),
     ("post", "/families/{family_id}/integrations/oauth/{provider}/complete"),
     ("post", "/families/{family_id}/intimacy-log"),
     ("post", "/families/{family_id}/meal-photos"),
@@ -418,7 +427,9 @@ async def test_viewer_cannot_use_connection_endpoints(client, *, mail):
 
     # The other inline-guarded connection actions are admin-gated: local 404s preserve viewer sessions.
     propose = await client.post(
-        f"/connections/{conn}/links", json={"member_id": self1}, headers=_auth(viewer)
+        f"/families/{unit1}/connections/{conn}/links",
+        json={"member_id": self1},
+        headers=_auth(viewer),
     )
     assert propose.status_code == 404
     assert (

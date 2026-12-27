@@ -1537,6 +1537,7 @@ async def _fold_vault_batches_with_cipher(
     from app.models.integration import Integration
     from app.models.lab import LabPanel, LabResult
     from app.models.measurement import Measurement
+    from app.models.member_link import MemberLink
     from app.models.record import MedicalRecord
     from app.models.share import SharedRecord
     from app.security.tno_metadata import blind_if_strict, is_blinded
@@ -1640,6 +1641,19 @@ async def _fold_vault_batches_with_cipher(
             SharedRecord,
             SharedRecord.recipient_family_id,
             [("cek_wrapped_recipient", lambda r, c: r.cek_context(c))],
+            False,
+        ),
+        # One entry per side: each family opens only the name sealed for it.
+        (
+            MemberLink,
+            MemberLink.b_family_id,
+            [("a_name_ciphertext", lambda r, c: r.aad_context(c))],
+            False,
+        ),
+        (
+            MemberLink,
+            MemberLink.a_family_id,
+            [("b_name_ciphertext", lambda r, c: r.aad_context(c))],
             False,
         ),
         (

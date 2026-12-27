@@ -551,6 +551,14 @@ async def sweep_person(
             await release_unused_journal(session, member)
             if member.birth_year is None and member.birth_date is not None:
                 member.birth_year = member.birth_date.year  # the year is promised to stay
+            # The placeholder keeps its links; the other family's copy of the name goes.
+            for person, name in (
+                (MemberLink.a_member_id, MemberLink.a_name_ciphertext),
+                (MemberLink.b_member_id, MemberLink.b_name_ciphertext),
+            ):
+                await session.execute(
+                    update(MemberLink).where(person == member_id).values({name: None})
+                )
             member.birth_date = None
             member.blood_type = None
             member.sleep_target_min = None

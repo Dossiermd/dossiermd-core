@@ -308,16 +308,17 @@ private fun ConnectedTreeResponse.toGraph(familyId: String, counts: Map<String, 
     return GraphData(
         nodes = nodes.map { n ->
             val mine = n.representations.firstOrNull { it.family_id == familyId }
-            val other = n.representations.firstOrNull { it.family_id != familyId }
+            val other = n.representations.firstOrNull { it.family_id != familyId }?.let { unitName(it.family_id) }
             GraphPerson(
                 id = n.logical_id,
-                displayName = n.display_name,
+                displayName = relativeName(n.display_name, other),
                 generation = n.generation,
                 isSelf = n.logical_id == root_logical_id,
                 birthYear = n.birth_year,
                 hasPhoto = mine?.has_photo ?: false,
                 avatarMemberId = mine?.member_id,
-                badge = if (mine == null) other?.let { unitName(it.family_id) } else null,
+                // The stand-in for a name already says the family.
+                badge = other.takeIf { mine == null && !n.display_name.isNullOrEmpty() },
                 relation = n.relation, hereditaryCount = counts[n.logical_id],
             )
         },
@@ -737,7 +738,8 @@ private fun ConnectedTreeList(
                         // spouse) is shown read-only.
                         val mine = n.representations.firstOrNull { it.family_id == familyId }
                         // Which OTHER unit this person comes from (if any), to badge their origin.
-                        val otherUnit = n.representations.firstOrNull { it.family_id != familyId }
+                        val otherUnit = n.representations.firstOrNull { it.family_id != familyId }?.let { unitName(it.family_id) }
+                        val name = relativeName(n.display_name, otherUnit)
                         // A person who exists only in another account is outlined (dashed border
                         // + tint) to show they belong to a different family unit.
                         val fromOther = mine == null
@@ -753,12 +755,12 @@ private fun ConnectedTreeList(
                         }
                         Box(rowMod) {
                             RowItem(
-                                title = n.display_name,
+                                title = name,
                                 trailing = counts[n.logical_id]?.let { count -> { StatusTag("$count hereditary", if (count > 0) Tone.OCHRE else Tone.MUTED) } },
-                                subtitle = connectedSubtitle(n, otherUnit?.let { unitName(it.family_id) }),
+                                subtitle = connectedSubtitle(n, otherUnit),
                                 onClick = mine?.let { { onOpenPerson(it.member_id) } },
                                 leading = {
-                                    MemberAvatar(repo, familyId, mine?.member_id ?: n.logical_id, n.display_name, hasPhoto = false)
+                                    MemberAvatar(repo, familyId, mine?.member_id ?: n.logical_id, name, hasPhoto = false)
                                 },
                             )
                         }
@@ -772,7 +774,8 @@ private fun ConnectedTreeList(
 private fun connectedSubtitle(n: ConnectedTreeNode, otherUnitName: String?): String = listOfNotNull(
     n.birth_year?.let { "b. $it" },
     if (n.is_deceased) "deceased" else null,
-    otherUnitName,
+    // The stand-in for a name already says the family.
+    otherUnitName.takeUnless { n.display_name.isNullOrEmpty() },
 ).joinToString(" · ").ifBlank { "Relative" }
 
 private fun degreeLabel(degree: Int): String {
