@@ -14,8 +14,7 @@ name: iOS
 #   2. `build`: the app, its widget extension and the unit-test bundle compile for the iOS Simulator.
 #   It is required: ci.yml's `CI passed` needs the `ios` lane.
 #
-# The XCTests run in ios-tests.yml, ci.yml's `ios-tests` lane, which `CI passed` does not need yet
-# (that file says when it will).
+# The XCTests run in ios-tests.yml, ci.yml's `ios-tests` lane, which `CI passed` needs too.
 #
 # ci.yml skips the lane when the pull request touches no iOS-relevant file (scripts/ci_changes.py),
 # so no macOS runner starts for it.
