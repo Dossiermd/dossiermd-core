@@ -10165,18 +10165,18 @@
             "arguments": [],
             "call_chain": [
               "app.api.breakglass.list_outgoing_requests",
-              "app.api.breakglass._caller_family_on_connection"
+              "app.services.connection_authority.require_connection_side"
             ],
-            "callable": "app.api.breakglass._caller_family_on_connection",
+            "callable": "app.services.connection_authority.require_connection_side",
             "kind": "service-call",
             "phase": "handler",
             "regression_node": "tests/test_breakglass.py::test_release_after_window_and_tier2_optin"
           }
         ],
-        "reason": "Checks stored connection-side membership, then only an owner/admin lazily calls resolve_request for elapsed requests. resolve_request checks active grant/accepted connection/member binding and calls create_report_link with password=None and default password_hash=None: no KDF executes. Metadata reads/mints lack closed admission. The erasure-release work separately owns the missing erasure release fence. The read-bounds work owns collection/field/read-work bounds on this path; source-specific scope checks remain as described.",
+        "reason": "require_connection_side checks membership in the named family and that it is a stored side, then only its owner/admin lazily calls resolve_request for elapsed requests. resolve_request rechecks that role under the grant locks, and checks active grant/accepted connection/member binding and calls create_report_link with password=None and default password_hash=None: no KDF executes. Metadata reads/mints lack closed admission. The erasure-release work separately owns the missing erasure release fence. The read-bounds work owns collection/field/read-work bounds on this path; source-specific scope checks remain as described.",
         "role": "viewer|member|admin|owner",
         "scope": null,
-        "subject_rule": "_caller_family_on_connection checks stored-side membership; only owner/admin advances requests into a release. Reads remain available to members of either stored side."
+        "subject_rule": "require_connection_side checks membership in the named family and that it is a stored side; only its owner/admin advances requests into a release. Reads remain available to members of either stored side."
       },
       "capability": null,
       "cost": [
@@ -10243,18 +10243,18 @@
             "arguments": [],
             "call_chain": [
               "app.api.breakglass.list_available_grants",
-              "app.api.breakglass._caller_family_on_connection"
+              "app.services.connection_authority.require_connection_side"
             ],
-            "callable": "app.api.breakglass._caller_family_on_connection",
+            "callable": "app.services.connection_authority.require_connection_side",
             "kind": "service-call",
             "phase": "handler",
             "regression_node": "tests/test_breakglass.py::test_request_requires_a_grant"
           }
         ],
-        "reason": "_caller_family_on_connection loads UnitConnection and checks membership on a stored side; an accepted connection exposes active grants only for the opposite stored family. No public token proof or KDF. The read-bounds work owns collection/field/read-work bounds on this path; source-specific scope checks remain as described.",
+        "reason": "require_connection_side checks membership in the named family, then loads UnitConnection and checks that the family is a stored side; an accepted connection exposes active grants only for the opposite stored family. No public token proof or KDF. The read-bounds work owns collection/field/read-work bounds on this path; source-specific scope checks remain as described.",
         "role": "viewer|member|admin|owner",
         "scope": null,
-        "subject_rule": "_caller_family_on_connection checks membership in one stored connection side; only accepted connections expose opposite-family active grants."
+        "subject_rule": "require_connection_side checks membership in the named family and that it is a stored side; only accepted connections expose opposite-family active grants."
       },
       "capability": null,
       "cost": [
@@ -10473,10 +10473,10 @@
       ],
       "authority": {
         "enforcement": [],
-        "reason": "Inline handler/service predicate: _connection_sides checks accepted connection and membership of stored side; opposite-family routine must have shared=True. _connection_sides requires accepted connection and membership on a stored side, then selects only shared WorkoutRoutine metadata from the opposite family. Routine fields are operational/plain; no family cipher opens. The read-bounds work owns collection/field/read-work bounds on this path; source-specific scope checks remain as described.",
+        "reason": "Inline handler/service predicate: require_connection_side checks membership in the named family and that it is a stored side of the accepted connection; opposite-family routine must have shared=True. The handler then selects only shared WorkoutRoutine metadata from the opposite family. Routine fields are operational/plain; no family cipher opens. The read-bounds work owns collection/field/read-work bounds on this path; source-specific scope checks remain as described.",
         "role": "viewer|member|admin|owner",
         "scope": null,
-        "subject_rule": "_connection_sides checks accepted connection and membership of stored side; opposite-family routine must have shared=True."
+        "subject_rule": "require_connection_side checks membership in the named family and that it is a stored side of the accepted connection; opposite-family routine must have shared=True."
       },
       "capability": null,
       "cost": [
@@ -34126,18 +34126,18 @@
             "arguments": [],
             "call_chain": [
               "app.api.breakglass.request_break_glass",
-              "app.api.breakglass._caller_family_on_connection"
+              "app.services.connection_authority.require_connection_side"
             ],
-            "callable": "app.api.breakglass._caller_family_on_connection",
+            "callable": "app.services.connection_authority.require_connection_side",
             "kind": "service-call",
             "phase": "handler",
             "regression_node": "tests/test_breakglass.py::test_viewer_cannot_request_break_glass"
           }
         ],
-        "reason": "_caller_family_on_connection plus user_is_admin requires owner/admin on the caller side, accepted connection, a person in the opposite stored family and active_grant_for; create_request serializes/deduplicates pending requests and creates notices, without minting a password hash. The foreground-admission work owns the missing shared foreground non-auth admission on this path; no additional missing KDF/ZIP/parser class is implied.",
+        "reason": "require_connection_side requires owner/admin in the named family, a stored side; then accepted connection, a person in the opposite stored family and active_grant_for; create_request serializes/deduplicates pending requests and creates notices, without minting a password hash. The foreground-admission work owns the missing shared foreground non-auth admission on this path; no additional missing KDF/ZIP/parser class is implied.",
         "role": "owner|admin",
         "scope": null,
-        "subject_rule": "_caller_family_on_connection plus user_is_admin on caller side, accepted connection, opposite-family member and standing active grant."
+        "subject_rule": "require_connection_side: owner/admin in the named family, a stored side; accepted connection, opposite-family member and standing active grant."
       },
       "capability": null,
       "cost": [
@@ -34200,18 +34200,18 @@
             "arguments": [],
             "call_chain": [
               "app.api.breakglass.reissue_break_glass_link",
-              "app.api.breakglass._caller_family_on_connection"
+              "app.services.connection_authority.require_connection_side"
             ],
-            "callable": "app.api.breakglass._caller_family_on_connection",
+            "callable": "app.services.connection_authority.require_connection_side",
             "kind": "service-call",
             "phase": "handler",
             "regression_node": "tests/test_breakglass_release.py::test_reissue_is_owner_admin_only"
           }
         ],
-        "reason": "Requires caller-side owner/admin, existing released request bound to this connection/opposite family, active grant and live old link. reissue_release passes password=None, copies scope and expiry, and revokes the old link; no KDF. breakglass.reissue is a fail-open user counter. The erasure-release work separately owns erasure release checks. The foreground-admission work owns the missing shared foreground non-auth admission on this path; no additional missing KDF/ZIP/parser class is implied.",
+        "reason": "require_connection_side requires owner/admin in the named family, a stored side; then existing released request bound to this connection/opposite family, active grant and live old link. reissue_release passes password=None, copies scope and expiry, and revokes the old link; no KDF. breakglass.reissue is a fail-open user counter. The erasure-release work separately owns erasure release checks. The foreground-admission work owns the missing shared foreground non-auth admission on this path; no additional missing KDF/ZIP/parser class is implied.",
         "role": "owner|admin",
         "scope": null,
-        "subject_rule": "Stored connection-side membership plus user_is_admin; grant/request/old link must match opposite stored family, active accepted connection and unexpired released scope."
+        "subject_rule": "require_connection_side: owner/admin in the named family, a stored side; grant/request/old link must match opposite stored family, active accepted connection and unexpired released scope."
       },
       "capability": null,
       "cost": [
@@ -34276,10 +34276,10 @@
       ],
       "authority": {
         "enforcement": [],
-        "reason": "Inline handler/service predicate: _connection_sides checks accepted connection/membership; user_can_write on destination and shared=True on the opposite-family source routine. _connection_sides establishes stored source/destination families, user_can_write checks the destination, and the routine must belong to the opposite family with shared=True. create_routine copies plain routine definitions without medical decrypt or vendor calls. The foreground-admission work owns the missing shared foreground non-auth admission on this path; no additional missing KDF/ZIP/parser class is implied.",
+        "reason": "Inline handler/service predicate: require_connection_side checks a writing role in the named destination family and that it is a stored side of the accepted connection; shared=True on the opposite-family source routine. It runs before the family locks and again under them; the routine must belong to the opposite family with shared=True. create_routine copies plain routine definitions without medical decrypt or vendor calls. The foreground-admission work owns the missing shared foreground non-auth admission on this path; no additional missing KDF/ZIP/parser class is implied.",
         "role": "member|admin|owner",
         "scope": null,
-        "subject_rule": "_connection_sides checks accepted connection/membership; user_can_write on destination and shared=True on the opposite-family source routine."
+        "subject_rule": "require_connection_side checks a writing role in the named destination family and that it is a stored side of the accepted connection; shared=True on the opposite-family source routine."
       },
       "capability": null,
       "cost": [

@@ -135,7 +135,7 @@ final class CreateReplayMatrixTests: XCTestCase {
             _ = try await api.createRoutine("f", idempotencyKey: key, bodyJson: body)
         },
         Adapter(path: "/connections/p/copy-routine", method: "POST", queue: false) { api, key, body in
-            _ = try await api.copyRoutine("p", idempotencyKey: key, bodyJson: body)
+            _ = try await api.copyRoutine("p", familyId: "f", idempotencyKey: key, bodyJson: body)
         },
         Adapter(path: "/families/f/workout-plans", method: "POST", queue: false) { api, key, body in
             _ = try await api.createWorkoutPlan("f", idempotencyKey: key, bodyJson: body)

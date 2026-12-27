@@ -142,7 +142,9 @@ async def _world(client, *, scope: str, operation: str, mail):
     )
     assert grant.status_code == 201, grant.text
     pending = await client.post(
-        f"/connections/{conn}/break-glass", json={"member_id": mid}, headers=_auth(g_tok)
+        f"/connections/{conn}/break-glass?family_id={g_fid}",
+        json={"member_id": mid},
+        headers=_auth(g_tok),
     )
     assert pending.status_code == 201, pending.text
     template = await reviewed_template(
@@ -190,12 +192,16 @@ async def _world(client, *, scope: str, operation: str, mail):
         )
         assert grant2.status_code == 201, grant2.text
         request2 = await client.post(
-            f"/connections/{conn2}/break-glass", json={"member_id": mid}, headers=_auth(g2_tok)
+            f"/connections/{conn2}/break-glass?family_id={g2_fid}",
+            json={"member_id": mid},
+            headers=_auth(g2_tok),
         )
         assert request2.status_code == 201, request2.text
-        world.update(g2_tok=g2_tok, conn2=conn2, request2=request2.json()["id"])
+        world.update(g2_tok=g2_tok, g2_fid=g2_fid, conn2=conn2, request2=request2.json()["id"])
         if operation == "reissue":
-            polled = await client.get(f"/connections/{conn2}/break-glass", headers=_auth(g2_tok))
+            polled = await client.get(
+                f"/connections/{conn2}/break-glass?family_id={g2_fid}", headers=_auth(g2_tok)
+            )
             released = next(r for r in polled.json() if r["id"] == world["request2"])
             assert released["status"] == "released" and released["url"], polled.text
             world["released_token"] = link_token(released["url"])
@@ -395,10 +401,11 @@ async def run_report_cut_race(
                 )
             if operation == "lazy_release":
                 return await pg_client.get(
-                    f"/connections/{world['conn2']}/break-glass", headers=_auth(world["g2_tok"])
+                    f"/connections/{world['conn2']}/break-glass?family_id={world['g2_fid']}",
+                    headers=_auth(world["g2_tok"]),
                 )
             return await pg_client.post(
-                f"/connections/{world['conn2']}/break-glass/{world['request2']}/reissue",
+                f"/connections/{world['conn2']}/break-glass/{world['request2']}/reissue?family_id={world['g2_fid']}",
                 headers=_auth(world["g2_tok"]),
             )
         finally:

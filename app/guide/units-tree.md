@@ -331,6 +331,10 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
 - **Emergency (break-glass) access** (`app/api/breakglass.py` +
   `app/services/breakglass.py`): the owner family keeps standing grants under
   `/families/{fid}/break-glass-*`; the grantee works under `/connections/{cid}/break-glass`.
+  Every grantee call names the family it acts for (`?family_id=`, required): one person can belong to
+  both sides, so the server never guesses. `connection_authority.require_connection_side` checks the
+  role in that family, then that it is a side; every refusal is the same 404. Clients key what they
+  hold (released links included) by family as well as connection.
   Only an owner/admin of the grantee side can request, and only THEIR `GET …/break-glass`
   poll resolves a due request — releasing it mints the one-time, password-less report link;
   anyone else's poll is a pure read (`url` null; the request stays vetoable). A lost link is

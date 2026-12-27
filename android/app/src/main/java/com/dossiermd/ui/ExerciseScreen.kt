@@ -738,6 +738,7 @@ fun ExerciseScreen(
                 // Self-hides unless an accepted connection exists.
                 CopyFromFamilyCard(
                     repo = repo,
+                    fid = fid,
                     // Read-safe: an optional shortcut that hides itself.
                     connections = connections?.getOrNull().orEmpty(),
                     refreshKey = refresh,
@@ -748,7 +749,7 @@ fun ExerciseScreen(
                         // Retry of this copy's key; the server replays the destination routine.
                         copyWrite.runKeyed(repo, fid, memberId, "connections/copy-routine",
                             com.dossiermd.data.RoutineCopy(routineId),
-                            write = { frozen -> repo.api.copyRoutine(connId, frozen.requestBody(), frozen.key) },
+                            write = { frozen -> repo.api.copyRoutine(connId, frozen.owner.familyId, frozen.requestBody(), frozen.key) },
                             onSuccess = { refresh++ })
                     },
                 )
@@ -976,6 +977,7 @@ private fun RoutinesCard(
 @Composable
 private fun CopyFromFamilyCard(
     repo: DossierMDRepository,
+    fid: String,
     connections: List<ConnectionOut>,
     refreshKey: Int,
     /** The host's copy attempt is in flight or unresolved: Retry (its presenter) is the action. */
@@ -988,7 +990,7 @@ private fun CopyFromFamilyCard(
     if (accepted.isEmpty()) return
     SectionCard("Copy from family") {
         accepted.forEach { c ->
-            val shared by load(c.id to refreshKey) { repo.api.sharedRoutines(c.id) }
+            val shared by load(Triple(fid, c.id, refreshKey)) { repo.api.sharedRoutines(c.id, fid) }
             // Read-safe: an optional shortcut that hides itself.
             val routines = shared?.getOrNull().orEmpty()
             if (routines.isNotEmpty()) {

@@ -518,7 +518,9 @@ async def test_delayed_breakglass_release_rechecks_stored_grant_creator(
     async with db.SessionLocal() as session:
         req = await session.get(BreakGlassRequest, uuid.UUID(request_id))
         with no_policy_effects(monkeypatch) as effects:
-            resolved, raw = await breakglass.resolve_request(session, req=req)
+            resolved, raw = await breakglass.resolve_request(
+                session, req=req, actor_user_id=req.requested_by_user_id
+            )
             assert raw is None
             assert resolved.status == "cancelled"
             effects.assert_zero()

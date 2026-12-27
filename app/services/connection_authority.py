@@ -14,16 +14,22 @@ from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.audit.log import record_audit
-from app.deps import user_is_admin
+from app.deps import note_foreign_refusal, user_is_admin
 from app.models.audit import ActorType, AuditAction, AuditLog
 from app.models.connection import ConnectionStatus, UnitConnection
 from app.models.erasure import ErasureRequest
-from app.models.family import Family, FamilyMember
+from app.models.family import Family, FamilyMember, Role
 from app.models.member_link import ACTIVE_LINK_STATUSES, LinkStatus, MemberLink
 from app.models.schedule import Notification
 from app.security.locks import acquire_family_crypto_lock
 from app.services.inbound_mail.retention import lock_user_inbound_families
 from app.services.integration_authority import family_actor_allowed
+
+# The `family_id` query parameter of the routes that act over a connection.
+ACTING_FAMILY = (
+    "The family you act for: one side of the connection, where you have the role this needs. "
+    "Any other family is a 404."
+)
 
 
 async def lock_connection_families(
@@ -103,6 +109,37 @@ async def require_bridge_admin(
         session, user_id=user_id, family_id=family_id, write=True
     ):
         raise HTTPException(404, "connection not found")
+
+
+async def require_connection_side(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    family_id: uuid.UUID,
+    connection_id: uuid.UUID,
+    role: Role,
+) -> UnitConnection:
+    """The connection, for a caller acting for ``family_id`` with at least ``role`` there.
+
+    One person can belong to both sides, so the family is named by the caller, never guessed.
+    Every refusal is the same 404. Before a write, call it ahead of the locks, so a stranger
+    can't hold them, and again under them, since the role may have gone."""
+    if not await family_actor_allowed(
+        session, user_id=user_id, family_id=family_id, write=role is not Role.viewer
+    ) or (role is Role.admin and not await user_is_admin(session, user_id, family_id)):
+        await note_foreign_refusal(session, user_id, family_id)
+        raise HTTPException(404, "connection not found")
+    conn = await session.scalar(
+        select(UnitConnection).where(
+            UnitConnection.id == connection_id,
+            or_(
+                UnitConnection.requester_family_id == family_id,
+                UnitConnection.addressee_family_id == family_id,
+            ),
+        )
+    )
+    if conn is None:
+        raise HTTPException(404, "connection not found")
+    return conn
 
 
 async def notify_bridge(

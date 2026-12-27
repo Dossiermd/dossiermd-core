@@ -1294,7 +1294,9 @@ async def test_pending_bridge_has_no_tree_or_sharing_authority(client, frozen_ap
         await session.commit()
     # Even a materialized standing grant is unusable over a pending connection.
     emergency = await client.post(
-        f"/connections/{conn.id}/break-glass", headers=_auth(b), json={"member_id": am}
+        f"/connections/{conn.id}/break-glass?family_id={bf}",
+        headers=_auth(b),
+        json={"member_id": am},
     )
     assert emergency.status_code == 400, emergency.text
     made = await client.post(

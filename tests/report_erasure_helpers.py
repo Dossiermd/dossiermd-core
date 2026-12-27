@@ -293,12 +293,15 @@ async def make_report_erasure_case(
         )
         assert grant.status_code == 201, grant.text
         created = await client.post(
-            f"/connections/{conn_id}/break-glass",
+            f"/connections/{conn_id}/break-glass?family_id={grantee_fid}",
             json={"member_id": subject["id"]},
             headers=_auth(grantee_tok),
         )
         assert created.status_code == 201, created.text
-        polled = await client.get(f"/connections/{conn_id}/break-glass", headers=_auth(grantee_tok))
+        polled = await client.get(
+            f"/connections/{conn_id}/break-glass?family_id={grantee_fid}",
+            headers=_auth(grantee_tok),
+        )
         released = polled.json()[0]
         assert released["status"] == "released", polled.text
         raw_token = link_token(released["url"])
