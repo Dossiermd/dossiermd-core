@@ -44,7 +44,7 @@ final class HealthSyncFigureTests: XCTestCase {
     func testStoredAndHeldReadingsAreNamed() {
         XCTAssertEqual(
             healthSyncFigure(HealthSyncResult(count: 42, incremental: true, skippedStored: 1398)),
-            "42 readings (1398 already saved)"
+            "42 readings (1398 already in your record, left as they are)"
         )
         XCTAssertEqual(
             healthSyncFigure(HealthSyncResult(count: 42, incremental: true, heldForKeys: 6)),
@@ -52,15 +52,20 @@ final class HealthSyncFigureTests: XCTestCase {
         )
         XCTAssertEqual(
             healthSyncFigure(HealthSyncResult(count: 0, incremental: true, skippedCloud: 3, skippedStored: 2, heldForKeys: 1)),
-            "0 readings (3 skipped — a cloud connection supplies them; 2 already saved; " +
+            "0 readings (3 skipped — a cloud connection supplies them; 2 already in your record, left as they are; " +
             "1 waiting until your encryption keys are unlocked)"
         )
-        // Every sync reads a few days again, so readings already saved alone are "Up to date".
+        // Every sync reads a few days again, so readings already in the record are no figure alone.
         XCTAssertFalse(healthSyncHasFigure(HealthSyncResult(count: 0, incremental: true, skippedStored: 5)))
         XCTAssertTrue(healthSyncHasFigure(HealthSyncResult(count: 0, incremental: true, heldForKeys: 1)))
-        // A first sync tried again finds everything saved: that is not "no data yet".
-        XCTAssertTrue(healthSyncFoundData(HealthSyncResult(count: 0, incremental: false, skippedStored: 5)))
-        XCTAssertFalse(healthSyncFoundData(HealthSyncResult(count: 0, incremental: false)))
+        // Nor "Up to date": the value on the phone may have changed.
+        XCTAssertEqual(healthSyncNothingNew(HealthSyncResult(count: 0, incremental: false, skippedStored: 5)),
+                       "No new readings. 5 were already in your record and were left as they are.")
+        XCTAssertEqual(healthSyncNothingNew(HealthSyncResult(count: 0, incremental: true, skippedStored: 1)),
+                       "No new readings. 1 was already in your record and was left as it is.")
+        XCTAssertEqual(healthSyncNothingNew(HealthSyncResult(count: 0, incremental: true)),
+                       "Up to date — no new readings since your last sync.")
+        XCTAssertNil(healthSyncNothingNew(HealthSyncResult(count: 0, incremental: false)))
     }
 
     func testCloudSkipsAreNamedNotCountedAsMissing() {

@@ -36,8 +36,8 @@ enum WidgetRefresh {
         return true
     }
 
-    static func setLockState(lockArmed: Bool, hasSession: Bool, lockDueAtMs: Int64? = nil, lockDeadline: AppLockDeadline? = nil, foregroundLease: AppLockDeadline? = nil, pinLock: Bool = true) {
-        WidgetSnapshotStore.setLockState(lockArmed: lockArmed, hasSession: hasSession, lockDueAtMs: lockDueAtMs, lockDeadline: lockDeadline, foregroundLease: foregroundLease, pinLock: pinLock)
+    static func setLockState(lockArmed: Bool, hasSession: Bool, lockDueAtMs: Int64? = nil, lockDeadline: AppLockDeadline? = nil, foregroundLease: AppLockDeadline? = nil) {
+        WidgetSnapshotStore.setLockState(lockArmed: lockArmed, hasSession: hasSession, lockDueAtMs: lockDueAtMs, lockDeadline: lockDeadline, foregroundLease: foregroundLease)
         WidgetCenter.shared.reloadAllTimelines()
     }
     /// How many rows a list widget draws, and how many points each sparkline gets.

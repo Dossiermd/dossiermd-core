@@ -229,6 +229,13 @@ final class WidgetFreshnessTests: XCTestCase {
             [built - 60_000 + GLUCOSE_FRESH_MS, midnight]
         )
 
+        // Taken a day after the last sync, it has its own midnight: "at 23:00" must not outlive its day.
+        glucose.latestReadingAt = midnight + 23 * 3_600_000
+        XCTAssertEqual(
+            widgetTimelineDeadlines(glucose, nowMs: midnight + 23 * 3_600_000, zone: utc),
+            [midnight + 23 * 3_600_000 + GLUCOSE_FRESH_MS, midnight + 86_400_000]
+        )
+
         // Nothing left to expire, or nothing dated: nothing to wake for.
         XCTAssertNil(nextWidgetDeadline(snap, nowMs: midnight + 3_600_000, zone: utc))
         XCTAssertTrue(widgetTimelineDeadlines(WidgetSnapshot(), nowMs: built, zone: utc).isEmpty)

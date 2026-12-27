@@ -17,8 +17,7 @@ struct DossierMDApp: App {
         let credentials = tokens.loadFlags()
         let armed = tokens.biometricEnabled() || tokens.pinLockEnabled()
         WidgetRefresh.setLockState(lockArmed: armed,
-                                   hasSession: widgetSessionOnLaunch(lockArmed: armed, hasTokens: repository.hasSession()),
-                                   pinLock: tokens.pinLockEnabled())
+                                   hasSession: widgetSessionOnLaunch(lockArmed: armed, hasTokens: repository.hasSession()))
         // Register the BGTaskScheduler handlers + notification category/delegate. MUST run before
         // the app finishes launching (BGTaskScheduler contract); the handlers resolve the shared
         // repository lazily (MainViewModel.init wires it via Reminders.configure).

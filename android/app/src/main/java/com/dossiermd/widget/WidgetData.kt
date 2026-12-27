@@ -469,7 +469,7 @@ data class WearDeadlines(
  *    stamps, or a read that failed, vouches for nothing.
  */
 fun wearDeadlines(snapshot: WidgetSnapshot, zone: ZoneId): WearDeadlines {
-    val built = snapshot.zone.takeIf { it.isNotBlank() }?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: zone
+    val built = builtZone(snapshot, zone)
     val endOfBuildDay = endOfDay(snapshot.syncedAt, built)
     return WearDeadlines(
         readiness = endOfBuildDay,
@@ -483,6 +483,10 @@ fun wearDeadlines(snapshot: WidgetSnapshot, zone: ZoneId): WearDeadlines {
         },
     )
 }
+
+/** The zone [snapshot]'s day was built in, or [zone] when it names none. */
+private fun builtZone(snapshot: WidgetSnapshot, zone: ZoneId): ZoneId =
+    snapshot.zone.takeIf { it.isNotBlank() }?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: zone
 
 /** The midnight that ends the day [stampMs] fell on in [zone], or null for an unknown stamp. */
 private fun endOfDay(stampMs: Long, zone: ZoneId): Long? =
@@ -553,7 +557,10 @@ fun staleReadingNote(
  */
 fun nextWidgetDeadline(snapshot: WidgetSnapshot, nowMs: Long, zone: ZoneId, lockDueAtMs: Long? = null): Long? {
     val deadlines = wearDeadlines(snapshot, zone)
-    return listOfNotNull(deadlines.doses, deadlines.water, deadlines.latestReading, lockDueAtMs).filter { it > nowMs }.minOrNull()
+    // [staleReadingNote] names a glucose's time only until the day it was taken ends.
+    val latestDayEnd = endOfDay(snapshot.latestReadingAt, builtZone(snapshot, zone))
+    return listOfNotNull(deadlines.doses, deadlines.water, deadlines.latestReading, latestDayEnd, lockDueAtMs)
+        .filter { it > nowMs }.minOrNull()
 }
 
 /** A figure may be shown at [nowMs]: it is dated, and its [deadline] has not arrived. */
@@ -590,7 +597,7 @@ enum class WidgetMode {
     /** On the lock screen without opt-in: counts and scores only, never a name or a value. */
     REDACTED,
 
-    /** The app lock is shut, on the lock screen or with a PIN lock: show nothing at all. */
+    /** On the lock screen while the app lock is shut: show nothing at all. */
     LOCKED,
 }
 
@@ -598,10 +605,8 @@ enum class WidgetMode {
  * The single place that decides how much a widget may reveal.
  *
  * The home screen sits behind the phone's own lock, so a widget there keeps its last values while
- * a biometric app lock is shut ([appLockShut]); it only stops writing ([canWriteFromWidget]). On the
- * lock screen a shut app lock hides everything, whatever the lock-screen detail switch says. A shut
- * PIN lock hides everything on both: values that went blank when the duress PIN was typed would show
- * that the empty app is a decoy. That holds for every PIN lock, set up with a duress PIN or not.
+ * the app lock is shut ([appLockShut]); it only stops writing ([canWriteFromWidget]). On the lock
+ * screen a shut app lock hides everything, whatever the lock-screen detail switch says.
  *
  * @param lockArmed either app lock is enabled (read from DataStore — NOT the `TokenStore.lockMode`
  *   volatile, which is primed only by `MainViewModel.restore()` and is therefore always false in a
@@ -611,7 +616,6 @@ enum class WidgetMode {
  * @param onKeyguard the host is the lock screen (`WIDGET_CATEGORY_KEYGUARD`).
  * @param lockScreenDetail full detail is allowed on the lock screen (on by default; the user can
  *   turn it off in Settings to fall back to counts only).
- * @param pinLock the app lock is the PIN lock, or its kind cannot be read.
  */
 // Android reads the live in-process token: no record with a live session means foreground unlock.
 // iOS extensions have no live-token proof and additionally require a deadline/foreground lease in
@@ -625,9 +629,8 @@ fun widgetMode(
     nowMs: Long = System.currentTimeMillis(),
     lockDeadline: AppLockDeadline? = null,
     clock: LockClock? = null,
-    pinLock: Boolean = true,
 ): WidgetMode = when {
-    (onKeyguard || pinLock) && appLockShut(lockArmed, hasSession, lockDueAtMs, nowMs, lockDeadline, clock) -> WidgetMode.LOCKED
+    onKeyguard && appLockShut(lockArmed, hasSession, lockDueAtMs, nowMs, lockDeadline, clock) -> WidgetMode.LOCKED
     onKeyguard && !lockScreenDetail -> WidgetMode.REDACTED
     else -> WidgetMode.FULL
 }

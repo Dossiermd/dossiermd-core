@@ -49,9 +49,8 @@ the old UserDefaults blob is migrated once and removed. It carries the app-lock 
 background wall/continuous-clock deadlines, both recorded background readings, and the boot identity.
 Either clock expiring or moving backwards, an incomplete record, or an unreadable/changed boot locks
 that policy. Armed extensions require a record: foreground unlock publishes a separate timeout lease,
-so a crash/jetsam expires disclosure without a background callback. **A shut biometric lock
-hides the lock screen only** (a PIN lock, `lockIsPin`, hides the Home Screen too, because values that go
-blank at the duress PIN would give the decoy away): the accessory families, StandBy and the iPad Lock Screen (`widgetOnLockScreen`,
+so a crash/jetsam expires disclosure without a background callback. **A shut app lock hides the
+lock screen only**: the accessory families, StandBy and the iPad Lock Screen (`widgetOnLockScreen`,
 `mode(at:onLockScreen:)`): Home Screen widgets keep their last values,
 and their buttons open the app instead of logging (`isLockShut`). With no
 published policy nothing is shown anywhere. Instant's foreground lease is already due: its lock

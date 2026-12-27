@@ -679,8 +679,8 @@ private fun BiometricLockSettings(vm: MainViewModel) {
     MutedText(
         "On by default. Turn this off and lock-screen widgets show only how many reminders or " +
             "readings you have, never what they are. While the app lock is on and DossierMD is locked, " +
-            "they show nothing. Home screen widgets then keep their last values with a biometric lock " +
-            "and show nothing with a PIN lock. A paired watch always shows full detail.",
+            "they show nothing. Home screen widgets keep showing their last values, and a paired " +
+            "watch always shows full detail.",
     )
 
     // Biometric lock — hidden while the PIN lock is on (the two are mutually exclusive).

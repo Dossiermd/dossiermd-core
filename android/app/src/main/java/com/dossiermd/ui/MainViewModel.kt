@@ -3656,9 +3656,7 @@ class MainViewModel(
                     recordHealthSync(session, r.count, r.incremental, nights = r.sleepImported)
                     syncMessage = when {
                         healthSyncHasFigure(r) -> "Synced ${healthSyncFigure(r)} from Health Connect."
-                        healthSyncFoundData(r) ->
-                            "Up to date — no new readings since your last sync."
-                        else ->
+                        else -> healthSyncNothingNew(r) ?:
                             "Health Connect has no data yet — no app has written to it. In your " +
                                 "health app (Samsung Health, OMRON connect, Google Fit, Fitbit…) turn " +
                                 "ON Health Connect sharing and open it once to sync. Tip: confirm in " +

@@ -135,7 +135,6 @@ internal suspend fun mode(context: Context, id: GlanceId): WidgetMode = runCatch
         lockDueAtMs = tokens.lockDueAtMs(),
         lockDeadline = tokens.widgetLockDeadline(),
         clock = com.dossiermd.data.lockClock(context),
-        pinLock = tokens.pinLockEnabled(),
     )
 }.getOrDefault(WidgetMode.LOCKED) // fail closed: reveal nothing if we can't tell
 

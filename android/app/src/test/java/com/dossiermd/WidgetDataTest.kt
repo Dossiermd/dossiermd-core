@@ -48,7 +48,7 @@ class WidgetDataTest {
             assertEquals(backgrounded + minutes * 60_000L, due)
             for (now in listOf(due, due + 1)) {
                 assertEquals(WidgetMode.LOCKED, widgetMode(true, true, true, true, due, now))
-                assertEquals("the home screen keeps the last values", WidgetMode.FULL, widgetMode(true, true, false, true, due, now, pinLock = false))
+                assertEquals("the home screen keeps the last values", WidgetMode.FULL, widgetMode(true, true, false, true, due, now))
                 assertFalse(canWriteFromWidget(true, true, due, now))
             }
         }
@@ -72,16 +72,11 @@ class WidgetDataTest {
     // --- disclosure decision -----------------------------------------------------------
 
     @Test
-    fun `a shut app lock hides everything on the lock screen and a PIN lock on the home screen too`() {
+    fun `a shut app lock hides everything on the lock screen and nothing on the home screen`() {
         for (detail in listOf(true, false)) {
             assertEquals(
                 WidgetMode.FULL,
-                widgetMode(lockArmed = true, hasSession = false, onKeyguard = false, lockScreenDetail = detail, pinLock = false),
-            )
-            // Values that went blank at the duress PIN would give the decoy away.
-            assertEquals(
-                WidgetMode.LOCKED,
-                widgetMode(lockArmed = true, hasSession = false, onKeyguard = false, lockScreenDetail = detail, pinLock = true),
+                widgetMode(lockArmed = true, hasSession = false, onKeyguard = false, lockScreenDetail = detail),
             )
         }
         // Not even a count.

@@ -89,7 +89,7 @@ internal fun healthSyncFigure(result: com.dossiermd.data.HealthSyncResult): Stri
     val clauses = listOfNotNull(
         missing.takeIf { it.isNotEmpty() }?.let { "${it.joinToString(" and ")} did not upload" },
         result.skippedCloud.takeIf { it > 0 }?.let { "$it skipped — a cloud connection supplies them" },
-        result.skippedStored.takeIf { it > 0 }?.let { "$it already saved" },
+        result.skippedStored.takeIf { it > 0 }?.let { "$it already in your record, left as they are" },
         result.heldForKeys.takeIf { it > 0 }?.let { "$it waiting until your encryption keys are unlocked" },
     )
     return if (clauses.isEmpty()) synced else "$synced (${clauses.joinToString("; ")})"
@@ -98,9 +98,8 @@ internal fun healthSyncFigure(result: com.dossiermd.data.HealthSyncResult): Stri
 /**
  * True when a sync has something for [healthSyncFigure] to report: readings the server took, readings
  * it skipped, readings that wait for the family's keys, a new sleep session, or a sleep session or
- * workout that did not upload. Readings already saved are no news: every sync reads a few days again.
- * The receipts
- * used to key on
+ * workout that did not upload. Readings already in the record are no news: every sync reads a few days
+ * again. The receipts used to key on
  * [com.dossiermd.data.HealthSyncResult.count] alone, so a sync that stored nothing but lost a night
  * said "Up to date", or on a first sync that no app had written to Health Connect, and the automatic
  * sync said nothing at all.
@@ -111,9 +110,14 @@ internal fun healthSyncHasFigure(result: com.dossiermd.data.HealthSyncResult): B
         result.heldForKeys > 0
 
 /**
- * Whether a sync with no figure still found data, so the message is "Up to date" and not that no app
- * has written any. A first sync tried again finds everything already saved. Twin: iOS
- * `healthSyncFoundData`.
+ * What a sync with no figure says, or null when it found no data at all. Rows already in the record
+ * are not called up to date: without keys the server cannot see that a value changed, so it leaves
+ * them as they are. Twin: iOS `healthSyncNothingNew`.
  */
-internal fun healthSyncFoundData(result: com.dossiermd.data.HealthSyncResult): Boolean =
-    result.incremental || result.sleepFound || result.skippedStored > 0
+internal fun healthSyncNothingNew(result: com.dossiermd.data.HealthSyncResult): String? = when {
+    result.skippedStored == 1 -> "No new readings. 1 was already in your record and was left as it is."
+    result.skippedStored > 1 ->
+        "No new readings. ${result.skippedStored} were already in your record and were left as they are."
+    result.incremental || result.sleepFound -> "Up to date — no new readings since your last sync."
+    else -> null
+}

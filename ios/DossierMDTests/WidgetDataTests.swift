@@ -32,7 +32,7 @@ final class WidgetDataTests: XCTestCase {
                 XCTAssertEqual(widgetMode(lockArmed: true, hasSession: true, onKeyguard: true,
                                           lockScreenDetail: true, lockDueAtMs: due, nowMs: now), .LOCKED)
                 XCTAssertEqual(widgetMode(lockArmed: true, hasSession: true, onKeyguard: false,
-                                          lockScreenDetail: true, lockDueAtMs: due, nowMs: now, pinLock: false), .FULL)
+                                          lockScreenDetail: true, lockDueAtMs: due, nowMs: now), .FULL)
                 XCTAssertFalse(canWriteFromWidget(lockArmed: true, hasSession: true, lockDueAtMs: due, nowMs: now))
             }
         }
@@ -69,18 +69,13 @@ final class WidgetDataTests: XCTestCase {
         XCTAssertEqual(WidgetSnapshot().mode(at: 1_000_000, onLockScreen: false), .LOCKED)
     }
 
-    /// The home screen keeps the last values while a biometric lock is shut; taps still log nothing.
-    /// A PIN lock hides them: going blank only at the duress PIN would give the decoy away.
+    /// The home screen keeps the last values while the app lock is shut; taps still log nothing.
     /// Twin: Android WidgetDataTest `a shut app lock hides everything on the lock screen …`.
     func testAShutAppLockLeavesTheHomeScreenValuesButRefusesTaps() {
         var snapshot = WidgetSnapshot()
         snapshot.lockArmed = true
         snapshot.hasSession = false
         XCTAssertTrue(snapshot.isLockShut(at: 1_000_000))
-        XCTAssertEqual(snapshot.mode(at: 1_000_000, onLockScreen: false), .LOCKED, "an unknown kind of lock")
-        snapshot.lockIsPin = true
-        XCTAssertEqual(snapshot.mode(at: 1_000_000, onLockScreen: false), .LOCKED)
-        snapshot.lockIsPin = false
         XCTAssertEqual(snapshot.mode(at: 1_000_000, onLockScreen: false), .FULL)
         XCTAssertEqual(snapshot.mode(at: 1_000_000, onLockScreen: true), .LOCKED)
         XCTAssertFalse(snapshot.canWrite(at: 1_000_000))

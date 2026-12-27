@@ -299,9 +299,9 @@ private struct BiometricLockSettings: View {
         )
         MutedText(
             "While the app lock is on and DossierMD is locked, Lock Screen widgets show nothing. " +
-            "Home Screen widgets then keep their last values with a biometric lock and show nothing with a PIN lock. " +
-            "Today View counts as the Home Screen, and iOS can open it on a locked phone: " +
-            "to stop that, turn off Today View and Search under Allow Access When Locked in the phone's settings."
+            "Home Screen widgets keep showing their last values. Today View counts as the Home Screen, and iOS " +
+            "can open it on a locked phone: to stop that, turn off Today View and Search under " +
+            "Allow Access When Locked in the phone's settings."
         )
 
         // Biometric lock — hidden while the PIN lock is on (the two are mutually exclusive).
@@ -397,6 +397,11 @@ private struct PinSetupDialog: View {
                             "your data. Leave blank to skip."
                         )
                         PinField(label: "Duress PIN (optional)", value: duress) { duress = digits($0) }
+                        MutedText(
+                            "Home screen widgets keep showing your last values while DossierMD is locked, and " +
+                            "go blank when you enter the duress PIN. Someone watching could tell that the " +
+                            "empty app is a decoy. To avoid that, remove the DossierMD widgets."
+                        )
                         MutedText(
                             "A filler blob is stored either way, so what's on disk never reveals whether " +
                             "a duress PIN is armed."

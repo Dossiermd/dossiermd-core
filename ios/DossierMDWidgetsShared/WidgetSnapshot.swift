@@ -162,8 +162,6 @@ public struct WidgetSnapshot: Codable, Equatable {
     /// App-lock policy, published by the app. Missing state is no proof of unlock.
     /// Twin: Android TokenStore.lockDueAtMs + widget/WidgetData.kt `widgetMode`.
     public var lockArmed: Bool?
-    /// The app lock is the PIN lock; nil counts as one ([mode]).
-    public var lockIsPin: Bool?
     public var hasSession: Bool?
     public var lockDueAtMs: Int64?
     public var lockDeadline: AppLockDeadline?
@@ -304,7 +302,7 @@ public struct WearDeadlines: Equatable {
 ///  - **A figure with no stamp has no deadline.** A snapshot cached by a build that predates the
 ///    stamps, or a read that failed, vouches for nothing.
 public func wearDeadlines(_ snapshot: WidgetSnapshot, zone: TimeZone) -> WearDeadlines {
-    let built = snapshot.zone.flatMap { $0.isEmpty ? nil : TimeZone(identifier: $0) } ?? zone
+    let built = builtZone(snapshot, zone)
     let endOfBuildDay = endOfDay(snapshot.syncedAt, built)
     let latestReading: Int64?
     if let at = snapshot.latestReadingAt, at > 0 {
@@ -319,6 +317,11 @@ public func wearDeadlines(_ snapshot: WidgetSnapshot, zone: TimeZone) -> WearDea
         water: endOfDay(snapshot.readingsSyncedAt, built),
         latestReading: latestReading
     )
+}
+
+/// The zone [snapshot]'s day was built in, or [zone] when it names none.
+private func builtZone(_ snapshot: WidgetSnapshot, _ zone: TimeZone) -> TimeZone {
+    snapshot.zone.flatMap { $0.isEmpty ? nil : TimeZone(identifier: $0) } ?? zone
 }
 
 /// The midnight that ends the day [stampMs] fell on in [zone], or nil for an unknown stamp.
@@ -370,7 +373,7 @@ public func staleReadingNote(_ snapshot: WidgetSnapshot, nowMs: Int64, zone: Tim
     if latestReadingFresh(snapshot, nowMs: nowMs, zone: zone) { return nil }
     guard let at = snapshot.latestReadingAt, let time = snapshot.latestReadingTime else { return NO_RECENT_READING }
     var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = snapshot.zone.flatMap { $0.isEmpty ? nil : TimeZone(identifier: $0) } ?? zone
+    calendar.timeZone = builtZone(snapshot, zone)
     let sameDay = calendar.isDate(Date(timeIntervalSince1970: Double(at) / 1000),
                                   inSameDayAs: Date(timeIntervalSince1970: Double(nowMs) / 1000))
     return sameDay ? "at \(time)" : NO_RECENT_READING
@@ -400,7 +403,9 @@ public func nextWidgetDeadline(_ snapshot: WidgetSnapshot, nowMs: Int64, zone: T
 /// offline phone never does.
 public func widgetTimelineDeadlines(_ snapshot: WidgetSnapshot, nowMs: Int64, zone: TimeZone) -> [Int64] {
     let deadlines = wearDeadlines(snapshot, zone: zone)
-    return Array(Set([deadlines.doses, deadlines.water, deadlines.latestReading,
+    // [staleReadingNote] names a glucose's time only until the day it was taken ends.
+    let latestDayEnd = endOfDay(snapshot.latestReadingAt, builtZone(snapshot, zone))
+    return Array(Set([deadlines.doses, deadlines.water, deadlines.latestReading, latestDayEnd,
                       snapshot.lockArmed == true ? snapshot.lockDueAtMs : nil,
                       snapshot.lockArmed == true ? snapshot.lockDeadline?.wallDueAtMs : nil,
                       snapshot.lockArmed == true ? snapshot.foregroundLease?.wallDueAtMs : nil]
@@ -438,10 +443,10 @@ public extension WidgetSnapshot {
                            lockDeadline: record, clock: clock)
     }
 
-    /// The home screen keeps the last values while a biometric app lock is shut; the lock screen and
-    /// the watch hide them, and a shut PIN lock hides them everywhere (see [widgetMode]). Until the app has published a lock policy, nothing is shown anywhere.
+    /// The home screen keeps the last values while the app lock is shut; the lock screen and the
+    /// watch hide them. Until the app has published a lock policy, nothing is shown anywhere.
     func mode(at nowMs: Int64, onLockScreen: Bool, clock: LockClock = .now()) -> WidgetMode {
-        lockArmed == nil || ((onLockScreen || lockIsPin ?? true) && isLockShut(at: nowMs, clock: clock)) ? .LOCKED : .FULL
+        lockArmed == nil || (onLockScreen && isLockShut(at: nowMs, clock: clock)) ? .LOCKED : .FULL
     }
 
     func canWrite(at nowMs: Int64, clock: LockClock = .now()) -> Bool {
@@ -487,14 +492,12 @@ public func appLockDueAt(backgroundedAtMs: Int64, timeoutMinutes: Int) -> Int64 
     backgroundedAtMs + Int64(max(0, timeoutMinutes)) * 60_000
 }
 
-/// A shut PIN lock hides everything on the home screen too: values that went blank when the duress
-/// PIN was typed would show that the empty app is a decoy. That holds for every PIN lock.
 public func widgetMode(
     lockArmed: Bool, hasSession: Bool, onKeyguard: Bool, lockScreenDetail: Bool,
     lockDueAtMs: Int64? = nil, nowMs: Int64 = widgetEpochMs(Date()),
-    lockDeadline: AppLockDeadline? = nil, clock: LockClock? = nil, pinLock: Bool = true
+    lockDeadline: AppLockDeadline? = nil, clock: LockClock? = nil
 ) -> WidgetMode {
-    if (onKeyguard || pinLock) && appLockShut(lockArmed: lockArmed, hasSession: hasSession, lockDueAtMs: lockDueAtMs,
+    if onKeyguard && appLockShut(lockArmed: lockArmed, hasSession: hasSession, lockDueAtMs: lockDueAtMs,
                                  nowMs: nowMs, lockDeadline: lockDeadline, clock: clock) { return .LOCKED }
     if onKeyguard && !lockScreenDetail { return .REDACTED }
     return .FULL
@@ -563,7 +566,6 @@ public enum WidgetSnapshotStore {
             let current = readFile(dir, generation: state.generation)
             var out = merging(snapshot, current, state.actions.filter { widgetGenerationIsCurrent($0.sessionGeneration, state.generation) })
             out.lockArmed = current.lockArmed
-            out.lockIsPin = current.lockIsPin
             out.hasSession = current.hasSession
             out.lockDueAtMs = current.lockDueAtMs
             out.lockDeadline = current.lockDeadline
@@ -575,11 +577,10 @@ public enum WidgetSnapshotStore {
     }
 
     public static func setLockState(lockArmed: Bool, hasSession: Bool, lockDueAtMs: Int64? = nil,
-                                    lockDeadline: AppLockDeadline? = nil, foregroundLease: AppLockDeadline? = nil,
-                                    pinLock: Bool = true) {
+                                    lockDeadline: AppLockDeadline? = nil, foregroundLease: AppLockDeadline? = nil) {
         let published = WidgetSessionStore.access { state, dir in
             var out = readFile(dir, generation: state.generation)
-            out.lockArmed = lockArmed; out.lockIsPin = pinLock; out.hasSession = hasSession
+            out.lockArmed = lockArmed; out.hasSession = hasSession
             out.lockDueAtMs = lockDeadline?.wallDueAtMs ?? lockDueAtMs
             out.lockDeadline = lockDeadline
             out.foregroundLease = foregroundLease

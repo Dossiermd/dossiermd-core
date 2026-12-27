@@ -803,8 +803,9 @@ item says what does not work or is simplified and, where there is one, the worka
 - Lock-screen detail is on by default. On a phone whose lock screen shows widgets or notification
   content, a medication name or a reading is visible without unlocking unless you turn lock-screen
   detail off or turn on the app lock, which hides them there.
-- A biometric app lock does not hide home-screen widgets. They keep showing their last values while
-  DossierMD is locked (with a PIN lock they show nothing); remove a widget to keep its values off the home screen. On iPhone, Today View counts as the home
+- The app lock does not hide home-screen widgets. They keep showing their last values while
+  DossierMD is locked; remove a widget to keep its values off the home screen. The
+  duress PIN clears them, so widgets that go blank can show an onlooker that the empty app is a decoy. On iPhone, Today View counts as the home
   screen, and iOS can show it on a locked phone unless you turn that off in the phone's settings.
 - With the Android app lock on, reminder checks cannot sign in after the app was closed by the
   system, because the tokens are sealed until unlock. This includes timed dose

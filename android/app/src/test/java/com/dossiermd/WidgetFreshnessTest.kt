@@ -771,6 +771,11 @@ class WidgetFreshnessTest {
         val recent = glucose.copy(latestReadingAt = now - 10 * 60_000L)
         assertEquals(recent.latestReadingAt + GLUCOSE_FRESH_MS, nextWidgetDeadline(recent, now, utc))
 
+        // And again at the midnight that ends its day, when "at 11:29" would read as the new day's.
+        val syncedDayGone = Instant.parse("2026-09-24T23:40:00Z").toEpochMilli()
+        val late = recent.copy(latestReadingAt = syncedDayGone - 40 * 60_000L)
+        assertEquals(Instant.parse("2026-09-25T00:00:00Z").toEpochMilli(), nextWidgetDeadline(late, syncedDayGone, utc))
+
         // The head figure then says when it was taken, and only the head figure that IS that reading.
         assertEquals("at 11:29", staleReadingNote(glucose, "blood_glucose", now, utc, clock))
         assertNull(staleReadingNote(recent, "blood_glucose", now, utc, clock))

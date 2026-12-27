@@ -1865,7 +1865,7 @@ final class MainViewModel: ObservableObject {
         let lease = foreground && appLockEnabled && usable
             ? appLockDeadline(.now(), timeoutMinutes: lockTimeoutMinutes) : nil
         WidgetRefresh.setLockState(lockArmed: appLockEnabled, hasSession: usable,
-                                   lockDeadline: deadline, foregroundLease: lease, pinLock: pinLockEnabled)
+                                   lockDeadline: deadline, foregroundLease: lease)
     }
 
     // --- Data & background settings (see Data/BackgroundPolicy.swift) ---
@@ -2983,8 +2983,8 @@ final class MainViewModel: ObservableObject {
                 if Task.isCancelled { return }
                 if healthSyncHasFigure(r) {
                     syncMessage = "Synced \(healthSyncFigure(r)) from Apple Health."
-                } else if healthSyncFoundData(r) {
-                    syncMessage = "Up to date — no new readings since your last sync."
+                } else if let nothingNew = healthSyncNothingNew(r) {
+                    syncMessage = nothingNew
                 } else {
                     syncMessage = "Apple Health has no data yet for the selected types. " +
                         "In the Health app, check that your devices and apps are writing data, " +
@@ -3118,7 +3118,7 @@ func healthSyncFigure(_ result: HealthSyncResult) -> String {
     if result.skippedCloud > 0 {
         clauses.append("\(result.skippedCloud) skipped — a cloud connection supplies them")
     }
-    if result.skippedStored > 0 { clauses.append("\(result.skippedStored) already saved") }
+    if result.skippedStored > 0 { clauses.append("\(result.skippedStored) already in your record, left as they are") }
     if result.heldForKeys > 0 {
         clauses.append("\(result.heldForKeys) waiting until your encryption keys are unlocked")
     }
@@ -3134,9 +3134,13 @@ func healthSyncHasFigure(_ result: HealthSyncResult) -> Bool {
         result.heldForKeys > 0
 }
 
-/// Whether a sync with no figure still found data, so the message is "Up to date" and not that no app
-/// has written any. A first sync tried again finds everything already saved. Twin: Android
-/// `healthSyncFoundData`.
-func healthSyncFoundData(_ result: HealthSyncResult) -> Bool {
-    result.incremental || result.sleepFound || result.skippedStored > 0
+/// What a sync with no figure says, or nil when it found no data at all. Rows already in the record
+/// are not called up to date: without keys the server cannot see that a value changed, so it leaves
+/// them as they are. Twin: Android `healthSyncNothingNew`.
+func healthSyncNothingNew(_ result: HealthSyncResult) -> String? {
+    if result.skippedStored == 1 { return "No new readings. 1 was already in your record and was left as it is." }
+    if result.skippedStored > 1 {
+        return "No new readings. \(result.skippedStored) were already in your record and were left as they are."
+    }
+    return result.incremental || result.sleepFound ? "Up to date — no new readings since your last sync." : nil
 }
