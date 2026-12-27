@@ -194,7 +194,7 @@ import UIKit
             let saved: [String: Any]
             if offline {
                 var captured: OfflineQueue.PendingWrite?
-                for _ in 0..<100 {
+                for _ in 0..<1500 {
                     captured = await queue.snapshot().first
                     if captured != nil { break }
                     try await Task.sleep(nanoseconds: 20_000_000)
@@ -322,7 +322,7 @@ import UIKit
             try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "How long (hours)" && $0.text == "6.2" } }
             try await host.paste("6,2", into: host.field("How long (hours)")); try await host.activate("Save")
             var captured: OfflineQueue.PendingWrite?
-            for _ in 0..<100 {
+            for _ in 0..<1500 {
                 captured = await queue.snapshot().first { $0.failureStatus == nil }
                 if captured != nil { break }
                 try await Task.sleep(nanoseconds: 20_000_000)

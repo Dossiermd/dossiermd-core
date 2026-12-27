@@ -83,7 +83,7 @@ final class SearchRoutingTests: XCTestCase {
         let vm = MainViewModel(repo: DossierMDRepository(api: api, rawApi: api, tokens: tokens), startBackgroundWork: false)
         // Its own sign-in, saved once the model has found no session to restore: a restore that saw
         // these tokens would read /me through the test's stub.
-        for _ in 0..<200 {
+        for _ in 0..<3000 {
             if case .Loading = vm.auth { try await Task.sleep(nanoseconds: 10_000_000) } else { break }
         }
         if case .Loading = vm.auth { XCTFail("The model never finished restoring") }

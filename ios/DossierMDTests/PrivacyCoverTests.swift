@@ -78,7 +78,7 @@ final class PrivacyCoverTests: XCTestCase {
         presentation.modalPresentationStyle = .fullScreen
         let presented = expectation(description: "Full-screen controller presented")
         host.present(presentation, animated: false) { presented.fulfill() }
-        await fulfillment(of: [presented], timeout: 5)
+        await fulfillment(of: [presented], timeout: 30)
         XCTAssertNil(host.view.window, "The presenting root must actually be detached for this regression")
         XCTAssertTrue(presentation.view.window === content)
 

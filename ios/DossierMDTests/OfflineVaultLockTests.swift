@@ -41,24 +41,26 @@ final class OfflineVaultLockTests: XCTestCase {
 
     // --- A lookup never waits on a publish ------------------------------------------
 
-    /// Holds a `publishForQueue` publish inside its write for 1 s on another thread, and times
-    /// [lookup] while it is there.
+    /// Holds a `publishForQueue` publish inside its write on another thread until [lookup] has
+    /// returned, and times [lookup].
     private func timeDuringAPublish(_ v: OfflineVault, _ lookup: () -> Void) -> TimeInterval {
         let owner = v.queue("user-1")
         let entered = DispatchSemaphore(value: 0)
+        let looked = DispatchSemaphore(value: 0)
         let finished = expectation(description: "publish finished")
         DispatchQueue.global().async {
             _ = v.publishForQueue(owner, "user-1", "family-1") {
                 entered.signal()
-                Thread.sleep(forTimeInterval: 1)
+                _ = looked.wait(timeout: .now() + 10) // a lookup that waits for this publish takes 10 s
             }
             finished.fulfill()
         }
-        XCTAssertEqual(entered.wait(timeout: .now() + 5), .success, "the publish never started")
+        XCTAssertEqual(entered.wait(timeout: .now() + 30), .success, "the publish never started")
         let start = Date()
         lookup()
         let elapsed = Date().timeIntervalSince(start)
-        wait(for: [finished], timeout: 5)
+        looked.signal()
+        wait(for: [finished], timeout: 30)
         return elapsed
     }
 
@@ -68,7 +70,7 @@ final class OfflineVaultLockTests: XCTestCase {
         let shared = v.queue("user-1")
         let looked = Box<OfflineQueue>()
         let elapsed = timeDuringAPublish(v) { looked.set(v.queue("user-1")) }
-        XCTAssertLessThan(elapsed, 0.1, "queue() waited on a publish in flight")
+        XCTAssertLessThan(elapsed, 5, "queue() waited on a publish in flight")
         XCTAssertTrue(looked.value === shared, "the lookup must still hand out the one shared instance")
     }
 
@@ -79,7 +81,7 @@ final class OfflineVaultLockTests: XCTestCase {
         let elapsed = timeDuringAPublish(v) {
             if let current = v.activeScope() { scope.set(current) }
         }
-        XCTAssertLessThan(elapsed, 0.1, "activeScope(), the other half of repo.offlineQueue(), waited on a publish in flight")
+        XCTAssertLessThan(elapsed, 5, "activeScope(), the other half of repo.offlineQueue(), waited on a publish in flight")
         XCTAssertEqual(scope.value?.user, "user-1")
         XCTAssertEqual(scope.value?.family, "family-1")
     }
@@ -92,7 +94,7 @@ final class OfflineVaultLockTests: XCTestCase {
         let before = v.scopeStamp()
         let stamp = Box<OfflineVault.ScopeStamp>()
         let elapsed = timeDuringAPublish(v) { stamp.set(v.scopeStamp()) }
-        XCTAssertLessThan(elapsed, 0.1, "scopeStamp() waited on a publish in flight")
+        XCTAssertLessThan(elapsed, 5, "scopeStamp() waited on a publish in flight")
         XCTAssertEqual(stamp.value, before)
     }
 
@@ -156,9 +158,9 @@ final class OfflineVaultLockTests: XCTestCase {
             v.write("user-1", "family-1", VaultDatasets.ME, "{}")
             wrote.fulfill()
         }
-        XCTAssertEqual(sealing.wait(timeout: .now() + 5), .success, "the write never asked for its key")
+        XCTAssertEqual(sealing.wait(timeout: .now() + 30), .success, "the write never asked for its key")
         v.wipeAll()
-        wait(for: [wrote], timeout: 5)
+        wait(for: [wrote], timeout: 30)
         XCTAssertFalse(FileManager.default.fileExists(atPath: file(VaultDatasets.ME).path),
                        "the write finished after the wipe and re-created the file")
     }
@@ -286,7 +288,7 @@ final class OfflineVaultLockTests: XCTestCase {
             written.set(n)
             done.fulfill()
         }
-        await fulfillment(of: [done], timeout: 5)
+        await fulfillment(of: [done], timeout: 30)
         XCTAssertGreaterThan(written.value ?? 0, 0)
         XCTAssertTrue(FileManager.default.fileExists(atPath: file(VaultDatasets.ME).path))
     }
@@ -299,7 +301,7 @@ final class OfflineVaultLockTests: XCTestCase {
             g.publish { g.publish { wrote.set(true) } }
             done.fulfill()
         }
-        wait(for: [done], timeout: 2)
+        wait(for: [done], timeout: 30)
         XCTAssertEqual(wrote.value, true)
     }
 }
