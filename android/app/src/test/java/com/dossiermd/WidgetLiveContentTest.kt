@@ -101,9 +101,9 @@ class WidgetLiveContentTest {
         androidx.glance.appwidget.GlanceAppWidgetManager(appContext).getGlanceIdBy(7)
     }
 
-    private fun compose() {
+    private fun compose(widget: androidx.glance.appwidget.GlanceAppWidget = WaterWidget(), size: DpSize = DpSize(140.dp, 140.dp)) {
         session = CoroutineScope(Dispatchers.Default).launch {
-            WaterWidget().runComposition(context, homeWidget, sizes = listOf(DpSize(140.dp, 140.dp)), state = emptyPreferences())
+            widget.runComposition(context, homeWidget, sizes = listOf(size), state = emptyPreferences())
                 .collect { latest.set(it) }
         }
     }
@@ -171,5 +171,21 @@ class WidgetLiveContentTest {
         while (button != null && !button.hasOnClickListeners()) button = button.parent as? View
         requireNotNull(button) { "no +200 ml button" }.performClick()
         assertNotNull("the button must open the app", shadowOf(appContext).nextStartedActivity)
+    }
+
+    /** The smallest size draws a time and a title but no date: Monday's test must not stand there on Wednesday. */
+    @Test fun theSmallestCalendarWidgetWithholdsAnotherDaysItem() {
+        fun store(syncedAt: Long) = runBlocking {
+            tokens.setWidgetSnapshot(WidgetSnapshot(familyId = FAMILY_ID, syncedAt = syncedAt,
+                events = listOf(com.dossiermd.widget.WidgetItem("Blood test", "", time = "08:00"))).toJson())
+        }
+        store(System.currentTimeMillis())
+        compose(com.dossiermd.widget.CalendarWidget(), DpSize(140.dp, 60.dp))
+        awaitShown("Blood test")
+
+        store(System.currentTimeMillis() - 2 * 86_400_000L)
+        runBlocking { updateAllWidgets(context) }
+        awaitShown("Not synced today")
+        assertFalse(shown(), "Blood test" in shown())
     }
 }

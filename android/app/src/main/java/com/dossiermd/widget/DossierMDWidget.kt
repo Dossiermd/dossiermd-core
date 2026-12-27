@@ -598,7 +598,10 @@ private fun AgendaWidgetBody(
     when (fit()) {
         Fit.TINY -> WidgetCard(p, pad = 12.dp) {
             val next = items.firstOrNull()
-            if (next == null) {
+            // This size draws no date, so another day's item would read as today's.
+            if (!c.fresh.day) {
+                Body(NOT_SYNCED_TODAY, p, p.mutedFg, size = 12)
+            } else if (next == null) {
                 Body(empty, p, p.mutedFg, size = 12)
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
