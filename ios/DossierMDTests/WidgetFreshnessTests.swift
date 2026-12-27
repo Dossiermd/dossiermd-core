@@ -98,6 +98,28 @@ final class WidgetFreshnessTests: XCTestCase {
                        "an undated day vouches for nothing")
     }
 
+    /// Past its deadline the home screen's head figure says when it was taken. Same cases as Android
+    /// `WidgetFreshnessTest` `staleReadingNote`.
+    func testAnOldHeadReadingSaysWhenItWasTaken() {
+        let now = ms("2026-09-23T12:00:00Z")
+        var glucose = snapshot(readingsSyncedAt: now - 60_000, latestReadingAt: now - 31 * 60_000,
+                               latestReadingMetric: GLUCOSE_METRIC, zone: "UTC")
+        glucose.latestReadingTime = "11:29"
+        XCTAssertEqual(staleReadingNote(glucose, nowMs: now, zone: utc), "at 11:29")
+        glucose.latestReadingAt = now - 10 * 60_000
+        XCTAssertNil(staleReadingNote(glucose, nowMs: now, zone: utc))
+        glucose.latestReadingAt = ms("2026-09-22T07:00:00Z")
+        XCTAssertEqual(staleReadingNote(glucose, nowMs: now, zone: utc), "No recent reading")
+        XCTAssertEqual(staleReadingNote(WidgetSnapshot(), nowMs: now, zone: utc), "No recent reading")
+    }
+
+    func testStandByAndTheIPadLockScreenCountAsTheLockScreen() {
+        XCTAssertTrue(widgetOnLockScreen(accessory: true, showsBackground: true, accented: false))
+        XCTAssertTrue(widgetOnLockScreen(accessory: false, showsBackground: false, accented: false))
+        XCTAssertFalse(widgetOnLockScreen(accessory: false, showsBackground: true, accented: false))
+        XCTAssertFalse(widgetOnLockScreen(accessory: false, showsBackground: false, accented: true), "a tinted Home Screen")
+    }
+
     /// The accessory families are the lock screen and the watch face, and a reading there shows no
     /// date: a glucose stands for 30 minutes from when it was TAKEN, any other reading for its day.
     func testAStaleReadingYieldsNoValue() {
@@ -205,6 +227,13 @@ final class WidgetFreshnessTests: XCTestCase {
         XCTAssertEqual(
             widgetTimelineDeadlines(glucose, nowMs: built, zone: utc),
             [built - 60_000 + GLUCOSE_FRESH_MS, midnight]
+        )
+
+        // Taken a day after the last sync, it has its own midnight: "at 23:00" must not outlive its day.
+        glucose.latestReadingAt = midnight + 23 * 3_600_000
+        XCTAssertEqual(
+            widgetTimelineDeadlines(glucose, nowMs: midnight + 23 * 3_600_000, zone: utc),
+            [midnight + 23 * 3_600_000 + GLUCOSE_FRESH_MS, midnight + 86_400_000]
         )
 
         // Nothing left to expire, or nothing dated: nothing to wake for.
@@ -568,7 +597,7 @@ final class WidgetRefreshTests: XCTestCase {
         XCTAssertEqual(out.zone, "Asia/Kathmandu")
         XCTAssertEqual(DateFormatPrefs.context, visible)
         XCTAssertTrue(widgetFreshness(out, nowMs: frozen, zone: TimeZone(identifier: "Asia/Kathmandu")!).day)
-        XCTAssertEqual(widgetMode(lockArmed: true, hasSession: false, onKeyguard: false, lockScreenDetail: true), .LOCKED)
+        XCTAssertEqual(widgetMode(lockArmed: true, hasSession: false, onKeyguard: true, lockScreenDetail: true), .LOCKED)
     }
 
     func testARebuildStampsWhenItSyncedAndWhenTheLatestReadingWasTaken() async {
@@ -810,7 +839,7 @@ final class WidgetRefreshTests: XCTestCase {
         WidgetRefresh.setLockState(lockArmed: armed,
             hasSession: widgetSessionOnLaunch(lockArmed: armed, hasTokens: headless.hasSession()))
         let snapshot = WidgetSnapshotStore.read()
-        XCTAssertEqual(snapshot.mode(at: widgetEpochMs(Date())), .LOCKED)
+        XCTAssertEqual(snapshot.mode(at: widgetEpochMs(Date()), onLockScreen: true), .LOCKED)
         XCTAssertFalse(snapshot.canWrite(at: widgetEpochMs(Date())))
         let reminder = reminderDeliveryText(lockArmed: armed, title: "Private fixture", body: "Person fixture")
         XCTAssertEqual(reminder.title, "DossierMD")
@@ -826,7 +855,7 @@ final class WidgetRefreshTests: XCTestCase {
         let snapshot = WidgetSnapshotStore.read()
         XCTAssertFalse(snapshot.meds.isEmpty)
         XCTAssertNil(snapshot.lockArmed)
-        XCTAssertEqual(snapshot.mode(at: widgetEpochMs(Date())), .LOCKED)
+        XCTAssertEqual(snapshot.mode(at: widgetEpochMs(Date()), onLockScreen: true), .LOCKED)
         XCTAssertFalse(snapshot.canWrite(at: widgetEpochMs(Date())))
     }
 

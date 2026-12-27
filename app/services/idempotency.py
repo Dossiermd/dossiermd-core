@@ -32,6 +32,23 @@ has since been deleted, the stale receipt is dropped and the create runs again u
 key. The kinds that keep replaying (a 404 for a deleted row) are listed, each with its reason,
 in ``tests/test_idempotency_deleted_resource.py``.
 
+A replay follows two rules:
+
+* **What answers first.** Authorization always comes first: the login, its role, the feature
+  flag and access to the family. An offline-queue create (``reserve_idempotent``) then answers
+  the replay BEFORE it checks the person, the medication or anything else in the body: the
+  entry did land, so the phone must be able to drop it from its queue even when that person
+  was deleted since. A form create (``reserve``) checks the person first, because it answers
+  with the whole resource. ``supplement`` is in both registries and follows the form rule.
+* **Whose create it is.** Every replay compares the person (or the item, such as the
+  medication) the request names with the one on the stored row, and a difference is a 409
+  that returns nothing of the stored row. A queue row that is gone names nobody, so it is
+  acknowledged. An invitation also compares its email and role, and a document upload its
+  files' names and sizes. Other edited fields are not compared: the first attempt stands. Kinds
+  that skip the person, each with its reason, are in ``tests/test_idempotency_subject.py``.
+
+The patient MCP's writes (``reserve_key``) have their own rule, in ``app/mcp_patient/writes.py``.
+
 Every discriminator is ``queue_endpoint(kind, family_id)`` or ``form_endpoint(kind,
 family_id)`` — the kind plus the unit it was written to. The kind decides RETENTION
 (``QUEUE_KINDS`` gets the long window, ``QUEUE_RETENTION_DAYS``; form kinds keep the
@@ -43,13 +60,16 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from fastapi import HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import delete, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
 
 from app.models.base import UUIDPrimaryKey
 from app.models.idempotency import IdempotencyKey
@@ -184,6 +204,27 @@ class Replayed:
     status_code: int
 
 
+# The created row's columns that say whose entry it is, and the value this request names for each:
+# ``{DoseLog.member_id: req.member_id}``.
+Subject = Mapping[InstrumentedAttribute[Any], object]
+
+
+async def _refuse_other_subject(
+    session: AsyncSession, replayed: Replayed, endpoint: str, subject: Subject
+) -> None:
+    """409 when a replayed key names another person (or item) than the row it made. A row that
+    is gone names nobody, so there is nothing to refuse."""
+    # A row hidden by row-level security would read as gone (see ``_resource_deleted``).
+    await grant_session_rls_family(session, uuid.UUID(endpoint.rsplit(":", 1)[1]))
+    columns = list(subject)
+    stored = (
+        await session.execute(select(*columns).where(columns[0].class_.id == replayed.resource_id))
+    ).one_or_none()
+    if stored is not None and tuple(stored) != tuple(subject.values()):
+        what = "person" if all(c.key.endswith("member_id") for c in columns) else "item"
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Idempotency-Key reused for another {what}")
+
+
 async def _receipt(
     session: AsyncSession, request: Request, user_id: uuid.UUID, endpoint: str
 ) -> IdempotencyKey | None:
@@ -250,6 +291,7 @@ async def reserve(
     *,
     status_code: int = status.HTTP_201_CREATED,
     resource: type[UUIDPrimaryKey] | None = None,
+    subject: Subject | None = None,
 ) -> IdempotencyKey | Replayed | None:
     """Reserve a key BEFORE creating anything, in the resource's own transaction.
 
@@ -265,12 +307,16 @@ async def reserve(
     that builds its replay answer afterwards reads the user id it needs BEFORE calling.
     A failed create rolls back its uncommitted reservation too. ``status_code`` is what the replay
     answers with — a PUT upsert passes 200. ``resource`` is the created row's model: a
-    receipt whose row was deleted since is dropped, and the key reserved afresh.
+    receipt whose row was deleted since is dropped, and the key reserved afresh. ``subject``
+    names whose create this is: a replay for another person is a 409.
     """
     key = _header_key(request)
     if key is None:
         return None
-    return await _reserve(session, key, user_id, endpoint, status_code, resource)
+    reservation = await _reserve(session, key, user_id, endpoint, status_code, resource)
+    if subject is not None and isinstance(reservation, Replayed):
+        await _refuse_other_subject(session, reservation, endpoint, subject)
+    return reservation
 
 
 async def reserve_key(
@@ -345,12 +391,18 @@ async def reserve_idempotent(
     user_id: uuid.UUID,
     endpoint: str,
     *,
+    subject: Subject,
     status_code: int = status.HTTP_201_CREATED,
 ) -> IdempotencyKey | JSONResponse | None:
     """``reserve`` for the offline-queue kinds: a replay answers with the minimal
     ``{id, idempotent_replay}`` body the replay worker reads — it needs "applied, here's
-    the id", nothing more."""
-    reservation = await reserve(session, request, user_id, endpoint, status_code=status_code)
+    the id", nothing more.
+
+    Call it straight after the authorization checks and before every check on the body: a
+    refusal after it rolls the reservation back."""
+    reservation = await reserve(
+        session, request, user_id, endpoint, status_code=status_code, subject=subject
+    )
     if isinstance(reservation, Replayed):
         return JSONResponse(
             {"id": str(reservation.resource_id), "idempotent_replay": True},

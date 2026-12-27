@@ -277,7 +277,7 @@ class SettingsSystemReachabilityTest {
         compose.awaitText("Disconnect from Other family?")
         compose.onNodeWithText("Keep their people in my tree").assertIsDisplayed()
         compose.onNodeWithText("Remove from my tree").performClick()
-        compose.onNodeWithText("Also revoke records you shared with them").assertIsDisplayed()
+        compose.onNodeWithText("Also revoke records you shared with Other family").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Cancel", substring = false).performClick()
         compose.onNodeWithText("Disconnect from Other family?").assertDoesNotExist()
         org.junit.Assert.assertEquals("mem-1", ActivePerson.memberId)

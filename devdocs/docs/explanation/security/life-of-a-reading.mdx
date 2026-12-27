@@ -82,7 +82,7 @@ The app posts the reading as JSON to `POST /families/{family_id}/measurements` o
 <Datum tier={0} state="plain">type, unit, time</Datum>
 </Carries>
 
-The API checks the caller's session, that the caller may write to this family and that the person the reading is for belongs to it. It reserves the `Idempotency-Key` before it writes, so a replayed request gets the original answer instead of a second reading. The receipt it stores holds ids only, never the reading. A script with a personal access token that has the `measurements:write` scope sends the same body to `POST /api/v1/measurements`, which calls this same handler.
+The API checks the caller's session and that the caller may write to this family. It then reserves the `Idempotency-Key`, so a replayed request for the same person gets the original answer instead of a second reading, and checks that the person the reading is for belongs to the family. The receipt it stores holds ids only, never the reading. A script with a personal access token that has the `measurements:write` scope sends the same body to `POST /api/v1/measurements`, which calls this same handler.
 
 <Facts>
 

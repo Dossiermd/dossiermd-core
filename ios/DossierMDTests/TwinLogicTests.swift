@@ -1746,8 +1746,8 @@ final class TwinLogicTests: XCTestCase {
 
     func testBpKeyFigureTilesReadLikeTheWebKeyFigures() {
         let tiles = bpKeyFigureTiles(bpV1, "mmHg")
-        XCTAssertEqual(["Latest", "Average", "Range"], tiles.map { $0.0 })
-        XCTAssertEqual(["120/80 mmHg", "124/81 mmHg", "118/72–132/88 mmHg"], tiles.map { $0.1 })
+        XCTAssertEqual(["Latest", "Range"], tiles.map { $0.0 })
+        XCTAssertEqual(["120/80 mmHg", "118/72–132/88 mmHg"], tiles.map { $0.1 })
         XCTAssertEqual("125/— mmHg", bpKeyFigureTiles(bpV4, "mmHg").first?.1)
         XCTAssertEqual("120/80", bpKeyFigureTiles(bpV1, nil).first?.1)
         XCTAssertTrue(bpKeyFigureTiles(bpV5, "mmHg").isEmpty)
@@ -1904,18 +1904,18 @@ final class TwinLogicTests: XCTestCase {
         // A mean of 119.5 is 120 — "Elevated" — not a truncated 119 "Normal".
         let tiles = bpInsightTiles(bpSeries([(119, 79), (120, 79), (119, 79), (120, 79), (119.5, 79)]))
         XCTAssertEqual(["Average BP", "Category", "Below 130/80"], tiles.map { $0.0 })
-        XCTAssertEqual(["120/79", "Elevated", "100%"], tiles.map { $0.1 })
+        XCTAssertEqual(["120/79 mmHg", "Elevated", "100%"], tiles.map { $0.1 })
         // The stages are adults' cut-points: a known child gets the average alone.
         let five = bpSeries([(119, 79), (120, 79), (119, 79), (120, 79), (119.5, 79)])
         XCTAssertEqual(["Average BP"], bpInsightTiles(five, minor: true).map { $0.0 })
-        XCTAssertEqual(["120/79"], bpInsightTiles(five, minor: true).map { $0.1 })
+        XCTAssertEqual(["120/79 mmHg"], bpInsightTiles(five, minor: true).map { $0.1 })
         // Fewer than five of each component: no mean category (bpMeanSufficient).
         let two = bpInsightTiles(bpSeries([(119, 79), (120, 79)]))
         XCTAssertEqual(["Average BP", "Below 130/80"], two.map { $0.0 })
         // No diastolic at all: an average, no invented "/0", no share of nothing and no category.
         let sysOnly = bpInsightTiles(bpV5)
         XCTAssertEqual(["Average BP"], sysOnly.map { $0.0 })
-        XCTAssertEqual(["122/—"], sysOnly.map { $0.1 })
+        XCTAssertEqual(["122/— mmHg"], sysOnly.map { $0.1 })
     }
 
     func testEveryMobileInsightPercentageRoundsHalfUp() {

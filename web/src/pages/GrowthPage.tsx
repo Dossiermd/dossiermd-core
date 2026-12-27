@@ -233,7 +233,7 @@ function GrowthChartCard({
         <p className="py-8 text-center text-sm text-muted-foreground">
           {relevant.some((m) => !measurementForComputation(m))
             ? `${chart.label} readings unavailable — Unit needs review.`
-            : `No ${chart.label.toLowerCase()} readings in range yet.`}
+            : `No ${chart.metric === "bmi" ? chart.label : chart.label.toLowerCase()} readings in range yet.`}
         </p>
       ) : (
         <div className="mt-2">

@@ -66,6 +66,18 @@ async def test_a_keyless_batch_overwrite_adds_only_and_never_replaces(client):
     added = [m for m in after if m.id != keyed[0].id]
     assert [envelope_version(m.value_ciphertext) for m in added] == [ENVELOPE_V3]
 
+    # The counted receipt says how many were left out because they are already stored.
+    r = await client.post(
+        f"{batch}?report_skipped_cloud=true",
+        headers={**auth, **MARKER},
+        json={
+            "measurements": [_reading(mid, AT, overwrite=True), _reading(mid, AT2, overwrite=True)]
+        },
+    )
+    assert r.status_code == 201, r.text
+    assert (r.json()["measurements"], r.json()["skipped_stored"]) == ([], 2)
+    assert (r.json()["skipped_cloud"], r.json()["skipped_invalid"]) == (0, 0)
+
     # A re-post of the one-way reading (still in an un-folded batch) is not duplicated either.
     r = await client.post(
         batch,

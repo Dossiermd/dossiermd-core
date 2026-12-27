@@ -153,7 +153,12 @@ async def create_record(
     # for it under the sharing policy in force now.
     caller_id = current.user.id  # before reserve(): its race path expires loaded objects
     reservation = await reserve(
-        session, request, caller_id, form_endpoint("record", family_id), resource=MedicalRecord
+        session,
+        request,
+        caller_id,
+        form_endpoint("record", family_id),
+        resource=MedicalRecord,
+        subject={MedicalRecord.member_id: req.member_id},
     )
     if isinstance(reservation, Replayed):
         return await _read_record(

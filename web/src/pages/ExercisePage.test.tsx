@@ -122,3 +122,8 @@ it("dates every point of the exercise progress chart", async () => {
   }, "strength");
   expect((await screen.findByText(/^Latest .* · /)).textContent).toContain("20/06/2026");
 });
+
+it.each([[undefined, "Exercise"], ["strength" as const, "Exercise: Strength"]])("keeps one stable page heading (%s)", (view, name) => {
+  renderPage(undefined, view);
+  expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual([name]);
+});
