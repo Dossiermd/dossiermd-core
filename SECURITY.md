@@ -129,9 +129,11 @@ eliminating standing per-family decryption keys from both PostgreSQL and the KMS
   number no family key uses, and a key that fails it is not used (the entry is still stored). Only
   standard batches of that one person get the copy: never private, outsider or person-less ones.
   The copy wraps the batch's KEM secret with the family, slot and batch id as AAD, and opening it
-  still checks the batch's `commit_tag`. Folding the batch deletes the copy, no backup carries it,
-  and a cancelled, replaced, expired or accepted link gets no more. Limit: whoever holds a pending
-  link and also obtains the database rows can open that person's later entries.
+  still checks the batch's `commit_tag`. Folding the batch deletes the copy. A family backup leaves
+  it out; a whole-database installation backup holds it, as it holds every row. A cancelled,
+  replaced, expired or accepted link gets no more, and `revoke-active-tno-window` ends pending
+  links. Limit: whoever holds a pending link and also obtains the database rows, or a dump of
+  them, can open that person's later entries.
 - **Key commitments (`family_keys.kc_std` / `kc_priv`):** each is
   HMAC-SHA256 under HKDF-SHA256(key, `dm-kc-v1|std` / `dm-kc-v1|priv`) over the family id and
   the epoch (`app/security/key_commitment.py`; vectors `tests/fixtures/key_commitments_v1.json`).

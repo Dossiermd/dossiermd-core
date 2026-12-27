@@ -45,7 +45,7 @@ New batches for that one person are sealed twice: to the family, and to the link
 We will give each link a key of its own, and leave nothing waiting when the link is made.
 
 - **Making the link needs the ingest seed.** The server first unseals every entry that already
-  waits.
+  waits. If one of that person's can't be opened, no link is made.
 - **The link's private half exists only inside the link's sealed bundle.** The server stores the
   public half on the invitation, with a server MAC over it. A key swapped in the database is not
   used.
@@ -54,13 +54,15 @@ We will give each link a key of its own, and leave nothing waiting when the link
   holds several people is split into one batch per person.
 - **The copy ends with the link or the batch.** A cancelled, replaced, expired or accepted link
   gets no more copies, and a change of the family's keys ends every link. Unsealing a batch
-  deletes its copy. Backups leave the copy out.
+  deletes its copy. Family backups leave the copy out; an installation backup holds the whole
+  database, so it holds the copy too.
 
 ## Consequences
 
 - A handover works however many readings arrive in the meantime.
 - Someone who holds a link can also open that person's later readings, if they obtain the database
-  rows. That is the record the link hands over.
+  rows. That is the record the link hands over. After a compromise, `revoke-active-tno-window`
+  ends pending links.
 - An entry the link can't open still makes the handover wait (409 `graduation_entries_waiting`),
   and a member who opens the record clears it.
 - Making a link is limited to 10 a minute for each family, because it can unseal many entries.

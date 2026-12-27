@@ -24,6 +24,7 @@ from app.security.boundary import (
     open_public_family_cipher,
 )
 from app.security.capability_wrap import open_graduation_bundle
+from app.security.rotation import flag_active_tno_window_for_rotation
 from app.security.vault_grant import VaultKeyBundle
 from tests.test_tno_account_invitations import INVITEE_PASSWORD, _person, _sign_up, _users
 from tests.test_tno_account_support import bearer, login
@@ -117,6 +118,29 @@ async def test_an_invite_first_opens_what_already_waits(client, mail):
     assert await _batches(v) == []
     finished = await _accept(client, mail, token, key, email)
     assert finished.status_code == 201, finished.text
+
+
+async def test_no_link_is_made_while_an_entry_cannot_be_opened(client):
+    """Unsealing is best effort. A link that could not open what is left would only be refused at
+    the invited person's last step, so the inviter is told instead and the older link stays."""
+    v = await _vault(client, "grad-stuck-owner@example.com")
+    person, other = await _person(v, "Grown Kid"), await _person(v, "Sibling")
+    email = "grad-stuck-kid@example.com"
+    _, _, first = await _invite(v, person, email)
+    await _sync(v, _reading(person))
+    async with appdb.SessionLocal() as db:
+        await db.execute(update(VaultBatch).values(commit_tag=b"\x00" * 32))
+        await db.commit()
+
+    path = f"/families/{v.fid}/members/{person}/graduation-invite"
+    refused = await client.post(path, headers=v.headers("POST", path), json={"email": email})
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "graduation_entries_waiting"
+    async with appdb.SessionLocal() as db:
+        kept = await db.get(Invitation, uuid.UUID(first))
+        assert kept.status is InvitationStatus.pending and kept.wrapped_graduation_bundle
+    # Another person's stuck entry is no reason to refuse.
+    await _invite(v, other, "grad-stuck-sibling@example.com")
 
 
 async def test_only_the_invited_persons_own_batches_are_sealed_to_the_link(client):
@@ -220,7 +244,7 @@ async def test_a_key_swapped_in_the_database_receives_nothing(client):
     assert len(batches) == 5 and all(b.graduation_wrap is None for b in batches)
 
 
-@pytest.mark.parametrize("ended", ["superseded", "cancelled", "expired"])
+@pytest.mark.parametrize("ended", ["superseded", "cancelled", "expired", "incident"])
 async def test_a_link_that_ended_gets_no_more_entries(client, ended):
     v = await _vault(client, f"grad-{ended}-owner@example.com")
     person, email = await _person(v, "Grown Kid"), f"grad-{ended}-kid@example.com"
@@ -240,6 +264,17 @@ async def test_a_link_that_ended_gets_no_more_entries(client, ended):
         path = f"/units/{v.fid}/invitations/{invitation_id}"
         gone = await client.delete(path, headers=v.headers("DELETE", path))
         assert gone.status_code == 204, gone.text
+    elif ended == "incident":
+        # The operator's answer to a compromise: a seed copied then must open nothing new.
+        now, hour = datetime.datetime.now(datetime.UTC), datetime.timedelta(hours=1)
+        async with appdb.SessionLocal() as db:
+            assert await flag_active_tno_window_for_rotation(
+                db, since=now - hour, until=now + hour
+            ) == [v.fid]
+            await db.commit()
+            gone = await db.get(Invitation, uuid.UUID(invitation_id))
+            assert gone.status is InvitationStatus.revoked
+            assert gone.wrapped_graduation_bundle is None
     else:
         async with appdb.SessionLocal() as db:
             await db.execute(

@@ -61,7 +61,7 @@ from app.models.family import (
     Membership,
     Role,
 )
-from app.models.family_key import FamilyKey, FamilyMemberKey
+from app.models.family_key import FamilyKey, FamilyMemberKey, VaultBatch
 from app.models.member_link import LinkStatus, MemberLink
 from app.models.schedule import Notification
 from app.models.user import User
@@ -812,6 +812,15 @@ async def invite_member(
     return _invitation_out(invitation, raw_token=raw_token, email_delivery=delivery)
 
 
+ENTRIES_STILL_LOCKED = {
+    "code": "graduation_entries_waiting",
+    "message": (
+        "Some of this person's entries are still locked and couldn't be opened, so their record "
+        "can't be handed over yet. Nothing was changed. Try again in a few minutes."
+    ),
+}
+
+
 def _require_entry_keys(family_id: uuid.UUID) -> None:
     """The request must carry the seed that opens entries stored without keys. Asked for even
     when none waits now: one may arrive before the link is made. A device sends it after the 428,
@@ -860,6 +869,17 @@ async def invite_member_to_graduate(
         await fold_pending_batches_for_read(
             session, family_id, current.principal, reason="graduation invite"
         )
+        still_waiting = await session.scalar(
+            select(VaultBatch.id)
+            .where(
+                VaultBatch.family_id == family_id,
+                VaultBatch.member_id == member_id,
+                VaultBatch.slot == SLOT_STANDARD,
+            )
+            .limit(1)
+        )
+        if still_waiting is not None:
+            raise HTTPException(status.HTTP_409_CONFLICT, ENTRIES_STILL_LOCKED)
     if member.user_id is not None:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
