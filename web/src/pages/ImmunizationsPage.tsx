@@ -216,8 +216,8 @@ export function ImmunizationsPage() {
         {/* "Recorded" counts RECORDS, not credited schedule rows — the tile and the list of
             recorded doses on the same screen must not disagree. */}
         <Stat label="Recorded" value={String(summary.recorded)} />
-        <Stat label="Due now" value={String(summary.due)} tone="text-ochre" />
-        <Stat label="Overdue" value={String(summary.overdue)} tone="text-destructive" />
+        <Stat label="Due now" value={String(summary.due)} tone={summary.due > 0 ? "text-ochre" : undefined} />
+        <Stat label="Overdue" value={String(summary.overdue)} tone={summary.overdue > 0 ? "text-destructive" : undefined} />
       </div>}
 
       {/* `grid-cols-1` (minmax(0,1fr)) below lg: without a template the implicit column

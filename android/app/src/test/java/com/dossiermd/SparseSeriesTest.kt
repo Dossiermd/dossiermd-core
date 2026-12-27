@@ -460,6 +460,21 @@ class SparseSeriesTest {
         assertNotNull(trendInsight(pts(5)))
     }
 
+    @Test
+    fun a_temperature_never_shows_a_percentage_trend() {
+        fun pts(metric: String, unit: String) = (0 until 6).map { i ->
+            MeasurementOut(
+                id = "t$i", member_id = "m", metric_type = metric, unit = unit,
+                measured_at = Instant.ofEpochMilli(now - (6 - i) * day).toString(), value = 36.0 + i,
+            )
+        }
+        // The same rise is 8% in °C and 5% in °F.
+        assertNull(trendInsight(pts("temperature", "°C")))
+        assertNull(trendInsight(pts("temperature", "°F")))
+        assertNull(trendInsight(pts("other", "°C"))) // the cycle page's waking temperature
+        assertNotNull(trendInsight(pts("other", "ml")))
+    }
+
     // --- the sparse panel's insight block ------------------------------------------
 
     private fun readings(metric: String, vararg values: Double, value2: Double? = null) =

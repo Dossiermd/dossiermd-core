@@ -79,14 +79,16 @@ const CONTENTS: { icon: ReactNode; path: string; title: string; body: string; le
 ];
 
 export function ArchiveContents({ className }: { className?: string }) {
+  const oddTail = CONTENTS.filter((c) => !c.lead).length % 2 === 1;
   return (
     <ul className={cn("grid gap-px overflow-hidden rounded-xl bg-border sm:grid-cols-2", className)}>
-      {CONTENTS.map((c) => (
+      {CONTENTS.map((c, idx) => (
         <li
           key={c.path}
           className={cn(
             "flex gap-3 bg-card p-4",
             c.lead && "sm:col-span-2 bg-primary/[0.04]",
+            oddTail && idx === CONTENTS.length - 1 && !c.lead && "sm:col-span-2",
           )}
         >
           <span

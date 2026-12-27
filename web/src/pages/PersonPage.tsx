@@ -741,7 +741,7 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
     return (
       <EmptyState
         title="Person not found"
-        description="They may have been removed, or belong to another unit."
+        description="They may have been removed, or belong to another family."
         action={
           <Button variant="outline" onClick={() => navigate("/people")}>
             Back to people
@@ -864,9 +864,11 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
                   <Bot /> Ask assistant
                 </DropdownMenuItem>
               )}
-              <DropdownMenuItem onSelect={() => navigate(`/emergency/${m.id}`)}>
-                <Siren /> Emergency card
-              </DropdownMenuItem>
+              {!linked && (
+                <DropdownMenuItem onSelect={() => navigate(`/emergency/${m.id}`)}>
+                  <Siren /> Emergency card
+                </DropdownMenuItem>
+              )}
               <WriteGate>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => setActionDialog("edit")}><Pencil /> Edit details</DropdownMenuItem>

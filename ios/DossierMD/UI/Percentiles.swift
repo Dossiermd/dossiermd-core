@@ -170,12 +170,15 @@ func isKnownMinor(_ birthDate: String?, _ birthYear: Int?,
         .contains { $0.map { $0 < ADULT_BMI_MIN_AGE } ?? false }
 }
 
-/// `isKnownMinor`, and true while the person's row hasn't been read: no adult category until their
-/// age can be checked. TWIN: Android `mayBeMinor`.
-func mayBeMinor(_ member: MemberDto?) -> Bool {
-    guard let member else { return true }
+/// `isKnownMinor`, or nil while the person's row hasn't been read: no adult category until their age
+/// can be checked, and no under-18 note either. TWIN: Android `minorIfRead`.
+func minorIfRead(_ member: MemberDto?) -> Bool? {
+    guard let member else { return nil }
     return isKnownMinor(member.birth_date, member.birth_year, member.is_deceased, member.deceased_on)
 }
+
+/// `minorIfRead`, and true while unread. TWIN: Android `mayBeMinor`.
+func mayBeMinor(_ member: MemberDto?) -> Bool { minorIfRead(member) != false }
 
 /// Ordinal suffix for a percentile ("70th", "1st", "22nd").
 func ordinal(_ n: Int) -> String {

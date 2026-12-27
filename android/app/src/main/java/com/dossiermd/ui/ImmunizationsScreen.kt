@@ -673,8 +673,8 @@ fun ImmunizationsScreen(
                     // "Recorded" counts RECORDS, not credited schedule rows — this tile and the
                     // list of recorded doses under it must not disagree inside one viewport.
                     SummaryTile("Recorded", "${summary.recorded}", null, Modifier.weight(1f))
-                    SummaryTile("Due now", "${summary.due}", Tone.OCHRE, Modifier.weight(1f))
-                    SummaryTile("Overdue", "${summary.overdue}", Tone.CLAY, Modifier.weight(1f))
+                    SummaryTile("Due now", "${summary.due}", Tone.OCHRE.takeIf { summary.due > 0 }, Modifier.weight(1f))
+                    SummaryTile("Overdue", "${summary.overdue}", Tone.CLAY.takeIf { summary.overdue > 0 }, Modifier.weight(1f))
                 }
             }
             if (editable) item("record-form") {

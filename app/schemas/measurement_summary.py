@@ -273,6 +273,8 @@ class AgpSlot(BaseModel):
     from_minute: int
     to_minute: int
     n: int
+    # Distinct account-zone dates with a reading in this slot: a pattern needs several days.
+    days_observed: int = 0
     p5: float | None = None
     p25: float | None = None
     p50: float | None = None

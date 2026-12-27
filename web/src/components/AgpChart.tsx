@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { AGP_NOT_ENOUGH, agpPattern } from "@/lib/agp";
 import type { AgpSlot } from "@/lib/types";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { formatClockMinutes } from "@/lib/utils";
@@ -16,8 +17,9 @@ import { formatClockMinutes } from "@/lib/utils";
  * presentation (Battelino 2019), the same one LibreView and Clarity print.
  *
  * Honesty rules, and they are the whole reason this is trustworthy:
- *  - A slot with no readings is a GAP in the bands, never interpolated across. Missing data is
- *    information (the sensor was off; they were asleep), and a smooth line over it is a lie.
+ *  - A slot with too few readings or days is a GAP in the bands, never interpolated across. Missing
+ *    data is information (the sensor was off; they were asleep), and a smooth line over it is a lie.
+ *  - Readings that cover too little of the day draw no pattern at all (`agpPattern`).
  *  - The envelope comes from the server's summary, computed over EVERY reading in the window —
  *    never from the decimated series the line chart is drawn from.
  *  - Slots are cut in the person's own timezone; "time of day" means nothing otherwise.
@@ -62,8 +64,8 @@ export function AgpChart({
 }) {
   const formatContext = useFormatPreferences();
   const chart = useMemo(() => {
-    const slots = [...profile].sort((a, b) => a.slot - b.slot).filter((p) => p.p50 != null);
-    if (slots.length < 2) return null;
+    const slots = agpPattern(profile);
+    if (!slots) return null;
 
     const vals = slots.flatMap((p) => [p.p5, p.p95].filter((v): v is number => v != null));
     let min = Math.min(...vals, low ?? Infinity);
@@ -114,7 +116,7 @@ export function AgpChart({
   if (!chart) {
     return (
       <p className="py-3 text-center text-sm text-muted-foreground">
-        Not enough readings across the day to show a pattern yet.
+        {AGP_NOT_ENOUGH}
       </p>
     );
   }
@@ -197,7 +199,7 @@ export function AgpChart({
       </svg>
       <p className="text-[10px] text-muted-foreground">
         Every day in this window on one clock — median line, with the middle 50% and 5–95% of
-        readings shaded. Gaps are times with no readings.
+        readings shaded. Gaps are times with too few readings.
       </p>
     </div>
   );
