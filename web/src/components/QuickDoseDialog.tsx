@@ -299,6 +299,11 @@ export function QuickDoseDialog({
           </DialogHeader>
           <fieldset disabled={log.editsLocked} aria-describedby={logErrorId} className="mt-4 space-y-4">
             <MemberSelect id="qd-member" members={members} value={memberId} onChange={changePerson} />
+            {members.find((m) => m.id === memberId)?.is_deceased && (
+              <p className="rounded-md border border-ochre/40 bg-ochre-tint px-3 py-2 text-xs text-foreground">
+                {personName} is marked deceased. Only continue if you are recording past history.
+              </p>
+            )}
 
             {list.isPending ? (
               <div className="flex justify-center py-6">

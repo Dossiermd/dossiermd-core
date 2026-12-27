@@ -669,6 +669,11 @@ export function AddMeasurementDialog({
       {members && (
         <MemberSelect id="ms-member" members={members} value={subject.id} onChange={setSubjectId} />
       )}
+      {subject.is_deceased && (
+        <p className="rounded-md border border-ochre/40 bg-ochre-tint px-3 py-2 text-xs text-foreground">
+          {subject.display_name} is marked deceased. Only continue if you are recording past history.
+        </p>
+      )}
       <Field label="Measurement" htmlFor="ms-metric">
         <Select id="ms-metric" value={metric} onChange={(e) => onMetricChange(e.target.value as MetricType)}>
           {METRICS.map((m) => (

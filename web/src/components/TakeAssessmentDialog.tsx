@@ -498,7 +498,7 @@ function TakeAssessmentBody({
           <DialogDescription>{def.instructions}</DialogDescription>
         </DialogHeader>
         <p className="mt-2 text-xs font-medium tabular-nums text-muted-foreground">
-          {answeredCount} of {def.questions.length} answered
+          For {memberName} · {answeredCount} of {def.questions.length} answered
         </p>
       </div>
 

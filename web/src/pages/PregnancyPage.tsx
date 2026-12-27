@@ -91,10 +91,13 @@ export function PregnancyPage() {
   if (!activeUnit) return <LoadingScreen />;
   const ga = active ? gestationalAge(active, today()) : null;
 
+  const person = members.data?.find((m) => m.id === activeMember);
+
   return (
     <div className="">
       <PageHeader
         title="Pregnancy"
+        description={(members.data?.length ?? 0) > 1 && person ? `For ${person.display_name}` : undefined}
       />
 
       {/* `isPending` not `isLoading`: the query is disabled until activeMember resolves, and a

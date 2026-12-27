@@ -415,6 +415,7 @@ export function AddEventDialog({
                         <span>
                           {m.display_name}
                           {m.is_self ? " (you)" : ""}
+                          {m.is_deceased ? " (deceased)" : ""}
                         </span>
                       </label>
                     ))}
@@ -432,13 +433,19 @@ export function AddEventDialog({
                     onChange={(e) => setMemberId(e.target.value)}
                   >
                     <option value="">Select…</option>
-                    {members.map((m) => (
+                    {[...members].sort((a, b) => (a.is_deceased ? 1 : 0) - (b.is_deceased ? 1 : 0)).map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.display_name}
                         {m.is_self ? " (you)" : ""}
+                        {m.is_deceased ? " (deceased)" : ""}
                       </option>
                     ))}
                   </Select>
+                  {members.find((m) => m.id === memberId)?.is_deceased && (
+                    <p className="mt-1.5 rounded-md border border-ochre/40 bg-ochre-tint px-2.5 py-1.5 text-xs text-foreground">
+                      {members.find((m) => m.id === memberId)?.display_name} is marked deceased — reminders won&apos;t fire.
+                    </p>
+                  )}
                 </Field>
               ))}
             {!reminderMode && !collect && !custom && (

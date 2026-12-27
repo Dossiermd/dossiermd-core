@@ -508,6 +508,8 @@ function QuickAdd() {
   const handingOff = useRef(false);
   const flag = useFeatureFlags();
   const openAction = useQuickActions();
+  const { members, activeMemberId } = useActiveMember();
+  const active = members.find((m) => m.id === activeMemberId);
 
   const actions: { key: QuickAction; label: string; icon: typeof Plus; flag?: string }[] = [
     { key: "measurement", label: "Log a reading", icon: Activity },
@@ -532,7 +534,9 @@ function QuickAdd() {
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56" onCloseAutoFocus={event => { if (handingOff.current) event.preventDefault(); }}>
-        <DropdownMenuLabel>Quick add</DropdownMenuLabel>
+        <DropdownMenuLabel className="truncate">
+          {members.length > 1 && active ? `Quick add · ${active.display_name}` : "Quick add"}
+        </DropdownMenuLabel>
         <DropdownMenuSeparator />
         {actions
           .filter((a) => !a.flag || flag(a.flag))
@@ -624,13 +628,26 @@ function UserMenu() {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
-          className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-2 rounded-full border border-border bg-card p-1 transition-colors hover:bg-accent sm:pr-2.5"
+          className={cn(
+            "flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-2 rounded-full border border-border bg-card p-1 transition-colors hover:bg-accent sm:pr-2.5",
+            members.length > 1 && "pr-2",
+          )}
           aria-label="Switch person and account menu"
         >
           {triggerAvatar}
-          <span className="hidden max-w-[10rem] truncate text-[12.5px] font-semibold sm:block">
+          <span
+            className={cn(
+              "truncate text-[12.5px] font-semibold",
+              members.length > 1 ? "block max-w-[6.5rem] sm:max-w-[10rem]" : "hidden max-w-[10rem] sm:block",
+            )}
+          >
             {active?.display_name ?? user.display_name}
           </span>
+          {active?.is_deceased && (
+            <span className="hidden rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline">
+              Deceased
+            </span>
+          )}
           <ChevronDown className="hidden size-4 text-ink-3 sm:block" />
         </button>
       </DropdownMenuTrigger>

@@ -181,6 +181,7 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
               familyId={activeUnit.id}
               memberId={sleepPerson.id}
               memberName={sleepPerson.display_name}
+              members={local}
               open={active === "sleep"}
               onOpenChange={(o) => setActive(o ? "sleep" : null)}
             />
@@ -223,12 +224,14 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
           <UploadDocumentDialog
             familyId={activeUnit.id}
             members={list}
+            defaultMemberId={subject?.id}
             open={active === "document"}
             onOpenChange={(o) => setActive(o ? "document" : null)}
           />
           <AddEventDialog
             familyId={activeUnit.id}
             members={list}
+            defaultMemberId={subject?.id}
             hideTrigger
             open={active === "event"}
             onOpenChange={(o) => setActive(o ? "event" : null)}

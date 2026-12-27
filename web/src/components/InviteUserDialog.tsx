@@ -62,7 +62,13 @@ export function InviteUserDialog({
     queryFn: () => api.listMembers(familyId),
     enabled: open,
   });
-  const claimable = (members.data ?? []).filter((m) => !m.user_id && !m.linked_unit_name);
+  const claimable = (members.data ?? []).filter((m) => !m.user_id && !m.linked_unit_name && !m.is_deceased);
+  const roleHint: Record<Role, string> = {
+    viewer: "Can read all non-private records in this family, but cannot add or change anything.",
+    member: "Can read, add, and edit records for any family member.",
+    admin: "Can manage users, settings, and records for any family member.",
+    owner: "Full control, including managing owners, settings, and deleting this family.",
+  };
   const addingNew = person === NEW_PERSON;
 
   const write = useFormWrite<Parameters<typeof api.inviteMember>[1], Invitation>({
@@ -197,7 +203,7 @@ export function InviteUserDialog({
                   onChange={(e) => setEmail(e.target.value)}
                 />
               </Field>
-              <Field label="Role" htmlFor="iu-role" hint="Admins can manage users and settings.">
+              <Field label="Role" htmlFor="iu-role" hint={roleHint[role]}>
                 <Select id="iu-role" value={role} onChange={(e) => setRole(e.target.value as Role)}>
                   <option value="viewer">{roleLabel("viewer")}</option>
                   <option value="member">{roleLabel("member")}</option>
@@ -205,6 +211,9 @@ export function InviteUserDialog({
                   {canGrantOwner && <option value="owner">{roleLabel("owner")}</option>}
                 </Select>
               </Field>
+              <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                Invited logins can see all non-private records in this family (except private journals).
+              </p>
               </fieldset>
               <FormWriteError id="invite-write-error" write={write} onRetry={write.retry} />
               {write.snapshot && !write.canRetry && !write.busy && <>

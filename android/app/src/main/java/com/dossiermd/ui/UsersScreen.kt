@@ -100,7 +100,7 @@ fun UsersScreen(
             // linked (shared-in) people — they already have their own account.
             // Read-safe: an optional link to a person in the invite.
             managed = members?.getOrNull().orEmpty()
-                .filter { it.user_id == null && it.linked_unit_name == null },
+                .filter { it.user_id == null && it.linked_unit_name == null && !it.is_deceased },
             roles = grantableRoles(session),
             busy = inviteWrite.busy, error = inviteWrite.error, write = inviteWrite,
             onDismiss = { if (!inviteWrite.busy) { inviting = false } },
@@ -170,6 +170,7 @@ private fun InviteDialog(
                 )
                 MutedText("Role")
                 ChipRow(roles.map { it to roleLabel(it) }, role, enabled = !locked) { if (!locked) role = it }
+                MutedText("${membershipAccessSummary(role)}. Invited logins can see all non-private records in this family (except private journals).")
             }
         },
     )

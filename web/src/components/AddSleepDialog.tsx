@@ -20,9 +20,10 @@ import { Field } from "@/components/ui/label";
 import { Input, Textarea } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/feedback";
 import { Segmented } from "@/components/ui/section";
+import { MemberSelect } from "@/components/MemberSelect";
 import { api, ApiError, sessionEpoch } from "@/lib/api";
 import { fmtDuration } from "@/lib/sleep";
-import type { SleepEntry } from "@/lib/types";
+import type { Member, SleepEntry } from "@/lib/types";
 import {
   cn,
   today as todayIso,
@@ -58,6 +59,7 @@ export function AddSleepDialog({
   familyId,
   memberId,
   memberName,
+  members,
   entry,
   trigger,
   open: openProp,
@@ -66,6 +68,8 @@ export function AddSleepDialog({
   familyId: string;
   memberId: string;
   memberName: string;
+  /** Optional list of local members — when passed from Quick Add, lets the caregiver switch person. */
+  members?: Member[];
   /** When given, the dialog edits this night (PATCH) rather than logging a new one. */
   entry?: SleepEntry;
   trigger?: ReactNode;
@@ -79,8 +83,13 @@ export function AddSleepDialog({
   const controlled = openProp !== undefined;
   const [openState, setOpenState] = useState(false);
   const open = openProp ?? openState;
+  const [subjectId, setSubjectId] = useState(memberId);
+  const subject = members?.find((m) => m.id === subjectId);
+  const activeMemberId = isEdit ? memberId : (subject?.id ?? memberId);
+  const activeMemberName = isEdit ? memberName : (subject?.display_name ?? memberName);
   const setOpen = (o: boolean) => {
     setOpenState(o);
+    if (!o) setSubjectId(memberId);
     onOpenChange?.(o);
   };
 
@@ -206,7 +215,7 @@ export function AddSleepDialog({
   };
   const errorId = useId();
   const write = useFormWrite<Parameters<typeof api.createSleep>[1], Awaited<ReturnType<typeof api.createSleep>>>({
-    owner: { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId, subjectId: memberId, endpoint: "sleep-entries" },
+    owner: { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId, subjectId: activeMemberId, endpoint: "sleep-entries" },
     send: async ({ owner, body, key }) => {
       try {
         return { outcome: "confirmed", result: await api.createSleep(owner.familyId, body, { idempotencyKey: key }) };
@@ -222,7 +231,7 @@ export function AddSleepDialog({
     // The server's own reason for a refused night ("Time asleep can't be longer…").
     failureMessage: (err) => err instanceof ApiError && err.status === 422 ? err.message : null,
     onAcknowledged: () => {
-      qc.invalidateQueries({ queryKey: ["sleep", familyId, memberId] });
+      qc.invalidateQueries({ queryKey: ["sleep", familyId, activeMemberId] });
       toast.success("Sleep logged"); setOpen(false); setForm(initial()); setModeChanged(false);
     },
   });
@@ -250,7 +259,7 @@ export function AddSleepDialog({
       return api.updateSleep(familyId, entry!.id, Object.fromEntries(Object.entries(body).filter(([key]) => changed.has(key))));
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["sleep", familyId, memberId] });
+      qc.invalidateQueries({ queryKey: ["sleep", familyId, activeMemberId] });
       toast.success(isEdit ? "Night updated" : "Sleep logged");
       setOpen(false);
     },
@@ -282,19 +291,27 @@ export function AddSleepDialog({
             e.preventDefault();
             if (problem || write.busy) return;
             if (isEdit) mutation.mutate();
-            else { const body = { member_id: memberId, ...buildBody() }; write.correct(body); void write.submit(body); }
+            else { const body = { member_id: activeMemberId, ...buildBody() }; write.correct(body); void write.submit(body); }
           }}
         >
           <DialogHeader>
             <DialogTitle>{isEdit ? "Edit this night" : "How did you sleep?"}</DialogTitle>
             <DialogDescription>
-              For {memberName}. Times and notes are encrypted.
+              For {activeMemberName}. Times and notes are encrypted.
             </DialogDescription>
           </DialogHeader>
           {mutation.error && <p role="alert" className="text-sm text-destructive">{mutation.error.message}</p>}
           <div className="mt-4 space-y-4">
           <fieldset disabled={mutation.isPending || write.editsLocked} aria-describedby={errorId} className="space-y-4">
-            <Field label="Night of (the morning you woke up)" htmlFor="sl-night">
+            {members && members.length > 1 && !isEdit && (
+              <MemberSelect id="sl-member" members={members} value={activeMemberId} onChange={setSubjectId} />
+            )}
+            {subject?.is_deceased && !isEdit && (
+              <p className="rounded-md border border-ochre/40 bg-ochre-tint px-3 py-2 text-xs text-foreground">
+                {activeMemberName} is marked deceased. Only continue if you are recording past history.
+              </p>
+            )}
+            <Field label="Night of (morning woken)" htmlFor="sl-night">
               <Input
                 id="sl-night"
                 type="date"
@@ -360,7 +377,7 @@ export function AddSleepDialog({
 
             <DecimalInput label="Time to fall asleep" id="sl-latency" value={latency} onChange={(raw) => set("latency", raw)} error={latency.trim() && (parseNumber(latency) == null || parseNumber(latency)! < 0 || parseNumber(latency)! > 1440) ? "Enter a number from 0 to 1440." : undefined} />
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Times you woke" htmlFor="sl-wakes" hint="Awakenings you remember.">
+              <Field label="Awakenings" htmlFor="sl-wakes" hint="Times woken during the night.">
                 <Input
                   id="sl-wakes"
                   type="number"

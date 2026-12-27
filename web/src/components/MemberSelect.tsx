@@ -23,6 +23,7 @@ export function MemberSelect({
   label?: string;
   placeholder?: string;
 }) {
+  const ordered = [...members].sort((a, b) => (a.is_deceased ? 1 : 0) - (b.is_deceased ? 1 : 0));
   return (
     <Field label={label} htmlFor={id}>
       <Select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
@@ -31,9 +32,10 @@ export function MemberSelect({
             {placeholder}
           </option>
         )}
-        {members.map((m) => (
+        {ordered.map((m) => (
           <option key={m.id} value={m.id}>
             {m.display_name}
+            {m.is_deceased ? " (deceased)" : ""}
           </option>
         ))}
       </Select>

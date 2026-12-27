@@ -32,10 +32,10 @@ export function UsersPage() {
 
       <SectionCard label="Roles">
         <p className="text-[12.5px] font-medium leading-relaxed text-muted-foreground">
-          <strong className="font-semibold text-foreground">Owner</strong> manages users and all records. <strong className="font-semibold text-foreground">Can edit</strong> adds
-          and changes records for any family member.{" "}
-          <strong className="font-semibold text-foreground">View only</strong> can read but not
-          change.
+          <strong className="font-semibold text-foreground">Owner</strong> has full control, including ownership and family settings.{" "}
+          <strong className="font-semibold text-foreground">Admin</strong> manages users, settings, and all records.{" "}
+          <strong className="font-semibold text-foreground">Can edit</strong> adds and changes records for any family member.{" "}
+          <strong className="font-semibold text-foreground">View only</strong> can read but not change.
         </p>
         <div className="mt-3 text-[12.5px]">
           <Link to="/plan" className="mr-3 text-primary underline">Plan &amp; limits</Link>

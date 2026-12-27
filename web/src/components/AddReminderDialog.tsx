@@ -105,11 +105,20 @@ export function AddReminderDialog({ familyId, members, defaultMemberId }: {
             <div className="mt-4 space-y-2">
               <Field label="Person" htmlFor="reminder-person">
                 <Select id="reminder-person" value={memberId} onChange={(e) => setMemberId(e.target.value)}>
-                  {members.map((m) => (
-                    <option key={m.id} value={m.id}>{m.display_name}{m.is_self ? " (you)" : ""}</option>
+                  {[...members].sort((a, b) => (a.is_deceased ? 1 : 0) - (b.is_deceased ? 1 : 0)).map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.display_name}
+                      {m.is_self ? " (you)" : ""}
+                      {m.is_deceased ? " (deceased)" : ""}
+                    </option>
                   ))}
                 </Select>
               </Field>
+              {members.find((m) => m.id === memberId)?.is_deceased && (
+                <p className="rounded-md border border-ochre/40 bg-ochre-tint px-2.5 py-1.5 text-xs text-foreground">
+                  {members.find((m) => m.id === memberId)?.display_name} is marked deceased — reminders won&apos;t fire.
+                </p>
+              )}
               {flag("medications") && <Choice icon={<Pill aria-hidden />} label="Medication" hint="Set when each dose is due" onClick={() => setStep("medication")} />}
               <Choice icon={<CalendarPlus aria-hidden />} label="Appointment" hint="A visit, test or vaccination" onClick={() => setStep("appointment")} />
               <Choice icon={<Activity aria-hidden />} label="Measurement" hint="Log a reading, such as weight" onClick={() => setStep("measurement")} />
@@ -131,10 +140,29 @@ export function AddReminderDialog({ familyId, members, defaultMemberId }: {
         />
       )}
       {step === "add-medication" && (
-        <AddSupplementDialog familyId={familyId} memberId={memberId} kind="medication" open onOpenChange={(o) => !o && closeMedication()} hideTrigger />
+        <AddSupplementDialog
+          familyId={familyId}
+          memberId={memberId}
+          memberName={members.find((m) => m.id === memberId)?.display_name}
+          isDeceased={members.find((m) => m.id === memberId)?.is_deceased}
+          kind="medication"
+          open
+          onOpenChange={(o) => !o && closeMedication()}
+          hideTrigger
+        />
       )}
       {typeof step === "object" && (
-        <AddSupplementDialog familyId={familyId} memberId={memberId} kind="medication" supplement={step} open onOpenChange={(o) => !o && closeMedication()} hideTrigger />
+        <AddSupplementDialog
+          familyId={familyId}
+          memberId={memberId}
+          memberName={members.find((m) => m.id === memberId)?.display_name}
+          isDeceased={members.find((m) => m.id === memberId)?.is_deceased}
+          kind="medication"
+          supplement={step}
+          open
+          onOpenChange={(o) => !o && closeMedication()}
+          hideTrigger
+        />
       )}
     </>
   );

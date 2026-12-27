@@ -259,6 +259,8 @@ const draftRegimen = (draft: SupplementDraft | undefined): RegimenState => {
 type AddSupplementDialogProps = {
   familyId: string;
   memberId: string;
+  memberName?: string;
+  isDeceased?: boolean;
   kind?: "supplement" | "medication";
   trigger?: ReactNode;
   /** Optional controlled-open — lets a help-center "Add a supplement" action open this
@@ -297,6 +299,8 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
   const {
     familyId,
     memberId,
+    memberName,
+    isDeceased = false,
     kind = "supplement",
     trigger,
     open: controlledOpen,
@@ -357,6 +361,8 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
       <EditSupplementDialog
         familyId={familyId}
         memberId={memberId}
+        memberName={memberName}
+        isDeceased={isDeceased}
         supplement={props.supplement}
         open={open}
         setOpen={setOpen}
@@ -426,10 +432,16 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
         <DialogHeader>
           <DialogTitle>{regimenVocabulary(kind).add}</DialogTitle>
           <DialogDescription>
+            {memberName ? `For ${memberName}. ` : ""}
             {/* A reopened draft offers no search. */}
             {reopened ? "Details are encrypted." : `Search common ${noun}s or enter your own. Details are encrypted.`}
           </DialogDescription>
         </DialogHeader>
+        {isDeceased && memberName && (
+          <p className="mt-2 rounded-md border border-ochre/40 bg-ochre-tint px-3 py-2 text-xs text-foreground">
+            {memberName} is marked deceased — use this only to record historical {noun}s.
+          </p>
+        )}
 
         {reopened ? (
           customTabContent
@@ -1399,6 +1411,8 @@ export function supplementAsEdited(s: Supplement): Supplement {
 function EditSupplementDialog({
   familyId,
   memberId,
+  memberName,
+  isDeceased = false,
   supplement,
   open,
   setOpen,
@@ -1409,6 +1423,8 @@ function EditSupplementDialog({
 }: {
   familyId: string;
   memberId: string;
+  memberName?: string;
+  isDeceased?: boolean;
   supplement: Supplement;
   open: boolean;
   setOpen: (o: boolean) => void;
@@ -1539,8 +1555,15 @@ function EditSupplementDialog({
         >
           <DialogHeader>
             <DialogTitle>Edit {kind}</DialogTitle>
-            <DialogDescription>Update the details of this {kind}.</DialogDescription>
+            <DialogDescription>
+              {memberName ? `For ${memberName}. ` : ""}Update the details of this {kind}.
+            </DialogDescription>
           </DialogHeader>
+          {isDeceased && memberName && (
+            <p className="mt-2 rounded-md border border-ochre/40 bg-ochre-tint px-3 py-2 text-xs text-foreground">
+              {memberName} is marked deceased — changes only update historical records.
+            </p>
+          )}
           <div className="mt-4 space-y-3">
             <Field label="Name" htmlFor="es-name">
               <Input id="es-name" value={name} onChange={(e) => set("name")(e.target.value)} />
