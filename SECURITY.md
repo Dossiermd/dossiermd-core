@@ -106,10 +106,7 @@ eliminating standing per-family decryption keys from both PostgreSQL and the KMS
 - **Minimal-scope `X-Vault-Grant`:** Default interactive requests carry `DK_Standard` (`0x01`)
   only, bound to `kid || ts || SHA256(Bearer) || method || path` and checked against
   `FamilyKey.key_epoch`. `DK_Private` (`0x02`) and one-way ingest seeds are sent only on demand
-  when the server responds with a typed `HTTP 428` retry code. A device that holds no `DK_Private`
-  says so with a flag inside the sealed grant; lists then leave private entries out and the answer
-  carries `X-Vault-Private-Omitted: 1`, while an export is refused rather than written with
-  entries missing. The flag only narrows what an answer holds. Background phone uploads use the
+  when the server responds with a typed `HTTP 428` retry code. Background phone uploads use the
   write-only ingest path with no key bundle attached. A keyless write can only add: without a usable
   grant for that family an `overwrite` never deletes or replaces a stored reading. A reading
   already stored at the same person, metric, instant and writer is skipped (a changed value waits
@@ -124,6 +121,9 @@ eliminating standing per-family decryption keys from both PostgreSQL and the KMS
   day's steps and calories until that day is over everywhere, at 16:00 UTC the next day. A keyless
   pull still sees the incoming readings in plain text
   while it encrypts them.
+- **A device that holds no `DK_Private`** says so with a flag inside the sealed grant. Lists then
+  leave private entries out and the answer carries `X-Vault-Private-Omitted: 1`, while an export is
+  refused rather than written with entries missing. The flag only narrows what an answer holds.
 - **Key commitments (`family_keys.kc_std` / `kc_priv`):** each is
   HMAC-SHA256 under HKDF-SHA256(key, `dm-kc-v1|std` / `dm-kc-v1|priv`) over the family id and
   the epoch (`app/security/key_commitment.py`; vectors `tests/fixtures/key_commitments_v1.json`).
