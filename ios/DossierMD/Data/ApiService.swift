@@ -1269,7 +1269,7 @@ class ApiService: @unchecked Sendable {
         }
         if let bearer = activeBearer,
            let resent = try await resendWithVaultKeys(&request, data, response, owner: owner, bearer: bearer,
-                                                      rawPath: rawPath, origin: origin) {
+                                                      rawPath: rawPath, familyId: nil, origin: origin) {
             (data, response) = resent
         }
         // Same strict acknowledgement as the typed queue adapters; no read DTO or PHI retained.
