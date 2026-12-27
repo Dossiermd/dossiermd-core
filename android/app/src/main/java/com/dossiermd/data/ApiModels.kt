@@ -1877,6 +1877,7 @@ data class MeasurementBatchOut(
     val measurements: List<MeasurementOut>,
     val skipped_cloud: Int = 0,
     val skipped_invalid: Int = 0,
+    val skipped_stored: Int = 0,
     val rejected: List<MeasurementBatchRejectionOut> = emptyList(),
 )
 
@@ -1896,6 +1897,7 @@ class MeasurementBatchOutAdapter : com.google.gson.JsonDeserializer<MeasurementB
                 ?: emptyList(),
             skipped_cloud = body.get("skipped_cloud")?.takeUnless { it.isJsonNull }?.asInt ?: 0,
             skipped_invalid = body.get("skipped_invalid")?.takeUnless { it.isJsonNull }?.asInt ?: 0,
+            skipped_stored = body.get("skipped_stored")?.takeUnless { it.isJsonNull }?.asInt ?: 0,
             rejected = body.get("rejected")?.takeUnless { it.isJsonNull }?.let {
                 context.deserialize<List<MeasurementBatchRejectionOut>>(it, object : com.google.gson.reflect.TypeToken<List<MeasurementBatchRejectionOut>>() {}.type)
             } ?: emptyList(),

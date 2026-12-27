@@ -226,7 +226,8 @@ class ApiService: @unchecked Sendable {
     /// "1", to the two measurement routes of `takesBackgroundWriteMarker`: the server takes a
     /// keyless write from a signed-in session only from a request that carries it (without it, and
     /// without keys, the answer is 428 `vault_locked`; a keyless `overwrite` of a custom series is
-    /// 428 even with it). `batch` / `batchDevice` always pass it.
+    /// 428 even with it). `batch` and `batchDevice` pass it, except for a `batchDevice` call with
+    /// `keyless: false` (those custom series).
     /// TWIN: Android Network.kt `BACKGROUND_WRITE_HEADER` (same name, value "1").
     static let backgroundWriteHeader = "X-DossierMD-Background-Write"
 
@@ -2026,10 +2027,13 @@ class ApiService: @unchecked Sendable {
         try await request("GET", "measurement-reference")
     }
 
-    func batchDevice(_ familyId: String, _ body: MeasurementBatch, reportRejections: Bool = false) async throws -> MeasurementBatchOut {
+    /// `keyless` marks it a write that carries no family keys; false sends an ordinary write, for
+    /// rows only the keys can replace (`needsVaultKeysToReplace`).
+    func batchDevice(_ familyId: String, _ body: MeasurementBatch, reportRejections: Bool = false,
+                     keyless: Bool = true) async throws -> MeasurementBatchOut {
         try await request("POST", "families/\(p(familyId))/measurements/batch",
                           query: [("report_skipped_cloud", "true"), ("report_rejections", String(reportRejections))],
-                          body: body, headers: [Self.backgroundWriteHeader: "1"],
+                          body: body, headers: keyless ? [Self.backgroundWriteHeader: "1"] : [:],
                           timeout: OfflinePolicy.longRequestDeadline)
     }
 
@@ -2175,12 +2179,15 @@ class ApiService: @unchecked Sendable {
         try await request("POST", "connections/\(p(connectionId))/reject")
     }
 
-    /// 'preserve' copies the other unit's people into your tree as managed members
-    /// before disconnecting; 'remove' severs cleanly. revoke_shares (remove only)
-    /// also drops the recipient's access to anything you shared with them.
-    func revokeConnection(_ connectionId: String, mode: String = "remove", revokeShares: Bool = false) async throws -> ConnectionRevokeOut {
+    /// Ends the connection for [familyId]. [expectedStatus] is the status the person saw: anything else by
+    /// then is a 409 `connection_changed` and nothing ends. 'preserve' copies the other family's people
+    /// into your tree as managed members first; 'remove' severs cleanly. revoke_shares, in either mode,
+    /// also ends their access to the records you shared with them.
+    func revokeConnection(_ connectionId: String, familyId: String, expectedStatus: String,
+                          mode: String = "remove", revokeShares: Bool = false) async throws -> ConnectionRevokeOut {
         try await request("POST", "connections/\(p(connectionId))/revoke",
-                          query: [("mode", mode), ("revoke_shares", q(revokeShares))])
+                          query: [("family_id", familyId), ("expected_status", expectedStatus),
+                                  ("mode", mode), ("revoke_shares", q(revokeShares))])
     }
 
     // Member-linking across an accepted connection.

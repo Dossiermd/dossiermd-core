@@ -3689,9 +3689,7 @@ class MainViewModel(
 
     private fun healthSyncMessage(r: com.dossiermd.data.HealthSyncResult): String = when {
         healthSyncHasFigure(r) -> "Synced ${healthSyncFigure(r)} from Health Connect."
-        r.incremental || r.sleepFound ->
-            "Up to date — no new readings since your last sync."
-        else ->
+        else -> healthSyncNothingNew(r) ?:
             "Health Connect has no data yet — no app has written to it. In your " +
                 "health app (Samsung Health, OMRON connect, Google Fit, Fitbit…) turn " +
                 "ON Health Connect sharing and open it once to sync. Tip: confirm in " +

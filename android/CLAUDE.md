@@ -224,16 +224,19 @@ the snapshot schema, and the ONE function that decides how much may be shown. Wi
 is device-only and unverifiable in CI, so anything that could leak lives here instead.
 
 **Three disclosure levels, decided by `widgetMode(...)`:**
-- **LOCKED** — an app lock (biometric or PIN) is armed and no session exists, or the persisted
+- **LOCKED** — the widget is on the **lock screen** and the app lock is shut (`appLockShut`): an app
+  lock (biometric or PIN) is armed and no session exists, or the persisted
   wall/elapsed-realtime deadline has arrived, the wall clock moved before the saved background
   instant, elapsed time moved before its recorded background reading, the record is incomplete,
   or BOOT_COUNT changed/cannot be read, even with live tokens. Shows nothing.
   `TokenStore.widgetLockDeadline` persists this policy across process restarts.
-  This outranks everything; the lock-screen opt-in below must never defeat it.
+  The lock-screen opt-in below must never defeat it. On the **home screen** a shut app lock hides
+  nothing: the last values stay, and the log buttons open the app instead of writing
+  (`canWriteFromWidget` still refuses). An unknown host counts as the lock screen.
 - **REDACTED** — the system placed the widget on the **lock screen** and the user has turned
   lock-screen detail OFF. Counts and scores only ("3 reminders due"), never a medication name,
   event title or reading.
-- **FULL** — normal home-screen rendering.
+- **FULL** — normal home-screen rendering, app lock shut or not.
 
 **Why the lock screen matters:** Android 16 offers home-screen widgets in its lock-screen panel and
 that is **opt-OUT** (`widgetCategory="not_keyguard"`), so a medical app must ask at render time —
@@ -243,7 +246,7 @@ resolved from Glance via `GlanceAppWidgetManager(context).getAppWidgetId(glanceI
 `"false"` redacts), because counts-only makes the surface near-useless and the owner is normally
 its only viewer — and **device-local on purpose** (it describes THIS phone's lock screen; syncing it
 would impose one device's threat model on the whole account), surfaced in Settings beside "Block
-screenshots". The app lock (LOCKED) still outranks it unconditionally. It covers the lock screen
+screenshots". A shut app lock (LOCKED) still outranks it there. It covers the lock screen
 **only** — since 2026-07-30 the watch is not gated by it (see the Wear section).
 
 **Read lock state through the direct suspend accessors** (`biometricEnabled()` / `pinLockEnabled()`),

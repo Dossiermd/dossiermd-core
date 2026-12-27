@@ -380,7 +380,7 @@ class WidgetFreshnessTest {
         assertEquals(visible, com.dossiermd.ui.DateFormatPrefs.context)
         assertTrue(widgetFreshness(snap, frozen, java.time.ZoneId.of(snap.zone)).day)
         assertEquals(com.dossiermd.widget.WidgetMode.LOCKED,
-            com.dossiermd.widget.widgetMode(lockArmed = true, hasSession = false, onKeyguard = false, lockScreenDetail = true))
+            com.dossiermd.widget.widgetMode(lockArmed = true, hasSession = false, onKeyguard = true, lockScreenDetail = true))
         com.dossiermd.ui.DateFormatPrefs.clear()
     }
 
@@ -545,6 +545,24 @@ class WidgetFreshnessTest {
         runBlocking { repo.tokens.setWidgetSnapshot(cached) }
 
         offMain { refreshWidget(contextWithApp(repo), repo, testSession()) }
+
+        assertEquals("the last good snapshot stands", cached, stored(repo))
+    }
+
+    /** With the family's keys not on hand the server answers every health read 428. */
+    @Test
+    fun aRebuildWithoutTheFamilyKeysKeepsTheLastGoodSnapshot() {
+        val locked = """{"detail":{"code":"vault_locked","family_id":"$FAMILY_ID"}}"""
+        api = FakeApi().on("families/$FAMILY_ID/supplements", locked, statusCode = 428)
+            .on("families/$FAMILY_ID/measurements", locked, statusCode = 428)
+            .on("families/$FAMILY_ID/measurements/summary", locked, statusCode = 428)
+        val repo = signedIn(api.service())
+        val cached = cachedWithReadings()
+        runBlocking { repo.tokens.setWidgetSnapshot(cached) }
+        val ctx = contextWithApp(repo)
+
+        offMain { refreshWidget(ctx, repo, testSession()) }
+        offMain { refreshMeasurements(ctx, repo, testSession()) }
 
         assertEquals("the last good snapshot stands", cached, stored(repo))
     }
@@ -752,6 +770,11 @@ class WidgetFreshnessTest {
         // The widgets must be asked to render again when the glucose goes stale, not at midnight.
         val recent = glucose.copy(latestReadingAt = now - 10 * 60_000L)
         assertEquals(recent.latestReadingAt + GLUCOSE_FRESH_MS, nextWidgetDeadline(recent, now, utc))
+
+        // And again at the midnight that ends its day, when "at 11:29" would read as the new day's.
+        val syncedDayGone = Instant.parse("2026-09-24T23:40:00Z").toEpochMilli()
+        val late = recent.copy(latestReadingAt = syncedDayGone - 40 * 60_000L)
+        assertEquals(Instant.parse("2026-09-25T00:00:00Z").toEpochMilli(), nextWidgetDeadline(late, syncedDayGone, utc))
 
         // The head figure then says when it was taken, and only the head figure that IS that reading.
         assertEquals("at 11:29", staleReadingNote(glucose, "blood_glucose", now, utc, clock))
