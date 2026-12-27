@@ -181,11 +181,17 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
     const choice = waiting.current;
     if (!choice || (!people && !peopleFailed)) return;
     waiting.current = null;
+    // Never over something opened since: it may hold unsaved words.
+    if (document.querySelector('[data-state="open"]:is([role="dialog"], [role="alertdialog"], [role="menu"])')) return;
     if (people) openAction(choice.action, choice.target);
     else toast.error("Couldn't load your people. Check your connection and try again.");
   }, [people, peopleFailed, openAction]);
-  // Going to another page drops the choice, like a launch that is left.
-  useEffect(() => () => { waiting.current = null; }, [pathname]);
+  // Typing or going to another page means the person has moved on: the choice is dropped.
+  useEffect(() => {
+    const drop = () => { waiting.current = null; };
+    window.addEventListener("input", drop, true);
+    return () => { window.removeEventListener("input", drop, true); drop(); };
+  }, [pathname]);
 
   // Every quick action is a create flow, so a read-only viewer gets a no-op opener and
   // no mounted dialogs — the header QuickAdd and ⌘K action rows go quiet with it.

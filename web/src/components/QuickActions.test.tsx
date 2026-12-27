@@ -184,6 +184,31 @@ describe("QuickActionsProvider", () => {
       expect(await screen.findByRole("dialog", { name: "Log a dose" })).toBeTruthy();
     });
 
+    it("never opens over a dialog opened since", async () => {
+      const people = holdPeople();
+      await mount();
+      openAction("medication");
+      const other = document.createElement("div");
+      other.setAttribute("role", "dialog");
+      other.dataset.state = "open";
+      document.body.append(other);
+      await loaded(people);
+      other.remove();
+      expect(state.navigate).not.toHaveBeenCalled();
+    });
+
+    it("forgets the choice once the person types somewhere", async () => {
+      const people = holdPeople();
+      await mount();
+      openAction("medication");
+      const field = document.createElement("input");
+      document.body.append(field);
+      fireEvent.input(field, { target: { value: "a note" } });
+      field.remove();
+      await loaded(people);
+      expect(state.navigate).not.toHaveBeenCalled();
+    });
+
     it("forgets the choice when the page changes first", async () => {
       const people = holdPeople();
       const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
