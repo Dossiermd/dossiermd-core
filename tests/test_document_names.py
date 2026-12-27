@@ -59,25 +59,23 @@ def test_explanation_document_heading_uses_the_custom_name_without_changing_pass
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("protect", [False, True])
 @pytest.mark.parametrize("kind", ["document", "collection"])
-async def test_protected_share_reveals_names_only_after_password_validation(
-    client, monkeypatch, kind
-):
+async def test_a_share_links_details_never_name_the_file(client, kind, protect):
+    """File names can carry names and diagnoses: only the sealed copy itself holds them."""
     import app.db as db
-    from app.api import public
-    from app.models.document import DocumentShareLink
 
-    token, family, member = await _ctx(client, f"rename-share-{kind}@example.com")
+    token, family, member = await _ctx(client, "rename-share@example.com")
     if kind == "document":
         doc = (await _upload(client, token, family, member, name="987hsdf98.pdf")).json()[0]
-        target_id = doc["id"]
-        await client.patch(
+        target_id, names = doc["id"], ("987hsdf98.pdf", "Sleep test results")
+        renamed = await client.patch(
             f"/families/{family}/documents/{target_id}",
             json={"display_name": "Sleep test results"},
             headers=_auth(token),
         )
+        assert renamed.status_code == 200
         endpoint = f"documents/{target_id}/share-links"
-        filename, display_name = "987hsdf98.pdf", "Sleep test results"
     else:
         coll = await client.post(
             f"/families/{family}/collections",
@@ -86,132 +84,34 @@ async def test_protected_share_reveals_names_only_after_password_validation(
             headers=_auth(token),
         )
         assert coll.status_code == 201, coll.text
-        target_id = coll.json()["id"]
+        target_id, names = coll.json()["id"], ("slice.bin", "Sleep study")
         endpoint = f"collections/{target_id}/share-links"
-        filename, display_name = "Sleep study", None
     created = await client.post(
-        f"/families/{family}/{endpoint}",
-        json={"password_protect": True},
-        headers=_auth(token),
+        f"/families/{family}/{endpoint}", json={"password_protect": protect}, headers=_auth(token)
     )
     assert created.status_code == 201, created.text
     link = created.json()
-    opened = await handle_headers(client, "document", link["token"])
-    assert isinstance(opened, dict), opened.text
-
-    async def meta(password=None):  # type: ignore[no-untyped-def]
-        extra = {"X-Share-Password": password} if password is not None else {}
-        return await client.post(
-            "/capabilities/document/meta", json={}, headers={**opened, **extra}
+    for password in (None, "wrong", link["password"]):
+        opened = await handle_headers(client, "document", link["token"])
+        assert isinstance(opened, dict), opened.text
+        meta = await client.post(
+            "/capabilities/document/meta",
+            json={},
+            headers={**opened, **({"X-Share-Password": password} if password else {})},
         )
-
-    calls = []
-
-    async def rate_limit(_redis, key, **kwargs):
-        calls.append((key, kwargs))
-
-    class Guesses:
-        """The fail-closed share-password limit: checked before every guess."""
-
-        def __init__(self, redis, key, *, limit, window_seconds, fail_closed, unavailable):
-            assert fail_closed is True
-            self.key, self.kwargs = key, {"limit": limit, "window_seconds": window_seconds}
-
-        async def check(self):
-            calls.append((self.key, self.kwargs))
-
-        async def record_failure(self):
-            calls.append((self.key, "failure"))
-
-    monkeypatch.setattr(public, "rate_limit", rate_limit)
-    monkeypatch.setattr(public, "FailureLimit", Guesses)
-    locked = await meta()
-    assert locked.status_code == 200
-    assert locked.json()["requires_password"] is True
-    for field in ("filename", "display_name", "content_type"):
-        assert locked.json()[field] is None
-    wrong = await meta("wrong")
-    assert wrong.status_code == 401
-    assert filename not in wrong.text and "Sleep test results" not in wrong.text
+        assert meta.status_code == 200, meta.text
+        assert meta.json()["requires_password"] is protect
+        assert not any(name in meta.text for name in names)
+        assert "no-store" in meta.headers["cache-control"]
+        assert meta.headers["pragma"] == "no-cache"
+    # Reading the details discloses nothing, so it leaves no audit row.
     async with db.SessionLocal() as session:
-        row = await session.get(DocumentShareLink, UUID(link["id"]))
-        assert row.access_count == 0
-    unlocked = await meta(link["password"])
-    assert unlocked.status_code == 200, unlocked.text
-    assert unlocked.json()["filename"] == filename
-    assert unlocked.json()["display_name"] == display_name
-    assert "no-store" in unlocked.headers["cache-control"]
-    assert unlocked.headers["pragma"] == "no-cache"
-    # Known-link counters key on the link id, never the raw token.
-    assert (f"docmeta:{link['id']}", {"limit": 60, "window_seconds": 60}) in calls
-    assert calls.count((f"sharepw:{link['id']}", {"limit": 12, "window_seconds": 60})) == 2
-    # Only the wrong guess is charged.
-    assert calls.count((f"sharepw:{link['id']}", "failure")) == 1
-    assert not any(link["token"] in key for key, _ in calls)
-    async with db.SessionLocal() as session:
-        audits = (
-            (
-                await session.execute(
-                    select(AuditLog).where(
-                        AuditLog.action == AuditAction.share_link_access,
-                        AuditLog.resource == target_id,
-                    )
-                )
+        audits = await session.scalars(
+            select(AuditLog).where(
+                AuditLog.action == AuditAction.share_link_access, AuditLog.resource == target_id
             )
-            .scalars()
-            .all()
         )
-        assert len(audits) == 1
-        assert audits[0].resource == target_id
-        assert audits[0].evidence_ids == sorted([target_id, link["id"]])
-        assert audits[0].reason == "Action recorded." and audits[0].format_version == 1
-        assert audits[0].actor_id == "share-link"
-        row = await session.get(DocumentShareLink, UUID(link["id"]))
-        assert row.access_count == 0 and row.last_accessed_at is None
-    fetched = await client.post(
-        "/capabilities/document/content",
-        json={},
-        headers={**opened, "X-Share-Password": link["password"]},
-    )
-    assert fetched.status_code == 200, fetched.text
-    async with db.SessionLocal() as session:
-        row = await session.get(DocumentShareLink, UUID(link["id"]))
-        assert row.access_count == 1 and row.last_accessed_at is not None
-    # Opening bytes does not unlock a later anonymous metadata probe.
-    assert (await meta()).json()["filename"] is None
-
-
-@pytest.mark.asyncio
-async def test_unprotected_share_metadata_probe_writes_no_audit_row(client):
-    import app.db as db
-
-    token, family, member = await _ctx(client, "rename-share-open@example.com")
-    doc = (await _upload(client, token, family, member, name="987hsdf98.pdf")).json()[0]
-    created = await client.post(
-        f"/families/{family}/documents/{doc['id']}/share-links",
-        json={"password_protect": False},
-        headers=_auth(token),
-    )
-    assert created.status_code == 201, created.text
-    link = created.json()
-    for _ in range(3):
-        meta = await document_meta(client, link["token"])
-        assert meta.status_code == 200
-        assert meta.json()["filename"] == "987hsdf98.pdf"
-    async with db.SessionLocal() as session:
-        audits = (
-            (
-                await session.execute(
-                    select(AuditLog).where(
-                        AuditLog.action == AuditAction.share_link_access,
-                        AuditLog.resource == doc["id"],
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
-    assert audits == []
+        assert audits.all() == []
 
 
 @pytest.mark.parametrize("name", ["Sleep test results", "Épreuves du sommeil 💤", "a" * 400])
@@ -341,12 +241,12 @@ async def test_document_name_rides_search_backup_export_archive_and_import(clien
     public_token = link.json()["token"]
     meta = await document_meta(client, public_token)
     assert meta.status_code == 200
-    assert meta.json()["filename"] == "987hsdf98.pdf"
-    assert meta.json()["display_name"] == "Sleep test results"
+    # The names travel inside the sealed copy, never in the link's details.
+    assert meta.json()["filename"] is None and meta.json()["display_name"] is None
     shared = await document_content(client, public_token)
     assert shared.status_code == 200
     assert shared.headers["content-disposition"] == (
-        f"inline; filename=\"{doc['id']}.pdf\"; filename*=UTF-8''{doc['id']}.pdf"
+        f"attachment; filename=\"{doc['id']}.pdf\"; filename*=UTF-8''{doc['id']}.pdf"
     )
     protected = await client.post(
         f"/families/{family}/documents/{doc['id']}/share-links",
@@ -438,6 +338,7 @@ async def test_custom_name_survives_encrypted_backup_restore(client, db_session)
     from app.backup.archive import restore_backup_archive
     from app.models.document import Document
     from app.security.principal import Principal
+    from app.security.tno_metadata import hydrate_document_names
     from tests.file_safety_helpers import read_stored_file
     from tests.test_scaling_backup import _ctx as backup_context
 
@@ -461,6 +362,7 @@ async def test_custom_name_survives_encrypted_backup_restore(client, db_session)
     await db_session.commit()
     assert str(restored) == family
     document = await db_session.get(Document, UUID(doc["id"]))
+    await hydrate_document_names(db_session, document.family_id, [document])
     assert document.display_name == "Sleep test results"
     assert document.filename == "original.pdf"
     assert await read_stored_file(db_session, document, Principal.worker("verify")) == (

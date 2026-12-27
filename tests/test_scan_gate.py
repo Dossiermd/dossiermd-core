@@ -312,7 +312,7 @@ async def test_collection_link_with_one_pending_slice_is_unknown(gate_world):
 async def test_capability_refusal_precedes_password_bytes_decrypt_zip_and_audit(
     gate_world, monkeypatch, kind, state, password
 ):
-    from app.services import file_snapshot, share_link
+    from app.services import file_snapshot
 
     world = await gate_world(kind=kind, state=state)
     calls: list[str] = []

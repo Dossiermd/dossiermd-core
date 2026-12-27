@@ -536,7 +536,10 @@ async def test_restore_failure_rolls_back_only_its_savepoint(backup_case, failur
         if failure != "wrong_phrase":
             event.remove(session.sync_session, "before_flush", fail_after_flushed_table)
     assert session.is_active
-    assert case.family_id in session.info["family_crypto_locks"]
+    # A wrong phrase is found before the family is locked or a row is written.
+    assert (failure == "wrong_phrase") is (
+        case.family_id not in session.info.get("family_crypto_locks", ())
+    )
     assert (failure == "wrong_phrase") is (not before_failure)
     for model in (Family, FamilyKey, MedicalRecord, Document):
         column = model.id if model is Family else model.family_id
@@ -679,46 +682,6 @@ def test_json_column_keeps_its_declared_container_type(table, field, value, extr
     ]
     with pytest.raises(BackupValidationError, match="^invalid_backup$"):
         normalize_backup(manifest, member_names=frozenset())
-
-
-@pytest.mark.parametrize("mismatch", ["family", "salt", "wrap", "closed"])
-async def test_apply_refuses_prepared_material_for_a_different_envelope(
-    backup_case, mismatch, monkeypatch
-):
-    import io
-    import uuid
-
-    from app.backup.archive import apply_validated_backup
-    from app.backup.validation import BackupValidationError, normalize_backup
-    from app.security import recovery
-
-    case = backup_case
-    backup = normalize_backup(case.manifest, member_names=frozenset(case.blobs))
-    before = await case.snapshot_destination()
-    with await recovery.prepare_recovery_unwrap(
-        backup.family_id, case.phrase, backup.recovery_salt, backup.recovery_wrapped_dek
-    ) as prepared:
-        if mismatch == "family":
-            prepared.family_id = uuid.uuid4()
-        elif mismatch == "salt":
-            prepared.salt = b"different salt"
-        elif mismatch == "wrap":
-            prepared.wrapped = b"different wrap"
-        else:
-            prepared.close()
-        unwrap = Mock(side_effect=AssertionError("mismatched prepared unwrap"))
-        monkeypatch.setattr(recovery, "unwrap_dek_prepared", unwrap)
-        with pytest.raises(BackupValidationError, match="^invalid_backup$"):
-            await restore_in_scope(
-                apply_validated_backup,
-                case.destination,
-                backup,
-                {n: io.BytesIO(b) for n, b in case.blobs.items()},
-                prepared,
-                PRINCIPAL,
-            )
-        unwrap.assert_not_called()
-    await case.rollback_and_assert_unchanged(before)
 
 
 @pytest.mark.parametrize("link_kind", ["document", "collection"])

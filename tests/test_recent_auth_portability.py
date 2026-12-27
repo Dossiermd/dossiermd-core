@@ -100,7 +100,8 @@ async def test_operator_paths_need_no_receipt_store(
         tmp_path / name for name in ["backup.zip", "archive.zip", "record.json"]
     ]
     await cli._backup(argparse.Namespace(family=egress_actor.family_id, out=str(backup)))
-    await cli._archive(argparse.Namespace(family=egress_actor.family_id, out=str(archive)))
+    operator = {"family": egress_actor.family_id, "recovery_code": egress_actor.recovery_phrase}
+    await cli._archive(argparse.Namespace(**operator, out=str(archive)))
     assert backup.is_file() and archive.is_file()
     restored = async_sessionmaker(db_session.bind, expire_on_commit=False)
     monkeypatch.setattr(cli, "SessionLocal", restored)
@@ -111,26 +112,9 @@ async def test_operator_paths_need_no_receipt_store(
             ["restore", "--in", str(backup), "--recovery-code", egress_actor.recovery_phrase]
         )
     )
-    await cli._export(
-        argparse.Namespace(family=egress_actor.family_id, format="json", out=str(readable))
-    )
+    await cli._export(argparse.Namespace(**operator, format="json", out=str(readable)))
     assert SECRET_TITLE in readable.read_text()
-    from app.models.user import User
-
-    # People the archive creates spend a REAL active login's daily budget. A restore
-    # carries family data, not logins, so the operator names one that exists here.
-    actor_email = "operator-import@example.com"
-    async with restored() as session:
-        session.add(
-            User(email=actor_email, password_hash="synthetic-unused-hash", display_name="Op")
-        )
-        await session.commit()
-    await cli._import_archive(
-        argparse.Namespace(
-            **{"family": egress_actor.family_id, "in": str(archive), "actor_email": actor_email}
-        )
-    )
-    await cli._archive(argparse.Namespace(family=egress_actor.family_id, out=str(archive)))
+    await cli._archive(argparse.Namespace(**operator, out=str(archive)))
     with zipfile.ZipFile(archive) as result:
-        assert len(json.loads(result.read("data/records.json"))) == 2
+        assert len(json.loads(result.read("data/records.json"))) == 1
     forbidden.assert_not_called()

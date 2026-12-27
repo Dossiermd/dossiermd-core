@@ -407,6 +407,8 @@ async def test_photo_endpoints_lock_the_member_for_no_key_update(scan_on, record
 
     monkeypatch.setattr(AsyncSession, "execute", spy)
     token, unit, self_id = await _ctx(scan_on, "photo-lock@example.com")
+    await scan_on.get(f"/families/{unit}/members", headers=_auth(token))
+    locks.clear()  # the first request with its keys seals the names the sign-up left
     assert (await _put_photo(scan_on, token, unit, self_id)).status_code == 200
     r = await scan_on.delete(f"/families/{unit}/members/{self_id}/photo", headers=_auth(token))
     assert r.status_code == 204, r.text

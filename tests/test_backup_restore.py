@@ -25,6 +25,7 @@ from app.models.family_key import FamilyKey
 from app.models.record import MedicalRecord
 from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
+from app.security.tno_metadata import hydrate_document_names
 from app.services.feature_flags import PolicyActor
 from tests.account_acceptance import valid_acceptance
 from tests.restore_helpers import (
@@ -331,7 +332,7 @@ async def test_metadata_only_import_backup_fresh_restore(
     rows = {row["id"]: row for row in manifest["tables"]["documents"]}
     missing = rows[str(ids["unavailable"])]
     assert (missing["file_available"], missing["scan_status"]) == (False, source_status)
-    assert (missing["display_name"], missing["size_bytes"]) == ("Imported study", 0)
+    assert (missing["display_name"], missing["size_bytes"]) == (None, 0)  # sealed
     assert "content_path" not in missing and f"documents/{missing['id']}.bin" not in blobs
     assert rows[str(ids["available"])]["file_available"] is True
     assert {link["document_id"] for link in manifest["tables"]["record_document_links"]} >= {
@@ -352,6 +353,7 @@ async def test_metadata_only_import_backup_fresh_restore(
     )
     await db_session.commit()
     restored = await db_session.get(Document, ids["unavailable"])
+    await hydrate_document_names(db_session, family_id, [restored])
     assert restored.file_available is False
     assert restored.scan_status is ScanStatus(source_status)
     assert (restored.display_name, restored.size_bytes) == ("Imported study", 0)

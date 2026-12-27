@@ -375,12 +375,13 @@ async def test_placeholder_clears_exact_demographics_and_keeps_tree_context(
         )
         assert not member.deceased_on_approximate
         assert (
-            member.display_name,
             member.relationship_label,
             member.sex,
             member.birth_year,
             member.is_deceased,
-        ) == ("Relative", "Parent", BiologicalSex.female, 1950, True)
+        ) == ("Parent", BiologicalSex.female, 1950, True)
+    people = (await client.get(f"/families/{fid}/members", headers=_auth(token))).json()
+    assert next(p["display_name"] for p in people if p["id"] == str(mid)) == "Relative"
 
 
 @pytest.mark.asyncio

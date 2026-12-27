@@ -84,6 +84,8 @@ async def test_cli_restore_and_export_work_with_http_import_off(
                 "json",
                 "--out",
                 str(readable),
+                "--recovery-code",
+                phrase,
             ]
         )
     )
@@ -97,6 +99,8 @@ async def test_cli_restore_and_export_work_with_http_import_off(
                 family,
                 "--out",
                 str(archive_path),
+                "--recovery-code",
+                phrase,
             ]
         )
     )

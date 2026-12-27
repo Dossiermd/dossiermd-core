@@ -489,13 +489,3 @@ async def test_cli_export_reads_a_device_held_family_with_its_keys(
     assert phrases == [(keyed.fid, "the phrase")]
     payload = json.loads(capsys.readouterr().out)
     assert TITLE in [r["title"] for r in payload["records"]]
-
-
-async def test_cli_export_of_a_legacy_family_needs_no_phrase(client, capsys, cli_db):
-    from app import cli
-    from tests.test_share_links import _ctx
-
-    _token, fid, _mid = await _ctx(client, f"legacy-cli-{uuid.uuid4().hex[:6]}@example.com")
-    capsys.readouterr()
-    await cli._export(_export_args(fid))
-    assert json.loads(capsys.readouterr().out)["records"] == []
