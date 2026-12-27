@@ -9,6 +9,7 @@ flows don't touch it.
 from __future__ import annotations
 
 import contextlib
+import functools
 import ipaddress
 import os
 import pathlib
@@ -1044,7 +1045,13 @@ def share_link_clock_follows_report_clock(monkeypatch):
     monkeypatch.setattr(share_link, "_now", lambda: report_share._now())
     monkeypatch.setattr(capabilities, "_now", lambda: share_link._now())
     monkeypatch.setattr(outward, "_now", lambda: share_link._now())
-    monkeypatch.setattr(report_review, "review_now", lambda: report_share._now())
+
+    # Under its own name, which the route policy inventory reads.
+    @functools.wraps(report_review.review_now)
+    def review_now():
+        return report_share._now()
+
+    monkeypatch.setattr(report_review, "review_now", review_now)
 
 
 @pytest.fixture

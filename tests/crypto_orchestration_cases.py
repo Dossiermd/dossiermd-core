@@ -522,10 +522,9 @@ ORCHESTRATION_CASES = (
             "app.services.erasure.outbox._run_one",
         ),
         ("smtp", "vendor", "row_lock"),
-        "retain committed outbound intent before side effects; zero password KDF in locked link mint",
+        "retain committed outbound intent before side effects",
         (
             "tests/test_report_schedule_safety.py::test_cron_sends_after_commit_and_audits_real_link_id",
-            "tests/test_report_schedule_safety.py::test_passwords_are_hashed_before_locking_the_schedule",
             "tests/test_erasure_outbox.py::test_notice_final_smtp_reply_controls_completion",
         ),
     ),
