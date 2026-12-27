@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import { frame, metaJson, sealEnvelope, type OutwardPurpose } from "@/lib/outwardSeal";
 import { LINK_KEY_MISSING } from "@/lib/outwardSharing";
 import { b64uEncode, utf8Bytes } from "@/lib/tnoCrypto";
@@ -96,6 +96,31 @@ describe("a device-sealed document link", () => {
     await waitFor(() => expect(saves).toHaveLength(2));
     expect(saves.every((n) => SAFE_BIN.test(n))).toBe(true);
     expect(saves[0]).not.toBe(saves[1]);
+  });
+
+  it("keeps the other files of a collection in reach when one of them has stopped", async () => {
+    vi.spyOn(api, "getShareMeta").mockResolvedValue({ ...META, kind: "collection", files: 2 } as ShareLinkMeta);
+    const env = await envelope("document");
+    vi.spyOn(api, "getSealedDocument").mockImplementation(async (_handle, index) => {
+      if (index === 0) throw new ApiError(404, "capability_unavailable");
+      return env;
+    });
+    await mount(`/share#token=tok_1&k=${K_B64}`);
+    expect(await screen.findByText("File unavailable")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Next file" }));
+    expect(await screen.findByText("SEALED NOTE TEXT")).toBeTruthy();
+    expect(screen.queryByText("File unavailable")).toBeNull();
+  });
+
+  it("says the link is unavailable when the whole collection has stopped", async () => {
+    const gone = new ApiError(404, "capability_unavailable");
+    vi.spyOn(api, "getShareMeta")
+      .mockResolvedValueOnce({ ...META, kind: "collection", files: 2 } as ShareLinkMeta)
+      .mockRejectedValue(gone);
+    vi.spyOn(api, "getSealedDocument").mockRejectedValue(gone);
+    await mount(`/share#token=tok_1&k=${K_B64}`);
+    expect(await screen.findByText("Link unavailable")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Next file" })).toBeNull();
   });
 
   it.each([true, false])(
