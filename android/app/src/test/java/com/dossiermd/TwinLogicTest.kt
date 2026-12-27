@@ -8164,6 +8164,37 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         }
     }
 
+    // TWIN: iOS TwinLogicTests; the server's mg/dL consensus vectors.
+    @Test fun glucose_consensus_edges_in_mg_per_dl() {
+        val fixture = com.google.gson.JsonParser.parseString(
+            File(repoRoot(), "tests/fixtures/measurement_summary_policy_v1.json").readText()
+        ).asJsonObject.getAsJsonArray("consensus").first { it.asJsonObject["unit"].asString == "mg/dL" }.asJsonObject
+        val values = fixture.getAsJsonArray("values").map { it.asDouble }
+        val indices = fixture.getAsJsonArray("indices").map { it.asInt }
+        assertEquals(indices, values.map { glucoseBandIndex(it, "mg/dL") })
+        assertEquals(listOf(1, 2, 2, 2, 1), glucoseBandCounts(values, "mg/dL").toList())
+        val flat = timeWeightedTir(
+            listOf(glucoseAt("2026-10-16T08:00:00Z", 180.0), glucoseAt("2026-10-16T08:15:00Z", 180.0)), "mg/dL")!!
+        assertEquals(1.0, flat[2], 1e-12)
+    }
+
+    @Test fun a_reading_entered_on_a_mg_per_dl_cut_point_keeps_its_band() {
+        // 70 mg/dL is stored in mmol/L and comes back as 69.99999999999999, which is "Low".
+        val out = normaliseGlucoseRows(listOf(54.0, 70.0, 180.0, 250.0).mapIndexed { i, v -> glucose(v, "mg/dL", i) }, "mg/dL")
+        assertEquals(listOf(54.0, 70.0, 180.0, 250.0), out.map { it.value })
+        assertEquals(listOf(1, 2, 2, 3), out.map { glucoseBandIndex(it.value, "mg/dL") })
+    }
+
+    // TWIN: web units.test.ts ↔ iOS TwinLogicTests.
+    @Test fun interval_scales_are_the_temperatures() {
+        for ((metric, unit, expected) in listOf(
+            Triple("temperature", "°C", true), Triple("temperature", "°F", true), Triple("temperature", null, true),
+            Triple("other", "°F", true), Triple("other", "celsius", true), Triple("other", "", false),
+            Triple("other", null, false), Triple("other", "ml", false), Triple("weight", "kg", false),
+            Triple("blood_glucose", "mg/dL", false), Triple("heart_rate", "bpm", false),
+        )) assertEquals("$metric $unit", expected, com.dossiermd.ui.isIntervalScale(metric, unit))
+    }
+
     // --- Growth: monthsBetween (twin of web growth.ts / iOS GrowthScreen.swift) -------------
 
     @Test

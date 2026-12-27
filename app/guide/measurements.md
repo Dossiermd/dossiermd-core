@@ -150,7 +150,10 @@ optional time-in-range `bands` (integrated BETWEEN consecutive readings, never i
 a gap over `TIR_MAX_GAP_SECONDS` = 30 min), and an optional **AGP day-overlay `profile`**
 (`agp_slots=N`: every day collapsed onto one 24-hour axis as a p5/p25/p50/p75/p95 envelope, slots
 cut in the caller's timezone, **empty slots omitted rather than interpolated** so a gap reads as a
-gap). A paired metric's second value (`value2`, `PairedSummary`) carries its own `histogram`,
+gap). Each slot also counts `days_observed`, the distinct dates in `tz` with a reading in it, and every
+client draws the pattern only where `agpPattern` allows it: a slot needs 3 readings on 3 days, and
+usable slots must fill half the day with 3 in a row somewhere. Otherwise it says there are not enough
+readings. These thresholds describe coverage; they are not a clinical standard. A paired metric's second value (`value2`, `PairedSummary`) carries its own `histogram`,
 `by_hour` and `by_weekday` (same `hist_bins` and `tz`, over the readings that HAVE a `value2`, so
 its histogram sums to `value2.n`), so a BP panel never reduces a decimated payload for its
 diastolic charts; `bands`/`profile` are deliberately not paired (time-weighted TIR and AGP mean
@@ -255,7 +258,8 @@ pill** via the `metricGoodDirection`/`trendTone` twin — a rise in steps/HRV is
 ochre-concerning, a direction-neutral metric steel-informational; the chart-header trend pill uses the same
 tone), then the **time-in-range bar** always visible; the **raw statistics** (median/**middle-50% (IQR)**/**spread
 (SD)**/**consistency (CV)**/readings — plainer labels with hover/`title` explanations) collapse under a **"More
-statistics"** disclosure, and the **value-distribution histogram** + **time-of-day/weekday pattern bars** +
+statistics"** disclosure (no CV for a temperature: `isIntervalScale`, since 0° is an arbitrary point and the
+percentage would depend on the unit), and the **value-distribution histogram** + **time-of-day/weekday pattern bars** +
 population-percentile block collapse under **"Distribution & patterns"** (web `Disclosure` ↔ Android
 `ExpandSection`, collapsed by default). Charts carry axis labels + a text alternative (histogram/pattern bars set
 `role="img"`/`contentDescription`). Shared math is a twin: web `lib/analytics.ts` +
@@ -367,7 +371,8 @@ fetch, plus one additive filter. The constants are twins — `SPARSE_READINGS = 
   person card (it showed at 4 while the panel said patterns start at 5). On Android and iOS the trend
   caption lives INSIDE the shared chart (`trendInsight` in `PersonScreen.kt` ↔ `trendInsightValues` in
   `MeasurementChart.swift`), so the ≥ 5 gate applies to every caller: Labs, Exercise, Assessments and the
-  rest lose that caption at exactly 4 points even though they pass no domain. The web chart's
+  rest lose that caption at exactly 4 points even though they pass no domain. A temperature never shows
+  it (`isIntervalScale`), nor does a custom series kept in °C or °F. The web chart's
   accessible-direction text ("steady" / "trending up/down") likewise needs 5 points on every caller.
   The analytics twins' own `< 4` trend guard is unchanged.
 - **Person-page card.** Web `MeasurementsCard` is today-anchored, so it auto-fits too (floor 14D, from its

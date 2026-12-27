@@ -193,17 +193,20 @@ function agpProfile(points: readonly [number, number][], slots: number, tz: stri
   if (slots < 1) return [];
   const width = 1440 / slots;
   const buckets = new Map<number, number[]>();
+  const days = new Map<number, Set<string>>();
   for (const [t, v] of points) {
     const local = zonedParts(t, tz);
     const slot = Math.min(slots - 1, Math.trunc((local.hour * 60 + local.minute) / width));
     const list = buckets.get(slot) ?? [];
     list.push(v);
     buckets.set(slot, list);
+    days.set(slot, (days.get(slot) ?? new Set<string>()).add(local.date));
   }
   return [...buckets.keys()].sort((a, b) => a - b).map((slot) => {
     const vals = [...buckets.get(slot)!].sort((a, b) => a - b);
     return {
       slot, from_minute: Math.trunc(slot * width), to_minute: Math.trunc((slot + 1) * width), n: vals.length,
+      days_observed: days.get(slot)!.size,
       p5: quantile(vals, 0.05), p25: quantile(vals, 0.25), p50: quantile(vals, 0.5), p75: quantile(vals, 0.75), p95: quantile(vals, 0.95),
     };
   });

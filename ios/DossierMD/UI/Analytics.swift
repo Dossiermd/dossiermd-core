@@ -684,7 +684,7 @@ struct MetricAnalyticsPanel: View {
                                 ("Middle 50%\(sfx)", "\(n(stats.p25))–\(n(stats.p75))\(u)"),
                                 ("Spread (SD)\(sfx)", "±\(n(stats.stdDev))\(u)"),
                             ]
-                            if let cv = stats.cv { t.append(("Consistency (CV)\(sfx)", "\(n(cv, 0))%")) }
+                            if let cv = stats.cv, !isIntervalScale(metric, unit) { t.append(("Consistency (CV)\(sfx)", "\(n(cv, 0))%")) }
                             t.append(("Readings", String(readingCount ?? stats.count)))
                             return t
                         }()

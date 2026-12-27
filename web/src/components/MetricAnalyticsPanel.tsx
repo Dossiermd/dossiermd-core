@@ -30,6 +30,7 @@ import {
 import { RangeCopy } from "@/lib/ranges";
 import { drawableBand, formatBand, formatReadingValue, metricGoodDirection, trendTone } from "@/lib/schedule";
 import type { MetricType, SeriesSummary } from "@/lib/types";
+import { isIntervalScale } from "@/lib/units";
 import { cn, formatDateTime } from "@/lib/utils";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 
@@ -300,7 +301,7 @@ export function MetricAnalyticsPanel({
                 value={`±${num(s.sd)}${u}`}
                 help="Standard deviation — typical distance of a reading from the average."
               />
-              {s.sd != null && s.mean != null && s.mean !== 0 && (
+              {s.sd != null && s.mean != null && s.mean !== 0 && !isIntervalScale(metric, s.unit) && (
                 <Stat
                   label={`Consistency (CV)${sysOnly}`}
                   value={`${num((s.sd / Math.abs(s.mean)) * 100, 0)}%`}

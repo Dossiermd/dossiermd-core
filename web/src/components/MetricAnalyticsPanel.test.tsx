@@ -2,7 +2,7 @@
 // screen. Tiers, figures, shares, distributions and the trend are the response's; there is
 // no local reduction of drawing points, and a missing or mismatched summary says so instead.
 // Vectors are the shared wire cases (tests/fixtures/measurement_summary_contract_v1.json).
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { BMI_CHILD_NOTE } from "@/lib/analytics";
@@ -158,6 +158,25 @@ describe("MetricAnalyticsPanel cumulative series", () => {
     expect(screen.getByText("30 steps")).toBeTruthy(); // best day
     expect(screen.getByText("80 steps")).toBeTruthy(); // total
     expect(screen.queryByText("More statistics")).toBeNull();
+  });
+});
+
+// 37 °C and 98.6 °F are one reading: a spread divided by either number is a different percentage.
+describe("MetricAnalyticsPanel consistency", () => {
+  const statistics = (metric_type: MetricType, unit: string) => {
+    panel({ ...summaryCase("complete"), metric_type, unit, mean: 37, sd: 0.5 } as SeriesSummary, { metric: metric_type, unit });
+    fireEvent.click(screen.getByRole("button", { name: "More statistics" }));
+  };
+
+  it.each(["°C", "°F"])("shows a temperature's spread but no CV in %s", (unit) => {
+    statistics("temperature", unit);
+    expect(screen.getByText("Spread (SD)")).toBeTruthy();
+    expect(screen.queryByText(/Consistency \(CV\)/)).toBeNull();
+  });
+
+  it("keeps the CV of a weight", () => {
+    statistics("weight", "kg");
+    expect(screen.getByText("Consistency (CV)")).toBeTruthy();
   });
 });
 

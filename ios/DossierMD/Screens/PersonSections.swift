@@ -855,9 +855,9 @@ struct PersonHealthSections: View {
         let glucose = (measurements.value ?? []).filter { $0.metric_type == "blood_glucose" }
         if !glucose.isEmpty {
             if lineDays(glucose, measurementDays) == nil {
-                GlucoseAnalyticsCard(points: glucose)
+                GlucoseAnalyticsCard(points: glucose, unit: accountGlucoseUnit(explanationSession?.me))
             } else {
-                PersonGlucoseAnalytics(repo: repo, familyId: fid, memberId: memberId, refresh: measRefresh)
+                PersonGlucoseAnalytics(repo: repo, familyId: fid, memberId: memberId, unit: accountGlucoseUnit(explanationSession?.me), refresh: measRefresh)
             }
         }
     }
@@ -1442,6 +1442,7 @@ private struct PersonGlucoseAnalytics: View {
     let repo: DossierMDRepository
     let familyId: String
     let memberId: String
+    let unit: String
     let refresh: Int
 
     @State private var range = TimeRangeSel(preset: "14d")
@@ -1456,6 +1457,7 @@ private struct PersonGlucoseAnalytics: View {
             if let asked, let window, let rows = points.value {
                 GlucoseAnalyticsCard(
                     points: rows,
+                    unit: unit,
                     controlledWindow: range,
                     windowNote: window.start == asked.start ? nil
                         : "Individual readings since \(fmtDate(window.startDate)). Time in range needs every reading, so it looks back at most \(rawTirDays) days.",

@@ -230,15 +230,21 @@ def _agp_profile(
     Slots are cut in the caller's timezone, because time-of-day only means anything on the
     person's own clock. A slot with no readings is omitted rather than interpolated: a gap in
     the profile is information (the sensor was off, or they were asleep and it was fine).
+
+    ``days_observed`` counts each slot's distinct dates on that same clock. The clients draw the
+    pattern only where enough days were observed (``agpPattern`` in web/src/lib/agp.ts).
     """
     if slots < 1:
         return []
     width = 1440 / slots
     buckets: dict[int, list[float]] = {}
+    days: dict[int, set[datetime.date]] = {}
     for t, v in points:
         local = _aware(t).astimezone(tz)
         minute = local.hour * 60 + local.minute
-        buckets.setdefault(min(slots - 1, int(minute / width)), []).append(v)
+        slot = min(slots - 1, int(minute / width))
+        buckets.setdefault(slot, []).append(v)
+        days.setdefault(slot, set()).add(local.date())
 
     out = []
     for slot in sorted(buckets):
@@ -249,6 +255,7 @@ def _agp_profile(
                 "from_minute": int(slot * width),
                 "to_minute": int((slot + 1) * width),
                 "n": len(vals),
+                "days_observed": len(days[slot]),
                 "p5": _quantile(vals, 0.05),
                 "p25": _quantile(vals, 0.25),
                 "p50": _quantile(vals, 0.5),

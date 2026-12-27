@@ -872,6 +872,16 @@ export function metricDefinition(metric: string, registry: Record<string, UnitDe
   return owns(registry, metric) ? registry[metric] : undefined;
 }
 
+/**
+ * True for a scale whose zero is arbitrary: temperature, and a custom series kept in °C or °F. A CV or a
+ * percentage change divides by the value, so the same readings would give another answer in the other unit.
+ * TWIN: Android ui/Metrics.kt ↔ iOS UI/Metrics.swift `isIntervalScale`.
+ */
+export function isIntervalScale(metric: string, unit: string | null | undefined): boolean {
+  if (metric === "other") return !!unit?.trim() && normaliseMeasurementUnit("temperature", unit) !== null;
+  return metricDefinition(metric)?.dimension === "temperature";
+}
+
 export function normaliseMeasurementUnit(metric: string, raw: string | null | undefined, registry: Record<string, UnitDefinition> = MEASUREMENT_REGISTRY_V1): string | null {
   const d = metricDefinition(metric, registry);
   if (!d) return metric === "other" ? (raw ?? "").trim() : null;

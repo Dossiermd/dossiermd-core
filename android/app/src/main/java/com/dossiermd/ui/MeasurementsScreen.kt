@@ -850,7 +850,7 @@ private fun MeasurementsContent(
             if (activeMetric == "blood_glucose") {
                 // Pinned to RAW: time-weighted time-in-range integrates BETWEEN readings.
                 if (analyticsGrain == Grain.RAW) {
-                    GlucoseAnalyticsCard((promotedRows ?: analyticsRows).filter { inSelectedScale(it) }, windowNote = analyticsNote)
+                    GlucoseAnalyticsCard((promotedRows ?: analyticsRows).filter { inSelectedScale(it) }, accountGlucoseUnit(session.me), windowNote = analyticsNote)
                 } else {
                     MutedText(
                         "Time in range, GMI and CV need individual readings — there are none in " +

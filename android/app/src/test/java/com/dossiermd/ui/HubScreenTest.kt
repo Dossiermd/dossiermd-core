@@ -492,7 +492,7 @@ class HubScreenTest {
         val points = listOf(MeasurementOut("r1", "mem-1", "blood_glucose", unit = "mmol/L",
             measured_at = "2020-01-02T12:00:00Z", value = 6.0,
             canonical_value = 6.0, canonical_unit = "mmol/L", canonical_status = "ready", canonical_version = 1))
-        compose.renderScreen { GlucoseAnalyticsCard(points, controlledWindow = TimeRangeSel("custom", "2020-01-01", "2020-01-03")) }
+        compose.renderScreen { GlucoseAnalyticsCard(points, "mmol/L", controlledWindow = TimeRangeSel("custom", "2020-01-01", "2020-01-03")) }
         compose.awaitText("% of time in range")
         compose.onNodeWithText("No readings in this range.").assertDoesNotExist()
     }
@@ -523,6 +523,24 @@ class HubScreenTest {
         compose.awaitText("Individual glucose analytics need a connection.")
         compose.onNodeWithText("% of time in range", substring = true).assertDoesNotExist()
         Assert.assertTrue(api.requests.isEmpty())
+    }
+
+    @Test fun aUsAccountsGlucoseTileReadsInMgPerDl() {
+        val rows = (0 until 5).map {
+            canonicalReadingFixture(MeasurementOut("g$it", "mem-1", "blood_glucose", unit = "mg/dL", source = "manual",
+                measured_at = java.time.Instant.now().minus(java.time.Duration.ofHours(it + 1L)).toString(), value = 180.0))
+        }
+        api.on("$base/measurements", gson.toJson(rows))
+        val us = session.copy(me = session.me.copy(country = "US"))
+        val ctx = HubTileContext(api.repository(), us, fid, "mem-1", null, TimeRangeSel("14d"), "UTC")
+        compose.renderScreen { HubGlucosePanel(ctx) }
+        compose.awaitText("180.0 mg/dL")
+        compose.onNodeWithText("Target (70–180)").assertExists()
+        compose.onNodeWithText("Very high (>250)").assertExists()
+        compose.onNodeWithText("7.6%").assertExists() // 3.31 + 0.02392 × 180
+        compose.onNodeWithText("mmol/L", substring = true).assertDoesNotExist()
+        // Five readings on one day are no daily pattern.
+        compose.onNodeWithText(AGP_NOT_ENOUGH).assertExists()
     }
 
     // TWIN: iOS HubGlucosePanel. A hub answer without a usable zone reads in the account zone —

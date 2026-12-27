@@ -34,6 +34,37 @@ final class TwinLogicTests: XCTestCase {
         }
     }
 
+    // TWIN: Android TwinLogicTest; the server's mg/dL consensus vectors.
+    func testGlucoseConsensusEdgesInMgPerDl() throws {
+        struct Vector: Decodable { let unit: String; let values: [Double]; let indices: [Int] }
+        struct Fixture: Decodable { let consensus: [Vector] }
+        let url = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "measurement_summary_policy_v1", withExtension: "json"))
+        let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
+        let vector = try XCTUnwrap(fixture.consensus.first { $0.unit == "mg/dL" })
+        XCTAssertEqual(vector.values.map { glucoseBandIndex($0, "mg/dL") }, vector.indices)
+        XCTAssertEqual(glucoseBandCounts(vector.values, "mg/dL"), [1, 2, 2, 2, 1])
+        // 70 mg/dL is stored in mmol/L and comes back as 69.99999999999999, which is "Low".
+        let edges: [Double] = [54, 70, 180, 250]
+        let rows = try edges.map { edge in
+            let canonical = try XCTUnwrap(metricValueOrNull("blood_glucose", edge, "mg/dL", "mmol/L"))
+            let json = #"{"id":"g","member_id":"p","metric_type":"blood_glucose","value":\#(edge),"unit":"mg/dL","canonical_value":\#(canonical),"canonical_unit":"mmol/L","canonical_status":"ready","canonical_version":1,"measured_at":"2026-10-16T08:00:00Z","source":"manual"}"#
+            return try JSONDecoder().decode(MeasurementOut.self, from: Data(json.utf8))
+        }
+        let shown = normaliseGlucoseRows(rows, "mg/dL").map(\.value)
+        XCTAssertEqual(shown, edges)
+        XCTAssertEqual(shown.map { glucoseBandIndex($0, "mg/dL") }, [1, 2, 2, 3])
+    }
+
+    // TWIN: web units.test.ts ↔ Android TwinLogicTest.
+    func testIntervalScalesAreTheTemperatures() {
+        let vectors: [(String, String?, Bool)] = [
+            ("temperature", "°C", true), ("temperature", "°F", true), ("temperature", nil, true),
+            ("other", "°F", true), ("other", "celsius", true), ("other", "", false), ("other", nil, false), ("other", "ml", false),
+            ("weight", "kg", false), ("blood_glucose", "mg/dL", false), ("heart_rate", "bpm", false),
+        ]
+        for (metric, unit, expected) in vectors { XCTAssertEqual(isIntervalScale(metric, unit), expected, "\(metric) \(unit ?? "nil")") }
+    }
+
     func testMeasurementMidnightGapsAndRepeatsUseTheFirstLegalInstant() throws {
         let f = ISO8601DateFormatter()
         let vectors = [

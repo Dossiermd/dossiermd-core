@@ -721,7 +721,7 @@ fun MetricAnalyticsPanel(
                     "Middle 50%$sfx" to "${n(stats.p25)}–${n(stats.p75)}$u",
                     "Spread (SD)$sfx" to "±${n(stats.stdDev)}$u",
                 )
-                stats.cv?.let { tiles.add("Consistency (CV)$sfx" to "${n(it, 0)}%") }
+                stats.cv?.takeUnless { isIntervalScale(metric, unit) }?.let { tiles.add("Consistency (CV)$sfx" to "${n(it, 0)}%") }
                 tiles.add("Readings" to (readingCount ?: stats.count).toString())
                 StatTiles(tiles)
             }

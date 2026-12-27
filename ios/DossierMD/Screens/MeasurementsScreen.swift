@@ -804,7 +804,7 @@ struct MeasurementsScreen: View {
                     if activeMetric == "blood_glucose" {
                         // Pinned to RAW: time-weighted time-in-range integrates BETWEEN readings.
                         if analyticsGrain == .raw {
-                            GlucoseAnalyticsCard(points: (promotedRaw ?? analyticsRaw.value ?? []).filter { seriesKey($0) == activeKey }, windowNote: analyticsNote)
+                            GlucoseAnalyticsCard(points: (promotedRaw ?? analyticsRaw.value ?? []).filter { seriesKey($0) == activeKey }, unit: accountGlucoseUnit(session.me), windowNote: analyticsNote)
                         } else {
                             MutedText(
                                 "Time in range, GMI and CV need individual readings — there are " +
