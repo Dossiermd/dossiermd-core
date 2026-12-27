@@ -70,6 +70,10 @@ final class IntakeExportPolicyTests: XCTestCase {
         }
     }
 
+    /// The deadline test abandons a delete of this same export. Without this, a request that starts
+    /// late is counted in the next test.
+    override func tearDown() async throws { await RecoveryURLProtocol.cancelAll() }
+
     func testExportDelete503KeepsQueueSessionAndVault() async throws {
         let f = try await Fixture.make()
         defer { f.tearDown() }
