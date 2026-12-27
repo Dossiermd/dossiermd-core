@@ -195,6 +195,17 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         try await fallback(familyId, VaultDatasets.MEMBERS) { try await super.members(familyId) }
     }
 
+    /// One person, served from the saved roster offline: the person page and its emergency card
+    /// need the name, birth date and blood type. A missing row is "no saved copy". TWIN: Android `member`.
+    override func member(_ familyId: String, _ memberId: String) async throws -> MemberDto {
+        let rows = try await fallback(
+            familyId, VaultDatasets.MEMBERS,
+            filter: { (rows: [MemberDto]) in rows.filter { $0.id == memberId } }
+        ) { [try await super.member(familyId, memberId)] }
+        guard let row = rows.first else { throw URLError(.notConnectedToInternet) }
+        return row
+    }
+
     // The single-record read projects the SAME scoped records snapshot; a missing row
     // is "no saved copy", never another record. Associations stay unvaulted (no override).
     override func record(_ familyId: String, _ recordId: String) async throws -> RecordOut {
