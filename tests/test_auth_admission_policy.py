@@ -7,7 +7,7 @@ import pytest
 from app.config import Settings
 from scripts.generate_route_policy import load_baseline, load_debt, load_review, reviewed_policies
 from scripts.limiter_policy import limiter_registry
-from scripts.route_policy import PASSWORD_KDF_RETIRED, OperationKey, missing_budget_controls
+from scripts.route_policy import RETIRED_COSTS, OperationKey, missing_budget_controls
 
 pytestmark = pytest.mark.security_foundation
 
@@ -91,10 +91,8 @@ def test_every_sealed_owned_operation_is_controlled_or_removed():
         assert key in reviewed_policies(), key
         policy = review[key]
         assert policy.legacy_cost_debt is None, key
-        expected_cost = baseline[key].cost
-        if key in PASSWORD_KDF_RETIRED:
-            # The OPAQUE proof replaced the server-side password hash.
-            expected_cost = tuple(cost for cost in expected_cost if cost != "kdf")
+        retired = RETIRED_COSTS.get(key, frozenset())
+        expected_cost = tuple(cost for cost in baseline[key].cost if cost not in retired)
         assert policy.cost == expected_cost, key
         assert not missing_budget_controls(
             policy, tuple(budgets[i] for i in policy.limiter_ids), policy.payload_bounds

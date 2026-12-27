@@ -35919,41 +35919,16 @@
             "kind": "service-call",
             "phase": "handler",
             "regression_node": "tests/test_target_policy_capabilities.py::test_direct_capability_mint_rechecks_creator"
-          },
-          {
-            "arguments": [],
-            "call_chain": [
-              "app.api.documents.create_collection_share_link",
-              "app.services.private_egress.require_public_sources"
-            ],
-            "callable": "app.services.private_egress.require_public_sources",
-            "kind": "service-call",
-            "phase": "handler",
-            "regression_node": "tests/test_private_egress_consumers.py::test_private_mint_is_pre_work"
-          },
-          {
-            "arguments": [],
-            "call_chain": [
-              "app.api.documents.create_collection_share_link",
-              "app.services.share_link.create_link",
-              "app.services.private_egress.require_public_sources"
-            ],
-            "callable": "app.services.private_egress.require_public_sources",
-            "kind": "service-call",
-            "phase": "handler",
-            "regression_node": "tests/test_private_egress_consumers.py::test_direct_private_mint_is_pre_work"
           }
         ],
-        "reason": "Validates stored document/collection family and scan servability, then create_link hashes a generated password only when password_protect is true and stores a hashed random token. Optional recipient_email invokes send_link_email. Password KDF, mint and email have no closed admission; the source-eligibility work B supplies the private/mixed-collection mint refusal; the mail-budget work owns mail/recipient admission primitives. Current source/ancestry eligibility and complete family/source freezes precede release; restrictive source transitions permanently retire old capabilities and recipient wraps. These are privacy checks, not rate or cost admission.",
+        "reason": "A share is a copy sealed on the device, so after the current target policy this answers 409 sealed_mint_required: it reads no document, derives no key, mints no token and sends no mail.",
         "role": "member|admin|owner",
         "scope": null,
         "subject_rule": "Current active session user has Membership and at least member write rank for the explicit path family."
       },
       "capability": null,
       "cost": [
-        "bounded-db",
-        "kdf",
-        "email"
+        "bounded-db"
       ],
       "endpoint": "app.api.documents.create_collection_share_link",
       "exposure": "public",
@@ -35983,10 +35958,7 @@
         "owner_package": "admission-general",
         "reason": "bounded-db, kdf, email; missing closed-admission, kdf-concurrency, family-kdf-concurrency"
       },
-      "limiter_ids": [
-        "kdf.process",
-        "kdf.family"
-      ],
+      "limiter_ids": [],
       "overlap_reasons": [],
       "payload_bounds": [],
       "realm": "patient-session",
@@ -36825,41 +36797,16 @@
             "kind": "service-call",
             "phase": "handler",
             "regression_node": "tests/test_target_policy_capabilities.py::test_direct_capability_mint_rechecks_creator"
-          },
-          {
-            "arguments": [],
-            "call_chain": [
-              "app.api.documents.create_share_link",
-              "app.services.private_egress.require_public_sources"
-            ],
-            "callable": "app.services.private_egress.require_public_sources",
-            "kind": "service-call",
-            "phase": "handler",
-            "regression_node": "tests/test_private_egress_consumers.py::test_private_mint_is_pre_work"
-          },
-          {
-            "arguments": [],
-            "call_chain": [
-              "app.api.documents.create_share_link",
-              "app.services.share_link.create_link",
-              "app.services.private_egress.require_public_sources"
-            ],
-            "callable": "app.services.private_egress.require_public_sources",
-            "kind": "service-call",
-            "phase": "handler",
-            "regression_node": "tests/test_private_egress_consumers.py::test_direct_private_mint_is_pre_work"
           }
         ],
-        "reason": "Validates stored document/collection family and scan servability, then create_link hashes a generated password only when password_protect is true and stores a hashed random token. Optional recipient_email invokes send_link_email. Password KDF, mint and email have no closed admission; the source-eligibility work B supplies the private/mixed-collection mint refusal; the mail-budget work owns mail/recipient admission primitives. Current source/ancestry eligibility and complete family/source freezes precede release; restrictive source transitions permanently retire old capabilities and recipient wraps. These are privacy checks, not rate or cost admission.",
+        "reason": "A share is a copy sealed on the device, so after the current target policy this answers 409 sealed_mint_required: it reads no document, derives no key, mints no token and sends no mail.",
         "role": "member|admin|owner",
         "scope": null,
         "subject_rule": "Current active session user has Membership and at least member write rank for the explicit path family."
       },
       "capability": null,
       "cost": [
-        "bounded-db",
-        "kdf",
-        "email"
+        "bounded-db"
       ],
       "endpoint": "app.api.documents.create_share_link",
       "exposure": "public",
@@ -36889,10 +36836,7 @@
         "owner_package": "admission-general",
         "reason": "bounded-db, kdf, email; missing closed-admission, kdf-concurrency, family-kdf-concurrency"
       },
-      "limiter_ids": [
-        "kdf.process",
-        "kdf.family"
-      ],
+      "limiter_ids": [],
       "overlap_reasons": [],
       "payload_bounds": [],
       "realm": "patient-session",
@@ -41962,56 +41906,16 @@
             "kind": "service-call",
             "phase": "handler",
             "regression_node": "tests/test_target_policy_capabilities.py::test_report_mint_denial_precedes_hub_decrypt"
-          },
-          {
-            "arguments": [],
-            "call_chain": [
-              "app.api.members.create_member_report_link",
-              "app.services.report_review.resolve_report_scope",
-              "app.services.hubs.egress.hub_blocked"
-            ],
-            "callable": "app.services.hubs.egress.hub_blocked",
-            "kind": "service-call",
-            "phase": "handler",
-            "regression_node": "tests/test_hub_privacy_pg.py::test_hub_source_race"
-          },
-          {
-            "arguments": [],
-            "call_chain": [
-              "app.api.members.create_member_report_link",
-              "app.services.report_review.resolve_report_scope",
-              "app.services.private_egress.require_public_sources"
-            ],
-            "callable": "app.services.private_egress.require_public_sources",
-            "kind": "service-call",
-            "phase": "handler",
-            "regression_node": "tests/test_private_egress_consumers.py::test_private_mint_is_pre_work"
-          },
-          {
-            "arguments": [],
-            "call_chain": [
-              "app.api.members.create_member_report_link",
-              "app.services.report_share.create_report_link",
-              "app.services.private_egress.require_public_sources"
-            ],
-            "callable": "app.services.private_egress.require_public_sources",
-            "kind": "service-call",
-            "phase": "handler",
-            "regression_node": "tests/test_private_egress_consumers.py::test_direct_private_mint_is_pre_work"
           }
         ],
-        "reason": "Current target policy and shared source ancestry precede hub decryption, password work, token mint and email; private_source carries the fixed hub refusal. Current source/ancestry eligibility and complete family/source freezes precede release; restrictive source transitions permanently retire old capabilities and recipient wraps. These are privacy checks, not rate or cost admission.",
+        "reason": "A share is a copy sealed on the device, so after the current target policy this answers 409 sealed_mint_required: it reads no source, derives no key, mints no token and sends no mail.",
         "role": "member|admin|owner",
         "scope": null,
         "subject_rule": "Current active session user has Membership and at least member write rank for the explicit path family."
       },
       "capability": null,
       "cost": [
-        "bounded-db",
-        "decrypt",
-        "kdf",
-        "email",
-        "parser"
+        "bounded-db"
       ],
       "endpoint": "app.api.members.create_member_report_link",
       "exposure": "public",
@@ -42042,63 +41946,9 @@
         "owner_package": "admission-general",
         "reason": "bounded-db, decrypt, kdf, email; missing closed-admission, kdf-concurrency, family-kdf-concurrency"
       },
-      "limiter_ids": [
-        "parser.admission",
-        "kdf.process",
-        "kdf.family",
-        "report.work.family"
-      ],
+      "limiter_ids": [],
       "overlap_reasons": [],
-      "payload_bounds": [
-        {
-          "enforcement": {
-            "arguments": [],
-            "call_chain": [
-              "app.api.members.create_member_report_link",
-              "app.tasks.commit_and_run_followups",
-              "app.tasks.run_committed_followups",
-              "app.services.ai_queue.process_next_ai_job",
-              "app.services.ai_queue.run_ai_job",
-              "app.services.documents.parse_document",
-              "app.services.documents.prepare_document_parse",
-              "app.services.documents.parse_document_isolated",
-              "app.services.sandbox.parse_document_sandboxed_async",
-              "app.services.parser_client.ClientReservation.execute"
-            ],
-            "callable": "app.services.parser_client.ClientReservation.execute",
-            "kind": "service-call",
-            "phase": "post-proof",
-            "regression_node": "tests/test_parser_callsites.py::test_postcommit_parser_admission[report-link]"
-          },
-          "maximum": 26214400,
-          "requirement": "body-limit",
-          "unit": "bytes"
-        },
-        {
-          "enforcement": {
-            "arguments": [],
-            "call_chain": [
-              "app.api.members.create_member_report_link",
-              "app.tasks.commit_and_run_followups",
-              "app.tasks.run_committed_followups",
-              "app.services.ai_queue.process_next_ai_job",
-              "app.services.ai_queue.run_ai_job",
-              "app.services.documents.parse_document",
-              "app.services.documents.prepare_document_parse",
-              "app.services.documents.parse_document_isolated",
-              "app.services.sandbox.parse_document_sandboxed_async",
-              "app.services.parser_client.ClientReservation.execute"
-            ],
-            "callable": "app.services.parser_client.ClientReservation.execute",
-            "kind": "service-call",
-            "phase": "post-proof",
-            "regression_node": "tests/test_parser_callsites.py::test_postcommit_parser_admission[report-link]"
-          },
-          "maximum": 104857600,
-          "requirement": "decoded-limit",
-          "unit": "bytes"
-        }
-      ],
+      "payload_bounds": [],
       "realm": "patient-session",
       "session_adapter": null
     },
@@ -43366,15 +43216,14 @@
             "regression_node": "tests/test_target_policy_capabilities.py::test_direct_capability_mint_rechecks_creator"
           }
         ],
-        "reason": "Locked family write membership validates template.family_id. Optional first-create password and every idempotent retry prepare hash_password in asyncio.to_thread; the replay hashes before loading its saved schedule and may discard the hash. No process/family KDF concurrency gate. It stores a future email schedule, and sends no email during this request.",
+        "reason": "The current target policy, a recent sign-in and the family lock precede the write, and the template must belong to the path family. The schedule starts without a password, which a device makes and seals, so nothing is hashed and nothing is sent.",
         "role": "member|admin|owner",
         "scope": null,
         "subject_rule": "Family crypto lock and refreshed active/token-version session precede membership and member-or-higher rank for the path family."
       },
       "capability": null,
       "cost": [
-        "bounded-db",
-        "kdf"
+        "bounded-db"
       ],
       "endpoint": "app.api.reports.create_report_schedule",
       "exposure": "public",
@@ -43403,10 +43252,7 @@
         "owner_package": "admission-general",
         "reason": "bounded-db, kdf; missing closed-admission, kdf-concurrency, family-kdf-concurrency"
       },
-      "limiter_ids": [
-        "kdf.process",
-        "kdf.family"
-      ],
+      "limiter_ids": [],
       "overlap_reasons": [],
       "payload_bounds": [],
       "realm": "patient-session",
@@ -43451,15 +43297,14 @@
             "regression_node": "tests/test_target_policy_capabilities.py::test_direct_capability_mint_rechecks_creator"
           }
         ],
-        "reason": "Locked family write membership precedes unconditional to_thread(hash_password) BEFORE _locked_schedule verifies the schedule id/family. Thus even a foreign/missing id can cause KDF work. No bounded process/family KDF admission; it changes only future-link password metadata, without sending mail.",
+        "reason": "A schedule's password is made and sealed on a device, so after the current target policy this answers 409 sealed_keys_required and changes nothing.",
         "role": "member|admin|owner",
         "scope": null,
         "subject_rule": "Family crypto lock and refreshed active/token-version session precede membership and member-or-higher rank for the path family."
       },
       "capability": null,
       "cost": [
-        "bounded-db",
-        "kdf"
+        "bounded-db"
       ],
       "endpoint": "app.api.reports.replace_report_schedule_password",
       "exposure": "public",
@@ -43488,10 +43333,7 @@
         "owner_package": "admission-general",
         "reason": "bounded-db, kdf; missing closed-admission, kdf-concurrency, family-kdf-concurrency"
       },
-      "limiter_ids": [
-        "kdf.process",
-        "kdf.family"
-      ],
+      "limiter_ids": [],
       "overlap_reasons": [],
       "payload_bounds": [],
       "realm": "patient-session",
@@ -48374,13 +48216,6 @@
     ]
   },
   "review_notes": {
-    "scope": [
-      "Each operation is reviewed against its handler body, its effective dependencies, the services it calls and its regression tests. A row's legacy_cost_debt names the cost controls the operation does not have yet."
-    ],
-    "operator-realm": [
-      "Every admin, admin_auth and observability operation belongs to the operator console, in the separate AdminUser realm. The core's reachability review covers deploy/edge/Caddyfile, which refuses /api/admin and /api/admin/* on the patient host and forwards them on the console host.",
-      "Operator access is session-bound with user verification. POST /admin/auth/factor/complete is the one operator issuer; sign-in and enrollment steps run behind admin_issuer_guard. Privileged operator actions consume a fresh step-up receipt bound to their purpose and target."
-    ],
     "auth-realms": [
       "Password, passkey and factor bootstrap operations are anonymous until they establish full session assurance. Hashed family invitations are capabilities. Signed refresh and SSE credentials are patient or operator sessions with inline proof references.",
       "Erasure is never throttled: any credential or crypto admission keeps the right to erasure."
@@ -48391,11 +48226,18 @@
     "feature-gates": [
       "require_flag and integration_enabled_for gate features; conditional alternatives (OAuth providers, cycle versus intimacy history) are listed as alternatives, not as flags that are all required. Demo and verification settings are configuration checks, not feature flags."
     ],
+    "medication-supply": [
+      "GET and POST /families/{family_id}/supplements/{supplement_id}/stock and DELETE /families/{family_id}/supplements/{supplement_id}/stock/{event_id}: a medication's stock history, a refill or count, and removing the latest entry. Each of the three operations carries its own closed per-family budget, supply.stock.family (admit_supply_stock), charged after authorization and before any lookup or decrypt, so none adds cost debt; baseline and legacy-debt files are unchanged. Their strict real-Redis evidence is tests/test_supply_api.py::test_supply_stock_admission."
+    ],
+    "operator-realm": [
+      "Every admin, admin_auth and observability operation belongs to the operator console, in the separate AdminUser realm. The core's reachability review covers deploy/edge/Caddyfile, which refuses /api/admin and /api/admin/* on the patient host and forwards them on the console host.",
+      "Operator access is session-bound with user verification. POST /admin/auth/factor/complete is the one operator issuer; sign-in and enrollment steps run behind admin_issuer_guard. Privileged operator actions consume a fresh step-up receipt bound to their purpose and target."
+    ],
     "rate-counters": [
       "Generic counters in limiter_registry are open on a store outage and carry a bare service-call reference without a call chain or regression node, so they are listed by id but never credited as closed admission. Closed admission (cost_admission) binds exact call paths and regression evidence."
     ],
-    "medication-supply": [
-      "GET and POST /families/{family_id}/supplements/{supplement_id}/stock and DELETE /families/{family_id}/supplements/{supplement_id}/stock/{event_id}: a medication's stock history, a refill or count, and removing the latest entry. Each of the three operations carries its own closed per-family budget, supply.stock.family (admit_supply_stock), charged after authorization and before any lookup or decrypt, so none adds cost debt; baseline and legacy-debt files are unchanged. Their strict real-Redis evidence is tests/test_supply_api.py::test_supply_stock_admission."
+    "scope": [
+      "Each operation is reviewed against its handler body, its effective dependencies, the services it calls and its regression tests. A row's legacy_cost_debt names the cost controls the operation does not have yet."
     ]
   },
   "review_status": "COMPLETE: every current operation identity is reviewed. A row's legacy_cost_debt names the cost controls the operation does not have yet. route-policy.json describes what the application registers.",

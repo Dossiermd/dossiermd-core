@@ -1075,7 +1075,6 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
     for handler, case in (
         ("app.api.members.create_member", "member-create"),
         ("app.api.members.update_member", "member-update"),
-        ("app.api.members.create_member_report_link", "report-link"),
         ("app.api.members.upload_member_photo", "photo-put"),
         ("app.api.members.get_member_photo", "photo-get"),
         ("app.api.members.delete_member_photo", "photo-delete"),
@@ -1841,10 +1840,6 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
     )
     # E1 prepares recovery material before crypto/credential locks. Registry paths
     # follow the actual preparation core rather than the retired unwrap-then-KDF path.
-    prepare_wrap = (
-        "app.security.recovery.prepare_recovery_wrap",
-        "app.security.recovery._prepare_async",
-    )
     for prefix, regression in (
         (("app.api.units.reissue_unit_recovery_phrase",), mutation_node),
         (("app.api.erasure.leave_family", "app.services.moveout.prepare_move_out"), mutation_node),
@@ -1864,7 +1859,11 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
             mutation_node,
         ),
     ):
-        chain = (*prefix, *prepare_wrap, "app.services.cost_admission.run_kdf")
+        chain = (
+            *prefix,
+            "app.security.recovery.prepare_recovery_wrap",
+            "app.services.cost_admission.run_kdf",
+        )
         bind_control("kdf.process", chain, regression)
         bind_control("kdf.family", chain, regression)
     # Every adopted mint hasher, public verifier and archive passphrase
@@ -1882,11 +1881,7 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         "app.services.cost_admission.run_kdf",
     )
     for chain, entry in (
-        (("app.api.documents.create_share_link", *prepared), "document"),
-        (("app.api.documents.create_collection_share_link", *prepared), "collection"),
         (("app.api.intake.create_intake_link", *prepared), "intake"),
-        (("app.api.reports.create_report_schedule", *share_hash), "schedule_create"),
-        (("app.api.reports.replace_report_schedule_password", *share_hash), "schedule_create"),
         (
             ("app.api.data.download_archive", "app.api.data._archive_key", *archive_key),
             "archive_wrap",
@@ -1898,10 +1893,6 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
     ):
         bind_control("kdf.process", chain, mint_node.format(entry))
         bind_control("kdf.family", chain, mint_node.format(entry))
-    report_mint = ("app.api.members.create_member_report_link", *prepared)
-    report_node = "tests/test_report_review_pg.py::test_report_work_admission_follows_authority"
-    bind_control("kdf.process", report_mint, report_node)
-    bind_control("kdf.family", report_mint, report_node)
     # ZIP build admission at every builder entrance (the family lease, then
     # a process slot). Streaming a finished artifact holds neither.
     entrance = ("app.services.zip_build.build_entrance", "app.services.zip_build.zip_build_slot")
@@ -2274,10 +2265,6 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
             )
             for chain, node in (
                 (("app.api.reports.create_report_preview",), "test_report_work_admission"),
-                (
-                    ("app.api.members.create_member_report_link",),
-                    "test_report_work_admission_follows_authority",
-                ),
                 (
                     ("app.api.reports.create_report_template", "app.api.reports._admit_review"),
                     "test_report_work_admission_follows_authority",
@@ -2801,7 +2788,6 @@ def _tno_auth_bindings(definitions: dict[str, LimiterDefinition]) -> None:
             (
                 *move_out,
                 "app.security.recovery.prepare_recovery_wrap",
-                "app.security.recovery._prepare_async",
                 "app.services.cost_admission.run_kdf",
             ),
             "post-proof",
