@@ -250,18 +250,24 @@ async def test_only_a_credential_that_no_longer_opens_is_replaced_without_its_le
     worker = Principal.worker("test")
     async with _appdb.SessionLocal() as session:
         integ = await session.get(Integration, integ_id)
-        await oauth_health.store_bundle(session, integ, {"access_token": "AT"}, worker)
+        grant = {"access_token": "AT", "x_user_id": 7}
+        await oauth_health.store_bundle(session, integ, grant, worker)
         stored = integ.credentials_ciphertext
-        assert set(await oauth_health.kept_dedup_key(session, integ, worker)) == {
-            oauth_health.DEDUP_KEY
-        }
-        # Damaged, cut short, and a restored connection's (sealed to the family, not to us).
-        for blob in (stored[:-1] + bytes([stored[-1] ^ 1]), stored[:9], b"restored"):
+
+        async def kept(new: dict) -> bool:
+            return bool(await oauth_health.kept_dedup_key(session, integ, new, worker))
+
+        assert await kept({"x_user_id": "7"}) and await kept({})
+        assert not await kept({"x_user_id": 8})  # another vendor account's readings are new
+        damaged = stored[:-1] + bytes([stored[-1] ^ 1])
+        wrong_size = stored[:5] + (59).to_bytes(2, "big") + stored[7:]
+        # The last one is a restored connection's: sealed to the family, not to the server.
+        for blob in (damaged, stored[:9], wrong_size, b"restored"):
             integ.credentials_ciphertext = blob
-            assert await oauth_health.kept_dedup_key(session, integ, worker) == {}
+            assert not await kept({})
 
         integ.credentials_ciphertext = stored
         busy = AsyncMock(side_effect=KMSBusy(1))
         monkeypatch.setattr(type(get_kms()), "unwrap_async", busy)
         with pytest.raises(KMSBusy):
-            await oauth_health.kept_dedup_key(session, integ, worker)
+            await kept({})

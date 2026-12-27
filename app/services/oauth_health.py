@@ -3274,6 +3274,7 @@ _kms_seal_wait = asyncio.sleep
 # ``/wrap`` takes exactly one 32-byte key), and the bundle sealed under that key here.
 # MAGIC | u16 len(wrapped) | wrapped | nonce(12) | AES-GCM(bundle), both bound to the row.
 _KMS_CRED_MAGIC = b"KMSC\x02"
+_KMS_WRAPPED_KEY_LEN = 12 + 32 + 16  # nonce, key, tag; the key service refuses any other size
 
 
 def kms_credential_aad(integration_id: Any) -> bytes:
@@ -3287,8 +3288,8 @@ def split_kms_credential(blob: bytes) -> tuple[bytes, bytes]:
     at = len(_KMS_CRED_MAGIC)
     size = int.from_bytes(blob[at : at + 2], "big")
     wrapped, sealed = blob[at + 2 : at + 2 + size], blob[at + 2 + size :]
-    if len(wrapped) != size or len(sealed) < 12 + 16:
-        raise ValueError("truncated KMS credential blob")
+    if len(wrapped) != size or size != _KMS_WRAPPED_KEY_LEN or len(sealed) < 12 + 16:
+        raise ValueError("damaged KMS credential blob")
     return wrapped, sealed
 
 
@@ -3377,9 +3378,10 @@ async def _load_bundle(
 
 
 async def kept_dedup_key(
-    session: AsyncSession, integration: Integration, principal: Principal
+    session: AsyncSession, integration: Integration, new: dict[str, Any], principal: Principal
 ) -> dict[str, Any]:
-    """What a reconnect carries over from the stored bundle: its dedup key, if it has one. A
+    """What a reconnect carries over from the stored bundle: its dedup key, if it has one and the
+    new grant isn't known to be for another vendor account (Polar alone names the account). A
     restored connection holds no such bundle, and one that no longer opens must not stop the
     reconnect that replaces it. A key service that is busy or down still does: going on without
     the key would add every known sample again."""
@@ -3393,7 +3395,10 @@ async def kept_dedup_key(
         if not isinstance(exc, ValueError) and not is_integrity_failure(exc):
             raise
         return {}
-    return {DEDUP_KEY: bundle[DEDUP_KEY]} if DEDUP_KEY in bundle else {}
+    accounts = {str(b["x_user_id"]) for b in (bundle, new) if b.get("x_user_id") is not None}
+    if len(accounts) > 1 or DEDUP_KEY not in bundle:
+        return {}
+    return {DEDUP_KEY: bundle[DEDUP_KEY]}
 
 
 async def _persist_one(
