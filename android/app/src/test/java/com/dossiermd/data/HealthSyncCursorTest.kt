@@ -28,6 +28,7 @@ import java.lang.reflect.Proxy
 import java.net.SocketTimeoutException
 import java.time.Duration
 import java.time.Instant
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
@@ -144,6 +145,29 @@ class HealthSyncCursorTest {
                 .toResponseBody("application/json".toMediaType()),
         ),
     )
+
+    /** The app and its background worker can both start on a phone that has just been connected. */
+    @Test fun twoFirstSyncsAtOnceSendTheYearOnce() = runBlocking {
+        onRequest = { if (it == "batch") Thread.sleep(200) }
+        val both = List(2) { async(kotlinx.coroutines.Dispatchers.IO) { repo.syncHealth(session) } }.map { it.await() }
+        assertEquals(listOf(false, true), both.map { it.incremental }.sorted())
+        assertEquals(1, batches.flatMap { it.measurements }.count { it.metric_type == "weight" && !it.overwrite })
+    }
+
+    /** A sync that ends after the wipe would set the cursor again, and the re-import would then read only the last days. */
+    @Test fun aReimportDuringASyncStillReadsTheWholeYear() = runBlocking {
+        repo.tokens.setLastSync(Instant.now().minus(Duration.ofDays(1)).toString())
+        val reached = java.util.concurrent.CountDownLatch(1)
+        val goOn = java.util.concurrent.CountDownLatch(1)
+        onRequest = { if (it == "batch" && reached.count > 0) { reached.countDown(); goOn.await(20, java.util.concurrent.TimeUnit.SECONDS) } }
+        val running = async(kotlinx.coroutines.Dispatchers.IO) { repo.syncHealth(session) }
+        reached.await(20, java.util.concurrent.TimeUnit.SECONDS)
+        val again = async(kotlinx.coroutines.Dispatchers.IO) { repo.resyncHealthFromScratch(session) }
+        kotlinx.coroutines.delay(300)
+        goOn.countDown()
+        running.await()
+        assertFalse(again.await().incremental)
+    }
 
     @Test fun sleepUploadUsesIndependentAsleepStages() = runBlocking {
         sleepRecords = listOf(SleepSessionRecord(nightStart, null, nightEnd, null, originMetadata("com.sec.android.app.shealth"),

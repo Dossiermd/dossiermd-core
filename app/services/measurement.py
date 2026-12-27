@@ -20,7 +20,7 @@ import math
 import time
 import uuid
 from collections import Counter
-from collections.abc import AsyncIterator, Callable, Iterable
+from collections.abc import AsyncIterator, Callable, Collection, Iterable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from typing import Any, Literal, cast
@@ -359,21 +359,21 @@ _NAME_TRIES = 3
 
 
 def _newest_of_each_series(
-    model: Any, at: Any, family_id: uuid.UUID, member_id: uuid.UUID
+    model: Any, at: Any, family_id: uuid.UUID, member_ids: Collection[uuid.UUID]
 ) -> Select[Any]:
-    """The ``_NAME_TRIES`` newest rows of each of the person's named custom series."""
+    """The ``_NAME_TRIES`` newest rows of each of these people's named custom series."""
     from app.services.connector_ingest import UNNAMED_SERIES
 
     rank = (
         func.row_number()
-        .over(partition_by=model.custom_metric, order_by=(at.desc(), model.id))
+        .over(partition_by=(model.member_id, model.custom_metric), order_by=(at.desc(), model.id))
         .label("rank")
     )
     ranked = (
         select(model.id, rank)
         .where(
             model.family_id == family_id,
-            model.member_id == member_id,
+            model.member_id.in_(member_ids),
             model.metric_type == MetricType.other,
             model.custom_metric.is_not(None),
             model.custom_metric != UNNAMED_SERIES,
@@ -384,14 +384,13 @@ def _newest_of_each_series(
     return select(model).where(model.id.in_(newest))
 
 
-async def sealed_series_names(
-    session: AsyncSession, family_id: uuid.UUID, member_id: uuid.UUID, cipher: FamilyCipher
-) -> dict[str, str]:
-    """The name behind each custom-series index of one person of a ``tno_v3`` family. An index
-    stands for one spelling, so one reading of each names the whole series."""
+async def series_name_sources(
+    session: AsyncSession, family_id: uuid.UUID, member_ids: Collection[uuid.UUID]
+) -> tuple[list[Measurement], list[MeasurementChunk]]:
+    """The rows that ``read_series_names`` needs to name these people's custom series."""
     rows = list(
         await session.scalars(
-            _newest_of_each_series(Measurement, Measurement.measured_at, family_id, member_id)
+            _newest_of_each_series(Measurement, Measurement.measured_at, family_id, member_ids)
         )
     )
     chunks: list[MeasurementChunk] = []
@@ -399,30 +398,47 @@ async def sealed_series_names(
         chunks = list(
             await session.scalars(
                 _newest_of_each_series(
-                    MeasurementChunk, MeasurementChunk.start_at, family_id, member_id
+                    MeasurementChunk, MeasurementChunk.start_at, family_id, member_ids
                 ).options(undefer(MeasurementChunk.payload_ciphertext))
             )
         )
 
-    def _read() -> dict[str, str]:
-        named: dict[str, str] = {}
-        for m in rows:
-            token = m.custom_metric
-            if token is not None and token not in named:
-                with contextlib.suppress(MeasurementDataUnreadable):
-                    decrypt_measurement(cipher, m)
-                if not is_blinded(name := stored_custom_name(m)):
-                    named[token] = name
-        for chunk in chunks:
-            token = chunk.custom_metric
-            if token is not None and token not in named:
-                for sample in _readable_chunks(cipher, [chunk]).get(chunk.id, []):
-                    if sample.custom_metric:
-                        named[token] = sample.custom_metric
-                        break
-        return named
+    return rows, chunks
 
-    return await asyncio.to_thread(_read)
+
+def read_series_names(
+    cipher: FamilyCipher, rows: list[Measurement], chunks: list[MeasurementChunk]
+) -> dict[tuple[uuid.UUID, str], str]:
+    """The name behind each person's custom-series index. An index stands for one spelling, so
+    one reading of each names the whole series."""
+    named: dict[tuple[uuid.UUID, str], str] = {}
+    for m in rows:
+        if m.custom_metric is None or (key := (m.member_id, m.custom_metric)) in named:
+            continue
+        with contextlib.suppress(MeasurementDataUnreadable):
+            decrypt_measurement(cipher, m)
+        if not is_blinded(name := stored_custom_name(m)):
+            named[key] = name
+    for chunk in chunks:
+        if chunk.custom_metric is None or (key := (chunk.member_id, chunk.custom_metric)) in named:
+            continue
+        if not is_blinded(chunk.custom_metric):
+            named[key] = chunk.custom_metric
+            continue
+        for sample in _readable_chunks(cipher, [chunk]).get(chunk.id, []):
+            if sample.custom_metric:
+                named[key] = sample.custom_metric
+                break
+    return named
+
+
+async def sealed_series_names(
+    session: AsyncSession, family_id: uuid.UUID, member_id: uuid.UUID, cipher: FamilyCipher
+) -> dict[str, str]:
+    """The name behind each custom-series index of one person of a ``tno_v3`` family."""
+    rows, chunks = await series_name_sources(session, family_id, {member_id})
+    named = await asyncio.to_thread(read_series_names, cipher, rows, chunks)
+    return {token: name for (_, token), name in named.items()}
 
 
 async def _sealed_custom_metric_names(
@@ -2014,8 +2030,70 @@ class MeasurementReadTooLarge(RuntimeError):
     422 ``raw_window_too_large``; summaries keep ``measurement_summary_too_large``)."""
 
 
+def listed_once(*, own_only: bool = False) -> ColumnElement[bool]:
+    """Leaves out a copy from another unit when this unit already lists the same phone or device
+    reading. Every query that lists or counts ``Measurement`` rows for a person applies it.
+
+    The unit's own reading wins. Of copies from different units one unit's are listed, always
+    the same unit's, so that a later upload elsewhere never changes what is listed here. Two
+    readings of one unit are both kept. The copy stays stored, so nothing is lost: it is
+    listed again when the reading that hid it goes. A packed reading can't be seen here:
+    readers compare ``writer_key``, and counts from plain columns include both.
+
+    ``own_only`` leaves out only the copies that the unit's own reading hides."""
+    other = aliased(Measurement)
+    other_original = aliased(Measurement)
+    original = aliased(Measurement)
+    writer = (ObservationSource.device, ObservationSource.health_app)
+    return or_(
+        Measurement.origin_id.is_(None),
+        Measurement.source.not_in(writer),
+        ~select(1)
+        .select_from(other)
+        .outerjoin(other_original, other_original.id == other.origin_id)
+        .where(
+            other.family_id == Measurement.family_id,
+            other.member_id == Measurement.member_id,
+            other.metric_type == Measurement.metric_type,
+            other.measured_at == Measurement.measured_at,
+            other.source.in_(writer),
+            other.source_app.is_not_distinct_from(Measurement.source_app),
+            other.custom_metric.is_not_distinct_from(Measurement.custom_metric),
+            # Every sealed name without an index of its own shares this one.
+            other.custom_metric.is_distinct_from("h1:v3blind"),
+            other.origin_id.is_(None)
+            if own_only
+            else or_(
+                other.origin_id.is_(None),
+                other_original.family_id
+                < select(original.family_id)
+                .where(original.id == Measurement.origin_id)
+                .correlate(Measurement)
+                .scalar_subquery(),
+            ),
+        )
+        .correlate(Measurement)
+        .exists(),
+    )
+
+
+def writer_key(
+    m: Measurement | RowReading | ChunkReading, stored_name: str | None
+) -> tuple[Any, ...]:
+    """What makes a packed reading and a copy from another unit the same reading. ``stored_name``
+    is the custom name as stored, because opening a reading replaces it."""
+    return (
+        m.member_id,
+        m.metric_type,
+        stored_name,
+        measurement_writer_source(m.source),
+        m.source_app,
+        _utc_us(m.measured_at),
+    )
+
+
 def _row_stmt(family_id, member_id, metric_type, custom_metric, start, end, cipher=None):
-    stmt = select(*_ROW_COLUMNS).where(Measurement.family_id == family_id)
+    stmt = select(*_ROW_COLUMNS).where(Measurement.family_id == family_id, listed_once())
     if member_id is not None:
         stmt = stmt.where(Measurement.member_id == member_id)
     if metric_type is not None:
@@ -2154,7 +2232,10 @@ async def read_series(
 
     # 1. Row metadata probe: ids + times only, LIMIT before the result is consumed.
     probe = _row_stmt(*args).with_only_columns(
-        Measurement.id, Measurement.measured_at, maintain_column_froms=True
+        Measurement.id,
+        Measurement.measured_at,
+        Measurement.origin_id,
+        maintain_column_froms=True,
     )
     if paginated:
         # Newest-first candidate rows. No SQL OFFSET — offset applies to the MERGED
@@ -2170,7 +2251,9 @@ async def read_series(
     # chunk's whole Tier-0 count charged as it is admitted (refusing at once on overrun).
     admitted: list[tuple[uuid.UUID, int]] = []  # (chunk id, admitted count), newest first
     if chunked:
-        row_us_sorted = sorted(_utc_us(at) for _, at in row_meta)  # ascending
+        # Ascending. Not the copies from another unit: one may stand for a packed reading that is
+        # still to be read.
+        row_us_sorted = sorted(_utc_us(at) for _, at, origin_id in row_meta if origin_id is None)
         taken: list[tuple[int, int]] = []  # (start_us, count)
         after: tuple[datetime.datetime, uuid.UUID] | None = None
         stop = False
@@ -2221,7 +2304,7 @@ async def read_series(
     else:
         row_stmt = row_stmt.order_by(Measurement.measured_at.asc())
     row_stmt = row_stmt.limit(min(needed, cap + 1) if needed is not None else cap + 1)
-    admitted_rows = {row_id for row_id, _ in row_meta}
+    admitted_rows = {row_id for row_id, _, _ in row_meta}
     # A row inserted after the probe is not admitted: the charged set cannot widen.
     rows = [
         RowReading(*r) for r in (await session.execute(row_stmt)).all() if r[0] in admitted_rows
@@ -2272,10 +2355,14 @@ async def read_series(
                     m.measured_at,
                 )
                 for m in rows
+                if m.origin_id is None
             }
             if chunks
             else frozenset()
         )
+        # The unit's own packed reading is listed instead of a copy from another unit.
+        copied = bool(chunks) and any(m.origin_id is not None for m in rows)
+        packed: set[tuple[Any, ...]] = set()
         merged: list[tuple[int, str, Measurement | ChunkReading, MeasurementValue | None]] = []
         budget = explode_cap
         for chunk in chunks:  # newest-first: the cap truncates OLDEST data
@@ -2317,7 +2404,11 @@ async def read_series(
                     continue
                 budget -= 1
                 merged.append((us, str(cr.id), cr, mv))
+                if copied:
+                    packed.add(writer_key(cr, chunk.custom_metric))
         for m in rows:
+            if m.origin_id is not None and writer_key(m, m.custom_metric) in packed:
+                continue
             if has_v3blind and post_filter_custom:
                 mv = decrypt_measurement(cipher, m)
                 if m.custom_metric != custom_metric:
@@ -2502,7 +2593,9 @@ def _merged_rollup_samples(
             m.measured_at,
         )
         for m in rows
+        if m.origin_id is None
     }
+    packed: set[tuple[Any, ...]] = set()
 
     def _row_sample(m: Measurement) -> _RollupSample:
         try:
@@ -2511,7 +2604,7 @@ def _merged_rollup_samples(
             logging.getLogger(__name__).error("measurement_data_unreadable row=%s", m.id)
             raise MeasurementDataUnreadable() from None
 
-    samples = [(rollup_key(m), _row_sample(m)) for m in rows]
+    samples = []
     for chunk in chunks:
         key = (chunk.member_id, chunk.metric_type, chunk.custom_metric, chunk.day)
         for sample in decode_chunk(cipher, chunk):
@@ -2529,6 +2622,22 @@ def _merged_rollup_samples(
                 not in row_keys
             ):
                 samples.append((key, _canonical_rollup_sample(cipher, chunk, sample)))
+                packed.add(
+                    (
+                        chunk.member_id,
+                        chunk.metric_type,
+                        chunk.custom_metric,
+                        measurement_writer_source(chunk.source),
+                        chunk.source_app,
+                        _utc_us(sample.measured_at),
+                    )
+                )
+    # The unit's own packed reading counts instead of a copy from another unit.
+    samples += [
+        (rollup_key(m), _row_sample(m))
+        for m in rows
+        if m.origin_id is None or writer_key(m, m.custom_metric) not in packed
+    ]
     return samples
 
 
@@ -2552,6 +2661,7 @@ async def _canonical_rollup_window(
         Measurement.metric_type == metric_type,
         Measurement.measured_at >= start,
         Measurement.measured_at <= end,
+        listed_once(),
     )
     if custom_metric is not None:
         tokens = _custom_metric_tokens(cipher, custom_metric, include_blind_placeholder=True)
@@ -2728,6 +2838,7 @@ async def _refresh_rollups(
                     Measurement.metric_type.in_(metrics),
                     Measurement.measured_at >= lo,
                     Measurement.measured_at < hi,
+                    listed_once(),
                 )
                 .order_by(Measurement.measured_at.asc())
                 .execution_options(populate_existing=True)

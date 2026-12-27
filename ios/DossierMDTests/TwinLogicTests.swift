@@ -7538,6 +7538,27 @@ extension TwinLogicTests {
     }
 
     // TWIN: web archiveImport.test.ts ↔ Android TwinLogicTest.kt.
+    func testImportSummary() {
+        XCTAssertEqual("Imported 3 items", importSummary(["members": 1, "records": 2]))
+        XCTAssertEqual(
+            "Imported 1 item. Reminders are off for 1 copied medication or supplement, because this family already gets the same ones.",
+            importSummary(["members": 1, "duplicate_reminders_off": 1])
+        )
+        let leftOut = [
+            "life_dates_skipped",
+            "relationships_skipped",
+            "schedule_zones_dropped",
+            "schedules_unreadable",
+            "duplicate_reminders_off",
+            "record_document_links_dropped",
+            "meal_photos_dropped_malware",
+            "record_explanations_skipped_no_file",
+        ]
+        let text = importSummary(Dictionary(uniqueKeysWithValues: leftOut.map { ($0, 1) }))
+        XCTAssertTrue(text.hasPrefix("Imported 0 items. Left out 1 impossible date and "), text)
+    }
+
+    // TWIN: web archiveImport.test.ts ↔ Android TwinLogicTest.kt.
     func testImportLeftOut() {
         func text(_ dates: Int, _ relationships: Int) -> String? {
             importLeftOut(["life_dates_skipped": dates, "relationships_skipped": relationships])

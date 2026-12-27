@@ -11,7 +11,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
-from sqlalchemy import Column, Table, and_, delete, or_, select, update
+from sqlalchemy import Column, Table, and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.backup.archive import BACKUP_TABLES
@@ -25,6 +25,7 @@ from app.security.locks import acquire_family_crypto_lock
 from app.services.blobstore import BACKEND_DB
 from app.services.erasure.outbox import enqueue_side_effect
 from app.services.event_privacy import preserve_linked_event_privacy
+from app.services.measurement import listed_once, mark_rollups_stale
 
 # Persists the cumulative counts, refreshes the request's heartbeat and commits.
 Checkpoint = Callable[[dict[str, int]], Awaitable[None]]
@@ -247,20 +248,31 @@ async def delete_rows(
     if stmt.table.name == "measurements":
         table = stmt.table
         primaries = select(table.c.id, table.c.family_id).where(stmt.whereclause).subquery()
+        copied = (
+            select(primaries.c.id)
+            .where(
+                primaries.c.id == table.c.origin_id,
+                primaries.c.family_id != table.c.family_id,
+            )
+            .exists()
+        )
+        # A copy that the other family doesn't list, because it has the reading itself, would
+        # turn into a duplicate there.
+        await session.execute(delete(table).where(copied, ~listed_once(own_only=True)))
         # Other families own their encrypted copies. Promote them in the deleting
         # transaction before origin_id's CASCADE can remove them with the primary.
-        await session.execute(
-            update(table)
-            .where(
-                select(primaries.c.id)
-                .where(
-                    primaries.c.id == table.c.origin_id,
-                    primaries.c.family_id != table.c.family_id,
-                )
-                .exists()
+        promoted = (
+            await session.execute(
+                select(table.c.family_id, func.min(table.c.measured_at))
+                .where(copied)
+                .group_by(table.c.family_id)
+                .order_by(table.c.family_id)
             )
-            .values(origin_id=None)
-        )
+        ).all()
+        await session.execute(update(table).where(copied).values(origin_id=None))
+        for family_id, first in promoted:
+            # One that a third unit's copy hid is listed from now on.
+            await mark_rollups_stale(session, family_id, since=first.date())
     if request_id is not None:
         for table_name, backend_col, ref_col in BLOB_COLUMNS:
             if stmt.table.name != table_name:

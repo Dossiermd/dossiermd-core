@@ -278,7 +278,7 @@ private struct ExportJobRow: View {
             if expired { return "This export has expired — prepare a new one." }
             if job.status == "failed" { return exportJobErrorMessage(job.error) }
             if job.kind == "import", let result = job.result {
-                return "Imported \(result.values.reduce(0, +)) items"
+                return importSummary(result)
             }
             return fmtDateTime(job.created_at)
         }()

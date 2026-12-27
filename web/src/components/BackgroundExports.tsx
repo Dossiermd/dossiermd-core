@@ -9,6 +9,7 @@ import { ClaimSelfDialog } from "@/components/ClaimSelfDialog";
 import { WriteGate } from "@/components/WriteGate";
 import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
+import { importSummary } from "@/lib/archiveImport";
 import { exportJobErrorMessage } from "@/lib/foregroundAdmission";
 import { RecentAuthBoundary, useRecentAuth } from "@/lib/useRecentAuth";
 import { RecentAuthCancelled, publishRecentDownload } from "@/lib/recentAuth";
@@ -167,7 +168,7 @@ function BackgroundExportsContent({ familyId }: { familyId: string }) {
                     </span>
                   ) : null}
                 </p>
-                <p className="truncate text-xs text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   {authorityChanged.has(job.id)
                     ? "Prepare a new archive."
                     : job.status === "failed"
@@ -177,7 +178,7 @@ function BackgroundExportsContent({ familyId }: { familyId: string }) {
                           ? "Expired — prepare a new one"
                           : "Expired"
                         : job.kind === "import" && job.result
-                          ? `Imported ${Object.values(job.result).reduce((a, b) => a + b, 0)} items`
+                          ? importSummary(job.result)
                           : formatDateTime(job.created_at)}
                 </p>
               </div>

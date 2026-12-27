@@ -48,8 +48,10 @@ from app.services.measurement import (
     chunks_available,
     decrypt_measurement,
     explode_chunk,
+    listed_once,
     measurement_computation,
     read_series,
+    writer_key,
 )
 from app.services.read_budgets import METADATA_BATCH_SIZE, RAW_READING_CAP
 
@@ -118,6 +120,7 @@ async def _count(
             Measurement.family_id == family_id,
             Measurement.member_id == member_id,
             Measurement.measured_at >= start,
+            listed_once(),
         )
         .limit(RAW_READING_CAP + 1)
         .subquery()
@@ -170,6 +173,7 @@ async def _read_part(
             Measurement.family_id == family_id,
             Measurement.member_id == member_id,
             Measurement.measured_at >= start,
+            listed_once(),
         )
         .subquery()
     )
@@ -196,20 +200,28 @@ async def _read_part(
     def _open() -> list[Reading]:
         # A row replaces the packed reading it was written over. Every row such a reading could
         # have is here: it ranks as high as the reading does.
-        row_keys = {_identity(m, m.custom_metric) for m in rows} if chunks else set()
+        row_keys = {_identity(m, m.custom_metric) for m in rows if m.origin_id is None}
+        packed: set[tuple[Any, ...]] = set()
         opened: list[Reading] = []
         for chunk in chunks:
             exploded = explode_chunk(cipher, chunk)
             if len(exploded) > chunk.count:
                 raise MeasurementReadTooLarge()
-            opened.extend(
+            kept = [
                 (m, value)
                 for m, value in exploded
                 if _utc_us(m.measured_at) >= _utc_us(start)
                 and _identity(m, chunk.custom_metric) not in row_keys
-            )
+            ]
+            opened.extend(kept)
+            packed.update(writer_key(m, chunk.custom_metric) for m, _ in kept)
         # After ``row_keys``: opening a row puts its real name in place of its blind index.
-        opened.extend((m, decrypt_measurement(cipher, m)) for m in rows)
+        # The unit's own packed reading is listed instead of a copy from another unit.
+        opened.extend(
+            (m, decrypt_measurement(cipher, m))
+            for m in rows
+            if m.origin_id is None or writer_key(m, m.custom_metric) not in packed
+        )
         return _part_of(opened)
 
     return await thread_work_to_completion(_open)
@@ -258,7 +270,8 @@ async def _chunks_for(
     newest_row: dict[tuple[_Series, str | None], int] = {}
     for m in rows:
         series, at = (m.metric_type, m.custom_metric), _utc_us(m.measured_at)
-        row_times[series].append(at)
+        if m.origin_id is None:  # a copy may stand for a packed reading that is still to be read
+            row_times[series].append(at)
         newest_row[(series, m.unit)] = max(at, newest_row.get((series, m.unit), at))
     by_series: dict[_Series, list[Any]] = defaultdict(list)
     for c in packed:
