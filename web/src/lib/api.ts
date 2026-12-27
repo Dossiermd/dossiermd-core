@@ -753,7 +753,8 @@ interface RequestOptions {
   _grantIncludePrivate?: boolean;
   /** Internal grant flag: attach the ingest seed (`flags & 0x02`); set only by the server's 428. */
   _grantIncludeBlindSeeds?: boolean;
-  /** Optional explicit family UUID override for sealing `X-Vault-Grant` on non-`/families/` routes. */
+  /** The family whose keys the request needs, where its path names none: a new API key or AI
+   *  assistant connection wraps them. TWIN: Android `NamesFamily` ↔ iOS `keysOf`. */
   familyIdOverride?: string;
 }
 
@@ -1926,7 +1927,7 @@ export const api = {
   listApiTokens: () => request<Schemas["ApiTokenOut"][]>("/me/api-tokens"),
   // The response's `token` field is present ONLY here — shown once, never again.
   createApiToken: (body: Schemas["ApiTokenCreate"]) =>
-    requestWithin<Schemas["ApiTokenOut"]>("/me/api-tokens", { method: "POST", body }, FORM_WRITE_TIMEOUT_MS),
+    requestWithin<Schemas["ApiTokenOut"]>("/me/api-tokens", { method: "POST", body, familyIdOverride: body.family_id ?? undefined }, FORM_WRITE_TIMEOUT_MS),
   revokeApiToken: (id: string) => request<void>(`/me/api-tokens/${seg(id)}`, { method: "DELETE" }),
   apiTokenUsage: (id: string, days = 30) =>
     request<Schemas["ApiUsageOut"]>(`/me/api-tokens/${seg(id)}/usage?days=${days}`),
@@ -1935,14 +1936,14 @@ export const api = {
   mcpOverview: () => request<Schemas["McpOverviewOut"]>("/me/mcp"),
   // An outward share: callers wrap it in withSharingAuth. The raw `token` is returned only here.
   createMcpToken: (body: Schemas["McpTokenCreate"], opts?: CreateOptions) =>
-    requestWithin<Schemas["McpTokenCreatedOut"]>("/me/mcp/tokens", { method: "POST", body, headers: idempotencyHeader(opts) }, FORM_WRITE_TIMEOUT_MS),
+    requestWithin<Schemas["McpTokenCreatedOut"]>("/me/mcp/tokens", { method: "POST", body, headers: idempotencyHeader(opts), familyIdOverride: body.family_id }, FORM_WRITE_TIMEOUT_MS),
   revokeMcpGrant: (id: string) =>
     requestWithin<void>(`/me/mcp/grants/${seg(id)}`, { method: "DELETE" }, FORM_WRITE_TIMEOUT_MS),
   mcpAuthorizeRequest: (handle: string) =>
     request<Schemas["McpAuthorizeRequestOut"]>(`/me/mcp/authorize/${seg(handle)}`),
   // Approving is an outward share (withSharingAuth); the request handle is single use.
   decideMcpAuthorization: (handle: string, body: Schemas["McpAuthorizeDecision"], opts?: CreateOptions) =>
-    requestWithin<Schemas["McpAuthorizeRedirectOut"]>(`/me/mcp/authorize/${seg(handle)}`, { method: "POST", body, headers: idempotencyHeader(opts) }, FORM_WRITE_TIMEOUT_MS),
+    requestWithin<Schemas["McpAuthorizeRedirectOut"]>(`/me/mcp/authorize/${seg(handle)}`, { method: "POST", body, headers: idempotencyHeader(opts), familyIdOverride: body.family_id }, FORM_WRITE_TIMEOUT_MS),
   // Denying shares nothing, so it needs no sharing proof (the server checks it on approve only).
   denyMcpAuthorization: (handle: string, familyId: string) =>
     requestWithin<Schemas["McpAuthorizeRedirectOut"]>(`/me/mcp/authorize/${seg(handle)}`, { method: "POST", body: { family_id: familyId, scope: "read", approve: false } }, FORM_WRITE_TIMEOUT_MS),

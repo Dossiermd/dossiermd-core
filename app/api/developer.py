@@ -32,6 +32,7 @@ from app.services import auth_links, security_alerts
 from app.services.api_key import (
     lock_credential_user,
     mint_token,
+    require_keys_to_wrap,
     revoke_all_for_user,
     revoke_token,
     today_live_usage,
@@ -132,6 +133,8 @@ async def create_api_token(
         PolicyAction("mint", "token"),
     )
     await require_settled_device(session, current)
+    if not req.write_only:
+        await require_keys_to_wrap(session, family_id)
     proof = await prepare_reauth(
         redis,
         current,

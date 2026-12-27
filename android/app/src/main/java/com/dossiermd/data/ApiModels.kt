@@ -276,12 +276,17 @@ data class DeviceOut(
  *  once at creation and null on list. */
 data class ApiScopeOut(val key: String, val description: String)
 
+/** A body that names the family whose keys its request needs, because the path names none: a new
+ *  API key or AI assistant connection wraps them. Read by [addressedFamilyId].
+ *  TWIN: web lib/api.ts `familyIdOverride` ↔ iOS ApiService.swift `keysOf`. */
+interface NamesFamily { val family_id: String? }
+
 // TWIN: iOS Data/ApiModelsCore.swift ApiTokenCreate.encode. Never is explicit JSON null.
 @com.google.gson.annotations.JsonAdapter(ApiTokenCreateAdapter::class)
 data class ApiTokenCreate(
     val name: String,
     val current_password: String,
-    val family_id: String? = null,
+    override val family_id: String? = null,
     val scopes: List<String> = listOf("read"),
     val read_only: Boolean = true,
     val expires_in: String? = "90d",
@@ -291,7 +296,7 @@ data class ApiTokenCreate(
     val passkey_handle: String? = null,
     val passkey_assertion: com.google.gson.JsonObject? = null,
     val write_only: Boolean? = null,
-) {
+) : NamesFamily {
     override fun toString() = "ApiTokenCreate([redacted])"
 }
 
@@ -342,11 +347,11 @@ data class McpOverviewOut(
 )
 
 data class McpTokenCreate(
-    val family_id: String,
+    override val family_id: String,
     val name: String,
     val scope: String = "read",
     val expires_in: String = "90d", // 30d | 90d | 365d
-)
+) : NamesFamily
 
 /** The raw `dmc_` token is shown once; it never reaches a log through this DTO's toString. */
 data class McpTokenCreatedOut(

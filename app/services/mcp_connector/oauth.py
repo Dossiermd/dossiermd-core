@@ -44,7 +44,7 @@ from app.audit.log import record_audit
 from app.models.audit import AuditAction
 from app.models.mcp_connector import McpClient, McpGrant, McpToken
 from app.security.principal import Principal
-from app.services.api_key import hash_token
+from app.services.api_key import hash_token, keys_to_wrap
 from app.services.mcp_connector import clients, tokens
 
 AUTHZ_TTL_S = 600
@@ -302,9 +302,7 @@ async def approve(
     if client is None:
         raise HTTPException(404, "authorization request not found")
     from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3
     from app.security.capability_wrap import wrap_dk_for_mcp_code
-    from app.security.grant_context import peek_vault_bundle_for_family, vault_locked_exception
     from app.security.opaque import b64u_encode
 
     fk = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == family_id))
@@ -319,12 +317,6 @@ async def approve(
                 ),
             },
         )
-    tno_bundle = None
-    if fk is not None and fk.custody_mode == CUSTODY_TNO_V3:
-        tno_bundle = peek_vault_bundle_for_family(family_id)
-        if tno_bundle is None:
-            raise vault_locked_exception()
-
     # What the consent page showed: the client's name beside the host this request redirects
     # to. Frozen here, so a client that later renames itself can't relabel new entries.
     host = clients.redirect_host(pending.redirect_uri)
@@ -356,18 +348,19 @@ async def approve(
         "redirect_uri": pending.redirect_uri,
         "challenge": pending.challenge,
     }
-    if tno_bundle is not None:
+    bundle = await keys_to_wrap(session, family_id)
+    if bundle is not None:
         try:
             code_payload["wrapped_dk"] = b64u_encode(
                 wrap_dk_for_mcp_code(
                     code,
                     family_id=family_id,
-                    dk_standard=tno_bundle.dk_standard,
-                    priv_vault_seed=tno_bundle.priv_vault_seed,
+                    dk_standard=bundle.dk_standard,
+                    priv_vault_seed=bundle.priv_vault_seed,
                 )
             )
         finally:
-            tno_bundle.zeroize()
+            bundle.zeroize()
     record = json.dumps(code_payload)
     store = _require_store(redis)
     await _store(lambda: store.set(_CODE + _digest(code), record, ex=CODE_TTL_S))

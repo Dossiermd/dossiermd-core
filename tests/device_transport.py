@@ -412,13 +412,41 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
     async def _send_sealed(self, request: httpx.Request) -> httpx.Response:
         device = self._device(request)
         if device is not None and "x-vault-grant" not in request.headers:
-            match = _FAMILY_IN_PATH.search(request.url.path)  # the apps send keys on these alone
-            family_id = uuid.UUID(match[1]) if match else await self._linked_family(request)
+            match = _FAMILY_IN_PATH.search(request.url.path)  # the apps send keys on these
+            family_id = (
+                uuid.UUID(match[1])
+                if match
+                else await self._token_family(request, device) or await self._linked_family(request)
+            )
             if family_id is not None and family_id not in device.families:
                 await self._find_keys(device, family_id)
             if family_id in device.families:
                 request.headers["x-vault-grant"] = self._grant(request, device, family_id)
         return await super().handle_async_request(request)
+
+    @staticmethod
+    async def _token_family(request: httpx.Request, device: Device) -> uuid.UUID | None:
+        """The family a new API key or AI assistant connection is made for: the apps send its
+        keys because the token keeps a copy. A test that names none means the login's first."""
+        path = request.url.path
+        if request.method != "POST" or not (
+            path in ("/me/api-tokens", "/me/mcp/tokens") or path.startswith("/me/mcp/authorize/")
+        ):
+            return None
+        from sqlalchemy import select
+
+        from app import db
+        from app.models.family import Membership
+
+        with contextlib.suppress(KeyError, TypeError, ValueError):
+            return uuid.UUID(json.loads(await request.aread())["family_id"])
+        async with db.SessionLocal() as session:
+            return await session.scalar(
+                select(Membership.family_id)
+                .where(Membership.user_id == device.user_id)
+                .order_by(Membership.created_at, Membership.id)
+                .limit(1)
+            )
 
     @staticmethod
     async def _linked_family(request: httpx.Request) -> uuid.UUID | None:
