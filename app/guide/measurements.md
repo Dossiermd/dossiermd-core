@@ -603,8 +603,8 @@ reading is never compacted (`_candidate_filter`): a chunk has no room for the li
 with every sync, today's included, and names its local day in `total_day` (batch rows only, Tier-0).
 `measured_at` moves (the sync's time until noon, then noon), so an `overwrite` matches the same
 writer's row on the instant OR the day (`_same_time_or_total`): the day keeps one row. Readers place
-the row by `measured_at` as ever. `listed_once` matches copies from another unit on both too.
-Packing after 30 days drops the day.
+the row by `measured_at` as ever. Editing the time clears
+the day, and packing after 30 days drops it.
 **Custom metrics**: with
 `metric_type=other`, a Tier-0 `custom_metric` name gives the reading a canonical
 identity; reusing the same name groups it into one series (the UI keys series by

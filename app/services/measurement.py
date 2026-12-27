@@ -30,7 +30,7 @@ from sqlalchemy import Select, and_, case, delete, func, literal, or_, select, t
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import InstrumentedAttribute, aliased, undefer
+from sqlalchemy.orm import aliased, undefer
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.audit.log import AuditDetails, record_audit
@@ -743,6 +743,8 @@ async def update_measurement_value(
         measurement.unit = unit
         if updates.get("measured_at") is not None:
             measurement.measured_at = cast(datetime.datetime, updates["measured_at"])
+            if _utc_us(old_at) != _utc_us(measurement.measured_at):
+                measurement.total_day = None  # moved by a person: no sync replaces it any more
         write_measurement_value(cipher, measurement, reading=reading, mode=write_mode)
         await retire_sealed_series(
             session,
@@ -1345,9 +1347,12 @@ def _same_time_or_total(
     measured_at: datetime.datetime, total_day: datetime.date | None
 ) -> ColumnElement[bool]:
     """The stored reading an ``overwrite`` replaces: the one at its instant, or for a day's
-    running total the one of its day, whenever that was sent."""
+    running total the one of its day, whenever that was sent. Never another day's total: noon on
+    two dates is one instant in zones 24 hours apart."""
     same_time = Measurement.measured_at == measured_at
-    return same_time if total_day is None else or_(same_time, Measurement.total_day == total_day)
+    if total_day is None:
+        return same_time
+    return or_(Measurement.total_day == total_day, and_(same_time, Measurement.total_day.is_(None)))
 
 
 async def find_overwrite_measurements(
@@ -2054,37 +2059,21 @@ def listed_once(*, own_only: bool = False) -> ColumnElement[bool]:
     readers compare ``writer_key``, and counts from plain columns include both.
 
     ``own_only`` leaves out only the copies that the unit's own reading hides."""
+    other = aliased(Measurement)
+    other_original = aliased(Measurement)
+    original = aliased(Measurement)
     writer = (ObservationSource.device, ObservationSource.health_app)
     return or_(
         Measurement.origin_id.is_(None),
         Measurement.source.not_in(writer),
-        and_(
-            ~_listed_elsewhere(Measurement.measured_at, writer, own_only=own_only),
-            # Two phones' totals for one day are the same reading too, whenever each was sent.
-            or_(
-                Measurement.total_day.is_(None),
-                ~_listed_elsewhere(Measurement.total_day, writer, own_only=own_only),
-            ),
-        ),
-    )
-
-
-def _listed_elsewhere(
-    same: InstrumentedAttribute[Any], writer: tuple[ObservationSource, ...], *, own_only: bool
-) -> ColumnElement[bool]:
-    """``listed_once``: a reading this unit lists in place of the copy, equal in column ``same``."""
-    other = aliased(Measurement)
-    other_original = aliased(Measurement)
-    original = aliased(Measurement)
-    return (
-        select(1)
+        ~select(1)
         .select_from(other)
         .outerjoin(other_original, other_original.id == other.origin_id)
         .where(
             other.family_id == Measurement.family_id,
             other.member_id == Measurement.member_id,
             other.metric_type == Measurement.metric_type,
-            getattr(other, same.key) == same,
+            other.measured_at == Measurement.measured_at,
             other.source.in_(writer),
             other.source_app.is_not_distinct_from(Measurement.source_app),
             other.custom_metric.is_not_distinct_from(Measurement.custom_metric),
@@ -2102,7 +2091,7 @@ def _listed_elsewhere(
             ),
         )
         .correlate(Measurement)
-        .exists()
+        .exists(),
     )
 
 

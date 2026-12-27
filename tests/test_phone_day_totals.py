@@ -96,16 +96,27 @@ async def test_a_day_sent_twice_in_one_batch_is_stored_once(client):
     assert await _listed(client, token, a, a_self) == [1.8]
 
 
-async def test_two_units_with_the_same_day_each_list_it_once(client):
-    """Two uploads of one day at different times are still one day's walk."""
-    token, a, a_self, b = await _two_units(client, "day-total-units@example.com")
-    b_self = await _self_in(client, token, b)
-    await _send(client, token, a, total(a_self, 800, MORNING, overwrite=False))
-    await _send(
-        client, token, b, total(b_self, 900, MORNING + datetime.timedelta(hours=1), overwrite=False)
+async def test_a_total_moved_by_hand_is_not_replaced(client):
+    token, a, a_self, _ = await _two_units(client, "day-total-moved@example.com")
+    [row] = await _send(client, token, a, total(a_self, 800, NOON))
+    r = await client.patch(
+        f"/families/{a}/measurements/{row['id']}",
+        headers=_auth(token),
+        json={"measured_at": (NOON - datetime.timedelta(days=1)).isoformat()},
     )
-    assert await _listed(client, token, a, a_self) == [800]
-    assert await _listed(client, token, b, b_self) == [900]
+    assert r.status_code == 200, r.text
+    await _send(client, token, a, total(a_self, 9000, NOON))
+    assert await _listed(client, token, a, a_self) == [800, 9000]
+
+
+async def test_noon_on_two_dates_can_be_one_instant(client):
+    """Kiritimati (UTC+14) and Honolulu (UTC-10) are 24 hours apart."""
+    token, a, a_self, _ = await _two_units(client, "day-total-dateline@example.com")
+    noon = datetime.datetime.combine(DAY, datetime.time(22), datetime.UTC)
+    after = (DAY + datetime.timedelta(days=1)).isoformat()
+    await _send(client, token, a, total(a_self, 5000, noon, total_day=after))
+    await _send(client, token, a, total(a_self, 7000, noon))
+    assert await _listed(client, token, a, a_self) == [5000, 7000]
 
 
 async def test_a_reading_must_lie_on_the_day_it_counts(client):
