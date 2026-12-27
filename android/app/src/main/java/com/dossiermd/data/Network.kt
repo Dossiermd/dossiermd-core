@@ -558,10 +558,10 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
         val already = com.dossiermd.security.VaultCustody.heldKeyEpoch(familyId)
         if (sent != null && already != null && already > sent) return farEnough(already)
         val path = request.url.encodedPath
-        val families = path.indexOf("/families/")
-        if (families < 0) return false
+        // A new API key or AI assistant connection names its family in the body, not the path.
+        val api = Regex("/(families|me)/").find(path)?.range?.first ?: return false
         val keysRequest = request.newBuilder()
-            .url(request.url.newBuilder().encodedPath(path.substring(0, families) + "/auth/vault-keys").query(null).build())
+            .url(request.url.newBuilder().encodedPath(path.substring(0, api) + "/auth/vault-keys").query(null).build())
             .method("GET", null)
             .removeHeader("X-Vault-Grant")
             .removeHeader("Idempotency-Key")
