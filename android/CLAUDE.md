@@ -679,7 +679,7 @@ Code: `security/VaultCustody.kt`, `security/TnoCrypto.kt`, the sign-in block of
   (`needsVaultKeysToReplace`) go up apart, unmarked, with keys; a 428 there means the device
   holds no keys right now (a worker on an app-locked phone), and the rows are held
   (`HealthSyncResult.heldForKeys`) and keep the cursor. `syncScreenTime` has no cursor and the
-  phone's history is short, so on a 428 it sends finished days keyless and leaves today's out.
+  phone's history is short, so when the keyed write is refused it sends finished days keyless and leaves today's out.
 - **A phone's total for a day** covers the whole local day and is stamped once, at local noon
   (`dayTotalStamp`, twin iOS), so a fuller one replaces it. Before noon today's is not sent.
 - **A wrong password is found on the device.** The server answers every OPAQUE start alike; the

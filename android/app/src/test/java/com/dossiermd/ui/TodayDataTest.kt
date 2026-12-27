@@ -132,6 +132,18 @@ class TodayDataTest {
         assertEquals(0.4f, tile.progress!!, 0.001f)
     }
 
+    /** The phone sends today's water from noon: until then there is no figure, not zero. */
+    @Test fun waterTileShowsADashUntilThePhonesTotalForTodayArrives() {
+        val yesterday = hydration("2026-09-28T12:00:00Z", 1.5)
+        val day = LocalDate.of(2026, 9, 29)
+        fun value(vararg rows: MeasurementOut) = waterTile(rows.toList(), null, day, ZoneId.of("UTC"), "mem-1")!!.value
+        assertEquals("—", value(yesterday.copy(source = "health_app", source_app = null)))
+        assertEquals(fmtLitres(0.0), value(yesterday.copy(source = "manual")))
+        assertEquals(fmtLitres(0.3), value(yesterday.copy(source = "health_app", source_app = null), hydration("2026-09-29T12:00:00Z", 0.3)))
+    }
+
+    private fun fmtLitres(value: Double) = String.format(java.util.Locale.getDefault(), "%.1f", value)
+
     @Test fun waterTileNullsWithNoRecentReadings() {
         assertNull(waterTile(emptyList(), goal(), today, ZoneId.of("UTC"), "mem-1"))
     }

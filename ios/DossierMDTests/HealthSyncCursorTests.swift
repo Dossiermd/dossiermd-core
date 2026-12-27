@@ -333,22 +333,27 @@ final class HealthSyncCursorTests: XCTestCase {
         XCTAssertEqual(tokens.lastSync(), "2026-09-01T00:00:00Z")
     }
 
-    /// In a background run no write carries keys, so the custom series wait there too.
-    func testABackgroundSyncHoldsCustomSeriesAndSendsTheRest() async throws {
-        health.samples = [HcSample(metricType: "other", value: 1800, unit: "kcal",
+    /// In a background run no write carries keys, so the custom series and step totals wait there
+    /// too. Their batch goes without the marker: with it the server would leave a fuller total out
+    /// and answer 201.
+    func testABackgroundSyncHoldsCustomSeriesAndDayTotalsAndSendsTheRest() async throws {
+        health.samples = [HcSample(metricType: "steps", value: 9000, unit: "steps", measuredAt: Date().addingTimeInterval(-86_400)),
+                          HcSample(metricType: "other", value: 1800, unit: "kcal",
                                    measuredAt: Date().addingTimeInterval(-86_400), customMetric: "dietary_energy"), Self.reading]
         tokens.setLastSync("2026-09-01T00:00:00Z")
         var batches = 0
         RepoStubURLProtocol.respond { request in
             guard request.url?.path.hasSuffix("/measurements/batch") == true else { return Self.server()(request) }
             batches += 1
+            XCTAssertNil(request.value(forHTTPHeaderField: "X-Vault-Grant"))
             return batches == 2
                 ? .init(status: 428, contentType: "application/json", body: #"{"detail":{"code":"vault_locked","family_id":"family-1"}}"#)
                 : .init(status: 201, contentType: "application/json", body: #"{"measurements":[]}"#)
         }
         let result = try await ApiService.$backgroundWrite.withValue(true) { try await repo.syncHealth(session()) }
-        XCTAssertEqual(result.heldForKeys, 1)
-        XCTAssertEqual(sentBatches().map(\.metrics), [["weight"], ["other"]])
+        XCTAssertEqual(result.heldForKeys, 2)
+        XCTAssertEqual(sentBatches().map(\.metrics), [["weight"], ["steps", "other"]])
+        XCTAssertEqual(sentBatches().map(\.marked), [true, false])
         XCTAssertEqual(tokens.lastSync(), "2026-09-01T00:00:00Z")
     }
 

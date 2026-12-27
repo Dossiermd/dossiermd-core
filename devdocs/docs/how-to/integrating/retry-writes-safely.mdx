@@ -328,7 +328,8 @@ The answer looks like a successful replay and carries the **first** reading's id
 
 ## Give each dose its real time
 
-Send `taken_at` with a dose you may have to retry. The dose is filed under the day it was taken
+Send `taken_at` with a dose you may have to retry, with its UTC offset (`Z` or `+02:00`); a time
+without one gets `422`. The dose is filed under the day it was taken
 on the item's own schedule, never a coming day. Without it, a retry after midnight files the
 dose under the new day.
 

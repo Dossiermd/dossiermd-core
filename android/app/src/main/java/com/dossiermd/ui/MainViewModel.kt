@@ -3636,6 +3636,32 @@ class MainViewModel(
         }
     }
 
+    /** The person asked for a sync while the automatic one ran, so that one says how it ended. */
+    private var autoSyncReports = false
+
+    /** Syncs if Health Connect shares a kind of reading now, and says so to [onAnswer]. The permission screen's own
+     *  answer, [granted], is empty when it was closed with Back, whatever was allowed before, so it only stands in
+     *  for a read that failed. */
+    fun syncHealthIfShared(
+        session: Session,
+        integrationsOwner: IntegrationsUiOwner?,
+        onAuthorizationError: (Throwable) -> Unit,
+        granted: Set<String>,
+        onAnswer: (shared: Boolean) -> Unit,
+    ) {
+        val claim = claimIntegrationsAction(integrationsOwner) ?: return
+        viewModelScope.launch {
+            val shared = loginResult { repo.health.hasReadablePermissions() }.getOrDefault(repo.health.canReadAny(granted))
+            if (!isCurrent(claim)) return@launch
+            if (shared) {
+                // Coming back to the app may have started the automatic sync first: it then reports like this one.
+                if (syncing) { autoSyncReports = true; syncMessage = null }
+                else syncHealth(session, integrationsOwner, onAuthorizationError)
+            }
+            onAnswer(shared)
+        }
+    }
+
     fun syncHealth(
         session: Session,
         integrationsOwner: IntegrationsUiOwner? = null,
@@ -3654,18 +3680,21 @@ class MainViewModel(
             result
                 .onSuccess { r ->
                     recordHealthSync(session, r.count, r.incremental, nights = r.sleepImported)
-                    syncMessage = when {
-                        healthSyncHasFigure(r) -> "Synced ${healthSyncFigure(r)} from Health Connect."
-                        else -> healthSyncNothingNew(r) ?:
-                            "Health Connect has no data yet — no app has written to it. In your " +
-                                "health app (Samsung Health, OMRON connect, Google Fit, Fitbit…) turn " +
-                                "ON Health Connect sharing and open it once to sync. Tip: confirm in " +
-                                "Health Connect → Browse data, then sync here again."
-                    }
+                    syncMessage = healthSyncMessage(r)
                 }
                 .onFailure { syncMessage = friendlyWriteError(it, "Sync failed.") }
             syncing = false
         }
+    }
+
+    private fun healthSyncMessage(r: com.dossiermd.data.HealthSyncResult): String = when {
+        healthSyncHasFigure(r) -> "Synced ${healthSyncFigure(r)} from Health Connect."
+        else -> healthSyncNothingNew(r) ?:
+            "Health Connect has no data yet — no app has written to it. In your " +
+                "health app (Samsung Health, OMRON connect, Google Fit, Fitbit…) turn " +
+                "ON Health Connect sharing and open it once to sync. Tip: confirm in " +
+                "Health Connect → Browse data, then sync here again." +
+                if (java.time.LocalTime.now().hour < 12) " Today's steps and other daily totals are sent from noon." else ""
     }
 
     /** Clear previously-synced Health Connect readings + re-import de-duplicated daily
@@ -3710,13 +3739,18 @@ class MainViewModel(
                 // Arm the loss-detection flag while access is confirmed, so the background
                 // worker can notify if it's later revoked (see HealthSyncWorker).
                 runCatching { repo.tokens.duringLogin(login) { repo.tokens.setHealthGranted(true) } }
-                if (repo.tokens.loginGeneration() != login) return@launch
+                // A sync started by hand may have come first while the access was read, as when Health Connect hands
+                // back to the app: two first syncs at once would store the same year twice.
+                if (syncing || repo.tokens.loginGeneration() != login) return@launch
                 syncing = true
+                autoSyncReports = false
                 loginResult { repo.syncHealth(session) }
                     .onSuccess { r ->
                         recordHealthSync(session, r.count, r.incremental, nights = r.sleepImported)
-                        if (healthSyncHasFigure(r)) syncMessage = "Synced ${healthSyncFigure(r)}."
+                        if (autoSyncReports) syncMessage = healthSyncMessage(r)
+                        else if (healthSyncHasFigure(r)) syncMessage = "Synced ${healthSyncFigure(r)}."
                     }
+                    .onFailure { if (autoSyncReports) syncMessage = friendlyWriteError(it, "Sync failed.") }
                 syncing = false
             }
         }

@@ -283,10 +283,11 @@ class HealthConnectManager(private val context: Context) {
     /** One permission snapshot shared by every phase of a sync. */
     suspend fun getGrantedPermissions(): Set<String> = client.permissionController.getGrantedPermissions()
 
-    suspend fun hasReadablePermissions(): Boolean {
-        val granted = client.permissionController.getGrantedPermissions()
-        return readableRecords.any { HealthPermission.getReadPermission(it) in granted }
-    }
+    suspend fun hasReadablePermissions(): Boolean = canReadAny(client.permissionController.getGrantedPermissions())
+
+    /** Whether [granted] holds a kind of reading, not only the history or background permission. */
+    fun canReadAny(granted: Set<String>): Boolean =
+        readableRecords.any { HealthPermission.getReadPermission(it) in granted }
 
     suspend fun canReadInBackground(): Boolean =
         client.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND) ==

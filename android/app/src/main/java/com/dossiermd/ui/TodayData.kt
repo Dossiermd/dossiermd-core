@@ -81,8 +81,10 @@ internal fun waterTile(readings: List<MeasurementOut>, goal: NutritionGoalOut?, 
     if (todayWater.isNotEmpty() && dayMl == null) return DayTile(DayTileKind.WATER,"Water","—","ml","Water subtotal unavailable for ml",null,Tone.STEEL,null,"nutrition/$memberId")
     val litres = (dayMl ?: 0.0) / 1000.0
     val target = goal?.water_target_ml?.takeIf { it > 0 }?.div(1000.0)
+    // The phone's own total (no writer named) for today comes from noon: until then it is not zero.
+    val awaited = todayWater.isEmpty() && water.all { it.source == "health_app" && it.source_app == null }
     return DayTile(
-        DayTileKind.WATER, "Water", String.format(java.util.Locale.getDefault(), "%.1f", litres),
+        DayTileKind.WATER, "Water", if (awaited) "—" else String.format(java.util.Locale.getDefault(), "%.1f", litres),
         target?.let { "of ${String.format(java.util.Locale.getDefault(), "%.1f", it)} L" } ?: "L",
         "${water.count { localDayOf(it.measured_at, zone) == today }} logged today",
         target?.let { (litres / it).toFloat().coerceIn(0f, 1f) }, Tone.STEEL, null, "nutrition/$memberId",
