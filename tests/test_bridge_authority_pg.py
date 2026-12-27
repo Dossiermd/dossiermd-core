@@ -47,6 +47,7 @@ async def test_revoke_serializes_with_independent_consent(
         link = await session.get(MemberLink, pair.link_id)
         confirmer = conn.responded_by_user_id
         proposer = conn.requested_by_user_id
+        requester_family = conn.requester_family_id
         member = link.b_member_id
         if action == "accept":
             conn.status = ConnectionStatus.pending
@@ -88,6 +89,7 @@ async def test_revoke_serializes_with_independent_consent(
                     if name == "revoke":
                         await connections.revoke_connection(
                             pair.connection_id,
+                            family_id=requester_family,
                             mode="remove",
                             revoke_shares=True,
                             expected_status=None,

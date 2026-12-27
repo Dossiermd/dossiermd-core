@@ -22,7 +22,6 @@ from app.deps import (
     get_current_user,
     get_redis,
     note_foreign_refusal,
-    user_is_admin,
     user_is_member,
 )
 from app.models.audit import ActorType, AuditAction
@@ -70,7 +69,6 @@ from app.services.family_tree import (
     own_person,
     visible_logical_ids,
 )
-from app.services.integration_authority import family_actor_allowed
 from app.services.life_dates import drop_impossible_life_dates
 from app.services.quota import admit_person_creation, admit_quota
 from app.services.ratelimit import connection_admit
@@ -334,6 +332,19 @@ async def list_connections(
     return [await _view(session, c, family_id) for c in rows]
 
 
+async def _require_addressee_admin(
+    session: AsyncSession, user_id: uuid.UUID, connection_id: uuid.UUID
+) -> uuid.UUID:
+    """The family asked, checked before its locks are taken so a stranger can't hold them."""
+    addressee_id = await session.scalar(
+        select(UnitConnection.addressee_family_id).where(UnitConnection.id == connection_id)
+    )
+    if addressee_id is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "connection not found")
+    await _require_admin(session, user_id, addressee_id)
+    return addressee_id
+
+
 @router.post(
     "/connections/{connection_id}/accept",
     response_model=ConnectionOut,
@@ -348,12 +359,7 @@ async def accept_connection(
 ) -> ConnectionOut:
     # The proof waits on Redis, so it comes before the family locks. Accepting shares as much as
     # requesting does: gating only the request would let a stolen session send one and accept it.
-    addressee_id = await session.scalar(
-        select(UnitConnection.addressee_family_id).where(UnitConnection.id == connection_id)
-    )
-    if addressee_id is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "connection not found")
-    await _require_admin(session, current.user.id, addressee_id)
+    addressee_id = await _require_addressee_admin(session, current.user.id, connection_id)
     await require_sharing_auth(request, current, session, redis, addressee_id)
     conn = await lock_connection_sides(session, connection_id)
     # Only the addressee unit can accept.
@@ -389,6 +395,7 @@ async def reject_connection(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> ConnectionOut:
+    await _require_addressee_admin(session, current.user.id, connection_id)
     conn = await lock_connection_sides(session, connection_id)
     await _require_admin(session, current.user.id, conn.addressee_family_id)
     if conn.status != ConnectionStatus.pending:
@@ -596,6 +603,11 @@ async def _preserve_other_unit_members(
 )
 async def revoke_connection(
     connection_id: uuid.UUID,
+    family_id: uuid.UUID = Query(
+        description="The family you act for: one side of the connection, where you are an owner "
+        "or admin. Its tree keeps the people, and its shared records are the ones taken back. "
+        "Any other family is a 404.",
+    ),
     mode: str = Query(
         default="remove",
         pattern="^(preserve|remove)$",
@@ -622,7 +634,7 @@ async def revoke_connection(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> ConnectionRevokeOut:
-    """Either side may revoke a pending or accepted connection.
+    """Either side may revoke a pending or accepted connection, acting for ``family_id``.
 
     ``mode='preserve'`` keeps the other family's people as managed members in your
     own tree before severing (so you don't lose the family history); ``'remove'``
@@ -635,25 +647,26 @@ async def revoke_connection(
     off, pending requests are cancelled and already-released emergency report links are
     revoked — in both directions.
     """
-    conn = await lock_connection_sides(session, connection_id, lock_family_rows=mode == "preserve")
-    # The caller must administer one of the two units.
-    admin_requester = await user_is_admin(
-        session, current.user.id, conn.requester_family_id
-    ) and await family_actor_allowed(
-        session, user_id=current.user.id, family_id=conn.requester_family_id, write=True
+    # One person can administer both sides, so the acting family is never guessed. It is checked
+    # before the locks, so a stranger can't hold them, and again under them: the role may have gone.
+    await _require_admin(session, current.user.id, family_id)
+    side = await session.scalar(
+        select(UnitConnection.id).where(
+            UnitConnection.id == connection_id,
+            or_(
+                UnitConnection.requester_family_id == family_id,
+                UnitConnection.addressee_family_id == family_id,
+            ),
+        )
     )
-    admin_addressee = await user_is_admin(
-        session, current.user.id, conn.addressee_family_id
-    ) and await family_actor_allowed(
-        session, user_id=current.user.id, family_id=conn.addressee_family_id, write=True
-    )
-    if not (admin_requester or admin_addressee):
+    if side is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "connection not found")
+    conn = await lock_connection_sides(session, connection_id, lock_family_rows=mode == "preserve")
+    await _require_admin(session, current.user.id, family_id)
     if conn.status not in ACTIVE_CONNECTION_STATUSES or (
         expected_status is not None and conn.status.value != expected_status
     ):
         raise _connection_changed()
-    perspective = conn.requester_family_id if admin_requester else conn.addressee_family_id
 
     # Preserve BEFORE severing — assemble_connected_tree only traverses accepted
     # connections, so the other unit must still be linked when we copy. A request that was
@@ -664,8 +677,8 @@ async def revoke_connection(
     if preserve:
         preserved, not_kept = await _preserve_other_unit_members(
             session,
-            perspective=perspective,
-            other_family=conn.other_family(perspective),
+            perspective=family_id,
+            other_family=conn.other_family(family_id),
             connection_id=conn.id,
             actor_user_id=current.user.id,
         )
@@ -680,8 +693,8 @@ async def revoke_connection(
     if revoke_shares:
         shares = await revoke_outgoing_shares(
             session,
-            owner_family_id=perspective,
-            recipient_family_id=conn.other_family(perspective),
+            owner_family_id=family_id,
+            recipient_family_id=conn.other_family(family_id),
             principal=current.principal,
         )
     # Always, both directions: a released emergency link is a password-less (possibly
@@ -705,11 +718,11 @@ async def revoke_connection(
         actor_type=ActorType.user,
         actor_id=str(current.user.id),
         action=AuditAction.connection_revoke,
-        family_id=perspective,
+        family_id=family_id,
         resource=str(conn.id),
         reason=reason,
     )
-    view = await _view(session, conn, perspective)
+    view = await _view(session, conn, family_id)
     revoked = ConnectionRevokeOut(**view.model_dump(), relationships_not_kept=not_kept)
     await session.commit()
     await _publish_both(redis, conn)
@@ -721,5 +734,5 @@ async def revoke_connection(
         for resource in ("links", "members", "tree", "notifications", "shares", "break-glass"):
             await publish_change(redis, fid, resource)
     if preserve:
-        await publish_change(redis, perspective, "relationships")
+        await publish_change(redis, family_id, "relationships")
     return revoked

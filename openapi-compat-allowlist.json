@@ -321,6 +321,11 @@
       "change": "response-nullable GET /families/{family_id}/tree/connected 200 nodes[].display_name",
       "reason": "A relative in another family whose name the server can't read now comes back without one, and the apps say whose relative it is. Before, the name was an empty text, shown as a blank.",
       "added": "2026-12-27"
+    },
+    {
+      "change": "request-parameter-required POST /connections/{connection_id}/revoke query:family_id",
+      "reason": "Without it the server had to guess which family a person who administers both was acting for, and could take back the wrong family's records. Refusing (422, nothing changed) is safer than guessing. The v0.2.0 phone apps cannot end a connection until they are updated; the web app ships with its server.",
+      "added": "2026-12-27"
     }
   ]
 }

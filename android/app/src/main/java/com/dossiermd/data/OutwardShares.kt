@@ -778,8 +778,9 @@ object OutwardShares {
 
     /**
      * Work through `/outward/pending` one item at a time: prepare each listed schedule run and
-     * refresh each listed emergency snapshot. Declares `private_keys=false` (a private snapshot
-     * needs a private-scoped request grant this client does not send yet). A `rekey_required`
+     * refresh each listed emergency snapshot. Declares `private_keys` when this device holds the
+     * family's private key, so grants that include private items are listed too; their prepare
+     * answers the typed 428 and is sent again with that key. A `rekey_required`
      * grant gets its next key epoch first when [owner] is known, and only against the approval a
      * person sealed for it ([rekeyEmergencyGrant] with [EmergencyApprovalSource.Stored], the
      * contact family taken from this family's accepted connections); any mismatch makes no keys
@@ -795,7 +796,10 @@ object OutwardShares {
         context: android.content.Context? = null,
     ): Int {
         if (!sealsOnDevice(familyId)) return 0
-        val pending = api.outwardPending(familyId, privateKeys = false)
+        val keys = VaultCustody.outwardFamilyKeys(familyId)
+        val privateKeys = keys?.dkPrivate != null
+        keys?.zeroize()
+        val pending = api.outwardPending(familyId, privateKeys)
         var done = 0
         for (s in pending.schedules) {
             if (s.reason == "rekey_required") continue

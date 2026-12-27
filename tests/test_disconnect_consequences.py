@@ -20,6 +20,7 @@ import app.db as db
 from app.deps import get_redis
 from app.main import app
 from app.models.audit import AuditAction, AuditLog
+from app.models.family import Membership, Role
 from app.models.schedule import Notification
 from tests.account_acceptance import valid_acceptance
 from tests.capability_client import report_content
@@ -237,7 +238,7 @@ async def test_revoke_shares_revokes_only_the_callers_outgoing_shares(client, si
         other = (a_token, a_unit)
 
     r = await client.post(
-        f"/connections/{conn_id}/revoke?mode=remove&revoke_shares=true",
+        f"/connections/{conn_id}/revoke?family_id={caller[1]}&mode=remove&revoke_shares=true",
         headers=_auth(caller[0]),
     )
     assert r.status_code == 200, r.text
@@ -255,7 +256,7 @@ async def test_preserve_mode_can_also_revoke_outgoing_shares(client):
     before = len((await client.get(f"/families/{a_unit}/members", headers=_auth(a_token))).json())
 
     r = await client.post(
-        f"/connections/{conn_id}/revoke?mode=preserve&revoke_shares=true",
+        f"/connections/{conn_id}/revoke?family_id={a_unit}&mode=preserve&revoke_shares=true",
         headers=_auth(a_token),
     )
     assert r.status_code == 200, r.text
@@ -276,7 +277,9 @@ async def test_disconnect_revokes_released_emergency_links_in_both_directions(cl
     assert await _report_status(client, b_url) == 200
 
     # Disconnect WITHOUT revoking shares: emergency access still ends, both ways.
-    r = await client.post(f"/connections/{conn_id}/revoke?mode={mode}", headers=_auth(a_tok))
+    r = await client.post(
+        f"/connections/{conn_id}/revoke?family_id={a_fid}&mode={mode}", headers=_auth(a_tok)
+    )
     assert r.status_code == 200, r.text
     assert await _report_status(client, a_url) == 404
     assert await _report_status(client, b_url) == 404
@@ -297,13 +300,13 @@ async def _break_glass_notifications(req_id: str) -> int:
 
 @pytest.mark.asyncio
 async def test_disconnect_cancels_pending_emergency_requests(client):
-    a_tok, a_fid, a_self, b_tok, _, conn_id = await _setup(client, "pending")
+    a_tok, a_fid, a_self, b_tok, b_fid, conn_id = await _setup(client, "pending")
     grant_id = await _grant(client, a_tok, a_fid, a_self, conn_id, delay_hours=24)
     req_id = await _request(client, b_tok, conn_id, a_self)
     assert await _break_glass_notifications(req_id) == 1  # the owner's veto entry
 
     # The GRANTEE side disconnects; the owner's veto card must not keep a live request.
-    r = await client.post(f"/connections/{conn_id}/revoke", headers=_auth(b_tok))
+    r = await client.post(f"/connections/{conn_id}/revoke?family_id={b_fid}", headers=_auth(b_tok))
     assert r.status_code == 200, r.text
     incoming = (
         await client.get(f"/families/{a_fid}/break-glass-requests", headers=_auth(a_tok))
@@ -339,7 +342,7 @@ async def test_disconnect_leaves_other_connections_emergency_access_intact(clien
     await _released_url(client, o_tok, o_fid, o_self, conn1, g1_tok)
     url2 = await _released_url(client, o_tok, o_fid, o_self, conn2, g2_tok)
 
-    r = await client.post(f"/connections/{conn1}/revoke", headers=_auth(o_tok))
+    r = await client.post(f"/connections/{conn1}/revoke?family_id={o_fid}", headers=_auth(o_tok))
     assert r.status_code == 200, r.text
     assert await _report_status(client, url2) == 200
     by_conn = {g["connection_id"]: g["active"] for g in await _grants(client, o_tok, o_fid)}
@@ -356,7 +359,7 @@ async def test_disconnect_publishes_cross_family_resources_to_both_families(clie
     bus.events.clear()
     bus.log.clear()
     r = await client.post(
-        f"/connections/{conn_id}/revoke?mode=remove&revoke_shares=true",
+        f"/connections/{conn_id}/revoke?family_id={a_unit}&mode=remove&revoke_shares=true",
         headers=_auth(a_token),
     )
     assert r.status_code == 200, r.text
@@ -371,7 +374,9 @@ async def test_disconnect_publishes_cross_family_resources_to_both_families(clie
 async def test_keeping_people_publishes_my_own_relationships(client, bus):
     a_token, a_unit, _, _, b_unit, _, conn_id = await _linked_families(client, "pub-rel")
     bus.events.clear()
-    r = await client.post(f"/connections/{conn_id}/revoke?mode=preserve", headers=_auth(a_token))
+    r = await client.post(
+        f"/connections/{conn_id}/revoke?family_id={a_unit}&mode=preserve", headers=_auth(a_token)
+    )
     assert r.status_code == 200, r.text
     assert (a_unit, "relationships") in bus.events
     assert (b_unit, "relationships") not in bus.events
@@ -384,7 +389,7 @@ async def test_disconnect_audit_reason_records_every_consequence(client):
     await _released_url(client, a_token, a_unit, ann, conn_id, b_token)
 
     r = await client.post(
-        f"/connections/{conn_id}/revoke?mode=preserve&revoke_shares=true",
+        f"/connections/{conn_id}/revoke?family_id={a_unit}&mode=preserve&revoke_shares=true",
         headers=_auth(a_token),
     )
     assert r.status_code == 200, r.text
@@ -425,10 +430,152 @@ async def test_preserve_locks_families_rows_before_the_connection_row(client):
     event.listen(engine, "before_cursor_execute", record)
     try:
         r = await client.post(
-            f"/connections/{conn_id}/revoke?mode=preserve", headers=_auth(a_token)
+            f"/connections/{conn_id}/revoke?family_id={a_unit}&mode=preserve",
+            headers=_auth(a_token),
         )
     finally:
         event.remove(engine, "before_cursor_execute", record)
     assert r.status_code == 200, r.text
     assert "connection" in order and order.index("connection") > order.index("families")
     assert order[: order.index("connection")].count("families") >= 2
+
+
+# --- the acting family -------------------------------------------------------------------
+
+
+async def _add_login(client, token: str, unit_id: str, role: Role) -> None:
+    """Give this login a role in another family too."""
+    user_id = (await client.get("/me", headers=_auth(token))).json()["id"]
+    async with db.SessionLocal() as session:
+        session.add(Membership(user_id=uuid.UUID(user_id), family_id=uuid.UUID(unit_id), role=role))
+        await session.commit()
+
+
+async def _names(client, token: str, unit_id: str) -> set[str]:
+    rows = (await client.get(f"/families/{unit_id}/members", headers=_auth(token))).json()
+    return {m["display_name"] for m in rows}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("side", ["requester", "addressee"])
+async def test_an_admin_of_both_families_disconnects_for_the_family_they_name(client, bus, side):
+    a_token, a_unit, ann, b_token, b_unit, bob, conn_id = await _linked_families(client, side)
+    await _add_login(client, b_token, a_unit, Role.admin)  # Bob administers both
+    a_to_b = await _share(client, a_token, a_unit, ann, b_unit)
+    b_to_a = await _share(client, b_token, b_unit, bob, a_unit)
+    people = {fid: await _names(client, b_token, fid) for fid in (a_unit, b_unit)}
+    # The other side's person joins the acting family's tree, under the stand-in name.
+    acting, other, whose, taken_back, stays = (
+        (a_unit, b_unit, "bob", (b_unit, a_to_b), (a_unit, b_to_a))
+        if side == "requester"
+        else (b_unit, a_unit, "ann", (a_unit, b_to_a), (b_unit, a_to_b))
+    )
+    bus.events.clear()
+
+    r = await client.post(
+        f"/connections/{conn_id}/revoke?family_id={acting}&mode=preserve&revoke_shares=true",
+        headers=_auth(b_token),
+    )
+
+    assert r.status_code == 200, r.text
+    assert (r.json()["direction"], r.json()["other_family_id"]) == (
+        "outgoing" if side == "requester" else "incoming",
+        other,
+    )
+    assert await _names(client, b_token, acting) == people[acting] | {
+        f"Relative from {whose}-{side}'s unit"
+    }
+    assert await _names(client, b_token, other) == people[other]
+    assert await _can_read(client, b_token, *taken_back) is False
+    assert await _can_read(client, b_token, *stays) is True
+    assert (acting, "relationships") in bus.events
+    assert (other, "relationships") not in bus.events
+    async with db.SessionLocal() as session:
+        audited = await session.scalars(
+            select(AuditLog.family_id).where(
+                AuditLog.action == AuditAction.connection_revoke, AuditLog.resource == conn_id
+            )
+        )
+        assert [str(fid) for fid in audited] == [acting]
+
+
+@pytest.mark.asyncio
+async def test_acting_for_a_family_you_cannot_act_for_is_a_plain_404(client, monkeypatch):
+    a_token, a_unit, _ = await _ctx(client, "act-a@example.com")
+    b_token, b_unit, _ = await _ctx(client, "act-b@example.com")
+    c_token, c_unit, _ = await _ctx(client, "act-c@example.com")
+    conn_id = await _connect(client, a_token, a_unit, b_token, b_unit)
+    await _add_login(client, a_token, c_unit, Role.admin)
+    await _add_login(client, c_token, a_unit, Role.member)
+    await _add_login(client, c_token, b_unit, Role.viewer)
+
+    async def locked(*_args, **_kwargs):
+        raise AssertionError("a refused caller must not take the families' locks")
+
+    refusals = []
+    with monkeypatch.context() as patched:
+        patched.setattr("app.api.connections.lock_connection_sides", locked)
+        for token, family_id, connection_id in (
+            (a_token, c_unit, conn_id),  # administers it, but it isn't a side
+            (a_token, b_unit, conn_id),  # the other side, where A is nobody
+            (c_token, a_unit, conn_id),  # a member of one side
+            (c_token, b_unit, conn_id),  # a viewer of the other
+            (c_token, c_unit, conn_id),  # an outsider
+            (a_token, a_unit, uuid.uuid4()),  # no such connection
+        ):
+            refusals.append(
+                await client.post(
+                    f"/connections/{connection_id}/revoke?family_id={family_id}"
+                    "&mode=preserve&revoke_shares=true",
+                    headers=_auth(token),
+                )
+            )
+    assert {(r.status_code, r.text) for r in refusals} == {
+        (404, '{"detail":"connection not found"}')
+    }
+    # Never guessed either.
+    unnamed = await client.post(f"/connections/{conn_id}/revoke", headers=_auth(a_token))
+    assert unnamed.status_code == 422, unnamed.text
+    rows = (await client.get(f"/units/{a_unit}/connections", headers=_auth(a_token))).json()
+    assert [row["status"] for row in rows] == ["accepted"]
+
+
+@pytest.mark.asyncio
+async def test_a_stranger_cannot_hold_the_families_locks_by_declining(client, monkeypatch):
+    a_token, a_unit, _ = await _ctx(client, "decline-a@example.com")
+    b_token, b_unit, _ = await _ctx(client, "decline-b@example.com")
+    c_token, _, _ = await _ctx(client, "decline-c@example.com")
+    conn_id = await _connect(client, a_token, a_unit, b_token, b_unit)
+
+    async def locked(*_args, **_kwargs):
+        raise AssertionError("a refused caller must not take the families' locks")
+
+    monkeypatch.setattr("app.api.connections.lock_connection_sides", locked)
+    # An outsider, the family that asked, and a connection that doesn't exist.
+    for token, connection_id in ((c_token, conn_id), (a_token, conn_id), (a_token, uuid.uuid4())):
+        r = await client.post(f"/connections/{connection_id}/reject", headers=_auth(token))
+        assert (r.status_code, r.text) == (404, '{"detail":"connection not found"}')
+
+
+@pytest.mark.asyncio
+async def test_a_role_lost_while_waiting_for_the_locks_refuses(client, monkeypatch):
+    from app.api import connections
+
+    a_token, a_unit, _ = await _ctx(client, "lost-a@example.com")
+    b_token, b_unit, _ = await _ctx(client, "lost-b@example.com")
+    conn_id = await _connect(client, a_token, a_unit, b_token, b_unit)
+    real = connections.lock_connection_sides
+
+    async def demoted_meanwhile(session, *args, **kwargs):
+        membership = await session.scalar(
+            select(Membership).where(Membership.family_id == uuid.UUID(a_unit))
+        )
+        membership.role = Role.viewer
+        await session.flush()
+        return await real(session, *args, **kwargs)
+
+    monkeypatch.setattr(connections, "lock_connection_sides", demoted_meanwhile)
+    r = await client.post(
+        f"/connections/{conn_id}/revoke?family_id={a_unit}", headers=_auth(a_token)
+    )
+    assert r.status_code == 404, r.text

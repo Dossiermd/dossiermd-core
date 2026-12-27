@@ -102,7 +102,7 @@ describe("ConnectionCard while the other family acts", () => {
     vi.spyOn(api, "revokeConnection").mockRejectedValue(new ApiError(409, "This connection changed. Review it again."));
     const { qc } = mount({ ...incoming, direction: "outgoing" });
     await userEvent.setup().click(screen.getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(api.revokeConnection).toHaveBeenCalledWith("c1", "pending"));
+    await waitFor(() => expect(api.revokeConnection).toHaveBeenCalledWith("f1", "c1", "pending"));
     await waitFor(() => expect(qc.getQueryState(["connections", "f1"])?.isInvalidated).toBe(true));
   });
 

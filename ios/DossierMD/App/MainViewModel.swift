@@ -2983,8 +2983,8 @@ final class MainViewModel: ObservableObject {
                 if Task.isCancelled { return }
                 if healthSyncHasFigure(r) {
                     syncMessage = "Synced \(healthSyncFigure(r)) from Apple Health."
-                } else if r.incremental || r.sleepFound {
-                    syncMessage = "Up to date — no new readings since your last sync."
+                } else if let nothingNew = healthSyncNothingNew(r) {
+                    syncMessage = nothingNew
                 } else {
                     syncMessage = "Apple Health has no data yet for the selected types. " +
                         "In the Health app, check that your devices and apps are writing data, " +
@@ -3102,8 +3102,8 @@ func mimeType(for url: URL) -> String? {
 /// Sleep uploads one night at a time and each night can fail on its own; "Synced 42 readings" over
 /// an import that lost a month of nights is a false receipt, and the next sync re-sends them (the
 /// cursor holds). A parenthesis, so it reads inside every sentence the figure is placed in.
-/// Rows a connected cloud account supplies are named in their own
-/// clause, never as missing. Twin of Android `healthSyncFigure` (ui/HealthSyncPresentation.kt):
+/// Rows a connected cloud account supplies, rows the server already holds and rows that wait for
+/// the family's keys are named in their own clauses, never as missing. Twin of Android `healthSyncFigure` (ui/HealthSyncPresentation.kt):
 /// same clauses, same order, same "; ". iOS reports no submitted count or workout uploads.
 func healthSyncFigure(_ result: HealthSyncResult) -> String {
     let readings = "\(result.count) \(result.count == 1 ? "reading" : "readings")"
@@ -3118,12 +3118,29 @@ func healthSyncFigure(_ result: HealthSyncResult) -> String {
     if result.skippedCloud > 0 {
         clauses.append("\(result.skippedCloud) skipped — a cloud connection supplies them")
     }
+    if result.skippedStored > 0 { clauses.append("\(result.skippedStored) already in your record, left as they are") }
+    if result.heldForKeys > 0 {
+        clauses.append("\(result.heldForKeys) waiting until your encryption keys are unlocked")
+    }
     return clauses.isEmpty ? synced : "\(synced) (\(clauses.joined(separator: "; ")))"
 }
 
 /// True when a sync has something for ``healthSyncFigure(_:)`` to report. Keyed on the reading
-/// count alone, a sync that stored nothing but lost a night said "Up to date". Twin of Android
+/// count alone, a sync that stored nothing but lost a night said "Up to date". Readings already
+/// saved are no news: every sync reads a few days again. Twin of Android
 /// `healthSyncHasFigure`.
 func healthSyncHasFigure(_ result: HealthSyncResult) -> Bool {
-    result.count > 0 || result.sleepImported > 0 || result.sleepFailed > 0 || result.skippedCloud > 0
+    result.count > 0 || result.sleepImported > 0 || result.sleepFailed > 0 || result.skippedCloud > 0 ||
+        result.heldForKeys > 0
+}
+
+/// What a sync with no figure says, or nil when it found no data at all. Rows already in the record
+/// are not called up to date: without keys the server cannot see that a value changed, so it leaves
+/// them as they are. Twin: Android `healthSyncNothingNew`.
+func healthSyncNothingNew(_ result: HealthSyncResult) -> String? {
+    if result.skippedStored == 1 { return "No new readings. 1 was already in your record and was left as it is." }
+    if result.skippedStored > 1 {
+        return "No new readings. \(result.skippedStored) were already in your record and were left as they are."
+    }
+    return result.incremental || result.sleepFound ? "Up to date — no new readings since your last sync." : nil
 }

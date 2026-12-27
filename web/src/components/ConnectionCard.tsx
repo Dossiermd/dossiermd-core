@@ -76,7 +76,7 @@ export function ConnectionCard({
   const [confirmingAccept, setConfirmingAccept] = useState(false);
   // Cancel an outgoing request (nothing to preserve on a pending link).
   const cancelRequest = useMutation({
-    mutationFn: () => api.revokeConnection(c.id, "pending"),
+    mutationFn: () => api.revokeConnection(familyId, c.id, "pending"),
     onSuccess: () => toast.success("Request cancelled"),
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not cancel."),
     // Also after a refusal: the other family may have answered first.

@@ -664,6 +664,12 @@ async def _prove_sharing_then_lock(
     await require_family_admin(family_id, current, session)
 
 
+INVITATION_CHANGED = (
+    "An invitation with different details was already created from this form. Check the pending "
+    "invitations before you send another."
+)
+
+
 @router.post(
     "/units/{family_id}/invitations",
     response_description="Original create result or previously committed acknowledgement",
@@ -727,6 +733,17 @@ async def invite_member(
         replayed = await session.get(Invitation, reservation.resource_id)
         if replayed is None or replayed.family_id != family_id:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "invitation not found")
+        # The first attempt's invitation went to its own address, with its own role. An edit
+        # made since is refused, never answered as if it had been sent. A request for a new
+        # person has no id to compare, so it compares the name the first attempt stored.
+        new_name = req.name.strip() if req.member_id is None and req.name else ""
+        if new_name and replayed.member_id is not None:
+            invited = await get_member(session, family_id, replayed.member_id)
+            same_person = invited.display_name == new_name
+        else:
+            same_person = not new_name and replayed.member_id == req.member_id
+        if replayed.email != req.email.lower() or replayed.role != req.role or not same_person:
+            raise HTTPException(status.HTTP_409_CONFLICT, INVITATION_CHANGED)
         return _invitation_out(replayed)
     if member_id is None and req.name and req.name.strip():
         # A named invite for a new person: create the managed person now so the name
