@@ -352,7 +352,7 @@ private fun SettingsDetail(
                     SettingsToggle(vm, "Weekly summary email", u?.digest_email_enabled ?: false, family = true, enabled = manageable && u != null && !OfflineState.offline) { value ->
                         vm.saveFamilySetting(fid, UnitUpdate(digest_email_enabled = value), value) { it.digest_email_enabled }.also { publishConfirmedUsage() }
                     }
-                    MutedText("A short email each week with what changed in this unit. Counts and a link only — no health details.")
+                    MutedText("A short email each week with what changed in this family. Counts and a link only — no health details.")
                 }
             }
         }

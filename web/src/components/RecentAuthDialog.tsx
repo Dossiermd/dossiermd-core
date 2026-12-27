@@ -1,8 +1,8 @@
-import { Eye, EyeOff } from "lucide-react";
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/PasswordInput";
 import { Field } from "@/components/ui/label";
 import { AuthContext } from "@/providers/AuthProvider";
 import { RECENT_AUTH_TITLE, RECENT_AUTH_DESCRIPTION, RECENT_AUTH_FACTOR } from "@/lib/recentAuth";
@@ -31,7 +31,6 @@ export function RecentAuthDialog({ open, description = RECENT_AUTH_DESCRIPTION, 
 }) {
   const [password, setPassword] = useState("");
   const [factor, setFactor] = useState("");
-  const [visible, setVisible] = useState(false);
   const [ownerShown, setOwnerShown] = useState(false);
   const email = useContext(AuthContext)?.user?.email;
   const input = useRef<HTMLInputElement>(null);
@@ -47,7 +46,6 @@ export function RecentAuthDialog({ open, description = RECENT_AUTH_DESCRIPTION, 
   } else {
     setPassword("");
     setFactor("");
-    setVisible(false);
     setOwnerShown(false);
   } }, [open]);
   useEffect(() => { if (open && ownerNeeded) setOwnerShown(true); }, [open, ownerNeeded]);
@@ -87,12 +85,7 @@ export function RecentAuthDialog({ open, description = RECENT_AUTH_DESCRIPTION, 
     <div>
      <div className="space-y-4">
       <Field label="Current password" htmlFor="recent-password">
-       <div className="relative">
-        <Input ref={input} id="recent-password" className="pr-10" type={visible ? "text" : "password"} autoComplete="current-password" aria-describedby="recent-auth-error" value={password} onChange={(e) => setPassword(e.target.value)} disabled={busy}/>
-        <button type="button" disabled={busy} onClick={() => setVisible(!visible)} aria-label={visible ? "Hide password" : "Show password"} className="absolute inset-y-0 right-0 grid w-10 place-items-center text-muted-foreground hover:text-foreground">
-         {visible ? <EyeOff className="size-4"/> : <Eye className="size-4"/>}
-        </button>
-       </div>
+       <PasswordInput ref={input} id="recent-password" autoComplete="current-password" aria-describedby="recent-auth-error" value={password} onChange={(e) => setPassword(e.target.value)} disabled={busy}/>
       </Field>
       {factorRequired && <Field label="Authenticator or recovery code" htmlFor="recent-factor" hint={RECENT_AUTH_FACTOR}><Input id="recent-factor" autoComplete="one-time-code" value={factor} onChange={(e) => setFactor(e.target.value)} disabled={busy}/></Field>}
      </div>

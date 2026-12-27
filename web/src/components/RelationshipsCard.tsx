@@ -297,7 +297,7 @@ export function RelationshipsCard({ familyId, member }: { familyId: string; memb
             </form>
           ) : (
             <p className="border-t pt-3 text-xs text-muted-foreground">
-              Add another person to this unit to link relationships.
+              Add another person to this family to link relationships.
             </p>
           )}
         </WriteGate>

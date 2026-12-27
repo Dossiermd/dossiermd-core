@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type ChangeEventHandler } from "react";
 import { Field } from "@/components/ui/label";
-import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/PasswordInput";
 import { PASSWORD_HINT } from "@/lib/authMessages";
 
 export function NewPasswordField({
@@ -27,10 +27,9 @@ export function NewPasswordField({
   return (
     <div ref={field}>
       <Field label={label} htmlFor={id} hint={PASSWORD_HINT} error={error}>
-        <Input
+        <PasswordInput
           ref={input}
           id={id}
-          type="password"
           autoComplete="new-password"
           required
           value={value}

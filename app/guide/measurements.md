@@ -262,8 +262,8 @@ population-percentile block collapse under **"Distribution & patterns"** (web `D
 `components/MetricAnalyticsPanel.tsx` ↔ Android `ui/Analytics.kt` ↔ iOS `UI/Analytics.swift` (`analyzeSeries`,
 `seriesValues`, `histogram`/`histogramBins`, `rangeDistribution`, `bpCategory`, `bmiCategory`,
 `analyticsTier`/`analyticsTierCount`/`sparseStatsHint`) wired in `MeasurementsScreen`. **Blood
-pressure is a pair:** paired key figures (Latest "120/80 mmHg" from one reading;
-on web the Average/Range and the insight's Average BP + Category come from the server summary when
+pressure is a pair:** paired key figures (Latest "120/80 mmHg" from one reading, and Range;
+the average shows once, as the "Average BP" insight; on web the Range, Average BP and Category come from the server summary when
 there is one), a range bar judged on both bands with a caption, six titled systolic/diastolic
 distribution and pattern charts (web reads the diastolic ones from `summary.value2`), " (systolic)" on the "More
 statistics" labels; web hides the paired shares when the payload is decimated. Panel props gain
