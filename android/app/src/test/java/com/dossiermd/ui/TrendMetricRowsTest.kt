@@ -194,6 +194,15 @@ class TrendMetricRowsTest {
         assertEquals("120/75",trendMetricRowsFromBuckets(listOf(older,last.copy(excluded_unconvertible=0,n_total=1)),emptyList(),today).single().value)
     }
 
+    @Test fun aPartOfADayIsNotAPointOnADailyTotalsLine() {
+        val days = listOf("2026-09-26" to 8000.0, "2026-09-27" to 9000.0, "2026-09-28" to 40.0)
+            .map { (day, total) -> bucket("steps", day, total, unit = "steps").copy(total = total) }
+        val summary = SummaryState.Ready(com.dossiermd.data.SeriesSummaryOut(metric_type = "steps", unit = "steps", n = 3,
+            daily_totals = com.dossiermd.data.DailyTotalsSummaryOut(days_logged = 3, total = 17_040.0, mean = 5680.0, min = 40.0, max = 9000.0, first = 8000.0, last = 9000.0)))
+        assertEquals(listOf(8000.0, 9000.0), trendMetricRowsFromBuckets(days, emptyList(), today, partialDays = setOf("2026-09-28")) { _, _, _ -> summary }.single().points)
+        assertEquals(listOf(8000.0, 9000.0, 40.0), trendMetricRowsFromBuckets(days, emptyList(), today).single().points)
+    }
+
     /** A trends load for an account in [zone]: weight every UTC day, one edge reading, and its own summaries. */
     private fun trendsLoad(zone: String, api: FakeApi): List<TrendMetricRow> {
         val saved = DateFormatPrefs.timeZone

@@ -20,8 +20,11 @@ import com.dossiermd.data.MeasurementOut
 @Composable
 internal fun rememberSummaryState(repo: DossierMDRepository?, familyId: String?, scope: SummaryScope?, refresh: Any? = null): SummaryState {
     if (repo == null || familyId == null || scope == null) return SummaryState.Unavailable()
-    val read by load(listOf(repo, familyId, scope, "summary-scope", refresh)) { repo.measurementSummaryState(familyId, scope) }
-    return stateForScope(read, scope)
+    // `load` keeps its last answer while a new key loads: another scope starts over, as loading.
+    return key(scope) {
+        val read by load(listOf(repo, familyId, scope, "summary-scope", refresh)) { repo.measurementSummaryState(familyId, scope) }
+        stateForScope(read, scope)
+    }
 }
 
 /** The one way back from a summary that could not be read. TWIN: iOS `SummaryRetryButton`. */

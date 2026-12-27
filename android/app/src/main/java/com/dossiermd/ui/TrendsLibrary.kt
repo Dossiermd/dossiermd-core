@@ -146,9 +146,9 @@ internal fun trendMetricRowsFromBuckets(
     ranges: List<MetricRangeOut>?,
     today: LocalDate,
     me: Me? = null,
-    // The account's days are UTC days. Otherwise a bucket is not one of its days, and only the
-    // summary knows the latest day's total.
-    wholeDays: Boolean = true,
+    // The UTC days the window holds only a part of; none for an account in UTC. With any, a bucket is
+    // not one of the account's days, so only the summary knows the latest day's total.
+    partialDays: Set<String> = emptySet(),
     policyFor: (metric: String, custom: String?, unit: String?) -> SummaryState = { _, _, _ -> SummaryState.Unavailable() },
 ): List<TrendMetricRow> = days.filter { it.grain == "day" }.mapNotNull { d ->
     accountDisplayUnit(d.metric_type, me).let { unit -> if (unit == null) d else measurementDailyForDisplay(d, unit) }
@@ -166,7 +166,7 @@ internal fun trendMetricRowsFromBuckets(
     // has neither. Without one the newest bucket stands in where it can.
     val summary = rowSummary(policy, last.unit)
     val latest = summary?.latest
-    val fromBucket = measurementBucketLatestAvailable(last) && (wholeDays || !cumulative)
+    val fromBucket = measurementBucketLatestAvailable(last) && (partialDays.isEmpty() || !cumulative)
     trendRow(
         key = key,
         value = when {
@@ -179,7 +179,8 @@ internal fun trendMetricRowsFromBuckets(
         value2 = if (cumulative) null else if (latest != null) latest.value2 else last.value2_last,
         unit = last.unit,
         day = latest?.let { localDayOf(it.measured_at, displayZone()).toString() } ?: minOf(last.day, today.toString()),
-        points = sorted.mapNotNull { if (cumulative) it.total else it.mean },
+        // A part of a day's total would draw as a drop.
+        points = sorted.mapNotNull { if (!cumulative) it.mean else if (it.day in partialDays) null else it.total },
         ranges = ranges,
         today = today,
         excluded = sorted.sumOf { it.excluded_unconvertible },
@@ -267,7 +268,7 @@ internal suspend fun loadTrendMetricRows(
         // or one mislabelled lb weight would force a raw re-decrypt of a CGM's whole history on
         // every Trends visit.
         val mixedTypes = buckets.days.filter { it.mixed_units }.map { it.metric_type }.toSet()
-        val bucketRows = trendMetricRowsFromBuckets(buckets.days.filterNot { it.metric_type in mixedTypes }, ranges.await(), today, me, wholeDays = plan.edges.isEmpty(), policyFor = policyFor)
+        val bucketRows = trendMetricRowsFromBuckets(buckets.days.filterNot { it.metric_type in mixedTypes }, ranges.await(), today, me, partialDays = plan.edges.map { it.day }.toSet(), policyFor = policyFor)
         val fallbackRows = mixedTypes.flatMap { type ->
             trendMetricRowsFromReadings(
                 measurementRequestBounds(start = start, end = window.end, tz = window.tz).let { measurementBounds -> repo.api.measurements(familyId, memberId, metricType = type, start = measurementBounds.start, end = measurementBounds.end, limit = null, offset = null, maxPoints = 1000, tz = measurementBounds.tz) },
