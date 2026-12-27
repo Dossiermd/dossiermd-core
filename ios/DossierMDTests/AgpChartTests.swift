@@ -140,7 +140,7 @@ import UIKit
     }
 
     func testFiveReadingsOnOneMorningDrawNoPattern() throws {
-        let labels = renderedLabels(in: AgpChart(profile: try summaryCase("complete").profile, unit: "mmol/L"))
+        let labels = renderedLabels(in: AgpChart(profile: try summaryCase("complete").profile, unit: "mmol/L", low: nil, high: nil))
         XCTAssertTrue(labels.contains(AGP_NOT_ENOUGH))
         XCTAssertFalse(labels.contains { $0.contains("overlaid on one 24-hour clock") })
     }
