@@ -864,9 +864,11 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
                   <Bot /> Ask assistant
                 </DropdownMenuItem>
               )}
-              <DropdownMenuItem onSelect={() => navigate(`/emergency/${m.id}`)}>
-                <Siren /> Emergency card
-              </DropdownMenuItem>
+              {!linked && (
+                <DropdownMenuItem onSelect={() => navigate(`/emergency/${m.id}`)}>
+                  <Siren /> Emergency card
+                </DropdownMenuItem>
+              )}
               <WriteGate>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => setActionDialog("edit")}><Pencil /> Edit details</DropdownMenuItem>

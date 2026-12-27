@@ -198,6 +198,10 @@ class OfflineFallbackApi(
         if (!allowCached) throw failure
         val saved = try {
             cached(familyId, dataset, type, filter, decode)
+        } catch (incomplete: IncompleteSavedCopyException) {
+            // Known offline now, so a read that can use this copy gets it without waiting again.
+            OfflineState.markOffline(null)
+            throw incomplete
         } catch (unreadable: SavedCopyUnreadableException) {
             throw savedCopyFailure(failure, unreadable)
         } ?: throw failure

@@ -188,7 +188,7 @@ describe("EmergencyCard (the inline card on the person page)", () => {
     expect(await screen.findByText(/^Peanuts/)).toBeTruthy();
     expect(vi.mocked(api.listRecords).mock.calls.map(([, params]) => params)).toEqual([
       { member_id: member.id, limit: 2_000, offset: 0 },
-      { member_id: member.id, limit: 2_000, offset: 2_000 },
+      { member_id: member.id, limit: 2_000, offset: 1_999 },
     ]);
   });
 
@@ -402,5 +402,13 @@ describe("EmergencyCardPage (the standalone print/QR route)", () => {
       expect(screen.getByText(/can't tell you about this person's allergies/i)).toBeTruthy(),
     );
     expect(printButton(/print card/i).disabled).toBe(true);
+  });
+
+  it("says a linked person's records are kept elsewhere, and never that there are none", async () => {
+    vi.mocked(api.listMembers).mockResolvedValue([{ ...member, linked_unit_name: "Other family" }]);
+    renderPage();
+    expect(await screen.findByText(/records are kept in Other family/)).toBeTruthy();
+    expect(screen.queryByText(/None recorded/)).toBeNull();
+    expect(qrText).not.toHaveBeenCalled();
   });
 });

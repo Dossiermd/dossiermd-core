@@ -71,6 +71,7 @@ import com.dossiermd.data.DoseLogCreate
 import com.dossiermd.data.PendingUploads
 import com.dossiermd.data.DoseLogOut
 import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.data.FlagResolution
 import com.dossiermd.data.HereditaryRiskOut
 import com.dossiermd.data.InvitationCreate
 import com.dossiermd.data.InvitationOut
@@ -737,7 +738,7 @@ private fun EmergencyCardSection(
     records: Result<ObservedRead<List<RecordOut>>>?,
     medications: Result<ObservedRead<List<SupplementOut>>>?,
     contacts: Result<ObservedRead<com.dossiermd.data.CollectedHistory<com.dossiermd.data.CareProviderOut>>>?,
-    contactsEnabled: Boolean,
+    session: Session,
     onRetryRecords: () -> Unit,
     onRetryMedications: () -> Unit,
     onRetryContacts: () -> Unit,
@@ -750,13 +751,19 @@ private fun EmergencyCardSection(
         person = person,
         records = recordsFact.map { it.value },
         medications = medications.readFact().map { it.value },
-        contacts = if (contactsEnabled) contacts.readFact().map { it.value } else null,
+        // Only a resolved policy says the care team is off; an unchecked one proves nothing.
+        contacts = when (session.flagResolution) {
+            FlagResolution.PENDING -> ReadFact.Pending
+            FlagResolution.ERROR -> ReadFact.Unavailable(null)
+            FlagResolution.RESOLVED -> if (session.flag("care_team")) contacts.readFact().map { it.value } else null
+        },
         format = EmergencyFormat({ fmtDate(it, formats) }, { fmtTime(it, formats) }, today()),
         savedCopy = if (saved.isEmpty()) null
         else EmergencySavedCopy(if (null in saved) null else saved.filterNotNull().min().let { fmtInstant(it, formats) }),
         recordsIncomplete = (recordsFact as? ReadFact.Unavailable)?.error is com.dossiermd.data.offline.IncompleteSavedCopyException,
     )
     val context = androidx.compose.ui.platform.LocalContext.current
+    val retryAvailability = LocalFeatureAvailabilityRetry.current
     val phoneAction = remember(person.id) { ExternalActivityAction("phone app") }
     SectionCard("Emergency (ICE)") {
         Text(card.identity, style = MaterialTheme.typography.bodyMedium)
@@ -766,7 +773,7 @@ private fun EmergencyCardSection(
             EmergencySectionBody(
                 section,
                 onRetry = when (section.key) {
-                    "contacts" -> onRetryContacts
+                    "contacts" -> if (session.flagResolution == FlagResolution.ERROR) retryAvailability ?: onRetryContacts else onRetryContacts
                     "medications" -> onRetryMedications
                     else -> onRetryRecords
                 },
@@ -927,7 +934,6 @@ private fun PersonHealthSections(
     } else {
         allRecords?.map { it.value }
     }
-    val contactsEnabled = session.flag("care_team")
     val contacts = if (profile) {
         featureLoad(session, listOf("care_team"), memberId to contactRefresh) {
             withReadObservation { repo.api.careProviderHistory(fid, memberId) }
@@ -1125,7 +1131,7 @@ private fun PersonHealthSections(
         records = allRecords,
         medications = observedMedications,
         contacts = contacts,
-        contactsEnabled = contactsEnabled,
+        session = session,
         onRetryRecords = { recRefresh++ },
         onRetryMedications = { medsRefresh++ },
         onRetryContacts = { contactRefresh++ },

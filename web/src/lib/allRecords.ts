@@ -4,7 +4,8 @@
  *
  * TWINS: Android `ui/FamilyRecords.kt` ↔ iOS `Data/AllRecords.swift`. Pages are read until a short
  * one, under one deadline, and a page that fails fails the whole read: a part of the list is never
- * handed out as all of it.
+ * handed out as all of it. Each page starts on the last row of the one before: when that row has
+ * moved, a deletion may have pushed another out of sight, and the read starts again.
  */
 import { api } from "./api";
 import type { MedicalRecord } from "./types";
@@ -25,12 +26,18 @@ export async function collectAllRecords(
   try {
     // A record added while the pages are read moves the later ones along, so a row can repeat.
     const byId = new Map<string, MedicalRecord>();
-    for (let offset = 0; ; ) {
+    for (let offset = 0, restarts = 0; ; ) {
       controller.signal.throwIfAborted();
       const page = await readPage(ALL_RECORDS_PAGE, offset, controller.signal);
+      if (offset > 0 && !(page.length && byId.has(page[0].id))) {
+        if (++restarts > 2) throw new Error("Records changed while they were being read. Try again.");
+        byId.clear();
+        offset = 0;
+        continue;
+      }
       for (const record of page) byId.set(record.id, record);
       if (page.length < ALL_RECORDS_PAGE) return [...byId.values()];
-      offset += page.length;
+      offset += page.length - 1;
     }
   } catch (error) {
     // Our own deadline is a failed read, not a cancelled one.

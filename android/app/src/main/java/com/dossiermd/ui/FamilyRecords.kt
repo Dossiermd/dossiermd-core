@@ -9,7 +9,9 @@ import kotlinx.coroutines.ensureActive
  * TWINS: web `web/src/lib/allRecords.ts` ↔ iOS `Data/AllRecords.swift`. */
 
 /** Reads pages until a short one. Any page that fails fails the whole read, so a part of the list is
- *  never handed out as all of it. The caller bounds the traversal with one deadline. */
+ *  never handed out as all of it. Each page starts on the last row of the one before: when that row has
+ *  moved, a deletion may have pushed another out of sight, and the read starts again. The caller bounds
+ *  the traversal with one deadline. */
 internal suspend fun collectAllRecords(
     pageSize: Int,
     owner: FeatureReadOwner? = null,
@@ -17,15 +19,22 @@ internal suspend fun collectAllRecords(
 ): List<RecordOut> {
     val records = linkedMapOf<String, RecordOut>()
     var offset = 0
+    var restarts = 0
     while (true) {
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         owner?.assertCurrent()
         val page = readPage(pageSize, offset)
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         owner?.assertCurrent()
+        if (offset > 0 && page.firstOrNull()?.id !in records) {
+            if (++restarts > 2) throw java.io.IOException("Records changed while they were being read")
+            records.clear()
+            offset = 0
+            continue
+        }
         page.forEach { records[it.id] = it }
-        offset += page.size
         if (page.size < pageSize) return records.values.toList()
+        offset += page.size - 1
     }
 }
 
@@ -40,3 +49,11 @@ internal suspend fun readFamilyRecords(repo: com.dossiermd.data.DossierMDReposit
  *  ([com.dossiermd.data.offline.IncompleteSavedCopyException]). */
 internal suspend fun readPersonRecords(api: ApiService, familyId: String, memberId: String): List<RecordOut> =
     collectAllRecords(ALL_RECORDS_PAGE) { limit, offset -> api.records(familyId, memberId, limit, offset) }
+
+/** The same, or the saved copy that may have lost its oldest rows, for a screen that claims no absence. */
+internal suspend fun readPersonRecordsOrSaved(api: ApiService, familyId: String, memberId: String): List<RecordOut> =
+    try {
+        readPersonRecords(api, familyId, memberId)
+    } catch (_: com.dossiermd.data.offline.IncompleteSavedCopyException) {
+        api.records(familyId, memberId)
+    }

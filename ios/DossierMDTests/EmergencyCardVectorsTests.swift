@@ -85,13 +85,30 @@ final class EmergencyCardVectorsTests: XCTestCase {
         }
     }
 
+    func testADeletionWhileThePagesAreReadStartsTheReadAgain() async throws {
+        var all = try (0..<5).map(record)
+        let read = try await collectAllRecords(pageSize: 3) { limit, offset in
+            let page = Array(all.dropFirst(offset).prefix(limit))
+            if offset == 0, all.count == 5 { all.removeFirst() }
+            return page
+        }
+        XCTAssertEqual(read.map(\.id), ["r1", "r2", "r3", "r4"])
+        var next = 0
+        do {
+            _ = try await collectAllRecords(pageSize: 3) { limit, _ in
+                try (0..<limit).map { _ in next += 1; return try self.record(next) }
+            }
+            XCTFail("a list that kept changing was handed out as whole")
+        } catch { XCTAssertTrue(error is RecordsChangedError) }
+    }
+
     private func record(_ id: Int) throws -> RecordOut {
         try JSONDecoder().decode(RecordOut.self, from: Data(
             #"{"id":"r\#(id)","member_id":"m1","record_type":"allergy","title":"Peanuts"}"#.utf8))
     }
 
     func testEveryPageOfRecordsIsReadAndAPageThatFailsFailsThemAll() async throws {
-        for (count, reads) in [(0, 1), (5, 1), (ALL_RECORDS_PAGE, 2), (ALL_RECORDS_PAGE + 1, 2)] {
+        for (count, reads) in [(0, 1), (5, 1), (ALL_RECORDS_PAGE, 2), (ALL_RECORDS_PAGE + 1, 2), (2 * ALL_RECORDS_PAGE, 3)] {
             let all = try (0..<count).map(record)
             var calls = 0
             let read = try await collectAllRecords { limit, offset in

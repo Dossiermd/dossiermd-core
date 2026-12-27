@@ -77,10 +77,10 @@ class EmergencyShareControlTest {
     }
 
     /** Open the person's Profile tab, where the ICE card lives. */
-    private fun openProfile() {
+    private fun openProfile(session: com.dossiermd.data.Session = testSession()) {
         val repo = api.repository()
         compose.renderScreen(heightDp = 892) {
-            PersonScreen(testViewModel(repo), testSession(), "mem-1", {}, today = today)
+            PersonScreen(testViewModel(repo), session, "mem-1", {}, today = today)
         }
         // The tab row is drawn once the person has loaded: wait for it, and for the reads that
         // re-lay out the header, before tapping.
@@ -131,6 +131,15 @@ class EmergencyShareControlTest {
         compose.awaitText("Rosa Whitaker (Aunt)")
         compose.onNodeWithContentDescription("Call Rosa Whitaker, 555-0123").assertExists()
         compose.onNodeWithText("Dr Marsh", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun `an unchecked care team setting is said, and never reads as no contacts section`() {
+        api.on("$base/records", peanuts)
+        api.on("$base/supplements", salbutamol)
+        openProfile(testSession(featureFlags = emptyMap(), flagResolution = com.dossiermd.data.FlagResolution.ERROR))
+
+        compose.awaitText("this person's emergency contacts")
+        compose.onNodeWithText("No emergency contact recorded").assertDoesNotExist()
     }
 
     @Test fun `a section that failed recovers on its own retry`() {

@@ -161,7 +161,11 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         let copy: (value: T, syncedAt: Int64, json: String)?
         do { copy = try cached(familyId, dataset, decode: decode) } catch {
             // DossierMD itself answered with an error: that, and its request ID, is what went wrong.
-            if error is IncompleteSavedCopyError { throw error }
+            if error is IncompleteSavedCopyError {
+                // Known offline now, so a read that can use this copy gets it without waiting again.
+                await MainActor.run { OfflineState.shared.markOffline(nil) }
+                throw error
+            }
             throw readFailure(failure).kind == .server ? failure : error
         }
         guard let saved = copy else { throw failure }

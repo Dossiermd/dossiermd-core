@@ -56,24 +56,6 @@ struct ReadFactSectionError: View {
     }
 }
 
-/// One person's records. `complete` is false only for a saved copy that may have lost its oldest rows:
-/// the other cards still show it, and the emergency card does not.
-private struct PersonRecords {
-    let rows: [RecordOut]
-    let complete: Bool
-    let observation: ReadObservation
-}
-
-private func readPersonRecords(_ api: ApiService, _ familyId: String, _ memberId: String) async throws -> PersonRecords {
-    do {
-        let read = try await withReadObservation { try await api.allRecords(familyId, memberId: memberId) }
-        return PersonRecords(rows: read.value, complete: true, observation: read.observation)
-    } catch is IncompleteSavedCopyError {
-        let read = try await withReadObservation { try await api.records(familyId, memberId: memberId) }
-        return PersonRecords(rows: read.value, complete: false, observation: read.observation)
-    }
-}
-
 /// The health sections of a person's profile — records, measurements (+ glucose
 /// analytics), lab results, supplements, and documents. Only rendered for a person
 /// tracked in *this* family; a "shared-in" (linked) person hides all of these, so this
@@ -127,6 +109,7 @@ struct PersonHealthSections: View {
     @ObservedObject private var suppRefresh = SupplementsRefresh.shared
     @State private var measRefresh = 0
     @State private var recRefresh = 0
+    @Environment(\.refreshFeatureAvailability) private var refreshAvailability
     @State private var contactRefresh = 0
     @State private var addReadingOpen = false
     // The reading's save in flight, and why the last one failed (AddMeasurementDialog has no slot).
@@ -157,7 +140,7 @@ struct PersonHealthSections: View {
     @State private var nutritionRetry = 0
     @State private var exerciseRetry = 0
 
-    @State private var personRecords: LoadState<PersonRecords> = .loading
+    @State private var personRecords: LoadState<RecordsRead> = .loading
     private var records: LoadState<[RecordOut]> { personRecords.map(\.rows) }
     @State private var personReadings: LoadState<PersonReadings> = .loading
     private var measurements: LoadState<[MeasurementOut]> { personReadings.map { $0.readings } }
@@ -312,7 +295,7 @@ struct PersonHealthSections: View {
     private var loadedSections: some View {
         sections
         .loadTask(id: "\(memberId)|\(recRefresh)|records", session: session, flags: [], currentSession: currentSession, into: $personRecords) {
-            try await readPersonRecords(repo.api, fid, memberId)
+            try await readRecordsOrSaved(repo.api, fid, memberId: memberId)
         }
         .loadTask(id: "\(memberId)|\(contactRefresh)|contacts", session: session, flags: ["care_team"], currentSession: currentSession, into: $contacts) {
             let (api, family, person) = (repo.api, fid, memberId)
@@ -643,11 +626,20 @@ struct PersonHealthSections: View {
                                     sex: sex, bloodType: bloodType),
             records: incomplete ? .failed(EMERGENCY_INCOMPLETE) : records,
             medications: medications,
-            contacts: session.flag("care_team") ? contacts.map(\.value) : nil,
+            contacts: contactsRead,
             format: EmergencyFormat(date: { fmtDate($0) }, time: { fmtTime($0) }, today: today()),
             savedCopy: saved.isEmpty ? nil : EmergencySavedCopy(at: oldest.map { fmtInstant($0) }),
             recordsIncomplete: incomplete
         )
+    }
+
+    /// nil only when a resolved policy says the care team is off; an unchecked one proves nothing.
+    private var contactsRead: LoadState<CollectedHistory<CareProviderOut>>? {
+        switch session.flagResolution {
+        case .pending: return .loading
+        case .error: return .failed(emergencySectionError("this person's emergency contacts"))
+        case .resolved: return session.flag("care_team") ? contacts.map(\.value) : nil
+        }
     }
 
     /// One labelled section of the ICE card, answering for its own read.
@@ -660,7 +652,8 @@ struct PersonHealthSections: View {
         case .failed:
             ReadFactSectionError(message: emergencySectionError(section.subject), retryLabel: "Try again") {
                 switch section.key {
-                case .contacts: contactRefresh += 1
+                case .contacts:
+                    if session.flagResolution == .error { refreshAvailability() } else { contactRefresh += 1 }
                 case .medications: suppRefresh.bump()
                 case .allergies, .conditions: recRefresh += 1
                 }

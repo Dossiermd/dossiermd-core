@@ -84,7 +84,7 @@ fun HubScreen(
 
     val recordsState by featureLoad(session, emptyList(), listOf(fid, hub?.member_id, hub?.record_id, "hub-record")) {
         val h = hub
-        if (h == null || h.record_id == null) emptyList() else readPersonRecords(repo.api, fid, h.member_id)
+        if (h == null || h.record_id == null) emptyList() else readPersonRecordsOrSaved(repo.api, fid, h.member_id)
     }
     val memberState by key(fid, hub?.member_id) { load(fid to hub?.member_id) {
         hub?.member_id?.let { repo.api.member(fid, it) }

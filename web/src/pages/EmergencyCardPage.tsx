@@ -42,6 +42,15 @@ export function EmergencyCardPage() {
       </div>
     );
   }
+  // Their records are kept in the other family, so this one can't say what they have or don't have.
+  if (member.linked_unit_name) {
+    return (
+      <div className="mx-auto max-w-md p-8 text-sm text-muted-foreground">
+        {member.display_name}'s records are kept in {member.linked_unit_name}, so there is no emergency card here.{" "}
+        <Link to={`/people/${member.id}`} className="text-primary underline">Back to {member.display_name}</Link>
+      </div>
+    );
+  }
   return <EmergencySheet key={member.id} familyId={activeUnit.id} member={member} />;
 }
 

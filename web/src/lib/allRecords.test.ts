@@ -9,7 +9,7 @@ afterEach(() => { vi.useRealTimers(); });
 
 describe("collectAllRecords", () => {
   it("reads until a short page, including an empty one after an exact multiple", async () => {
-    for (const [count, reads] of [[0, 1], [5, 1], [ALL_RECORDS_PAGE, 2], [ALL_RECORDS_PAGE + 1, 2]]) {
+    for (const [count, reads] of [[0, 1], [5, 1], [ALL_RECORDS_PAGE, 2], [ALL_RECORDS_PAGE + 1, 2], [2 * ALL_RECORDS_PAGE, 3]]) {
       const read = pagesOf(rows(count));
       expect(await collectAllRecords(read)).toHaveLength(count);
       expect(read).toHaveBeenCalledTimes(reads);
@@ -20,6 +20,23 @@ describe("collectAllRecords", () => {
     const first = rows(ALL_RECORDS_PAGE);
     const read = vi.fn(async (_limit: number, offset: number) => (offset ? [first[0], { id: "last" } as MedicalRecord] : first));
     expect(await collectAllRecords(read)).toHaveLength(ALL_RECORDS_PAGE + 1);
+  });
+
+  it("starts again when a deletion moved the rows between two pages", async () => {
+    let all = rows(ALL_RECORDS_PAGE + 2);
+    const read = vi.fn(async (limit: number, offset: number) => {
+      const page = all.slice(offset, offset + limit);
+      if (read.mock.calls.length === 1) all = all.slice(1);
+      return page;
+    });
+    const ids = (await collectAllRecords(read)).map((r) => r.id);
+    expect(ids).toEqual(all.map((r) => r.id));
+  });
+
+  it("fails when the list never holds still", async () => {
+    let next = 0;
+    const read = async (limit: number) => Array.from({ length: limit }, () => ({ id: `n${next++}` }) as MedicalRecord);
+    await expect(collectAllRecords(read)).rejects.toThrow("Records changed while they were being read");
   });
 
   it("fails as a whole when a later page fails", async () => {

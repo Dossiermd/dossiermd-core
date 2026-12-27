@@ -84,10 +84,23 @@ class EmergencyCardTest {
         }
     }
 
+    @Test fun `a deletion while the pages are read starts the read again`() = runBlocking {
+        val all = MutableList(5, ::record)
+        val read = collectAllRecords(3) { limit, offset ->
+            all.drop(offset).take(limit).also { if (offset == 0 && all.size == 5) all.removeAt(0) }
+        }
+        assertEquals(listOf("r1", "r2", "r3", "r4"), read.map { it.id })
+        var next = 0
+        assertThrows(IOException::class.java) {
+            runBlocking { collectAllRecords(3) { limit, _ -> List(limit) { record(next++) } } }
+        }
+        Unit
+    }
+
     private fun record(id: Int) = RecordOut(id = "r$id", member_id = "m1", record_type = "allergy", title = "Peanuts")
 
     @Test fun `every page of records is read, and a page that fails fails them all`() = runBlocking {
-        for ((count, reads) in listOf(0 to 1, 5 to 1, ALL_RECORDS_PAGE to 2, ALL_RECORDS_PAGE + 1 to 2)) {
+        for ((count, reads) in listOf(0 to 1, 5 to 1, ALL_RECORDS_PAGE to 2, ALL_RECORDS_PAGE + 1 to 2, 2 * ALL_RECORDS_PAGE to 3)) {
             val all = List(count, ::record)
             var calls = 0
             val read = collectAllRecords(ALL_RECORDS_PAGE) { limit, offset -> calls++; all.drop(offset).take(limit) }
