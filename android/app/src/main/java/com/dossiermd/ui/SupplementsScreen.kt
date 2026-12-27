@@ -3780,7 +3780,7 @@ internal fun IntakeHeatmap(
                                 val status = if (lvl < 0) "Dose history unavailable" else "${entries.size} taken · " +
                                     if (outside) "outside active period" else expected
                                 val description = "${fmtDate(iso)} — $status · $personName · ${supplement.name}" +
-                                    entries.joinToString(separator = "", transform = { " · ${intakeHistoryLabel(it)}" })
+                                    (if (entries.isEmpty()) "" else " · ") + entries.joinToString(", ") { intakeHistoryLabel(it) }
                                 Box(Modifier.size(13.dp)
                                     .dateGridTarget(focus, iso, minOf(windowStart, today).toString(), today.toString(), "heatmap", 0)
                                     .clip(RoundedCornerShape(3.dp))

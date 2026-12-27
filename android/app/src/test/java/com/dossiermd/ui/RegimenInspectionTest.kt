@@ -258,7 +258,7 @@ class RegimenInspectionTest {
                 "Sam Rivera", day, onAuthorizationError = { false }, onDismiss = {}, onChanged = {})
         }
         compose.awaitText("${fmtDate("2026-09-06")} · time not recorded, 08:02 · 2.5 mg")
-        compose.onNodeWithContentDescription("Example medicine · 08:02 · 2.5 mg · time not recorded", substring = true).assertExists()
+        compose.onNodeWithContentDescription("Example medicine · 08:02 · 2.5 mg, time not recorded", substring = true).assertExists()
         noWrites()
     }
     @Test fun historySheetLight() { open(); compose.captureTagged("regimen-day-sheet", "regimen-history-inspection-light"); noWrites() }

@@ -1506,7 +1506,7 @@ struct IntakeHeatmap: View {
             let status = lvl < 0 ? "Dose history unavailable" : "\(entries.count) taken · " +
                 (outside ? "outside active period" : expected)
             let description = "\(fmtDate(date)) — \(status) · \(personName) · \(supplement.name)" +
-                entries.map { " · " + intakeHistoryLabel($0) }.joined()
+                (entries.isEmpty ? "" : " · ") + entries.map(intakeHistoryLabel).joined(separator: ", ")
             if let onDayTap {
                 Button {
                     activeDate = date
