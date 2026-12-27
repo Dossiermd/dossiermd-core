@@ -442,39 +442,39 @@ async def _dispatch_stored(
 
 
 UPLOAD_CHANGED = (
-    "This upload already saved a different file. Check your documents before you upload again."
+    "This upload was already saved, and its files are not the same now. Check your documents "
+    "before you upload again."
 )
 
 
 async def _replayed_upload(
     session: AsyncSession, family_id: uuid.UUID, first_id: uuid.UUID, files: list[UploadedFile]
 ) -> list[DocumentOut]:
-    """Every document one keyed upload stored that still exists. A .zip is N of them, and the
-    receipt holds only the first one's id, which gives the others (``upload_file_id``).
+    """Every document one keyed upload stored. A .zip is N of them, and the receipt holds only
+    the first one's id, which gives the others (``upload_file_id``).
 
-    ``files`` is what the retry sent. A stored document that is not one of them, by name and
-    size, means the file was changed between the attempts: 409, never the first file as if the
-    second had been saved."""
+    ``files`` is what the retry sent. When the stored documents are not exactly those files, by
+    name and size, the answer is 409: a changed or added file is never reported as saved. A
+    file deleted since cannot be told from an added one, so it is refused too."""
     await _get_document(session, family_id, first_id)
-    index_of = {upload_file_id(first_id, i): i for i in range(MAX_UPLOAD_FILES)}
+    ids = [upload_file_id(first_id, i) for i in range(MAX_UPLOAD_FILES)]
     documents = list(
         (
             await session.execute(
-                select(Document).where(Document.family_id == family_id, Document.id.in_(index_of))
+                select(Document).where(Document.family_id == family_id, Document.id.in_(ids))
             )
         ).scalars()
     )
     await hydrate_document_names(session, family_id, documents)
-    for d in documents:
-        index = index_of[d.id]
-        if (
-            index >= len(files)
-            # A name this device can't open (a private file) keeps its stand-in.
-            or d.filename not in (files[index].filename, REDACTED_FILENAME)
-            # A blocked file's bytes are deleted and its size set to 0.
-            or (d.scan_status is not ScanStatus.blocked and d.size_bytes != len(files[index].data))
-        ):
-            raise HTTPException(status.HTTP_409_CONFLICT, UPLOAD_CHANGED)
+    sent = dict(zip(ids, files, strict=False))
+    if {d.id for d in documents} != sent.keys() or any(
+        # A name this device can't open (a private file) keeps its stand-in.
+        d.filename not in (sent[d.id].filename, REDACTED_FILENAME)
+        # A blocked file's bytes are deleted and its size set to 0.
+        or (d.scan_status is not ScanStatus.blocked and d.size_bytes != len(sent[d.id].data))
+        for d in documents
+    ):
+        raise HTTPException(status.HTTP_409_CONFLICT, UPLOAD_CHANGED)
     documents.sort(key=lambda d: (d.filename, d.id))
     links = await _links_by_document(session, [d.id for d in documents])
     return [_to_out(d, links.get(d.id, [])) for d in documents]

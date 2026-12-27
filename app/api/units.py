@@ -734,14 +734,15 @@ async def invite_member(
         if replayed is None or replayed.family_id != family_id:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "invitation not found")
         # The first attempt's invitation went to its own address, with its own role. An edit
-        # made since is refused, never answered as if it had been sent. A request that names a
-        # new person has no id to compare: the first attempt created that person.
-        names_new_person = req.member_id is None and bool(req.name and req.name.strip())
-        if (
-            replayed.email != req.email.lower()
-            or replayed.role != req.role
-            or (not names_new_person and replayed.member_id != req.member_id)
-        ):
+        # made since is refused, never answered as if it had been sent. A request for a new
+        # person has no id to compare, so it compares the name the first attempt stored.
+        new_name = req.name.strip() if req.member_id is None and req.name else ""
+        if new_name and replayed.member_id is not None:
+            invited = await get_member(session, family_id, replayed.member_id)
+            same_person = invited.display_name == new_name
+        else:
+            same_person = not new_name and replayed.member_id == req.member_id
+        if replayed.email != req.email.lower() or replayed.role != req.role or not same_person:
             raise HTTPException(status.HTTP_409_CONFLICT, INVITATION_CHANGED)
         return _invitation_out(replayed)
     if member_id is None and req.name and req.name.strip():

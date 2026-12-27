@@ -325,7 +325,7 @@ async def test_an_upload_key_is_refused_for_another_person_or_file(client):
     for name, data in (("other.pdf", letter[1]), ("letter.pdf", b"%PDF-1.4 longer letter")):
         refused = await _upload(client, headers, family, robin, name, data, "application/pdf")
         assert refused.status_code == 409, refused.text
-        assert "different file" in refused.json()["detail"]
+        assert "files are not the same now" in refused.json()["detail"]
     replay = await _upload(client, headers, family, robin, *letter)
     assert replay.json() == first.json()
     stored = await client.get(f"/families/{family}/documents", headers=_auth(token))
@@ -361,18 +361,17 @@ async def _two_bundles_replay_their_own_files(client, email: str) -> None:
         )
         assert replay.status_code == 201, replay.text
         assert sorted(d["id"] for d in replay.json()) == sorted(d["id"] for d in first[key].json())
-    # A bundle with a changed file is refused, like a single file.
-    changed = _zip({"a.txt": b"one", "b.txt": b"changed"})
-    refused = await _upload(
-        client,
-        _idem(token, "subject-zip-0001"),
-        family,
-        person,
-        "b.zip",
-        changed,
-        "application/zip",
-    )
-    assert refused.status_code == 409, refused.text
+    # A bundle with a changed, added or missing file is refused, like a changed single file.
+    for files in (
+        {"a.txt": b"one", "b.txt": b"changed"},
+        {"a.txt": b"one", "b.txt": b"two", "c.txt": b"three"},
+        {"a.txt": b"one"},
+    ):
+        headers = _idem(token, "subject-zip-0001")
+        refused = await _upload(
+            client, headers, family, person, "b.zip", _zip(files), "application/zip"
+        )
+        assert refused.status_code == 409, refused.text
 
 
 @pytest.mark.asyncio

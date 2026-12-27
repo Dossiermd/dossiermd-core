@@ -320,6 +320,7 @@ async def test_an_invite_retry_with_other_details_is_refused(client):
         {"role": "viewer"},
         {"member_id": sam},
         {"member_id": None},
+        {"member_id": None, "name": "Kim"},
     ):
         refused = await client.post(url, json={**body, **change}, headers=headers)
         assert refused.status_code == 409, (change, refused.text)
@@ -330,12 +331,13 @@ async def test_an_invite_retry_with_other_details_is_refused(client):
     assert replay.json()["id"] == first.json()["id"]
     assert len(await _invitations(client, token, unit_id)) == 1
 
-    # A named invite: the first attempt created the person, so the retry cannot name their id.
+    # A named invite: the first attempt created the person, so the retry names no id.
     named = {"email": "gran@example.com", "name": "Gran"}
     headers = _idem(token, "invite-changed-0002")
     first = await client.post(url, json=named, headers=headers)
     assert first.status_code == 201, first.text
     replay = await client.post(url, json=named, headers=headers)
     assert replay.json()["id"] == first.json()["id"]
-    refused = await client.post(url, json={**named, "email": "nan@example.com"}, headers=headers)
-    assert refused.status_code == 409, refused.text
+    for change in ({"email": "nan@example.com"}, {"name": "Nan"}, {"name": None}):
+        refused = await client.post(url, json={**named, **change}, headers=headers)
+        assert refused.status_code == 409, (change, refused.text)
