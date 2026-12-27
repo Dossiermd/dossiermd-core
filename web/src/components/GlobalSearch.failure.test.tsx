@@ -23,7 +23,8 @@ vi.mock("@/lib/featureFlags", () => ({
   useFeatureFlags: () => (key: string) => !identity.off.includes(key) && !identity.hidden.includes(key),
   useOperatorFlag: () => (key: string) => !identity.off.includes(key),
 }));
-vi.mock("@/components/QuickActions", () => ({ useQuickActions: () => () => {} }));
+const quick = vi.hoisted(() => ({ loading: false, open: vi.fn(() => false) }));
+vi.mock("@/components/QuickActions", () => ({ useQuickActions: () => quick.open, useQuickActionLoading: () => () => quick.loading }));
 
 const found: SearchResults = {
   hits: [{ id: "person-2", kind: "member", title: "Alice Smith" }],
@@ -63,6 +64,23 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+it("shows a quick action as not ready while the people load, and runs it after", async () => {
+  vi.spyOn(api, "search").mockReturnValue(new Promise(() => {}));
+  quick.loading = true;
+  const { rerender } = openPaletteAndType("log a dose");
+  // The query has narrowed the list to this one row, so Enter means it.
+  await waitFor(() => expect(screen.queryByRole("button", { name: /Log a reading/ })).toBeNull());
+  const row = screen.getByRole("button", { name: /Log a dose/ }) as HTMLButtonElement;
+  expect(row.disabled).toBe(true);
+  expect(row.textContent).toContain("Loading people…");
+  fireEvent.keyDown(screen.getByRole("textbox", { name: "Search or jump to" }), { key: "Enter" });
+  expect(quick.open).not.toHaveBeenCalled();
+  quick.loading = false;
+  rerender();
+  fireEvent.click(screen.getByRole("button", { name: /Log a dose/ }));
+  expect(quick.open).toHaveBeenCalledOnce();
 });
 
 describe("GlobalSearch when the search read fails", () => {
