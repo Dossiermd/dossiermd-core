@@ -3636,6 +3636,25 @@ class MainViewModel(
         }
     }
 
+    /** Syncs if Health Connect shares a kind of reading now, and says so to [onAnswer]. The permission screen's own
+     *  answer, [granted], is empty when it was closed with Back, whatever was allowed before, so it only stands in
+     *  for a read that failed. */
+    fun syncHealthIfShared(
+        session: Session,
+        integrationsOwner: IntegrationsUiOwner?,
+        onAuthorizationError: (Throwable) -> Unit,
+        granted: Set<String>,
+        onAnswer: (shared: Boolean) -> Unit,
+    ) {
+        val claim = claimIntegrationsAction(integrationsOwner) ?: return
+        viewModelScope.launch {
+            val shared = loginResult { repo.health.hasReadablePermissions() }.getOrDefault(repo.health.canReadAny(granted))
+            if (!isCurrent(claim)) return@launch
+            if (shared) syncHealth(session, integrationsOwner, onAuthorizationError)
+            onAnswer(shared)
+        }
+    }
+
     fun syncHealth(
         session: Session,
         integrationsOwner: IntegrationsUiOwner? = null,

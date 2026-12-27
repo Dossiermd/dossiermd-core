@@ -154,6 +154,21 @@ class HealthSyncCursorTest {
         assertEquals(1, batches.flatMap { it.measurements }.count { it.metric_type == "weight" && !it.overwrite })
     }
 
+    /** A sync that ends after the wipe would set the cursor again, and the re-import would then read only the last days. */
+    @Test fun aReimportDuringASyncStillReadsTheWholeYear() = runBlocking {
+        repo.tokens.setLastSync(Instant.now().minus(Duration.ofDays(1)).toString())
+        val reached = java.util.concurrent.CountDownLatch(1)
+        val goOn = java.util.concurrent.CountDownLatch(1)
+        onRequest = { if (it == "batch" && reached.count > 0) { reached.countDown(); goOn.await(20, java.util.concurrent.TimeUnit.SECONDS) } }
+        val running = async(kotlinx.coroutines.Dispatchers.IO) { repo.syncHealth(session) }
+        reached.await(20, java.util.concurrent.TimeUnit.SECONDS)
+        val again = async(kotlinx.coroutines.Dispatchers.IO) { repo.resyncHealthFromScratch(session) }
+        kotlinx.coroutines.delay(300)
+        goOn.countDown()
+        running.await()
+        assertFalse(again.await().incremental)
+    }
+
     @Test fun sleepUploadUsesIndependentAsleepStages() = runBlocking {
         sleepRecords = listOf(SleepSessionRecord(nightStart, null, nightEnd, null, originMetadata("com.sec.android.app.shealth"),
             stages = listOf(

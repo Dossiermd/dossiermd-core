@@ -164,7 +164,7 @@ private fun HealthConnectContent(
             if (showSleep) readLatestHealthNight(repo.api, fid, requireNotNull(self), windowEnd) else null
         }
     }
-    val startSync = rememberHealthConnectStart(vm, session, activityAction, integrationsOwner, onAuthorizationError) { refresh++ }
+    val connect = rememberHealthConnectStart(vm, session, activityAction, integrationsOwner, onAuthorizationError) { refresh++ }
     val status = access?.getOrNull()
     val src = source?.getOrNull()
     val editable = canEdit(session)
@@ -199,7 +199,7 @@ private fun HealthConnectContent(
         else if (status == null) TextButton(onClick = { refresh++ }) { Text("Retry access") }
         else if (status.available) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
-                onClick = startSync,
+                onClick = connect.start,
                 enabled = !vm.syncing && self != null, modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(12.dp),
             ) { Text(if (vm.syncing) "Syncing…" else "Sync now") }
@@ -218,7 +218,7 @@ private fun HealthConnectContent(
                 TextButton(onClick = { refresh++ }) { Text("Retry source history") }
             }
             if (self == null) MutedText("Link your login to your own profile before syncing this phone.")
-            vm.syncMessage?.let { MutedText(it) }
+            (if (connect.nothingShared) HEALTH_CONNECT_NOTHING_SHARED else vm.syncMessage)?.let { MutedText(it) }
         }
         if (status != null) {
             SectionLabel("What we read")
@@ -347,7 +347,7 @@ fun SamsungHealthCard(
     val sources = repo.health.lastSources
     val contributing = samsungHealthContributing(sources)
 
-    val startSync = rememberHealthConnectStart(vm, session, activityAction, integrationsOwner, onAuthorizationError)
+    val connect = rememberHealthConnectStart(vm, session, activityAction, integrationsOwner, onAuthorizationError)
 
     SectionCard("Samsung Health") {
         activityAction.error?.let { WriteError(it) }
@@ -362,7 +362,7 @@ fun SamsungHealthCard(
 
         val syncButton: @Composable () -> Unit = {
             Button(
-                onClick = startSync,
+                onClick = connect.start,
                 enabled = !vm.syncing && session.selfMemberId != null,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -443,7 +443,7 @@ fun SamsungHealthCard(
                 syncButton()
             }
         }
-        syncMsg?.let {
+        (if (connect.nothingShared) HEALTH_CONNECT_NOTHING_SHARED else syncMsg)?.let {
             Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
         }
     }

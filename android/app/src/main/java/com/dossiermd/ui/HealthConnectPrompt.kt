@@ -58,7 +58,7 @@ internal fun wantsHealthPrompt(session: Session): Boolean =
 
 /**
  * Asks for Health Connect access, then syncs what was allowed. The one way in, for Today's prompt and for the
- * Health Connect and Samsung Health cards. [onAnswer] says whether anything was allowed.
+ * Health Connect and Samsung Health cards. [onAnswer] says whether anything is shared.
  */
 @Composable
 internal fun rememberHealthConnectStart(
@@ -68,22 +68,30 @@ internal fun rememberHealthConnectStart(
     owner: IntegrationsUiOwner? = null,
     onAuthorizationError: (Throwable) -> Unit = {},
     onAnswer: (shared: Boolean) -> Unit = {},
-): () -> Unit {
+): HealthConnectStart {
+    var nothingShared by rememberSaveable { mutableStateOf(false) }
     val launcher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { granted ->
-        val shared = vm.repo.health.canReadAny(granted)
-        // Syncing nothing would say that no app has written to Health Connect.
-        if (shared) vm.syncHealth(session, owner, onAuthorizationError) else vm.syncMessage = HEALTH_CONNECT_NOTHING_SHARED
-        onAnswer(shared)
+        vm.syncHealthIfShared(session, owner, onAuthorizationError, granted) { nothingShared = !it; onAnswer(it) }
+    }
+    // Allowed in Health Connect itself after a first "no": the person asked for this sync, so it does not wait for
+    // the automatic one, which the background settings can turn off.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (nothingShared) vm.syncHealthIfShared(session, owner, onAuthorizationError, emptySet()) {
+            if (it) { nothingShared = false; onAnswer(true) }
+        }
     }
     // The access check takes a moment. A screen left meanwhile has no launcher, and using it then ends the app.
     val onScreen = remember { booleanArrayOf(true) }
     DisposableEffect(Unit) { onScreen[0] = true; onDispose { onScreen[0] = false } }
-    return {
+    return HealthConnectStart(nothingShared) {
         vm.startSync(session, owner, onAuthorizationError) {
             if (onScreen[0]) opener.launch { launcher.launch(vm.repo.health.permissions) }
         }
     }
 }
+
+/** [start] asks and syncs. [nothingShared] is true after an answer that allowed no reading, until one is allowed. */
+internal class HealthConnectStart(val nothingShared: Boolean, val start: () -> Unit)
 
 /** Opens the store page of Health Connect, which phones before Android 14 install as an app. */
 internal fun healthConnectStoreIntent() =
@@ -118,13 +126,12 @@ private fun HealthConnectPromptContent(
 
     val context = LocalContext.current
     val opener = remember { ExternalActivityAction("Health Connect") }
-    val start = rememberHealthConnectStart(vm, session, opener) { answer = it }
+    val connect = rememberHealthConnectStart(vm, session, opener) { answer = it }
     var refresh by remember { mutableStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
     val access = load(listOf(refresh, vm.syncing)) { accessReader() }.value?.getOrNull()
     val sharing = access?.types.orEmpty().any { it.second }
-    // Allowed in Health Connect itself after a first "no": the app's own sync on return picks it up.
-    val connected = answer == true || (answer == false && sharing)
+    val connected = answer == true
     // A phone that cannot run Health Connect, one that is connected already, and one not checked yet show nothing.
     if (answer == null && (access == null || sharing || !(access.available || access.needsUpdate))) return
 
@@ -133,7 +140,7 @@ private fun HealthConnectPromptContent(
         title = if (connected && !vm.syncing) "Health Connect is connected" else HEALTH_PROMPT_TITLE,
         text = when {
             connected && vm.syncing -> "Bringing in your readings. The first time can take a few minutes. You can keep using the app."
-            connected -> vm.syncMessage?.takeIf { it != HEALTH_CONNECT_NOTHING_SHARED } ?: "New readings come in on their own."
+            connected -> vm.syncMessage ?: "New readings come in on their own."
             answer == false -> HEALTH_CONNECT_NOTHING_SHARED
             else -> HEALTH_PROMPT_BODY
         },
@@ -150,7 +157,7 @@ private fun HealthConnectPromptContent(
                 TextButton(onClick = notNow) { Text("Not now") }
             }
             else -> {
-                if (access?.available == true) Button(onClick = start, enabled = !vm.syncing) { Text("Set up Health Connect") }
+                if (access?.available == true) Button(onClick = connect.start, enabled = !vm.syncing) { Text("Set up Health Connect") }
                 else Button(onClick = { opener.launch { context.startActivity(healthConnectStoreIntent()) } }) { Text("Get Health Connect") }
                 TextButton(onClick = notNow) { Text("Not now") }
             }

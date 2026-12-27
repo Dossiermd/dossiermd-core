@@ -11,9 +11,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.core.app.ActivityOptionsCompat
+import androidx.health.connect.client.HealthConnectClient
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dossiermd.data.Session
 import com.dossiermd.health.HealthConnectAccess
+import com.dossiermd.health.HealthConnectManager
 import com.dossiermd.ui.theme.ThemeMode
+import java.lang.reflect.Proxy
 import java.time.LocalDate
 import org.junit.*
 import org.junit.Assert.*
@@ -70,6 +77,15 @@ class HealthConnectPromptTest {
             }
         }
         compose.settleFakeApi()
+    }
+    /** Puts a phone that has already allowed [granted] behind the real manager, whose client is a private lazy. */
+    private fun phoneShares(granted: () -> Set<String>) {
+        val client = Proxy.newProxyInstance(HealthConnectClient::class.java.classLoader, arrayOf(HealthConnectClient::class.java)) { _, method, _ ->
+            if (method.name != "getPermissionController") throw UnsupportedOperationException(method.name)
+            Proxy.newProxyInstance(method.returnType.classLoader, arrayOf(method.returnType)) { _, _, _ -> granted() }
+        }
+        HealthConnectManager::class.java.getDeclaredField("client\$delegate").apply { isAccessible = true }
+            .set(vm.repo.health, lazyOf(client as HealthConnectClient))
     }
     private fun onboardingPatches() = api.requestBodies.filter { it.first == "PATCH" && it.second == "me" }.map { it.third }
 
@@ -150,13 +166,43 @@ class HealthConnectPromptTest {
         compose.captureTagged("health-prompt", "health-prompt-nothing-shared")
     }
 
+    /** Back on the permission screen answers "nothing", also when some kinds were allowed long ago. */
+    @Test fun backOnThePermissionScreenStillSyncsWhatIsShared() {
+        show(); phoneShares { setOf(steps) }
+        compose.onNodeWithText("Set up Health Connect").performClick()
+        compose.awaitText("Health Connect is connected")
+        compose.onNodeWithText(HEALTH_CONNECT_NOTHING_SHARED).assertDoesNotExist()
+    }
+
+    /** The background settings can turn the automatic sync off, so coming back must start this one by itself. */
+    @Test fun allowingItInHealthConnectAfterANoSyncsOnReturn() {
+        val screen = object : LifecycleOwner { override val lifecycle = LifecycleRegistry(this) }
+        compose.runOnUiThread { screen.lifecycle.currentState = Lifecycle.State.RESUMED }
+        var granted = emptySet<String>()
+        lateinit var connect: HealthConnectStart
+        val answers = mutableListOf<Boolean>()
+        vm = testViewModel(api.repository()); phoneShares { granted }
+        compose.renderScreen {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides phone, LocalLifecycleOwner provides screen) {
+                connect = rememberHealthConnectStart(vm, session(), ExternalActivityAction()) { answers += it }
+            }
+        }
+        compose.runOnIdle { connect.start() }
+        compose.waitUntilShowing(10_000) { connect.nothingShared }
+        assertTrue(api.requests.none { "health-sources" in it })
+        granted = setOf(steps)
+        compose.runOnUiThread { screen.lifecycle.currentState = Lifecycle.State.STARTED; screen.lifecycle.currentState = Lifecycle.State.RESUMED }
+        compose.waitUntilShowing(10_000) { !connect.nothingShared && api.requests.any { "health-sources" in it } }
+        assertEquals(listOf(false, true), answers)
+    }
+
     @Test fun leavingTheScreenBeforeTheRequestDoesNotEndTheApp() {
         var shown by mutableStateOf(true)
         lateinit var start: () -> Unit
         vm = testViewModel(api.repository())
         compose.renderScreen {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides phone) {
-                if (shown) start = rememberHealthConnectStart(vm, session(), ExternalActivityAction())
+                if (shown) start = rememberHealthConnectStart(vm, session(), ExternalActivityAction()).start
             }
         }
         compose.runOnIdle { shown = false }
