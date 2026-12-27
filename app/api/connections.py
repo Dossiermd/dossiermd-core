@@ -332,6 +332,19 @@ async def list_connections(
     return [await _view(session, c, family_id) for c in rows]
 
 
+async def _require_addressee_admin(
+    session: AsyncSession, user_id: uuid.UUID, connection_id: uuid.UUID
+) -> uuid.UUID:
+    """The family asked, checked before its locks are taken so a stranger can't hold them."""
+    addressee_id = await session.scalar(
+        select(UnitConnection.addressee_family_id).where(UnitConnection.id == connection_id)
+    )
+    if addressee_id is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "connection not found")
+    await _require_admin(session, user_id, addressee_id)
+    return addressee_id
+
+
 @router.post(
     "/connections/{connection_id}/accept",
     response_model=ConnectionOut,
@@ -346,12 +359,7 @@ async def accept_connection(
 ) -> ConnectionOut:
     # The proof waits on Redis, so it comes before the family locks. Accepting shares as much as
     # requesting does: gating only the request would let a stolen session send one and accept it.
-    addressee_id = await session.scalar(
-        select(UnitConnection.addressee_family_id).where(UnitConnection.id == connection_id)
-    )
-    if addressee_id is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "connection not found")
-    await _require_admin(session, current.user.id, addressee_id)
+    addressee_id = await _require_addressee_admin(session, current.user.id, connection_id)
     await require_sharing_auth(request, current, session, redis, addressee_id)
     conn = await lock_connection_sides(session, connection_id)
     # Only the addressee unit can accept.
@@ -387,6 +395,7 @@ async def reject_connection(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> ConnectionOut:
+    await _require_addressee_admin(session, current.user.id, connection_id)
     conn = await lock_connection_sides(session, connection_id)
     await _require_admin(session, current.user.id, conn.addressee_family_id)
     if conn.status != ConnectionStatus.pending:

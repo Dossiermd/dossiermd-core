@@ -1,5 +1,7 @@
 package com.dossiermd.ui
 
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -767,12 +769,12 @@ internal fun DisconnectDialog(
     }
     var mode by remember { mutableStateOf("preserve") }
     var revokeShares by remember { mutableStateOf(false) }
+    val errorInView = remember { BringIntoViewRequester() }
     FormDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text("Disconnect from $family?") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 MutedText(
                     "You'll stop sharing a live family tree with $family. Choose what happens to " +
                         "their people in your tree and to the records you've shared with them.",
@@ -823,6 +825,15 @@ internal fun DisconnectDialog(
                     "Reconnecting later starts a new connection: you'll re-link people, and " +
                         "records logged while disconnected aren't shared retroactively.",
                 )
+                error?.let {
+                    // Below the long form the refusal would go unseen, so it scrolls itself into view and is spoken.
+                    LaunchedEffect(it) { errorInView.bringIntoView() }
+                    Text(
+                        it,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.bringIntoViewRequester(errorInView).semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
             }
         },
         confirmButton = {

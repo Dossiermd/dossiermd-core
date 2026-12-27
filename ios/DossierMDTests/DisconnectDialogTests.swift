@@ -2,10 +2,18 @@ import SwiftUI
 import XCTest
 @testable import DossierMD
 
+private final class PhaseBox: ObservableObject { @Published var phase: ScenePhase = .active }
+private struct PhasedView: View {
+    @ObservedObject var box: PhaseBox
+    let content: ConnectionsScreen
+    var body: some View { content.environment(\.scenePhase, box.phase) }
+}
+
 /// Ending a connection from the Connections page. Twins: web DisconnectDialog.test.tsx ↔ Android
 /// ConnectionsScreenTest.kt. The Sharing overview's side is in StarterNavigationTests.
 @MainActor final class DisconnectDialogTests: XCTestCase {
     private var fixture: VMFixture!
+    private let box = PhaseBox()
 
     override func setUp() async throws {
         RecoveryURLProtocol.reset()
@@ -35,7 +43,7 @@ import XCTest
         let me = try JSONDecoder().decode(Me.self, from: Data(RecoveryURLProtocol.me("Robert Ellison").utf8))
         let session = Session(me: me, activeFamilyId: "family-1", selfMemberId: "member-1",
                               featureFlags: ["break_glass": false], role: role, flagResolution: .resolved)
-        return DecimalFormHost(AnyView(ConnectionsScreen(repo: fixture.repository, session: session)))
+        return DecimalFormHost(AnyView(PhasedView(box: box, content: ConnectionsScreen(repo: fixture.repository, session: session))))
     }
 
     private func has(_ host: DecimalFormHost<AnyView>, _ text: String) -> Bool {
@@ -94,6 +102,29 @@ import XCTest
         try await host.waitFor { self.has(host, "Disconnect from The Lowes?") }
         try await host.activate("Keep & disconnect")
         try await host.waitFor { self.has(host, UNCONFIRMED_WRITE_MESSAGE) && !self.has(host, "Disconnect from The Lowes?") }
+        XCTAssertEqual(posts.count, 1)
+    }
+
+    func testLeavingTheAppWhileItIsSentSaysTheOutcomeIsUnknownAndReadsTheListOnReturn() async throws {
+        let host = try open("accepted")
+        let gate = RecoveryResponseGate()
+        defer { gate.release(); host.close() }
+        RecoveryURLProtocol.route("/revoke", .init(body: row("revoked"), gate: gate))
+        try await host.activate("Disconnect")
+        try await host.waitFor { self.has(host, "Disconnect from The Lowes?") }
+        // Leaving with nothing sent keeps the question.
+        box.phase = .background
+        try await host.settle()
+        box.phase = .active
+        try await host.settle()
+        XCTAssertTrue(has(host, "Disconnect from The Lowes?"))
+        try await host.activate("Keep & disconnect")
+        try await host.waitFor { gate.isPending }
+        box.phase = .background
+        try await host.waitFor { self.has(host, UNCONFIRMED_WRITE_MESSAGE) && !self.has(host, "Disconnect from The Lowes?") }
+        let reads = RecoveryURLProtocol.count("/connections")
+        box.phase = .active
+        try await host.waitFor { RecoveryURLProtocol.count("/connections") > reads }
         XCTAssertEqual(posts.count, 1)
     }
 

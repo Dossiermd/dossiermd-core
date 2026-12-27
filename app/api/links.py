@@ -409,7 +409,7 @@ async def list_candidate_members(
     if not (admin_requester or admin_addressee):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "requires owner/admin on your unit")
     # The unit whose roster we expose is the other side, taken from the connection row
-    # (mirrors revoke_connection) — never from caller input.
+    # — never from caller input.
     other_family = conn.addressee_family_id if admin_requester else conn.requester_family_id
     rows = await session.execute(
         select(FamilyMember)

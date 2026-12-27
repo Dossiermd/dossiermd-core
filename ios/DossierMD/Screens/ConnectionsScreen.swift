@@ -86,6 +86,7 @@ private struct ConnectionsContent: View {
     @State private var conns: LoadState<[ConnectionOut]> = .loading
     // Kept as the person saw it, so a refresh can't change what their confirm ends.
     @State private var ending: ConnectionOut?
+    @State private var recheck = false
     @State private var acceptFor: ConnectionOut?
 
     var body: some View {
@@ -218,11 +219,11 @@ private struct ConnectionsContent: View {
             if let message { announce(message) }
         }
         .sharingAuthHost(sharing, repo: repo, familyId: session.activeFamilyId)
-        .onAppear { visible = true }
+        .onAppear { visible = true; recheckIfNeeded() }
         .onDisappear { visible = false; resetAuthority() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { resetAuthority() }
-            else if phase == .active { metadataRefresh += 1 }
+            else if phase == .active { metadataRefresh += 1; recheckIfNeeded() }
         }
         .task(id: issue.issued?.expires_at) {
             guard let issued = issue.issued, let expiry = isoMillis(issued.expires_at) else { return }
@@ -295,11 +296,15 @@ private struct ConnectionsContent: View {
             })
     }
 
+    private func recheckIfNeeded() {
+        if recheck { recheck = false; refresh += 1 }
+    }
     private func resetAuthority() {
         issue.clear(); showQr = false; requestCode = ""; scanning = false; codeConfirm = nil
+        let interrupted = busy && ending != nil
         operation?.cancel(); operation = nil; busy = false; error = nil
-        // A cancelled write may still have ended it: ask again from a fresh list.
-        if ending != nil { ending = nil; refresh += 1 }
+        // A cancelled ending may still have landed: say so, and read the list again on return.
+        if interrupted { ending = nil; error = UNCONFIRMED_WRITE_MESSAGE; recheck = true }
     }
     private func codeAction(stop: Bool = false) {
         guard !busy, !needsStatus, currentSession, canManage(session) else { return }

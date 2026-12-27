@@ -144,7 +144,7 @@ class ConnectionsScreenTest {
         inDialog("Disconnect").performClick()
         compose.waitUntil(5_000) { revokes().size == 1 }
         compose.settleFakeApi()
-        inDialog("Connection is busy. Please try again.").assertExists()
+        inDialog("Connection is busy. Please try again.").assertIsDisplayed()
         inDialog("Disconnect").performClick()
         compose.waitUntil(5_000) { revokes().size == 2 }
         Assert.assertTrue(revokes().all { it.contains("mode=remove&revoke_shares=false") })

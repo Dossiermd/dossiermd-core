@@ -541,6 +541,23 @@ async def test_acting_for_a_family_you_cannot_act_for_is_a_plain_404(client, mon
 
 
 @pytest.mark.asyncio
+async def test_a_stranger_cannot_hold_the_families_locks_by_declining(client, monkeypatch):
+    a_token, a_unit, _ = await _ctx(client, "decline-a@example.com")
+    b_token, b_unit, _ = await _ctx(client, "decline-b@example.com")
+    c_token, _, _ = await _ctx(client, "decline-c@example.com")
+    conn_id = await _connect(client, a_token, a_unit, b_token, b_unit)
+
+    async def locked(*_args, **_kwargs):
+        raise AssertionError("a refused caller must not take the families' locks")
+
+    monkeypatch.setattr("app.api.connections.lock_connection_sides", locked)
+    # An outsider, the family that asked, and a connection that doesn't exist.
+    for token, connection_id in ((c_token, conn_id), (a_token, conn_id), (a_token, uuid.uuid4())):
+        r = await client.post(f"/connections/{connection_id}/reject", headers=_auth(token))
+        assert (r.status_code, r.text) == (404, '{"detail":"connection not found"}')
+
+
+@pytest.mark.asyncio
 async def test_a_role_lost_while_waiting_for_the_locks_refuses(client, monkeypatch):
     from app.api import connections
 
