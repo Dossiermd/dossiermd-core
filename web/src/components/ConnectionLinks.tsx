@@ -355,9 +355,9 @@ export function ConnectionLinks({
                   </div>
                 ) : canManage ? (
                   <>
-                    <div className="flex items-end gap-2">
+                    <div className="flex flex-wrap items-end gap-2">
                       <Select
-                        className="min-w-0 flex-1"
+                        className="min-w-0 basis-full sm:flex-1"
                         value={confirmValue(l)}
                         onChange={(e) => setConfirmSel((s) => ({ ...s, [l.id]: e.target.value }))}
                         aria-label="Your matching person"

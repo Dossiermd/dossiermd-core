@@ -21,7 +21,7 @@ from app.models.connection import UnitConnection
 from app.models.family import Family, FamilyMember
 from app.models.member_link import MemberLink
 from app.models.share import SharedRecord
-from app.security.locks import acquire_family_crypto_lock
+from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_locks
 from app.services.blobstore import BACKEND_DB
 from app.services.erasure.outbox import enqueue_side_effect
 from app.services.event_privacy import preserve_linked_event_privacy
@@ -531,6 +531,20 @@ async def sweep_person(
             session, family_id, member_id, stays, request_id, counts, checkpoint
         )
         await checkpoint(counts)
+    if stays != "nothing":
+        # The person's name is sealed under the families linked to them. Hold their locks too,
+        # or a key change that has already read the name writes it back after it is cleared here.
+        # No link is added to a person who is being deleted, so the list can't grow.
+        links = (
+            await session.scalars(
+                select(MemberLink).where(
+                    or_(MemberLink.a_member_id == member_id, MemberLink.b_member_id == member_id)
+                )
+            )
+        ).all()
+        await acquire_family_crypto_locks(
+            session, {family_id, *(link.other_family(family_id) for link in links)}
+        )
     counts = await _sweep_person_tables(
         session, family_id, member_id, stays, request_id, counts, None
     )

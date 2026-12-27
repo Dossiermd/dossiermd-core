@@ -57,20 +57,19 @@ async def seal_link_name(
     custody = await session.scalar(
         select(FamilyKey.custody_mode).where(FamilyKey.family_id == reader)
     )
-    opener = (
-        open_public_family_cipher(session, reader, outsider=True)
-        if custody == CUSTODY_TNO_V3
-        else open_family_cipher(
+    text, context = shown_name(name), link.aad_context(column)
+    if custody != CUSTODY_TNO_V3:
+        async with open_family_cipher(
             session,
             reader,
             Principal(ActorType.system, "member-link"),
             reason="seal a linked person's name",
-        )
-    )
+        ) as cipher:
+            setattr(link, column, cipher.encrypt_str(text, context=context))
+        return True
     try:
-        async with opener as cipher:
-            sealed = cipher.encrypt_str(shown_name(name), context=link.aad_context(column))
-            setattr(link, column, sealed)
+        async with open_public_family_cipher(session, reader, outsider=True) as sealer:
+            setattr(link, column, sealer.encrypt_str(text, context=context))
     except HTTPException as exc:
         if exc.status_code != 428:
             raise

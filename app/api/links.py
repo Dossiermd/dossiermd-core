@@ -146,8 +146,9 @@ async def _links_out(
     work_done: bool = False,
 ) -> list[MemberLinkOut]:
     """The links as ``family_id`` may see them: its own people by name, and the other family's
-    by the name sealed for it. A locked device gets the links without names. ``work_done`` is
-    for a change already made, which a label must never fail."""
+    by the name sealed for it. A request without the family's keys gets the usual 428, so the
+    device sends them: a missing name would read as an offer to dismiss. ``work_done`` is for a
+    change already made, which a label must never fail."""
     own_ids: set[uuid.UUID] = set()
     other_ids: set[uuid.UUID] = set()
     for link in links:
@@ -173,9 +174,8 @@ async def _links_out(
     if any(m.display_name_ciphertext for m in others.values()):
         try:
             cipher = await open_tno_grant_cipher(session, family_id)
-        except HTTPException as exc:
-            locked = isinstance(exc.detail, dict) and exc.detail.get("code") == "vault_locked"
-            if not (work_done or locked):
+        except HTTPException:
+            if not work_done:
                 raise
 
     def out(link: MemberLink) -> MemberLinkOut:

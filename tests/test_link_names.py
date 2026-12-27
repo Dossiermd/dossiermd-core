@@ -106,14 +106,14 @@ async def test_both_families_see_who_is_linked(pair: Pair):
         assert (body["a_member_name"], body["b_member_name"]) == ("Bob (brother)", bob_name)
 
 
-async def test_a_locked_device_sees_the_link_without_names(client, pair: Pair):
+async def test_a_request_without_keys_is_asked_for_them(client, pair: Pair):
     await pair.propose()
     answer = await client.get(
         f"/families/{pair.bob.fid}/connections/{pair.cid}/links",
         headers={"Authorization": f"Bearer {pair.bob.access}"},
     )
-    assert answer.status_code == 200, answer.text
-    assert [row["a_member_name"] for row in answer.json()] == [None]
+    assert answer.status_code == 428, answer.text
+    assert answer.json()["detail"]["code"] == "vault_locked"
 
 
 async def test_the_name_survives_the_fold(pair: Pair):
@@ -213,6 +213,10 @@ async def test_a_name_goes_when_the_link_or_the_person_does(pair: Pair, how: str
                 uuid.UUID(str(pair.amy.fid)),
                 uuid.UUID(pair.brother),
                 stays="placeholder",
+            )
+            # Bob's family holds the key of that name: its key change must wait for this.
+            assert {uuid.UUID(str(f)) for f in (pair.amy.fid, pair.bob.fid)} <= set(
+                session.info["family_crypto_locks"]
             )
             await session.commit()
     row = await _row(link_id)
