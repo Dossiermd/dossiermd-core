@@ -565,7 +565,8 @@ class CustodyHardeningTest {
     /**
      * Family A and B are held at key epoch 1. `GET families/A/records` is answered 428
      * `vault_key_epoch_mismatch` ([expected]) [mismatches] times and then 200; `auth/vault-keys`
-     * answers [keysStatus] with [demoBundles] (family id to key epoch).
+     * answers [keysStatus] with [demoBundles] (family id to key epoch). With [newApiKey] the
+     * request is `POST me/api-tokens`, which names family A in its body.
      */
     private fun keyEpochRun(
         demoBundles: List<Pair<String, Int>>,
@@ -574,6 +575,7 @@ class CustodyHardeningTest {
         keysStatus: Int = 200,
         namedFamily: String = keyEpochFamilyA,
         demoSession: Boolean = true,
+        newApiKey: Boolean = false,
     ): KeyEpochRun {
         // These refreshes take the server's unwrapped demo keys, which only a demo session does.
         VaultCustody.acceptDemoBundles = demoSession
@@ -582,7 +584,7 @@ class CustodyHardeningTest {
         val epochPk = TnoCrypto.xwingKeygenDerand(ByteArray(32) { 0x57 }).publicKey
         val ep = signEpoch(issuerSeed, epochPk, "epkey001", nowSec - 60L, nowSec + 3600L)
         val requests = CopyOnWriteArrayList<RecordedRequest>()
-        val recordsPath = "/families/$keyEpochFamilyA/records"
+        val recordsPath = if (newApiKey) "/me/api-tokens" else "/families/$keyEpochFamilyA/records"
         val server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -606,7 +608,7 @@ class CustodyHardeningTest {
                                 ),
                             )
                         } else {
-                            json.setBody("""{"ok":true}""")
+                            json.setBody("""{"id":"t","name":"n","family_id":"$keyEpochFamilyA","scopes":[],"read_only":true,"last_four":"abcd","created_at":"2026-01-01T00:00:00Z"}""")
                         }
                     "/auth/vault-keys" -> json.setResponseCode(keysStatus).setBody(
                         gson.toJson(
@@ -644,10 +646,14 @@ class CustodyHardeningTest {
                 epoch = ep,
                 context = app,
             )
-            val response = clients.api.newCall(Request.Builder().url("${baseUrl}families/$keyEpochFamilyA/records").build()).execute()
-            val text = response.use { it.body.string() }
+            val (status, text) = if (newApiKey) {
+                200 to runBlocking { clients.service.createApiToken(com.dossiermd.data.ApiTokenCreate("n", "", keyEpochFamilyA)) }.id
+            } else {
+                clients.api.newCall(Request.Builder().url("${baseUrl}families/$keyEpochFamilyA/records").build()).execute()
+                    .use { it.code to it.body.string() }
+            }
             return KeyEpochRun(
-                status = response.code,
+                status = status,
                 body = text,
                 recordsRequests = requests.filter { it.path == recordsPath },
                 keysRequests = requests.filter { it.path == "/auth/vault-keys" },
@@ -664,6 +670,15 @@ class CustodyHardeningTest {
             VaultCustody.resetPinsForTest(app)
             VaultCustody.acceptDemoBundles = false
         }
+    }
+
+    @Test
+    fun aNewApiKeyAlsoRefreshesTheKeysThatMovedOn() {
+        val run = keyEpochRun(listOf(keyEpochFamilyA to 2), newApiKey = true)
+        assertEquals(1, run.keysRequests.size)
+        assertEquals(2, run.recordsRequests.size)
+        assertEquals(2, run.heldA)
+        assertEquals(1, run.heldB)
     }
 
     /** One family-key wrap for [uid] at [epoch], self-signed, as `auth/vault-keys` sends it. */

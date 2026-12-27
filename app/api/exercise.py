@@ -233,7 +233,7 @@ async def log_workout(
     family_id: uuid.UUID,
     req: WorkoutSessionCreate,
     request: Request,
-    current: CurrentUser = Depends(require_family_member),
+    current: CurrentUser = Depends(require_locked_family_member),
     idempotency_key: str | None = Header(
         default=None,
         alias="Idempotency-Key",
