@@ -13,7 +13,6 @@ import { api, LOCAL_PHI_CLEARED_EVENT } from "@/lib/api";
 import { DialogFocusScope, isFocusTargetAvailable, type DialogFocusOptions, type FocusRef } from "@dossiermd/shared/ui/focus";
 import { useRouteFocus } from "@/components/RouteFocus";
 import { useUnitRole } from "@/lib/roles";
-import type { Member } from "@/lib/types";
 import { useFeatureFlags } from "@/lib/featureFlags";
 import { useActiveMember } from "@/providers/ActiveMemberProvider";
 import { useAuth } from "@/providers/AuthProvider";
@@ -33,17 +32,7 @@ export type QuickAction =
 /** Actions about one person, which cannot start until the family's people have loaded. */
 const NEEDS_PERSON: QuickAction[] = ["measurement", "dose", "medication", "sleep", "cycle", "intimacy"];
 
-/** The person a page picks for the header from its own address (`useMemberRoute`: the path wins over
- *  `?member=`). A relative opened from Family history, and the pages where `?member=` is only a
- *  filter, leave the header's person alone. */
-function personInAddress(pathname: string, search: string, people: Member[]): Member | undefined {
-  const params = new URLSearchParams(search);
-  if (params.has("historySubject")) return undefined;
-  const inPath = people.find((m) => pathname.split("/").includes(m.id));
-  if (inPath || /^\/(calendar|reminders|reports|assistant)(\/|$)/.test(pathname)) return inPath;
-  return people.find((m) => m.id === params.get("member"));
-}
-
+const PeopleLoadingContext = createContext(false);
 const QuickActionsContext = createContext<((action: QuickAction, returnFocusRef?: FocusRef) => boolean) | null>(null);
 const QuickActionHandoffContext = createContext<((path: string, target: FocusRef) => void) | undefined>(undefined);
 const QuickActionRouteContext = createContext<(DialogFocusOptions & { onReturnFocus: () => void }) | null>(null);
@@ -72,14 +61,20 @@ export function useQuickActions(): (action: QuickAction, returnFocusRef?: FocusR
   return ctx;
 }
 
+/** Whether an action still waits for the family's people: show it as not ready, never as a dead choice. */
+export function useQuickActionLoading(): (action: QuickAction) => boolean {
+  const loading = useContext(PeopleLoadingContext);
+  return (action) => loading && NEEDS_PERSON.includes(action);
+}
+
 export function QuickActionsProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const { activeUnit } = useUnit();
   const { canEdit } = useUnitRole();
   const flag = useFeatureFlags();
-  const { activeMemberId, adoptMember } = useActiveMember();
+  const { activeMemberId } = useActiveMember();
   const navigate = useNavigate();
-  const { pathname, search, key: locationKey } = useLocation();
+  const { pathname, key: locationKey } = useLocation();
   const { fallbackRef, deferHeadingFocus, requestHeadingFocus, discardHeadingFocus } = useRouteFocus();
   const launch = useRef<FocusRef | undefined>(undefined);
   const release = useRef<((discard?: boolean) => void) | null>(null);
@@ -90,8 +85,6 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
     // A routed editor's own Trigger was never used to start this flow.
     return isFocusTargetAvailable(target) ? target : fallbackRef.current;
   } }), [fallbackRef]);
-  // A choice made before the family's people have loaded: opened by the effect below once they have.
-  const waiting = useRef<{ action: QuickAction; target?: FocusRef } | null>(null);
   const clearLaunch = useCallback((discard = false) => {
     launch.current = undefined;
     destination.current = null;
@@ -128,9 +121,9 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
     return () => cancelAnimationFrame(frame);
   }, [pathname, locationKey, clearLaunch, requestHeadingFocus]);
   useEffect(() => {
-    const clear = () => { waiting.current = null; clearLaunch(); setActive(null); };
+    const clear = () => { clearLaunch(); setActive(null); };
     window.addEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
-    return () => { window.removeEventListener(LOCAL_PHI_CLEARED_EVENT, clear); waiting.current = null; clearLaunch(); };
+    return () => { window.removeEventListener(LOCAL_PHI_CLEARED_EVENT, clear); clearLaunch(); };
   }, [user?.id, activeUnit?.id, canEdit, clearLaunch]);
   const members = useQuery({
     queryKey: ["members", activeUnit?.id],
@@ -152,17 +145,18 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
     local.find((m) => m.id === activeMemberId) ?? local.find((m) => m.id === self?.id) ?? local[0];
 
   const subjectId = subject?.id;
-  const { data: people, isError: peopleFailed, refetch: readPeople } = members;
+  const { isError: peopleFailed, refetch: readPeople } = members;
+  const peopleMissing = !!activeUnit && !members.data;
   // A cycle day follows the sleep rule (a person held in this unit) and, unlike intimacy, the
   // header's person: it is how another adult's day, intimacy included, gets logged.
   const cyclePersonId = sleepPerson?.id;
   const openAction = useCallback(
     (action: QuickAction, target?: FocusRef) => {
-      waiting.current = null;
-      if (activeUnit && !people && NEEDS_PERSON.includes(action)) {
-        // Not a handoff yet: the menu gives focus back to its launcher, which the dialog then returns to.
-        waiting.current = { action, target };
-        if (peopleFailed) void readPeople();
+      if (peopleMissing && NEEDS_PERSON.includes(action)) {
+        if (peopleFailed) {
+          toast.error("Couldn't load your people. Check your connection and try again.");
+          void readPeople();
+        }
         return false;
       }
       // Unavailable destinations cannot own a handoff: there would be no dialog to finish it.
@@ -187,30 +181,13 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
       setActive(action);
       return true;
     },
-    [activeUnit, navigate, subjectId, cyclePersonId, sleepPerson, flag, handoff, people, peopleFailed, readPeople],
+    [activeUnit, navigate, subjectId, cyclePersonId, sleepPerson, flag, handoff, peopleMissing, peopleFailed, readPeople],
   );
-  useEffect(() => {
-    const choice = waiting.current;
-    if (!choice || (!people && !peopleFailed)) return;
-    // The page may still be loading, so it has not yet picked the person its address names.
-    const named = people && personInAddress(pathname, search, people);
-    if (named && named.id !== activeMemberId) { adoptMember(named.id); return; }
-    waiting.current = null;
-    if (!people) toast.error("Couldn't load your people. Check your connection and try again.");
-    // Never over something opened since: it may hold unsaved words.
-    else if (!document.querySelector('[data-state="open"]:is([role="dialog"], [role="alertdialog"], [role="menu"])'))
-      openAction(choice.action, choice.target);
-  }, [people, peopleFailed, openAction, pathname, search, activeMemberId, adoptMember]);
-  // Typing or going to another page means the person has moved on: the choice is dropped.
-  useEffect(() => {
-    const drop = () => { waiting.current = null; };
-    window.addEventListener("input", drop, true);
-    return () => { window.removeEventListener("input", drop, true); drop(); };
-  }, [pathname]);
 
   // Every quick action is a create flow, so a read-only viewer gets a no-op opener and
   // no mounted dialogs — the header QuickAdd and ⌘K action rows go quiet with it.
   return (
+    <PeopleLoadingContext.Provider value={peopleMissing && !peopleFailed}>
     <QuickActionsContext.Provider value={canEdit ? openAction : () => false}>
       <QuickActionHandoffContext.Provider value={canEdit ? handoff : undefined}>
       <QuickActionRouteContext.Provider value={routeFocus}>
@@ -282,5 +259,6 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
       </DialogFocusScope>
       </QuickActionHandoffContext.Provider>
     </QuickActionsContext.Provider>
+    </PeopleLoadingContext.Provider>
   );
 }

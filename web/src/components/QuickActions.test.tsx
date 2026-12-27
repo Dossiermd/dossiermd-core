@@ -1,11 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Link, MemoryRouter, useLocation } from "react-router-dom";
 import type { Member } from "@/lib/types";
-import { QuickActionsProvider, useQuickActions, type QuickAction } from "./QuickActions";
+import { QuickActionsProvider, useQuickActionLoading, useQuickActions, type QuickAction } from "./QuickActions";
 import { RouteFocusFallback, RouteFocusProvider } from "./RouteFocus";
 import { PageHeader } from "./PageHeader";
 
@@ -40,13 +39,7 @@ vi.mock("@/lib/featureFlags", () => ({
     (key !== "sleep" || state.sleep) && (key !== "cycle" || state.cycle),
 }));
 vi.mock("@/providers/ActiveMemberProvider", () => ({
-  useActiveMember: () => {
-    const [, redraw] = useState(0);
-    return {
-      activeMemberId: state.activeMemberId,
-      adoptMember: (id: string) => { state.activeMemberId = id; redraw((n) => n + 1); },
-    };
-  },
+  useActiveMember: () => ({ activeMemberId: state.activeMemberId }),
 }));
 vi.mock("react-router-dom", async (orig) => ({
   ...(await orig<typeof import("react-router-dom")>()),
@@ -70,11 +63,12 @@ const sam = { id: "m2", display_name: "Sam", user_id: null, is_self: false } as 
 
 function Opener() {
   const openAction = useQuickActions();
+  const loading = useQuickActionLoading();
   const actions: QuickAction[] = ["measurement", "dose", "medication", "intimacy", "sleep", "cycle"];
   return (
     <>
       {actions.map((a) => (
-        <button key={a} type="button" onClick={() => openAction(a)}>
+        <button key={a} type="button" disabled={loading(a)} onClick={() => openAction(a)}>
           {`open ${a}`}
         </button>
       ))}
@@ -82,10 +76,10 @@ function Opener() {
   );
 }
 
-async function mount(address = "/") {
+async function mount() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={qc}><MemoryRouter initialEntries={[address]}>
+    <QueryClientProvider client={qc}><MemoryRouter>
       <QuickActionsProvider>
         <Opener />
       </QuickActionsProvider>
@@ -133,128 +127,29 @@ describe("QuickActionsProvider", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Next page" })));
   });
 
-  describe("a choice made before the people have loaded", () => {
-    function holdPeople() {
-      let settle!: { resolve: (people: Member[]) => void; reject: (error: Error) => void };
-      state.listMembers.mockReturnValueOnce(new Promise<Member[]>((resolve, reject) => { settle = { resolve, reject }; }));
-      return settle;
-    }
-    // TanStack Query tells its readers in a later task, so let that run too.
-    const loaded = (people: ReturnType<typeof holdPeople>) =>
-      act(async () => { people.resolve([mia, sam]); await new Promise((done) => setTimeout(done, 20)); });
+  it("shows every action about a person as not ready until the people have loaded", async () => {
+    let arrive!: (people: Member[]) => void;
+    state.listMembers.mockReturnValueOnce(new Promise<Member[]>((resolve) => { arrive = resolve; }));
+    await mount();
+    const buttons = screen.getAllByRole("button") as HTMLButtonElement[];
+    expect(buttons.map((b) => b.disabled)).toEqual(buttons.map(() => true));
+    await act(async () => arrive([mia, sam]));
+    await waitFor(() => expect(buttons.map((b) => b.disabled)).toEqual(buttons.map(() => false)));
+    openAction("dose");
+    expect(await screen.findByRole("heading", { name: "Log a dose" })).toBeTruthy();
+  });
 
-    it.each([
-      ["measurement", "Record a measurement"],
-      ["dose", "Log a dose"],
-      ["sleep", "How did you sleep?"],
-      ["intimacy", "Log intimacy"],
-    ] as const)("opens %s once they have", async (action, name) => {
-      const people = holdPeople();
-      await mount();
-      openAction(action);
-      expect(screen.queryByRole("dialog")).toBeNull();
-      await loaded(people);
-      expect(await screen.findByRole("dialog", { name })).toBeTruthy();
-    });
-
-    it.each([
-      ["medication", "/medications/m2?do=add-supplement"],
-      ["cycle", "/cycle/m2?do=log-day"],
-    ] as const)("goes to the %s page once they have", async (action, path) => {
-      const people = holdPeople();
-      await mount();
-      openAction(action);
-      expect(state.navigate).not.toHaveBeenCalled();
-      await loaded(people);
-      expect(state.navigate).toHaveBeenCalledExactlyOnceWith(path);
-    });
-
-    it("opens only the last choice", async () => {
-      const people = holdPeople();
-      await mount();
-      openAction("medication");
-      openAction("dose");
-      await loaded(people);
-      expect(await screen.findByRole("dialog", { name: "Log a dose" })).toBeTruthy();
-      expect(state.navigate).not.toHaveBeenCalled();
-    });
-
-    it("says so when they can't be loaded, and reads them again on the next choice", async () => {
-      const people = holdPeople();
-      await mount();
-      openAction("dose");
-      await act(async () => people.reject(new Error("offline")));
-      await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith(
-        "Couldn't load your people. Check your connection and try again."));
-      expect(screen.queryByRole("dialog")).toBeNull();
-      openAction("dose");
-      expect(await screen.findByRole("dialog", { name: "Log a dose" })).toBeTruthy();
-    });
-
-    it.each([
-      ["/labs/m1", "m1"],
-      ["/family-history?member=m1", "m1"],
-      ["/labs/m2?member=m1", "m2"],
-      // These pages leave the header's person alone.
-      ["/people/m1?historySubject=m2", "m2"],
-      ["/reports?member=m1", "m2"],
-    ])("at %s, before that page has loaded, is for %s", async (address, person) => {
-      const people = holdPeople();
-      await mount(address);
-      openAction("medication");
-      await loaded(people);
-      expect(state.navigate).toHaveBeenCalledExactlyOnceWith(`/medications/${person}?do=add-supplement`);
-    });
-
-    it("says so when they can't be loaded, also over an open dialog", async () => {
-      const people = holdPeople();
-      await mount();
-      openAction("dose");
-      const other = document.createElement("div");
-      other.setAttribute("role", "dialog");
-      other.dataset.state = "open";
-      document.body.append(other);
-      await act(async () => people.reject(new Error("offline")));
-      await waitFor(() => expect(toast.error).toHaveBeenCalledOnce());
-      other.remove();
-    });
-
-    it("never opens over a dialog opened since", async () => {
-      const people = holdPeople();
-      await mount();
-      openAction("medication");
-      const other = document.createElement("div");
-      other.setAttribute("role", "dialog");
-      other.dataset.state = "open";
-      document.body.append(other);
-      await loaded(people);
-      other.remove();
-      expect(state.navigate).not.toHaveBeenCalled();
-    });
-
-    it("forgets the choice once the person types somewhere", async () => {
-      const people = holdPeople();
-      await mount();
-      openAction("medication");
-      const field = document.createElement("input");
-      document.body.append(field);
-      fireEvent.input(field, { target: { value: "a note" } });
-      field.remove();
-      await loaded(people);
-      expect(state.navigate).not.toHaveBeenCalled();
-    });
-
-    it("forgets the choice when the page changes first", async () => {
-      const people = holdPeople();
-      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-      render(<QueryClientProvider client={qc}><MemoryRouter>
-        <QuickActionsProvider><Opener /><Link to="/next">Next page</Link></QuickActionsProvider>
-      </MemoryRouter></QueryClientProvider>);
-      openAction("dose");
-      fireEvent.click(screen.getByRole("link", { name: "Next page" }));
-      await loaded(people);
-      expect(screen.queryByRole("dialog")).toBeNull();
-    });
+  it("says so when the people couldn't be loaded, and reads them again", async () => {
+    state.listMembers.mockRejectedValueOnce(new Error("offline"));
+    await mount();
+    await waitFor(() => expect((screen.getByRole("button", { name: "open dose" }) as HTMLButtonElement).disabled).toBe(false));
+    openAction("dose");
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith("Couldn't load your people. Check your connection and try again.");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+    openAction("dose");
+    expect(await screen.findByRole("heading", { name: "Log a dose" })).toBeTruthy();
+    expect(toast.error).toHaveBeenCalledOnce();
   });
 
   it("records a reading for the header's active person", async () => {
