@@ -93,10 +93,11 @@ final class SignInDeadlineTests: XCTestCase {
     // TWIN: Android SignInDeadlineTest.twofaThrottlesAndExpiredChallengesUseTheRightStepAndCopy.
     @MainActor func testTwofaThrottlesAndExpiredChallengesUseTheRightStepAndCopy() async throws {
         try await signedOut()
-        let throttle = "Too many attempts. Try again in 1 minute."
+        // Two minutes, because the copy counts down: a stalled second turns "1 minute" into "59 seconds".
+        let throttle = #"{"code":"rate_limited","message":"wait","retry_after_seconds":120}"#
         for (status, detail) in [(429, throttle), (401, "challenge already used, sign in again"),
                                  (401, "challenge expired, sign in again"), (401, "invalid challenge"), (401, "invalid code")] {
-            RecoveryURLProtocol.route("/auth/2fa/verify", .init(status: status, body: #"{"detail":"\#(detail)"}"#))
+            RecoveryURLProtocol.route("/auth/2fa/verify", .init(status: status, body: status == 429 ? #"{"detail":\#(detail)}"# : #"{"detail":"\#(detail)"}"#))
             VaultCustody.stashPendingTwofaMuk(Data(repeating: 7, count: 32), challenge: "fixture-challenge")
             vm.twofaChallenge = "fixture-challenge"
             vm.verifyTwofa("123456")
@@ -106,7 +107,7 @@ final class SignInDeadlineTests: XCTestCase {
                 XCTAssertEqual("This sign-in attempt is no longer valid. Sign in again.", vm.loginError)
             } else {
                 XCTAssertEqual("fixture-challenge", vm.twofaChallenge)
-                XCTAssertEqual(status == 429 ? throttle : "Invalid code. Try again.", vm.loginError)
+                XCTAssertEqual(status == 429 ? "Too many attempts. Try again in 2 minutes." : "Invalid code. Try again.", vm.loginError)
             }
             guard case .LoggedOut = vm.auth else { return XCTFail("a refusal changed the session") }
             XCTAssertFalse(fixture.repository.hasSession())
