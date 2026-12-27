@@ -641,7 +641,7 @@ extension VoiceApplyRequest {
     }
 
     /// A dictated journal note is sealed exactly as a typed one is (`JournalScreen.save`): for
-    /// `sealAuthorUserId`'s own unshared journal the text leaves as `encrypted_text`, under the
+    /// `sealAuthorUserId`'s own journal the text leaves as `encrypted_text`, under the
     /// same key and authenticated data, and `journal_text` is left out. With the journal key
     /// unavailable it throws `JournalKeyLocked` and the text is never sent in plain.
     /// `occurredAtIso` pins the day the server files it under to the day it was sealed for.

@@ -688,7 +688,8 @@ Code: `security/VaultCustody.kt`, `security/TnoCrypto.kt`, the sign-in block of
   wrong password throws `StrictModeProofException` before the change is sent. The card's copy
   lives in the same file and is the web card's (`StrictModeToggleTest` reads
   `web/src/components/SecurityCards.tsx`).
-- **Journal prose.** `journalSealAuthor` is the one rule for which journal is sealed. The screen
+- **Journal prose.** `journalSealAuthor` is the one rule for which journal is sealed: the person's own,
+  shared or not. Only `ui/JournalShare.kt` sends its words readable, after a yes on this phone. The screen
   and `repo.saveJournalEntry` bind the family and the entry id. A dictated note leaves as the
   day's WHOLE sealed prose (`sealDictatedNotes`: a live read of the day, opened, the note added),
   because the server replaces sealed prose; with no key or an unreadable day it is refused.

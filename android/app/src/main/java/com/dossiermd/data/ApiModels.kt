@@ -4898,6 +4898,18 @@ data class JournalVisibilityOut(
     val journal_visibility: String,
 )
 
+// One own entry's words in their other form: exactly one of the two is sent (ui/JournalShare.kt).
+data class JournalWordsItem(
+    val id: String,
+    val expected_updated_at: String,
+    val text: String? = null,
+    val encrypted_text: String? = null,
+)
+
+data class JournalWordsUpdate(val entries: List<JournalWordsItem>)
+
+data class JournalWordsOut(val skipped_ids: List<String> = emptyList())
+
 data class JournalEntryUpsert(
     val member_id: String,
     val entry_date: String,

@@ -1,0 +1,228 @@
+import SwiftUI
+
+// The words of the signed-in person's own journal, saved again after they share it with the family
+// or make it private. Every ordinary save is sealed with the author's own key; only this file sends
+// plain words, and only on a device where the person agreed to it. A server that merely says "this
+// journal is shared" must never be enough.
+// TWIN: web `lib/journalWords.ts` + `components/JournalVisibilityCard.tsx`, Android `ui/JournalShare.kt`.
+
+/// Copy byte-identical with web `JOURNAL_SHARE_COPY` and Android `JournalShareCopy`.
+enum JournalShareCopy {
+    static func title(_ unit: String) -> String { "Share your journal with \(unit)?" }
+    static func body(_ unit: String) -> String {
+        "Everyone in \(unit) will be able to read what you wrote on every day, and can keep a copy. "
+            + "You can make it private again, but words they have already read can't be taken back. "
+            + "Backups made while it is shared keep the words too."
+    }
+    static let CONFIRM = "Share my journal"
+    static func sharing(_ done: Int, _ total: Int) -> String { "Sharing your entries: \(done) of \(total)" }
+    static func locking(_ done: Int, _ total: Int) -> String { "Making your entries private: \(done) of \(total)" }
+    static let NOT_SHARED = "The words of some entries aren't shared from this device yet, so your family can't read them."
+    static let SHARE_HERE = "Share the words"
+    static let NOT_LOCKED = "Some entries aren't locked with your own key again yet."
+    static let LOCK_HERE = "Finish making it private"
+    static let FAILED = "Not every entry could be changed. Try again."
+}
+
+/// Whether the person agreed on this device that the family may read this journal's words.
+/// Cleared at every session end with the other local state (`LocalPHI.clearAll`).
+enum JournalShareAgreement {
+    static let prefix = "journal_share|"
+
+    private static func key(_ userId: String, _ familyId: String, _ memberId: String) -> String {
+        "\(prefix)\(userId)|\(familyId)|\(memberId)"
+    }
+
+    static func given(_ userId: String, _ familyId: String, _ memberId: String) -> Bool {
+        UserDefaults.standard.bool(forKey: key(userId, familyId, memberId))
+    }
+
+    static func set(_ userId: String, _ familyId: String, _ memberId: String, _ agreed: Bool) {
+        if agreed { UserDefaults.standard.set(true, forKey: key(userId, familyId, memberId)) }
+        else { UserDefaults.standard.removeObject(forKey: key(userId, familyId, memberId)) }
+    }
+
+    static func clear() {
+        let defaults = UserDefaults.standard
+        for k in defaults.dictionaryRepresentation().keys where k.hasPrefix(prefix) { defaults.removeObject(forKey: k) }
+    }
+}
+
+private let WORDS_BATCH = 25 // the server's cap
+private let WORDS_PAGE = 200
+
+/// The person's own entries whose words are not in the form `visibility` calls for, and that this
+/// device can change.
+func journalWordsToChange(_ rows: [JournalEntryOut], _ userId: String, _ visibility: String) -> [JournalEntryOut] {
+    rows.filter { row in
+        guard row.unreadable == nil, row.updated_at != nil, !row.text.isBlank, !clinicalTextTooLarge(row.text) else { return false }
+        let sealed = !(row.encrypted_text ?? "").isBlank
+        return visibility == "family" ? sealed && row.author_user_id == userId : !sealed
+    }
+}
+
+struct JournalWordsNotSealed: Error {}
+
+/// Save every own entry's words in the form `visibility` calls for. Oldest first, so what an
+/// interruption leaves is among the newest entries, where opening the journal finds it.
+@MainActor func changeJournalWords(
+    familyId: String, memberId: String, userId: String, visibility: String,
+    readPage: (_ before: String?, _ limit: Int) async throws -> [JournalEntryOut],
+    save: ([JournalWordsItem]) async throws -> Void,
+    agreed: () -> Bool,
+    onProgress: (_ done: Int, _ total: Int) -> Void
+) async throws {
+    var rows: [JournalEntryOut] = []
+    while true {
+        let page = try await readPage(rows.last?.entry_date, WORDS_PAGE)
+        rows += page.map { VaultCustody.decryptJournalEntry($0, familyId: familyId) }
+        if page.count < WORDS_PAGE { break }
+    }
+    let todo = Array(journalWordsToChange(rows.filter { $0.member_id == memberId }, userId, visibility).reversed())
+    for start in stride(from: 0, to: todo.count, by: WORDS_BATCH) {
+        onProgress(start, todo.count)
+        var items: [JournalWordsItem] = []
+        for row in todo[start..<min(start + WORDS_BATCH, todo.count)] {
+            var item = JournalWordsItem(id: row.id, expected_updated_at: row.updated_at ?? "")
+            if visibility == "family" {
+                item.text = row.text
+            } else {
+                // The plain copy is about to go: only a sealed one that opens again may replace it.
+                guard let sealed = VaultCustody.encryptJournalText(authorUserId: userId, entryDateIso: row.entry_date, plaintext: row.text),
+                      VaultCustody.decryptJournalText(authorUserId: userId, entryDateIso: row.entry_date, encryptedTextB64: sealed) == row.text
+                else { throw JournalWordsNotSealed() }
+                item.encrypted_text = sealed
+            }
+            items.append(item)
+        }
+        // The answer can change while this runs: the agreement is read each time.
+        if visibility == "family" && !agreed() { return }
+        try await save(items)
+    }
+}
+
+/// Who can see this journal: shown to the AUTHOR, or an unclaimed person's caregiver
+/// (`authorUserId` nil), only.
+///
+/// The author's words are sealed with their own key, so sharing also saves them again in a form the
+/// family can read, and making the journal private seals them again. The card finishes either one
+/// when the journal is next opened. Words that a caregiver wrote are not sealed, so the copy doesn't
+/// claim nobody else can read them.
+struct JournalVisibilityCard: View {
+    let repo: DossierMDRepository
+    let familyId: String
+    let member: MemberDto
+    let unitName: String
+    let authorUserId: String?
+    let entries: [JournalEntryOut]
+    /// Read the people and the entries again.
+    let onChanged: () async -> Void
+
+    @State private var busy = false
+    @State private var asking = false
+    @State private var progress: String?
+    @State private var error: String?
+    /// What was tried without being asked: once per set of entries.
+    @State private var tried = ""
+
+    private var value: String { member.journal_visibility }
+    private var shared: Bool { value == "family" }
+    private var left: [JournalEntryOut] {
+        guard let authorUserId, VaultCustody.hasJournalKey(authorUserId) else { return [] }
+        return journalWordsToChange(entries, authorUserId, value)
+    }
+    private var leftKey: String { left.map { "\($0.id)@\($0.updated_at ?? "")" }.joined(separator: ",") }
+
+    var body: some View {
+        let left = left
+        SectionCard("Who can see this") {
+            MutedText(
+                shared
+                    ? "Anyone in your family can read your entries. Only you can write them."
+                    : "Only you can open this journal in the app."
+            )
+            if busy {
+                if let progress { MutedText(progress) }
+            } else if !left.isEmpty {
+                Text(shared ? JournalShareCopy.NOT_SHARED : JournalShareCopy.NOT_LOCKED).font(.subheadline)
+                Button(shared ? JournalShareCopy.SHARE_HERE : JournalShareCopy.LOCK_HERE) {
+                    if shared, let authorUserId, !JournalShareAgreement.given(authorUserId, familyId, member.id) { asking = true }
+                    else { run(value, switched: true) }
+                }
+                .buttonStyle(.brandProminent)
+            }
+            if let error { Text(error).font(.subheadline).foregroundStyle(Color.brandDestructive) }
+            Button(shared ? "Make it private again" : "Share with my family") {
+                if shared { run("private", switched: true) }
+                else if authorUserId == nil { run("family", switched: true) }
+                else { asking = true }
+            }
+            .buttonStyle(.bordered)
+            .disabled(busy)
+            Text(
+                "Sharing lets them read, never write. Whoever holds this family's recovery "
+                    + "phrase can still restore a backup containing it."
+            )
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+        }
+        .confirmDialog(
+            JournalShareCopy.title(unitName), isPresented: $asking, message: JournalShareCopy.body(unitName),
+            confirmLabel: JournalShareCopy.CONFIRM, isDestructive: false
+        ) { run("family", switched: true) }
+        .task(id: "\(value)|\(leftKey)|\(busy)") { finish() }
+    }
+
+    /// Finish what an interruption, another device or a save made while shared left.
+    private func finish() {
+        guard let authorUserId, !busy, !OfflineState.shared.offline else { return }
+        // This device agreed to one sharing, not to the next.
+        if !shared { JournalShareAgreement.set(authorUserId, familyId, member.id, false) }
+        let attempt = "\(value):\(leftKey)"
+        guard !leftKey.isEmpty, tried != attempt else { return }
+        if shared && !JournalShareAgreement.given(authorUserId, familyId, member.id) { return }
+        tried = attempt
+        run(value, switched: false)
+    }
+
+    /// `switched`: the person changed who can see the journal. Without it, only the words are finished.
+    private func run(_ next: String, switched: Bool) {
+        guard !busy else { return }
+        busy = true
+        error = nil
+        let author = authorUserId, family = familyId, person = member.id
+        Task { @MainActor in
+            defer { busy = false; progress = nil }
+            if switched {
+                do {
+                    _ = try await repo.api.setJournalVisibility(family, memberId: person, visibility: next)
+                } catch {
+                    self.error = friendlyWriteError(error, "Could not change who can see this.")
+                    return
+                }
+            }
+            if let author {
+                if switched { JournalShareAgreement.set(author, family, person, next == "family") }
+                do {
+                    if VaultCustody.hasJournalKey(author) {
+                        try await changeJournalWords(
+                            familyId: family, memberId: person, userId: author, visibility: next,
+                            readPage: { try await repo.rawApi.journalPage(family, memberId: person, end: "9999-12-30", before: $0, limit: $1) },
+                            save: { _ = try await repo.rawApi.saveJournalWords(family, memberId: person, JournalWordsUpdate(entries: $0)) },
+                            agreed: { JournalShareAgreement.given(author, family, person) },
+                            onProgress: { done, total in
+                                progress = next == "family" ? JournalShareCopy.sharing(done, total) : JournalShareCopy.locking(done, total)
+                            }
+                        )
+                    }
+                } catch {
+                    if journalRefusalCode(error) == "journal_visibility_changed" { JournalShareAgreement.set(author, family, person, false) }
+                    // A finish that nobody asked for stays quiet: the card still says what is left.
+                    guard switched else { return }
+                    self.error = JournalShareCopy.FAILED
+                }
+            }
+            await onChanged()
+        }
+    }
+}

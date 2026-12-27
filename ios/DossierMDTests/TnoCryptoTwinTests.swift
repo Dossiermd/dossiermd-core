@@ -1724,7 +1724,7 @@ final class TnoCryptoTwinTests: XCTestCase {
         }
         // The one seal rule, shared with the journal screen.
         XCTAssertEqual(journalSealAuthor(members[0], uid), uid)
-        XCTAssertNil(journalSealAuthor(members[1], uid), "a family-visible journal is not sealed")
+        XCTAssertEqual(journalSealAuthor(members[1], uid), uid, "every save stays sealed while the journal is shared")
         XCTAssertNil(journalSealAuthor(members[2], uid), "another person's journal is not sealed with my key")
         XCTAssertEqual(voiceJournalSealAuthor(row("m-self"), members: members, userId: uid, selfMemberId: "m-self"), uid)
         XCTAssertNil(voiceJournalSealAuthor(row("m-child"), members: members, userId: uid, selfMemberId: "m-self"))

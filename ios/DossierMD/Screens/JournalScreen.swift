@@ -176,12 +176,11 @@ func canSetJournalVisibility(_ member: MemberDto?, _ userId: String?, _ canEdit:
 let JOURNAL_KEY_LOCKED = "Private diary encryption key is locked — sign in again to save private notes."
 
 /// The author whose journal key seals `member`'s prose: the signed-in user for their OWN journal,
-/// unless they made it family-visible. Nil means the entry is stored like the rest of the record.
+/// also while it is shared with the family (only UI/JournalShare.swift sends its words readable). Nil means the entry is stored like the rest of the record.
 /// The one rule behind this screen's Save and the voice confirm card.
 /// TWIN: web JournalPage ↔ Android ui/JournalScreen.kt.
 func journalSealAuthor(_ member: MemberDto?, _ userId: String) -> String? {
-    guard let member, member.user_id == userId, member.journal_visibility != "family" else { return nil }
-    return userId
+    isJournalAuthor(member, userId) ? userId : nil
 }
 
 /// Shown while an earlier save of the day has landed but the day has not been read again.
@@ -284,7 +283,8 @@ struct JournalScreen: View {
 
     var body: some View {
         let feed = feed
-        ScreenColumn("Journal", eyebrow: "Private to you · never in reports or shares") {
+        ScreenColumn("Journal", eyebrow: activeMemberDto?.journal_visibility == "family"
+            ? "Shared with your family · never in reports or shares" : "Private to you · never in reports or shares") {
             if mayRead, let text = savedCapture?.text(captures.current(repo).writes) { MutedText(text) }
             if memberId == nil {
                 MutedText("No person selected.")
@@ -299,17 +299,18 @@ struct JournalScreen: View {
                 }
             } else {
                 if mayShare, let m = activeMemberDto {
-                    JournalVisibilityCard(current: m.journal_visibility) { next in
-                        Task {
-                            do {
-                                _ = try await repo.api.setJournalVisibility(
-                                    fid, memberId: m.id, visibility: next)
-                                refresh += 1
-                            } catch {
-                                self.error = "Could not change who can see this."
-                            }
-                        }
+                    JournalVisibilityCard(
+                        repo: repo, familyId: fid, member: m,
+                        unitName: session.me.units.first { $0.id == fid }?.name ?? "your family",
+                        authorUserId: isJournalAuthor(m, session.me.id) ? session.me.id : nil,
+                        entries: feed.synced
+                    ) {
+                        // In place: a reload would take the card and the editor off the screen.
+                        let family = fid
+                        if let people = try? await repo.api.members(family), family == fid { membersState = .loaded(people) }
+                        refresh += 1
                     }
+                    .id("\(session.me.id)|\(fid)|\(m.id)")
                 }
                 if let memberId { CaptureFeedback(repo: repo, writes: captures.current(repo).writes.filter { !isJournalConflict($0) }, familyId: fid, memberId: memberId, kinds: ["journal_entry"]) }
                 if let error { Text(error).font(.subheadline).foregroundStyle(Color.brandDestructive) }
@@ -448,7 +449,7 @@ struct JournalScreen: View {
             ListState(state: entries.isEmpty ? entriesState : .loaded(entries), empty: "No entries yet.", onRetry: { refresh += 1 }) { list in
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(list.sorted { $0.entry_date > $1.entry_date }) { e in
-                        JournalEntryRow(e: e, editable: editable && !e.id.hasPrefix("pending:") && !e.keyMissing, recordName: recordName) { deleteChanged = nil; toDelete = e }
+                        JournalEntryRow(e: e, userId: session.me.id, editable: editable && !e.id.hasPrefix("pending:") && !e.keyMissing, recordName: recordName) { deleteChanged = nil; toDelete = e }
                     }
                 }
             }
@@ -1048,6 +1049,7 @@ private struct ImpactList: View {
 
 private struct JournalEntryRow: View {
     let e: JournalEntryOut
+    let userId: String
     let editable: Bool
     let recordName: (String) -> String
     let onDelete: () -> Void
@@ -1067,7 +1069,7 @@ private struct JournalEntryRow: View {
             }
             if !e.text.isBlank {
                 Text(e.text).font(.body)
-            } else if let note = unreadableNote(e) {
+            } else if let note = unreadableNote(e, userId) {
                 Text(note)
                     .font(.caption)
                     .italic()
@@ -1097,40 +1099,5 @@ private struct JournalEntryRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-
-/// Who can see this journal — shown to the AUTHOR only.
-/// TWIN of web `components/JournalVisibilityCard.tsx` and Android `JournalVisibilityCard`.
-///
-/// The copy deliberately does NOT claim nobody else can read it: entries are encrypted under
-/// the FAMILY key, so a recovery-phrase holder can restore a backup and read them. This is an
-/// authorization boundary, not a cryptographic one — and the bug it fixed was copy that
-/// overclaimed, so overclaiming differently would be no better.
-struct JournalVisibilityCard: View {
-    let current: String
-    let onChange: (String) -> Void
-
-    private var shared: Bool { current == "family" }
-
-    var body: some View {
-        SectionCard("Who can see this") {
-            MutedText(
-                shared
-                    ? "Anyone in your family can read your entries. Only you can write them."
-                    : "Only you can open this journal in the app."
-            )
-            Button(shared ? "Make it private again" : "Share with my family") {
-                onChange(shared ? "private" : "family")
-            }
-            .buttonStyle(.bordered)
-            Text(
-                "Sharing lets them read, never write. Whoever holds this family's recovery "
-                    + "phrase can still restore a backup containing it."
-            )
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-        }
     }
 }

@@ -236,6 +236,9 @@ class ClinicalDiaryRedesignTest {
         render("journal"); compose.awaitText("Share with my family")
         member(visibility="family")
         compose.onNodeWithText("Share with my family").performScrollTo().performClick()
+        compose.awaitText(JournalShareCopy.body("Ellison household"))
+        Assert.assertFalse(api.requests.any { it.contains("journal-visibility") })
+        compose.onNodeWithText(JournalShareCopy.CONFIRM).performClick()
         compose.awaitText("Make it private again")
         compose.shows("Shared with your family · never in reports or shares")
     }

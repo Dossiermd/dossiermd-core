@@ -85,7 +85,12 @@ class JournalConflictTest {
         """[{"id":"mem-1","display_name":"Robert Ellison","is_self":true,"user_id":"user-1","journal_visibility":"$visibility"}]""")
 
     private fun savesAre(answer: () -> MockResponse) = api.onMethodResponse("$base/journal-entries", "PUT") { request ->
-        puts += Gson().fromJson(request.body.readUtf8(), JournalEntryUpsert::class.java)
+        val body = Gson().fromJson(request.body.readUtf8(), JournalEntryUpsert::class.java)
+        // The editor seals the words; read them as the author would.
+        puts += body.encrypted_text?.let {
+            assertEquals("", body.text)
+            body.copy(text = VaultCustody.decryptJournalText("user-1", body.entry_date, it)!!)
+        } ?: body
         answer()
     }
 
@@ -426,7 +431,7 @@ class JournalConflictTest {
         tmp.root.walk().single { it.name == VaultDatasets.journalDraft("mem-1", day) + ".bin" }
 
     @Test fun wordsThatCanNeverOpenAreKeptUntilDiscarded() {
-        val repo = api.signedInRepository(vault)
+        val repo = signedIn()
         repo.keepJournalDraft("user-1", FAMILY_ID, "mem-1", today.toString(), StoredJournalDraft("Lost words"))
         assertEquals(1, runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }.kept.size)
         val file = draftFile(today.toString())
@@ -526,7 +531,7 @@ class JournalConflictTest {
 
     /** Typed words stay on screen, and are kept again once the dead key and the lost words are discarded. */
     @Test fun discardingADeadKeyReachesAnOpenJournal() {
-        val repo = api.signedInRepository(vault)
+        val repo = signedIn()
         repo.keepJournalDraft("user-1", FAMILY_ID, "mem-1", today.toString(), StoredJournalDraft("Lost words"))
         runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }
         tmp.root.walk().single { it.name == "vault.key" }.writeBytes(ByteArray(3) { 1 })
@@ -538,13 +543,13 @@ class JournalConflictTest {
         holds("New words")
         tap(UnreadableDraftCopy.DISCARD)
         compose.onNodeWithText("Discard").performClick()
-        until { runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }.kept.singleOrNull()?.second?.text == "New words" }
+        until { runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }.kept.singleOrNull()?.second?.open("user-1", today.toString())?.text == "New words" }
     }
 
     /** A save that failed keeps the form: looking again for the lost words must not empty it. */
     @Test fun aFailedSaveKeepsTheDayOnScreenWhenTheKeyIsDiscarded() {
         stored = entry("Saved words", "r1")
-        val repo = api.signedInRepository(vault)
+        val repo = signedIn()
         repo.keepJournalDraft("user-1", FAMILY_ID, "mem-1", "2026-09-01", StoredJournalDraft("Lost words"))
         runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }
         tmp.root.walk().single { it.name == "vault.key" }.writeBytes(ByteArray(3) { 1 })

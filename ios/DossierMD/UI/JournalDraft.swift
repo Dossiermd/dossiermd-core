@@ -30,14 +30,21 @@ extension JournalEntryOut {
     var keyMissing: Bool { unreadable != nil && !isDamaged }
 }
 
-/// What to show in place of the words of a saved entry that can't be opened. TWIN: Android `unreadableNote`.
-func unreadableNote(_ entry: JournalEntryOut) -> String? {
+/// What to show in place of the words of a saved entry that can't be opened by `userId`. TWIN: Android `unreadableNote`.
+func unreadableNote(_ entry: JournalEntryOut, _ userId: String? = nil) -> String? {
     if entry.isDamaged { return JournalUnreadableCopy.DAMAGED }
     if entry.keyMissing { return JournalUnreadableCopy.LOCKED }
-    return entry.isLocked ? SEALED_PROSE_NOTE : nil
+    guard entry.isLocked else { return nil }
+    guard let userId, let author = entry.author_user_id, author != userId else { return SEALED_PROSE_NOTE }
+    return WORDS_NOT_SHARED_NOTE
 }
 
 let SEALED_PROSE_NOTE = "Personal diary prose is sealed with the author's journal key; only their devices can open it."
+
+/// Someone else's shared entry whose words the author's device has not shared yet. Copy twin of web
+/// and Android `WORDS_NOT_SHARED_NOTE`.
+let WORDS_NOT_SHARED_NOTE =
+    "The words of this entry aren't shared yet. They appear once the author opens the journal on the device they shared it from."
 
 // Copy byte-identical with web `JOURNAL_UNREADABLE_COPY` and Android `JournalUnreadableCopy`. `REFUSED`
 // is also the server's message in `app/api/journal.py`.

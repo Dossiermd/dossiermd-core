@@ -74,14 +74,14 @@ class ZeroKnowledgeClientTest {
     @Test fun whoseKeySealsAJournalIsOneRule() {
         val other = MemberDto(id = "mem-child", display_name = "Maya", user_id = null)
         assertEquals(userId, journalSealAuthor(me(), userId))
-        assertNull("a journal shared with the family is not sealed", journalSealAuthor(me("family"), userId))
+        assertEquals("every save stays sealed while the journal is shared", userId, journalSealAuthor(me("family"), userId))
         assertNull("someone else's journal is not sealed under my key", journalSealAuthor(other, userId))
         assertNull(journalSealAuthor(null, userId))
 
         val roster = listOf(me(), other)
         assertEquals(userId, voiceJournalSealAuthor("mem-self", roster, userId, "mem-self"))
         assertNull(voiceJournalSealAuthor("mem-child", roster, userId, "mem-self"))
-        assertNull(voiceJournalSealAuthor("mem-self", listOf(me("family"), other), userId, "mem-self"))
+        assertEquals(userId, voiceJournalSealAuthor("mem-self", listOf(me("family"), other), userId, "mem-self"))
         // A roster that has not resolved: my own row is treated as sealed, so it cannot go in plain.
         assertEquals(userId, voiceJournalSealAuthor("mem-self", emptyList(), userId, "mem-self"))
         assertNull(voiceJournalSealAuthor("mem-child", emptyList(), userId, "mem-self"))

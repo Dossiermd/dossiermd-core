@@ -1465,6 +1465,16 @@ class ApiService: @unchecked Sendable {
                           body: JournalVisibilityUpdate(journal_visibility: visibility))
     }
 
+    /// All of a person's entries, newest first, a page at a time: only UI/JournalShare.swift needs them.
+    func journalPage(_ familyId: String, memberId: String, end: String, before: String?, limit: Int) async throws -> [JournalEntryOut] {
+        try await request("GET", "families/\(p(familyId))/journal-entries",
+                          query: [("member_id", memberId), ("end", end), ("before", before), ("limit", "\(limit)")])
+    }
+
+    func saveJournalWords(_ familyId: String, memberId: String, _ body: JournalWordsUpdate) async throws -> JournalWordsOut {
+        try await request("POST", "families/\(p(familyId))/members/\(p(memberId))/journal-words", body: body)
+    }
+
     // --- lifestyle: social history + weight goal (one lazily-created row per person) ---
 
     func socialHistory(_ familyId: String, _ memberId: String) async throws -> SocialHistoryOut {

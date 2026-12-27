@@ -129,11 +129,12 @@ internal const val JOURNAL_KEY_LOCKED = com.dossiermd.security.VaultCustody.JOUR
 
 /**
  * Whose key seals this person's journal text, or null when it is not sealed: the signed-in user's
- * own journal while it is not shared with the family. ONE rule for the typed entry (below) and the
- * dictated one (`VoiceApplyRequest.sealedJournal`). TWIN: web pages/JournalPage.tsx `sealAuthorUserId`.
+ * own journal, also while it is shared with the family (only ui/JournalShare.kt sends its words
+ * readable). ONE rule for the typed entry (below) and the dictated one
+ * (`VoiceApplyRequest.sealedJournal`). TWIN: web pages/JournalPage.tsx `sealAuthorUserId`.
  */
 internal fun journalSealAuthor(member: MemberDto?, userId: String): String? =
-    if (member != null && member.user_id == userId && member.journal_visibility != "family") userId else null
+    if (isJournalAuthor(member, userId)) userId else null
 
 /**
  * Whether the signed-in user may READ this person's journal: their own (rule 2), an
@@ -422,6 +423,8 @@ fun JournalScreen(
     val dayContent = remember(dayEntry) { dayEntry?.toDraft() ?: JournalDraft() }
     val dayRevision = if (dayCapture != null) dayCapture.body.expected_updated_at else seenRevision(dayEntry)
     val sealAuthor = journalSealAuthor(activeMemberDto, session.me.id)
+    val shareContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val shareState = remember(session.me.id, fid, memberId) { JournalShareState() }
 
     // The save is the canonical keyed whole-day PUT: busy, a frozen retained attempt, error and
     // Retry in place. The offline receipt is DERIVED from the queue rather than from the moment
@@ -895,21 +898,11 @@ fun JournalScreen(
 
         if (mayShare && activeMemberDto != null) {
             JournalVisibilityCard(
-                current = activeMemberDto.journal_visibility,
-                author = isJournalAuthor(activeMemberDto, session.me.id),
-                onChange = { next ->
-                    scope.launch {
-                        runCatching {
-                            repo.api.setJournalVisibility(
-                                fid,
-                                activeMemberDto.id,
-                                JournalVisibilityUpdate(next),
-                            )
-                        }
-                            .onSuccess { refresh += 1 }
-                            .onFailure { error = friendlyWriteError(it, "Could not change who can see this.") }
-                    }
-                },
+                repo, shareContext, scope, shareState, fid, activeMemberDto,
+                unitName = session.me.units.firstOrNull { it.id == fid }?.name ?: "your family",
+                authorUserId = session.me.id.takeIf { isJournalAuthor(activeMemberDto, it) },
+                entries = syncedEntries,
+                onChanged = { refresh++ },
             )
         }
 
@@ -974,7 +967,7 @@ fun JournalScreen(
                                 tone = Tone.CLAY,
                             ) { deleteChanged = false; toDelete = e },
                         ) {
-                            JournalEntryRow(e, editable && queued == null && !e.keyMissing, { recordName(it) }, queued) { deleteChanged = false; toDelete = e }
+                            JournalEntryRow(e, editable && queued == null && !e.keyMissing, { recordName(it) }, queued, session.me.id) { deleteChanged = false; toDelete = e }
                         }
                     }
                 }
@@ -1109,6 +1102,7 @@ private fun JournalEntryRow(
     editable: Boolean,
     recordName: (String) -> String,
     queued: QueuedWrite<JournalEntryUpsert>? = null,
+    userId: String,
     onDelete: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
@@ -1134,7 +1128,7 @@ private fun JournalEntryRow(
                 TextButton(onClick = onDelete) { Text("Delete") }
             }
         }
-        val note = unreadableNote(e)
+        val note = unreadableNote(e, userId)
         if (e.text.isNotBlank()) {
             Text(e.text, style = MaterialTheme.typography.bodyMedium)
         } else if (note != null) {
@@ -1170,40 +1164,6 @@ private fun JournalEntryRow(
                     Text("#$t", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
             }
-        }
-    }
-}
-
-/**
- * Who can see this journal — shown to the AUTHOR only.
- * TWIN of web `components/JournalVisibilityCard.tsx`.
- *
- * The copy deliberately does NOT claim nobody else can read it: entries are encrypted under
- * the FAMILY key, so a recovery-phrase holder can restore a backup and read them. This is an
- * authorization boundary, not a cryptographic one — and the bug it fixed was copy that
- * overclaimed, so overclaiming differently would be no better.
- */
-@Composable
-private fun JournalVisibilityCard(current: String, author: Boolean = true, onChange: (String) -> Unit) {
-    val shared = current == "family"
-    SectionCard("Who can see this") {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        MutedText(
-            if (!author) "Caregivers with editing access can read and write until this person claims their own account."
-            else if (shared) "Anyone in your family can read your entries. Only you can write them."
-            else "Only you can open this journal in the app."
-        )
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = { onChange(if (shared) "private" else "family") }) {
-            Text(if (shared) "Make it private again" else "Share with my family")
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            "Sharing lets them read, never write. Whoever holds this family's recovery phrase " +
-                "can still restore a backup containing it.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         }
     }
 }

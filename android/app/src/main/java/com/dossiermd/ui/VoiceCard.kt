@@ -566,7 +566,7 @@ internal fun VoiceApplyRequest.needsJournalSeal(sealAuthorUserId: String?): Bool
 
 /**
  * A dictated journal note is sealed exactly as a typed one is (`JournalScreen`): for
- * [sealAuthorUserId]'s own unshared journal ([journalSealAuthor]) the text leaves as
+ * [sealAuthorUserId]'s own journal ([journalSealAuthor]) the text leaves as
  * `encrypted_text`, under the same key and authenticated data, and `journal_text` is left out. With
  * the journal key unavailable it throws [JournalKeyLockedException] and the text is never sent in
  * plain. [occurredAtIso] pins the day the server files it under to the day it was sealed for.

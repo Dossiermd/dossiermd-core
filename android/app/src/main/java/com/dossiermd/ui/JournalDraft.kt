@@ -206,16 +206,21 @@ internal val JournalEntryOut.isDamaged: Boolean get() = unreadable == "damaged"
 /** It only lacks its key here, so nothing offers to replace or delete it. */
 internal val JournalEntryOut.keyMissing: Boolean get() = unreadable != null && !isDamaged
 
-/** What to show in place of the words of a saved entry that can't be opened. */
-internal fun unreadableNote(entry: JournalEntryOut): String? = when {
+/** What to show in place of the words of a saved entry that can't be opened by [userId]. */
+internal fun unreadableNote(entry: JournalEntryOut, userId: String? = null): String? = when {
     entry.isDamaged -> JournalUnreadableCopy.DAMAGED
     entry.keyMissing -> JournalUnreadableCopy.LOCKED
-    entry.sealedHere -> SEALED_PROSE_NOTE
+    entry.sealedHere -> if (userId == null || entry.author_user_id == null || entry.author_user_id == userId) SEALED_PROSE_NOTE else WORDS_NOT_SHARED_NOTE
     else -> null
 }
 
 internal const val SEALED_PROSE_NOTE =
     "Personal diary prose is sealed with the author's journal key; only their devices can open it."
+
+/** Someone else's shared entry whose words the author's device has not shared yet. Copy twin of web
+ *  and iOS `WORDS_NOT_SHARED_NOTE`. */
+internal const val WORDS_NOT_SHARED_NOTE =
+    "The words of this entry aren't shared yet. They appear once the author opens the journal on the device they shared it from."
 
 // Copy byte-identical with web `JOURNAL_UNREADABLE_COPY` and iOS `JournalUnreadableCopy`. [REFUSED]
 // is also the server's message in `app/api/journal.py`.

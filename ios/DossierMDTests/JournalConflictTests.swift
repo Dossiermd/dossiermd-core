@@ -66,6 +66,13 @@ import XCTest
                     body: URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?
                         .first { $0.name == "end" }?.value.flatMap { server.older[$0] } ?? server.entries, gate: server.gate)
             }
+            if path.hasSuffix("/journal-visibility") {
+                return .init(status: 200, contentType: "application/json", body: #"{"member_id":"m1","journal_visibility":"family"}"#)
+            }
+            if path.hasSuffix("/journal-words") {
+                server.entries = "[]"
+                return .init(status: 200, contentType: "application/json", body: #"{"skipped_ids":[]}"#)
+            }
             if path.hasSuffix("/journal-entries/j1") {
                 guard let newer = server.deleteFinds else { server.entries = "[]"; return .init(status: 204, contentType: "application/json", body: "") }
                 server.entries = newer
@@ -92,7 +99,13 @@ import XCTest
     }
     private func puts() throws -> [JournalEntryUpsert] {
         try RepoStubURLProtocol.requests(pathSuffix: "/journal-entries", method: "PUT").map {
-            try JSONDecoder().decode(JournalEntryUpsert.self, from: XCTUnwrap($0.body))
+            var body = try JSONDecoder().decode(JournalEntryUpsert.self, from: XCTUnwrap($0.body))
+            // The editor seals the words; read them as the author would.
+            if let sealed = body.encrypted_text {
+                XCTAssertEqual(body.text, "")
+                body.text = try XCTUnwrap(VaultCustody.decryptJournalText(authorUserId: "user-1", entryDateIso: body.entry_date, encryptedTextB64: sealed))
+            }
+            return body
         }
     }
     private typealias Host = DecimalFormHost<AnyView>
@@ -444,7 +457,7 @@ import XCTest
         try await type("All done.", host)
         try await Task.sleep(nanoseconds: 900_000_000)
         let kept = await repo.journalDrafts("user-1", "family-1", "m1").kept.first
-        XCTAssertEqual(kept?.draft.text, "All done.")
+        XCTAssertEqual(kept?.draft.open("user-1", today)?.text, "All done.")
         server.entries = entry("All done.", "r1")
         try await host.activate("Save today's entry")
         try await host.waitFor { (try? self.puts().count) == 1 }
@@ -511,6 +524,25 @@ import XCTest
         editor.follow(JournalDraft(text: "restored"), "r2")
         XCTAssertFalse(editor.moved("r2"))
         XCTAssertEqual(editor.text, "restored, and more")
+    }
+
+    func testAServerThatSaysSharedNeverGetsTheWordsWithoutAYesOnThisDevice() async throws {
+        defer { JournalShareAgreement.clear() }
+        let words = try XCTUnwrap(VaultCustody.encryptJournalText(authorUserId: "user-1", entryDateIso: today, plaintext: "Mine alone."))
+        server.entries = entry("", "r1").replacingOccurrences(of: #""mood":null"#, with: #""mood":null,"author_user_id":"user-1","encrypted_text":"\#(words)""#)
+        func sent() -> Int { RepoStubURLProtocol.requests(pathSuffix: "/journal-words", method: "POST").count }
+        let host = render(inScene: true)
+        defer { host.close() }
+        try await shows(JournalShareCopy.NOT_SHARED, host)
+        try await host.settle()
+        XCTAssertEqual(sent(), 0)
+        try await host.activate(JournalShareCopy.SHARE_HERE)
+        try await host.waitFor { AlertActions.presentedAlert()?.message == JournalShareCopy.body("your family") }
+        XCTAssertEqual(sent(), 0)
+        try await host.activate(JournalShareCopy.CONFIRM)
+        try await host.waitFor { sent() == 1 }
+        let body = try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix: "/journal-words", method: "POST").first?.body)
+        XCTAssertEqual(try JSONDecoder().decode(JournalWordsUpdate.self, from: body).entries.first?.text, "Mine alone.")
     }
 
     func testAConfirmedSaveIsReconciledByAnyNewerRevision() throws {
