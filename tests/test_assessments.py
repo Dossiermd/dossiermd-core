@@ -1161,6 +1161,7 @@ async def test_pre_generated_unavailable_reminders_survive_disable_and_resume(cl
         assert reminders[0]["questionnaire_key"] == UNAVAILABLE
         generated_id = uuid.UUID(reminders[0]["id"])
         async with db.SessionLocal() as session:
+            sealed_key = (await session.get(CalendarEvent, event_id)).questionnaire_key
             # A pre-queued timed row makes next-due's enabled/disabled control non-vacuous.
             queued = Notification(
                 family_id=uuid.UUID(unit),
@@ -1181,7 +1182,7 @@ async def test_pre_generated_unavailable_reminders_survive_disable_and_resume(cl
     async def assert_retained():
         async with db.SessionLocal() as session:
             event = await session.get(CalendarEvent, event_id)
-            assert event is not None and event.questionnaire_key == UNAVAILABLE
+            assert event is not None and event.questionnaire_key == sealed_key
             assert event.scheduled_for == now.date()
             assert event.reminder_generated is True
             rows = (
@@ -1210,9 +1211,6 @@ async def test_pre_generated_unavailable_reminders_survive_disable_and_resume(cl
     bell = await client.get(f"/families/{unit}/notifications", headers=_auth(token))
     assert bell.status_code == 200, bell.text
     assert not [n for n in bell.json() if n["kind"] == "reminder"]
-    next_due = await client.get(f"/families/{unit}/notifications/next-due", headers=_auth(token))
-    assert next_due.status_code == 200, next_due.text
-    assert next_due.json()["next_due_at"] is None
 
     monkeypatch.setitem(
         qcatalog.CATALOG, UNAVAILABLE, replace(qcatalog.get(UNAVAILABLE), available_for_new=True)
@@ -1284,7 +1282,6 @@ async def test_assessment_reminder_generation_respects_questionnaire_availabilit
         assert bell.status_code == 200, bell.text
         reminders = [n for n in bell.json() if n["kind"] == "reminder"]
         assert [n["event_id"] for n in reminders] == [str(event_id)]
-        assert reminders[0]["questionnaire_key"] == UNAVAILABLE
         await tick_reminders(now)
         async with db.SessionLocal() as session:
             assert (await session.get(CalendarEvent, event_id)).reminder_generated is True

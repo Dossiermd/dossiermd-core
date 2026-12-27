@@ -4676,6 +4676,7 @@
         "app.services.password_reset_hold.hold_kind",
         "app.services.schedule.decrypt_event",
         "app.services.schedule.is_stale_handover_nudge",
+        "app.services.schedule.questionnaire_dormant",
         "app.services.supplement.decrypt_payload"
       ],
       "endpoint": "app.api.schedule.list_notifications",
