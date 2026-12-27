@@ -2650,7 +2650,7 @@ describe("TNO minimal X-Vault-Grant retry and voice journal sealing", () => {
     it("leaves as the day's WHOLE sealed prose, never as journal_text", async () => {
       await setupUnlockedFamily();
       await storeJournalKey(userId, new Uint8Array(32).fill(0x7a));
-      const before = await encryptClientJournalText(userId, day, "Written this morning.", { familyId, entryId: "entry-1" });
+      const before = await encryptClientJournalText(userId, day, "Written this morning.");
       fetchMock
         .mockResolvedValueOnce(resp(200, [{ id: "entry-1", member_id: memberId, entry_date: day, text: "", encrypted_text: before, author_user_id: userId, mood: 3, tags: [], record_ids: [] }]))
         .mockResolvedValueOnce(resp(200, { results: [], idempotent_replay: false }));
@@ -2666,7 +2666,7 @@ describe("TNO minimal X-Vault-Grant retry and voice journal sealing", () => {
       expect(JSON.stringify(sent)).not.toContain("Spoken private diary entry");
       expect(b64uDecode(sent.encrypted_text)[0]).toBe(0x04);
       // The server cannot append to sealed prose, so the whole day is sent, bound to its day.
-      expect(await decryptClientJournalText(userId, day, sent.encrypted_text, { familyId, entryId: "entry-1" }))
+      expect(await decryptClientJournalText(userId, day, sent.encrypted_text))
         .toBe("Written this morning.\n\nSpoken private diary entry");
       expect([sent.occurred_at, sent.tz, sent.mood, sent.journal_tags]).toEqual([occurredAt, "Europe/Berlin", 4, ["walk"]]);
     });
@@ -2674,7 +2674,7 @@ describe("TNO minimal X-Vault-Grant retry and voice journal sealing", () => {
     it("is refused, with nothing sent, when the day's sealed prose cannot be opened here", async () => {
       await setupUnlockedFamily();
       await storeJournalKey(userId, new Uint8Array(32).fill(0x7a));
-      const foreign = await encryptClientJournalText(userId, day, "Sealed elsewhere.", { familyId });
+      const foreign = await encryptClientJournalText(userId, day, "Sealed elsewhere.");
       await clearVaultCustody(); // the journal key is gone; the server pin still marks custody
       fetchMock.mockResolvedValueOnce(resp(200, [{ id: "entry-1", member_id: memberId, entry_date: day, text: "", encrypted_text: foreign, author_user_id: userId, mood: null, tags: [], record_ids: [] }]));
       await expect(api.applyVoiceBatch(familyId, { actions: [journalAction] }, "idem-voice-2", seal))

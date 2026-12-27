@@ -9,6 +9,7 @@ import com.dossiermd.data.TokenStore
 import com.dossiermd.security.TnoCrypto
 import com.dossiermd.security.VaultCustody
 import com.google.gson.Gson
+import com.google.gson.JsonParser
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -29,6 +30,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.File
 import java.nio.ByteBuffer
 import java.util.concurrent.CopyOnWriteArrayList
 import javax.crypto.Cipher
@@ -43,8 +45,7 @@ import javax.crypto.spec.SecretKeySpec
  * - Background health/CGM/measurement uploads marked `X-DossierMD-Background-Write: 1`
  *        NEVER attach `X-Vault-Grant` and SEND the marker (the server takes a keyless write only
  *        when it reads it). No route is keyless by its path: an unmarked batch carries keys.
- * - `0x04` journal AAD binds `entry_id` + `family_id` (`dm-journal-v3:v2:{family_id}:{entry_id}`);
- *         swapping `entry_id` or `family_id` fails decryption.
+ * - `0x04` journal text an earlier version edited opens for its own family and entry only.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = android.app.Application::class)
@@ -618,81 +619,32 @@ class GrantCustodyTest {
     }
 
     @Test
-    fun journalV4AadBindsEntryIdAndFamilyId() {
-        val vkJournal = ByteArray(32) { (it + 7).toByte() }
-        val uid = "00000000-0000-4000-8000-000000000001"
-        val fidA = "11111111-2222-4333-8444-555555555551"
-        val fidB = "11111111-2222-4333-8444-555555555552"
-        val entryA = "aaaaaaaa-0000-4000-8000-000000000001"
-        val entryB = "aaaaaaaa-0000-4000-8000-000000000002"
-        val dateIso = "2026-11-30"
-        val prose = "Private diary entry bound to entry_id"
-
-        val sealed = TnoCrypto.encryptJournalProse(
-            vkJournal = vkJournal,
-            text = prose,
-            authorUserId = uid,
-            entryDateIso = dateIso,
-            familyId = fidA,
-            entryId = entryA,
-        )
-        assertEquals(
-            prose,
+    fun anEntryAnEarlierVersionEditedStillOpensForItsOwnFamilyAndEntryOnly() {
+        val vectors = JsonParser.parseString(File("../../tests/fixtures/tno_crypto_vectors_v1.json").readText()).asJsonObject.getAsJsonObject("journal_v4")
+        val edited = vectors.getAsJsonObject("edited_before")
+        val (familyId, entryId, sealed) = listOf("family_id", "entry_id", "encrypted_text").map { edited.get(it).asString }
+        fun open(familyId: String?, entryId: String?) = runCatching {
             TnoCrypto.decryptJournalProse(
-                vkJournal = vkJournal,
-                encryptedTextB64 = sealed,
-                authorUserId = uid,
-                entryDateIso = dateIso,
-                familyId = fidA,
-                entryId = entryA,
-            ),
+                TnoCrypto.hexToBytes(vectors.get("vk_journal").asString), sealed, vectors.get("user_id").asString,
+                vectors.get("entry_date").asString, familyId = familyId, entryId = entryId,
+            )
+        }.getOrNull()
+        assertEquals(vectors.get("plaintext").asString, open(familyId, entryId))
+        assertNull(open(familyId, familyId))
+        assertNull(open(entryId, entryId))
+        assertNull(open(null, null))
+
+        // The journal reads such an entry, and one sealed for the day whatever its ids are now.
+        val uid = vectors.get("user_id").asString
+        val vk = TnoCrypto.hexToBytes(vectors.get("vk_journal").asString)
+        VaultCustody.storeJournalKey(uid, vk, context = null)
+        val entry = JournalEntryOut(
+            id = entryId, member_id = "mem-1", entry_date = vectors.get("entry_date").asString, text = "", encrypted_text = sealed,
+            author_user_id = uid, mood = 4, tags = emptyList(), record_ids = emptyList(),
         )
-
-        // Swapping entry_id MUST fail decryption
-        try {
-            TnoCrypto.decryptJournalProse(vkJournal, sealed, uid, dateIso, familyId = fidA, entryId = entryB)
-            fail("Expected decryption to fail when entry_id is swapped")
-        } catch (_: Exception) {
-            // expected
-        }
-
-        // Swapping family_id MUST fail decryption
-        try {
-            TnoCrypto.decryptJournalProse(vkJournal, sealed, uid, dateIso, familyId = fidB, entryId = entryA)
-            fail("Expected decryption to fail when family_id is swapped")
-        } catch (_: Exception) {
-            // expected
-        }
-
-        // Omitting entry_id (legacy v1 AAD) MUST fail on a v2 entry_id-bound ciphertext
-        try {
-            TnoCrypto.decryptJournalProse(vkJournal, sealed, uid, dateIso)
-            fail("Expected v1 AAD decryption to fail on v2 entry_id-bound ciphertext")
-        } catch (_: Exception) {
-            // expected
-        }
-
-        // VaultCustody.decryptJournalEntry decrypts both v2 (entry_id-bound) and legacy v1 entries
-        VaultCustody.storeJournalKey(uid, vkJournal, context = null)
-        val v2Entry = JournalEntryOut(
-            id = entryA,
-            member_id = "mem-1",
-            entry_date = dateIso,
-            text = "",
-            encrypted_text = sealed,
-            author_user_id = uid,
-            mood = 4,
-            tags = emptyList(),
-            record_ids = emptyList(),
-        )
-        assertEquals(prose, VaultCustody.decryptJournalEntry(v2Entry, familyId = fidA).text)
-        assertTrue(
-            "Swapped entry_id must remain undecrypted in decryptJournalEntry",
-            VaultCustody.decryptJournalEntry(v2Entry.copy(id = entryB), familyId = fidA).text.isEmpty(),
-        )
-
-        val legacySealed = TnoCrypto.encryptJournalProse(vkJournal, "Legacy v1 note", uid, dateIso)
-        val v1Entry = v2Entry.copy(encrypted_text = legacySealed)
-        assertEquals("Legacy v1 note", VaultCustody.decryptJournalEntry(v1Entry, familyId = fidA).text)
+        assertEquals(vectors.get("plaintext").asString, VaultCustody.decryptJournalEntry(entry, familyId = familyId).text)
+        assertEquals("", VaultCustody.decryptJournalEntry(entry.copy(id = familyId), familyId = familyId).text)
+        val moved = entry.copy(id = familyId, encrypted_text = TnoCrypto.encryptJournalProse(vk, "Moved.", uid, entry.entry_date))
+        assertEquals("Moved.", VaultCustody.decryptJournalEntry(moved, familyId = entryId).text)
     }
 }

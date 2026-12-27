@@ -137,6 +137,27 @@ async def test_claimed_journal_prose_stays_client_only_0x04_and_survives_archive
     assert out["mood"] == 4
     assert out["tags"] == ["therapy", "good sleep"]
 
+    # The author edits the entry. The new text is sealed for the author and day again, as the apps do.
+    secret_prose += " Slept better."
+    enc_prose = encrypt_journal_prose(
+        vk_journal, secret_prose, author_user_id=uid, entry_date_iso=today_iso
+    )
+    r_edit = await client.put(
+        put_path,
+        headers=_grant_headers(token, "PUT", put_path, _bundle(reg)),
+        json={
+            "member_id": str(self_member_id),
+            "entry_date": today_iso,
+            "text": "",
+            "encrypted_text": enc_prose,
+            "mood": 4,
+            "tags": ["therapy", "good sleep"],
+            "expected_updated_at": out["updated_at"],
+        },
+    )
+    assert r_edit.status_code == 200, r_edit.text
+    assert r_edit.json()["id"] == out["id"]
+
     # 2. Verify SQL row: Envelope v2.1 SLOT_PRIVATE (0x02), zero plaintext prose even after server decrypt!
     async with _appdb.SessionLocal() as s1:
         je = await s1.scalar(
