@@ -182,45 +182,6 @@ class CreateKeyRetryTest {
         assertEquals(0, posts("$base/relationships"))
     }
 
-    @Test fun anOnboardingPersonRetriedAfterALostResponseResendsItsKey() {
-        val repo = losingFirstResponseTo("$base/members")
-        api.onMethod("$base/members", "POST", """{"id":"mem-9","display_name":"Iris"}""", statusCode = 201)
-        val vm = testViewModel(repo)
-        val session = testSession(onboarding = emptyMap()).let { it.copy(me = it.me.copy(disclaimer_acknowledged_at = "2026-09-08T08:00:00Z")) }
-        val self = MemberDto("mem-1", "Robert Ellison", is_self = true)
-        compose.renderScreen { GettingStartedCard(vm, session, true, listOf(self), emptyList(), emptyList(), emptyList()) }
-        compose.onNodeWithText("Skip step").performClick()
-        compose.awaitText("Their name")
-        compose.onNodeWithText("Their name").performTextInput("Iris")
-        compose.onNodeWithText("Mother").performScrollTo().performClick()
-        compose.onNodeWithText("Save").performScrollTo().performClick()
-        compose.awaitText(KEYED_WRITE_UNKNOWN)
-        compose.retryUnknownWrite()
-        compose.awaitText("Record a condition, medication or allergy")
-
-        assertOneKeyAcross("$base/members")
-        assertEquals(0, posts("$base/relationships"))
-    }
-
-    @Test fun anOnboardingRecordRetriedAfterALostResponseResendsItsKey() {
-        val repo = lostRecords()
-        api.onMethod("$base/records", "POST", condition, statusCode = 201)
-        val vm = testViewModel(repo)
-        val session = testSession(onboarding = emptyMap()).let { it.copy(me = it.me.copy(disclaimer_acknowledged_at = "2026-09-08T08:00:00Z")) }
-        val self = MemberDto("mem-1", "Robert Ellison", is_self = true)
-        compose.renderScreen { GettingStartedCard(vm, session, true, listOf(self), emptyList(), emptyList(), emptyList()) }
-        compose.onNodeWithText("Skip step").performClick()
-        compose.awaitText("Their name")
-        compose.onNodeWithText("Skip step").performClick()
-        compose.awaitText("What is it? (e.g. Asthma)")
-        compose.onNodeWithText("What is it? (e.g. Asthma)").performTextInput("Asthma")
-        compose.onNodeWithText("Save").performScrollTo().performClick()
-        compose.awaitText(KEYED_WRITE_UNKNOWN)
-        compose.retryUnknownWrite()
-        compose.awaitText("Log a measurement")
-        assertOneKeyAcross("$base/records")
-    }
-
     private fun openPerson(repo: DossierMDRepository) {
         val vm = testViewModel(repo)
         compose.renderScreen { PersonScreen(vm, testSession(), "mem-1", {}, showHouseholdRail = false) }
@@ -552,7 +513,7 @@ class CreateKeyRetryTest {
         var dismissed = 0
         val repo = api.repository()
         compose.renderScreen { VoiceAssistant(repo, testSession(), { dismissed++ }, initialMemberId = "mem-2") }
-        compose.awaitText("Recording for Robert")
+        compose.awaitText("New entry for Robert")
         compose.onNodeWithText("Type instead").performClick()
         compose.onNodeWithText("Type what to log").performScrollTo().performTextInput("blood pressure 138 over 86")
         compose.onNodeWithText("Parse").performClick()

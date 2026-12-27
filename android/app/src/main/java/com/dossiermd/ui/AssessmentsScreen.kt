@@ -277,7 +277,7 @@ private fun ScopedAssessmentsScreen(
         if (loadedHistory.isEmpty()) {
             BlurredPreview(
                 title = "No assessments yet",
-                description = "Take a standardized questionnaire — your scores and trends appear like the preview behind this.",
+                description = "Take a standardised questionnaire — your scores and trends appear like the preview behind this.",
                 sample = SampleKind.LIST,
             )
         } else {

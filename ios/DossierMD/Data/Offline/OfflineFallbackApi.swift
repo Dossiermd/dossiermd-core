@@ -663,14 +663,8 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         return saved
     }
 
-    override func updateMember(_ familyId: String, _ memberId: String, _ body: FamilyMemberCreate) async throws -> MemberDto {
-        let saved = try await super.updateMember(familyId, memberId, body)
-        retireSummaries(familyId)
-        return saved
-    }
-
-    override func updateMemberSleepTarget(_ familyId: String, _ memberId: String, bodyJson: String) async throws -> MemberDto {
-        let saved = try await super.updateMemberSleepTarget(familyId, memberId, bodyJson: bodyJson)
+    override func updateMemberAbout(_ familyId: String, _ memberId: String, _ body: MemberAboutUpdate) async throws -> MemberDto {
+        let saved = try await super.updateMemberAbout(familyId, memberId, body)
         retireSummaries(familyId)
         return saved
     }

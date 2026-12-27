@@ -3,12 +3,13 @@ package com.dossiermd.ui
 import com.dossiermd.data.SleepEntryOut
 import com.dossiermd.ui.design.RowTrail
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
-/** Regression tests for pure UI/UX logic fixed from android/docs/ANDROID_VISUAL_AUDIT.md. */
+/** Regression tests for the pure logic behind the visual audit fixes. */
 class VisualAuditFixesTest {
 
     @Test fun pregnancySizeArticleUsesAnBeforeVowelsAndABeforeConsonants() {
@@ -18,10 +19,8 @@ class VisualAuditFixesTest {
         assertEquals("an", pregnancySizeArticle("eggplant"))
         assertEquals("a", pregnancySizeArticle("blueberry"))
         assertEquals("a", pregnancySizeArticle("small pumpkin"))
-        for (info in WEEKS) {
-            val expected = if (info.size.first().lowercaseChar() in setOf('a', 'e', 'i', 'o', 'u')) "an" else "a"
-            assertEquals("week ${info.week} (${info.size})", expected, pregnancySizeArticle(info.size))
-        }
+        val an = WEEKS.map { it.size }.filter { pregnancySizeArticle(it) == "an" }
+        assertEquals(listOf("apple", "avocado", "ear of corn", "eggplant"), an)
     }
 
     @Test fun quickLogIconsDistinguishWeightReadingMedicationDoseAndSupplement() {
@@ -34,6 +33,9 @@ class VisualAuditFixesTest {
         assertNotEquals(medication, dose)
         assertNotEquals(medication, supplement)
         assertNotEquals(dose, supplement)
+        // A glyph of their own, never one that already means another page (the flask is Lab results).
+        val pages = navGroups.flatMap { it.dests }.map { it.icon.name }
+        for (own in listOf(weight, dose, supplement)) assertFalse(own.name, own.name in pages)
     }
 
     @Test fun untimedSleepTileDoesNotRepeatAsleepTimeNotRecorded() {

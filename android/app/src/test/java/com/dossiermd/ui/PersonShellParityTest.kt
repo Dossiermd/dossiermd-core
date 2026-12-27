@@ -407,7 +407,7 @@ class PersonShellParityTest {
         awaitDeliveredRange()
         compose.capture("person-shell-two-actions-landscape")
         compose.onNodeWithText("Speak an entry").performClick()
-        compose.awaitText("Recording for Maya")
+        compose.awaitText("New entry for Maya")
         compose.onNodeWithText("Type instead").assertExists()
         Assert.assertEquals("mem-2", ActivePerson.memberId)
         assertReadAudit()

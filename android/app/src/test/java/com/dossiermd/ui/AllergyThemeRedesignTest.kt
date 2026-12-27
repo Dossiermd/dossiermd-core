@@ -46,7 +46,7 @@ class AllergyThemeRedesignTest {
         // At phone width the detail is a pushed pane of labelled rows,
         // not a read-only AlertDialog whose only action was "Close". The treatment is labelled
         // rather than printed as a bare sentence, and the way back is the header chevron.
-        compose.awaitText("WHAT TO DO")
+        compose.awaitText("What to do")
         compose.onNodeWithText("Carry prescribed medication").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Lactose").performScrollTo().assertIsDisplayed()

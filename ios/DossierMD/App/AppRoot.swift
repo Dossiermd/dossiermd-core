@@ -9,6 +9,7 @@ struct AppRoot: View {
     @State private var unreachableSignOut = false
     @ObservedObject private var clientUpgrade = ClientUpgradeState.shared
     @ObservedObject private var pendingReset = PendingReset.shared
+    @ObservedObject private var welcome = WelcomeWizard.shared
     @Environment(\.scenePhase) private var scenePhase
 
     /// Signed out: there is no offline copy to view, so the blocking screen comes back.
@@ -22,11 +23,16 @@ struct AppRoot: View {
         return !vm.locked || vm.keepsShellBehindLock
     }
 
-    /// The sign-in cover, or a reset link opened over the app, is on screen. Over a locked app the
+    private var showsSetup: Bool {
+        guard case .LoggedIn(let session) = vm.auth, !vm.locked else { return false }
+        return welcome.isOpen(session.me)
+    }
+
+    /// The sign-in cover, first-run setup or a reset link opened over the app is on screen. Over a locked app the
     /// lock window shows the link instead (App/AppLockCover.swift).
     private var showsCover: Bool {
         !vm.lockedOverShell && !clientUpgrade.blocksApp && !(clientUpgrade.required && signedOut)
-            && (signedOut || pendingReset.link != nil)
+            && (signedOut || showsSetup || pendingReset.link != nil)
     }
 
     var body: some View {
@@ -59,7 +65,13 @@ struct AppRoot: View {
                     case .LoggedOut:
                         if vm.signupOpen { SignUpScreen() } else { LoginScreen() }
                     case .LoggedIn(let session):
-                        MainShell(session: session)
+                        Group {
+                            if welcome.isOpen(session.me) {
+                                WelcomeSetup(vm: vm, session: session)
+                            } else {
+                                MainShell(session: session)
+                            }
+                        }
                             // One-time "informational only, not medical advice" gate, over
                             // everything until acknowledged (recorded server-side, so it
                             // never reappears). App Store guideline 1.4.1 posture.
@@ -99,7 +111,7 @@ struct AppRoot: View {
             Text(MainViewModel.serverKeyPromptMessage(origin: pending.origin, fingerprint: pending.fingerprint,
                                                       reason: pending.reason))
         }
-        // The signed-out cover is dark in both themes: the status bar, keyboard and alerts follow it.
+        // The cover is dark in both themes: the status bar, keyboard and alerts follow it.
         .dossierMDTheme(mode: showsCover ? .DARK : vm.themeMode, accent: vm.accent, highContrast: vm.highContrast)
     }
 }

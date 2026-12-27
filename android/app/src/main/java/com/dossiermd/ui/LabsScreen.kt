@@ -180,6 +180,9 @@ fun LabsScreen(
     }
     val scope = rememberCoroutineScope()
     var addOpen by remember { mutableStateOf(false) }
+    ConsumeQuickAdd("lab") { resolve ->
+        if (editable) { addOpen = true; resolve(QuickAddResolution.Opened) } else resolve(QuickAddResolution.Declined)
+    }
     var editPanel by remember { mutableStateOf<LabPanelOut?>(null) }
     var confirmDelete by remember { mutableStateOf<LabPanelOut?>(null) }
     var selectedPanelId by rememberSaveable(repo, session.me.id, fid, memberId, editable, authorizationRetry) {
@@ -1001,12 +1004,6 @@ data class SeedRange(val low: Double?, val high: Double?, val source: String?)
 fun seedRange(printedLow: Double?, printedHigh: Double?, catalogLow: Double?, catalogHigh: Double?): SeedRange =
     if (printedLow != null || printedHigh != null) SeedRange(printedLow, printedHigh, "report")
     else SeedRange(catalogLow, catalogHigh, seedRefSource(null, null, catalogLow, catalogHigh))
-
-/** Onboarding's line under the value: the suggested range it will save. */
-fun onboardingRangeNote(band: String, unit: String?): String {
-    val shown = unit?.takeIf { it.isNotEmpty() }?.let { " $it" } ?: ""
-    return "Suggested range $band$shown. Saving accepts it; you can change it later in Labs."
-}
 
 /** A derived flag as the preview chip shows it (web FLAG_LABEL). */
 internal fun flagLabel(flag: String): String = when (flag) {

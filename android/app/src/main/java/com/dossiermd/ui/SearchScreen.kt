@@ -20,6 +20,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -342,7 +343,7 @@ private fun SearchContent(
                     if (q.isNotEmpty()) {
                         TextButton(
                             onClick = { navigationOpen = !navigationOpen },
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                            contentPadding = PaddingValues(0.dp),
                         ) {
                             Text(if (navigationOpen) "Hide navigation and actions" else "Navigation and actions")
                         }

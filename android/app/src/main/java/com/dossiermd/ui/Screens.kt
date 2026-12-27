@@ -33,10 +33,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -48,7 +48,6 @@ import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -72,7 +71,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -133,10 +131,12 @@ import com.dossiermd.ui.design.ListReadLoading
 import com.dossiermd.ui.design.ListReadSkeletonSection
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.WriteError
+import com.dossiermd.ui.theme.ControlShape
 import com.dossiermd.ui.theme.Motion
 import com.dossiermd.ui.theme.ThemeMode
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.successColor
+import com.dossiermd.ui.theme.toneTint
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -832,7 +832,8 @@ internal fun DataBackgroundSettings(vm: MainViewModel) {
 /**
  * Security — the one home for account protection: password, two-factor, app lock and the
  * encryption-key explainer (parity with the web Security page). Reached from the drawer's
- * System group and from a pointer in Settings. Android has no passkeys yet (tracked as an issue).
+ * System group and from a pointer in Settings. Passkeys and the authenticator app are set up on
+ * [SignInProtectionScreen].
  */
 @Composable
 fun SecurityScreen(
@@ -841,6 +842,7 @@ fun SecurityScreen(
     onOpenData: () -> Unit = {},
     onOpenHelp: () -> Unit = {},
     onOpenDevices: () -> Unit = {},
+    onOpenProtection: () -> Unit = {},
 ) {
     val repo = vm.repo
     val retries = rememberAuthRetryState(session.me.id)
@@ -887,6 +889,7 @@ fun SecurityScreen(
         if (session.me.reset_hold_kind != null || session.me.reset_hold_release_at != null) {
             ResetHoldBanner(vm, session.me.reset_hold_release_at, kind = session.me.reset_hold_kind)
         }
+        SignInProtectionCard(repo, offline, onOpenProtection)
         SectionCard("Email address") {
             MutedText(
                 "The email you sign in with — currently ${session.me.email}. Changing it signs you " +
@@ -971,7 +974,6 @@ fun SecurityScreen(
             }
         }
         SectionCard("App lock") { BiometricLockSettings(vm) }
-        SectionCard("Two-factor authentication") { TwoFactorSettings(repo) }
         // One devices surface, not two: the redesigned standalone screen owns the list, the
         // detail and revoking (Dest.Devices). This is the way in.
         SectionCard("Devices") {
@@ -1341,9 +1343,7 @@ fun DataExportScreen(vm: MainViewModel, session: Session, onFamilyErased: () -> 
         MembersRefresh.bump()
         vm.reloadSession()
     }
-    ScreenColumn("Your data", eyebrow = "More · Data") {
-        if (canEdit(session)) TextButton(onClick = onOpenImport) { Text("Import data") }
-        TextButton(onClick = onOpenIntegrations) { Text("Integrations") }
+    ScreenColumn("Your data", eyebrow = "More · Data", intro = "Yours to take whenever you want it.") {
         // Download stays available to viewers; importing writes into the unit (and is off by
         // default at launch — DM_ARCHIVE_IMPORT_ENABLED, surfaced on usage).
         DataPortabilityCard(
@@ -1354,22 +1354,23 @@ fun DataExportScreen(vm: MainViewModel, session: Session, onFamilyErased: () -> 
             onImported = {},
             onClaimed = onClaimed,
             recentAuth = recentAuth,
+            onOpenSupport = onOpenSupport.takeIf { session.flag("support") },
+            onOpenImport = onOpenImport,
+            onOpenIntegrations = onOpenIntegrations,
         )
-        SectionCard("Recovery") {
-            MutedText(DataPortabilityCopy.restoreRecovery)
-            MutedText(DataPortabilityCopy.supportWarning)
-            if (session.flag("support")) onOpenSupport?.let { TextButton(onClick = it) { Text("Contact support") } }
-        }
-        var advancedOpen by remember { mutableStateOf(false) }
-        ExpandSection(DataPortabilityCopy.advancedTitle, open = advancedOpen, onOpenChange = { advancedOpen = it }) {
-            MutedText(DataPortabilityCopy.advancedIntro)
-            MutedText(DataPortabilityCopy.json)
-            MutedText(DataPortabilityCopy.fhir)
-            MutedText(DataPortabilityCopy.fhirLimit)
-        }
         // Very large families: prepare the archive/backup on the worker, download when ready.
         SectionCard("Large families") {
             BackgroundExports(vm.repo, session.activeFamilyId, canEdit(session), onClaimed = onClaimed, recentAuth = recentAuth)
+        }
+        SectionCard {
+            ExpandSection(DataPortabilityCopy.advancedTitle, alignStart = true) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MutedText(DataPortabilityCopy.advancedIntro)
+                    MutedText(DataPortabilityCopy.json)
+                    MutedText(DataPortabilityCopy.fhir)
+                    MutedText(DataPortabilityCopy.fhirLimit)
+                }
+            }
         }
         // Gate the delete action, keeping accepted status mounted if adoption changes the role.
         DeleteFamilyCard(
@@ -1429,6 +1430,9 @@ private fun DataPortabilityCard(
     onImported: () -> Unit,
     onClaimed: () -> Unit,
     recentAuth: RecentAuthState? = null,
+    onOpenSupport: (() -> Unit)?,
+    onOpenImport: () -> Unit,
+    onOpenIntegrations: () -> Unit,
 ) {
     val auth = recentAuth ?: rememberRecentAuth(repo, familyId)
     val archiveFocus = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -1436,15 +1440,25 @@ private fun DataPortabilityCard(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
+    // One line per card, so each result shows under the button that made it.
+    var archiveMessage by remember { mutableStateOf<String?>(null) }
+    var backupMessage by remember { mutableStateOf<String?>(null) }
+    var importMessage by remember { mutableStateOf<String?>(null) }
+    var unlockMessage by remember { mutableStateOf<String?>(null) }
+    var archiveReady by rememberReadyExport("archive:$familyId")
+    var backupReady by rememberReadyExport("backup:$familyId")
     // Gate the export: the archive is the DECRYPTED health data of EVERYONE in this family
     // (including relatives) leaving the encryption boundary. Asked again after a lock, which clears
     // the passphrase: a protected export must not turn into a plain one.
     var exportAck by rememberUntilLock { false }
-    // Optional archive passphrase (Argon2id + AES-256-GCM outer wrapper). Blank = plain ZIP.
+    // Optional archive passphrase (Argon2id + AES-256-GCM outer wrapper). Off = plain ZIP; on with
+    // nothing typed downloads nothing, so a protected export never turns into a plain one.
+    var protect by rememberUntilLock { false }
     var exportPassphrase by rememberUntilLock { "" }
+    var unlockOpen by remember { mutableStateOf(false) }
     var importPassphrase by rememberUntilLock { "" }
     val passTooShort = archivePassphraseTooShort(exportPassphrase)
+    val canDownload = !busy && archiveReady?.saving != true && exportAck && (!protect || (exportPassphrase.isNotEmpty() && !passTooShort))
     // The picked archive's bytes, kept so "Import anyway" can retry the SAME file with
     // force=true once the duplicate-import prompt is confirmed.
     var pendingBytes by remember { mutableStateOf<ByteArray?>(null) }
@@ -1454,7 +1468,8 @@ private fun DataPortabilityCard(
     // "Sync only on Wi-Fi" (Data & background settings). An archive/backup is built on the
     // server, so its size isn't knowable before the download — it always asks when it applies.
     var wifiOnly by remember { mutableStateOf(false) }
-    var mobileConfirm by remember { mutableStateOf<PendingTransfer?>(null) }
+    // The question goes at a lock with the passphrase and the acknowledgement it was asked with.
+    var mobileConfirm by rememberUntilLock<PendingTransfer?> { null }
     LaunchedEffect(Unit) { wifiOnly = repo.tokens.bgWifiOnly() }
 
     /** Ask before spending mobile data on a big transfer, then run [run] unchanged. */
@@ -1468,7 +1483,7 @@ private fun DataPortabilityCard(
 
     suspend fun runImport(bytes: ByteArray, force: Boolean) {
         busy = true
-        message = "Importing…"
+        importMessage = "Importing…"
         val r = runCatching {
             val part = okhttp3.MultipartBody.Part.createFormData(
                 "file",
@@ -1481,7 +1496,7 @@ private fun DataPortabilityCard(
         r.onSuccess { c ->
             pendingBytes = null
             onImported()
-            message = "Imported ${c.counts["members"] ?: 0} people, ${c.counts["records"] ?: 0} " +
+            importMessage = "Imported ${c.counts["members"] ?: 0} people, ${c.counts["records"] ?: 0} " +
                 "records, ${c.counts["measurements"] ?: 0} measurements, " +
                 "${c.counts["documents"] ?: 0} documents." +
                 importLeftOut(c.counts)?.let { " $it" }.orEmpty()
@@ -1500,7 +1515,7 @@ private fun DataPortabilityCard(
                 // through to the raw HTTP error instead of the friendly line. Match on the
                 // response detail the same way.
                 val detail = http?.let { httpDetail(it) } ?: e.message ?: ""
-                message = when {
+                importMessage = when {
                     "archive_passphrase_required" in detail ->
                         "This archive is passphrase-protected — enter its passphrase and import again."
                     "archive_passphrase_incorrect" in detail -> "That passphrase didn't match the archive."
@@ -1517,7 +1532,7 @@ private fun DataPortabilityCard(
         afterUnlock { uri ->
         if (uri == null) return@afterUnlock
         busy = true
-        message = "Importing…"
+        importMessage = "Importing…"
         scope.launch {
             // `openInputStream` throws for a cloud-provider entry whose fetch fails, a file moved
             // since the picker listed it, or a revoked grant — and a `rememberCoroutineScope`
@@ -1533,7 +1548,7 @@ private fun DataPortabilityCard(
                 throw cancelled
             } catch (_: Exception) {
                 busy = false
-                message = "Couldn't read that file. It may have moved or the app may have lost " +
+                importMessage = "Couldn't read that file. It may have moved or the app may have lost " +
                     "permission to open it. Nothing was imported — pick it again."
                 return@launch
             }
@@ -1542,7 +1557,7 @@ private fun DataPortabilityCard(
             if (shouldConfirmLargeTransfer(size, wifiOnly, isMetered(context))) {
                 // Reading the file off the device cost nothing — the upload is what spends data.
                 busy = false
-                message = null
+                importMessage = null
                 mobileConfirm = PendingTransfer(size, "upload") {
                     scope.launch { runImport(bytes, force = false) }
                 }
@@ -1553,66 +1568,164 @@ private fun DataPortabilityCard(
     })
 
     SectionCard("Portable archive") {
-        MutedText(
-            "A browsable copy you own — structured data, raw files, photos, and a " +
-                "built-in offline viewer: open it in any browser to see the included record, " +
-                "charts and history with no internet. For backup, GDPR " +
-                "portability, and longevity. " +
-                "Archive contents depend on your current access. Health-history questionnaires and private journals are included only when you can access them.",
-        )
-        ToggleRow(
-            "I understand this exports everyone's decrypted health data, including relatives, " +
-                "leaving the app's encryption — and I'll store it securely.",
-            exportAck,
-        ) { exportAck = it }
-        OutlinedTextField(
-            value = exportPassphrase,
-            onValueChange = { exportPassphrase = it },
-            label = { Text("Protect with a passphrase (optional)") },
-            supportingText = {
-                Text(
-                    if (passTooShort) "At least 8 characters." else
-                        DataPortabilityCopy.passphrase,
-                )
-            },
-            isError = passTooShort,
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedButton(
-            enabled = !busy && exportAck && !passTooShort,
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(DataPortabilityCopy.archiveTitle, style = MaterialTheme.typography.titleMedium)
+            MutedText(DataPortabilityCopy.archiveIntro)
+        }
+        ExpandSection(DataPortabilityCopy.includedTitle, alignStart = true) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MutedText(DataPortabilityCopy.includedViewer)
+                MutedText(DataPortabilityCopy.includedData)
+                MutedText(DataPortabilityCopy.includedFiles)
+                MutedText(DataPortabilityCopy.includedAccess)
+            }
+        }
+        ToggleRow("Protect with a passphrase", protect, enabled = !busy) { on ->
+            protect = on
+            unlockOpen = on
+            // Agreeing to keep a protected file safe is not agreeing to a readable one.
+            if (!on) {
+                exportPassphrase = ""
+                exportAck = false
+            }
+        }
+        if (protect) {
+            // Shown as typed: a mistyped passphrase could never be recovered.
+            OutlinedTextField(
+                value = exportPassphrase,
+                onValueChange = {
+                    exportPassphrase = it
+                    // The finished file opens with the old passphrase only.
+                    if (archiveReady?.saving != true) archiveReady = null
+                },
+                enabled = !busy,
+                keyboardOptions = PassphraseKeyboard,
+                label = { Text("Archive passphrase") },
+                supportingText = {
+                    Text(if (passTooShort) "At least 8 characters." else DataPortabilityCopy.passphrase)
+                },
+                isError = passTooShort,
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        ExportConsent(protect, exportAck) { exportAck = it }
+        Button(
+            enabled = canDownload,
             onClick = {
-                val capturedPassphrase = exportPassphrase.ifEmpty { null }
+                val capturedPassphrase = if (protect) exportPassphrase else null
                 val exportFileId = java.util.UUID.randomUUID().toString()
                 confirmOrRun(null, "download") {
                     busy = true
-                    message = "Building archive…"
+                    archiveMessage = "Building archive…"
                     scope.launch {
                         val r = runCatching {
                             auth.run(RecentAuthAction.Archive(familyId, capturedPassphrase), archiveFocus) { token, captured, valid ->
                                 val action = captured as RecentAuthAction.Archive
-                                downloadZip(context, exportFileId, if (action.passphrase != null) GeneratedFileFormat.ENC else GeneratedFileFormat.ZIP, "Save or share archive", repo.tokens, valid) {
+                                val format = if (action.passphrase != null) GeneratedFileFormat.ENC else GeneratedFileFormat.ZIP
+                                val file = downloadZip(context, exportFileId, format, repo.tokens, valid) {
                                     repo.api.downloadArchive(action.familyId, action.passphrase?.let(::archivePassphraseHeader), token, action.memberIds)
                                 }
+                                ReadyExport(file, format, DataPortabilityCopy.archiveReady(action.passphrase != null))
                             }
                         }
                         busy = false
-                        message = r.fold(
-                            onSuccess = { DataPortabilityCopy.archiveReady(capturedPassphrase != null) },
+                        r.onSuccess { archiveReady = it }
+                        archiveMessage = r.exceptionOrNull()?.let {
                             // Carry through the friendly rate-limit message; else a generic one.
-                            onFailure = { if (it is RecentAuthCancelled) RECENT_AUTH_ACTION_CANCELLED else it.message?.takeIf { m -> m.startsWith("You can export") || m == RECENT_AUTH_UNAVAILABLE } ?: friendlyWriteError(it, "Could not build the archive.") },
-                        )
+                            if (it is RecentAuthCancelled) RECENT_AUTH_ACTION_CANCELLED else it.message?.takeIf { m -> m.startsWith("You can export") || m == RECENT_AUTH_UNAVAILABLE } ?: friendlyWriteError(it, "Could not build the archive.")
+                        }
                     }
                 }
             },
-            modifier = Modifier.fillMaxWidth().recentAuthTrigger(auth, archiveFocus, !busy && exportAck && !passTooShort),
+            modifier = Modifier.fillMaxWidth().recentAuthTrigger(auth, archiveFocus, canDownload),
         ) { Text(DataPortabilityCopy.archiveAction) }
-        // Import writes into the unit — download stays available to viewers. Off by default at
-        // launch (DM_ARCHIVE_IMPORT_ENABLED); shown only when the instance enables it.
-        if (editable && archiveImportEnabled) {
+        when {
+            busy -> Unit
+            !exportAck -> MutedText("Tick the box above to download.")
+            protect && exportPassphrase.isEmpty() -> MutedText("Enter a passphrase above to download.")
+        }
+        archiveMessage?.let { ExportStatus(it) }
+        archiveReady?.takeIf { it.offered(protect) }?.let { ReadyExportActions(it, "Share archive", enabled = !busy) }
+        ExpandSection(DataPortabilityCopy.unlockTitle, open = unlockOpen, onOpenChange = { unlockOpen = it }, alignStart = true) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MutedText(DataPortabilityCopy.offline)
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            unlockMessage = try {
+                                shareUnlockPage(context)
+                                null
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                "Could not save the unlock page."
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(DataPortabilityCopy.unlockAction) }
+                unlockMessage?.let { ExportStatus(it) }
+            }
+        }
+    }
+
+    val canBackUp = !busy && backupReady?.saving != true
+    SectionCard("Encrypted backup") {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(DataPortabilityCopy.backupTitle, style = MaterialTheme.typography.titleMedium)
+            MutedText(DataPortabilityCopy.recovery)
+        }
+        OutlinedButton(
+            enabled = canBackUp,
+            onClick = {
+                confirmOrRun(null, "download") {
+                    busy = true
+                    backupMessage = "Building backup…"
+                    val backupFileId = java.util.UUID.randomUUID().toString()
+                    scope.launch {
+                        val r = runCatching {
+                            auth.run(RecentAuthAction.Backup(familyId), backupFocus) { token, captured, valid ->
+                                val file = downloadZip(context, backupFileId, GeneratedFileFormat.ZIP, repo.tokens, valid) {
+                                    repo.api.downloadBackup(captured.familyId, token)
+                                }
+                                ReadyExport(file, GeneratedFileFormat.ZIP, "Encrypted backup ready — choose where to save it.")
+                            }
+                        }
+                        busy = false
+                        r.onSuccess { backupReady = it }
+                        backupMessage = r.exceptionOrNull()?.let {
+                            if (it is RecentAuthCancelled) RECENT_AUTH_ACTION_CANCELLED else it.message?.takeIf { m -> m.startsWith("You can export") || m == RECENT_AUTH_UNAVAILABLE } ?: "Could not build the backup."
+                        }
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth().recentAuthTrigger(auth, backupFocus, canBackUp),
+        ) { Text(DataPortabilityCopy.backupAction) }
+        backupMessage?.let { ExportStatus(it) }
+        backupReady?.let { ReadyExportActions(it, "Share backup", enabled = !busy) }
+        ExpandSection(DataPortabilityCopy.restoreTitle, alignStart = true) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MutedText(DataPortabilityCopy.restoreRecovery)
+                MutedText(DataPortabilityCopy.supportWarning)
+                onOpenSupport?.let { OutlinedButton(onClick = it, modifier = Modifier.fillMaxWidth()) { Text("Contact support") } }
+            }
+        }
+    }
+
+    IndexGroupCard("Bring data in") {
+        if (editable) HubRow("Import data", "Files and exports from other apps", onClick = onOpenImport)
+        HubRow("Integrations", "Connected apps and devices", onClick = onOpenIntegrations)
+    }
+
+    // Import writes into the unit — download stays available to viewers. Off by default at
+    // launch (DM_ARCHIVE_IMPORT_ENABLED); shown only when the instance enables it.
+    if (editable && archiveImportEnabled) {
+        SectionCard("Import an archive") {
             OutlinedTextField(
                 value = importPassphrase,
                 onValueChange = { importPassphrase = it },
+                keyboardOptions = PassphraseKeyboard,
                 label = { Text("Archive passphrase (only if protected)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -1622,55 +1735,8 @@ private fun DataPortabilityCard(
                 onClick = { importPicker.launch("*/*") },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Import archive (.zip or .enc)") }
+            importMessage?.let { ExportStatus(it) }
         }
-        message?.let { MutedText(it) }
-    }
-
-    MutedText(DataPortabilityCopy.offline)
-    OutlinedButton(
-        onClick = {
-            scope.launch {
-                message = try {
-                    shareUnlockPage(context)
-                    null
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    "Could not save the unlock page."
-                }
-            }
-        },
-        modifier = Modifier.fillMaxWidth(),
-    ) { Text(DataPortabilityCopy.unlockAction) }
-    SectionCard("Encrypted backup") {
-        MutedText(
-            DataPortabilityCopy.recovery,
-        )
-        OutlinedButton(
-            enabled = !busy,
-            onClick = {
-                confirmOrRun(null, "download") {
-                    busy = true
-                    message = "Building backup…"
-                    val backupFileId = java.util.UUID.randomUUID().toString()
-                    scope.launch {
-                        val r = runCatching {
-                            auth.run(RecentAuthAction.Backup(familyId), backupFocus) { token, captured, valid ->
-                                downloadZip(context, backupFileId, GeneratedFileFormat.ZIP, "Save or share backup", repo.tokens, valid) {
-                                    repo.api.downloadBackup(captured.familyId, token)
-                                }
-                            }
-                        }
-                        busy = false
-                        message = r.fold(
-                            onSuccess = { "Encrypted backup ready — choose where to save it." },
-                            onFailure = { if (it is RecentAuthCancelled) RECENT_AUTH_ACTION_CANCELLED else it.message?.takeIf { m -> m.startsWith("You can export") || m == RECENT_AUTH_UNAVAILABLE } ?: "Could not build the backup." },
-                        )
-                    }
-                }
-            },
-            modifier = Modifier.fillMaxWidth().recentAuthTrigger(auth, backupFocus, !busy),
-        ) { Text(DataPortabilityCopy.backupAction) }
     }
 
     if (duplicateImportOpen) {
@@ -1711,17 +1777,45 @@ private fun DataPortabilityCard(
     }
 }
 
-/** Fetch a ZIP (portable archive or encrypted backup), write it to cache, and hand it to
- *  the system share/save sheet (the same pattern Documents.kt uses for decrypted files). */
+/** Shown as typed, but the keyboard neither corrects nor learns it. */
+private val PassphraseKeyboard = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password)
+
+/** The deliberate step before readable health data leaves the app. [protected] changes what is agreed to. */
+@Composable
+private fun ExportConsent(protected: Boolean, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(ControlShape)
+            .background(toneTint(if (checked) Tone.TEAL else Tone.OCHRE))
+            .toggleable(value = checked, role = androidx.compose.ui.semantics.Role.Checkbox, onValueChange = onChange)
+            .padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        androidx.compose.material3.Checkbox(checked = checked, onCheckedChange = null)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                if (protected) DataPortabilityCopy.protectedAck else DataPortabilityCopy.plainAck,
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                if (protected) DataPortabilityCopy.protectedAckDetail else DataPortabilityCopy.plainAckDetail,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+            )
+        }
+    }
+}
+
+/** Fetch a ZIP (portable archive or encrypted backup) into the cache. [ReadyExportActions] saves or
+ *  shares the returned file. */
 internal suspend fun downloadZip(
     context: android.content.Context,
     fileId: String,
     format: GeneratedFileFormat,
-    shareTitle: String,
     tokens: com.dossiermd.data.TokenStore,
     ownerValid: () -> Boolean,
     fetch: suspend () -> retrofit2.Response<okhttp3.ResponseBody>,
-) {
+): java.io.File {
     val generation = LocalPhi.generation
     val sessionGeneration = tokens.sessionOwnerGeneration()
     var temp: java.io.File? = null
@@ -1754,14 +1848,10 @@ internal suspend fun downloadZip(
             if (!LocalPhi.withGeneration(generation) {
                 if (!prepared.first.renameTo(prepared.second)) error("Could not save download")
                 published = prepared.second
-                val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", prepared.second)
-                val share = Intent(Intent.ACTION_SEND).apply {
-                    type = generatedFileSafety(format).contentType; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                context.startActivity(Intent.createChooser(share, shareTitle))
             }) throw RecentAuthCancelled()
         }
         if (!admitted) throw RecentAuthCancelled()
+        return prepared.second
     } catch (e: Exception) {
         published?.delete()
         if (e is retrofit2.HttpException && e.code() == 429) error("You can export up to 6 times per hour — try again shortly.")
@@ -2510,278 +2600,6 @@ internal fun twofaDisableError(error: Throwable): String {
     val http = error as? retrofit2.HttpException
     if (http?.code() == 422) return "Enter the 6-digit code from your app or a recovery code."
     return http?.let(::authDetail) ?: "Invalid code."
-}
-
-/** Two refreshes that may settle an earlier change, the change's own deadline, then the two that may
- *  ask what became of it (DossierMDRepository.replaceSession). Ending earlier would drop recovery
- *  codes that did arrive. TWIN: iOS `factorChangeDeadline`. */
-private const val FACTOR_CHANGE_DEADLINE_MS = OfflinePolicy.FORM_WRITE_DEADLINE_MS + 4 * OfflinePolicy.READ_DEADLINE_MS
-
-private fun recoveryStepOf(answer: com.dossiermd.data.TwoFAEnableResponse?): RecoveryStep =
-    answer?.let { recoveryStepFrom(it.recovery_codes, it.recovery_generation) } ?: recoveryStepNotShown()
-
-/** Two-factor (TOTP) enrolment/management — Android twin of the web Settings TwoFactorCard. */
-@Composable
-internal fun TwoFactorSettings(repo: DossierMDRepository) {
-    val owner = rememberSigninCodeState(repo)
-    val retries = rememberAuthRetryState(formEpoch(repo))
-    val retryNow = authRetryNow()
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var refresh by remember { mutableStateOf(0) }
-    val status by load(refresh) { repo.api.twofaStatus() }
-    val enabled = status?.getOrNull()?.enabled == true
-    // Kept at a lock: the person leaves for their authenticator app with it, and it does nothing
-    // until the password confirms it.
-    var setup by remember { mutableStateOf<com.dossiermd.data.TwoFASetupResponse?>(null) }
-    var code by rememberUntilLock { "" }
-    var password by rememberUntilLock { "" }
-    // ↔ web lib/twoFactorRecovery.ts ↔ iOS UI/TwoFactorRecovery.swift: codes and generation live
-    // only here, after the replacement session published.
-    var recovery by remember { mutableStateOf<RecoveryStep?>(null) }
-    var reissueCode by rememberUntilLock { "" }
-    var acknowledging by remember { mutableStateOf(false) }
-    var msg by remember { mutableStateOf<String?>(null) }
-    val write = rememberFormWrite(repo)
-    val busy = write.busy
-    var enableUnknown by remember { mutableStateOf(false) }
-    var checkedEnableStatus by remember { mutableStateOf<Result<Boolean>?>(null) }
-    fun checkEnableStatus() {
-        checkedEnableStatus = null
-        scope.launch {
-            checkedEnableStatus = try {
-                Result.success(kotlinx.coroutines.withTimeout(com.dossiermd.data.offline.OfflinePolicy.SESSION_DEADLINE_MS) {
-                    repo.rawApi.twofaStatus().enabled
-                })
-            } catch (failure: Exception) {
-                if (failure is kotlinx.coroutines.CancellationException && failure !is kotlinx.coroutines.TimeoutCancellationException) throw failure
-                Result.failure(failure)
-            }
-        }
-    }
-    fun enable() {
-        if ((!owner.ready && !retries.canRetry("enable"))) return
-        var codes: RecoveryStep? = null
-        write.run("Could not enable two-factor authentication.", write = {
-            try { codes = owner.attempt { proof -> recoveryStepOf(repo.twofaEnable(com.dossiermd.data.TwoFAEnableRequest(code.trim(), password, proof?.nonce, proof?.grant))) } }
-            catch (failure: Exception) {
-                retries.record("enable", failure)
-                if (failure is kotlinx.coroutines.CancellationException && failure !is kotlinx.coroutines.TimeoutCancellationException) throw failure
-                if (authRetryMessage(failure) == null && passwordWriteOutcomeUnknown(failure)) {
-                    enableUnknown = true
-                    checkEnableStatus()
-                }
-                if (failure is kotlinx.coroutines.CancellationException) throw failure
-                throw IllegalStateException(twofaEnableError(failure), failure)
-            }
-        }, onSuccess = {
-            retries.clear("enable")
-            recovery = codes; setup = null; code = ""; password = ""; enableUnknown = false
-            refresh++; msg = "Enabled."
-        }, FACTOR_CHANGE_DEADLINE_MS)
-    }
-
-    Text("Two-factor authentication", style = MaterialTheme.typography.bodyLarge)
-    MutedText("Require a one-time code from an authenticator app at sign-in.")
-    msg?.let { MutedText(it) }
-    write.error?.let { com.dossiermd.ui.design.WriteError(retries.errorMessage(it, retryNow, "enable", "disable", "setup", "reissue")) }
-    if (enableUnknown) {
-        when {
-            checkedEnableStatus == null -> CircularProgressIndicator(Modifier.size(18.dp))
-            checkedEnableStatus?.getOrNull() == true -> MutedText("Two-factor authentication is on, but the recovery codes weren't received. Press Get recovery codes to replace them and see the codes that work.")
-            checkedEnableStatus?.getOrNull() == false -> MutedText("Two-factor authentication is off. Press Confirm & enable to try again.")
-            else -> {
-                MutedText("Two-factor status couldn't be checked. Connect to the internet and try again.")
-                TextButton(onClick = ::checkEnableStatus) { Text("Retry") }
-            }
-        }
-    }
-
-    // Explicit acknowledgement of exactly the shown generation, with the published session.
-    fun finishRecovery() {
-        val step = recovery ?: return
-        val body = acknowledgeBody(step) ?: return
-        acknowledging = true
-        recovery = step.copy(phase = RecoveryPhase.SENDING)
-        scope.launch {
-            val status = try { repo.api.twofaAcknowledge(body); 204 }
-            catch (failure: retrofit2.HttpException) { failure.code() }
-            catch (failure: Exception) {
-                if (failure is kotlinx.coroutines.CancellationException) throw failure
-                0
-            }
-            acknowledging = false
-            val next = recovery?.let { afterAcknowledge(it, status) }
-            recovery = if (next?.phase == RecoveryPhase.DONE) null else next
-            if (status == 204 || status == 409) refresh++
-        }
-    }
-    recovery?.let { step ->
-        if (step.phase == RecoveryPhase.REPLACED) MutedText(RECOVERY_REPLACED)
-        if (step.phase == RecoveryPhase.NOT_SHOWN) MutedText(RECOVERY_NOT_SHOWN)
-        if (step.codes.isNotEmpty()) SectionCard("Save your recovery codes") {
-            MutedText("Each works once if you lose your device — store them safely; shown only now.")
-            step.codes.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
-            // The whole row (box and label) is one toggle, so tapping the label checks it.
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().toggleable(
-                    value = step.saved,
-                    enabled = step.phase != RecoveryPhase.SENDING,
-                    role = androidx.compose.ui.semantics.Role.Checkbox,
-                    onValueChange = { checked -> recovery = recovery?.copy(saved = checked) },
-                ),
-            ) {
-                androidx.compose.material3.Checkbox(
-                    checked = step.saved,
-                    enabled = step.phase != RecoveryPhase.SENDING,
-                    onCheckedChange = null,
-                )
-                Text(RECOVERY_SAVED_LABEL, style = MaterialTheme.typography.bodyMedium)
-            }
-            if (step.phase == RecoveryPhase.RETRY) MutedText(RECOVERY_ACK_RETRY)
-            TextButton(enabled = canFinish(step) && !acknowledging, onClick = ::finishRecovery) { Text(RECOVERY_FINISH) }
-        }
-    }
-
-    when {
-        status == null -> CircularProgressIndicator(Modifier.size(18.dp))
-        status?.isFailure == true -> {
-            MutedText("Two-factor status couldn't be checked. Connect to the internet and try again.")
-            OutlinedButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth()) { Text("Retry") }
-        }
-        enabled && !enableUnknown -> {
-            Text("On — codes are required at sign-in.", style = MaterialTheme.typography.bodyMedium)
-            OutlinedTextField(
-                value = code,
-                onValueChange = { code = it },
-                label = { Text("Enter a current code to disable") },
-                enabled = !busy,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            SigninCodeEntry(repo, owner, enabled = !busy, showFactor = false)
-            com.dossiermd.ui.design.DossierTextField(password, label = "Current password", onChange = { password = it }, password = true, enabled = !busy)
-            OutlinedButton(
-                enabled = !busy && !owner.busy && code.isNotBlank() && password.isNotBlank() && (owner.ready || retries.canRetry("disable", retryNow)),
-                onClick = {
-                    if (busy || owner.busy || password.isBlank() || (!owner.ready && !retries.canRetry("disable"))) return@OutlinedButton
-                    msg = null
-                    write.run("Could not disable two-factor authentication.", write = {
-                        try { owner.attempt { proof -> repo.twofaDisable(com.dossiermd.data.TwoFACodeRequest(code.trim(), proof?.nonce, proof?.grant, password)) } }
-                        catch (failure: Exception) {
-                            retries.record("disable", failure)
-                            if (failure is kotlinx.coroutines.CancellationException && failure !is kotlinx.coroutines.TimeoutCancellationException) throw failure
-                            if (authRetryMessage(failure) == null && passwordWriteOutcomeUnknown(failure)) refresh++
-                            if (failure is kotlinx.coroutines.CancellationException) throw failure
-                            throw IllegalStateException(twofaDisableError(failure), failure)
-                        }
-                    }, onSuccess = { retries.clear("disable"); code = ""; password = ""; recovery = null; refresh++; msg = "Disabled." }, FACTOR_CHANGE_DEADLINE_MS)
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(retries.label("disable", "Disable", retryNow)) }
-            // "Get new recovery codes": a new explicit mutation with fresh password + factor proof,
-            // never a retry of an earlier enable. ↔ web SecurityCards ↔ iOS TwoFactorSettings.
-            MutedText(RECOVERY_REISSUE_WARNING)
-            OutlinedTextField(
-                value = reissueCode,
-                onValueChange = { reissueCode = it },
-                label = { Text("Code for new recovery codes") },
-                enabled = !busy,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedButton(
-                enabled = !busy && !owner.busy && reissueCode.isNotBlank() && password.isNotBlank() && (owner.ready || retries.canRetry("reissue", retryNow)),
-                onClick = {
-                    if (busy || owner.busy || password.isBlank() || (!owner.ready && !retries.canRetry("reissue"))) return@OutlinedButton
-                    msg = null
-                    var step: RecoveryStep? = null
-                    write.run("Could not create new recovery codes.", write = {
-                        try { step = owner.attempt { proof -> recoveryStepOf(repo.twofaEnable(com.dossiermd.data.TwoFAEnableRequest(reissueCode.trim(), password, proof?.nonce, proof?.grant))) } }
-                        catch (failure: Exception) {
-                            retries.record("reissue", failure)
-                            if (failure is kotlinx.coroutines.CancellationException) throw failure
-                            throw IllegalStateException(twofaEnableError(failure), failure)
-                        }
-                    }, onSuccess = { retries.clear("reissue"); recovery = step; reissueCode = ""; password = ""; refresh++ }, FACTOR_CHANGE_DEADLINE_MS)
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(retries.label("reissue", RECOVERY_GET_NEW, retryNow)) }
-        }
-        setup != null -> {
-            MutedText("Scan this with your authenticator app, then enter the 6-digit code. Or type the secret in manually.")
-            val qr = remember(setup!!.uri) { qrBitmap(setup!!.uri) }
-            qr?.let { bmp ->
-                androidx.compose.foundation.Image(
-                    bitmap = bmp.asImageBitmap(),
-                    contentDescription = "Two-factor QR code",
-                    modifier = Modifier.size(200.dp).padding(vertical = 4.dp),
-                )
-            }
-            Text(setup!!.secret, style = MaterialTheme.typography.bodyMedium)
-            // ↔ iOS Screens/TwoFactorSettings.swift: only the protected Copy path.
-            OutlinedButton(
-                enabled = !busy,
-                modifier = Modifier.semantics { contentDescription = "Copy setup secret" },
-                onClick = {
-                    copyShareText(context, "Setup secret", setup!!.secret, sensitive = true)
-                    msg = "Secret copied"
-                },
-            ) { Text("Copy") }
-            OutlinedTextField(
-                value = code,
-                onValueChange = { code = it },
-                label = { Text("Code from app") },
-                enabled = !busy,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = { Text("Current password") },
-                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                enabled = !busy,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            SigninCodeEntry(repo, owner, enabled = !busy, showFactor = false)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    enabled = !busy && !owner.busy && code.isNotBlank() && password.isNotEmpty() && (owner.ready || retries.canRetry("enable", retryNow)),
-                    onClick = {
-                        if (busy) return@OutlinedButton
-                        msg = null
-                        enable()
-                    },
-                    modifier = Modifier.weight(1f),
-                ) { Text(retries.label("enable", if (enableUnknown && checkedEnableStatus?.getOrNull() == true) "Get recovery codes" else "Confirm & enable", retryNow)) }
-                TextButton(enabled = !busy && !enableUnknown, onClick = { owner.clear(); retries.clear(); write.clear(); setup = null; code = ""; password = "" }) { Text("Cancel") }
-            }
-        }
-        else -> {
-            // Setup needs the current password; it writes only a pending secret.
-            com.dossiermd.ui.design.DossierTextField(password, label = "Current password", onChange = { password = it }, password = true, enabled = !busy)
-            OutlinedButton(
-                enabled = !busy && password.isNotEmpty() && retries.canRetry("setup", retryNow),
-                onClick = {
-                    if (busy || password.isEmpty() || !retries.canRetry("setup")) return@OutlinedButton
-                    msg = null
-                    write.run("Could not start setup.", write = {
-                        try { setup = repo.twofaSetup(com.dossiermd.data.TwoFASetupRequest(current_password = password)) }
-                        catch (failure: Exception) {
-                            retries.record("setup", failure)
-                            throw if (authRetryMessage(failure) != null) IllegalStateException(authRetryMessage(failure), failure) else passwordWriteFailure(failure,
-                                (failure as? retrofit2.HttpException)?.let(::authDetail) ?: "Could not start setup.")
-                        }
-                    }, onSuccess = { retries.clear("setup") })
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(retries.label("setup", "Set up two-factor authentication", retryNow)) }
-        }
-    }
 }
 
 /** Bumped by the SSE `devices` event (a session signed in / was revoked elsewhere) so an

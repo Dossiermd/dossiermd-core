@@ -12,7 +12,7 @@ export type UploadLimits = Schemas["UploadLimitsOut"];
  * access token expiring on the way sent it all a second time. It watches the usage read the
  * page frame already makes and never sends one itself; until that has landed nothing is refused
  * here and the server stays the authority. Shared by every document upload: the document dialog,
- * the scan/folder upload and the getting-started wizard.
+ * the scan/folder upload.
  *
  * Deliberately SEPARATE from lib/documents.ts (where the pure `oversizeMessage` lives): this
  * file imports `api` and TanStack Query, which the archive viewer's build refuses.

@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -576,7 +577,7 @@ private fun CycleRow(
             contentPadding = PaddingValues(0.dp),
         ) { Text(if (scheduleOpen) "Hide cycle schedule" else "Cycle schedule") }
         if (scheduleOpen) {
-            if (androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.6f) {
+            if (LocalDensity.current.fontScale < 1.6f) {
                 Row(
                     Modifier.fillMaxWidth().padding(bottom = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -589,7 +590,7 @@ private fun CycleRow(
             }
             cycleSchedule(c.started_on, c.cycle_length_days, c.cycles_planned, now).forEach { r ->
                 val stateLabel = when (r.state) { "current" -> "Now"; "done" -> "Done"; else -> "Upcoming" }
-                if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.6f) {
+                if (LocalDensity.current.fontScale >= 1.6f) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Cycle ${r.cycle}", fontWeight = FontWeight.SemiBold)

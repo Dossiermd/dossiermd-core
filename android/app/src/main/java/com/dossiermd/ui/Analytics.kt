@@ -1,5 +1,7 @@
 package com.dossiermd.ui
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -478,6 +480,8 @@ fun ExpandSection(
     open: Boolean? = null,
     onOpenChange: ((Boolean) -> Unit)? = null,
     defaultOpen: Boolean = false,
+    /** Inside a card of left-aligned text the header lines up with it instead of centring. */
+    alignStart: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     var internal by androidx.compose.runtime.saveable.rememberSaveable(label) { mutableStateOf(defaultOpen) }
@@ -488,8 +492,9 @@ fun ExpandSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
+            contentPadding = if (alignStart) PaddingValues(0.dp) else ButtonDefaults.TextButtonContentPadding,
         ) {
-            Text((if (expanded) "▾  " else "▸  ") + label)
+            Text((if (expanded) "▾  " else "▸  ") + label, modifier = if (alignStart) Modifier.weight(1f) else Modifier)
         }
         if (expanded) content()
     }

@@ -875,7 +875,7 @@ struct FamilyMemberCreate: Codable, Hashable {
     @DefaultTrue var cause_of_death_hereditary: Bool = true
     // Relates the new person to someone already in the unit in the SAME transaction as the create
     // (POST /members): a failure leaves no unlinked person. Omitted when nil. Twin: web
-    // `newMemberRelationship` (lib/relationships.ts); the onboarding relatives step sends it.
+    // `newMemberRelationship` (lib/relationships.ts).
     var relationship: NewMemberRelationship?
 }
 
@@ -1315,6 +1315,18 @@ struct SigninLinkExchangeRequest: Codable, Hashable {
 struct AttemptGrantOut: Codable, Hashable {
     var attempt_grant: String
     var expires_in: Int
+}
+// Passkey management. TWIN: Android data/ApiModels.kt.
+struct PasskeyOut: Codable, Hashable, Identifiable {
+    var id: String
+    var name: String
+    var created_at: String
+    var last_used_at: String? = nil
+}
+struct PasskeyRegisterCompleteRequest: Codable, Hashable, CustomStringConvertible {
+    var credential: [String: JSONValue]
+    var name: String
+    var description: String { "PasskeyRegisterCompleteRequest([redacted])" }
 }
 struct PasskeyRegisterBeginRequest: Codable, Hashable {
     var current_password: String

@@ -1140,7 +1140,7 @@ internal fun CaptureListeningScreen(
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Recording for",
+                    "Logging for",
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.weight(1f),
                 )
@@ -1153,7 +1153,7 @@ internal fun CaptureListeningScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    if (listening) "Listening for $firstName" else "Recording for $firstName",
+                    if (listening) "Listening for $firstName" else "New entry for $firstName",
                     style = MaterialTheme.typography.headlineMedium,
                     modifier = Modifier.padding(top = 6.dp),
                 )

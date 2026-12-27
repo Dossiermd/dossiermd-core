@@ -14,7 +14,6 @@ import {
   LAB_DISCLAIMER,
   normaliseLabUnit,
   formatLabValue,
-  onboardingRangeNote,
   PER_POINT_RANGES_SPOKEN,
   RANGE_CAVEAT,
   RANGES_DIFFER_NOTE,
@@ -123,10 +122,6 @@ describe("reference range sources (shared vectors)", () => {
     if (v.report_flag == null) {
       expect(autoFlag(v.value, v.ref_low, v.ref_high, v.value_text, v.ref_text)).toBe(v.expected);
     }
-  });
-
-  it.each(fixture.onboarding_range_note)("states the onboarding suggestion for $band $unit", ({ band, unit, expected }) => {
-    expect(onboardingRangeNote(band, unit)).toBe(expected);
   });
 });
 

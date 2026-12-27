@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -332,6 +333,6 @@ internal fun HomeSparkline(values: List<Double>, tone: Tone, modifier: Modifier 
             }, color.copy(alpha = 0.07f))
             drawLine(color, Offset(x1, y(a)), Offset(x2, y(b)), strokeWidth = 2.dp.toPx())
         }
-        drawCircle(color, radius = 3.dp.toPx(), center = Offset(plotW, y(values.last())), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+        drawCircle(color, radius = 3.dp.toPx(), center = Offset(plotW, y(values.last())), style = Stroke(1.dp.toPx()))
     }
 }

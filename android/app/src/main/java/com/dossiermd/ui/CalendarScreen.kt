@@ -3,6 +3,7 @@ package com.dossiermd.ui
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -234,7 +235,7 @@ fun CalendarScreen(
             headerAction = { roster ->
                 TextButton(
                     onClick = { optionsOpen = !optionsOpen },
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                    contentPadding = PaddingValues(0.dp),
                 ) { Text("Calendar options") }
                 if (optionsOpen) {
                     if (roster.size > 1) ChipRow(

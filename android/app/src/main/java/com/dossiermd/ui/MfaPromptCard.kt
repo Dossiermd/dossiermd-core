@@ -21,8 +21,8 @@ const val MFA_PROMPT_ONBOARDING_KEY = "mfa_prompt"
 const val MFA_PROMPT_TITLE = "Protect your health records"
 const val MFA_PROMPT_BODY = "Add a passkey or authenticator app so a stolen password isn't enough."
 
-/** `mfa_enrolled` strictly false: an older server or an old snapshot shows nothing. The Security
- *  screen is open to every role, so only the demo hides it. */
+/** `mfa_enrolled` strictly false: an older server or an old snapshot shows nothing. The sign-in
+ *  protection screen is open to every role, so only the demo hides it. */
 internal fun showsMfaPrompt(me: Me): Boolean =
     !me.is_demo && me.mfa_enrolled == false && me.onboarding[MFA_PROMPT_ONBOARDING_KEY] == null
 

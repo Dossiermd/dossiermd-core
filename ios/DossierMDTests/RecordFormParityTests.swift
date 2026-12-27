@@ -35,11 +35,9 @@ final class RecordFormParityTests: XCTestCase {
         XCTAssertEqual(recordFormState(nil).precision, "unknown")
         let screens = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("DossierMD/Screens")
-        let source = try String(contentsOf: screens.appendingPathComponent("Onboarding.swift"), encoding: .utf8)
-        XCTAssertFalse(source.contains("occurred_on: today()"), "onboarding seeds a new record with today")
         let dialogs = try String(contentsOf: screens.appendingPathComponent("WriteDialogs.swift"), encoding: .utf8)
         XCTAssertFalse(dialogs.contains("existing == nil ? today() : \"\""), "the Add-record sheet seeds today")
-        XCTAssertTrue(source.contains("RecordDateFields(") && dialogs.contains("RecordDateFields("), "a record form lost the canonical date fields")
+        XCTAssertTrue(dialogs.contains("RecordDateFields("), "the record form lost the canonical date fields")
     }
 
     // A coded family_history (intake stores codes) keeps its code on a date edit,

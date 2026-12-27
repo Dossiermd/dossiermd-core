@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -13,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -295,7 +297,7 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
                         var details by remember(c.id) { mutableStateOf(false) }
                         TextButton(
                             onClick = { details = !details },
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                            contentPadding = PaddingValues(0.dp),
                         ) { Text(if (details) "Hide people and access" else "People and access") }
                         if (details) {
                             ConnectionLinksPanel(repo, session, c.id, c.other_family_name, manageable = manageable)
@@ -307,7 +309,7 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
                             OutlinedButton(
                                 enabled = !busy,
                                 onClick = { showDisconnect = true },
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(12.dp),
                             ) {
                                 Text("Disconnect", color = MaterialTheme.colorScheme.error)
                             }
