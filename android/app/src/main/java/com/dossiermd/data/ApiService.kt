@@ -1730,17 +1730,10 @@ interface ApiService {
         @Header("X-Step-Up-Token") stepUpToken:String?=null,
     ): retrofit2.Response<ResponseBody>
 
-    // A zero-standing-key family's recovery wrap, opened on the device to check a phrase
-    // (security/RecoveryCheck.kt); null for a legacy family.
+    // The family's recovery wrap, opened on the device to check a phrase
+    // (security/RecoveryCheck.kt).
     @GET("units/{familyId}/recovery-phrase/wrap")
     suspend fun recoveryPhraseWrap(@Path("familyId") familyId: String): RecoveryWrapOut
-
-    // A legacy family's read-only phrase check; a zero-standing-key family's runs on the device.
-    @POST("units/{familyId}/recovery-phrase/verify")
-    suspend fun verifyRecoveryPhrase(
-        @Path("familyId") familyId: String,
-        @Body body: RecoveryVerifyRequest,
-    ): RecoveryVerifyResponse
 
     // Import (merge) a previously exported archive into this unit. Returns counts of
     // what landed (members/records/measurements/documents/…) plus which imported person (if

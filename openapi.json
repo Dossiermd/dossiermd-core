@@ -32997,40 +32997,8 @@
         "title": "RecoveryReissueRequest",
         "type": "object"
       },
-      "RecoveryVerifyRequest": {
-        "description": "Check a saved recovery phrase without changing anything \u2014 turns the phrase from a\nwrite-once ceremony into something the user can periodically confirm still works.",
-        "properties": {
-          "phrase": {
-            "title": "Phrase",
-            "type": "string"
-          }
-        },
-        "required": [
-          "phrase"
-        ],
-        "title": "RecoveryVerifyRequest",
-        "type": "object"
-      },
-      "RecoveryVerifyResponse": {
-        "properties": {
-          "valid": {
-            "title": "Valid",
-            "type": "boolean"
-          },
-          "well_formed": {
-            "title": "Well Formed",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "valid",
-          "well_formed"
-        ],
-        "title": "RecoveryVerifyResponse",
-        "type": "object"
-      },
       "RecoveryWrapOut": {
-        "description": "A zero-standing-key family's recovery wrap (base64url), for checking a phrase on the\ndevice, with the family's published vault key (base64url) the opened bundle must match;\nboth null for a legacy family, whose phrase the server checks.",
+        "description": "A family's recovery wrap (base64url), for checking a phrase on the device, with the\nfamily's published vault key (base64url) the opened bundle must match.",
         "properties": {
           "pub_vault": {
             "anyOf": [
@@ -33044,15 +33012,8 @@
             "title": "Pub Vault"
           },
           "recovery_wrapped": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Recovery Wrapped"
+            "title": "Recovery Wrapped",
+            "type": "string"
           }
         },
         "required": [
@@ -67903,7 +67864,7 @@
             "description": "Not found: no accepted connection of this family."
           },
           "409": {
-            "description": "sealing_not_available (a server-custody family) or contact_key_unavailable (the other family holds no verified vault key)."
+            "description": "contact_key_unavailable (the other family holds no verified vault key)."
           },
           "422": {
             "content": {
@@ -68437,7 +68398,7 @@
             "description": "Not found, or the report is unavailable (fixed copy)."
           },
           "409": {
-            "description": "sealing_not_available, grant_not_active or emergency_rekey_required (no open key epoch)."
+            "description": "grant_not_active or emergency_rekey_required (no open key epoch)."
           },
           "413": {
             "description": "report_too_large: the copy names too many sources."
@@ -69595,7 +69556,7 @@
             "description": "Not found, or the report is unavailable (fixed copy)."
           },
           "409": {
-            "description": "sealing_not_available (a server-custody family), a private source or policy refusal, a review refusal (report_review_required / report_changed), or sealed_hub_unavailable (a condition hub cannot be sealed yet)."
+            "description": "a private source or policy refusal, a review refusal (report_review_required / report_changed), or sealed_hub_unavailable (a condition hub cannot be sealed yet)."
           },
           "413": {
             "description": "report_too_large: the copy names too many sources."
@@ -71906,7 +71867,7 @@
             "description": "Not found, or the report is unavailable (fixed copy)."
           },
           "409": {
-            "description": "sealing_not_available (a server-custody family), a private source or policy refusal, a review refusal (report_review_required / report_changed), or sealed_hub_unavailable (a condition hub cannot be sealed yet)."
+            "description": "a private source or policy refusal, a review refusal (report_review_required / report_changed), or sealed_hub_unavailable (a condition hub cannot be sealed yet)."
           },
           "413": {
             "description": "report_too_large: the copy names too many sources."
@@ -84496,7 +84457,7 @@
         ]
       },
       "post": {
-        "description": "Mint a temporary link a physician can open (no account) to view selected\nparts of this person's profile. Pick the sections; revoke anytime. Only with\na current review receipt (POST \u2026/report-preview) for exactly this scope.",
+        "description": "The older way to share a report. A share is a copy sealed on the device now, so this\nrefuses and names the way (\u2026/report-links/prepare).",
         "operationId": "create_member_report_link_families__family_id__members__member_id__report_links_post",
         "parameters": [
           {
@@ -84668,7 +84629,7 @@
             "description": "Not found, or the report is unavailable (fixed copy)."
           },
           "409": {
-            "description": "sealing_not_available (a server-custody family), a private source or policy refusal, a review refusal (report_review_required / report_changed), or sealed_hub_unavailable (a condition hub cannot be sealed yet)."
+            "description": "a private source or policy refusal, a review refusal (report_review_required / report_changed), or sealed_hub_unavailable (a condition hub cannot be sealed yet)."
           },
           "413": {
             "description": "report_too_large: the copy names too many sources."
@@ -89343,7 +89304,7 @@
             "description": "Not found, or the report is unavailable (fixed copy)."
           },
           "409": {
-            "description": "sealing_not_available, schedule_not_ready (paused or no device password), run_leased (another device is preparing it), run_current (a fresh run is already prepared) or report_review_required."
+            "description": "schedule_not_ready (paused or no device password), run_leased (another device is preparing it), run_current (a fresh run is already prepared) or report_review_required."
           },
           "413": {
             "description": "report_too_large: the copy names too many sources."
@@ -97733,106 +97694,9 @@
         ]
       }
     },
-    "/units/{family_id}/recovery-phrase/verify": {
-      "post": {
-        "description": "Check that a saved recovery phrase actually unwraps a LEGACY unit's key \u2014 read-only, it\nchanges nothing. A zero-standing-key family's phrase is checked on the device against\n``GET \u2026/recovery-phrase/wrap`` instead, so this refuses one (409 ``check_on_device``)\nwithout touching the phrase. Rate-limited so it can't be used to grind guesses (moot at\n256 bits of entropy, but defence in depth).",
-        "operationId": "verify_unit_recovery_phrase_units__family_id__recovery_phrase_verify_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "family_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Family Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "Authorization",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RecoveryVerifyRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecoveryVerifyResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "description": "The credential or ceremony could not be verified."
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PayloadError"
-                }
-              }
-            },
-            "description": "The request or decoded credential exceeds its size limit."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RateLimitError"
-                }
-              }
-            },
-            "description": "Wait for Retry-After before retrying."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SecurityStoreError"
-                }
-              }
-            },
-            "description": "Security admission is temporarily unavailable; retry after Retry-After."
-          }
-        },
-        "summary": "Verify Unit Recovery Phrase",
-        "tags": [
-          "units"
-        ]
-      }
-    },
     "/units/{family_id}/recovery-phrase/wrap": {
       "get": {
-        "description": "The recovery-phrase wrap of a zero-standing-key family, so \"Check your recovery phrase\"\nruns on the device and the phrase never reaches the server. The wrap is an Argon2id-sealed\ncopy of the family keys: without the phrase it opens nothing. The family's published vault\nkey comes with it, so a phrase that opens a stale wrap is not reported as correct. A legacy\nfamily answers null: its phrase is a BIP39 mnemonic the server checks\n(``POST \u2026/recovery-phrase/verify``), because the server already holds that family's key.",
+        "description": "The recovery-phrase wrap of this family, so \"Check your recovery phrase\"\nruns on the device and the phrase never reaches the server. The wrap is an Argon2id-sealed\ncopy of the family keys: without the phrase it opens nothing. The family's published vault\nkey comes with it, so a phrase that opens a stale wrap is not reported as correct.",
         "operationId": "get_unit_recovery_wrap_units__family_id__recovery_phrase_wrap_get",
         "parameters": [
           {

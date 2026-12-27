@@ -1801,6 +1801,7 @@ def test_measurement_reference_sealed_input_amendment():
         ("POST", "/auth/recover-account"),
         ("POST", "/auth/change-password"),
         ("POST", "/inbound/confirm-sender"),
+        ("POST", "/units/{family_id}/recovery-phrase/verify"),
         ("GET", "/shared/report/{token}"),
         ("GET", "/shared/report/{token}/meta"),
         ("GET", "/shared/intake/{token}"),
@@ -2608,7 +2609,6 @@ def test_reviewed_counter_bindings_match_their_actual_operations():
         ),
         "app.api.hubs.resolve_hub_data": ("hubs.data",),
         "app.api.units.reissue_unit_recovery_phrase": ("auth.recovery_reissue.session",),
-        "app.api.units.verify_unit_recovery_phrase": ("recovery.verify",),
     }
     for handler in (
         "export_data",

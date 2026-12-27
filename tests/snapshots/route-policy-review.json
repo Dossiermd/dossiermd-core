@@ -35499,7 +35499,7 @@
             "regression_node": "tests/test_outward_admission_pg.py::test_outward_admission_follows_authority"
           }
         ],
-        "reason": "ADR-0061 sealed prepare: require_sealing_family refuses a server-custody family, require_grant_scope refuses a grant carrying the private slot, the preflight transaction ends, then the closed per-login budget and report.work.family are charged before the family freeze, the refreshed authority recheck, the grant lock, the open key epoch and the single report assembly inside one audited boundary open. The device seals; the server stores only a reserved blob row and the Tier-0 manifest. commit_and_run_followups drains any post-commit parse a producer staged in the same transaction, admitted by parser.admission with the parser bounds.",
+        "reason": "ADR-0061 sealed prepare: require_grant_scope refuses a grant carrying the private slot, the preflight transaction ends, then the closed per-login budget and report.work.family are charged before the family freeze, the refreshed authority recheck, the grant lock, the open key epoch and the single report assembly inside one audited boundary open. The device seals; the server stores only a reserved blob row and the Tier-0 manifest. commit_and_run_followups drains any post-commit parse a producer staged in the same transaction, admitted by parser.admission with the parser bounds.",
         "role": "admin|owner",
         "scope": null,
         "subject_rule": "Current active session user is owner/admin of the grant's family (the path family) and, for a private grant, its creator; checked before the grant's scope is used, so a refusal reads 404. require_target_policy(reports, mint) and the break_glass switch are rechecked under the grant lock; the subject resolves through get_member."
@@ -42145,7 +42145,7 @@
             "regression_node": "tests/test_outward_admission_pg.py::test_outward_admission_follows_authority"
           }
         ],
-        "reason": "ADR-0061 sealed prepare: require_sealing_family refuses a server-custody family, require_grant_scope refuses a grant carrying the private slot, the preflight transaction ends, then the closed per-login budget and report.work.family are charged before the family freeze, the refreshed authority recheck, the review receipt and the single report assembly inside one audited boundary open. The device seals; the server stores only a reserved blob row and the Tier-0 manifest. commit_and_run_followups drains any post-commit parse a producer staged in the same transaction, admitted by parser.admission with the parser bounds.",
+        "reason": "ADR-0061 sealed prepare: require_grant_scope refuses a grant carrying the private slot, the preflight transaction ends, then the closed per-login budget and report.work.family are charged before the family freeze, the refreshed authority recheck, the review receipt and the single report assembly inside one audited boundary open. The device seals; the server stores only a reserved blob row and the Tier-0 manifest. commit_and_run_followups drains any post-commit parse a producer staged in the same transaction, admitted by parser.admission with the parser bounds.",
         "role": "member|admin|owner",
         "scope": null,
         "subject_rule": "Current active session user has Membership and at least member write rank for the explicit path family; require_target_policy(reports, mint) and the sharing step-up run before admission and again under the family freeze; the person resolves through get_member."
@@ -43529,7 +43529,7 @@
             "regression_node": "tests/test_outward_admission_pg.py::test_outward_admission_follows_authority"
           }
         ],
-        "reason": "ADR-0061 sealed prepare: require_sealing_family refuses a server-custody family, require_grant_scope refuses a grant carrying the private slot, the preflight transaction ends, then the closed per-login budget and report.work.family are charged before the family freeze, the refreshed authority recheck, the schedulable-template check and the single report assembly inside one audited boundary open. The device seals; the server stores only a reserved blob row and the Tier-0 manifest. commit_and_run_followups drains any post-commit parse a producer staged in the same transaction, admitted by parser.admission with the parser bounds.",
+        "reason": "ADR-0061 sealed prepare: require_grant_scope refuses a grant carrying the private slot, the preflight transaction ends, then the closed per-login budget and report.work.family are charged before the family freeze, the refreshed authority recheck, the schedulable-template check and the single report assembly inside one audited boundary open. The device seals; the server stores only a reserved blob row and the Tier-0 manifest. commit_and_run_followups drains any post-commit parse a producer staged in the same transaction, admitted by parser.admission with the parser bounds.",
         "role": "member|admin|owner",
         "scope": null,
         "subject_rule": "Current active session user has Membership and at least member write rank for the explicit path family; require_target_policy(reports, mint) before admission and again under the family freeze, the schedule and template read by id AND path family, the subject resolved through get_member and refused while their erasure is pending. No step-up: devices prepare runs in the background."
@@ -46597,83 +46597,6 @@
       "legacy_cost_debt": null,
       "limiter_ids": [
         "auth.security_read.user"
-      ],
-      "overlap_reasons": [],
-      "payload_bounds": [],
-      "realm": "patient-session",
-      "session_adapter": null
-    },
-    {
-      "absence_reasons": [
-        [
-          "capability",
-          "No public capability authenticates this operation; minted tokens are outputs, and PAT proof is recorded in its separate realm."
-        ],
-        [
-          "feature",
-          "No require_flag dependency or inline registered feature evaluation runs on this reviewed handler/service path. Provider switched-off checks, when mentioned, are configuration checks rather than per-user feature-flag admission."
-        ]
-      ],
-      "authentication": [
-        {
-          "arguments": [],
-          "call_chain": [],
-          "callable": "app.deps.get_current_user",
-          "kind": "dependency",
-          "phase": "handler",
-          "regression_node": ""
-        }
-      ],
-      "authority": {
-        "enforcement": [
-          {
-            "arguments": [],
-            "call_chain": [],
-            "callable": "app.deps.require_family_member",
-            "kind": "dependency",
-            "phase": "handler",
-            "regression_node": ""
-          }
-        ],
-        "reason": "Family write membership plus recovery.verify, syntax validation and stored FamilyKey family lookup precede recovery.unwrap_dek_async Argon2id verification, including well-formed wrong phrases. Syntax checks/open counter and to_thread do not provide bounded process/family KDF admission.",
-        "role": "member|admin|owner",
-        "scope": null,
-        "subject_rule": "Current active session user has Membership and at least member write rank for the explicit path family."
-      },
-      "capability": null,
-      "cost": [
-        "bounded-db",
-        "kdf"
-      ],
-      "endpoint": "app.api.units.verify_unit_recovery_phrase",
-      "exposure": "public",
-      "family_source": "path",
-      "feature_actions": [],
-      "key": {
-        "method": "POST",
-        "path": "/units/{family_id}/recovery-phrase/verify"
-      },
-      "legacy_cost_debt": {
-        "cost": [
-          "bounded-db",
-          "kdf"
-        ],
-        "endpoint": "app.api.units.verify_unit_recovery_phrase",
-        "key": {
-          "method": "POST",
-          "path": "/units/{family_id}/recovery-phrase/verify"
-        },
-        "missing_controls": [
-          "closed-admission",
-          "kdf-concurrency",
-          "family-kdf-concurrency"
-        ],
-        "owner_finding": "admission-general",
-        "owner_package": "admission-general",
-        "reason": "bounded-db, kdf; missing closed-admission, kdf-concurrency, family-kdf-concurrency"
-      },
-      "limiter_ids": [
-        "recovery.verify"
       ],
       "overlap_reasons": [],
       "payload_bounds": [],

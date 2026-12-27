@@ -1109,7 +1109,7 @@ export function EncryptionKeysCard() {
       if (!flow?.record(`check:${familyId}`, err)) toast.error("Couldn't check the phrase — try again.");
     },
   });
-  const result = check.data;
+  const valid = check.data;
 
   return (
     <SectionCard label="Encryption keys">
@@ -1153,16 +1153,14 @@ export function EncryptionKeysCard() {
             </div>
           </Field>
           <FormError message={retry.message(action)} />
-          {result && (
+          {valid !== undefined && (
             <p
-              className={`mt-2 text-sm ${result.valid ? "text-success" : "text-destructive"}`}
+              className={`mt-2 text-sm ${valid ? "text-success" : "text-destructive"}`}
               role="status"
             >
-              {result.valid
+              {valid
                 ? "✓ That's the correct phrase — it unlocks this family's key."
-                : result.well_formed
-                  ? "✗ That's a valid-looking phrase, but it doesn't match this family."
-                  : "✗ That doesn't look like a complete recovery phrase — check for a mistyped or missing word."}
+                : "✗ That phrase doesn't match this family. Check for a mistyped or missing word."}
             </p>
           )}
         </div>

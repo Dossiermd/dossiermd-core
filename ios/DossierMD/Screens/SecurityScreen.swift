@@ -36,7 +36,7 @@ struct SecurityScreen: View {
     // Recovery-phrase check (redemption path): read-only, so any member can confirm their saved
     // phrase still unwraps the key.
     @UntilLock private var checkPhrase = ""
-    @State private var checkResult: RecoveryVerifyResponse?
+    @State private var checkResult: Bool?
     @State private var checking = false
     @State private var checkError: String?
     @StateObject private var retries = AuthRetryState()
@@ -192,16 +192,14 @@ struct SecurityScreen: View {
                 .disabled(checkPhrase.trimmingCharacters(in: .whitespaces).isEmpty || checking || !retries.canRetry("check"))
                 AuthRetryNotice(state: retries, action: "check")
                 if !retries.showsRetry("check"), let checkError { WriteErrorText(message: checkError) }
-                if let r = checkResult {
+                if let valid = checkResult {
                     Text(
-                        r.valid
+                        valid
                             ? "✓ That's the correct phrase — it unlocks this family's key."
-                            : r.well_formed
-                                ? "✗ That's a valid-looking phrase, but it doesn't match this family."
-                                : "✗ That doesn't look like a complete recovery phrase — check for a mistyped or missing word."
+                            : "✗ That phrase doesn't match this family. Check for a mistyped or missing word."
                     )
                     .font(.footnote)
-                    .foregroundStyle(r.valid ? Color.brandPrimary : Color.brandDestructive)
+                    .foregroundStyle(valid ? Color.brandPrimary : Color.brandDestructive)
                 }
                 if canReissue {
                     Button {

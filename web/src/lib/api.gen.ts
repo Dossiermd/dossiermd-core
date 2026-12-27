@@ -6324,9 +6324,8 @@ export interface paths {
         put?: never;
         /**
          * Create Member Report Link
-         * @description Mint a temporary link a physician can open (no account) to view selected
-         *     parts of this person's profile. Pick the sections; revoke anytime. Only with
-         *     a current review receipt (POST …/report-preview) for exactly this scope.
+         * @description The older way to share a report. A share is a copy sealed on the device now, so this
+         *     refuses and names the way (…/report-links/prepare).
          */
         post: operations["create_member_report_link_families__family_id__members__member_id__report_links_post"];
         delete?: never;
@@ -8849,30 +8848,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/units/{family_id}/recovery-phrase/verify": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Verify Unit Recovery Phrase
-         * @description Check that a saved recovery phrase actually unwraps a LEGACY unit's key — read-only, it
-         *     changes nothing. A zero-standing-key family's phrase is checked on the device against
-         *     ``GET …/recovery-phrase/wrap`` instead, so this refuses one (409 ``check_on_device``)
-         *     without touching the phrase. Rate-limited so it can't be used to grind guesses (moot at
-         *     256 bits of entropy, but defence in depth).
-         */
-        post: operations["verify_unit_recovery_phrase_units__family_id__recovery_phrase_verify_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/units/{family_id}/recovery-phrase/wrap": {
         parameters: {
             query?: never;
@@ -8882,12 +8857,10 @@ export interface paths {
         };
         /**
          * Get Unit Recovery Wrap
-         * @description The recovery-phrase wrap of a zero-standing-key family, so "Check your recovery phrase"
+         * @description The recovery-phrase wrap of this family, so "Check your recovery phrase"
          *     runs on the device and the phrase never reaches the server. The wrap is an Argon2id-sealed
          *     copy of the family keys: without the phrase it opens nothing. The family's published vault
-         *     key comes with it, so a phrase that opens a stale wrap is not reported as correct. A legacy
-         *     family answers null: its phrase is a BIP39 mnemonic the server checks
-         *     (``POST …/recovery-phrase/verify``), because the server already holds that family's key.
+         *     key comes with it, so a phrase that opens a stale wrap is not reported as correct.
          */
         get: operations["get_unit_recovery_wrap_units__family_id__recovery_phrase_wrap_get"];
         put?: never;
@@ -21560,32 +21533,15 @@ export interface components {
             totp_code?: string | null;
         };
         /**
-         * RecoveryVerifyRequest
-         * @description Check a saved recovery phrase without changing anything — turns the phrase from a
-         *     write-once ceremony into something the user can periodically confirm still works.
-         */
-        RecoveryVerifyRequest: {
-            /** Phrase */
-            phrase: string;
-        };
-        /** RecoveryVerifyResponse */
-        RecoveryVerifyResponse: {
-            /** Valid */
-            valid: boolean;
-            /** Well Formed */
-            well_formed: boolean;
-        };
-        /**
          * RecoveryWrapOut
-         * @description A zero-standing-key family's recovery wrap (base64url), for checking a phrase on the
-         *     device, with the family's published vault key (base64url) the opened bundle must match;
-         *     both null for a legacy family, whose phrase the server checks.
+         * @description A family's recovery wrap (base64url), for checking a phrase on the device, with the
+         *     family's published vault key (base64url) the opened bundle must match.
          */
         RecoveryWrapOut: {
             /** Pub Vault */
             pub_vault?: string | null;
             /** Recovery Wrapped */
-            recovery_wrapped: string | null;
+            recovery_wrapped: string;
         };
         /**
          * RecurrenceUnit
@@ -38624,7 +38580,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description sealing_not_available (a server-custody family) or contact_key_unavailable (the other family holds no verified vault key). */
+            /** @description contact_key_unavailable (the other family holds no verified vault key). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -38954,7 +38910,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description sealing_not_available, grant_not_active or emergency_rekey_required (no open key epoch). */
+            /** @description grant_not_active or emergency_rekey_required (no open key epoch). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -39615,7 +39571,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description sealing_not_available (a server-custody family), a private source or policy refusal, a review refusal (report_review_required / report_changed), or sealed_hub_unavailable (a condition hub cannot be sealed yet). */
+            /** @description a private source or policy refusal, a review refusal (report_review_required / report_changed), or sealed_hub_unavailable (a condition hub cannot be sealed yet). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -40797,7 +40753,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description sealing_not_available (a server-custody family), a private source or policy refusal, a review refusal (report_review_required / report_changed), or sealed_hub_unavailable (a condition hub cannot be sealed yet). */
+            /** @description a private source or policy refusal, a review refusal (report_review_required / report_changed), or sealed_hub_unavailable (a condition hub cannot be sealed yet). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -47258,7 +47214,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description sealing_not_available (a server-custody family), a private source or policy refusal, a review refusal (report_review_required / report_changed), or sealed_hub_unavailable (a condition hub cannot be sealed yet). */
+            /** @description a private source or policy refusal, a review refusal (report_review_required / report_changed), or sealed_hub_unavailable (a condition hub cannot be sealed yet). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -49835,7 +49791,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description sealing_not_available, schedule_not_ready (paused or no device password), run_leased (another device is preparing it), run_current (a fresh run is already prepared) or report_review_required. */
+            /** @description schedule_not_ready (paused or no device password), run_leased (another device is preparing it), run_current (a fresh run is already prepared) or report_review_required. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -55035,77 +54991,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SecurityHoldError"];
                 };
-            };
-            /** @description The request or decoded credential exceeds its size limit. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PayloadError"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description Wait for Retry-After before retrying. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RateLimitError"];
-                };
-            };
-            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SecurityStoreError"];
-                };
-            };
-        };
-    };
-    verify_unit_recovery_phrase_units__family_id__recovery_phrase_verify_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string;
-            };
-            path: {
-                family_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RecoveryVerifyRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RecoveryVerifyResponse"];
-                };
-            };
-            /** @description The credential or ceremony could not be verified. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description The request or decoded credential exceeds its size limit. */
             413: {

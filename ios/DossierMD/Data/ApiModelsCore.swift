@@ -939,17 +939,8 @@ struct RecoveryReissueOut: Codable, Hashable {
     var recovery_phrase: String
 }
 
-struct RecoveryVerifyRequest: Codable, Hashable {
-    var phrase: String
-}
-
-struct RecoveryVerifyResponse: Codable, Hashable {
-    @DefaultFalse var valid: Bool = false
-    @DefaultFalse var well_formed: Bool = false
-}
-
 struct RecoveryWrapOut: Codable, Hashable {
-    var recovery_wrapped: String?
+    var recovery_wrapped: String
     var pub_vault: String?
 }
 

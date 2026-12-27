@@ -253,7 +253,6 @@
       "POST /units/{family_id}/invitations/{invitation_id}/resend": "X-membership",
       "POST /units/{family_id}/member-keys": "X-security: signed family-key wrap for one member",
       "POST /units/{family_id}/recovery-phrase": "X-security",
-      "POST /units/{family_id}/recovery-phrase/verify": "X-security",
       "POST /webhooks/inbound-mail/postmark": "provider webhook"
     }
   },

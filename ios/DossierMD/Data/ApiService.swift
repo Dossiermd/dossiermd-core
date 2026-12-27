@@ -2540,15 +2540,10 @@ class ApiService: @unchecked Sendable {
         try await requestData("GET", "families/\(p(familyId))/backup", headers:stepUpHeaders(stepUpToken), timeout: OfflinePolicy.longRequestDeadline)
     }
 
-    /// A zero-standing-key family's recovery wrap, opened on the device to check a phrase
-    /// (`Security/RecoveryCheck.swift`); nil for a legacy family.
+    /// The family's recovery wrap, opened on the device to check a phrase
+    /// (`Security/RecoveryCheck.swift`).
     func recoveryPhraseWrap(_ familyId: String) async throws -> RecoveryWrapOut {
         try await request("GET", "units/\(p(familyId))/recovery-phrase/wrap")
-    }
-
-    /// A legacy family's read-only phrase check; a zero-standing-key family's runs on the device.
-    func verifyRecoveryPhrase(_ familyId: String, _ body: RecoveryVerifyRequest) async throws -> RecoveryVerifyResponse {
-        try await request("POST", "units/\(p(familyId))/recovery-phrase/verify", body: body)
     }
 
     /// Import (merge) a previously exported archive into this unit. Returns counts of

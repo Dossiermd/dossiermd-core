@@ -146,7 +146,6 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         ("hubs.data", "user", 120, 60),
         ("measurements.csv", "user", 6, 3600),
         ("recovery.reissue", "user", 5, 3600),
-        ("recovery.verify", "user", 10, 300),
         ("developer.mint", "user", 5, 3600),
         ("family.erase", "user", 5, 3600),
         ("auth.country_availability.network", "network", 120, 3600),
@@ -270,12 +269,6 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         ("recovery.reissue",),
         ("app.api.units.reissue_unit_recovery_phrase", "app.services.ratelimit.rate_limit"),
         "tests/test_scaling_infra.py::test_recovery_reissue_requires_the_current_password",
-        "handler",
-    )
-    bind(
-        ("recovery.verify",),
-        ("app.api.units.verify_unit_recovery_phrase", "app.services.ratelimit.rate_limit"),
-        "tests/test_v3_recovery_phrase_precheck.py::test_the_in_app_check_runs_on_the_device",
         "handler",
     )
     bind(

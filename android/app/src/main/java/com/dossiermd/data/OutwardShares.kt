@@ -26,9 +26,7 @@ object OutwardShares {
     const val REPORT_CONTENT_TYPE = "application/json"
 
     /** Whether shares from [familyId] are sealed on this device: it holds the family's vault keys.
-     *  A server-custody family never has a bundle here, and its prepare would answer 409
-     *  `sealing_not_available`; a device-held family's legacy mint answers 409
-     *  `sealed_mint_required`. */
+     *  A mint that is not sealed answers 409 `sealed_mint_required`. */
     fun sealsOnDevice(familyId: String): Boolean = VaultCustody.hasBundle(familyId)
 
     /** The web origin a capability opens on: the API base without its `/api` suffix (the same

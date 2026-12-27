@@ -520,17 +520,12 @@ export async function recoverFamilyBundleFromPhrase(family: ResetFamily, phrase:
 }
 
 /**
- * "Check your recovery phrase". A zero-standing-key family's phrase is checked HERE, against the
- * family's recovery wrap, and never sent; only a legacy family (no wrap served) asks the server,
- * which already holds that family's key. Twins: Android `security/RecoveryCheck.kt` ↔ iOS
- * `Security/RecoveryCheck.swift`.
+ * "Check your recovery phrase": whether the phrase opens the family's current keys. It is checked
+ * HERE, against the family's recovery wrap, and never sent. Twins: Android
+ * `security/RecoveryCheck.kt` ↔ iOS `Security/RecoveryCheck.swift`.
  */
-export async function checkRecoveryPhrase(
-  familyId: string,
-  phrase: string,
-): Promise<{ valid: boolean; well_formed: boolean }> {
+export async function checkRecoveryPhrase(familyId: string, phrase: string): Promise<boolean> {
   const { recovery_wrapped, pub_vault } = await api.recoveryPhraseWrap(familyId);
-  if (recovery_wrapped == null) return api.verifyRecoveryPhrase(familyId, phrase);
   const wrapped = b64uDecode(recovery_wrapped);
   if (wrapped.length !== RECOVERY_WRAP_V4_BLOB_LEN || wrapped[0] !== RECOVERY_WRAP_V4_VERSION) {
     throw new Error(RECOVERY_PHRASE_UNSUPPORTED);
@@ -539,12 +534,12 @@ export async function checkRecoveryPhrase(
   try {
     bundle = await unwrapVaultFromRecoveryKey({ recoveryKey: phrase, familyId, wrapped });
   } catch {
-    return { valid: false, well_formed: true };
+    return false;
   }
   // A phrase that opens a stale wrap would not restore this family's keys: not "correct".
   const valid = vaultSeedMatches(bundle, pub_vault ?? null);
   bundle.fill(0);
-  return { valid, well_formed: true };
+  return valid;
 }
 
 /** Whether a recovered bundle's vault seed is the one behind the family's published vault key. */

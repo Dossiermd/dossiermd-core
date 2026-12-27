@@ -106,7 +106,6 @@ import com.dossiermd.data.NotificationOut
 import com.dossiermd.data.ProfileUpdate
 import com.dossiermd.data.QuickLogOutcome
 import com.dossiermd.data.RecordCreate
-import com.dossiermd.data.RecoveryVerifyResponse
 import com.dossiermd.data.ReferralEntryOut
 import com.dossiermd.data.RelationshipCreate
 import com.dossiermd.data.Session
@@ -862,7 +861,7 @@ fun SecurityScreen(
     // Recovery-phrase check (redemption path): read-only, so any member can confirm their saved
     // phrase still unwraps the key.
     var checkPhrase by rememberUntilLock { "" }
-    var checkResult by remember { mutableStateOf<RecoveryVerifyResponse?>(null) }
+    var checkResult by remember { mutableStateOf<Boolean?>(null) }
     var checking by remember { mutableStateOf(false) }
     var checkError by remember { mutableStateOf<String?>(null) }
     // Reissuing the recovery phrase rotates the unit key's recovery wrap — a family-management
@@ -1027,14 +1026,11 @@ fun SecurityScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(if (checking) "Checking…" else retries.label("check-phrase", "Check phrase", retryNow)) }
             checkError?.let { Text(retries.errorMessage(it, retryNow, "check-phrase"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            checkResult?.let { r ->
+            checkResult?.let { valid ->
                 Text(
-                    when {
-                        r.valid -> "✓ That's the correct phrase — it unlocks this family's key."
-                        r.well_formed -> "✗ That's a valid-looking phrase, but it doesn't match this family."
-                        else -> "✗ That doesn't look like a complete recovery phrase — check for a mistyped or missing word."
-                    },
-                    color = if (r.valid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    if (valid) "✓ That's the correct phrase — it unlocks this family's key."
+                    else "✗ That phrase doesn't match this family. Check for a mistyped or missing word.",
+                    color = if (valid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

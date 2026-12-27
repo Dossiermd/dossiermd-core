@@ -1297,7 +1297,7 @@ async def test_factor_preflight_failed_transaction_keeps_retryable_refusal(clien
         ("POST", "/auth/passkeys/register/complete"),
         ("DELETE", "/auth/passkeys/00000000-0000-0000-0000-000000000001"),
         ("POST", "/me/api-tokens"),
-        ("POST", "/units/00000000-0000-0000-0000-000000000001/recovery-phrase/verify"),
+        ("POST", "/units/00000000-0000-0000-0000-000000000001/recovery-phrase"),
         ("POST", "/families/00000000-0000-0000-0000-000000000001/leave"),
         ("POST", "/families/00000000-0000-0000-0000-000000000001/erase"),
     ],

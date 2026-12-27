@@ -759,7 +759,7 @@ class RecoveryWrapOut(BaseModel):
     """A family's recovery wrap (base64url), for checking a phrase on the device, with the
     family's published vault key (base64url) the opened bundle must match."""
 
-    recovery_wrapped: str | None
+    recovery_wrapped: str
     pub_vault: str | None = None
 
 

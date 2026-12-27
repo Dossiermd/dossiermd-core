@@ -248,9 +248,9 @@ describe("EncryptionKeysCard", () => {
 
   it.each([
     ["the right phrase", PHRASE, 7, "✓ That's the correct phrase — it unlocks this family's key."],
-    ["a wrong phrase", PHRASE.replace("anchor", "zircon"), 7, "✗ That's a valid-looking phrase, but it doesn't match this family."],
+    ["a wrong phrase", PHRASE.replace("anchor", "zircon"), 7, "✗ That phrase doesn't match this family. Check for a mistyped or missing word."],
     // The wrap opens, but its bundle is not the one behind the family's published vault key.
-    ["a stale wrap", PHRASE, 8, "✗ That's a valid-looking phrase, but it doesn't match this family."],
+    ["a stale wrap", PHRASE, 8, "✗ That phrase doesn't match this family. Check for a mistyped or missing word."],
   ])("checks a zero-standing-key family's phrase on the device and never sends it (%s)", async (_case, typed, vaultFill, shown) => {
     const wrapped = await wrapVaultToRecoveryKey({ recoveryKey: PHRASE, familyId: "fam-1", bundle128: new Uint8Array(128).fill(7) });
     fetchMock.mockResolvedValueOnce(jsonResp(200, { recovery_wrapped: b64uEncode(wrapped), pub_vault: vaultKey(vaultFill) }));
@@ -261,16 +261,6 @@ describe("EncryptionKeysCard", () => {
     expect(init?.method ?? "GET").toBe("GET");
     expect(JSON.stringify(fetchMock.mock.calls)).not.toContain("anchor autumn");
   }, 30_000);
-
-  it("asks the server only for a legacy family, which serves no wrap", async () => {
-    fetchMock
-      .mockResolvedValueOnce(jsonResp(200, { recovery_wrapped: null, pub_vault: null }))
-      .mockResolvedValueOnce(jsonResp(200, { valid: true, well_formed: true }));
-    expect(await checkPhrase("legacy words")).toBe("✓ That's the correct phrase — it unlocks this family's key.");
-    const [url, init] = fetchMock.mock.calls[1];
-    expect(new URL(url, "https://example.com").pathname).toMatch(/\/units\/fam-1\/recovery-phrase\/verify$/);
-    expect(JSON.parse(init.body)).toEqual({ phrase: "legacy words" });
-  });
 });
 
 describe("PasswordCard", () => {
