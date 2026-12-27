@@ -2443,6 +2443,7 @@ private val privacySecurity = listOf(
                     "Your family's keys. One key encrypts your conditions, medications, notes, lab values and document files. A second key encrypts the items you mark Keep private.",
                     "Your password. It unlocks your copy of the family's keys on your device. It is never sent to the server.",
                     "Your recovery phrase. It unlocks a second copy of the keys, and it restores an encrypted backup.",
+                    "The technical names. Your password is checked with OPAQUE, and keys are sealed with X-Wing, which is designed to hold up against quantum computers.",
                 ),
             ),
             Block.Heading("What this means for you"),

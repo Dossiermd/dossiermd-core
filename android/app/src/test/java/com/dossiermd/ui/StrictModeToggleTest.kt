@@ -259,11 +259,36 @@ class StrictModeToggleTest {
         assertTrue(on.change(nextStrict = true, password = "right-password", unlocked = false).strict_tno)
     }
 
+    /** A server with no 72-hour recovery has no copy to store: leaving strict mode opens no keys and
+     *  seals nothing, but still proves the password. */
+    @Test fun leavingStrictModeOnAServerWithoutRecoverySealsNothing() = runBlocking {
+        val sent = mutableListOf<StrictTnoIn>()
+        changeStrictMode(
+            familyId = familyId, nextStrict = false, email = email, password = "right-password",
+            hasSecretKey = false, currentSecretKey = "",
+            unlockKeys = { error("no keys are needed") },
+            challenge = { body ->
+                sent += body
+                StrictTnoOut(
+                    familyId, true, false, false,
+                    rebind_ceremony_id = "ceremony-1",
+                    rebind_ke2 = TnoCrypto.b64uEncode(account.ke2(TnoCrypto.b64uDecode(body.rebind_ke1!!))),
+                )
+            },
+            sealRecoveryCopy = { error("no copy is sealed") },
+            apply = { body -> sent += body; StrictTnoOut(familyId, false, false, false) },
+            noServerRecovery = true,
+        )
+        assertEquals(false, sent.last().strict_tno)
+        assertNull(sent.last().recovery_hsm_wrapped)
+        assertNotNull(sent.last().rebind_ke3)
+    }
+
     /** Parity fix: web said "Unlock your vault before re-enabling 72-hour recovery escrow." for
      *  locked keys. All three clients now show this one sentence. */
     @Test fun theLockedKeysSentenceIsSharedWithTheWebCard() {
         assertEquals(
-            "Your encryption keys aren't unlocked on this device. Sign in again, then re-enable 72-hour recovery.",
+            "Your encryption keys aren't unlocked on this device. Sign in again, then turn on 72-hour recovery.",
             STRICT_RECOVERY_LOCKED,
         )
         val card = webSource("components/SecurityCards.tsx")
@@ -272,7 +297,7 @@ class StrictModeToggleTest {
     }
 
     @Test fun theUnavailableSentenceIsTheWebCards() {
-        assertEquals("72-hour recovery escrow is not available on this server.", STRICT_RECOVERY_UNAVAILABLE)
+        assertEquals("72-hour recovery is not available on this server.", STRICT_RECOVERY_UNAVAILABLE)
         assertTrue("\"$STRICT_RECOVERY_UNAVAILABLE\"" in webSource("components/SecurityCards.tsx"))
         assertEquals(
             STRICT_RECOVERY_UNAVAILABLE,
@@ -291,7 +316,7 @@ class StrictModeToggleTest {
     }
 
     @Test fun failuresNeverShowRawText() {
-        assertEquals("Could not update strict mode.", strictModeFailureMessage(java.io.IOException("socket closed: 10.0.0.4")))
+        assertEquals("Could not save this change. Try again.", strictModeFailureMessage(java.io.IOException("socket closed: 10.0.0.4")))
         assertEquals(VaultCustody.PIN_MISMATCH_MESSAGE, strictModeFailureMessage(VaultCustody.ServerKeyPinMismatchException()))
     }
 
@@ -301,34 +326,34 @@ class StrictModeToggleTest {
         sequenceOf(File("../web/src/$path"), File("../../web/src/$path")).first { it.isFile }.readText()
 
     @Test fun custodyLabelsAreTheWebCardsLabels() {
-        assertEquals("Key custody", CUSTODY_CARD_TITLE)
-        assertEquals("Strict mode", CUSTODY_STRICT_MODE)
-        assertEquals("Turn on strict mode", CUSTODY_TURN_ON_STRICT)
-        assertEquals("Standard custody (no hosted recovery)", CUSTODY_STANDARD)
-        assertEquals("Secret Key (strict mode)", SECRET_KEY_FIELD_LABEL)
-
         val card = webSource("components/SecurityCards.tsx")
         listOf(
             "label=\"$CUSTODY_CARD_TITLE\"",
-            "\"$CUSTODY_STRICT_MODE\"",
-            "\"$CUSTODY_RECOVERY_ACTIVE\"",
-            "\"$CUSTODY_STANDARD\"",
-            "\"$CUSTODY_STRICT_MODE_NOTE\"",
-            "\"$CUSTODY_RECOVERY_ACTIVE_NOTE\"",
-            "\"$CUSTODY_STANDARD_NOTE\"",
-            "\"$CUSTODY_TURN_ON_STRICT\"",
-            "\"$CUSTODY_REENABLE_RECOVERY\"",
-            "\"$STRICT_PROMPT_TITLE_ON\"",
-            "\"$STRICT_PROMPT_TITLE_OFF\"",
             "label=\"$STRICT_PROMPT_PASSWORD_LABEL\"",
             "label=\"$STRICT_PROMPT_SECRET_KEY_LABEL\"",
-            "\"$STRICT_PROMPT_REENABLE\"",
+            "\"$CUSTODY_STANDARD_NOTE\"",
+            "\"$CUSTODY_RECOVERY_ACTIVE\"",
+            "\"$CUSTODY_RECOVERY_ACTIVE_NOTE\"",
+            "\"$CUSTODY_RECOVERY_OFF\"",
+            "\"$CUSTODY_RECOVERY_OFF_NOTE\"",
+            "\"$CUSTODY_TURN_OFF_RECOVERY\"",
+            "\"$CUSTODY_TURN_ON_RECOVERY\"",
+            "\"$CUSTODY_ALLOW_ASSISTANTS\"",
+            "\"$STRICT_PROMPT_DESCRIPTION_ON\"",
+            "\"$STRICT_PROMPT_DESCRIPTION_OFF\"",
+            "\"$STRICT_PROMPT_DESCRIPTION_ALLOW\"",
+            "\"$STRICT_PROMPT_PROOF\"",
+            "\"$SECRET_KEY_TITLE\"",
+            "\"$SECRET_KEY_ON\"",
+            "\"$SECRET_KEY_NOTE\"",
+            "\"$SECRET_KEY_ADD\"",
+            "\"$SECRET_KEY_REPLACE\"",
             "\"$STRICT_WRONG_PASSWORD\"",
             "\"$STRICT_WRONG_PASSWORD_OR_KEY\"",
             "\"$STRICT_UPDATE_FAILED\"",
+            "\"$STRICT_RECOVERY_LOCKED\"",
+            "\"$STRICT_RECOVERY_UNAVAILABLE\"",
         ).forEach { assertTrue("the web card no longer says $it", it in card) }
-        // The card's introduction is JSX text wrapped over several lines: compare it unwrapped.
-        assertTrue("the web card's introduction drifted", CUSTODY_INTRO in card.replace(Regex("\\s+"), " "))
         assertTrue("label=\"$SECRET_KEY_FIELD_LABEL\"" in webSource("pages/LoginPage.tsx"))
     }
 }

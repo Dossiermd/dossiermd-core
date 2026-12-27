@@ -1,4 +1,4 @@
-import { useLaunchGettingStarted } from "@/components/GettingStartedWizard";
+import { useLaunchSetup } from "@/components/WelcomeSetup";
 import { useSettingsDraft, useSettingsDraftGuard } from "@/components/settings/SettingsDraftGuard";
 import { useSignOutConfirm } from "@/components/SignOutConfirm";
 import { LegalLinks } from "@/components/AccountAcceptanceFields";
@@ -1075,7 +1075,7 @@ function SettingsSections() {
   const [searchParams] = useSearchParams();
   const {canEdit} = useUnitRole();
   const {soloUsers} = useUnitCapabilities();
-  const launchSetup = useLaunchGettingStarted();
+  const launchSetup = useLaunchSetup();
   const {profile, family} = useContext(ExplicitDraftsContext)!;
   const draftGuard = useSettingsDraftGuard()!;
   const [mobile, setMobile] = useState(() => window.matchMedia("(max-width: 767px)").matches);

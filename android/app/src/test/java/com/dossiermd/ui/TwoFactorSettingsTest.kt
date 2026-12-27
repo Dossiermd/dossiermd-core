@@ -22,7 +22,7 @@ class TwoFactorSettingsTest {
 
     @Before fun setup() {
         api = FakeApi().strict().on("auth/2fa/status", """{"enabled":false}""")
-            .onMethod("auth/2fa/setup", "POST", """{"secret":"secret","uri":"otpauth://test"}""")
+            .onMethod("auth/2fa/setup", "POST", """{"secret":"secret","uri":"otpauth://totp/test"}""")
         signedInWith(com.dossiermd.data.NativeRefreshFixtures.pair())
     }
     /** The session that replaces this one, as every two-factor change answers. */
@@ -41,18 +41,76 @@ class TwoFactorSettingsTest {
 
     private fun prepareEnable(repo: com.dossiermd.data.DossierMDRepository = api.repository()) {
         compose.renderScreen { Column { TwoFactorSettings(repo) } }
-        compose.awaitText("Set up two-factor authentication")
-        // Setup needs the current password; the same field carries into enable.
-        compose.onNode(hasText("Current password") and hasSetTextAction()).performTextInput("current password")
-        compose.onNodeWithText("Set up two-factor authentication").performClick()
+        openAppStep()
+        compose.onNodeWithText(TOTP_ADDED).performClick()
         compose.awaitText("Confirm & enable")
-        compose.onNodeWithText("Code from app").performTextInput("123456")
+        compose.onNodeWithText("6-digit code").performTextInput("123456")
+    }
+
+    /** Setup needs the current password; the same entry carries into enable. */
+    private fun openAppStep() {
+        compose.awaitText(TOTP_SETUP)
+        compose.onNodeWithText(TOTP_SETUP).performClick()
+        compose.awaitText(TOTP_STEP_PASSWORD)
+        compose.onNode(hasText("Current password") and hasSetTextAction()).performTextInput("current password")
+        compose.onNodeWithText("Continue").performClick()
+        compose.awaitText(TOTP_STEP_APP)
+    }
+
+    /** An enabled account's two forms open from their own buttons. */
+    private fun openForm(repo: com.dossiermd.data.DossierMDRepository, button: String, codeLabel: String, code: String) {
+        compose.renderScreen { Column { TwoFactorSettings(repo) } }
+        compose.awaitText(button)
+        compose.onNodeWithText(button).performClick()
+        compose.awaitText(codeLabel)
+        compose.onNodeWithText(codeLabel).performTextInput(code)
+        compose.onNode(hasText("Current password") and hasSetTextAction()).performTextInput("pw")
+    }
+    /** The form's confirm; its heading carries the same words. */
+    private fun confirm(label: String) = compose.onNode(hasText(label) and hasClickAction())
+
+    @Test fun theSetupLinkOpensAnAuthenticatorAppAndTheCodeStepWaits() {
+        compose.renderScreen { Column { TwoFactorSettings(api.repository()) } }
+        openAppStep()
+        compose.onNodeWithText(TOTP_OPEN_APP).performClick()
+        compose.awaitText(TOTP_STEP_CODE)
+        val sent = org.robolectric.Shadows.shadowOf(org.robolectric.RuntimeEnvironment.getApplication()).nextStartedActivity
+        assertEquals("otpauth://totp/test", sent.dataString)
+        // The password was typed once; this step asks only for the code.
+        compose.onNodeWithText("Current password").assertDoesNotExist()
+    }
+
+    @Test fun aPhoneWithoutAnAuthenticatorAppSaysSoAndKeepsTheKey() {
+        org.robolectric.Shadows.shadowOf(org.robolectric.RuntimeEnvironment.getApplication()).checkActivities(true)
+        compose.renderScreen { Column { TwoFactorSettings(api.repository()) } }
+        openAppStep()
+        compose.onNodeWithText(TOTP_OPEN_APP).performClick()
+        compose.awaitText(TOTP_NO_APP)
+        compose.onNodeWithText(TOTP_COPY_KEY).assertExists()
+    }
+
+    @Test fun onlyAnAuthenticatorLinkIsOpened() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        for (uri in listOf("https://example.com", "intent://x", "otpauth://hotp/test", "tel:1")) assertFalse(openAuthenticatorApp(context, uri))
+        assertNull(org.robolectric.Shadows.shadowOf(context).nextStartedActivity)
+    }
+
+    @Test fun aRefusedPasswordIsAskedForAgainAndARefusedCodeIsNot() {
+        api.onMethod("auth/2fa/enable", "POST", """{"detail":"Invalid code."}""", statusCode = 400)
+        prepareEnable()
+        compose.onNodeWithText("Confirm & enable").performClick()
+        compose.awaitText("Invalid code.")
+        compose.onNodeWithText("Current password").assertDoesNotExist()
+        api.onMethod("auth/2fa/enable", "POST", """{"detail":"Current password is incorrect."}""", statusCode = 400)
+        compose.onNodeWithText("Confirm & enable").performClick()
+        compose.awaitText("Current password")
     }
 
     @Test fun setupSecretCopyIsSensitiveAndConfirmsWithoutEnablingTwoFactor() {
-        prepareEnable()
-        compose.onNodeWithContentDescription("Copy setup secret").performClick()
-        compose.onNodeWithText("Secret copied").assertExists()
+        compose.renderScreen { Column { TwoFactorSettings(api.repository()) } }
+        openAppStep()
+        compose.onNodeWithText(TOTP_COPY_KEY).performClick()
+        compose.onNodeWithText(TOTP_KEY_COPIED).assertExists()
         val context = org.robolectric.RuntimeEnvironment.getApplication()
         val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
         assertEquals("secret", clipboard.primaryClip!!.getItemAt(0).text.toString())
@@ -93,12 +151,9 @@ class TwoFactorSettingsTest {
         api.on("auth/2fa/status", """{"enabled":true}""")
         api.onMethod("auth/2fa/enable", "POST", """{"recovery_codes":["rc-new"],"recovery_generation":"00000000-0000-4000-8000-000000000003","session":$replacement}""")
         val repo = api.repository()
-        compose.renderScreen { Column { TwoFactorSettings(repo) } }
-        compose.awaitText(RECOVERY_REISSUE_WARNING)
-        compose.onNodeWithText(RECOVERY_GET_NEW).assertIsNotEnabled()
-        compose.onNodeWithText("Code for new recovery codes").performTextInput("654321")
-        compose.onNode(hasText("Current password") and hasSetTextAction()).performTextInput("pw")
-        compose.onNodeWithText(RECOVERY_GET_NEW).performClick()
+        openForm(repo, RECOVERY_GET_NEW, "Code from your authenticator app", "654321")
+        compose.onNodeWithText(RECOVERY_REISSUE_WARNING).assertExists()
+        confirm(RECOVERY_GET_NEW).performClick()
         compose.awaitText("rc-new")
         assertEquals(1, api.requests.count { it == "POST auth/2fa/enable" })
     }
@@ -107,14 +162,11 @@ class TwoFactorSettingsTest {
         api.on("auth/2fa/status", """{"enabled":true}""")
         api.onMethod("auth/2fa/disable", "POST", """{"detail":"Too many attempts. Please wait a moment and try again."}""", statusCode = 429, bodyDelayMs = 1500)
         val repo = api.repository()
-        compose.renderScreen { Column { TwoFactorSettings(repo) } }
-        compose.awaitText("Disable")
-        compose.onNodeWithText("Enter a current code to disable").performTextInput("123456")
-        compose.onNode(hasText("Current password") and hasSetTextAction()).performTextInput("pw")
-        compose.onNodeWithText("Disable").performClick()
-        compose.onNodeWithText("Disable").assertIsNotEnabled().tapEvenIfDisabled()
+        openForm(repo, TOTP_TURN_OFF, "Authenticator or recovery code", "123456")
+        confirm(TOTP_TURN_OFF).performClick()
+        confirm(TOTP_TURN_OFF).assertIsNotEnabled().tapEvenIfDisabled()
         compose.awaitText("Too many attempts. Try again in 1 minute.")
-        compose.onNodeWithText("Disable").assertIsNotEnabled()
+        confirm(TOTP_TURN_OFF).assertIsNotEnabled()
         assertEquals(1, api.requests.count { it == "POST auth/2fa/disable" })
         api.assertNoUnmatchedRequests()
     }
@@ -132,15 +184,23 @@ class TwoFactorSettingsTest {
         api.on("auth/2fa/status", """{"enabled":true}""")
         api.onMethod("auth/2fa/disable", "POST", """{"detail":[{"msg":"String should have at least 4 characters"}]}""", statusCode = 422)
         val repo = api.repository()
-        compose.renderScreen { Column { TwoFactorSettings(repo) } }
-        compose.awaitText("Disable")
-        compose.onNodeWithText("Enter a current code to disable").performTextInput("123")
-        compose.onNode(hasText("Current password") and hasSetTextAction()).performTextInput("pw")
-        compose.onNodeWithText("Disable").performClick()
+        openForm(repo, TOTP_TURN_OFF, "Authenticator or recovery code", "123")
+        confirm(TOTP_TURN_OFF).performClick()
         compose.awaitText("Enter the 6-digit code from your app or a recovery code.")
-        compose.onNodeWithText("Disable").assertIsEnabled()
+        confirm(TOTP_TURN_OFF).assertIsEnabled()
         api.assertNoUnmatchedRequests()
     }
+    @Test fun aLostTurnOffThatHappenedShowsItIsOff() {
+        api.on("auth/2fa/status", """{"enabled":true}""")
+        api.onMethod("auth/2fa/disable", "POST", "{}", statusCode = 503)
+        api.onMethod("auth/refresh", "POST", "{}", statusCode = 503)
+        openForm(api.repository(), TOTP_TURN_OFF, "Authenticator or recovery code", "a1b2c3d4")
+        api.on("auth/2fa/status", """{"enabled":false}""")
+        confirm(TOTP_TURN_OFF).performClick()
+        compose.awaitText("Disabled.")
+        compose.awaitText(TOTP_SETUP)
+    }
+
     @Test fun unknownEnableChecksStatusAndRetainsAWorkingRecoveryCodesRetry() {
         api.onMethod("auth/2fa/enable", "POST", "{}", statusCode = 503)
         api.onMethod("auth/refresh", "POST", "{}", statusCode = 503)
@@ -150,7 +210,6 @@ class TwoFactorSettingsTest {
         compose.awaitText(UNCONFIRMED_WRITE_MESSAGE)
         compose.awaitText("Two-factor authentication is on, but the recovery codes weren't received. Press Get recovery codes to replace them and see the codes that work.")
         compose.onNodeWithText("Get recovery codes").assertIsEnabled()
-        compose.onNode(hasText("Current password") and hasSetTextAction()).assertTextContains("current password")
         compose.onNodeWithText("Cancel").assertIsNotEnabled()
         assertEquals(2, api.requests.count { it == "GET auth/2fa/status" })
         // The refresh that asks about the change now answers, so the retry may send another one.
@@ -227,13 +286,14 @@ class TwoFactorSettingsTest {
         }
         val repo = com.dossiermd.data.DossierMDRepository(service, base.tokens, base.health)
         compose.renderScreen { Column { TwoFactorSettings(repo) } }
-        compose.awaitText("Set up two-factor authentication")
+        compose.awaitText(TOTP_SETUP)
+        compose.onNodeWithText(TOTP_SETUP).performClick()
         compose.onNode(hasText("Current password") and hasSetTextAction()).performTextInput("pw")
-        compose.onNodeWithText("Set up two-factor authentication").performClick()
+        compose.onNodeWithText("Continue").performClick()
         compose.waitUntil(5000) { started.isCompleted }
         compose.advanceVirtualTime(com.dossiermd.data.offline.OfflinePolicy.FORM_WRITE_DEADLINE_MS + 1000)
         compose.awaitText(UNCONFIRMED_WRITE_MESSAGE)
-        compose.onNodeWithText("Set up two-factor authentication").assertIsEnabled()
+        compose.onNodeWithText("Continue").assertIsEnabled()
     }
 
     @Test fun neverAnsweringDisableReleasesAtCanonicalDeadline() {
@@ -247,15 +307,11 @@ class TwoFactorSettingsTest {
             }
         }
         val repo = com.dossiermd.data.DossierMDRepository(service, base.tokens, base.health)
-        compose.renderScreen { Column { TwoFactorSettings(repo) } }
-        compose.awaitText("Disable")
-        compose.onNodeWithText("Enter a current code to disable").performTextInput("123456")
-        compose.onNode(hasText("Current password") and hasSetTextAction()).performTextInput("pw")
-        compose.onNodeWithText("Disable").performClick()
+        openForm(repo, TOTP_TURN_OFF, "Authenticator or recovery code", "123456")
+        confirm(TOTP_TURN_OFF).performClick()
         compose.waitUntil(5000) { started.isCompleted }
         awaitChangeDeadline()
-        compose.awaitText("Disable")
-        compose.onNodeWithText("Disable").assertIsEnabled()
+        confirm(TOTP_TURN_OFF).assertIsEnabled()
     }
 
 }

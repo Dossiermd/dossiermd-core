@@ -1207,10 +1207,10 @@ describe("ZeroKnowledgeCustodyCard (C4/D5 copy, C6 no SEV-SNP badge, token swap)
   );
   /** Open the password prompt from the card and submit it. */
   async function confirmStrict(user: ReturnType<typeof userEvent.setup>) {
-    await user.click(screen.getByRole("button", { name: "Turn on strict mode" }));
-    const dialog = await screen.findByRole("dialog", { name: "Turn on strict mode?" });
+    await user.click(screen.getByRole("button", { name: "Turn off 72-hour recovery" }));
+    const dialog = await screen.findByRole("dialog", { name: "Turn off 72-hour recovery?" });
     await user.type(within(dialog).getByLabelText("Current password"), PASSWORD);
-    await user.click(within(dialog).getByRole("button", { name: "Turn on strict mode" }));
+    await user.click(within(dialog).getByRole("button", { name: "Turn off 72-hour recovery" }));
   }
 
   it("omits SEV-SNP badge, renders strict-OFF D5 copy, and proves the current password", async () => {
@@ -1230,16 +1230,16 @@ describe("ZeroKnowledgeCustodyCard (C4/D5 copy, C6 no SEV-SNP badge, token swap)
     } as never);
 
     const user = renderCard();
-    await screen.findByText("72-Hour Email-Warned Recovery Active");
+    await screen.findByText("72-hour recovery is on");
     expect(screen.queryByText(/Hardware verified/i)).toBeNull();
     expect(screen.queryByText(/AMD SEV-SNP/i)).toBeNull();
     expect(
-      screen.getByText(/A 72-hour email-warned recovery is active\. If nobody cancels it, it can restore access to standard records \(not private records or your personal diary\)\./),
+      screen.getByText(/they get the standard records back, but not private records or a personal diary\./),
     ).toBeTruthy();
 
     // The card button only opens the prompt: nothing changes without the current password.
-    await user.click(screen.getByRole("button", { name: "Turn on strict mode" }));
-    await screen.findByRole("dialog", { name: "Turn on strict mode?" });
+    await user.click(screen.getByRole("button", { name: "Turn off 72-hour recovery" }));
+    await screen.findByRole("dialog", { name: "Turn off 72-hour recovery?" });
     expect(setStrictSpy).not.toHaveBeenCalled();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -1272,7 +1272,8 @@ describe("ZeroKnowledgeCustodyCard (C4/D5 copy, C6 no SEV-SNP badge, token swap)
       .mockRejectedValueOnce(new ApiError(400, "Invalid proof"));
 
     const user = renderCard();
-    await user.click(await screen.findByRole("button", { name: "Add 31-char Secret Key" }));
+    await user.click(await screen.findByRole("button", { name: "Advanced" }));
+    await user.click(screen.getByRole("button", { name: "Add a Secret Key" }));
     const key = screen.getByText(/^DM3-/).textContent!;
     await user.type(screen.getByLabelText("Confirm current password"), PASSWORD);
     await user.click(screen.getByRole("button", { name: "Activate Secret Key" }));
@@ -1313,11 +1314,11 @@ describe("ZeroKnowledgeCustodyCard (C4/D5 copy, C6 no SEV-SNP badge, token swap)
     } as never);
 
     const user = renderCard();
-    await screen.findByText("72-Hour Email-Warned Recovery Active");
-    await user.click(screen.getByRole("button", { name: "Turn on strict mode" }));
-    const dialog = await screen.findByRole("dialog", { name: "Turn on strict mode?" });
+    await screen.findByText("72-hour recovery is on");
+    await user.click(screen.getByRole("button", { name: "Turn off 72-hour recovery" }));
+    const dialog = await screen.findByRole("dialog", { name: "Turn off 72-hour recovery?" });
     await user.type(within(dialog).getByLabelText("Current password"), PASSWORD);
-    const submit = within(dialog).getByRole("button", { name: "Turn on strict mode" });
+    const submit = within(dialog).getByRole("button", { name: "Turn off 72-hour recovery" });
     // Without the code the change cannot be sent.
     expect(submit).toHaveProperty("disabled", true);
     await user.type(await within(dialog).findByLabelText("Authentication code"), "123456");
@@ -1334,10 +1335,10 @@ describe("ZeroKnowledgeCustodyCard (C4/D5 copy, C6 no SEV-SNP badge, token swap)
     const setStrictSpy = vi.spyOn(api, "setStrictTno").mockResolvedValue(challenge as never);
 
     const user = renderCard();
-    await screen.findByText("72-Hour Email-Warned Recovery Active");
+    await screen.findByText("72-hour recovery is on");
     // The real client rejects this KE2 (as it does for a wrong password): no KE3, no change call.
     await confirmStrict(user);
-    const dialog = await screen.findByRole("dialog", { name: "Turn on strict mode?" });
+    const dialog = await screen.findByRole("dialog", { name: "Turn off 72-hour recovery?" });
     expect(await within(dialog).findByText("Incorrect current password.")).toBeTruthy();
     expect(setStrictSpy).toHaveBeenCalledTimes(1);
     expect(setStrictSpy.mock.calls[0][0]).not.toHaveProperty("strict_tno");
@@ -1353,9 +1354,9 @@ describe("ZeroKnowledgeCustodyCard (C4/D5 copy, C6 no SEV-SNP badge, token swap)
     // `Screens/SecurityScreen.swift` (same names, byte-identical).
     it("exports the refusal sentences shared with Android and iOS", () => {
       expect(STRICT_RECOVERY_LOCKED).toBe(
-        "Your encryption keys aren't unlocked on this device. Sign in again, then re-enable 72-hour recovery.",
+        "Your encryption keys aren't unlocked on this device. Sign in again, then turn on 72-hour recovery.",
       );
-      expect(STRICT_RECOVERY_UNAVAILABLE).toBe("72-hour recovery escrow is not available on this server.");
+      expect(STRICT_RECOVERY_UNAVAILABLE).toBe("72-hour recovery is not available on this server.");
     });
 
     const vaultKeysStrict = {
@@ -1364,10 +1365,10 @@ describe("ZeroKnowledgeCustodyCard (C4/D5 copy, C6 no SEV-SNP badge, token swap)
     };
     const pubRecovery = b64uEncode(new Uint8Array(32).fill(7));
     async function reEnable(user: ReturnType<typeof userEvent.setup>) {
-      await user.click(await screen.findByRole("button", { name: "Re-enable 72h recovery escrow" }));
-      const dialog = await screen.findByRole("dialog", { name: "Re-enable 72-hour recovery?" });
+      await user.click(await screen.findByRole("button", { name: "Turn on 72-hour recovery" }));
+      const dialog = await screen.findByRole("dialog", { name: "Turn on 72-hour recovery?" });
       await user.type(within(dialog).getByLabelText("Current password"), PASSWORD);
-      await user.click(within(dialog).getByRole("button", { name: "Re-enable recovery" }));
+      await user.click(within(dialog).getByRole("button", { name: "Turn on 72-hour recovery" }));
       return dialog;
     }
 
@@ -1376,7 +1377,7 @@ describe("ZeroKnowledgeCustodyCard (C4/D5 copy, C6 no SEV-SNP badge, token swap)
         name: "the server offers no recovery key",
         pub: null,
         arrange: () => {},
-        message: "72-hour recovery escrow is not available on this server.",
+        message: "72-hour recovery is not available on this server.",
       },
       {
         name: "the recovery-key check is cancelled or fails",
@@ -1395,7 +1396,7 @@ describe("ZeroKnowledgeCustodyCard (C4/D5 copy, C6 no SEV-SNP badge, token swap)
         },
         // The shared sentence (Android/iOS `STRICT_RECOVERY_LOCKED`); web used to say "Unlock your
         // vault before re-enabling 72-hour recovery escrow."
-        message: "Your encryption keys aren't unlocked on this device. Sign in again, then re-enable 72-hour recovery.",
+        message: "Your encryption keys aren't unlocked on this device. Sign in again, then turn on 72-hour recovery.",
       },
       {
         name: "sealing the recovery copy fails",
@@ -1411,9 +1412,10 @@ describe("ZeroKnowledgeCustodyCard (C4/D5 copy, C6 no SEV-SNP badge, token swap)
       },
     ])("sends nothing when $name", async ({ pub, arrange, message }) => {
       vi.spyOn(api, "vaultKeys").mockResolvedValue(vaultKeysStrict as never);
-      vi.spyOn(api, "vaultEpoch").mockResolvedValue(
-        { epoch: null, pub_recovery: pub, tno_mode: "enforce" } as never,
-      );
+      // With no recovery key the card's own read failed; the one before the seal then answers.
+      const epoch = vi.spyOn(api, "vaultEpoch");
+      if (!pub) epoch.mockRejectedValueOnce(new NetworkError());
+      epoch.mockResolvedValue({ epoch: null, pub_recovery: pub, tno_mode: "enforce" } as never);
       const setStrictSpy = vi.spyOn(api, "setStrictTno").mockResolvedValue(challenge as never);
       arrange();
 
@@ -1425,7 +1427,7 @@ describe("ZeroKnowledgeCustodyCard (C4/D5 copy, C6 no SEV-SNP badge, token swap)
     });
   });
 
-  it("renders strict-ON C4 copy explaining recovery phrase backup stays", async () => {
+  it("lets an owner on a server without 72-hour recovery unblock AI assistants, and seals nothing", async () => {
     vi.spyOn(api, "vaultKeys").mockResolvedValue({
       user_id: "usr-1",
       has_secret_key: false,
@@ -1447,10 +1449,59 @@ describe("ZeroKnowledgeCustodyCard (C4/D5 copy, C6 no SEV-SNP badge, token swap)
       tno_mode: "enforce",
     } as never);
 
-    renderCard();
-    await screen.findByText("Strict mode");
-    expect(
-      screen.getByText(/72-hour server-assisted recovery is removed\. Your self-custodied 24-word recovery-phrase backup stays because only the phrase holder can open it\./),
-    ).toBeTruthy();
+    const setStrictSpy = vi.spyOn(api, "setStrictTno")
+      .mockResolvedValueOnce({ ...challenge, strict_tno: true } as never)
+      .mockResolvedValueOnce({ family_id: "fam-1", strict_tno: false, recovery_escrow_active: false, has_secret_key: false } as never);
+    vi.mocked(opaqueClientFinishLogin).mockResolvedValueOnce({
+      ke3: new Uint8Array(32).fill(0x33), muk: new Uint8Array(32), sessionKey: new Uint8Array(32),
+    } as never);
+
+    const user = renderCard();
+    await screen.findByText("72-hour recovery is off");
+    expect(screen.getByText(/AI assistants that connect by signing in are blocked while this is off\./)).toBeTruthy();
+    await user.click(await screen.findByRole("button", { name: "Allow AI assistants again" }));
+    const dialog = await screen.findByRole("dialog", { name: "Allow AI assistants again?" });
+    await user.type(within(dialog).getByLabelText("Current password"), PASSWORD);
+    await user.click(within(dialog).getByRole("button", { name: "Allow AI assistants again" }));
+    await waitFor(() => expect(setStrictSpy).toHaveBeenCalledTimes(2));
+    expect(setStrictSpy.mock.calls[1][0]).toMatchObject({ strict_tno: false, recovery_hsm_wrapped: null, rebind_ceremony_id: "cer-1" });
+  });
+
+  it("shows no recovery switch and no technical names where the family has no 72-hour recovery", async () => {
+    vi.spyOn(api, "vaultKeys").mockResolvedValue({
+      ...vaultKeysOff,
+      family_keys: [{ ...vaultKeysOff.family_keys[0], recovery_escrow_active: false }],
+    } as never);
+    vi.spyOn(api, "vaultEpoch").mockResolvedValue({ epoch: null, pub_recovery: null, tno_mode: "enforce" } as never);
+    const user = renderCard();
+    await screen.findByText(/use another signed-in device or your 24-word recovery phrase\./);
+    await user.click(screen.getByRole("button", { name: "Advanced" }));
+    expect(screen.getByRole("button", { name: "Add a Secret Key" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /72-hour|AI assistants/ })).toBeNull();
+    expect(view.container.textContent).not.toMatch(/72-hour|strict|OPAQUE|X-Wing|custody|escrow/i);
+  });
+
+  it("offers 72-hour recovery to a family without a copy when the server has it", async () => {
+    vi.spyOn(api, "vaultKeys").mockResolvedValue({
+      ...vaultKeysOff,
+      family_keys: [{ ...vaultKeysOff.family_keys[0], recovery_escrow_active: false }],
+    } as never);
+    vi.spyOn(api, "vaultEpoch").mockResolvedValue({
+      epoch: null, pub_recovery: b64uEncode(new Uint8Array(32).fill(7)), tno_mode: "enforce",
+    } as never);
+    const user = renderCard();
+    await user.click(await screen.findByRole("button", { name: "Turn on 72-hour recovery" }));
+    expect(await screen.findByRole("dialog", { name: "Turn on 72-hour recovery?" })).toBeTruthy();
+  });
+
+  it("names everything that turning 72-hour recovery off also stops", async () => {
+    vi.spyOn(api, "vaultKeys").mockResolvedValue(vaultKeysOff as never);
+    vi.spyOn(api, "vaultEpoch").mockResolvedValue({ epoch: null, pub_recovery: null, tno_mode: "enforce" } as never);
+    const user = renderCard();
+    await user.click(await screen.findByRole("button", { name: "Turn off 72-hour recovery" }));
+    const dialog = await screen.findByRole("dialog", { name: "Turn off 72-hour recovery?" });
+    for (const effect of [/scheduled email reports/, /emergency access/, /AI assistants/]) {
+      expect(within(dialog).getByText(effect)).toBeTruthy();
+    }
   });
 });

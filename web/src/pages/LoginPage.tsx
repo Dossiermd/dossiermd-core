@@ -218,7 +218,7 @@ export function LoginPage({ onDemoIntent }: { onDemoIntent?: () => void }) {
               </div>
             </Field>
             {showSecretKey ? (
-              <Field label="Secret Key (strict mode)" htmlFor="secret-key">
+              <Field label="Secret Key" htmlFor="secret-key">
                 <Input
                   id="secret-key"
                   type="text"

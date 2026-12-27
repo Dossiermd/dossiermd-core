@@ -67,7 +67,7 @@ internal class DownloadOwner(private val generation: Long = LocalPhi.generation)
     fun clear() = synchronized(lock) { staged?.file?.delete(); staged = null }
 }
 
-private class PreparedDocumentContract : ActivityResultContract<PreparedDocumentDownload, Uri?>() {
+internal class PreparedDocumentContract : ActivityResultContract<PreparedDocumentDownload, Uri?>() {
     override fun createIntent(context: Context, input: PreparedDocumentDownload): Intent =
         ActivityResultContracts.CreateDocument(input.safety.contentType).createIntent(context, input.filename)
     override fun parseResult(resultCode: Int, intent: Intent?): Uri? =
