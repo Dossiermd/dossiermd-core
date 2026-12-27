@@ -268,6 +268,15 @@ class ComplicationsTest {
     }
 
     @Test
+    fun `water the phone has not sent yet is spoken in words, not as the target`() {
+        val awaited = dated("""{"v":2,"water":{"loggedMl":0,"targetMl":2000,"display":"—"}}""")
+        val data = ask(build<WaterComplicationService>(), ComplicationType.GOAL_PROGRESS, awaited)
+                as GoalProgressComplicationData
+
+        assertEquals("Water not synced today", data.contentDescription.str())
+    }
+
+    @Test
     fun `hydration with no target is a gauge, not a goal`() {
         // The app's rule that the 2 L reference is a gauge and never a goal holds on the wrist:
         // with no target there is no progress to draw.

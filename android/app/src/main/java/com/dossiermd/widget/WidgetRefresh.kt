@@ -182,7 +182,8 @@ private suspend fun loadMeasurementSlices(
     }
     val hasWaterOriginals = waterOriginals.isNotEmpty()
     val waterAwaited = !hasWaterOriginals && com.dossiermd.ui.phoneWaterAwaited(
-        readings.filter { it.metric_type == "other" && it.custom_metric == "hydration" }, java.time.LocalTime.now(zone))
+        readings.filter { it.metric_type == "other" && it.custom_metric == "hydration" },
+        java.time.LocalDate.now(zone), zone)
     val hasCompatibleWater = waterOriginals.any { hydrationMl(it) != null }
     val quick = waterQuickAdds(imperial).first()
     val head = latestPerSeries.firstOrNull()

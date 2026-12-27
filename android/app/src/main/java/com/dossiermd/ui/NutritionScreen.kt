@@ -2227,11 +2227,17 @@ private fun dayTotal(rows: List<MeasurementOut>, amount: (MeasurementOut) -> Dou
 /** One day's water in the ml custom scale; absent/incompatible days stay unavailable. TWIN: web nutrition.ts ↔ iOS. */
 internal fun hydrationDailyMl(rows: List<MeasurementOut>): Double? = dayTotal(rows, ::hydrationMl)
 
-/** Whether today's water is still to come rather than zero, for a today with no [water] row: before
- *  [now]'s noon, when the newest is the phone's own total, which it sends from noon
- *  (`dayTotalStamp`). TWIN: iOS `phoneWaterAwaited`. */
-internal fun phoneWaterAwaited(water: List<MeasurementOut>, now: java.time.LocalTime): Boolean =
-    now.hour < 12 && water.maxByOrNull { it.measured_at }?.let { it.source == "health_app" && it.source_app == null } == true
+/** Whether [today]'s water is still to come rather than zero, for a [today] with no [water] row: the
+ *  phone can't send its total yet (`dayTotalStamp`, by the [phoneZone]'s noon), and the last day with
+ *  water, at most 13 days ago, had one. TWIN: iOS `phoneWaterAwaited`. */
+internal fun phoneWaterAwaited(
+    water: List<MeasurementOut>, today: java.time.LocalDate, zone: java.time.ZoneId,
+    now: java.time.Instant = java.time.Instant.now(), phoneZone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+): Boolean {
+    if (com.dossiermd.health.dayTotalStamp(today, phoneZone, now) != null) return false
+    val (day, rows) = water.groupBy { localDayOf(it.measured_at, zone) }.maxByOrNull { it.key } ?: return false
+    return day >= today.minusDays(13) && rows.any { it.source == "health_app" && it.source_app == null }
+}
 
 /** One day's kcal burned. TWIN: web nutrition.ts ↔ iOS. */
 internal fun expendedDailyKcal(rows: List<MeasurementOut>): Double? = dayTotal(rows, ::expendedEnergyKcal)

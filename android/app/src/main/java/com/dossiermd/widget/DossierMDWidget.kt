@@ -903,7 +903,7 @@ private fun WaterBody(c: Ctx) {
                 diameter = if (fit() == Fit.TINY) 40.dp else 72.dp,
                 fraction = fraction,
                 ink = p.steel,
-                description = if (redacted) "Hydration logged today" else "Hydration ${w.display}" +
+                description = if (redacted) "Hydration logged today" else if (w.display == "—") "Water not synced today" else "Hydration ${w.display}" +
                     if (w.unit.isNotBlank()) " of ${w.unit}" else "",
             ) {
                 if (!redacted) {

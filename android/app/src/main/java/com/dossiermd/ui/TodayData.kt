@@ -73,7 +73,7 @@ internal fun stepsTile(
 }
 
 internal fun waterTile(readings: List<MeasurementOut>, goal: NutritionGoalOut?, today: LocalDate, zone: ZoneId, memberId: String,
-    now: java.time.LocalTime = java.time.LocalTime.now(zone)): DayTile? {
+    now: java.time.Instant = java.time.Instant.now(), phoneZone: ZoneId = ZoneId.systemDefault()): DayTile? {
     val water = readings.filter { it.metric_type == "other" && it.custom_metric == "hydration" }
         .filter { inLast14(localDayOf(it.measured_at, zone).toString(), today) }
     if (water.isEmpty()) return null
@@ -82,7 +82,7 @@ internal fun waterTile(readings: List<MeasurementOut>, goal: NutritionGoalOut?, 
     if (todayWater.isNotEmpty() && dayMl == null) return DayTile(DayTileKind.WATER,"Water","—","ml","Water subtotal unavailable for ml",null,Tone.STEEL,null,"nutrition/$memberId")
     val litres = (dayMl ?: 0.0) / 1000.0
     val target = goal?.water_target_ml?.takeIf { it > 0 }?.div(1000.0)
-    val awaited = todayWater.isEmpty() && phoneWaterAwaited(water, now)
+    val awaited = todayWater.isEmpty() && phoneWaterAwaited(water, today, zone, now, phoneZone)
     return DayTile(
         DayTileKind.WATER, "Water", if (awaited) "—" else String.format(java.util.Locale.getDefault(), "%.1f", litres),
         target?.let { "of ${String.format(java.util.Locale.getDefault(), "%.1f", it)} L" } ?: "L",

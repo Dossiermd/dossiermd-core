@@ -439,7 +439,8 @@ enum WidgetRefresh {
 
     /// Today's hydration total against [targetMl], in the family's own units. Shared by the full and
     /// fast paths so the two can't disagree about it.
-    static func waterSnap(_ readings: [MeasurementOut], window: MeasurementWindow, targetMl: Int, imperial: Bool, now: Date = Date()) -> WaterSnap {
+    static func waterSnap(_ readings: [MeasurementOut], window: MeasurementWindow, targetMl: Int, imperial: Bool, now: Date = Date(),
+                          phoneZone: TimeZone = .current) -> WaterSnap {
         let loggedMl = hydrationDailyMl(readings
             .filter {
                 $0.metric_type == "other"
@@ -448,10 +449,9 @@ enum WidgetRefresh {
             }) ?? 0
         let originals=readings.filter { isHydration($0) && measurementContains($0.measured_at, window) }
         let unavailable = !originals.isEmpty && originals.allSatisfy { hydrationMl($0) == nil }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: window.tz) ?? .current
         let awaited = originals.isEmpty
-            && phoneWaterAwaited(readings.filter(isHydration), hour: calendar.component(.hour, from: now))
+            && phoneWaterAwaited(readings.filter(isHydration), today: window.startDate,
+                                 zone: TimeZone(identifier: window.tz) ?? .current, now: now, phoneZone: phoneZone)
         let quick = waterQuickAdds(imperial).first ?? ("+200 ml", 200)
         return WaterSnap(
             loggedMl: Int(loggedMl.rounded()),

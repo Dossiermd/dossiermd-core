@@ -18,6 +18,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -136,12 +137,18 @@ class TodayDataTest {
     @Test fun waterTileShowsADashUntilThePhonesTotalForTodayArrives() {
         val yesterday = hydration("2026-09-28T12:00:00Z", 1.5)
         val day = LocalDate.of(2026, 9, 29)
-        fun value(hour: Int, vararg rows: MeasurementOut) =
-            waterTile(rows.toList(), null, day, ZoneId.of("UTC"), "mem-1", java.time.LocalTime.of(hour, 0))!!.value
+        fun value(hour: Int, vararg rows: MeasurementOut, phone: String = "UTC") =
+            waterTile(rows.toList(), null, day, ZoneId.of("UTC"), "mem-1", day.atTime(hour, 0).toInstant(java.time.ZoneOffset.UTC), ZoneId.of(phone))!!.value
         val fromPhone = yesterday.copy(source = "health_app", source_app = null)
         assertEquals("—", value(11, fromPhone))
         assertEquals("a day without water is zero once noon has passed", fmtLitres(0.0), value(12, fromPhone))
         assertEquals(fmtLitres(0.0), value(11, yesterday.copy(source = "manual")))
+        assertEquals("the phone's own noon counts, not the account's", "—", value(15, fromPhone, phone = "America/New_York"))
+        assertEquals("a later glass by hand that day changes nothing", "—",
+            value(11, fromPhone, hydration("2026-09-28T18:00:00Z", 0.2).copy(source = "manual")))
+        val old = fromPhone.copy(measured_at = "2026-09-15T12:00:00Z")
+        val early = day.atTime(9, 0).toInstant(java.time.ZoneOffset.UTC)
+        assertFalse("a phone that stopped sending is not waited for", phoneWaterAwaited(listOf(old), day, ZoneId.of("UTC"), early, ZoneId.of("UTC")))
         assertEquals(fmtLitres(0.3), value(11, fromPhone, hydration("2026-09-29T08:00:00Z", 0.3)))
     }
 
