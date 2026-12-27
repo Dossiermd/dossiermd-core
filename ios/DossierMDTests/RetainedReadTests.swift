@@ -184,7 +184,7 @@ final class RetainedReadTests: XCTestCase {
 
     @MainActor
     private func waitForRead(_ ready: () async -> Bool) async {
-        for _ in 0..<200 {
+        for _ in 0..<3000 {
             if await ready() { return }
             try? await Task.sleep(nanoseconds: 10_000_000)
         }

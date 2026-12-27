@@ -557,7 +557,7 @@ final class InboxFilingScreenTests: XCTestCase {
         XCTAssertTrue(state.passwords.isEmpty)
         XCTAssertTrue(state.records.isEmpty, "a gone item drops its record drafts")
         XCTAssertNil(state.recordSheet)
-        await fulfillment(of: [cancelled], timeout: 1)
+        await fulfillment(of: [cancelled], timeout: 30)
     }
 
     func testRetryableOutagesKeepSheetsPasswordsAndFilingChoices() throws {

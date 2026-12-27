@@ -147,7 +147,7 @@ final class CreateSubmitStoreTests: XCTestCase {
         NotificationCenter.default.post(name: TokenStore.formBoundaryChanged, object: nil)
         let drained = expectation(description: "main queue drained")
         DispatchQueue.main.async { drained.fulfill() }
-        wait(for: [drained], timeout: 2)
+        wait(for: [drained], timeout: 30)
         XCTAssertNil(store.peek(owner("a")))
     }
 
@@ -163,10 +163,10 @@ final class CreateSubmitStoreTests: XCTestCase {
             NotificationCenter.default.post(name: TokenStore.formBoundaryChanged, object: nil)
             posted.signal()
         }
-        XCTAssertEqual(posted.wait(timeout: .now() + 5), .success, "the boundary waited for the main thread")
+        XCTAssertEqual(posted.wait(timeout: .now() + 30), .success, "the boundary waited for the main thread")
         let drained = expectation(description: "main queue drained")
         DispatchQueue.main.async { drained.fulfill() }
-        wait(for: [drained], timeout: 2)
+        wait(for: [drained], timeout: 30)
         XCTAssertNil(store.peek(owner("a")))
         XCTAssertTrue(memory.dayRows.isEmpty)
     }

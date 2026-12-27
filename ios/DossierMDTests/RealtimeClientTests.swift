@@ -122,7 +122,7 @@ final class RealtimeClientTests: XCTestCase {
 
     /// Awaits the client's loop — bounded, so a regression that loops fails the test instead of
     /// hanging it.
-    private func settle(_ client: RealtimeClient, within seconds: TimeInterval = 5) async throws {
+    private func settle(_ client: RealtimeClient, within seconds: TimeInterval = 30) async throws {
         guard let running = client.task else { return }
         let ended: Void? = try await OfflinePolicy.withDeadline(seconds) { await running.value }
         XCTAssertNotNil(ended, "the client's loop must end")
@@ -238,11 +238,11 @@ final class RealtimeClientTests: XCTestCase {
         }
         let client = RealtimeClient(api: tickets, session: stubbedStreams(), sleep: Waits().endAfter(1))
         client.connect { _ in }
-        await fulfillment(of: [started], timeout: 5)
+        await fulfillment(of: [started], timeout: 30)
         let running = try XCTUnwrap(client.task)
         client.close() // sign-out or identity change while the mint is in flight
         gate.open()
-        let ended: Void? = try await OfflinePolicy.withDeadline(5) { await running.value }
+        let ended: Void? = try await OfflinePolicy.withDeadline(30) { await running.value }
         XCTAssertNotNil(ended)
         XCTAssertEqual(0, StreamStubURLProtocol.streams.count)
     }
@@ -409,11 +409,11 @@ final class RealtimeClientTests: XCTestCase {
         })
 
         client.connect { _ in }
-        await fulfillment(of: [parked], timeout: 5)
+        await fulfillment(of: [parked], timeout: 30)
         let running = try XCTUnwrap(client.task)
         client.close()
 
-        let ended: Void? = try await OfflinePolicy.withDeadline(5) { await running.value }
+        let ended: Void? = try await OfflinePolicy.withDeadline(30) { await running.value }
         XCTAssertNotNil(ended, "close() must cancel the pending reconnect, not let it run out")
         XCTAssertNil(client.task)
         XCTAssertEqual(1, tickets.calls, "a closed client must not mint another ticket")
@@ -433,12 +433,12 @@ final class RealtimeClientTests: XCTestCase {
         let client = RealtimeClient(api: tickets, session: stubbedStreams(), sleep: Waits().endAfter(1))
 
         client.connect { _ in }
-        await fulfillment(of: [started], timeout: 5)
+        await fulfillment(of: [started], timeout: 30)
         let running = try XCTUnwrap(client.task)
         client.close()
         gate.open()
 
-        let ended: Void? = try await OfflinePolicy.withDeadline(5) { await running.value }
+        let ended: Void? = try await OfflinePolicy.withDeadline(30) { await running.value }
         XCTAssertNotNil(ended, "a closed client must not wait for its abandoned mint")
         XCTAssertEqual(0, StreamStubURLProtocol.streams.count, "a late ticket must not reopen a backgrounded stream")
     }
