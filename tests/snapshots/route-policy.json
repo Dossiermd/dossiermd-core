@@ -9776,7 +9776,7 @@
     },
     {
       "cost_evidence": [
-        "decrypt: app.api.integrations.oauth_complete > app.services.oauth_health._load_bundle > app.security.boundary.open_family_cipher",
+        "decrypt: app.api.integrations.oauth_complete > app.services.oauth_health.kept_dedup_key > app.services.oauth_health._load_bundle > app.security.boundary.open_family_cipher",
         "decrypt: app.api.integrations.oauth_complete > app.services.oauth_health.store_bundle > app.services.oauth_health.seal_bundle > app.security.boundary.open_family_cipher",
         "decrypt: app.api.integrations.oauth_complete > app.services.oauth_health.sync_oauth_integration > app.services.connector_ingest.persist_pulled_samples > app.security.boundary.open_family_cipher",
         "decrypt: app.api.integrations.oauth_complete > app.services.oauth_health.sync_oauth_integration > app.services.connector_ingest.persist_pulled_samples > app.services.connector_ingest._persist_batch > app.services.connector_ingest._replaceable_mirror_keys > app.security.boundary.open_family_cipher",
@@ -9812,9 +9812,9 @@
         "app.services.integration_registry.integration_enabled_for",
         "app.services.members.family_names",
         "app.services.members.get_member",
-        "app.services.oauth_health._load_bundle",
         "app.services.oauth_health._now",
         "app.services.oauth_health.exchange_code",
+        "app.services.oauth_health.kept_dedup_key",
         "app.services.oauth_health.store_bundle",
         "app.services.oauth_health.sync_oauth_integration",
         "app.services.oauth_health.sync_resources",
