@@ -14,6 +14,7 @@ invitation. Only the test's request is translated: the server sees the ceremony 
 from __future__ import annotations
 
 import base64
+import contextlib
 import functools
 import hashlib
 import inspect
