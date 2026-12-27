@@ -101,7 +101,6 @@ from app.schemas.quota import quota_responses
 from app.schemas.recent_auth import SHARING_RESPONSES
 from app.security import recovery
 from app.security.boundary import (
-    CUSTODY_TNO_V3,
     recovery_preparation_engine,
     reissue_recovery_phrase,
 )
@@ -2158,11 +2157,6 @@ async def _wrap_family_key_for_member_body(
     )
     if fk is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "family key not found")
-    if fk.custody_mode != CUSTODY_TNO_V3:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "member key wrapping is only supported for tno_v3 families",
-        )
     if req.key_epoch != fk.key_epoch:
         raise HTTPException(
             status.HTTP_409_CONFLICT,

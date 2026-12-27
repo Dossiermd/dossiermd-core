@@ -19,7 +19,6 @@ from app.models.family_key import FamilyKey
 from app.models.inbound_mail import OPEN_STATUSES, InboundMessage, InboundStatus
 from app.models.schedule import Notification
 from app.models.user import User
-from app.security.boundary import CUSTODY_TNO_V3
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.security.worker_ticket import ensure_sealing_key, seal_worker_staging_blob
@@ -110,17 +109,13 @@ async def _enqueue(
 ) -> None:
     """Queue the email to be read again. The worker gets no family key: as on delivery, it reads
     a copy sealed to it alone, so a private email can be read as well."""
-    custody = await session.scalar(
-        select(FamilyKey.custody_mode).where(FamilyKey.family_id == msg.family_id)
-    )
-    if custody == CUSTODY_TNO_V3:
-        email = raw or await _raw_email(session, msg, principal, "read forwarded email again")
-        await ensure_sealing_key()
-        msg.worker_staging_envelope = await asyncio.to_thread(
-            lambda: seal_worker_staging_blob(
-                family_id=msg.family_id, message_id=msg.id, data=compress_blob(email)
-            )
+    email = raw or await _raw_email(session, msg, principal, "read forwarded email again")
+    await ensure_sealing_key()
+    msg.worker_staging_envelope = await asyncio.to_thread(
+        lambda: seal_worker_staging_blob(
+            family_id=msg.family_id, message_id=msg.id, data=compress_blob(email)
         )
+    )
     await enqueue_ai_job(
         session,
         family_id=msg.family_id,

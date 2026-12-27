@@ -431,7 +431,7 @@ async def get_emergency_contact_key(
     from this key) out of band, and an automatic rekey requires this key's SHA-256 and family
     to match the grant's sealed approval (ADR-0061)."""
     from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3, verify_pub_vault_mac
+    from app.security.boundary import verify_pub_vault_mac
     from app.security.envelope import SLOT_STANDARD
     from app.security.outward_seal import b64u
     from app.services.cost_admission import admit_contact_key
@@ -445,15 +445,6 @@ async def get_emergency_contact_key(
         or family_id not in {conn.requester_family_id, conn.addressee_family_id}
     ):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "connection not found")
-    own = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == family_id))
-    if own is None or own.custody_mode != CUSTODY_TNO_V3:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            {
-                "code": "sealing_not_available",
-                "message": "This family's emergency access uses live links.",
-            },
-        )
     contact_id = conn.other_family(family_id)
     fk = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == contact_id))
     if fk is None or fk.pub_vault is None:

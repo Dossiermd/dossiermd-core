@@ -71,7 +71,6 @@ from app.schemas.foreground import (
 )
 from app.schemas.quota import quota_responses
 from app.schemas.recent_auth import BULK_RESPONSES
-from app.security.boundary import CUSTODY_TNO_V3
 from app.security.envelope import SLOT_STANDARD
 from app.security.grant_context import (
     peek_vault_bundle_for_family,
@@ -615,15 +614,10 @@ async def _require_private_keys(
     include the private one, and the ingest seed: entries stored without keys may wait now or
     arrive before the job runs. A finished archive opens without it (``reads_entries=False``).
     A device first sends the standard key only: each 428 makes it re-send with one more, where
-    the worker could only fail the job. A family whose keys the server holds sends none."""
+    the worker could only fail the job."""
     bundle = peek_vault_bundle_for_family(family_id)
     if bundle is None:
-        custody = await session.scalar(
-            select(FamilyKey.custody_mode).where(FamilyKey.family_id == family_id)
-        )
-        if custody == CUSTODY_TNO_V3:
-            raise vault_locked_exception(family_id=family_id)
-        return
+        raise vault_locked_exception(family_id=family_id)
     has_private = bundle.dk_private is not None
     has_seed = bundle.priv_vault_seed is not None
     bundle.zeroize()

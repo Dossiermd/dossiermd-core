@@ -40,7 +40,6 @@ from app.models.report import ReportSchedule
 from app.models.user import User
 from app.security import recovery
 from app.security.boundary import (
-    CUSTODY_TNO_V3,
     open_public_family_cipher,
     prepared_recovery_wrap,
 )
@@ -518,20 +517,16 @@ async def _add_self_member(
     name: str,
     key: FamilyKey,
 ) -> None:
-    """The owner's own person. A device-held (tno_v3) family keeps the name only as
+    """The owner's own person. A family keeps the name only as
     ciphertext: the row is written with a blank name and the name is sealed to the family's
     public vault key, as at OPAQUE sign-up, so it never reaches SQL in clear."""
-    sealed = key.custody_mode == CUSTODY_TNO_V3
-    member = FamilyMember(
-        family_id=family_id, user_id=user_id, is_self=True, display_name="" if sealed else name
-    )
+    member = FamilyMember(family_id=family_id, user_id=user_id, is_self=True, display_name="")
     session.add(member)
     await session.flush()
-    if sealed:
-        async with open_public_family_cipher(session, family_id, member_id=member.id) as pub_c:
-            member.display_name_ciphertext = pub_c.encrypt_str(
-                name, context=member.aad_context("display_name_ciphertext")
-            )
+    async with open_public_family_cipher(session, family_id, member_id=member.id) as pub_c:
+        member.display_name_ciphertext = pub_c.encrypt_str(
+            name, context=member.aad_context("display_name_ciphertext")
+        )
 
 
 async def _member_is_referenced(session: AsyncSession, member: FamilyMember) -> bool:

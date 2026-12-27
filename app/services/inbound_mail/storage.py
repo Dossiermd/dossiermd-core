@@ -68,17 +68,12 @@ async def decrypt_raw(
 ) -> bytes:
     """The original RFC 822 bytes, through the audited boundary. LookupError when purged.
     User-triggered reads (part preview, filing) pass the user's principal."""
-    from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3
     from app.security.grant_context import peek_vault_bundle_for_family
 
-    custody = await session.scalar(
-        select(FamilyKey.custody_mode).where(FamilyKey.family_id == msg.family_id)
-    )
     unlocked = peek_vault_bundle_for_family(msg.family_id)
     if unlocked is not None:
         unlocked.zeroize()
-    if custody == CUSTODY_TNO_V3 and unlocked is None:
+    if unlocked is None:
         staging = await session.scalar(
             select(InboundMessage.worker_staging_envelope).where(InboundMessage.id == msg.id)
         )

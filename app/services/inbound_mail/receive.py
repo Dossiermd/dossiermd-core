@@ -192,41 +192,29 @@ async def _store(
                 .execution_options(populate_existing=True)
             )
         ).scalar_one_or_none()
-        from app.security.boundary import CUSTODY_TNO_V3, open_public_family_cipher
+        from app.security.boundary import open_public_family_cipher
 
-        if fk is not None and fk.custody_mode == CUSTODY_TNO_V3:
-            from app.security.worker_ticket import ensure_sealing_key, seal_worker_staging_blob
+        from app.security.worker_ticket import ensure_sealing_key, seal_worker_staging_blob
 
-            # Before anything is stored: with no worker epoch key the staged copy could be
-            # opened by no worker, so the delivery fails here and the sender retries.
-            await ensure_sealing_key()
-            private_hint = _subject_indicates_private(raw)
-            msg.is_private = private_hint
-            compressed = await asyncio.to_thread(lambda: compress_blob(raw))
-            # Forwarded mail is written by an outsider: its own small pending-batch allowance
-            # (``outsider``); a refusal raises, so the sending MTA keeps the mail and retries.
-            async with open_public_family_cipher(
-                session, target.family_id, private=private_hint, outsider=True
-            ) as pub_cipher:
-                ciphertext = await asyncio.to_thread(
-                    lambda: pub_cipher.encrypt(
-                        compressed, context=msg.aad_context("raw_ciphertext")
-                    )
-                )
-            msg.worker_staging_envelope = await asyncio.to_thread(
-                lambda: seal_worker_staging_blob(
-                    family_id=target.family_id, message_id=msg.id, data=compressed
-                )
+        # Before anything is stored: with no worker epoch key the staged copy could be
+        # opened by no worker, so the delivery fails here and the sender retries.
+        await ensure_sealing_key()
+        private_hint = _subject_indicates_private(raw)
+        msg.is_private = private_hint
+        compressed = await asyncio.to_thread(lambda: compress_blob(raw))
+        # Forwarded mail is written by an outsider: its own small pending-batch allowance
+        # (``outsider``); a refusal raises, so the sending MTA keeps the mail and retries.
+        async with open_public_family_cipher(
+            session, target.family_id, private=private_hint, outsider=True
+        ) as pub_cipher:
+            ciphertext = await asyncio.to_thread(
+                lambda: pub_cipher.encrypt(compressed, context=msg.aad_context("raw_ciphertext"))
             )
-        else:
-            async with open_family_cipher(
-                session, target.family_id, principal, reason="store forwarded email"
-            ) as cipher:
-                ciphertext = await asyncio.to_thread(
-                    lambda: cipher.encrypt(
-                        compress_blob(raw), context=msg.aad_context("raw_ciphertext")
-                    )
-                )
+        msg.worker_staging_envelope = await asyncio.to_thread(
+            lambda: seal_worker_staging_blob(
+                family_id=target.family_id, message_id=msg.id, data=compressed
+            )
+        )
         await put_raw(session, msg, ciphertext)
         await ai_queue.enqueue_ai_job(
             session,

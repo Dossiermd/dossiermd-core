@@ -572,8 +572,7 @@ async def create_measurement(
     )
     from typing import cast
 
-    from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3, open_public_family_cipher
+    from app.security.boundary import open_public_family_cipher
     from app.security.grant_context import (
         has_active_vault_bundle_or_grant,
         keyless_write_permitted,
@@ -582,17 +581,11 @@ async def create_measurement(
     # The one-way path is for a mirror into a family whose keys this request does not hold,
     # or a deliberate keyless write (worker, write-only token, accepted background upload).
     # An interactive write without keys takes the keyed path and gets its 428 ``vault_locked``.
-    use_blind_pub = False
-    if (
+    use_blind_pub = (
         cipher is None
         and not has_active_vault_bundle_or_grant(family_id)
         and (origin_id is not None or keyless_write_permitted())
-    ):
-        custody = await session.scalar(
-            select(FamilyKey.custody_mode).where(FamilyKey.family_id == family_id)
-        )
-        if custody == CUSTODY_TNO_V3:
-            use_blind_pub = True
+    )
 
     if use_blind_pub:
         async with open_public_family_cipher(session, family_id, member_id=member_id) as pub_c:
@@ -880,25 +873,18 @@ async def create_measurements_bulk(
         )
     from typing import cast
 
-    from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3, open_public_family_cipher
+    from app.security.boundary import open_public_family_cipher
     from app.security.grant_context import (
         has_active_vault_bundle_or_grant,
         keyless_write_permitted,
     )
 
     # Same rule as ``create_measurement``: mirrors and deliberate keyless writes only.
-    use_blind_pub = False
-    if (
+    use_blind_pub = (
         cipher is None
         and not has_active_vault_bundle_or_grant(family_id)
         and (all(d.origin_id is not None for d in drafts) or keyless_write_permitted())
-    ):
-        custody = await session.scalar(
-            select(FamilyKey.custody_mode).where(FamilyKey.family_id == family_id)
-        )
-        if custody == CUSTODY_TNO_V3:
-            use_blind_pub = True
+    )
 
     if use_blind_pub:
         single_member = (
@@ -1522,21 +1508,14 @@ def measurement_writer_source(source: ObservationSource) -> ObservationSource:
 
 
 async def lacks_keys_to_replace(session: AsyncSession, family_id: uuid.UUID) -> bool:
-    """True when this request (or job) holds no usable keys for a ``tno_v3`` family.
+    """True when this request (or job) holds no usable keys for the family.
 
     Such a caller — the background-write marker, a write-only token, a worker, or simply no
     grant for THIS family — may only add through the one-way path: it must never delete or
-    replace a stored reading. False for a family the server holds the key of."""
-    from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3
+    replace a stored reading."""
     from app.security.grant_context import has_active_vault_bundle_or_grant
 
-    if has_active_vault_bundle_or_grant(family_id):
-        return False
-    custody = await session.scalar(
-        select(FamilyKey.custody_mode).where(FamilyKey.family_id == family_id)
-    )
-    return custody == CUSTODY_TNO_V3
+    return not has_active_vault_bundle_or_grant(family_id)
 
 
 async def require_keys_to_replace(session: AsyncSession, family_id: uuid.UUID) -> None:

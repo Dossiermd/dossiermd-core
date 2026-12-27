@@ -41,7 +41,6 @@ from app.models.passkey import WebauthnCredential
 from app.models.password_reset_hold import PasswordResetHold
 from app.models.user import User
 from app.realtime import publish_change, publish_user_change
-from app.security.boundary import CUSTODY_TNO_V3
 from app.security.locks import acquire_family_crypto_locks
 from app.security.principal import Principal
 from app.security.xwing import XWING_CT_LEN, XWingKeyPair, xwing_decaps, xwing_encaps
@@ -322,14 +321,14 @@ def wrap_is_usable(holder: User, row: FamilyMemberKey) -> bool:
 
 
 async def sole_holder_families(session: AsyncSession, user_id: UUID) -> dict[UUID, int]:
-    """``{family_id: current key epoch}`` for each zero-knowledge family this login belongs to
+    """``{family_id: current key epoch}`` for each family this login belongs to
     and is the ONLY login able to open at that epoch. Losing that wrap loses the data."""
     out: dict[UUID, int] = {}
     families = (
         await session.execute(
             select(FamilyKey.family_id, FamilyKey.key_epoch)
             .join(Membership, Membership.family_id == FamilyKey.family_id)
-            .where(Membership.user_id == user_id, FamilyKey.custody_mode == CUSTODY_TNO_V3)
+            .where(Membership.user_id == user_id)
             .order_by(FamilyKey.family_id)
         )
     ).all()

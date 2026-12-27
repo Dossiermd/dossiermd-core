@@ -80,7 +80,6 @@ from app.schemas.sessions import (
     TwofaChallengeOut,
 )
 from app.security.boundary import (
-    CUSTODY_TNO_V3,
     deterministic_demo_vault_bundle,
     open_public_family_cipher,
     provision_tno_family_key,
@@ -1386,10 +1385,7 @@ async def get_vault_keys(
                 await session.execute(
                     select(FamilyKey.family_id, FamilyKey.key_epoch)
                     .join(Membership, Membership.family_id == FamilyKey.family_id)
-                    .where(
-                        Membership.user_id == user.id,
-                        FamilyKey.custody_mode == CUSTODY_TNO_V3,
-                    )
+                    .where(Membership.user_id == user.id)
                     .order_by(FamilyKey.family_id)
                 )
             ).all()
@@ -1403,7 +1399,7 @@ async def get_vault_keys(
             await session.scalars(
                 select(FamilyKey)
                 .join(Membership, Membership.family_id == FamilyKey.family_id)
-                .where(Membership.user_id == user.id, FamilyKey.custody_mode == CUSTODY_TNO_V3)
+                .where(Membership.user_id == user.id)
             )
         ).all()
         for dfk in demo_fks:
@@ -3190,7 +3186,7 @@ async def _reset_subject(session: AsyncSession, email: str, token: str | None) -
 async def _reset_families(
     session: AsyncSession, user_id: UUID
 ) -> list[tuple[FamilyKey, Role, bool]]:
-    """Each client-key (tno_v3) family this login belongs to, with its role and whether it is the
+    """Each family this login belongs to, with its role and whether it is the
     ONLY login able to open the family's key at the current epoch (losing that wrap loses the
     data). The rule itself lives in ``password_reset_hold.sole_holder_families``."""
     sole = await password_reset_hold.sole_holder_families(session, user_id)
@@ -3198,7 +3194,7 @@ async def _reset_families(
         await session.execute(
             select(FamilyKey, Membership.role)
             .join(Membership, Membership.family_id == FamilyKey.family_id)
-            .where(Membership.user_id == user_id, FamilyKey.custody_mode == CUSTODY_TNO_V3)
+            .where(Membership.user_id == user_id)
             .order_by(FamilyKey.family_id)
         )
     ).all()
@@ -3258,7 +3254,6 @@ async def _phrase_authority(session: AsyncSession, user: User | None, phrase: st
                 .where(
                     Membership.user_id == user.id,
                     Membership.role == Role.owner,
-                    FamilyKey.custody_mode == CUSTODY_TNO_V3,
                     FamilyKey.recovery_wrapped_dek.is_not(None),
                 )
                 .order_by(FamilyKey.family_id)

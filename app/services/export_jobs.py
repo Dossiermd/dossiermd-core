@@ -145,7 +145,7 @@ async def _encrypt_tno_artifact(session: AsyncSession, job: ExportJob, data: byt
     from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
     from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3, verify_pub_vault_mac
+    from app.security.boundary import verify_pub_vault_mac
     from app.security.envelope import (
         SLOT_PRIVATE,
         SLOT_STANDARD,
@@ -158,7 +158,7 @@ async def _encrypt_tno_artifact(session: AsyncSession, job: ExportJob, data: byt
     from app.security.xwing import xwing_encaps
 
     fk = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == job.family_id))
-    if fk is None or fk.custody_mode != CUSTODY_TNO_V3:
+    if fk is None:
         return None
     bundle = peek_vault_bundle_for_family(job.family_id)
     try:

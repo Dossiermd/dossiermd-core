@@ -2,21 +2,15 @@
 
 This is the ONLY sanctioned path to plaintext family data. Supports:
 
-1. **Zero-Standing-Key Custody (``custody_mode == "tno_v3"``):**
-   ``FamilyKey.wrapped_dek`` is empty (``b""``). ``open_family_cipher`` resolves the
-   ephemeral :class:`VaultKeyBundle` from the request's ``X-Vault-Grant`` (or scoped
-   worker/PAT/MCP/Demo context), pre-loads any ``Envelope v3`` ``VaultBatch`` rows via
-   X-Wing decapsulation + HKDF key-commitment verification, writes the ``key_unwrap``
+1. **Keyed access (:func:`open_family_cipher`):** the server holds no family key.
+   The ephemeral :class:`VaultKeyBundle` comes from the request's ``X-Vault-Grant`` (or a scoped
+   worker/PAT/MCP/demo context). The boundary pre-loads any ``Envelope v3`` ``VaultBatch`` rows
+   via X-Wing decapsulation + HKDF key-commitment verification, writes the ``key_unwrap``
    audit row, and zeroizes every key buffer in ``finally``.
 2. **One-Way PQ Background Ingest (:func:`open_public_family_cipher`):**
    Verifies the ``Server_Seal_Key`` MAC on ``FamilyKey.pub_vault`` (or
    ``pub_vault_private``), encapsulates a fresh X-Wing ``VaultBatch``, and yields a
    write-only :class:`PublicFamilyCipher` with **zero read keys**.
-3. **Legacy KMS custody (``custody_mode == "legacy_kms"``):**
-   Nothing creates such a family any more, and one opens only under a restore's recovery
-   lease: fetches the family's wrapped DEK, asks the KMS to unwrap it (bound to
-   the family id via AAD), writes a ``key_unwrap`` audit row attributing the access to
-   a principal, and hands back a short-lived :class:`FamilyCipher`.
 
 Use it as an async context manager so the unwrapped key's lifetime is scoped to
 the work being done::
@@ -32,7 +26,6 @@ of the boundary or stash it on long-lived state.
 
 from __future__ import annotations
 
-import asyncio
 import datetime
 import hashlib
 import logging
@@ -99,8 +92,6 @@ logger = logging.getLogger("app.security.boundary")
 # untouched. Low-stakes bookkeeping: it lets an operator see which families have
 # been rotated. Keep in sync with any real crypto-scheme change to the DEK itself.
 CURRENT_KEY_VERSION = 1
-CUSTODY_TNO_V3 = "tno_v3"
-CUSTODY_LEGACY_KMS = "legacy_kms"
 _V3_PREFIX_BYTE = bytes([ENVELOPE_V3])
 _PUBLIC_BATCH_CACHE_KEY = "_public_batch_ciphers"
 BATCH_UNWRAP_ERROR_COUNT = 0
@@ -323,10 +314,6 @@ async def prepared_recovery_wrap(
         prepared.close()
 
 
-def _aad(family_id: uuid.UUID) -> bytes:
-    return f"family:{family_id}".encode()
-
-
 RecoveryKdf = Callable[
     [Callable[[], recovery.PreparedRecoveryWrap]], Awaitable[recovery.PreparedRecoveryWrap]
 ]
@@ -382,9 +369,7 @@ async def provision_tno_family_key(
 
     key = FamilyKey(
         family_id=family_id,
-        wrapped_dek=b"",
         key_version=CURRENT_KEY_VERSION,
-        custody_mode=CUSTODY_TNO_V3,
         key_epoch=1,
         pub_vault=pub_vault,
         pub_vault_sig=pub_vault_owner_sig + pv_mac,
@@ -437,7 +422,7 @@ async def provision_demo_tno_family_key(
     *,
     owner_user_id: uuid.UUID,
 ) -> tuple[FamilyKey, str]:
-    """Provision a ``CUSTODY_TNO_V3`` ``FamilyKey`` for a synthetic ``is_demo`` family with
+    """Provision the ``FamilyKey`` for a synthetic ``is_demo`` family with
     zero KMS calls, so seeding a demo needs no key service."""
     bundle = deterministic_demo_vault_bundle(family_id, key_epoch=1)
     pv_kp = None
@@ -492,97 +477,6 @@ async def _is_demo_only_family(session: AsyncSession, family_id: uuid.UUID) -> b
     )
 
 
-async def rewrap_from_recovery(
-    session: AsyncSession,
-    family_id: uuid.UUID,
-    recovery_code: str,
-    *,
-    wrapped_recovery_dek: bytes,
-    recovery_salt: bytes,
-    prepared: recovery.PreparedRecoveryUnwrap | None = None,
-) -> FamilyKey:
-    """Restore-path: recover the DEK from a recovery code and re-wrap it under
-    THIS instance's KMS master key. Used by backup restore and account recovery,
-    where the original KMS master key is unavailable. Raises on a wrong code.
-    """
-    if prepared is None:
-        require_recovery_preparation_phase(session)
-        prepared = await recovery.prepare_recovery_unwrap(
-            family_id,
-            recovery_code,
-            recovery_salt,
-            wrapped_recovery_dek,
-            family_engine=recovery_preparation_engine(session),
-        )
-    try:
-        if (
-            prepared.family_id != family_id
-            or prepared.salt != recovery_salt
-            or prepared.wrapped != wrapped_recovery_dek
-        ):
-            raise PermissionError("recovery envelope changed")
-        await acquire_family_crypto_lock(session, family_id, blocking=True)
-        with session.no_autoflush:
-            existing = await session.scalar(
-                select(FamilyKey.id).where(FamilyKey.family_id == family_id)
-            )
-        if existing is not None:
-            raise ValueError("family encryption key already exists")
-        dek = recovery.unwrap_dek_prepared(prepared)
-    finally:
-        prepared.close()
-    key = FamilyKey(
-        family_id=family_id,
-        wrapped_dek=await get_kms().wrap_async(dek, aad=_aad(family_id)),
-        key_version=CURRENT_KEY_VERSION,
-        custody_mode=CUSTODY_LEGACY_KMS,
-        recovery_salt=recovery_salt,
-        recovery_wrapped_dek=wrapped_recovery_dek,
-    )
-    session.add(key)
-    # A recovery-phrase-driven key reconstruction is a sensitive key event — record it
-    # independently of the caller's higher-level audit (e.g. backup_restore).
-    await record_audit(
-        session,
-        actor_type=ActorType.system,
-        actor_id="recovery",
-        action=AuditAction.key_rewrap_recovery,
-        family_id=family_id,
-        reason="DEK reconstructed from recovery phrase",
-    )
-    return key
-
-
-async def _unwrap_dek(row: FamilyKey, family_id: uuid.UUID) -> bytes:
-    try:
-        return await get_kms().unwrap_async(row.wrapped_dek, aad=_aad(family_id))
-    except Exception as exc:
-        _report_unwrap_failure(exc, family_id)
-        raise
-
-
-def _report_unwrap_failure(exc: Exception, family_id: uuid.UUID) -> None:
-    # Guarded because callers branch on the exception this runs beside: a broken sensor must not
-    # replace it.
-    try:
-        if is_integrity_failure(exc):
-            from app.services.secops import SignalKind, emit
-
-            emit(SignalKind.KMS_INTEGRITY, target_ref=str(family_id))
-    except Exception:  # noqa: BLE001, S110
-        pass
-
-
-def _wrap_v3_recovery_sync(
-    family_id: uuid.UUID,
-    phrase: str,
-    raw_128: bytes,
-) -> tuple[bytes, bytes]:
-    from app.security.opaque import wrap_recovery_v4
-
-    return wrap_recovery_v4(family_id, phrase, raw_128)
-
-
 async def reissue_recovery_phrase(
     session: AsyncSession,
     family_id: uuid.UUID,
@@ -592,8 +486,8 @@ async def reissue_recovery_phrase(
 ) -> str:
     """Invalidate a family's recovery phrase and mint a fresh one.
 
-    Unwraps the DEK (or resolves the current ``tno_v3`` vault bundle), wraps it under a
-    NEW phrase-derived key, and replaces the stored recovery wrap in place. The previous
+    Resolves the request's vault bundle, seals it under a NEW phrase-derived key, and
+    replaces the stored recovery wrap in place. The previous
     phrase can no longer unwrap anything — that is the point (e.g. the phrase was lost or
     exposed). Returns the new phrase; surface it to the user exactly once and never
     persist it server-side.
@@ -610,38 +504,30 @@ async def reissue_recovery_phrase(
         if row is None:
             raise LookupError(f"no encryption key provisioned for family {family_id}")
         phrase = prepared.phrase
-        if row.custody_mode == CUSTODY_TNO_V3:
-            bundle = resolve_vault_bundle_for_family(family_id)
-            try:
-                if bundle.key_epoch != row.key_epoch:
-                    raise vault_key_epoch_mismatch_exception(
-                        family_id=family_id,
-                        expected_key_epoch=row.key_epoch,
-                        actual_key_epoch=bundle.key_epoch,
-                    )
-                if bundle.priv_vault_seed is None:
-                    raise PermissionError(
-                        "vault seed material is required to reissue recovery phrase"
-                    )
-                if bundle.dk_private is None or bundle.priv_vault_private_seed is None:
-                    raise PrivateSlotUnavailableError(
-                        "private vault key material is required to reissue recovery phrase"
-                    )
-                raw_128 = (
-                    bytes(bundle.dk_standard)
-                    + bytes(bundle.priv_vault_seed)
-                    + bytes(bundle.dk_private)
-                    + bytes(bundle.priv_vault_private_seed)
+        bundle = resolve_vault_bundle_for_family(family_id)
+        try:
+            if bundle.key_epoch != row.key_epoch:
+                raise vault_key_epoch_mismatch_exception(
+                    family_id=family_id,
+                    expected_key_epoch=row.key_epoch,
+                    actual_key_epoch=bundle.key_epoch,
                 )
-            finally:
-                bundle.zeroize()
-            salt, wrapped = await asyncio.to_thread(
-                _wrap_v3_recovery_sync, family_id, phrase, raw_128
+            if bundle.priv_vault_seed is None:
+                raise PermissionError("vault seed material is required to reissue recovery phrase")
+            if bundle.dk_private is None or bundle.priv_vault_private_seed is None:
+                raise PrivateSlotUnavailableError(
+                    "private vault key material is required to reissue recovery phrase"
+                )
+            raw_128 = (
+                bytes(bundle.dk_standard)
+                + bytes(bundle.priv_vault_seed)
+                + bytes(bundle.dk_private)
+                + bytes(bundle.priv_vault_private_seed)
             )
-            del raw_128
-        else:
-            dek = await _unwrap_dek(row, family_id)
-            salt, wrapped = recovery.wrap_dek_prepared(dek, prepared)
+        finally:
+            bundle.zeroize()
+        salt, wrapped = prepared.seal(raw_128)
+        del raw_128
         row.recovery_salt = salt
         row.recovery_wrapped_dek = wrapped
         # The new phrase is shown only to whoever re-authenticated for it. Account recovery trusts
@@ -1095,70 +981,46 @@ async def _acquire_family_cipher(
 
     can_retry_private = False
     should_inline_fold = False
-    if row.custody_mode == CUSTODY_TNO_V3:
-        from fastapi import HTTPException
-
-        await ensure_vault_bundle_checked(session, family_id)
-        if for_write and vault_keys_unrecorded(family_id):
-            raise vault_keys_not_recorded_exception(family_id=family_id)
-        try:
-            bundle = resolve_vault_bundle_for_family(family_id)
-        except HTTPException as exc:
-            if exc.status_code == 428 and await _is_demo_only_family(session, family_id):
-                bundle = deterministic_demo_vault_bundle(family_id, key_epoch=row.key_epoch)
-            else:
-                raise
-        cipher_ready = False
-        cipher: FamilyCipher | None = None
-        try:
-            await grant_session_rls_family(session, family_id)
-            tno_cipher = await build_tno_family_cipher(
-                session,
-                family_id,
-                bundle,
-                expected_key_epoch=row.key_epoch,
-                key_version=row.key_version,
-                lease=lease,
-                require_private=require_private,
-            )
-            cipher = tno_cipher
-            if for_write:
-                _record_write_epoch(session, family_id, row.key_epoch)
-            can_retry_private = tno_cipher._can_retry_private
-            # Folding rewrites rows, so it needs the exclusive lock, not just a write lease.
-            should_inline_fold = (
-                for_write
-                and family_id in session.info.get(_HELD, {})
-                and can_retry_private
-                and tno_cipher._priv_vault_seed is not None
-                and _has_foldable_batch(tno_cipher)
-            )
-            cipher_ready = True
-        finally:
-            bundle.zeroize()
-            if not cipher_ready and cipher is not None:
-                cipher.close()
-    else:
-        from app.services.erasure.restore import require_recovery_lease
-
-        try:
-            await require_recovery_lease(session)
-        except Exception as exc:
-            raise RuntimeError("legacy KMS unwrap refused outside a restore") from exc
-        # Async so a REMOTE KMS doesn't stall the event loop on every boundary open;
-        # LocalKMS's default implementation just calls the sync path, so it costs nothing.
-        dek = await _unwrap_dek(row, family_id)
+    await ensure_vault_bundle_checked(session, family_id)
+    if for_write and vault_keys_unrecorded(family_id):
+        raise vault_keys_not_recorded_exception(family_id=family_id)
+    try:
+        bundle = resolve_vault_bundle_for_family(family_id)
+    except HTTPException as exc:
+        if exc.status_code == 428 and await _is_demo_only_family(session, family_id):
+            bundle = deterministic_demo_vault_bundle(family_id, key_epoch=row.key_epoch)
+        else:
+            raise
+    cipher_ready = False
+    cipher: FamilyCipher | None = None
+    try:
         await grant_session_rls_family(session, family_id)
-        cipher = FamilyCipher(
-            family_id=str(family_id),
-            _dek=bytearray(dek),
+        tno_cipher = await build_tno_family_cipher(
+            session,
+            family_id,
+            bundle,
+            expected_key_epoch=row.key_epoch,
             key_version=row.key_version,
-            _lease=lease,
+            lease=lease,
+            require_private=require_private,
         )
-        # The KMS handed back an immutable ``bytes``; we've copied it into the cipher's mutable
-        # buffer, so drop our own reference to the original immediately — it's the copy we can
-        # actually zero below.
-        del dek
+        cipher = tno_cipher
+        if for_write:
+            _record_write_epoch(session, family_id, row.key_epoch)
+        can_retry_private = tno_cipher._can_retry_private
+        # Folding rewrites rows, so it needs the exclusive lock, not just a write lease.
+        should_inline_fold = (
+            for_write
+            and family_id in session.info.get(_HELD, {})
+            and can_retry_private
+            and tno_cipher._priv_vault_seed is not None
+            and _has_foldable_batch(tno_cipher)
+        )
+        cipher_ready = True
+    finally:
+        bundle.zeroize()
+        if not cipher_ready and cipher is not None:
+            cipher.close()
 
     try:
         await record_audit(

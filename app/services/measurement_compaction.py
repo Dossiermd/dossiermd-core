@@ -639,10 +639,7 @@ async def pack_on_read(session: AsyncSession, family_id: uuid.UUID, principal: P
     look_at, since = _ON_READ_NEXT.get(family_id, (now, datetime.date.min))
     if now < look_at:
         return False
-    custody = await session.scalar(
-        select(FamilyKey.custody_mode).where(FamilyKey.family_id == family_id)
-    )
-    if custody != CUSTODY_TNO_V3 or not await may_write_on_read(session, family_id, principal):
+    if not await may_write_on_read(session, family_id, principal):
         return False
     if not await chunks_available(session) or family_id in await demo_family_ids(session):
         return False
