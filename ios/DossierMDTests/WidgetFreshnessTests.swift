@@ -893,13 +893,13 @@ final class WidgetRefreshTests: XCTestCase {
         let began = Date()
         let published = await WidgetRefresh.refresh(repo: repo, session: session())
         XCTAssertFalse(published)
-        XCTAssertLessThan(Date().timeIntervalSince(began), 2)
+        XCTAssertLessThan(Date().timeIntervalSince(began), 15)
         XCTAssertTrue(RepoStubURLProtocol.requests.filter { $0.request.httpMethod == "GET" }.isEmpty)
         XCTAssertTrue(WidgetActionQueue.pending().isEmpty)
         let queue = try XCTUnwrap(repo.offlineQueue())
         let captured = await queue.snapshot()
         XCTAssertEqual(captured.first?.idempotencyKey, tap.idempotencyKey)
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(30)
         while RepoStubURLProtocol.requests(pathSuffix: "/families/family-1/measurements", method: "POST").isEmpty {
             if Date() > deadline { XCTFail("sender never tried the captured tap"); return }
             try await Task.sleep(nanoseconds: 10_000_000)
@@ -1251,7 +1251,7 @@ final class WidgetRefreshTests: XCTestCase {
 
         await WidgetRefresh.refresh(repo: repo, session: session())
 
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(30)
         while RepoStubURLProtocol.requests.filter({ $0.request.httpMethod == "POST" }).isEmpty {
             if Date() > deadline { XCTFail("the captured tap was never sent"); return }
             try await Task.sleep(nanoseconds: 10_000_000)

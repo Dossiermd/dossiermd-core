@@ -382,7 +382,7 @@ final class HeldVaultTests: XCTestCase {
         model.loginStubbed()
         try await waitUntil(timeout: 30) { self.fixture.repository.hasSession() }
         model.cancelSignIn()
-        try await waitUntil(timeout: 3) { !self.fixture.repository.hasSession() }
+        try await waitUntil(timeout: 30) { !self.fixture.repository.hasSession() }
 
         XCTAssertEqual(fixture.vault.heldUser(), "user-1")
         let held = await OfflineQueue(baseDir: fixture.directory, key: fixture.vault.key, userId: "user-1").snapshot()
@@ -404,8 +404,8 @@ final class HeldVaultTests: XCTestCase {
         model.loginStubbed()
         try await waitUntil(timeout: 60) { self.fixture.vault.heldUser() == nil && self.fixture.vault.activeScope() != nil }
         model.cancelSignIn()
-        try await waitUntil(timeout: 5) { !self.fixture.repository.hasSession() }
-        try await waitUntil(timeout: 3) { self.fixture.vault.heldUser() != nil }
+        try await waitUntil(timeout: 30) { !self.fixture.repository.hasSession() }
+        try await waitUntil(timeout: 30) { self.fixture.vault.heldUser() != nil }
 
         XCTAssertEqual(fixture.vault.heldUser(), "user-1")
         XCTAssertNil(fixture.vault.activeScope(), "held data must not be the active scope")

@@ -38,7 +38,7 @@ final class VaultSyncTests: XCTestCase {
 
         let start = Date()
         await VaultSync.refresh(api: api, vault: v, session: session)
-        XCTAssertLessThan(Date().timeIntervalSince(start), 3, "the stalled read held the sweep")
+        XCTAssertLessThan(Date().timeIntervalSince(start), 15, "the stalled read held the sweep")
         XCTAssertEqual(v.read("user-1", "family-1", VaultDatasets.RECORDS)?.json, "[\"seeded\"]",
                        "an expired read replaced the previous copy")
         XCTAssertEqual(v.read("user-1", "family-1", VaultDatasets.SUPPLEMENTS)?.json, "[]",

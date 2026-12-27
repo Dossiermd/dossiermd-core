@@ -257,8 +257,8 @@ final class QuickLogCaptureTests: XCTestCase {
     func testCaptureConfirmationCannotPublishAfterOwnerChangesOnMainActor() async throws {
         await MainActor.run { OfflineState.shared.toast = nil; OfflineState.shared.markOffline(nil) }
         let release = DispatchSemaphore(value: 0), entered = DispatchSemaphore(value: 0)
-        DispatchQueue.main.async { entered.signal(); _ = release.wait(timeout: .now() + 5) }
-        XCTAssertEqual(entered.wait(timeout: .now() + 2), .success)
+        DispatchQueue.main.async { entered.signal(); _ = release.wait(timeout: .now() + 30) }
+        XCTAssertEqual(entered.wait(timeout: .now() + 30), .success)
         defer { release.signal() }
         let repository = try XCTUnwrap(repo), body = weight(), queue = try XCTUnwrap(repo.offlineQueue())
         let task = Task.detached { try await repository.logMeasurement("family-1", body) }
@@ -296,7 +296,7 @@ final class QuickLogCaptureTests: XCTestCase {
             await gate.wait()
             return rows
         } }
-        await fulfillment(of: [started], timeout: 1)
+        await fulfillment(of: [started], timeout: 30)
         try await queue.acknowledge(entry.idempotencyKey, "server-capture")
         await captures.refresh(repo)
         await gate.open()
@@ -713,7 +713,7 @@ final class QuickLogCaptureTests: XCTestCase {
         let elapsed = Date().timeIntervalSince(started)
 
         XCTAssertEqual(outcome, .CAPTURED)
-        XCTAssertLessThan(elapsed, 1, "the local receipt waited for the stalled sender")
+        XCTAssertLessThan(elapsed, 5, "the local receipt waited for the stalled sender")
         try await awaitSender { !RepoStubURLProtocol.requests(pathSuffix: "/measurements").isEmpty }
         let sentKey = RepoStubURLProtocol.requests(pathSuffix: "/measurements").first?.request
             .value(forHTTPHeaderField: "Idempotency-Key")

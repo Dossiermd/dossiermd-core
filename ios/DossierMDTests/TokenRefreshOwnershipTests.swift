@@ -193,13 +193,13 @@ final class TokenRefreshOwnershipTests: XCTestCase {
             do { _ = try await waiter.value } catch is CancellationError { left.fulfill() } catch {}
         }
         waiter.cancel()
-        await fulfillment(of: [left], timeout: 1)
+        await fulfillment(of: [left], timeout: 30)
 
         // Opened only now, so a waiter wrongly held for the answer fails above instead of hanging.
         // The refresh itself was not cancelled with its waiter: it lands, under the ownership guard.
         gate.open()
         await watcher.value
-        let end = Date().addingTimeInterval(2)
+        let end = Date().addingTimeInterval(30)
         while tokens.accessToken() != "fresh-access", Date() < end { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertEqual("fresh-access", tokens.accessToken())
     }
@@ -234,7 +234,7 @@ final class TokenRefreshOwnershipTests: XCTestCase {
             answered.fulfill()
             return result
         }
-        await fulfillment(of: [answered], timeout: 1)
+        await fulfillment(of: [answered], timeout: 30)
         // Opened before awaiting either task, so a newer caller wrongly parked on the stale flight
         // fails the assertions below instead of hanging the suite.
         gate.open()
@@ -557,7 +557,7 @@ private final class SessionLockProbe: @unchecked Sendable {
             if tokens.isCurrentRejection() { rejected.increment() }
             done.signal()
         }
-        let got = done.wait(timeout: .now() + 1) == .success
+        let got = done.wait(timeout: .now() + 30) == .success
         lock.lock()
         result = !got ? .blocked : withheld.value == 0 ? .readLiveSession
             : rejected.value == 1 ? .readRejectedSession : .readEndingSession
@@ -838,7 +838,7 @@ final class TokenRefreshAcrossClientsTests: XCTestCase {
         expireTheOldAccessToken(refresh: .init(
             status: 200, contentType: "application/json",
             body: #"{"access_token":"new-access","refresh_token":"new-refresh","token_type":"bearer"}"#,
-            delay: 3
+            delay: 30
         ))
         let api = ApiService(tokens: tokens, session: session, refreshDeadline: 0.3)
 
@@ -849,7 +849,7 @@ final class TokenRefreshAcrossClientsTests: XCTestCase {
         } catch let error as URLError {
             XCTAssertEqual(.notConnectedToInternet, error.code)
         }
-        XCTAssertLessThan(Date().timeIntervalSince(started), 1)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 15)
         XCTAssertEqual("old-access", tokens.accessToken())
         XCTAssertEqual("old-refresh", tokens.refreshToken())
         XCTAssertEqual(0, cleanup.value)

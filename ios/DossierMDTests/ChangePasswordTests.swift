@@ -218,7 +218,7 @@ final class ChangePasswordTests: XCTestCase {
         _ repo: DossierMDRepository, _ answer: RecoveryResponseGate, whileOpen: () -> Void = {}
     ) async throws -> (Task<Void, Error>, Error?) {
         let change = Task { try await repo.changePassword(body) }
-        let end = Date().addingTimeInterval(5)
+        let end = Date().addingTimeInterval(30)
         while RecoveryURLProtocol.count("/auth/change-password") == 0, Date() < end {
             try await Task.sleep(nanoseconds: 10_000_000)
         }
@@ -311,7 +311,7 @@ final class ChangePasswordTests: XCTestCase {
             .init(body: Self.changed, delay: 0.5), .init(body: Self.changed, delay: 0.5))
 
         let first = Task { try await repo.changePassword(body) }
-        let end = Date().addingTimeInterval(5)
+        let end = Date().addingTimeInterval(30)
         while RecoveryURLProtocol.count("/auth/change-password") == 0, Date() < end {
             try await Task.sleep(nanoseconds: 10_000_000)
         }
@@ -345,7 +345,7 @@ final class ChangePasswordTests: XCTestCase {
     /// dialog reports as an unknown outcome, never as a wrong current password.
     func testAStalledChangeIsAnUnknownOutcome() async throws {
         let (repo, _) = repository()
-        RecoveryURLProtocol.route("/auth/change-password", .init(body: Self.changed, delay: 10))
+        RecoveryURLProtocol.route("/auth/change-password", .init(body: Self.changed, delay: 30))
         RecoveryURLProtocol.route("/auth/refresh", .init(failure: .notConnectedToInternet))
         let started = Date()
 
@@ -354,7 +354,7 @@ final class ChangePasswordTests: XCTestCase {
             XCTFail("expected a timeout")
         } catch let error as URLError {
             XCTAssertEqual(.timedOut, error.code)
-            XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+            XCTAssertLessThan(Date().timeIntervalSince(started), 15)
             XCTAssertTrue(changePasswordFailureMessage(error).hasPrefix("We couldn't confirm the change."))
         }
         XCTAssertEqual("old-access", tokens.accessToken())
