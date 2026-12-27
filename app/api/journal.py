@@ -162,6 +162,19 @@ async def put_entry(
 ) -> JournalEntryOut | JSONResponse:
     """Upsert the entry for (person, day) — saving again replaces that day's content, and only
     over the version named by ``expected_updated_at`` (else 409 ``journal_entry_conflict``)."""
+    # The receipt is read before the revision, so the replay of a write that already committed is
+    # acknowledged rather than refused against the revision it made itself.
+    # A PUT answers 200, so the replay must too.
+    reservation = await reserve_idempotent(
+        session,
+        request,
+        current.user.id,
+        queue_endpoint("journal_entry", family_id),
+        subject={JournalEntry.member_id: req.member_id},
+        status_code=status.HTTP_200_OK,
+    )
+    if isinstance(reservation, JSONResponse):
+        return reservation
     # Sharing a journal grants READ only — a co-member never writes in someone else's
     # diary, even when it is shared with the family.
     member = await require_journal_access(
@@ -218,18 +231,6 @@ async def put_entry(
     if enc_text is not None:
         payload["encrypted_text"] = enc_text
         payload["author_user_id"] = str(current.user.id)
-    # The receipt is read before the revision, so the replay of a write that already committed is
-    # acknowledged rather than refused against the revision it made itself.
-    # A PUT answers 200, so the replay must too.
-    reservation = await reserve_idempotent(
-        session,
-        request,
-        current.user.id,
-        queue_endpoint("journal_entry", family_id),
-        status_code=status.HTTP_200_OK,
-    )
-    if isinstance(reservation, JSONResponse):
-        return reservation
     notifications_changed = await has_self_log_reminder_notifications(
         session, family_id, req.member_id, EventType.journal, {req.entry_date}
     ) and not await satisfied_journal_days(session, {(req.member_id, req.entry_date)})

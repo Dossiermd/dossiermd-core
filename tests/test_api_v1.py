@@ -1177,6 +1177,36 @@ async def test_idempotency_key_prevents_double_insert(client, fake_redis):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("cached", [True, False])
+async def test_a_key_reused_for_another_person_is_refused(client, fake_redis, cached):
+    """Answering 201 would tell a script that the second person's reading was saved. Redis and,
+    once it has forgotten the key, the database answer the same."""
+    session_token, unit_id, member_id = await _ctx(client, f"idem-person-{cached}@example.com")
+    other = await client.post(
+        f"/families/{unit_id}/members",
+        json={"display_name": "Robin"},
+        headers=_auth(session_token),
+    )
+    assert other.status_code == 201, other.text
+    pat = await _mint(client, session_token, ["write"])
+    headers = {**_auth(pat), "Idempotency-Key": str(uuid.uuid4())}
+    body = {"member_id": member_id, "metric_type": "weight", "value": 80.0, "unit": "kg"}
+    first = await client.post("/api/v1/measurements", json=body, headers=headers)
+    assert first.status_code == 201, first.text
+    if not cached:
+        for key in [k for k in fake_redis._store if k.startswith("idem:")]:
+            del fake_redis._store[key]
+
+    refused = await client.post(
+        "/api/v1/measurements", json={**body, "member_id": other.json()["id"]}, headers=headers
+    )
+    assert refused.status_code == 409, refused.text
+    assert first.json()["id"] not in refused.text
+    replay = await client.post("/api/v1/measurements", json=body, headers=headers)
+    assert replay.json() == {"id": first.json()["id"], "idempotent_replay": True}
+
+
+@pytest.mark.asyncio
 async def test_idempotency_cache_holds_no_decrypted_phi(client, fake_redis):
     """The v1 idempotency Redis cache must store only Tier-0 ids — NEVER the decrypted
     value/notes body. A replay answers with a minimal {id, idempotent_replay} marker."""

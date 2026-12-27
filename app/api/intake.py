@@ -221,7 +221,11 @@ async def create_local_submission(
     # attempt made. Applying it again would write every condition, medication and allergy
     # in the history a second time.
     reservation = await reserve(
-        session, request, current.user.id, form_endpoint("intake_local", family_id)
+        session,
+        request,
+        current.user.id,
+        form_endpoint("intake_local", family_id),
+        subject={IntakeSubmission.member_id: member_id},
     )
     if isinstance(reservation, Replayed):
         # A receipt is family-scoped, so it cannot authorize another person's URL
