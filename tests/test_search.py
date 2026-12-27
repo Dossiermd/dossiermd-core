@@ -295,6 +295,41 @@ async def test_a_file_that_matches_by_name_and_text_is_one_hit(client):
     assert await _hits(client, token, family, "80 ug") == by_text
 
 
+def test_files_keep_their_place_beside_many_other_matches():
+    from app.services.search_index import FamilySearchIndex, SearchEntry
+
+    events = [
+        SearchEntry("event", f"e{n}", None, f"Blood test {n}", "Event", f"blood test {n}")
+        for n in range(6)
+    ]
+    file = SearchEntry("document", "d1", None, "blood test.pdf", "Document", "blood test.pdf")
+    found = FamilySearchIndex([*events, file], built=0.0, truncated=False).search("blood", 5)
+    assert [e.id for e in found] == ["e0", "e1", "e2", "e3", "e4", "d1"]
+
+
+@pytest.mark.parametrize("in_a_scan", [False, True])
+async def test_only_files_of_their_own_left_out_are_reported(client, monkeypatch, in_a_scan):
+    from app.config import get_settings
+    from app.services import search_index
+
+    token, family, member = await _ctx(client, f"cut-{in_a_scan}@example.com")
+    path, data, field = (
+        ("collections", {"member_id": member, "name": "Knee MRI"}, "files")
+        if in_a_scan
+        else ("documents", {"member_id": member, "document_type": "other"}, "file")
+    )
+    files = [(field, (f"s{n}.dcm", b"DICM" + b"\x00" * 16, "application/dicom")) for n in (1, 2)]
+    for batch in [files] if in_a_scan else [[file] for file in files]:
+        added = await client.post(
+            f"/families/{family}/{path}", data=data, files=batch, headers=_auth(token)
+        )
+        assert added.status_code == 201, added.text
+    monkeypatch.setattr(get_settings(), "search_cache_per_type_limit", 2)
+    search_index.clear_all()
+    result = await client.get(f"/families/{family}/search?q=nothing", headers=_auth(token))
+    assert result.json()["truncated"] is not in_a_scan
+
+
 async def test_search_finds_a_custom_series_by_name(client):
     token, family, member = await _ctx(client, "series@example.com")
     readings = []
@@ -314,8 +349,10 @@ async def test_search_finds_a_custom_series_by_name(client):
         assert added.status_code == 201, added.text
         readings.append(added.json()["id"])
 
-    found = [("measurement", "Grip strength", "Custom metric · series")]
-    assert await _hits(client, token, family, "grip") == found
+        # A search in between keeps an index: the next one must still find the new series.
+        found = [("measurement", name, "Custom metric · series")]
+        assert await _hits(client, token, family, name[:4].lower()) == found
+
     # The names come from the cached index, the readings from the database.
     for reading in readings[:2]:
         gone = await client.delete(

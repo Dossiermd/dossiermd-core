@@ -201,10 +201,16 @@ class FamilySearchIndex:
                         break
         scored.sort(key=lambda t: t[0])  # stable → recency order preserved within a score
         # A document has one entry for its names and one for its text: keep the better match.
+        # Files count towards a limit of their own, so many appointments with one title can't
+        # push out the file of that name.
         best: dict[tuple[str, str], SearchEntry] = {}
+        room = {True: limit, False: limit}
         for _, e in scored:
-            best.setdefault((e.kind, e.id), e)
-        return list(best.values())[:limit]
+            is_file = e.kind == "document"
+            if room[is_file] and (e.kind, e.id) not in best:
+                room[is_file] -= 1
+                best[e.kind, e.id] = e
+        return list(best.values())
 
 
 # --- the in-process cache -----------------------------------------------------------------
@@ -586,6 +592,7 @@ async def _build(
                 Document.filename,
                 Document.display_name,
                 Document.filename_ciphertext,
+                Document.collection_id,
             )
             .where(
                 Document.family_id == family_id,
@@ -618,8 +625,10 @@ async def _build(
     fetch_truncated = (
         any(
             len(rows) >= per_type
-            for rows in (records, supps, providers, foods, sessions_, events, lab_panels, docs)
+            for rows in (records, supps, providers, foods, sessions_, events, lab_panels)
         )
+        # Files of a scan left out are no loss worth a warning: the scan is found by its own name.
+        or (len(docs) >= per_type and docs[-1].collection_id is None)
         or len(ex_rows) >= per_type
         or (doc_cap > 0 and len(doc_texts) >= doc_limit)
     )
@@ -933,7 +942,7 @@ def _entries(
             sub("Custom metric", series_member),
             name.lower(),
         )
-    for doc_id, doc_member, filename, display_name, fname_ct in docs:
+    for doc_id, doc_member, filename, display_name, fname_ct, _ in docs:
         if corpus.full:
             break
         try:

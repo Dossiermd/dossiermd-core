@@ -4778,7 +4778,8 @@
         "app.services.profile_sync.copied_instants",
         "app.services.profile_sync.lock_measurement_families",
         "app.services.profile_sync.mirror_measurement",
-        "app.services.profile_sync.require_replaceable_mirrors"
+        "app.services.profile_sync.require_replaceable_mirrors",
+        "app.services.search_index.invalidate"
       ],
       "endpoint": "app.api.measurement.log_measurement",
       "middleware": 0,

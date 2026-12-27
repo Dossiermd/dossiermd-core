@@ -422,6 +422,9 @@ def read_series_names(
     for chunk in chunks:
         if chunk.custom_metric is None or (key := (chunk.member_id, chunk.custom_metric)) in named:
             continue
+        if not is_blinded(chunk.custom_metric):
+            named[key] = chunk.custom_metric
+            continue
         for sample in _readable_chunks(cipher, [chunk]).get(chunk.id, []):
             if sample.custom_metric:
                 named[key] = sample.custom_metric
