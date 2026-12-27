@@ -85,7 +85,7 @@ import UIKit
         XCTAssertFalse(adult.contains(BMI_CHILD_NOTE))
     }
 
-    // 60 cm waist and hip at 120 cm: on adult bands "Increased risk", "High risk" and "Healthy".
+    // 60 cm waist and hip at 120 cm: on adult bands "Increased risk", "High risk" and "Very lean".
     func testAKnownChildsShapeFiguresHaveNoAdultCategoryAndOneNote() throws {
         let rows = try [reading("height", 120), reading("waist", 60), reading("hip", 60)]
         let child = labels(rows, ageYears: 4).joined(separator: "\n")

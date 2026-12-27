@@ -119,7 +119,7 @@ it("body composition gives a known child the Growth note, never an adult BMI cat
 });
 
 it("body composition gives a known child's shape figures no adult category", () => {
-  // 60 cm waist and hip at 120 cm: on adult bands "Increased risk", "High risk" and "Healthy".
+  // 60 cm waist and hip at 120 cm: on adult bands "Increased risk", "High risk" and "Very lean".
   const rows = (["height", "waist", "hip"] as const).map((metric_type) => {
     const value = metric_type === "height" ? 120 : 60;
     return reading({ metric_type, value, unit: "cm", canonical_value: value, canonical_unit: "cm" });
