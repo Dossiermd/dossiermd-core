@@ -291,6 +291,7 @@ async def oauth_complete(
         )
         session.add(integration)
     else:
+        bundle |= await oauth_health.kept_dedup_key(session, integration, bundle, current.principal)
         integration.status = "active"
         integration.last_error = None
         integration.unavailable = None
