@@ -145,20 +145,22 @@ data class HealthSyncResult(
 )
 
 /**
- * Whether the server can file [row] only with the family's keys. A custom series
+ * Whether the server can file [row] only with the family's keys. Two kinds of `overwrite` row need
+ * them. A day's total (`steps`, `screen_time`) grows until the day is over, and without keys the
+ * server keeps the figure it has and leaves the fuller one out. A custom series
  * (`metric_type = "other"`) is stored under a keyed index of its name, so an `overwrite` of one
  * cannot find the reading it replaces without them: sent keyless, marker or not, the server
  * refuses the WHOLE batch with 428 `vault_locked` and never files a duplicate beside the old
  * reading (app/services/measurement.py `find_overwrite_measurements`). Every other row (a
- * first-class metric, or a custom reading that replaces nothing) goes up keyless.
+ * first-class reading, final once taken, or one that replaces nothing) goes up keyless.
+ * Twin: iOS `needsVaultKeysToReplace`.
  */
 internal fun needsVaultKeysToReplace(row: MeasurementCreate): Boolean =
-    row.overwrite && row.metric_type == "other"
+    row.overwrite && row.metric_type in setOf("other", "steps", "screen_time")
 
 /** One `screen_time` reading per day, the day stamped at LOCAL midnight: stable across syncs (so
- *  `overwrite` dedups per day) and never in the future (the batch endpoint skips future-stamped
- *  readings). `screen_time` is a first-class metric, not a custom series, so the server replaces
- *  it without keys and the whole batch stays a keyless background write. */
+ *  `overwrite` dedups per day, `total_day` after a move to another time zone too) and never in the
+ *  future (the batch endpoint skips future-stamped readings). */
 internal fun screenTimeDrafts(
     days: List<Pair<java.time.LocalDate, Int>>,
     memberId: String,
@@ -172,6 +174,7 @@ internal fun screenTimeDrafts(
         measured_at = DateTimeFormatter.ISO_INSTANT.format(day.atStartOfDay(zone).toInstant()),
         source = "device",
         overwrite = true,
+        total_day = day.toString(),
     )
 }
 
@@ -3312,8 +3315,8 @@ class DossierMDRepository(
                 throw e
             }
         }
-        // The server refuses a whole keyless batch that holds one custom-series replacement
-        // ([needsVaultKeysToReplace]), so those rows travel apart from the rest.
+        // Rows only the family's keys can replace ([needsVaultKeysToReplace]) travel apart: the
+        // server refuses a whole keyless batch over a custom series, and drops a fuller day total.
         val keylessRows = mutableListOf<MeasurementCreate>()
         val keyedRows = mutableListOf<MeasurementCreate>()
         // Write-only: the marker keeps `X-Vault-Grant` off this upload whatever started
@@ -3369,6 +3372,7 @@ class DossierMDRepository(
                     // The originating app under Health Connect (Fitbit / Samsung Health / …), for
                     // per-reading provenance. Null for aggregated daily totals (no single origin).
                     source_app = it.originApp?.take(120),
+                    total_day = it.totalDay?.toString(),
                     // `incremental` alone was wrong for a RESUMED first sync. The first pull is
                     // the largest (a full year, 50+ chunks of 2,000) and the most likely to be cut
                     // short; the single cursor advance happens after the whole loop, so a 502 at
@@ -3926,7 +3930,18 @@ class DossierMDRepository(
         val memberId = tokens.screenTimeMemberId() ?: session.selfMemberId
             ?: return ScreenTimeSyncResult(0, "No person selected")
         val zone = ZoneId.systemDefault()
+        val today = java.time.LocalDate.now(zone) // before the read, so a day it calls finished is
         val days = withContext(Dispatchers.IO) { ScreenTimeManager.dailyScreenMinutes(ctx, 7) }
+        return uploadScreenTime(familyId, days, memberId, zone, today)
+    }
+
+    internal suspend fun uploadScreenTime(
+        familyId: String,
+        days: List<Pair<java.time.LocalDate, Int>>,
+        memberId: String,
+        zone: ZoneId,
+        today: java.time.LocalDate,
+    ): ScreenTimeSyncResult {
         val drafts = screenTimeDrafts(days, memberId, zone)
         if (drafts.isEmpty()) {
             tokens.setScreenTimeLastSync(DateTimeFormatter.ISO_INSTANT.format(Instant.now()))
@@ -3935,14 +3950,28 @@ class DossierMDRepository(
         }
         return try {
             // `rawApi`, for the reason `syncHealth`'s upload is: the worker runs headless.
-            rawApi.batch(
-                familyId,
-                MeasurementBatch(source = "device", measurements = drafts),
-                backgroundWrite = Network.BACKGROUND_WRITE_VALUE, // write-only: no keys ride it
-            )
+            // With the family's keys, so each day's fuller figure replaces the earlier one.
+            val sent = try {
+                rawApi.batch(familyId, MeasurementBatch(source = "device", measurements = drafts))
+                drafts
+            } catch (e: retrofit2.HttpException) {
+                if (e.code() !in setOf(403, 409, 428)) throw e
+                // No usable keys, or a day that may not be replaced. A figure stored without the
+                // keys is never replaced, so only finished days go up. Waiting instead would lose
+                // days: the phone keeps this history for about a week.
+                val finished = screenTimeDrafts(days.filter { it.first < today }, memberId, zone)
+                if (finished.isNotEmpty()) {
+                    rawApi.batch(
+                        familyId,
+                        MeasurementBatch(source = "device", measurements = finished),
+                        backgroundWrite = Network.BACKGROUND_WRITE_VALUE,
+                    )
+                }
+                finished
+            }
             tokens.setScreenTimeLastSync(DateTimeFormatter.ISO_INSTANT.format(Instant.now()))
             tokens.setScreenTimeLastError(null)
-            ScreenTimeSyncResult(drafts.size, null)
+            ScreenTimeSyncResult(sent.size, null)
         } catch (e: Exception) {
             tokens.setScreenTimeLastError("Sync failed")
             ScreenTimeSyncResult(0, "Sync failed", e)

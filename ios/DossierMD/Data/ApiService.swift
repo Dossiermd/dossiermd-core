@@ -219,14 +219,15 @@ class ApiService: @unchecked Sendable {
     /// keyless write from a signed-in session only from a request that carries it (without it, and
     /// without keys, the answer is 428 `vault_locked`; a keyless `overwrite` of a custom series is
     /// 428 even with it). `batch` and `batchDevice` pass it, except for a `batchDevice` call with
-    /// `keyless: false` (those custom series).
+    /// `keyless: false` (rows only the keys can replace): value "0", which never leaves the phone.
     /// TWIN: Android Network.kt `BACKGROUND_WRITE_HEADER` (same name, value "1").
     static let backgroundWriteHeader = "X-DossierMD-Background-Write"
 
     /// True inside a background run (the BGTask health and CGM syncs, HealthKit background
     /// delivery): every write sent from it goes out with no `X-Vault-Grant` and is never re-sent
     /// with keys after a 428, and a write to one of the two measurement routes also carries
-    /// `backgroundWriteHeader` on the wire. A background write to any other route (sleep entries,
+    /// `backgroundWriteHeader` on the wire, unless it was sent with `keyless: false`: the server
+    /// must refuse that one (428), or it would drop the fuller total and answer that all is well. A background write to any other route (sleep entries,
     /// health sources) is sent keyless WITHOUT the marker: the server refuses it and it waits for a
     /// foreground sync. Reads are not affected, and nothing an interactive screen sends is. Set
     /// only through `ApiService.$backgroundWrite.withValue(true) { … }`.
@@ -344,13 +345,15 @@ class ApiService: @unchecked Sendable {
     private func execute(_ req: URLRequest, keysOf familyId: String? = nil) async throws -> (Data, HTTPURLResponse) {
         try refuseWhileViewingOffline(req.url)
         var request = req
+        let needsKeys = request.value(forHTTPHeaderField: Self.backgroundWriteHeader) == "0"
+        if needsKeys { request.setValue(nil, forHTTPHeaderField: Self.backgroundWriteHeader) }
         let isBackgroundWrite = request.value(forHTTPHeaderField: Self.backgroundWriteHeader) != nil ||
             (Self.backgroundWrite && request.httpMethod != "GET")
         if isBackgroundWrite {
             // The server takes a keyless measurement write only from a request that says so on the
             // wire. A marker the caller passed is kept; a background run's write to one of the two
             // measurement routes gains it; no other route is given one.
-            if Self.takesBackgroundWriteMarker(method: request.httpMethod, path: request.url?.path ?? "") {
+            if !needsKeys, Self.takesBackgroundWriteMarker(method: request.httpMethod, path: request.url?.path ?? "") {
                 request.setValue("1", forHTTPHeaderField: Self.backgroundWriteHeader)
             }
             // Background uploads are write-only and NEVER attach X-Vault-Grant.
@@ -2041,7 +2044,7 @@ class ApiService: @unchecked Sendable {
                      keyless: Bool = true) async throws -> MeasurementBatchOut {
         try await request("POST", "families/\(p(familyId))/measurements/batch",
                           query: [("report_skipped_cloud", "true"), ("report_rejections", String(reportRejections))],
-                          body: body, headers: keyless ? [Self.backgroundWriteHeader: "1"] : [:],
+                          body: body, headers: [Self.backgroundWriteHeader: keyless ? "1" : "0"],
                           timeout: OfflinePolicy.longRequestDeadline)
     }
 

@@ -28,6 +28,7 @@ from sqlalchemy import (
     LargeBinary,
     String,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, deferred, mapped_column
 
@@ -151,6 +152,11 @@ class Measurement(UUIDPrimaryKey, Timestamps, Base):
         ForeignKey("documents.id", ondelete="SET NULL"), default=None, index=True
     )
 
+    # The calendar day a phone's running total (steps, water, …) counts, in the phone's own zone;
+    # NULL for every other reading. It only says which stored total a fuller one replaces, so the
+    # day keeps one row: readers place the reading by ``measured_at`` like any other.
+    total_day: Mapped[datetime.date | None] = mapped_column(Date, default=None)
+
     # Profile mirror: when set, this row is a *copy* of a reading the same person
     # logged in another unit they belong to (re-encrypted under THIS family's DEK).
     # NULL = a primary. Self-FK with CASCADE so deleting the primary drops its
@@ -177,6 +183,14 @@ class Measurement(UUIDPrimaryKey, Timestamps, Base):
         # one composite serves filter + ordering, and its first column every read (and the
         # delete cascade) by person alone.
         Index("ix_measurements_member_metric_time", "member_id", "metric_type", "measured_at"),
+        Index(
+            "ix_measurements_member_metric_total_day",
+            "member_id",
+            "metric_type",
+            "total_day",
+            postgresql_where=text("total_day IS NOT NULL"),
+            sqlite_where=text("total_day IS NOT NULL"),
+        ),
     )
 
     def aad_context(self, column: str) -> bytes:

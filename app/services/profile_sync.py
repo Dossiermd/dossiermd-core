@@ -23,6 +23,7 @@ and so aren't mirrored — that needs an explicit cross-unit identity link.
 from __future__ import annotations
 
 import asyncio
+import datetime
 import uuid
 from collections.abc import Iterable
 from typing import Literal
@@ -300,23 +301,28 @@ async def lock_measurement_families(
     await lock_rollup_families(session, families)
 
 
-type CopiedInstants = set[tuple[uuid.UUID, MetricType, int]]
+type CopiedInstants = set[tuple[uuid.UUID, MetricType, int | datetime.date]]
 
 
 async def copied_instants(
     session: AsyncSession, primary_ids: Iterable[uuid.UUID]
 ) -> CopiedInstants:
     """The family each copy of these primaries is in, with its primary's metric and instant (UTC
-    microseconds): the copy itself may have been moved there. An overwrite takes them BEFORE it
-    deletes the primaries (the copies go with them), so that ``mirror_measurements_bulk`` gives
-    every unit that had a copy the new one."""
+    microseconds; also its day, for a day's total): the copy itself may have been moved there.
+    An overwrite takes them BEFORE it deletes the primaries (the copies go with them), so that
+    ``mirror_measurements_bulk`` gives every unit that had a copy the new one."""
     primary = aliased(Measurement)
     rows = await session.execute(
-        select(Measurement.family_id, primary.metric_type, primary.measured_at)
+        select(Measurement.family_id, primary.metric_type, primary.measured_at, primary.total_day)
         .join(primary, Measurement.origin_id == primary.id)
         .where(primary.id.in_(primary_ids))
     )
-    return {(family_id, metric, _utc_us(at)) for family_id, metric, at in rows}
+    copied: CopiedInstants = set()
+    for family_id, metric, at, day in rows:
+        copied.add((family_id, metric, _utc_us(at)))
+        if day is not None:
+            copied.add((family_id, metric, day))
+    return copied
 
 
 async def mirror_measurement(
@@ -437,12 +443,14 @@ async def mirror_measurements_bulk(
                 source_app=m.source_app,
                 custom_metric=m.custom_metric,
                 origin_id=m.id,
+                total_day=m.total_day,
             )
             for m, _, reading in eligible
             if m.id not in already
             and not (
                 m.source == ObservationSource.health_app
                 and (sib.family_id, m.metric_type, _utc_us(m.measured_at)) not in (replaced or ())
+                and (sib.family_id, m.metric_type, m.total_day) not in (replaced or ())
                 and cloud_covered(
                     coverage,
                     source_app=m.source_app,
