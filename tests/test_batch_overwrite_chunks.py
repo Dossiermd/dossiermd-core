@@ -346,7 +346,8 @@ async def _two_units(client, *, packed=False):
 async def test_overwrite_with_a_new_value_is_stored_and_reaches_the_other_unit(
     mirror_client, endpoint
 ):
-    """The unit written to lists the new value alone; the other unit keeps its original too."""
+    """The unit written to lists the new value alone; the other unit keeps its original, and lists
+    only that. The new value is stored there as a hidden copy."""
     client = mirror_client
     token, (unit_id, member_id), (second_id, sibling_id), day, primary_id, _ = await _two_units(
         client
@@ -356,10 +357,10 @@ async def test_overwrite_with_a_new_value_is_stored_and_reaches_the_other_unit(
     readings = await _fetch_all(client, token, unit_id, member_id)
     assert [(r["id"], r["value"]) for r in readings] == [(result["id"], 7.0)]
     siblings = await _fetch_all(client, token, second_id, sibling_id)
-    assert sorted(r["value"] for r in siblings) == [5.0, 7.0]
-    assert next(r["value"] for r in siblings if r["id"] == primary_id) == 5.0
+    assert [(r["id"], r["value"]) for r in siblings] == [(primary_id, 5.0)]
+    assert await _counts(second_id) == (2, 0)
     assert (await _daily(client, token, unit_id, member_id, day))["count"] == 1
-    assert (await _daily(client, token, second_id, sibling_id, day))["count"] == 2
+    assert (await _daily(client, token, second_id, sibling_id, day))["count"] == 1
 
 
 @pytest.mark.asyncio
@@ -402,7 +403,8 @@ async def test_identical_single_overwrite_keeps_one_reading_in_each_unit(mirror_
     assert (result["id"], result["notes"]) == (mirror_id, None)
     readings = await _fetch_all(client, token, unit_id, member_id)
     assert len(readings) == (30 if packed else 1)
-    assert mirror_id in {r["id"] for r in readings}
+    # The unit's own packed reading is listed instead of the copy it keeps.
+    assert (mirror_id in {r["id"] for r in readings}) is not packed
     assert [r["id"] for r in await _fetch_all(client, token, second_id, sibling_id)] == [primary_id]
     assert (await _daily(client, token, unit_id, member_id, day))["count"] == len(readings)
     assert (await _daily(client, token, second_id, sibling_id, day))["count"] == 1
@@ -413,11 +415,14 @@ async def test_an_own_row_beside_a_mirrored_copy_is_replaced_as_usual(mirror_cli
     """The unit's own row may be the only source of a third unit's copy, so it is not dropped
     in favour of the mirrored one: the overwrite stores and mirrors the reading."""
     client = mirror_client
-    token, (unit_id, member_id), (second_id, sibling_id), day, *_ = await _two_units(client)
+    token, (unit_id, member_id), (second_id, sibling_id), day, primary_id, _ = await _two_units(
+        client
+    )
     await _post(client, token, unit_id, [_item(member_id, day, overwrite=False)])
     [result] = await _post(client, token, unit_id, [_item(member_id, day)])
     assert [r["id"] for r in await _fetch_all(client, token, unit_id, member_id)] == [result["id"]]
-    assert len(await _fetch_all(client, token, second_id, sibling_id)) == 2
+    assert [r["id"] for r in await _fetch_all(client, token, second_id, sibling_id)] == [primary_id]
+    assert await _counts(second_id) == (2, 0)
 
 
 @pytest.mark.asyncio

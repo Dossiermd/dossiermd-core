@@ -26,6 +26,12 @@ import type { Capability } from "@/lib/useCapability";
 
 type LoadedFile = SafePreviewFile & { inline: boolean; name: string; meta: ShareLinkMeta };
 
+const isGone = (error: unknown) =>
+  isCapabilityUnavailable(error) || (error instanceof ApiError && error.status === 404);
+
+/** One file of a collection has stopped, and its link has not. */
+class FileStopped extends Error {}
+
 /**
  * Public, NO-AUTH viewer for an opened document or collection link (`/share#token=…`; the
  * former `/s/<token>` is captured the same way). Probes the meta POST for whether a
@@ -115,7 +121,7 @@ export function SharedDocumentPage() {
         </Shell>
       );
     }
-    const gone = isCapabilityUnavailable(meta.error) || (meta.error instanceof ApiError && meta.error.status === 404);
+    const gone = isGone(meta.error);
     return <Shell>{gone ? <Unavailable /> : <Errored />}</Shell>;
   }
 
@@ -177,7 +183,13 @@ function SealedDocument({ cap, meta, fileId }: { cap: Capability; meta: ShareLin
       const opened = await keys.open(
         (auth) => cap.withHandle((handle) => api.getSealedDocument(handle, index, auth)),
         DOCUMENT_LINK_PURPOSES,
-      );
+      ).catch(async (error: unknown) => {
+        if (count <= 1 || !isGone(error)) throw error;
+        // A stopped file and a stopped link answer alike. The link's details only load while
+        // some file still opens.
+        await cap.withHandle((handle) => api.getShareMeta(handle));
+        throw new FileStopped();
+      });
       const type = opened.meta.content_type || "application/octet-stream";
       const blob = new Blob([opened.body as BlobPart], { type });
       const safety = await classifyBlob(opened.meta.filename ?? "", type, blob);
@@ -229,6 +241,17 @@ function SealedDocument({ cap, meta, fileId }: { cap: Capability; meta: ShareLin
       </Shell>
     );
   }
+  const pager = count > 1 && (
+    <div className="mb-3 flex items-center justify-between gap-2 text-sm">
+      <Button variant="outline" size="sm" disabled={index === 0} onClick={() => setIndex((i) => i - 1)}>
+        Previous file
+      </Button>
+      <span aria-live="polite">File {index + 1} of {count}</span>
+      <Button variant="outline" size="sm" disabled={index >= count - 1} onClick={() => setIndex((i) => i + 1)}>
+        Next file
+      </Button>
+    </div>
+  );
   if (file.isLoading || file.isFetching) return <LoadingScreen />;
   if (file.isError || !file.data) {
     const busy = foregroundRetryFromError(file.error);
@@ -239,8 +262,10 @@ function SealedDocument({ cap, meta, fileId }: { cap: Capability; meta: ShareLin
         </Shell>
       );
     }
-    const gone = isCapabilityUnavailable(file.error) || (file.error instanceof ApiError && file.error.status === 404);
-    return <Shell>{gone ? <Unavailable /> : <Errored />}</Shell>;
+    if (file.error instanceof FileStopped) {
+      return <Shell expiresAt={meta.expires_at}>{pager}<FileUnavailable /></Shell>;
+    }
+    return <Shell>{isGone(file.error) ? <Unavailable /> : <Errored />}</Shell>;
   }
   const { view, asOf } = file.data;
   return (
@@ -249,17 +274,7 @@ function SealedDocument({ cap, meta, fileId }: { cap: Capability; meta: ShareLin
         <p className="font-medium text-ink-1">{asOfLine(formatDateTime(asOf))}</p>
         <p>{snapshotNote(formatDate(asOf))}</p>
       </div>
-      {count > 1 && (
-        <div className="mb-3 flex items-center justify-between gap-2 text-sm">
-          <Button variant="outline" size="sm" disabled={index === 0} onClick={() => setIndex((i) => i - 1)}>
-            Previous file
-          </Button>
-          <span aria-live="polite">File {index + 1} of {count}</span>
-          <Button variant="outline" size="sm" disabled={index >= count - 1} onClick={() => setIndex((i) => i + 1)}>
-            Next file
-          </Button>
-        </div>
-      )}
+      {pager}
       <FileViewer view={view} meta={view.meta} onRedownload={() => downloadBlobUrl(view.url, view.name)} />
     </Shell>
   );
@@ -438,6 +453,19 @@ function Unavailable() {
       </CardHeader>
       <CardContent className="text-sm text-muted-foreground">
         This share link has expired or been revoked. Ask the sender for a fresh link.
+      </CardContent>
+    </Card>
+  );
+}
+
+function FileUnavailable() {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>File unavailable</CardTitle>
+      </CardHeader>
+      <CardContent className="text-sm text-muted-foreground">
+        This file can't be opened. Try the other files, or ask the sender for a fresh link.
       </CardContent>
     </Card>
   );
