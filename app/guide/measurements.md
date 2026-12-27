@@ -622,8 +622,16 @@ only match is a mirrored copy already holding the same writer's equal reading ke
 stores nothing (`find_held_copies`): a second primary here would mirror a duplicate back. The unit's
 own packed sample at that instant is replaced only when it differs. An API token without
 `measurements:read` always overwrites: keeping the copy would tell it that its value is the stored one.
-A changed value replaces this unit's rows and is mirrored out like any new reading, so the unit that logged
-the original lists both values until it is corrected there. ALL ingest paths mirror via `mirror_measurement*` — the three
+A changed value replaces this unit's rows and is mirrored out like any new reading. The unit that logged
+the original keeps its own value and lists only that one: **each unit keeps its own reading**, and no write
+deletes another unit's original. The extra copy stays stored but is left out by `listed_once()`, which every
+query that lists or counts `Measurement` rows for a person applies (reads, rollups, CSV, archive, hubs, RAG,
+MCP): a unit's own phone or device reading hides a copy with the same metric, instant and app, and of copies
+from different units one unit's are listed, always the same unit's. A hidden copy is listed again when the reading that
+hid it is deleted. An encrypted backup leaves hidden copies out, and erasing a unit deletes those hidden by a unit's own reading, because
+both turn copies into the unit's own readings. A packed day is inside ciphertext, so the merged readers compare `writer_key` for a unit's own packed
+reading; counts from plain columns (hub catalog, MCP series list, data quality) can include both. Readings typed in, spoken or read from a document are never compared
+(`tests/test_one_reading_per_unit.py`). ALL ingest paths mirror via `mirror_measurement*` — the three
 manual/companion paths (`log`/`batch`/`import`) AND the server-pull connectors
 (`oauth_health.sync_oauth_integration`, mirrored on the
 stored `Integration.connected_by_user_id` actor, rechecked before credentials/vendor work

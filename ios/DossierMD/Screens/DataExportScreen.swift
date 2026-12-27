@@ -740,3 +740,23 @@ func importLeftOut(_ counts: [String: Int]) -> String? {
     }
     return sentences.isEmpty ? nil : sentences.joined(separator: " ")
 }
+
+/// Counts in an import's result that say what was left out or changed, not what was added.
+private let IMPORT_NOT_ITEMS: Set<String> = [
+    "life_dates_skipped",
+    "relationships_skipped",
+    "schedule_zones_dropped",
+    "schedules_unreadable",
+    "duplicate_reminders_off",
+    "record_document_links_dropped",
+    "meal_photos_dropped_malware",
+    "record_explanations_skipped_no_file",
+]
+
+/// A finished background import in one line: how many items it added, then what it left out.
+/// TWIN: web `lib/archiveImport.ts` ↔ Android `ui/Screens.kt` `importSummary`.
+func importSummary(_ counts: [String: Int]) -> String {
+    let items = counts.filter { !IMPORT_NOT_ITEMS.contains($0.key) }.values.reduce(0, +)
+    let added = "Imported \(items) \(items == 1 ? "item" : "items")"
+    return importLeftOut(counts).map { "\(added). \($0)" } ?? added
+}

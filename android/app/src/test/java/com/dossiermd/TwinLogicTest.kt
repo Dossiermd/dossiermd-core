@@ -9367,6 +9367,30 @@ class FileScanTwinTest {
     }
 
     // TWIN: web archiveImport.test.ts ↔ iOS TwinLogicTests.swift.
+    @Test fun import_summary_counts_only_what_was_added() {
+        fun text(vararg counts: Pair<String, Int>) = com.dossiermd.ui.importSummary(mapOf(*counts))
+        assertEquals("Imported 3 items", text("members" to 1, "records" to 2))
+        assertEquals(
+            "Imported 1 item. Reminders are off for 1 copied medication or supplement, because this family already gets the same ones.",
+            text("members" to 1, "duplicate_reminders_off" to 1),
+        )
+        val leftOut = listOf(
+            "life_dates_skipped",
+            "relationships_skipped",
+            "schedule_zones_dropped",
+            "schedules_unreadable",
+            "duplicate_reminders_off",
+            "record_document_links_dropped",
+            "meal_photos_dropped_malware",
+            "record_explanations_skipped_no_file",
+        )
+        assertTrue(
+            text(*leftOut.map { it to 1 }.toTypedArray())
+                .startsWith("Imported 0 items. Left out 1 impossible date and "),
+        )
+    }
+
+    // TWIN: web archiveImport.test.ts ↔ iOS TwinLogicTests.swift.
     @Test fun import_left_out_names_what_was_impossible() {
         fun text(dates: Int, relationships: Int) = com.dossiermd.ui.importLeftOut(
             mapOf("life_dates_skipped" to dates, "relationships_skipped" to relationships),

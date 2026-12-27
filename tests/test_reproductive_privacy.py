@@ -649,36 +649,11 @@ async def test_optin_does_not_admit_private_records_or_events(client, monkeypatc
         await session.commit()
     original = index_module._entries
 
-    def forbid_private_record(
-        cipher,
-        names,
-        records,
-        supps,
-        providers,
-        foods,
-        sessions_,
-        ex_rows,
-        events,
-        lab_panels,
-        docs,
-        settings,
-    ):
+    def forbid_private_record(*args):
+        records, events = args[2], args[8]
         assert record.json()["id"] not in {str(row.id) for row in records}
         assert event_id not in {str(row.id) for row in events}
-        return original(
-            cipher,
-            names,
-            records,
-            supps,
-            providers,
-            foods,
-            sessions_,
-            ex_rows,
-            events,
-            lab_panels,
-            docs,
-            settings,
-        )
+        return original(*args)
 
     monkeypatch.setattr(index_module, "_entries", forbid_private_record)
     response = await case.search(client, include=True)

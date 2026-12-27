@@ -47,7 +47,7 @@ from app.security.tno_metadata import is_blinded
 from app.services import lab_catalog
 from app.services.dose_schedule import describe_schedule, effective_schedule
 from app.services.lab import decrypt_panel, resolve_flag
-from app.services.measurement import latest_per_series, measurement_computation
+from app.services.measurement import latest_per_series, listed_once, measurement_computation
 from app.services.private_egress import (
     EVENT_PARENTS,
     SourceRef,
@@ -319,7 +319,11 @@ async def gather_structured_context(
                     source_predicate("measurements", family_id=family_id),
                 )
                 .execution_options(populate_existing=True)
-                .where(Measurement.family_id == family_id, Measurement.member_id == target)
+                .where(
+                    Measurement.family_id == family_id,
+                    Measurement.member_id == target,
+                    listed_once(),
+                )
                 .order_by(Measurement.measured_at.desc())
                 .limit(200),
                 Measurement,

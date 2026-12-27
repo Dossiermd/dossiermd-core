@@ -798,7 +798,8 @@ async def test_reconnect_releases_an_old_day_for_device_reimport_after_a_long_ou
 
     assert not await skipped_on_reimport()  # stale connections release the phone copy
     await set_row(row_id, last_synced_at=ago(0.01))
-    assert await skipped_on_reimport()  # documented fixed-anchor limitation after recovery
+    # A cursor moved by hand records no hole; a real pull does (the test below).
+    assert await skipped_on_reimport()
     await reconnect(row_id, connected_at=ago(1))
     assert not await skipped_on_reimport()  # reconnect then re-import restores the older day
 

@@ -135,7 +135,7 @@ from app.security.tno_metadata import (
     seal_custom_metric,
     show_custom_metric,
 )
-from app.services import measurement_units
+from app.services import measurement_units, search_index
 from app.services.cost_admission import admit_latest_measurements, admit_measurement_index
 from app.services.device_precedence import (
     CloudCoverage,
@@ -235,7 +235,9 @@ from app.services.parser_algorithms import health_reservation, parse_health_isol
 from app.services.parser_limits import STOP_WARNING, TAIL_WARNING
 from app.services.private_egress import source_predicate
 from app.services.profile_sync import (
+    CopiedInstants,
     backfill_user_measurements,
+    copied_instants,
     lock_measurement_families,
     lock_profile_families,
     mirror_measurement,
@@ -600,6 +602,7 @@ async def log_measurement(
     )
     held: Measurement | None = None
     old_mirrors: dict[uuid.UUID, set[RollupKey]] = {}
+    replaced_copies: CopiedInstants = set()
     if req.overwrite and keyless:
         # A reading already there is acknowledged, not replaced: a changed value waits for a
         # keyed write. Only a reading this same login wrote matches (``written_by_user_id``,
@@ -644,6 +647,7 @@ async def log_measurement(
             )
             await retire_sealed_mirror_series(session, [r.id for r in replacing])
             old_mirrors = await mirror_rollup_keys(session, [r.id for r in replacing])
+            replaced_copies = await copied_instants(session, [r.id for r in replacing])
             await session.execute(
                 delete(Measurement).where(Measurement.id.in_([r.id for r in replacing]))
             )
@@ -676,11 +680,14 @@ async def log_measurement(
             principal=current.principal,
             reading=reading,
             acting_user_id=current.user_id,
+            replaced=replaced_copies,
         )
         await _refresh_replaced_mirrors(session, old_mirrors, [measurement.id], current)
     if reservation is not None:
         reservation.resource_id = measurement.id
     await session.commit()
+    if typed_name:  # maybe a new series, which the next search must find
+        search_index.invalidate(family_id)
     await publish_change(redis, family_id, "measurements")
     # Logging a reading can satisfy a measurement reminder for the day (decoupled
     # model — doneness is computed from readings), so refresh the bell.
@@ -954,6 +961,7 @@ async def batch_log_measurements(
     # Every validated overwrite's match goes, including a superseded in-batch draft's.
     replaced = {m.id: m for rows in matches.values() for m in rows if m.id not in held_ids}
     old_mirrors = await mirror_rollup_keys(session, replaced) if replaced else {}
+    replaced_copies = await copied_instants(session, replaced) if replaced else set()
     async with overwrite_chunk_readings(
         session,
         family_id=family_id,
@@ -987,6 +995,7 @@ async def batch_log_measurements(
         ],
         principal=current.principal,
         acting_user_id=current.user_id,
+        replaced=replaced_copies,
     )
     await _refresh_replaced_mirrors(session, old_mirrors, [m.id for m in rows], current)
     if skipped:

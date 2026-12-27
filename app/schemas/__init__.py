@@ -12,6 +12,7 @@ from typing import Annotated, Any, Literal, cast, get_args
 
 from pydantic import (
     AfterValidator,
+    AwareDatetime,
     BaseModel,
     BeforeValidator,
     ConfigDict,
@@ -6623,7 +6624,8 @@ def _plausible_dose_time(value: datetime.datetime) -> datetime.datetime:
     return value
 
 
-DoseTime = Annotated[datetime.datetime, AfterValidator(_plausible_dose_time)]
+# Zoned: the clients can place a time without a zone on no day, so its dose never counts.
+DoseTime = Annotated[AwareDatetime, AfterValidator(_plausible_dose_time)]
 
 
 class SupplementIntakeCreate(BaseModel):

@@ -174,9 +174,11 @@ from app.services.measurement import (
     _dedup_key,
     decrypt_measurement,
     explode_chunk,
+    listed_once,
     mark_rollups_stale,
     stored_custom_name,
     stored_spelling,
+    writer_key,
 )
 from app.services.measurement_units import (
     MEASUREMENT_REGISTRY_VERSION,
@@ -444,7 +446,7 @@ async def _collect(
         (
             await session.execute(
                 _scope(
-                    select(Measurement).where(Measurement.family_id == family_id),
+                    select(Measurement).where(Measurement.family_id == family_id, listed_once()),
                     Measurement.member_id,
                 )
             )
@@ -1231,7 +1233,22 @@ async def _collect(
 
         # Decrypt first so a sealed custom name is known before building
         # measurement_row_keys (which dedups against chunk atoms).
-        decrypted_measurements = [(ms, decrypt_measurement(cipher, ms)) for ms in measurements]
+        # The unit's own packed reading is exported instead of a copy from another unit.
+        copies = {ms.id: writer_key(ms, ms.custom_metric) for ms in measurements if ms.origin_id}
+        packed = (
+            {
+                writer_key(cr, chunk.custom_metric)
+                for chunk in measurement_chunks
+                for cr, _ in explode_chunk(cipher, chunk)
+            }
+            if copies
+            else set()
+        )
+        decrypted_measurements = [
+            (ms, decrypt_measurement(cipher, ms))
+            for ms in measurements
+            if copies.get(ms.id) not in packed
+        ]
         measurement_row_keys = {
             _dedup_key(
                 ms.member_id,
@@ -1244,6 +1261,7 @@ async def _collect(
                 ms.measured_at,
             )
             for ms, _ in decrypted_measurements
+            if ms.origin_id is None
         }
 
         for ms, value in decrypted_measurements:

@@ -1005,6 +1005,15 @@ def _reminder_window_sql(today: datetime.date):
     )
 
 
+def questionnaire_dormant(key: str | None) -> bool:
+    """Whether a reminder's questionnaire can't be taken now. A sealed name says nothing until
+    ``decrypt_event`` has restored it."""
+    if key is None or is_blinded(key):
+        return False
+    questionnaire = qcatalog.get(key)
+    return questionnaire is None or not questionnaire.available_for_new
+
+
 def _assessment_reminder_available_sql() -> ColumnElement[bool]:
     """Exclude dormant keyed assessment reminders before loading/locking, using the live catalog."""
     available_keys = [key for key, q in qcatalog.CATALOG.items() if q.available_for_new]
@@ -1273,14 +1282,10 @@ async def process_reminder_batch(
             continue
         if not event.schedule_active:
             continue
-        if (
-            event.event_type == EventType.assessment
-            and event.questionnaire_key is not None
-            and not event.questionnaire_key.startswith("h1:")
+        if event.event_type == EventType.assessment and questionnaire_dormant(
+            event.questionnaire_key
         ):
-            questionnaire = qcatalog.get(event.questionnaire_key)
-            if questionnaire is None or not questionnaire.available_for_new:
-                continue  # retain the dormant schedule without consuming its reminder
+            continue  # retain the dormant schedule without consuming its reminder
         if self_log and event.scheduled_for < local and next_occurrence_date(event) is not None:
             # The roll's guard stopped short of today while the series continues: never
             # nudge for that stale occurrence; a later batch resumes rolling.
