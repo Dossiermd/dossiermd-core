@@ -218,7 +218,8 @@ fun PersonScreen(
     var deleteRel by remember { mutableStateOf<RelationshipOut?>(null) }
     var memberRefresh by remember { mutableStateOf(0) }
     var relRefresh by remember { mutableStateOf(0) }
-    val member by load(memberId to memberRefresh) { repo.api.member(fid, memberId) }
+    val observedMember by load(memberId to memberRefresh) { withReadObservation { repo.api.member(fid, memberId) } }
+    val member = observedMember?.map { it.value }
     val members by load(fid to relRefresh) { repo.api.members(fid) }
 
     val m = member?.getOrNull()
@@ -452,6 +453,7 @@ fun PersonScreen(
                     country = session.me.country,
                     sex = m?.sex,
                     bloodType = m?.blood_type,
+                    profileObservation = observedMember?.getOrNull()?.observation,
                     birthYear = m?.birth_year,
                     birthDate = m?.birth_date,
                     isDeceased = m?.is_deceased == true,
@@ -736,6 +738,7 @@ fun PersonScreen(
 @Composable
 private fun EmergencyCardSection(
     person: MemberDto,
+    profile: ReadObservation?,
     records: Result<ObservedRead<List<RecordOut>>>?,
     medications: Result<ObservedRead<List<SupplementOut>>>?,
     contacts: Result<ObservedRead<com.dossiermd.data.CollectedHistory<com.dossiermd.data.CareProviderOut>>>?,
@@ -746,8 +749,8 @@ private fun EmergencyCardSection(
 ) {
     val formats = DateFormatPrefs.context
     val recordsFact = records.readFact()
-    val saved = listOf(records, medications, contacts)
-        .mapNotNull { it?.getOrNull()?.observation }.filter { it.failure != null }.map { it.syncedAt }
+    val saved = (listOf(profile) + listOf(records, medications, contacts).map { it?.getOrNull()?.observation })
+        .filterNotNull().filter { it.failure != null }.map { it.syncedAt }
     val card = buildEmergencyCard(
         person = person,
         records = recordsFact.map { it.value },
@@ -873,6 +876,7 @@ private fun PersonHealthSections(
     country: String?,
     sex: String?,
     bloodType: String? = null,
+    profileObservation: ReadObservation? = null,
     birthYear: Int? = null,
     birthDate: String? = null,
     isDeceased: Boolean = false,
@@ -1130,6 +1134,7 @@ private fun PersonHealthSections(
     // Emergency (ICE) — composed from what's already recorded; shareable as plain text.
     EmergencyCardSection(
         person = MemberDto(memberId, memberName, sex = sex, birth_year = birthYear, birth_date = birthDate, blood_type = bloodType),
+        profile = profileObservation,
         records = allRecords,
         medications = observedMedications,
         contacts = contacts,

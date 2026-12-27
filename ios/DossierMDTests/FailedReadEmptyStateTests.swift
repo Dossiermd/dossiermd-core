@@ -198,23 +198,36 @@ import XCTest
 
     // MARK: Person
 
-    private func person(birthYear: Int? = nil, profileRead: Bool = true) throws -> DecimalFormHost<AnyView> {
+    private func person(birthYear: Int? = nil, emergencyProfile: EmergencyProfile? = nil) throws -> DecimalFormHost<AnyView> {
         let session = try session()
         return DecimalFormHost(AnyView(PersonHealthSections(repo: fixture.repository, session: session,
             currentSession: { session }, memberId: "member-1", memberName: "Robert Ellison", editable: true, actions: ActionWrites(),
             onOpenCollection: { _ in }, onOpenSleep: {}, onOpenCycle: {}, onOpenNutrition: {}, onOpenExercise: {},
-            onOpenMeasurements: {}, onOpenLabs: {}, labsEnabled: false, birthYear: birthYear, profileRead: profileRead)))
+            onOpenMeasurements: {}, onOpenLabs: {}, labsEnabled: false, birthYear: birthYear, emergencyProfile: emergencyProfile)))
     }
 
     func testTheEmergencyCardWaitsForThePersonsProfile() async throws {
-        let unread = try person(profileRead: false)
+        let unread = try person()
         defer { unread.close() }
         try await unread.waitFor { self.has(unread, "Allergies & intolerances") }
         XCTAssertFalse(has(unread, "Share as text"))
 
-        let read = try person()
+        let row = try JSONDecoder().decode(MemberDto.self, from: Data(
+            #"{"id":"member-1","display_name":"Robert Ellison","is_self":true,"blood_type":"O-","journal_visibility":"private"}"#.utf8))
+        let read = try person(emergencyProfile: EmergencyProfile(memberId: "member-1", member: row, roster: nil))
         defer { read.close() }
         try await read.waitFor { self.has(read, "Share as text") }
+        XCTAssertFalse(has(read, "Saved copy"))
+
+        // Offline the row comes from the saved roster, and the card says so.
+        let saved = ReadObservation()
+        saved.record(failure: ReadFailure(kind: .connection))
+        let roster = ObservedRead(value: [row], observation: saved)
+        XCTAssertNil(EmergencyProfile(memberId: "member-9", member: nil, roster: roster))
+        XCTAssertNil(EmergencyProfile(memberId: "member-1", member: row, roster: roster)?.observation)
+        let offline = try person(emergencyProfile: EmergencyProfile(memberId: "member-1", member: nil, roster: roster))
+        defer { offline.close() }
+        try await offline.waitFor { self.has(offline, "Saved copy") }
     }
 
     func testPersonSummariesNeverReportAFailedReadAsNothingLogged() async throws {

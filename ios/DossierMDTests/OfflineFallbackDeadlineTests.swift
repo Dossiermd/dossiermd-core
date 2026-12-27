@@ -115,22 +115,6 @@ final class OfflineFallbackDeadlineTests: XCTestCase {
         XCTAssertTrue(OfflineState.shared.offline)
     }
 
-    /// The person page and its emergency card open from the saved roster, for that person only.
-    @MainActor func testOnePersonIsReadFromTheSavedRosterOffline() async throws {
-        seedMembers()
-        FallbackURLProtocol.configure(.fail(.notConnectedToInternet))
-        let api = makeApi()
-
-        let saved = try await api.member("family-1", "member-1")
-        XCTAssertEqual("Saved person", saved.display_name)
-        do {
-            _ = try await api.member("family-1", "member-9")
-            XCTFail("another person's row must never answer")
-        } catch {
-            XCTAssertTrue(OfflinePolicy.isTransportFailure(error), "got \(error)")
-        }
-    }
-
     // MARK: - An answer is automatic evidence, not an authoritative return online
 
     /// On a slow link one heavy read runs out its attempt and flips the app offline while a lighter

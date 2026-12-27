@@ -95,13 +95,12 @@ struct PersonHealthSections: View {
     var treatmentsEnabled: Bool = false
     var country: String? = nil
     var sex: String? = nil
-    var bloodType: String? = nil
     var birthYear: Int? = nil
     var birthDate: String? = nil
     var minor: Bool? = false
-    /// False while the person's row is loading or could not be read: the emergency card waits for it,
+    /// nil while no copy of the person's row has been read: the emergency card waits for it,
     /// or it would say that no birth date or blood type is recorded.
-    var profileRead: Bool = true
+    var emergencyProfile: EmergencyProfile? = nil
     var isDeceased: Bool = false
     var deceasedOn: String? = nil
     // The outer screen's relationship-reload counter — adding/removing a relationship changes
@@ -237,7 +236,7 @@ struct PersonHealthSections: View {
                 }
             }
             ExpandSection("Allergies & intolerances", defaultOpen: true) { allergiesCard }
-            if profileRead { emergencyCard }
+            if let emergencyProfile { emergencyCard(emergencyModel(emergencyProfile)) }
             // Geriatric snapshot — suggest-only surfacing for adults 65+ (never for the deceased).
             if !isDeceased && (memberAgeYears(birthDate, birthYear, isDeceased, deceasedOn) ?? 0) >= 65 {
                 CaregiverSection(
@@ -620,14 +619,13 @@ struct PersonHealthSections: View {
     // --- emergency (ICE) -------------------------------------------------------
 
     /// The one model (`buildEmergencyCard`) both the card and its shared text are drawn from.
-    private var emergencyModel: EmergencyCard {
-        let observations = [personRecords.value?.observation, observedMedications.value?.observation, contacts.value?.observation]
+    private func emergencyModel(_ profile: EmergencyProfile) -> EmergencyCard {
+        let observations = [profile.observation, personRecords.value?.observation, observedMedications.value?.observation, contacts.value?.observation]
         let saved = observations.compactMap { $0 }.filter { $0.failure != nil }.map(\.syncedAt)
         let oldest = saved.contains { $0 == nil } ? nil : saved.compactMap { $0 }.min()
         let incomplete = personRecords.value?.complete == false
         return buildEmergencyCard(
-            person: EmergencyPerson(id: memberId, name: memberName, birthDate: birthDate, birthYear: birthYear,
-                                    sex: sex, bloodType: bloodType),
+            person: profile.person,
             records: incomplete ? .failed(EMERGENCY_INCOMPLETE) : records,
             medications: medications,
             contacts: contactsRead,
@@ -685,9 +683,8 @@ struct PersonHealthSections: View {
 
     // Emergency (ICE), composed from what's already recorded; shareable as plain text. TWIN: web
     // EmergencyCard, Android PersonScreen.kt `EmergencyCardSection`.
-    private var emergencyCard: some View {
-        let card = emergencyModel
-        return SectionCard("Emergency (ICE)") {
+    private func emergencyCard(_ card: EmergencyCard) -> some View {
+        SectionCard("Emergency (ICE)") {
             Text(card.identity).font(.subheadline)
             ForEach(card.provenance, id: \.self) { Text($0).font(.subheadline).fontWeight(.semibold) }
             ForEach(card.sections) { emergencySection($0) }

@@ -62,7 +62,8 @@ struct PersonScreen: View {
     @State private var memberRefresh = 0
     @State private var relRefresh = 0
     @State private var member: LoadState<MemberDto> = .loading
-    @State private var members: LoadState<[MemberDto]> = .loading
+    @State private var observedMembers: LoadState<ObservedRead<[MemberDto]>> = .loading
+    private var members: LoadState<[MemberDto]> { observedMembers.map(\.value) }
     @State private var rels: LoadState<[RelationshipOut]> = .loading
     @State private var toast: String? = nil
 
@@ -149,7 +150,10 @@ struct PersonScreen: View {
         }
         .actionWriteErrors(actions)
         .loadTask(id: "\(memberId)|\(memberRefresh)", into: $member) { try await repo.api.member(fid, memberId) }
-        .loadTask(id: "\(fid)|\(relRefresh)|members", into: $members) { try await repo.api.members(fid) }
+        .loadTask(id: "\(fid)|\(relRefresh)|\(memberRefresh)|members", into: $observedMembers) {
+            let api = repo.api, family = fid
+            return try await withReadObservation { try await api.members(family) }
+        }
         .loadTask(id: "\(fid)|\(relRefresh)|rels", into: $rels) { try await repo.api.relationships(fid) }
         .sheet(isPresented: $editMemberOpen, onDismiss: {
             deleteConfirm = false
@@ -389,11 +393,10 @@ struct PersonScreen: View {
             treatmentsEnabled: session.flag("treatments"),
             country: session.me.country,
             sex: m?.sex,
-            bloodType: m?.blood_type,
             birthYear: m?.birth_year,
             birthDate: m?.birth_date,
             minor: minorIfRead(m),
-            profileRead: m != nil,
+            emergencyProfile: EmergencyProfile(memberId: memberId, member: m, roster: observedMembers.value),
             isDeceased: m?.is_deceased == true,
             deceasedOn: m?.deceased_on,
             relRefresh: relRefresh
