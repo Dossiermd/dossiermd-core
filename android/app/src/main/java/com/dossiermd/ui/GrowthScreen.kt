@@ -338,7 +338,7 @@ private fun GrowthChartCard(chart: GrowthChartDef, sex: String, birthDate: Strin
             Text("%.1f %s".format(latest.value, chart.unit), style = MaterialTheme.typography.titleMedium.tabular(), fontWeight = FontWeight.SemiBold)
             MutedText("Approx. ${percentileLabel(pct)}" + (latest.day?.let { " · measured ${fmtDate(it)}" } ?: ""))
         }
-        if (points.isEmpty()) MutedText(if(relevant.isNotEmpty()) "Growth chart unavailable — retained readings need review." else "No ${chart.label.lowercase()} readings in range yet.")
+        if (points.isEmpty()) MutedText(if(relevant.isNotEmpty()) "Growth chart unavailable — retained readings need review." else "No ${if (chart.metric == "bmi") chart.label else chart.label.lowercase()} readings in range yet.")
         else GrowthCanvas(chart, sex, points)
         MutedText("The shaded band is the 3rd–97th percentile. Percentiles describe a population, not a target.")
     }

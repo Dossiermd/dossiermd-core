@@ -88,7 +88,7 @@ class MeasurementsPhoneDisclosureTest {
     @Test fun theEnlargedStatFiguresAreNotClipped() {
         render(ThemeMode.LIGHT, 2f)
         compose.awaitText("Average BP")
-        // Blood pressure's key figures are pairs: Latest, Average and the
+        // Blood pressure's key figures are pairs: Latest and the
         // insight's Average BP. The paired Range is checked below — it may take a second line.
         fun layoutsOf(figure: String): List<TextLayoutResult> {
             // "128/82 mmHg" is also a Recent row's title: every node carrying the figure must fit.
@@ -102,7 +102,7 @@ class MeasurementsPhoneDisclosureTest {
                 layouts.single()
             }
         }
-        listOf("130/83", "128/82 mmHg", "130/83 mmHg").forEach { figure ->
+        listOf("128/82 mmHg", "130/83 mmHg").forEach { figure ->
             // The figure's whole one-line width fits the width its cell gave it. (`hasVisualOverflow`
             // is no test here: a one-line text is laid out at the full row width and then sized to
             // its content, which flags a width "overflow" that clips nothing.)

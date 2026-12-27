@@ -357,7 +357,7 @@ private struct GrowthChartCard: View {
             if points.isEmpty && !relevant.isEmpty {
                 MutedText("Growth chart unavailable — retained readings need review.")
             } else if points.isEmpty {
-                MutedText("No \(chart.label.lowercased()) readings in range yet.")
+                MutedText("No \(chart.metric == "bmi" ? chart.label : chart.label.lowercased()) readings in range yet.")
             } else {
                 GrowthCanvas(chart: chart, sex: sex, points: points)
             }

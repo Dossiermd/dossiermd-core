@@ -133,7 +133,11 @@ async def log_sleep(
     # key and answers with it, rather than colliding with that original's night (a 409, or a
     # unique-violation 500 while the original has yet to commit).
     reservation = await reserve_idempotent(
-        session, request, current.user.id, queue_endpoint("sleep_entry", family_id)
+        session,
+        request,
+        current.user.id,
+        queue_endpoint("sleep_entry", family_id),
+        subject={SleepEntry.member_id: req.member_id},
     )
     if isinstance(reservation, JSONResponse):
         return reservation  # type: ignore[return-value]

@@ -420,6 +420,7 @@ async def upload_meal_photo(
         current.user.id,
         form_endpoint("meal_photo", family_id),
         resource=MealPhoto,
+        subject={MealPhoto.member_id: member_id},
     )
     if isinstance(reservation, Replayed):
         stored = await session.get(MealPhoto, reservation.resource_id, populate_existing=True)

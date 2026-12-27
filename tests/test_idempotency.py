@@ -35,7 +35,7 @@ def _idem(token: str, key: str) -> dict[str, str]:
 
 
 @pytest.mark.asyncio
-async def test_measurement_retry_revalidates_requested_member(client):
+async def test_measurement_retry_for_another_member_is_refused(client):
     import uuid
 
     token, family, member = await _ctx(client, "w2a-member@example.com")
@@ -51,7 +51,7 @@ async def test_measurement_retry_revalidates_requested_member(client):
     first = await client.post(url, json=body, headers=headers)
     assert first.status_code == 201
     refused = await client.post(url, json={**body, "member_id": str(uuid.uuid4())}, headers=headers)
-    assert refused.status_code == 404
+    assert refused.status_code == 409
     replay = await client.post(url, json=body, headers=headers)
     assert replay.json() == {"id": first.json()["id"], "idempotent_replay": True}
 
@@ -345,7 +345,7 @@ async def test_workout_key_cannot_replay_another_endpoint_or_bypass_member_acces
     first = await client.post(url, json=_workout(member_id), headers=headers)
     assert first.status_code == 201, first.text
     wrong_member = await client.post(url, json=_workout(other_member), headers=headers)
-    assert wrong_member.status_code == 404
+    assert wrong_member.status_code == 409
     wrong_family = await client.post(
         f"/families/{other_unit}/workout-sessions", json=_workout(other_member), headers=headers
     )

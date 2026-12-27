@@ -563,19 +563,22 @@ async def log_measurement(
     keyless = await lacks_keys_to_replace(session, family_id)
     if req.overwrite and keyless and not keyless_write_permitted():
         raise vault_locked_exception(family_id=family_id)
-    await get_member(session, family_id, req.member_id)
     # Offline-replay dedup: a replayed Idempotency-Key
     # answers with the original create's id instead of double-logging. Reserved BEFORE the
     # create so the receipt commits with the reading: a replay racing a still-running
     # original waits on the key instead of finding no receipt and logging it again.
     await require_locked_family_access(family_id, current, session)
     await require_family_member(family_id, current, session)
-    member = await get_member(session, family_id, req.member_id)
     reservation = await reserve_idempotent(
-        session, request, current.user_id, queue_endpoint("measurement", family_id)
+        session,
+        request,
+        current.user_id,
+        queue_endpoint("measurement", family_id),
+        subject={Measurement.member_id: req.member_id},
     )
     if isinstance(reservation, JSONResponse):
         return reservation  # type: ignore[return-value]
+    member = await get_member(session, family_id, req.member_id)
     await lock_measurement_families(
         session,
         family_id=family_id,
@@ -2252,7 +2255,11 @@ async def log_dose(
 ) -> DoseLogOut:
     # Reserved before the create, like log_measurement: the receipt commits with the dose.
     reservation = await reserve_idempotent(
-        session, request, current.user.id, queue_endpoint("dose", family_id)
+        session,
+        request,
+        current.user.id,
+        queue_endpoint("dose", family_id),
+        subject={DoseLog.member_id: req.member_id},
     )
     if isinstance(reservation, JSONResponse):
         return reservation  # type: ignore[return-value]
@@ -2393,6 +2400,7 @@ async def add_annotation(
         current.user_id,
         form_endpoint("annotation", family_id),
         resource=MeasurementAnnotation,
+        subject={MeasurementAnnotation.member_id: req.member_id},
     )
     if isinstance(reservation, Replayed):
         row = await session.get(

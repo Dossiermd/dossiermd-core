@@ -100,7 +100,7 @@ export function AutoSharingCard() {
         </Row>
         <Row
           title="Auto-share hereditary conditions"
-          description="Only with relatives in connected, linked units."
+          description="Only with relatives in connected, linked families."
         >
           <Switch
             aria-label="Auto-share hereditary conditions"

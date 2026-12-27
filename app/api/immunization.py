@@ -84,6 +84,7 @@ async def create_imm(
         current.user.id,
         form_endpoint("immunization", family_id),
         resource=Immunization,
+        subject={Immunization.member_id: req.member_id},
     )
     if isinstance(reservation, Replayed):
         replayed = await session.get(Immunization, reservation.resource_id)
