@@ -108,9 +108,9 @@ class SharingScheduleTest {
         compose.onNodeWithContentDescription("Revoke Scan").assertExists()
         compose.onAllNodesWithText("Pause").assertCountEquals(0)
     }
-    private fun openConnection(status: String = "accepted", lookupStatus: Int = 200, missing: Boolean = false) {
+    private fun openConnection(status: String = "accepted", lookupStatus: Int = 200, missing: Boolean = false, direction: String = "outgoing") {
         api.on("families/$FAMILY_ID/shares/overview", """{"items":[{"kind":"connection","id":"con-1","title":"Other family","status":"active","created_at":"2026-10-19T12:00:00Z"}]}""")
-            .on("units/$FAMILY_ID/connections", if (missing) "[]" else """[{"id":"con-1","status":"$status","direction":"outgoing","other_family_id":"other-1","other_family_name":"Other family"}]""", lookupStatus)
+            .on("units/$FAMILY_ID/connections", if (missing) "[]" else """[{"id":"con-1","status":"$status","direction":"$direction","other_family_id":"other-1","other_family_name":"Other family"}]""", lookupStatus)
         val repo = api.repository()
         connectionSession = androidx.compose.runtime.mutableStateOf(testSession())
         compose.renderScreen { SharingScreen(repo, connectionSession.value) }
@@ -126,7 +126,7 @@ class SharingScheduleTest {
         api.onMethod("connections/con-1/revoke", "POST", "{}")
         compose.onNodeWithText("Keep & disconnect").performClick()
         compose.waitUntil { api.requests.contains("POST connections/con-1/revoke") }
-        assertTrue(api.requestUrls.any { it.contains("/connections/con-1/revoke?mode=preserve&revoke_shares=false") })
+        assertTrue(api.requestUrls.any { it.contains("/connections/con-1/revoke?family_id=$FAMILY_ID&expected_status=accepted&mode=preserve&revoke_shares=false") })
     }
 
     @Test fun keepingPeopleSaysWhichFamilyLinksWereLost() {
@@ -141,23 +141,36 @@ class SharingScheduleTest {
         openConnection()
         compose.awaitText("Disconnect from Other family?")
         compose.onNodeWithText("Remove from my tree").performClick()
-        val revokeShares = compose.onNodeWithContentDescription("Also revoke records you shared with them")
+        val revokeShares = compose.onNodeWithContentDescription("Also revoke records you shared with Other family")
         revokeShares.performScrollTo().assertIsOff()
         revokeShares.performClick()
         revokeShares.assertIsOn()
         api.onMethod("connections/con-1/revoke", "POST", "{}")
         compose.onNodeWithText("Disconnect", substring = false).performClick()
         compose.waitUntil { api.requests.contains("POST connections/con-1/revoke") }
-        assertTrue(api.requestUrls.any { it.contains("/connections/con-1/revoke?mode=remove&revoke_shares=true") })
+        assertTrue(api.requestUrls.any { it.contains("/connections/con-1/revoke?family_id=$FAMILY_ID&expected_status=accepted&mode=remove&revoke_shares=true") })
     }
 
-    @Test fun pendingRequestThatBecameAcceptedRequiresFreshChoices() {
+    // Accepted between the question and the confirm: the server refuses, and nothing is sent again.
+    @Test fun acceptanceDuringPendingCancellationIsReadAgainAndEndsNothing() {
         openConnection("pending")
         compose.awaitText("Cancel this connection request?")
-        api.on("units/$FAMILY_ID/connections", """[{"id":"con-1","status":"accepted","direction":"outgoing","other_family_id":"other-1","other_family_name":"Other family"}]""")
+        api.onMethod("connections/con-1/revoke", "POST", """{"detail":{"code":"connection_changed","message":"This connection changed. Review it again."}}""", 409)
+        val reads = api.requests.count { it == "GET families/$FAMILY_ID/shares/overview" }
         compose.onNodeWithText("Cancel request").performClick()
-        compose.awaitText("Disconnect from Other family?")
-        assertTrue(api.requests.all { it.startsWith("GET ") })
+        compose.awaitText("This connection changed. Review it again.")
+        compose.onNodeWithText("Cancel this connection request?").assertDoesNotExist()
+        compose.waitUntil { api.requests.count { it == "GET families/$FAMILY_ID/shares/overview" } > reads }
+        assertEquals(1, api.requests.count { it == "POST connections/con-1/revoke" })
+    }
+
+    @Test fun anIncomingRequestIsDeclinedNotRevoked() {
+        openConnection("pending", direction = "incoming")
+        compose.awaitText("Decline this connection request?")
+        api.onMethod("connections/con-1/reject", "POST", "{}")
+        compose.onNodeWithText("Decline").performClick()
+        compose.waitUntil { api.requests.contains("POST connections/con-1/reject") }
+        assertTrue(api.requests.none { it.endsWith("/revoke") })
     }
 
     @Test fun pendingCancellationUsesExistingDefaults() {
@@ -166,8 +179,8 @@ class SharingScheduleTest {
         api.onMethod("connections/con-1/revoke", "POST", "{}")
         compose.onNodeWithText("Cancel request").performClick()
         compose.waitUntil { api.requests.contains("POST connections/con-1/revoke") }
-        assertTrue(api.requestUrls.any { it.contains("/connections/con-1/revoke?mode=remove&revoke_shares=false") })
-        assertEquals(2, api.requests.count { it == "GET units/$FAMILY_ID/connections" })
+        assertTrue(api.requestUrls.any { it.contains("/connections/con-1/revoke?family_id=$FAMILY_ID&expected_status=pending&mode=remove&revoke_shares=false") })
+        assertEquals(1, api.requests.count { it == "GET units/$FAMILY_ID/connections" })
     }
 
     @Test fun missingConnectionRefreshesWithoutWriting() {
