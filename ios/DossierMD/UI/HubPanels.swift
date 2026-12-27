@@ -883,6 +883,7 @@ struct HubGlucosePanel: View {
         ) { list in
             GlucoseAnalyticsCard(
                 points: list.sorted { $0.measured_at < $1.measured_at },
+                unit: accountGlucoseUnit(ctx.session.me),
                 controlledWindow: TimeRangeSel(preset: "custom", start: start, end: bounds.end),
                 windowNote: "Individual readings since \(fmtDate(start)) — time in range needs every " +
                     "reading, so it looks back at most \(rawTirDays) days."

@@ -1186,6 +1186,7 @@ data class PairedSummary(
 )
 
 data class AgpSlot(
+    val days_observed: Int = 0,
     val from_minute: Int = 0,
     val n: Int = 0,
     val p25: Double? = null,

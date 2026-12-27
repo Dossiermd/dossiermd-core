@@ -67,7 +67,7 @@ class CreateFormWriteRetryTest {
         val member = MemberDto("mem-1", "Fictional person", is_self = true, user_id = "user-1")
         api.on("$base/members", gson.toJson(listOf(member)))
         api.on("$base/members/mem-1", gson.toJson(member))
-        api.on("$base/measurements", "[]"); api.on("$base/records", "[]")
+        api.on("$base/measurements", "[]"); api.on("$base/records", "[]"); api.on("$base/care-providers", "[]")
         api.on("$base/metric-ranges", "[]"); api.on("$base/usage", "{}")
         api.on("$base/condition-catalog", "{\"concepts\":[]}")
         // Reads the master sync added to the nutrition/person screens and the measurement forms.

@@ -585,8 +585,8 @@ fun MetricAnalyticsPanel(
     // Opens the person's Growth screen, when reachable: a known child's BMI note links there
     // instead of an adult category. TWIN: web `growthHref`, iOS `onOpenGrowth`.
     onOpenGrowth: (() -> Unit)? = null,
-    // `isKnownMinor`: no adult blood pressure category or "Below 130/80" share. TWIN: iOS.
-    minor: Boolean = false,
+    // [minorIfRead]: unless false, no adult category or "Below 130/80" share. TWIN: iOS.
+    minor: Boolean? = false,
 ) {
     val stats = analyzeSeries(series, cumulative) ?: return
     // Bucketed series (rollup means) — the honesty gate below.
@@ -634,7 +634,7 @@ fun MetricAnalyticsPanel(
         // of these is a reading-level figure (% of readings in band, TTR interpolated between
         // readings, feverish reading counts) — hidden, never recomputed over bucket means. A
         // sparse window keeps the block but not its percentage shares.
-        if (!bucketed) MetricInsights(metric, series, stats, unit, low, high, sparse, ageYears, minor, onOpenGrowth)
+        if (!bucketed) MetricInsights(metric, series, stats, unit, low, high, sparse, minor, onOpenGrowth)
 
         // Key figures — a few, large; raw statistics live under "More statistics". A cumulative
         // metric keeps its own tiles even when bucketed: a bucket's SUM is the day's exact total,
@@ -720,7 +720,7 @@ fun MetricAnalyticsPanel(
                     "Middle 50%$sfx" to "${n(stats.p25)}–${n(stats.p75)}$u",
                     "Spread (SD)$sfx" to "±${n(stats.stdDev)}$u",
                 )
-                stats.cv?.let { tiles.add("Consistency (CV)$sfx" to "${n(it, 0)}%") }
+                stats.cv?.takeUnless { isIntervalScale(metric, unit) }?.let { tiles.add("Consistency (CV)$sfx" to "${n(it, 0)}%") }
                 tiles.add("Readings" to (readingCount ?: stats.count).toString())
                 StatTiles(tiles)
             }
@@ -1000,11 +1000,10 @@ private fun MetricInsights(
     low: Double?,
     high: Double?,
     sparse: Boolean,
-    ageYears: Int?,
-    minor: Boolean,
+    minor: Boolean?,
     onOpenGrowth: (() -> Unit)?,
 ) {
-    val tiles = metricInsightTiles(metric, series, stats, unit, low, high, sparse, ageYears, minor)
+    val tiles = metricInsightTiles(metric, series, stats, unit, low, high, sparse, minor != false)
     // "182/110 mmHg" needs the room its key figures get.
     if (metric == "blood_pressure") {
         StatTiles(tiles, tileWidth = 160.dp, valueMaxLines = 2)
@@ -1012,7 +1011,7 @@ private fun MetricInsights(
         StatTiles(tiles)
     }
     // A known child's BMI: the Growth note stands where the adult category would be.
-    if (metric == "bmi" && stats.latest?.let { bmiCategory(it, ageYears) == null } == true) {
+    if (metric == "bmi" && stats.latest != null && minor == true) {
         BmiChildNote(onOpenGrowth)
     }
 }
@@ -1037,9 +1036,7 @@ internal fun metricInsightTiles(
     low: Double?,
     high: Double?,
     sparse: Boolean,
-    // Adult BMI bands only: a known child (< ADULT_BMI_MIN_AGE) gets no "Category" tile.
-    ageYears: Int? = null,
-    // The blood pressure stages are adults' too: a minor gets no "Category" or "Below 130/80".
+    // The BMI bands and blood pressure stages are adults': a minor gets no "Category" or "Below 130/80".
     minor: Boolean = false,
 ): List<Pair<String, String>> {
     val u = unit?.let { " $it" } ?: ""
@@ -1076,7 +1073,7 @@ internal fun metricInsightTiles(
             )
         }
         "bmi" -> stats.latest?.let {
-            listOfNotNull("Latest BMI" to n(it), bmiCategory(it, ageYears)?.let { cat -> "Category" to cat })
+            listOfNotNull("Latest BMI" to n(it), bmiCategory(it, minor)?.let { cat -> "Category" to cat })
         } ?: emptyList()
         // Temperature / SpO₂ / respiratory rate: no fixed-band tiles ("Feverish readings", "Below 95%",
         // "In 12–20 /min") — web dropped them too. Respiratory rate falls through to the generic
@@ -1158,7 +1155,7 @@ private fun bpCategory(sys: Int, dia: Int): String = when {
     else -> "Normal"
 }
 
-/** The age from which the adult BMI cut-points apply. TWIN: web `ADULT_BMI_MIN_AGE`
+/** The age from which the adult BMI and body-shape cut-points apply. TWIN: web `ADULT_BMI_MIN_AGE`
  *  (`web/src/lib/analytics.ts`) ↔ iOS `UI/Analytics.swift`. */
 internal const val ADULT_BMI_MIN_AGE = 18
 
@@ -1169,8 +1166,8 @@ internal const val BMI_CHILD_NOTE = "Adult BMI bands don't apply under 18 — se
  *  4-year-old's BMI of 16 is not "Underweight". An unknown age keeps the adult category. The
  *  labels are byte-identical on all three clients — the healthy band is "Healthy weight".
  *  TWIN: web `bmiCategory` ↔ iOS `bmiCategory`. */
-internal fun bmiCategory(bmi: Double, ageYears: Int? = null): String? {
-    if (ageYears != null && ageYears < ADULT_BMI_MIN_AGE) return null
+internal fun bmiCategory(bmi: Double, minor: Boolean = false): String? {
+    if (minor) return null
     return when {
         bmi < 18.5 -> "Underweight"
         bmi < 25 -> "Healthy weight"
@@ -1193,17 +1190,24 @@ internal fun BmiChildNote(onOpenGrowth: (() -> Unit)?) {
     }
 }
 
-// Category bands for the BMI-alternative shape indices. Twin: web `web/src/lib/analytics.ts`
+/** Shown once under the body-shape figures of a known child, which carry no category —
+ *  byte-identical to web/iOS. */
+internal const val SHAPE_CHILD_NOTE = "Adult waist and body-shape categories don't apply under 18."
+
+// Category bands for the BMI-alternative shape indices: adult cut-points, so null for a KNOWN
+// child, like `bmiCategory`. Twin: web `web/src/lib/analytics.ts` ↔ iOS `UI/Analytics.swift`
 // whtrCategory/whrCategory/briCategory — keep thresholds in sync.
 
-private fun whtrCategory(whtr: Double): String = when {
+internal fun whtrCategory(whtr: Double, minor: Boolean = false): String? = when {
+    minor -> null
     whtr < 0.4 -> "Lean"
     whtr < 0.5 -> "Healthy"
     whtr < 0.6 -> "Increased risk"
     else -> "High risk"
 }
 
-private fun whrCategory(whr: Double, sex: String?): String {
+internal fun whrCategory(whr: Double, sex: String?, minor: Boolean = false): String? {
+    if (minor) return null
     val cutoff = if (sex == "female") 0.85 else 0.9
     return when {
         whr < cutoff -> "Healthy"
@@ -1212,7 +1216,8 @@ private fun whrCategory(whr: Double, sex: String?): String {
     }
 }
 
-private fun briCategory(bri: Double): String = when {
+internal fun briCategory(bri: Double, minor: Boolean = false): String? = when {
+    minor -> null
     bri < 3.41 -> "Very lean"
     bri < 5.46 -> "Healthy"
     bri < 6.91 -> "Elevated"
@@ -1238,8 +1243,8 @@ private fun categoryColor(cat: String) = when (cat) {
 fun BodyCompositionCard(
     readings: List<MeasurementOut>,
     sex: String?,
-    // Same age source as the analytics panel (`memberAgeYears`): adult BMI bands only.
-    ageYears: Int? = null,
+    // [minorIfRead]: every category here is an adult's, so none unless false.
+    minor: Boolean? = false,
     onOpenGrowth: (() -> Unit)? = null,
 ) {
     // TWIN: web BodyComposition.tsx / iOS Analytics.swift. Missing inputs are not rejected
@@ -1257,13 +1262,13 @@ fun BodyCompositionCard(
     val whr = if (waistCm != null && hipCm != null) computeWhr(waistCm, hipCm) else null
     val bri = if (waistCm != null && heightCm != null) computeBri(waistCm, heightCm) else null
 
-    // `cat` null = a known child's BMI: the Growth note stands in its place.
+    // `cat` null = no adult category. A known child's BMI gets the Growth note, the shape figures one line below.
     data class Tile(val label: String, val value: Double, val cat: String?)
     val tiles = buildList {
-        if (bmi != null) add(Tile("BMI", bmi, bmiCategory(bmi, ageYears)))
-        if (whtr != null) add(Tile("Waist-to-height", whtr, whtrCategory(whtr)))
-        if (whr != null) add(Tile("Waist-to-hip", whr, whrCategory(whr, sex)))
-        if (bri != null) add(Tile("Body roundness", bri, briCategory(bri)))
+        if (bmi != null) add(Tile("BMI", bmi, bmiCategory(bmi, minor != false)))
+        if (whtr != null) add(Tile("Waist-to-height", whtr, whtrCategory(whtr, minor != false)))
+        if (whr != null) add(Tile("Waist-to-hip", whr, whrCategory(whr, sex, minor != false)))
+        if (bri != null) add(Tile("Body roundness", bri, briCategory(bri, minor != false)))
     }
     if (tiles.isEmpty()) {
         if (exclusionNote != null) SectionCard("Body composition") { MutedText("Body composition unavailable"); MutedText(exclusionNote) }
@@ -1288,7 +1293,7 @@ fun BodyCompositionCard(
                     )
                     MutedText(t.label)
                     if (t.cat == null) {
-                        BmiChildNote(onOpenGrowth)
+                        if (t.label == "BMI" && minor == true) BmiChildNote(onOpenGrowth)
                     } else {
                         Text(
                             t.cat,
@@ -1300,6 +1305,7 @@ fun BodyCompositionCard(
                 }
             }
         }
+        if (minor == true && tiles.any { it.label != "BMI" }) MutedText(SHAPE_CHILD_NOTE)
         if (whtr == null || whr == null) {
             MutedText("Log waist" + (if (whr == null) " and hip" else "") + " circumference for waist-based indices.")
         }

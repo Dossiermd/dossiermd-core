@@ -150,7 +150,10 @@ optional time-in-range `bands` (integrated BETWEEN consecutive readings, never i
 a gap over `TIR_MAX_GAP_SECONDS` = 30 min), and an optional **AGP day-overlay `profile`**
 (`agp_slots=N`: every day collapsed onto one 24-hour axis as a p5/p25/p50/p75/p95 envelope, slots
 cut in the caller's timezone, **empty slots omitted rather than interpolated** so a gap reads as a
-gap). A paired metric's second value (`value2`, `PairedSummary`) carries its own `histogram`,
+gap). Each slot also counts `days_observed`, the distinct dates in `tz` with a reading in it, and every
+client draws the pattern only where `agpPattern` allows it: a slot needs 3 readings on 3 days, and
+usable slots must fill half the day with 3 in a row somewhere. Otherwise it says there are not enough
+readings. These thresholds describe coverage; they are not a clinical standard. A paired metric's second value (`value2`, `PairedSummary`) carries its own `histogram`,
 `by_hour` and `by_weekday` (same `hist_bins` and `tz`, over the readings that HAVE a `value2`, so
 its histogram sums to `value2.n`), so a BP panel never reduces a decimated payload for its
 diastolic charts; `bands`/`profile` are deliberately not paired (time-weighted TIR and AGP mean
@@ -179,7 +182,7 @@ band a chart shades is the **person's own range** (user-owned ranges, 2026-11-05
 the person set or accepted — a stored bound IS the acceptance (audited `metric_range_set`), so there is no
 extra column. `resolve_measurement_policy` returns `resolved_range` with PERSONAL components only (label
 `Personal target`, else `No reference`: no verdict, shaded band, range share or hub `in_range`), and a
-separate `suggested_range` (condition-based, else the general adult reference) that is NEVER judged
+separate `suggested_range` (condition-based, else the general adult reference, which nobody known to be under 18 gets: `minor`) that is NEVER judged
 against: it only pre-fills the editor / the **Choose a range** offer and is nulled for reports, non-app
 hub modes and the archive (a condition-based suggestion would disclose a condition). A within/normal
 verdict needs BOTH edges personal (one edge reports only high/low; a paired BP verdict needs both pairs).
@@ -240,12 +243,13 @@ other **preset** gets a bespoke insight block (blood_pressure → paired avg + A
 "Below 130/80", the stage-1 share of readings with BOTH values, both adults' cut-points: someone known
 to be under 18 (at death for the deceased) gets the average alone. The server summary withholds them
 (`is_known_minor`: `bp_below_stage1` null, no stage verdict, only the person's own range judges;
-twin `isKnownMinor` in the viewer and both phone apps), so web, shared reports and the AI connector
+twin `isKnownMinor` in `web/src/lib/analytics.ts` (web and viewer) and both phone apps), so web, shared reports and the AI connector
 follow it, and the phones pass `minor` to `metricInsightTiles`;
 heart_rate → resting/peak/% in 60–100; weight → net change + lowest; bmi → category (adult cut-points, so only for an adult or an unknown age —
 a known child under 18 — aged at death for the deceased — gets `BMI_CHILD_NOTE` pointing to Growth instead, here and on the body-composition
-tile; `bmiCategory(bmi, ageYears)` twin in `web/src/lib/analytics.ts` ↔ Android `ui/Analytics.kt` ↔ iOS
-`UI/Analytics.swift`); temperature →
+tile; `bmiCategory(bmi, minor)` twin in `web/src/lib/analytics.ts` ↔ Android `ui/Analytics.kt` ↔ iOS
+`UI/Analytics.swift`. The tile card's `whtrCategory`/`whrCategory`/`briCategory` take the same `minor`
+(`isKnownMinor`; phones `minorIfRead`, null while the row is unread: no category and no note) and return none for a known child, with one `SHAPE_CHILD_NOTE` under the figures); temperature →
 feverish-reading count; oxygen_saturation → lowest + #below-95; respiratory_rate → % in 12–20); **custom**
 metrics (and presets without a block) get generic stats + reference-range adherence. **Panel layout is
 progressive-disclosure (all three clients, kept in lockstep; tiered by how many readings the window holds —
@@ -255,7 +259,8 @@ pill** via the `metricGoodDirection`/`trendTone` twin — a rise in steps/HRV is
 ochre-concerning, a direction-neutral metric steel-informational; the chart-header trend pill uses the same
 tone), then the **time-in-range bar** always visible; the **raw statistics** (median/**middle-50% (IQR)**/**spread
 (SD)**/**consistency (CV)**/readings — plainer labels with hover/`title` explanations) collapse under a **"More
-statistics"** disclosure, and the **value-distribution histogram** + **time-of-day/weekday pattern bars** +
+statistics"** disclosure (no CV for a temperature: `isIntervalScale`, since 0° is an arbitrary point and the
+percentage would depend on the unit), and the **value-distribution histogram** + **time-of-day/weekday pattern bars** +
 population-percentile block collapse under **"Distribution & patterns"** (web `Disclosure` ↔ Android
 `ExpandSection`, collapsed by default). Charts carry axis labels + a text alternative (histogram/pattern bars set
 `role="img"`/`contentDescription`). Shared math is a twin: web `lib/analytics.ts` +
@@ -367,7 +372,8 @@ fetch, plus one additive filter. The constants are twins — `SPARSE_READINGS = 
   person card (it showed at 4 while the panel said patterns start at 5). On Android and iOS the trend
   caption lives INSIDE the shared chart (`trendInsight` in `PersonScreen.kt` ↔ `trendInsightValues` in
   `MeasurementChart.swift`), so the ≥ 5 gate applies to every caller: Labs, Exercise, Assessments and the
-  rest lose that caption at exactly 4 points even though they pass no domain. The web chart's
+  rest lose that caption at exactly 4 points even though they pass no domain. A temperature never shows
+  it (`isIntervalScale`), nor does a custom series kept in °C or °F. The web chart's
   accessible-direction text ("steady" / "trending up/down") likewise needs 5 points on every caller.
   The analytics twins' own `< 4` trend guard is unchanged.
 - **Person-page card.** Web `MeasurementsCard` is today-anchored, so it auto-fits too (floor 14D, from its

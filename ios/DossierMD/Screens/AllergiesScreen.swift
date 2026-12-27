@@ -15,7 +15,7 @@ func allergySeverityRank(_ sev: String?) -> Int {
     }
 }
 
-private func severityLabel(_ sev: String?) -> String? {
+func severityLabel(_ sev: String?) -> String? {
     switch sev {
     case "mild": return "Mild"
     case "moderate": return "Moderate"

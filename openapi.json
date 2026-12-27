@@ -1472,6 +1472,11 @@
       "AgpSlot": {
         "description": "One time-of-day slot of the day-overlay profile, as a percentile envelope.",
         "properties": {
+          "days_observed": {
+            "default": 0,
+            "title": "Days Observed",
+            "type": "integer"
+          },
           "from_minute": {
             "title": "From Minute",
             "type": "integer"

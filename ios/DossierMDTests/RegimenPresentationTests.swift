@@ -147,6 +147,8 @@ import UIKit
                 window.makeKeyAndVisible()
                 host.view.layoutIfNeeded()
                 try stop(choosing: choice, in: host.view)
+                // On a busy machine the choice can arrive after the confirmation has gone.
+                AccessibilityTree.settle { writes == expected }
                 XCTAssertEqual(writes, expected)
                 window.isHidden = true
             }

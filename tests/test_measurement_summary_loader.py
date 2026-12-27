@@ -548,3 +548,35 @@ async def test_a_childs_blood_pressure_is_not_staged_as_an_adults(rclient):
     child = by_person[made.json()["id"]]
     assert child["bp_below_stage1"] is None and child["verdicts"] == []
     assert (child["latest"]["value"], child["latest"]["value2"]) == (132, 84)
+
+
+@pytest.mark.asyncio
+async def test_a_child_is_offered_no_adult_reference_range(rclient):
+    token, fid, adult = await _ctx(rclient, "child-range@example.com")
+    made = await rclient.post(
+        f"/families/{fid}/members",
+        headers=_auth(token),
+        json={"display_name": "Robin", "birth_year": dt.datetime.now(dt.UTC).year - 6},
+    )
+    assert made.status_code == 201, made.text
+    child = made.json()["id"]
+    for person in (adult, child):
+        await seed_clinical_readings(rclient, token, fid, person)
+
+    async def suggestions():
+        response = await rclient.get(
+            f"/families/{fid}/measurements/summary",
+            params={"metric_type": "blood_glucose", **BOUNDS},
+            headers=_auth(token),
+        )
+        assert response.status_code == 200, response.text
+        return {s["member_id"]: s["suggested_range"] for s in response.json()}
+
+    offered = await suggestions()
+    assert offered[adult]["label"] == "General reference"
+    assert offered[child] is None
+    # A target for a recorded condition is not an adult reference, so it is still offered.
+    await seed_policy_condition(rclient, token, fid, child, code_system="icd10", code="E10")
+    target = (await suggestions())[child]
+    assert target["label"] == "Condition-based target"
+    assert (target["low"], target["high"]) == (3.9, 10)

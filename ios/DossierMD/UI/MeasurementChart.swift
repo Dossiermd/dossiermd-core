@@ -248,13 +248,13 @@ func axisDate(_ millis: Int64, in zone: TimeZone? = nil, context baseContext: Fo
 /// Direction of travel over the visible window — mean of the newer half vs the older
 /// half (robust to a single outlier). Mirrors the web MeasurementsCard insight. Silent below
 /// `sparseReadings`: at four points it printed "↑ 50%" while the analytics panel below said
-/// patterns start at five.
+/// patterns start at five. Never for a temperature, whose percentage depends on the unit.
 func trendInsight(_ pts: [MeasurementOut]) -> String? {
-    trendInsightValues(pts.map { $0.value })
+    trendInsightValues(pts.map { $0.value }, pts.first?.metric_type, pts.first?.unit)
 }
 
-fileprivate func trendInsightValues(_ values: [Double]) -> String? {
-    if values.count < sparseReadings { return nil }
+fileprivate func trendInsightValues(_ values: [Double], _ metric: String?, _ unit: String?) -> String? {
+    if values.count < sparseReadings || isIntervalScale(metric ?? "", unit) { return nil }
     let mid = values.count / 2
     let older = values.prefix(mid).reduce(0, +) / Double(mid)
     let newer = values.dropFirst(mid).reduce(0, +) / Double(values.count - mid)
@@ -1036,7 +1036,7 @@ struct MeasurementChart: View {
                 .font(.subheadline)
                 .fontWeight(.semibold)
         }
-        let trend = showSummary && trendCaption ? trendInsightValues(pts.map { $0.value }) : nil
+        let trend = showSummary && trendCaption ? trendInsightValues(pts.map { $0.value }, pts.first?.metric_type, pts.first?.unit) : nil
         MutedText(
             "\(fmtDay(win.labelMin, context: formatContext)) – \(fmtDay(win.labelMax, context: formatContext))" +
                 (showSummary ? " · range \((formatValue ?? fmtReadingValue)(dataLo))–\((formatValue ?? fmtReadingValue)(dataHi))\(unit)" : "") + (trend.map { " · \($0)" } ?? "")

@@ -9,6 +9,7 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  */
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { documentName, documentTypeLabel, formatBytes } from "@/lib/documents";
+import { birthIdentityLine } from "@/lib/emergencyCard";
 import { groupClinicalRecords } from "@/lib/report";
 import { formatDate, titleCase } from "@/lib/utils";
 import { Badge } from "@dossiermd/shared/ui/badge";
@@ -89,7 +90,7 @@ export function Person() {
       <PageHeader
         title={member.display_name}
         back={back}
-        subtitle={memberSummary(member)}
+        subtitle={memberSummary(member, birthIdentityLine(member, formatDate))}
         actions={
           <MemberAvatar memberId={member.id} name={member.display_name} className="size-14" decorative />
         }

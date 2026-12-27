@@ -164,10 +164,11 @@ class PopulatedConditionRoutesTest {
 
     @Test fun recordBeyondDefaultCapIsResolvedOnlyAfterEveryPageSucceeds() {
         val filler = (0 until 2000).map { RecordOut("filler-$it", "mem-1", "note", title = "Synthetic historical note $it") }
-        filler.chunked(500).forEachIndexed { page, rows ->
-            api.onQuery("$base/records", mapOf("limit" to "500", "offset" to "${page * 500}"), gson.toJson(rows))
+        // Each page starts on the last row of the one before.
+        for (offset in 0..1497 step 499) {
+            api.onQuery("$base/records", mapOf("limit" to "500", "offset" to "$offset"), gson.toJson(filler.subList(offset, offset + 500)))
         }
-        val lastQuery = mapOf("limit" to "500", "offset" to "2000")
+        val lastQuery = mapOf("limit" to "500", "offset" to "1996")
         // An invalid final-page shape must not turn a partial traversal into not-found.
         api.onQuery("$base/records", lastQuery, "{}")
         val vm = testViewModel(api.repository())
@@ -175,12 +176,12 @@ class PopulatedConditionRoutesTest {
         compose.awaitText("Couldn't load this hub")
         compose.onNodeWithText("That record wasn't found.").assertDoesNotExist()
         val target = RecordOut("asthma", "mem-1", "condition", title = "Persistent asthma")
-        api.onQuery("$base/records", lastQuery, gson.toJson(listOf(target)))
+        api.onQuery("$base/records", lastQuery, gson.toJson(filler.drop(1996) + target))
         compose.onNodeWithText("Try again").performClick()
         compose.awaitText("Prescribed inhaler")
         // The header bar repeats the title once the page has scrolled.
         compose.onAllNodesWithText("Persistent asthma").onFirst().assertExists()
-        Assert.assertTrue(api.requestUrls.any { it.contains("offset=2000") })
+        Assert.assertTrue(api.requestUrls.any { it.contains("offset=1996") })
         assertNoWrites()
     }
 

@@ -38,7 +38,7 @@ class PersonGlucoseAnalyticsTest {
             MockResponse().setHeader("Content-Type", "application/json").setBody(rows(if (first) 3 else 7))
         }
         val repo = api.repository()
-        compose.renderScreen { PersonGlucoseAnalytics(repo, FAMILY_ID, "m", 0) }
+        compose.renderScreen { PersonGlucoseAnalytics(repo, FAMILY_ID, "m", "mmol/L", 0) }
         compose.awaitText("3 included")
         compose.onNodeWithText("90D").performClick()
         compose.waitUntil(10_000) { api.requestUrls.count { it.contains("metric_type=blood_glucose") } == 2 }
