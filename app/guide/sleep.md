@@ -36,6 +36,8 @@ names the endpoint in `FetchResult.skipped`; a night or workout the canonical se
 in `FetchResult.rejected`. The sync stores the affected kinds in `Integration.coverage_withheld`
 (server-only) and `device_precedence` accepts the phone's copy until a clean complete pull. That
 pull restores only the period it read (`next_withheld`), so an older skipped row stays the phone's.
+**A long outage leaves a hole:** a complete pull that could not reach back to the last one
+(`next_withheld`) withholds the days between for good, so a phone re-import restores them.
 A measurement without a value is no data, not a skip; an Oura night without a sleep total is a
 skip, because the phone may have it. Never put a skip in `unavailable`: the clients read
 that as "reconnect".
