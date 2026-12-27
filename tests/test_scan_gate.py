@@ -389,8 +389,8 @@ async def _share_again(world) -> None:
 
 
 async def test_collection_leaves_blocked_slices_out(gate_world):
-    """A blocked slice is left out of the zip and of the next link. A link made before stops as a
-    whole: its copy names every file it was made from."""
+    """A blocked slice is left out of the zip and of the next link, and its copy on an earlier
+    link stops."""
     world = await gate_world(kind="collection_link", state="clean")
     await _block("document", world.doc_ids[0])
     r = await world.client.get(
@@ -398,7 +398,7 @@ async def test_collection_leaves_blocked_slices_out(gate_world):
     )
     assert r.status_code == 200, r.text
     assert await _zip_names(r) == sorted(f"{doc_id}.txt" for doc_id in world.doc_ids[1:])
-    assert await _shared_files(world) == [404, 404, 404]
+    assert await _shared_files(world) == [404, 200, 200]
     await _share_again(world)
     assert await _shared_files(world) == [200, 200, 404]
 

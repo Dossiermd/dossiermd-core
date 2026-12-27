@@ -593,7 +593,7 @@ async def test_import_clinical_originals_are_preserved_and_source_verdict_ignore
         ).one()
         assert doc.content_type == mime
         assert doc.scan_status is ScanStatus.pending
-        doc.scan_status = ScanStatus.not_scanned  # a pending file's bytes are never served
+        doc.scan_status = ScanStatus.clean  # a pending file's bytes are never served
         assert await read_stored_file(session, doc, Principal.worker("fixture")) == raw
 
 
