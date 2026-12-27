@@ -55,6 +55,7 @@ function invalidateChart(qc: ReturnType<typeof useQueryClient>, familyId: string
     ["assessments", familyId],
     ["hereditary-risk", familyId],
     ["family-history", familyId],
+    ["measurements", familyId], // a birth date decides which ranges are suggested
   ]) {
     qc.invalidateQueries({ queryKey: key });
   }

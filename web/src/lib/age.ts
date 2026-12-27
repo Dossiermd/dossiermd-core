@@ -1,9 +1,10 @@
 /**
  * Ages and lifespans — the ONE definition for every surface that shows either: the People
  * directory, the person header, the percentile inputs on Measurements, the physician report
- * header (share links + the offline viewer's Report section), the emergency card and the
- * offline viewer. Before this, five hand-rolled copies subtracted from today and ignored death,
- * so a woman born 1938 who died in 2020 read "88", and a birth YEAR read as an exact age.
+ * header (share links + the offline viewer's Report section) and the offline viewer. The
+ * emergency card shows the recorded birth instead (`emergencyCard.ts` `birthIdentityLine`).
+ * Before this, five hand-rolled copies subtracted from today and ignored death, so a woman born
+ * 1938 who died in 2020 read "88", and a birth YEAR read as an exact age.
  *
  * Rules: a deceased person is measured at `deceased_on` (approximate when that date is), and
  * has no age without one — never today's; a birth year alone gives an approximate age ("about

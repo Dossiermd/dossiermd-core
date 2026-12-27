@@ -248,8 +248,9 @@ class FamilyHistoryRedesignTest {
 
     @Test fun hereditaryEvidenceBeyondDefaultRecordCapAppearsInActualScreen() {
         val path = "families/$FAMILY_ID/records"
-        for (offset in 0..2000 step 500) {
-            val count = if (offset == 2000) 1 else 500
+        // Each page starts on the last row of the one before.
+        for (offset in 0..1996 step 499) {
+            val count = if (offset == 1996) 5 else 500
             val page = (offset until offset + count).joinToString(",", "[", "]") { index ->
                 val hereditary = index == 2000
                 val title = if (hereditary) "Beyond-cap diagnosis" else "Ordinary record $index"

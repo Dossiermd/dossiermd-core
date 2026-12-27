@@ -786,7 +786,7 @@ struct MeasurementsScreen: View {
                 // BMI + its body-shape alternatives, derived from latest readings — shown for the
                 // body metrics (mirrors the web Measurements page BodyComposition block).
                 if ["weight", "height", "bmi", "waist", "hip"].contains(activeMetric) {
-                    BodyCompositionCard(readings: readings, sex: memberSex, ageYears: memberAge, onOpenGrowth: growthOpener)
+                    BodyCompositionCard(readings: readings, sex: memberSex, minor: minorIfRead(activeMemberDto), onOpenGrowth: growthOpener)
                 }
 
                 // Per-metric analytics below the chart: glucose gets its richer card, every other
@@ -804,7 +804,7 @@ struct MeasurementsScreen: View {
                     if activeMetric == "blood_glucose" {
                         // Pinned to RAW: time-weighted time-in-range integrates BETWEEN readings.
                         if analyticsGrain == .raw {
-                            GlucoseAnalyticsCard(points: (promotedRaw ?? analyticsRaw.value ?? []).filter { seriesKey($0) == activeKey }, windowNote: analyticsNote)
+                            GlucoseAnalyticsCard(points: (promotedRaw ?? analyticsRaw.value ?? []).filter { seriesKey($0) == activeKey }, unit: accountGlucoseUnit(session.me), windowNote: analyticsNote)
                         } else {
                             MutedText(
                                 "Time in range, GMI and CV need individual readings — there are " +
@@ -836,7 +836,7 @@ struct MeasurementsScreen: View {
                             //Nil off a raw chart. Declared after high2.
                             readingCount: readingCount,
                             onOpenGrowth: growthOpener,
-                            minor: mayBeMinor(activeMemberDto)
+                            minor: minorIfRead(activeMemberDto)
                         )
                         MedicalDisclaimer(
                             "Categories and reference ranges (e.g. blood-pressure or BMI " +
@@ -1135,6 +1135,7 @@ struct MeasurementsScreen: View {
                 override: `override`,
                 suggestion: policySuggestion,
                 summaryDelivered: policyDelivered,
+                minor: mayBeMinor(activeMemberDto),
                 onDismiss: { editRangeOpen = false },
                 onSaved: {
                     editRangeOpen = false
@@ -2047,6 +2048,8 @@ struct EditRangeDialog: View {
     /// Whether a ready summary was delivered at all. Only without one do blank fields fall back to the
     /// built-in band; a delivered summary with no suggestion pre-fills nothing.
     let summaryDelivered: Bool
+    /// `mayBeMinor`: the built-in band is an adult's, so it is neither pre-filled nor named.
+    let minor: Bool
     /// Production always asks first. Tests pass false so the Remove button runs `removeMine()` directly
     /// (the same function the alert's confirm action calls), since the alert itself cannot be driven
     /// without private UIKit API.
@@ -2079,6 +2082,7 @@ struct EditRangeDialog: View {
         `override`: MetricRangeOut?,
         suggestion: ResolvedRangeOut? = nil,
         summaryDelivered: Bool = false,
+        minor: Bool = false,
         confirmsRemoval: Bool = true,
         onDismiss: @escaping () -> Void,
         onSaved: @escaping () -> Void
@@ -2093,12 +2097,13 @@ struct EditRangeDialog: View {
         self.`override` = `override`
         self.suggestion = suggestion
         self.summaryDelivered = summaryDelivered
+        self.minor = minor
         self.confirmsRemoval = confirmsRemoval
         self.onDismiss = onDismiss
         self.onSaved = onSaved
 
         let fallback = rangeEditorFallback(
-            suggestion, metric, unit, summaryDelivered: summaryDelivered, hasPersonalBounds: hasPersonalBounds(`override`)
+            suggestion, metric, unit, summaryDelivered: summaryDelivered || minor, hasPersonalBounds: hasPersonalBounds(`override`)
         )
         let oUnit = `override`?.unit
         // Each field opens on the person's own value (in the unit shown), else — only when they have no
@@ -2174,7 +2179,7 @@ struct EditRangeDialog: View {
         // Invalid drafts must not become cleared bounds in a replacing PUT. Twin: Android/web EditRangeDialog.
         let bandError: String? = rangeBandError(paired, low, high, v2Low, v2High, target)
         let suggestionNote = rangeEditorNoteText(
-            suggestion, summaryDelivered: summaryDelivered, hasPersonalBounds: hasPersonalBounds(`override`), metric, unit
+            suggestion, summaryDelivered: summaryDelivered || minor, hasPersonalBounds: hasPersonalBounds(`override`), metric, unit
         )
         let canUseSuggested = useSuggestedUpsert(memberId, metric, customMetric, `override`, suggestion) != nil
         // A row holding only the favourite star carries no bounds: nothing of theirs to remove.
