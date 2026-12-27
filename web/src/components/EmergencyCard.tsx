@@ -106,7 +106,7 @@ ul{margin:0;padding-left:18px}p,li{margin:2px 0;overflow-wrap:anywhere}.muted{co
 <div class="head"><h1>In case of emergency — ${esc(card.name)}</h1>
 <p>${esc(card.identity)}</p>${card.provenance.map((line) => `<p><b>${esc(line)}</b></p>`).join("")}</div>
 ${card.sections.map(rows).join("\n")}
-<p class="muted">${esc(EMERGENCY_CAVEAT)} Printed ${esc(formatDate(new Date().toISOString()))}.</p>
+<p class="muted" style="margin-top:14px">${esc(EMERGENCY_CAVEAT)} Printed ${esc(formatDate(new Date().toISOString()))}.</p>
 </body></html>`;
     const w = window.open("", "_blank", "width=480,height=640");
     if (w) {
@@ -197,7 +197,7 @@ function ContactLine({ contact }: { contact: NonNullable<EmergencyItem["contact"
         <a
           href={contact.href}
           aria-label={`Call ${contact.name}, ${contact.phone}`}
-          className="inline-flex items-center gap-1 font-semibold underline"
+          className="inline-flex items-baseline gap-1 font-semibold underline"
         >
           <Phone className="size-3 print:hidden" aria-hidden /> {contact.phone}
         </a>
