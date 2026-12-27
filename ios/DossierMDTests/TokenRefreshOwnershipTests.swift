@@ -217,7 +217,8 @@ final class TokenRefreshOwnershipTests: XCTestCase {
                 return .unreachable
             }
         }
-        try await Task.sleep(nanoseconds: 100_000_000)
+        let startBy = Date().addingTimeInterval(30)
+        while posts.value == 0, Date() < startBy { try await Task.sleep(nanoseconds: 20_000_000) }
         // A new session holding the SAME tokens while the old refresh is still on the wire (a
         // re-lock and unlock re-opens the same sealed refresh token). Only the generation differs,
         // and the old flight's answer cannot publish for it.

@@ -381,8 +381,10 @@ final class HeldVaultTests: XCTestCase {
         model.deadlines.signIn = 60
         RecoveryURLProtocol.route("/me", .init(delay: 120))
 
+        let reads = RecoveryURLProtocol.count("/me")
         model.loginStubbed()
-        try await waitUntil(timeout: 30) { self.fixture.repository.hasSession() }
+        try await waitUntil(timeout: 30) { RecoveryURLProtocol.count("/me") > reads }
+        XCTAssertTrue(fixture.repository.hasSession())
         model.cancelSignIn()
         try await waitUntil(timeout: 30) { !self.fixture.repository.hasSession() }
 

@@ -164,7 +164,8 @@ final class SignInDeadlineTests: XCTestCase {
         vm.deadlines.signIn = 60
         RecoveryURLProtocol.route("/me", .init(delay: 120))
         vm.loginStubbed()
-        try await waitUntil(timeout: 30) { self.fixture.repository.hasSession() }
+        try await waitUntil(timeout: 30) { RecoveryURLProtocol.count("/me") > 0 }
+        XCTAssertTrue(fixture.repository.hasSession())
         fixture.tokens.setMemoryTokens(nil, "fixture-refresh")
         guard case .refreshOnly = fixture.tokens.credentialState() else { return XCTFail("expected refresh-only session") }
         vm.cancelSignIn()
@@ -194,7 +195,8 @@ final class SignInDeadlineTests: XCTestCase {
         vm.deadlines.signIn = 60
         RecoveryURLProtocol.route("/me", .init(delay: 120))
         vm.loginStubbed()
-        try await waitUntil(timeout: 30) { self.fixture.repository.hasSession() }
+        try await waitUntil(timeout: 30) { RecoveryURLProtocol.count("/me") > 0 }
+        XCTAssertTrue(fixture.repository.hasSession())
         vm.cancelSignIn()
         XCTAssertFalse(vm.loggingIn)
         try await waitUntil(timeout: 30) { !self.fixture.repository.hasSession() }
@@ -220,7 +222,8 @@ final class SignInDeadlineTests: XCTestCase {
 
     @MainActor private func retryAfterCancelledSavedSignIn(stalled: Bool, cached: Bool) async throws {
         try await signedOut()
-        RecoveryURLProtocol.route("/me", .init(delay: 30))
+        vm.deadlines.signIn = 60
+        RecoveryURLProtocol.route("/me", .init(delay: 120))
         vm.loginStubbed()
         // Cancel during the session read. Any earlier, the round clears up off the main actor, and its
         // wipe can land after the tokens are gone and take the snapshot seeded below with it.
@@ -249,6 +252,8 @@ final class SignInDeadlineTests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(started), limit - 0.1, "the new login failed before its limit")
                 XCTAssertEqual(vm.loginError, MainViewModel.cannotReach)
                 XCTAssertEqual(RecoveryURLProtocol.count("/me"), reads, "the new login lost its session")
+                // A login that ran out while opening the vault takes the snapshot with it.
+                if cached { fixture.seedVault() }
             }
         }
         XCTAssertTrue(fixture.repository.hasSession(), "no login answered in time: \(vm.loginError ?? "no error")")
