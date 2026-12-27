@@ -14,6 +14,8 @@ import app.db as db
 from app.models.document import Document, ScanStatus
 from app.models.export_job import ExportJob
 from tests.capability_client import handle_headers
+from tests.capability_helpers import plain_document_link
+from tests.device_transport import open_families_on_the_server
 from tests.file_safety_helpers import (  # noqa: F401
     CORPUS,
     FIXTURE_NOW,
@@ -47,8 +49,8 @@ def assert_headers(response, suffix):
     assert fallback.endswith(f'.{suffix}"') and extended.endswith(f".{suffix}")
 
 
-@pytest.mark.parametrize("via", ["session", "pat"])
-async def test_active_bytes_leave_only_as_inert_download(file_world, via):
+@pytest.mark.parametrize("via", ["session", "pat", "public"])
+async def test_active_bytes_leave_only_as_inert_download(file_world, via, monkeypatch):
     world = file_world
     doc = await world.store("session", "scan.svg", "image/svg+xml", SVG_WITH_SCRIPT)
     # Legacy rows can still carry the uploaded MIME: the read must reclassify bytes.
@@ -72,6 +74,11 @@ async def test_active_bytes_leave_only_as_inert_download(file_world, via):
         assert minted.status_code == 201, minted.text
         headers = {"Authorization": f"Bearer {minted.json()['token']}"}
         url = f"/api/v1/documents/{doc.id}/content"
+    elif via == "public":
+        open_families_on_the_server(monkeypatch.setattr)
+        link = await plain_document_link({"unit": str(world.family), "doc": str(doc.id)})
+        headers = await handle_headers(world.client, "document", link)
+        url = CONTENT
     response = await _read(world.client, url, headers)
     assert response.status_code == 200, response.text
     assert response.content == SVG_WITH_SCRIPT

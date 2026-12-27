@@ -199,7 +199,9 @@ def link_token(url: str) -> str:
     return parts.path.rstrip("/").rsplit("/", 1)[-1]
 
 
-async def plain_document_link(case: dict[str, str], *, collection: str | None = None) -> str:
+async def plain_document_link(
+    case: dict[str, str], *, collection: str | None = None, password: str | None = None
+) -> str:
     """The token of an unsealed link, which no family with its own keys can make any more. The
     route that reads one keeps its proof until it goes: open the family on the server first."""
     from sqlalchemy import select
@@ -225,6 +227,35 @@ async def plain_document_link(case: dict[str, str], *, collection: str | None = 
             expires_in_days=7,
             created_by_user_id=owner,
             principal=Principal.user(str(owner)),
+            password=password,
         )
         await session.commit()
     return raw
+
+
+async def plain_report_link(unit: str, member: str, *, password: str) -> tuple[uuid.UUID, str]:
+    """The same for a person's report: the link's id and its token."""
+    from sqlalchemy import select
+
+    from app import db
+    from app.models.family import Membership
+    from app.security.boundary import Principal
+    from app.services.report_share import create_report_link
+
+    async with db.SessionLocal() as session:
+        owner = await session.scalar(
+            select(Membership.user_id).where(Membership.family_id == uuid.UUID(unit))
+        )
+        assert owner is not None
+        link, raw = await create_report_link(
+            session,
+            family_id=uuid.UUID(unit),
+            member_id=uuid.UUID(member),
+            sections=["profile"],
+            expires_in_days=7,
+            created_by_user_id=owner,
+            principal=Principal.user(str(owner)),
+            password=password,
+        )
+        await session.commit()
+        return link.id, raw
