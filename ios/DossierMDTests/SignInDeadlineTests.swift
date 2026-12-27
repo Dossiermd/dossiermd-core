@@ -29,6 +29,10 @@ final class SignInDeadlineTests: XCTestCase {
             vm?.onAppBackgrounded()
             vm?.cancelSignIn()
             fixture?.tearDown()
+        }
+        // A round this test gave up may still send its session read, which the next test would count.
+        await RecoveryURLProtocol.cancelAll()
+        await MainActor.run {
             OfflineState.shared.markOnline()
             RecoveryURLProtocol.reset()
         }
