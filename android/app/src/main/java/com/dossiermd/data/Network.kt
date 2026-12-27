@@ -348,6 +348,14 @@ private fun isBackgroundWrite(request: Request): Boolean =
 /** The key scope the 428s of one request asked for (`vault_private_key_required` / `vault_pending_batches`),
  *  added up: an archive needs both. Carried as a tag on that request's re-sends alone, never stored:
  *  the next request seals the standard key. TWIN: web lib/api.ts escalatedGrantScope. */
+/** The one family whose keys [request] may carry: the one in its path, else the one its body names
+ *  ([NamesFamily]). Null: it goes out, and is sent again, without keys. */
+internal fun addressedFamilyId(request: Request): String? =
+    com.dossiermd.security.VaultCustody.familyIdFromPath(request.url.encodedPath)
+        ?: request.tag(retrofit2.Invocation::class.java)?.arguments()
+            ?.firstNotNullOfOrNull { (it as? NamesFamily)?.family_id }
+            ?.lowercase(java.util.Locale.ROOT)
+
 private class VaultGrantScope(val includePrivate: Boolean, val includeBlindSeeds: Boolean)
 
 /** The login a request was sent under ([TokenStore.loginGeneration]). A 401 stands only once that login
@@ -413,6 +421,7 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
                     bearerToken = access,
                     originUrl = request.url.toString(),
                     context = tokens.appContext,
+                    familyId = addressedFamilyId(request),
                 )?.let { builder.header("X-Vault-Grant", it) }
             }
             builder.build()
@@ -445,7 +454,7 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
             if (!isExportOrder(liveRequest) &&
                 (isBulkProofOrPreparation(liveRequest) || liveRequest.body?.isOneShot() == true)
             ) break
-            val addressedFamilyId = com.dossiermd.security.VaultCustody.familyIdFromPath(liveRequest.url.encodedPath)
+            val addressedFamilyId = addressedFamilyId(liveRequest)
             var detailFamilyId: String? = null
             var retryCode: String? = null
             var expectedKeyEpoch: Int? = null
@@ -505,6 +514,7 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
                 context = tokens.appContext,
                 includePrivate = scope.includePrivate,
                 includeBlindSeeds = scope.includeBlindSeeds,
+                familyId = addressedFamilyId,
             ) ?: break
             answer.close()
             // The tag lets a 401 refresh of this re-send ([TokenAuthenticator]) seal the same scope.
@@ -746,6 +756,7 @@ private class TokenAuthenticator(
             context = tokens.appContext,
             includePrivate = scope?.includePrivate == true,
             includeBlindSeeds = scope?.includeBlindSeeds == true,
+            familyId = addressedFamilyId(request),
         )
         if (freshGrant != null) {
             builder.header("X-Vault-Grant", freshGrant)

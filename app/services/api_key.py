@@ -95,6 +95,31 @@ async def lock_credential_user(
     return locked
 
 
+async def require_keys_to_wrap(session: AsyncSession, family_id: uuid.UUID) -> None:
+    """428 unless the request carries the keys a new API key or AI assistant connection keeps:
+    the standard key, and the seed that opens readings stored while nobody was signed in.
+
+    Called before a password proof or an assistant's request is spent, so the app can send the
+    same request again with the keys this answer asks for."""
+    from app.models.family_key import FamilyKey
+    from app.security.boundary import CUSTODY_TNO_V3
+    from app.security.grant_context import (
+        resolve_vault_bundle_for_family,
+        vault_pending_batches_exception,
+    )
+
+    custody = await session.scalar(
+        select(FamilyKey.custody_mode).where(FamilyKey.family_id == family_id)
+    )
+    if custody != CUSTODY_TNO_V3:
+        return
+    bundle = resolve_vault_bundle_for_family(family_id)
+    has_seed = bundle.priv_vault_seed is not None
+    bundle.zeroize()
+    if not has_seed:
+        raise vault_pending_batches_exception(family_id=family_id)
+
+
 async def mint_token(
     session: AsyncSession,
     *,
