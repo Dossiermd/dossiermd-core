@@ -342,8 +342,12 @@ describe("EditRangeDialog built-in fallback", () => {
     expect((screen.getByLabelText(/High/) as HTMLInputElement).value).toBe("140.54196");
   });
 
-  it("never offers a known child the built-in adult band", () => {
-    renderEditor({ member: { ...member, birth_date: null, birth_year: new Date().getFullYear() - 6 } as Member });
+  it.each([
+    ["by birth year", { birth_date: null }],
+    ["with a stale birth date", { birth_date: "1990-01-01" }],
+    ["who died on an unrecorded date", { birth_date: null, is_deceased: true, deceased_on: null }],
+  ])("never offers a known child the built-in adult band: %s", (_, over) => {
+    renderEditor({ member: { ...member, birth_year: new Date().getFullYear() - 6, ...over } as Member });
     expect(screen.queryByText(/^Suggested:/)).toBeNull();
     expect((screen.getByLabelText(/Low/) as HTMLInputElement).value).toBe("");
     expect((screen.getByLabelText(/High/) as HTMLInputElement).value).toBe("");

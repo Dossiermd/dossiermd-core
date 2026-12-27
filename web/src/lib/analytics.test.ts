@@ -15,6 +15,7 @@ import {
   bpRangeCaption,
   bpRangeDistribution,
   briCategory,
+  isKnownMinor,
   diastolicSeries,
   correlationLabel,
   dailySeriesMap,
@@ -707,6 +708,21 @@ describe("whrCategory", () => {
     expect(whrCategory(1.01, null)?.label).toBe("High risk");
     expect(whrCategory(0.89, undefined)?.label).toBe("Healthy");
   });
+});
+
+// Same vectors as iOS TwinLogicTests `testAKnownMinorIsUnder18ByEitherBirthField`.
+describe("isKnownMinor", () => {
+  const day = "2026-07-01";
+  it.each([
+    [{ birth_date: "2008-07-01", birth_year: 2008 }, false],
+    [{ birth_date: "2008-07-02", birth_year: 2008 }, true],
+    [{ birth_year: 2009 }, true],
+    [{ birth_year: 2008 }, false],
+    [{ birth_date: "1988-07-02", birth_year: 2016 }, true],
+    [{}, false],
+    [{ birth_date: "1980-01-01", birth_year: 1980, is_deceased: true, deceased_on: "1990-01-01" }, true],
+    [{ birth_date: "2016-01-01", birth_year: 2016, is_deceased: true }, true],
+  ])("%o is %s", (person, minor) => expect(isKnownMinor(person, day)).toBe(minor));
 });
 
 // Same vectors as Android/iOS TwinLogicTest "body shape categories are adult only".

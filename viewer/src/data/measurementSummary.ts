@@ -18,8 +18,6 @@ import {
   SUMMARY_POLICY_VERSION, SUMMARY_SPARSE, SUMMARY_UNAVAILABLE, SUMMARY_UNSUPPORTED,
   type ResolvedRange, type SummaryState,
 } from "@/lib/measurementSummary";
-import { ageInYears } from "@/lib/age";
-import { ADULT_BMI_MIN_AGE } from "@/lib/analytics";
 import { countedInDayTotal } from "@/lib/dayTotals";
 import { convertMetricValueChecked, metricDefinition, MEASUREMENT_REGISTRY_VERSION } from "@/lib/units";
 import type { Measurement, MetricType, SeriesSummary } from "@/lib/types";
@@ -277,20 +275,6 @@ function pointsInUnit(points: readonly [number, number][], metric: string, unit:
     const native = convert(metric, value, canonical, unit);
     if (native === null) throw new Error("measurement threshold unit invalid");
     return [at, roundTrips.has(value) ? roundTrips.get(value)! : native];
-  });
-}
-
-/** Whether the stored birth date or year makes this person under 18 on `day`, or at their death.
- *  Either one is enough, because an edit can leave the other stale. TWIN: `is_known_minor` in
- *  `app/services/measurement_summary.py`. */
-export function isKnownMinor(
-  m: { birth_date?: string | null; birth_year?: number | null; is_deceased?: boolean; deceased_on?: string | null },
-  day: string,
-): boolean {
-  const on = (m.is_deceased && m.deceased_on) || day;
-  return [{ birth_date: m.birth_date }, { birth_year: m.birth_year }].some((born) => {
-    const age = ageInYears({ birth_date: null, birth_year: null, ...born }, on);
-    return age != null && age.years < ADULT_BMI_MIN_AGE;
   });
 }
 

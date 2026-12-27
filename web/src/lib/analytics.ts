@@ -1,6 +1,7 @@
 import { measurementForComputation } from "./units";
 // Shared measurement analytics — generic statistics for any series, cumulative-aware.
 // Twin: Android `ui/Analytics.kt` (keep the stat definitions in sync).
+import { ageInYears } from "@/lib/age";
 import { countedInDayTotal } from "@/lib/dayTotals";
 import { SPARSE_READINGS } from "@/lib/rollup";
 import { bpBandStatus, formatReadingValue, type ResolvedBand } from "@/lib/schedule";
@@ -567,6 +568,20 @@ export function bpRangeCaption(
 /** The age from which the adult BMI and body-shape cut-points apply. TWIN: Android `ui/Analytics.kt` ↔ iOS
  *  `UI/Analytics.swift` `ADULT_BMI_MIN_AGE`. */
 export const ADULT_BMI_MIN_AGE = 18;
+/** Whether the stored birth date or year makes this person under 18 on `day`, or at their death.
+ *  Either one is enough, because an edit can leave the other stale. TWIN: server `is_known_minor`
+ *  (`app/services/measurement_summary.py`) ↔ Android `ui/Percentiles.kt` ↔ iOS `UI/Percentiles.swift`. */
+export function isKnownMinor(
+  m: { birth_date?: string | null; birth_year?: number | null; is_deceased?: boolean; deceased_on?: string | null },
+  day: string,
+): boolean {
+  const on = (m.is_deceased && m.deceased_on) || day;
+  return [{ birth_date: m.birth_date }, { birth_year: m.birth_year }].some((born) => {
+    const age = ageInYears({ birth_date: null, birth_year: null, ...born }, on);
+    return age != null && age.years < ADULT_BMI_MIN_AGE;
+  });
+}
+
 /** Shown in place of the BMI category for a known child — byte-identical on Android/iOS
  *  (`BMI_CHILD_NOTE`). A child's BMI is read against growth centiles, never adult bands. */
 export const BMI_CHILD_NOTE = "Adult BMI bands don't apply under 18 — see Growth for centiles";

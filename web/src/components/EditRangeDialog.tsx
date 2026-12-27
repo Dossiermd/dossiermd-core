@@ -15,8 +15,7 @@ import {
 import { Spinner } from "@/components/ui/feedback";
 import { DecimalInput } from "@/components/DecimalInput";
 import { FormError } from "@/components/ui/form-error";
-import { ageInYears } from "@/lib/age";
-import { ADULT_BMI_MIN_AGE } from "@/lib/analytics";
+import { isKnownMinor } from "@/lib/analytics";
 import { api, ApiError } from "@/lib/api";
 import { rangeBandError, rangeFieldError } from "@/lib/measurementBounds";
 import { hasPersonalBounds, RangeCopy, shouldPrefillFromSuggestion, suggestedUpsert, suggestionBandText, suggestionNote, suggestionSource } from "@/lib/ranges";
@@ -70,8 +69,7 @@ export function EditRangeDialog({
   // The suggestion in the shown unit; only AVAILABLE edges are drawable.
   const sug = suggested ? drawableBand(effectiveRange(suggested, metric, unit)) : null;
   // Only when NO suggestion was delivered do the fields fall back to the built-in (adult) band.
-  const minor = (ageInYears(member, today())?.years ?? ADULT_BMI_MIN_AGE) < ADULT_BMI_MIN_AGE;
-  const builtIn = suggested === undefined && !minor;
+  const builtIn = suggested === undefined && !isKnownMinor(member, today());
   const def = builtIn ? metricNormalRange(metric, unit) : null;
   // A paired metric (blood pressure) needs a band per series, or the systolic one gets
   // shaded across the diastolic line too.
