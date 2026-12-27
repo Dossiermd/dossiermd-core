@@ -2,6 +2,7 @@ import Foundation
 import XCTest
 import SwiftUI
 import UIKit
+@testable import DossierMD
 
 /// The test bundle's principal class (`NSPrincipalClass`), created by XCTest before any test runs.
 ///
@@ -9,11 +10,18 @@ import UIKit
 /// automation is on. A Mac running Xcode or Accessibility Inspector usually has it on; a fresh CI
 /// simulator does not, so every test that finds controls by their accessible label saw an empty
 /// tree. Turning automation on here gives every run the same tree.
-@objc(DossierMDTestBundleSetup) final class TestBundleSetup: NSObject {
+@objc(DossierMDTestBundleSetup) final class TestBundleSetup: NSObject, XCTestObservation {
     override init() {
         super.init()
         TestBundleSetup.enableAccessibilityAutomation()
         TestBundleSetup.attachSceneLessWindows()
+        XCTestObservationCenter.shared.addTestObserver(self)
+    }
+
+    /// `OfflineState` is shared by the whole process: a test that ended offline must not make the
+    /// next one's requests fail before they are sent. XCTest calls this on the main thread.
+    func testCaseWillStart(_ testCase: XCTestCase) {
+        MainActor.assumeIsolated { OfflineState.shared.markOnline() }
     }
 
     /// Tests host views in `UIWindow(frame:)`. In a scene-based app such a window belongs to no

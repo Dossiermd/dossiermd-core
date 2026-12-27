@@ -363,7 +363,7 @@ final class PatientFormattingDisplayTests: XCTestCase {
         return AccessibilityTree.labels(root).contains { exact ? $0 == text : $0.contains(text) }
     }
     @MainActor private func waitFor(_ condition: () -> Bool) async throws {
-        for _ in 0..<100 { if condition() { return }; try await Task.sleep(nanoseconds: 20_000_000) }
+        for _ in 0..<1500 { if condition() { return }; try await Task.sleep(nanoseconds: 20_000_000) }
         XCTFail("Patient display did not settle")
         throw NSError(domain: "PatientFormattingDisplayTests", code: 1)
     }

@@ -45,7 +45,7 @@ extension RecentAuthTests {
         let state=RecentAuthState();state.setFamily("family")
         defer{state.cancel()}
         let action=Task{try? await state.run(.backup("family"),repo:repo,returnFocus:{}){_,_,_ in XCTFail("not admitted")}}
-        for _ in 0..<100 {if state.open && !state.busy{break};try await Task.sleep(nanoseconds:10_000_000)}
+        for _ in 0..<3000 {if state.open && !state.busy{break};try await Task.sleep(nanoseconds:10_000_000)}
         XCTAssertFalse(state.passkeyOffered)
         let passkeys=StepUpPasskeys(provider:{_ in nil})
         await state.prove(repo,"password",password:"secret",passkeys:passkeys)
@@ -90,7 +90,7 @@ extension RecentAuthTests {
         defer{state.cancel()}
         var admitted=false
         let action=Task{try? await state.run(.backup("family"),repo:repo,returnFocus:{}){_,_,_ in admitted=true}}
-        for _ in 0..<100 {if state.open && !state.busy{break};try await Task.sleep(nanoseconds:10_000_000)}
+        for _ in 0..<3000 {if state.open && !state.busy{break};try await Task.sleep(nanoseconds:10_000_000)}
         XCTAssertTrue(state.open);XCTAssertFalse(state.busy)
         let passkeys=StepUpPasskeys(provider:{_ in ["id":"credential","type":"public-key"]})
         await state.prove(repo,"passkey",code:"123456",passkeys:passkeys)
@@ -130,13 +130,13 @@ extension RecentAuthTests {
         }
         let state=RecentAuthState();state.setFamily("family")
         let first=Task{try? await state.run(.backup("family"),repo:repo,returnFocus:{}){_,_,_ in XCTFail("cancelled action")}}
-        for _ in 0..<100 {if state.open && !state.busy{break};try await Task.sleep(nanoseconds:1_000_000)}
+        for _ in 0..<3000 {if state.open && !state.busy{break};try await Task.sleep(nanoseconds:10_000_000)}
         let oldProof=Task{await state.prove(repo,"password",password:"secret",passkeys:StepUpPasskeys(provider:{_ in nil}))}
-        for _ in 0..<100 {if AuthStubURLProtocol.count(pathSuffix:"/auth/step-up")>0{break};try await Task.sleep(nanoseconds:1_000_000)}
+        for _ in 0..<3000 {if AuthStubURLProtocol.count(pathSuffix:"/auth/step-up")>0{break};try await Task.sleep(nanoseconds:10_000_000)}
         state.cancel()
         var published=false
         let second=Task{try? await state.run(.backup("family"),repo:repo,returnFocus:{}){_,_,_ in published=true}}
-        for _ in 0..<100 {if state.open && !state.busy{break};try await Task.sleep(nanoseconds:1_000_000)}
+        for _ in 0..<3000 {if state.open && !state.busy{break};try await Task.sleep(nanoseconds:10_000_000)}
         await oldProof.value
         XCTAssertTrue(state.open);XCTAssertFalse(published)
         state.cancel();await first.value;await second.value

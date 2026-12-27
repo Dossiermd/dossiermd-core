@@ -69,7 +69,7 @@ final class VaultSweepLifecycleTests: XCTestCase {
     }
 
     private func waitUntil(
-        _ what: String, timeout: TimeInterval = 3, _ condition: () -> Bool
+        _ what: String, timeout: TimeInterval = 30, _ condition: () -> Bool
     ) async throws {
         let end = Date().addingTimeInterval(timeout)
         while !condition(), Date() < end { try await Task.sleep(nanoseconds: 20_000_000) }

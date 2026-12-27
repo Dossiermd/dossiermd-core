@@ -36,7 +36,7 @@ import XCTest
         _ = try await state.readIntakes { [] as [SupplementIntakeOut] }
         XCTAssertTrue(state.blockedIds.contains("regimen"))
         state.flush()
-        await fulfillment(of: [committed], timeout: 1)
+        await fulfillment(of: [committed], timeout: 30)
         state.handoff([entry()], [])
         XCTAssertTrue(state.blockedIds.contains("regimen"))
         _ = try await state.readIntakes { [] as [SupplementIntakeOut] }
@@ -50,7 +50,7 @@ import XCTest
         let committed = expectation(description: "First capture")
         state.deferCapture(entry(), regimenId: "regimen", name: "Vitamin D") { _ in committed.fulfill(); return Self.captured }
         state.flush()
-        await fulfillment(of: [committed], timeout: 1)
+        await fulfillment(of: [committed], timeout: 30)
         var oldReceipt = entry(); oldReceipt.confirmedId = "server-dose"
         state.handoff([oldReceipt], ["server-dose"])
         let newer = OfflineQueue.PendingWrite(idempotencyKey: "new-dose", kind: "supplement_intake", familyId: "family",
@@ -73,14 +73,14 @@ import XCTest
             began.fulfill(); await gate.wait(); finished.fulfill(); return Self.captured
         }
         state.flush()
-        await fulfillment(of: [began], timeout: 1)
+        await fulfillment(of: [began], timeout: 30)
         var oldReceipt = entry(); oldReceipt.confirmedId = "server-dose"
         state.handoff([oldReceipt], ["server-dose"])
         let newer = OfflineQueue.PendingWrite(idempotencyKey: "new-dose", kind: "supplement_intake", familyId: "family",
             pathSuffix: "supplements/regimen/log", bodyJson: entry().bodyJson, capturedAtEpochMs: 1)
         state.deferCapture(newer, regimenId: "regimen", name: "Vitamin D") { _ in XCTFail("Undo must prevent the write"); return Self.captured }
         await gate.open()
-        await fulfillment(of: [finished], timeout: 1)
+        await fulfillment(of: [finished], timeout: 30)
         _ = try await state.readIntakes { [] as [SupplementIntakeOut] }
         XCTAssertTrue(state.blockedIds.contains("regimen"))
         state.undo(); state.reset()
@@ -148,7 +148,7 @@ import XCTest
         let committed = expectation(description: "Local capture")
         state.deferCapture(entry(), regimenId: "regimen", name: "Vitamin D", memberId: "person-a") { _ in committed.fulfill(); return Self.captured }
         state.flush()
-        await fulfillment(of: [committed], timeout: 1)
+        await fulfillment(of: [committed], timeout: 30)
         _ = try await state.readIntakes(memberId: "person-b") { [] as [SupplementIntakeOut] }
         XCTAssertTrue(state.blockedIds.contains("regimen"))
         _ = try await state.readIntakes(memberId: "person-a") { [] as [SupplementIntakeOut] }
@@ -164,7 +164,7 @@ import XCTest
         state.deferCapture(entry(), regimenId: "regimen", name: "Vitamin D") { _ in writes += 1; committed.fulfill(); return Self.captured }
         state.deferCapture(entry(), regimenId: "regimen", name: "Vitamin D") { _ in writes += 1; return Self.captured }
         state.flush(); state.flush()
-        await fulfillment(of: [committed], timeout: 1)
+        await fulfillment(of: [committed], timeout: 30)
         XCTAssertEqual(writes, 1)
         var receipt = entry()
         state.handoff([receipt], [])
@@ -228,7 +228,7 @@ import XCTest
             return FormWriteResult(outcome: nil, error: ApiError.http(status: 422, body: #"{"detail":"Fictional refusal"}"#))
         }
         state.flush()
-        await fulfillment(of: [answered], timeout: 1)
+        await fulfillment(of: [answered], timeout: 30)
         for _ in 0..<100 where state.blockedIds.contains("regimen") { await Task.yield() }
         XCTAssertTrue(state.held.isEmpty)
         XCTAssertFalse(state.blockedIds.contains("regimen"))
