@@ -26,6 +26,8 @@ private struct PhasedView: View {
 
     override func tearDown() async throws {
         fixture?.tearDown()
+        // A page still reloading must not ask in the next test's name.
+        await RecoveryURLProtocol.cancelAll()
         RecoveryURLProtocol.reset()
         OfflineState.shared.markOnline()
     }
@@ -66,6 +68,7 @@ private struct PhasedView: View {
         XCTAssertTrue(confirm.accessibilityActivate())
         try await host.waitFor { self.posts.count == 1 }
         XCTAssertEqual(posts.first?.url?.path, "/connections/con-1/reject")
+        try await host.waitFor { !self.has(host, "Decline this connection request?") }
     }
 
     func testAConnectionThatChangedClosesTheDialogAndIsReadAgain() async throws {
