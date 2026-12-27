@@ -1,5 +1,5 @@
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -40,7 +40,13 @@ vi.mock("@/lib/featureFlags", () => ({
     (key !== "sleep" || state.sleep) && (key !== "cycle" || state.cycle),
 }));
 vi.mock("@/providers/ActiveMemberProvider", () => ({
-  useActiveMember: () => ({ activeMemberId: state.activeMemberId }),
+  useActiveMember: () => {
+    const [, redraw] = useState(0);
+    return {
+      activeMemberId: state.activeMemberId,
+      adoptMember: (id: string) => { state.activeMemberId = id; redraw((n) => n + 1); },
+    };
+  },
 }));
 vi.mock("react-router-dom", async (orig) => ({
   ...(await orig<typeof import("react-router-dom")>()),
@@ -76,10 +82,10 @@ function Opener() {
   );
 }
 
-async function mount() {
+async function mount(address = "/") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={qc}><MemoryRouter>
+    <QueryClientProvider client={qc}><MemoryRouter initialEntries={[address]}>
       <QuickActionsProvider>
         <Opener />
       </QuickActionsProvider>
@@ -185,17 +191,9 @@ describe("QuickActionsProvider", () => {
       expect(await screen.findByRole("dialog", { name: "Log a dose" })).toBeTruthy();
     });
 
-    it("is for the person the page's address names, picked as the people arrive", async () => {
+    it.each(["/labs/m1", "/family-history?member=m1"])("is for the person %s names, before that page has loaded", async (address) => {
       const people = holdPeople();
-      function PageOfMia() {
-        const { data } = useQuery({ queryKey: ["members", "f1"], queryFn: () => state.listMembers() });
-        useEffect(() => { if (data) state.activeMemberId = "m1"; }, [data]);
-        return null;
-      }
-      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-      render(<QueryClientProvider client={qc}><MemoryRouter>
-        <QuickActionsProvider><Opener /><PageOfMia /></QuickActionsProvider>
-      </MemoryRouter></QueryClientProvider>);
+      await mount(address);
       openAction("medication");
       await loaded(people);
       expect(state.navigate).toHaveBeenCalledExactlyOnceWith("/medications/m1?do=add-supplement");

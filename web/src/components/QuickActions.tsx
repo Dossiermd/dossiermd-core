@@ -65,9 +65,9 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
   const { activeUnit } = useUnit();
   const { canEdit } = useUnitRole();
   const flag = useFeatureFlags();
-  const { activeMemberId } = useActiveMember();
+  const { activeMemberId, adoptMember } = useActiveMember();
   const navigate = useNavigate();
-  const { pathname, key: locationKey } = useLocation();
+  const { pathname, search, key: locationKey } = useLocation();
   const { fallbackRef, deferHeadingFocus, requestHeadingFocus, discardHeadingFocus } = useRouteFocus();
   const launch = useRef<FocusRef | undefined>(undefined);
   const release = useRef<((discard?: boolean) => void) | null>(null);
@@ -144,14 +144,10 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
   // A cycle day follows the sleep rule (a person held in this unit) and, unlike intimacy, the
   // header's person: it is how another adult's day, intimacy included, gets logged.
   const cyclePersonId = sleepPerson?.id;
-  // One render after the people arrive: a page whose address names a person picks them in an effect
-  // of that same render, and the choice must be for that person.
-  const [peopleReady, setPeopleReady] = useState(false);
-  useEffect(() => setPeopleReady(!!people), [people]);
   const openAction = useCallback(
     (action: QuickAction, target?: FocusRef) => {
       waiting.current = null;
-      if (activeUnit && !peopleReady && NEEDS_PERSON.includes(action)) {
+      if (activeUnit && !people && NEEDS_PERSON.includes(action)) {
         // Not a handoff yet: the menu gives focus back to its launcher, which the dialog then returns to.
         waiting.current = { action, target };
         if (peopleFailed) void readPeople();
@@ -179,17 +175,20 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
       setActive(action);
       return true;
     },
-    [activeUnit, navigate, subjectId, cyclePersonId, sleepPerson, flag, handoff, peopleReady, peopleFailed, readPeople],
+    [activeUnit, navigate, subjectId, cyclePersonId, sleepPerson, flag, handoff, people, peopleFailed, readPeople],
   );
   useEffect(() => {
     const choice = waiting.current;
-    if (!choice || (!peopleReady && !peopleFailed)) return;
+    if (!choice || (!people && !peopleFailed)) return;
+    // The page may still be loading, so it has not yet picked the person its address names.
+    const named = people?.find((m) => pathname.split("/").includes(m.id) || new URLSearchParams(search).get("member") === m.id);
+    if (named && named.id !== activeMemberId) { adoptMember(named.id); return; }
     waiting.current = null;
-    if (!peopleReady) toast.error("Couldn't load your people. Check your connection and try again.");
+    if (!people) toast.error("Couldn't load your people. Check your connection and try again.");
     // Never over something opened since: it may hold unsaved words.
     else if (!document.querySelector('[data-state="open"]:is([role="dialog"], [role="alertdialog"], [role="menu"])'))
       openAction(choice.action, choice.target);
-  }, [peopleReady, peopleFailed, openAction]);
+  }, [people, peopleFailed, openAction, pathname, search, activeMemberId, adoptMember]);
   // Typing or going to another page means the person has moved on: the choice is dropped.
   useEffect(() => {
     const drop = () => { waiting.current = null; };
