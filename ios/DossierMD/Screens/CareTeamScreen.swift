@@ -174,6 +174,7 @@ private struct ProviderRow: View {
             GeneratedCircle(name: p.name, size: 36, provider: true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(p.name).font(.body).fontWeight(.medium)
+                if p.isEmergencyContact { MutedText("Emergency contact") }
                 if let phone = p.phone?.contactNonBlank {
                     ContactLine(icon: "phone", text: phone) {
                         if let url = URL(string: "tel:\(phone.filter { !$0.isWhitespace })") {
@@ -191,7 +192,10 @@ private struct ProviderRow: View {
                 if let address = p.address?.contactNonBlank {
                     ContactLine(icon: "mappin.and.ellipse", text: address, onClick: nil)
                 }
-                if let forName { MutedText("For \(forName)") }
+                if let forName {
+                    MutedText(["For \(forName)", p.isEmergencyContact ? p.contact_relationship?.contactNonBlank : nil]
+                        .compactMap { $0 }.joined(separator: " · "))
+                }
                 if !treats.isEmpty { MutedText("Treats \(treats.joined(separator: " · "))") }
                 if let notes = p.notes?.contactNonBlank { MutedText(notes) }
             }
@@ -260,6 +264,8 @@ private struct ProviderDialog: View {
     @State private var notes: String
     @State private var memberId: String
     @State private var recordIds: Set<String>
+    @State private var emergency: Bool
+    @State private var relationship: String
 
     init(
         repo: DossierMDRepository, writeOwner: WriteOwner, isPresented: Binding<Bool>? = nil,
@@ -284,9 +290,14 @@ private struct ProviderDialog: View {
         _notes = State(initialValue: existing?.notes ?? "")
         _memberId = State(initialValue: existing?.member_id ?? "")
         _recordIds = State(initialValue: Set(existing?.record_ids ?? []))
+        _emergency = State(initialValue: existing?.isEmergencyContact == true)
+        _relationship = State(initialValue: existing?.contact_relationship ?? "")
     }
 
-    private var valid: Bool { !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var contactReady: Bool {
+        !emergency || (!memberId.isEmpty && name.contactNonBlank != nil && phone.contactNonBlank != nil)
+    }
+    private var valid: Bool { name.contactNonBlank != nil && contactReady }
 
     // On UPDATE the server pops empty values, so "" (not null) clears an optional field
     // (JSON encoding drops nil, so nil can never clear a value on PATCH).
@@ -320,6 +331,8 @@ private struct ProviderDialog: View {
                     notes = existing?.notes ?? ""
                     memberId = existing?.member_id ?? ""
                     recordIds = Set(existing?.record_ids ?? [])
+                    emergency = false
+                    relationship = ""
                 }
                 onSaved()
             }
@@ -342,17 +355,26 @@ private struct ProviderDialog: View {
                 ContentColumn {
                     VStack(alignment: .leading, spacing: 8) {
                         MutedText(
-                            "A doctor, clinic or pharmacy. " +
+                            "A doctor, clinic or pharmacy, or someone to call in an emergency. " +
                                 "Your medical data is encrypted with a key unique to your family."
                         )
                         Field("Name", text: $name, placeholder: "e.g. Dr Elena Marsh, Greenway Pharmacy")
+                        ToggleRow(
+                            label: "Emergency contact", checked: emergency,
+                            subtitle: "Show their name and phone number on the person's emergency card."
+                        ) { emergency = $0 }
+                        if emergency {
+                            Field("Relationship (optional)", text: $relationship)
+                                .onChange(of: relationship) { _, typed in if typed.count > 100 { relationship = String(typed.prefix(100)) } }
+                        }
+                        if !contactReady { MutedText(EMERGENCY_CONTACT_NEEDS) }
                         Field("Specialty (optional)", text: $specialty)
                         MutedText("Mainly for")
                         ChipRow(
                             options: [("", "Whole family")] + members.map { ($0.id, $0.display_name) },
                             selected: memberId
                         ) { memberId = $0 }
-                        Field("Phone (optional)", text: $phone, keyboard: .phonePad)
+                        Field(emergency ? "Phone" : "Phone (optional)", text: $phone, keyboard: .phonePad)
                         Field("Email (optional)", text: $email, keyboard: .emailAddress)
                         Field("Address (optional)", text: $address)
                         MultilineField("Notes (optional — clinic hours, who to ask for)", text: $notes, minLines: 2)
@@ -388,6 +410,8 @@ private struct ProviderDialog: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(existing != nil ? "Save changes" : "Add provider") {
+                        let contact = emergencyContactChange(
+                            existingRoles: existing?.providerRoles, marked: emergency, relationship: relationship)
                         prepare(
                             CareProviderCreate(
                                 // opt() (not blank→nil) so an EDIT back to "Whole family" sends
@@ -400,7 +424,9 @@ private struct ProviderDialog: View {
                                 address: opt(address),
                                 notes: opt(notes),
                                 // Always sent (replace-set; [] clears) — the dialog owns the full set.
-                                record_ids: recordIds.sorted()
+                                record_ids: recordIds.sorted(),
+                                roles: contact.roles,
+                                contact_relationship: contact.relationship
                             )
                         )
                     }
@@ -414,9 +440,9 @@ private struct ProviderDialog: View {
         .leaveFormPrompt($leaving, onLeave: onDismiss)
         .interactiveDismissDisabled(submit.editsLocked)
         .formPresentation(isPresented)
-        .onChange(of: writeOwner) { _, _ in submit.clear(); name = ""; specialty = ""; phone = ""; email = ""; address = ""; notes = ""; memberId = ""; recordIds = [] }
+        .onChange(of: writeOwner) { _, _ in submit.clear(); name = ""; specialty = ""; phone = ""; email = ""; address = ""; notes = ""; memberId = ""; recordIds = []; emergency = false; relationship = "" }
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.formBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
-            submit.clear(); name = ""; specialty = ""; phone = ""; email = ""; address = ""; notes = ""; memberId = ""; recordIds = []; isPresented?.wrappedValue = false
+            submit.clear(); name = ""; specialty = ""; phone = ""; email = ""; address = ""; notes = ""; memberId = ""; recordIds = []; emergency = false; relationship = ""; isPresented?.wrappedValue = false
         }
         .presentationDetents([.medium, .large])
     }

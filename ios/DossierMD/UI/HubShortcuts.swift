@@ -66,19 +66,8 @@ func readFamilyHubs(_ repo: DossierMDRepository, _ familyId: String) async throw
     if OfflineState.shared.offline { return try await repo.api.records(familyId) }
     do {
         guard let records = try await OfflinePolicy.withDeadline(OfflinePolicy.readDeadline, {
-            var records: [RecordOut] = []
-            var indices: [String: Int] = [:]
-            var offset = 0
-            while true {
-                try await MainActor.run { try admission?() }
-                let page = try await repo.rawApi.records(familyId, limit: 500, offset: offset)
-                try await MainActor.run { try admission?() }
-                for record in page {
-                    if let index = indices[record.id] { records[index] = record }
-                    else { indices[record.id] = records.count; records.append(record) }
-                }
-                offset += page.count
-                if page.count < 500 { return records }
+            try await collectAllRecords(pageSize: 500, admission: admission) { limit, offset in
+                try await repo.rawApi.records(familyId, limit: limit, offset: offset)
             }
         }) else { throw URLError(.timedOut) }
         try Task.checkCancellation()

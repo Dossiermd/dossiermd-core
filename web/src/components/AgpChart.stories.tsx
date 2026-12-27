@@ -49,6 +49,7 @@ function mealShapedDay(): AgpSlot[] {
       from_minute: minute,
       to_minute: minute + 30,
       n: 14,
+      days_observed: 14,
       p5: Math.round((v - spread * 2) * 100) / 100,
       p25: Math.round((v - spread) * 100) / 100,
       p50: Math.round(v * 100) / 100,
@@ -77,7 +78,7 @@ export const SensorGap: Story = {
   },
 };
 
-/** One time of day is a reading, not a pattern — so the chart says so instead of drawing one. */
+/** Finger-sticks at two times of day are readings, not a pattern — so the chart says so instead. */
 export const TooLittleToOverlay: Story = {
-  args: { profile: mealShapedDay().slice(18, 19), unit: "mmol/L" },
+  args: { profile: mealShapedDay().filter((s) => s.slot === 13 || s.slot === 41), unit: "mmol/L" },
 };

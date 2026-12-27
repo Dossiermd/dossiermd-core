@@ -3,7 +3,7 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  * Immunisations — what was given, and where that leaves the catalog schedule.
  *
  * The vaccine catalog and the schedule maths are the app's (`@/lib/immunizations`:
- * `VACCINES`, `vaccineName`, `ageInMonths`, `scheduleStatus`, `summarize`, `doseStatusLabel`) —
+ * `VACCINES`, `vaccineName`, `scheduleStatus`, `summarize`, `doseStatusLabel`) —
  * a curated client-side catalog, which is exactly why it still works with no server.
  *
  * Age is taken AS OF THE EXPORT, so "overdue" means what it meant on the day the archive was
@@ -13,7 +13,6 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  */
 import { hasDiedLine } from "@/lib/age";
 import {
-  ageInMonths,
   doseDueOn,
   doseStatusLabel,
   nextDoseLine,
@@ -150,11 +149,10 @@ function Schedule({
   showName: boolean;
 }) {
   useFormatPreferences();
-  const months = useMemo(
-    () => (exportedOn ? ageInMonths(member, exportedOn) : null),
-    [member, exportedOn],
+  const schedule = useMemo(
+    () => scheduleStatus(records, member.birth_date, exportedOn),
+    [records, member, exportedOn],
   );
-  const schedule = useMemo(() => scheduleStatus(records, months), [records, months]);
   const summary = useMemo(() => summarize(schedule, records), [schedule, records]);
   // A dose the person is not near yet is noise on a record page, and one whose routine
   // window has closed for them is not a gap at all — show what happened and what was

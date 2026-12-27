@@ -134,8 +134,9 @@ class TreeAnnotationScreenTest {
         Assert.assertTrue(api.requests.none { it.endsWith("/records") || it.endsWith("/family-history") })
     }
     @Test fun recordsBeyondDefaultCapAreIncludedByExplicitPaging() = kotlinx.coroutines.runBlocking {
-        for (offset in 0..2000 step 500) {
-            val count = if (offset == 2000) 1 else 500
+        // Each page starts on the last row of the one before.
+        for (offset in 0..1996 step 499) {
+            val count = if (offset == 1996) 5 else 500
             val page = (offset until offset + count).joinToString(",", "[", "]") { index ->
                 """{"id":"record-$index","member_id":"mem-1","record_type":"condition","title":"Condition $index","is_hereditary":true}"""
             }

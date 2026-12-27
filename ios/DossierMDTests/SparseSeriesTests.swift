@@ -413,6 +413,25 @@ final class SparseSeriesTests: XCTestCase {
         XCTAssertNotNil(trendInsight(pts(5)))
     }
 
+    func testATemperatureNeverShowsAPercentageTrend() {
+        func pts(_ metric: String, _ unit: String) -> [MeasurementOut] {
+            (0..<6).map { i in
+                MeasurementOut(
+                    id: "t\(i)", member_id: "m", metric_type: metric, unit: unit,
+                    measured_at: ISO8601DateFormatter().string(
+                        from: Date(timeIntervalSince1970: Double(now - Int64(6 - i) * day) / 1000.0)
+                    ),
+                    value: 36.0 + Double(i), source: "manual"
+                )
+            }
+        }
+        // The same rise is 8% in °C and 5% in °F.
+        XCTAssertNil(trendInsight(pts("temperature", "°C")))
+        XCTAssertNil(trendInsight(pts("temperature", "°F")))
+        XCTAssertNil(trendInsight(pts("other", "°C"))) // the cycle page's waking temperature
+        XCTAssertNotNil(trendInsight(pts("other", "ml")))
+    }
+
     // --- the sparse panel's insight block ------------------------------------------
 
     private func readings(_ metric: String, _ values: [Double], value2: Double? = nil) -> [MeasurementOut] {

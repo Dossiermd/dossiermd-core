@@ -302,10 +302,11 @@ The server resolves a policy for each series (`resolve_measurement_policy` in
 
 - `resolved_range` contains only the bounds the person set or accepted. Setting a bound is the
   acceptance, and it is audited.
-- `suggested_range` is a general adult reference, or one appropriate to a recorded condition. It
-  only pre-fills the range editor and the "Choose a range" offer. Nothing is ever judged against
-  it, and it is removed from reports and archives, where a condition-based suggestion would
-  disclose the condition.
+- `suggested_range` is a general adult reference, or one appropriate to a recorded condition.
+  Someone known to be under 18 is never offered the adult reference. A suggestion only pre-fills
+  the range editor and the "Choose a range" offer. Nothing is ever judged against it, and it is
+  removed from reports and archives, where a condition-based suggestion would disclose the
+  condition.
 - A "within your range" verdict needs both edges of the range. With one edge, a reading can only
   be above or below it. A blood-pressure verdict needs both the systolic and the diastolic bands.
 

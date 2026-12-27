@@ -96,6 +96,10 @@ func friendlyWriteError(_ e: Error, _ fallback: String) -> String {
            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let detail = object["detail"] as? [String: Any],
            detail["code"] as? String == CONDITION_EXISTS_CODE { return CONDITION_EXISTS_MESSAGE }
+        if status == 422, let data = body.data(using: .utf8),
+           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let detail = object["detail"] as? [String: Any],
+           detail["code"] as? String == "invalid_emergency_contact" { return EMERGENCY_CONTACT_NEEDS }
         if status == 503 && api.detail == "artifact_cleanup_deferred" { return EXPORT_DELETE_RETRY_MESSAGE }
         if status == 409 && api.detail == "export_authority_changed" { return "Prepare a new archive." }
         if let denied = policyDeniedMessage(api.detail) { return denied }

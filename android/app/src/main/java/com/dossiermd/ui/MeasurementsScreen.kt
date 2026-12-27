@@ -831,7 +831,7 @@ private fun MeasurementsContent(
         // BMI + its body-shape alternatives, derived from latest readings — shown for the
         // body metrics (mirrors the web Measurements page BodyComposition block).
         if (!cached && activeMetric in setOf("weight", "height", "bmi", "waist", "hip")) {
-            BodyCompositionCard(readings, memberSex, memberAge, growthOpener)
+            BodyCompositionCard(readings, memberSex, minorIfRead(activeMemberDto), growthOpener)
         }
 
         // Per-metric analytics below the chart: glucose gets its richer card, every other metric a
@@ -850,7 +850,7 @@ private fun MeasurementsContent(
             if (activeMetric == "blood_glucose") {
                 // Pinned to RAW: time-weighted time-in-range integrates BETWEEN readings.
                 if (analyticsGrain == Grain.RAW) {
-                    GlucoseAnalyticsCard((promotedRows ?: analyticsRows).filter { inSelectedScale(it) }, windowNote = analyticsNote)
+                    GlucoseAnalyticsCard((promotedRows ?: analyticsRows).filter { inSelectedScale(it) }, accountGlucoseUnit(session.me), windowNote = analyticsNote)
                 } else {
                     MutedText(
                         "Time in range, GMI and CV need individual readings — there are none in " +
@@ -880,7 +880,7 @@ private fun MeasurementsContent(
                     // 1000)" state one number. Null off a raw chart.
                     readingCount = readingCount,
                     onOpenGrowth = growthOpener,
-                    minor = mayBeMinor(activeMemberDto),
+                    minor = minorIfRead(activeMemberDto),
                 )
                 MedicalDisclaimer(
                     "Categories and reference ranges (e.g. blood-pressure or BMI classifications) " +
@@ -1091,6 +1091,7 @@ private fun MeasurementsContent(
             override = override,
             suggested = suggestedRange,
             summaryDelivered = policy is SummaryState.Ready,
+            minor = mayBeMinor(activeMemberDto),
             onDismiss = { editRangeOpen = false },
             onSaved = { editRangeOpen = false; refresh++ },
         )
@@ -1648,7 +1649,8 @@ internal fun rangeUpsert(
  * on it projected into the shown [unit] where the person has set nothing; "Use suggested range"
  * sends it unconverted). [summaryDelivered] is true once the policy summary arrived: only then is
  * the absence of a suggestion an answer (nothing is pre-filled); before that, the built-in band
- * fills an empty editor. Twin: web EditRangeDialog ↔ iOS EditRangeDialog.
+ * fills an empty editor, except for someone who may be a [minor]: that band is an adult's.
+ * Twin: web EditRangeDialog ↔ iOS EditRangeDialog.
  */
 @Composable
 fun EditRangeDialog(
@@ -1664,7 +1666,9 @@ fun EditRangeDialog(
     onSaved: () -> Unit,
     suggested: ResolvedRangeOut? = null,
     summaryDelivered: Boolean = false,
+    minor: Boolean = false,
 ) {
+    val builtInBand = !summaryDelivered && !minor
     val write = rememberFormWrite(listOf(repo, familyId, memberId, metric, customMetric, unit))
     // "Remove my range" asks first, and its failure is its own (not the save's) state.
     val removeWrite = rememberFormWrite(listOf(repo, familyId, memberId, metric, customMetric, unit, "remove"))
@@ -1673,7 +1677,7 @@ fun EditRangeDialog(
     // mobile "paired" signal (web `metricIsPaired`).
     val def2 = metricNormalRange2(metric, unit)
     val paired = def2 != null
-    val edges = suggestedEdges(suggested, metric, unit, summaryDelivered)
+    val edges = suggestedEdges(suggested, metric, unit, summaryDelivered = !builtInBand)
     val hasBounds = hasStoredRange(override)
     // Each field opens on the override (in the unit shown) — the diastolic pair too, so a band set
     // on another client opens as itself and saves back unchanged. Only a person with NO bounds at
@@ -1694,7 +1698,7 @@ fun EditRangeDialog(
     val suggestedBand = suggestionBandText(effectiveRange(suggested, metric, unit))
     // The note names the band the editor offers: the delivered suggestion, or the built-in band the
     // empty editor falls back to when no summary arrived (and the person has nothing of their own).
-    val fallbackNote = suggested == null && !summaryDelivered && !hasBounds
+    val fallbackNote = suggested == null && builtInBand && !hasBounds
     val noteBand = if (suggested != null) suggestedBand
     else if (fallbackNote) bandText(edges.low, edges.high, edges.low2, edges.high2) else null
     val noteSource = if (suggested != null) suggestionSource(suggested) else RangeCopy.SOURCE_GENERAL

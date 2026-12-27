@@ -192,9 +192,13 @@ item says what does not work or is simplified and, where there is one, the worka
 - The person timeline shows records, events, lab panels, documents and episodes, but not
   measurements, which would crowd it. It draws every card at once, which is slow for many
   thousands of items.
-- The vaccine schedule covers the routine childhood schedule only. Catch-up schedules are not
-  modelled, so a dose given outside its routine age reads "Not in the routine schedule". Without a
-  full date of birth, rows read "Age not recorded".
+- The vaccine schedule covers the routine childhood schedule only. Of the catch-up schedule it
+  models the shortest wait between two doses, so a late first dose moves the later ones, and the
+  last day a rotavirus series can start. It does not model changed dose counts, so it can still ask
+  for a dose that a late start makes unnecessary, and it names the third HPV dose needed after a
+  start at 15 or older without tracking it. A dose recorded without a date
+  counts as given on the first day it could have been, so the dose after it can read "Overdue"
+  early. A dose past its routine age reads "Not in the routine schedule". Without a full date of birth, rows read "Age not recorded".
 - Genetic variants are private by default and are left out of reports, hereditary analysis, the
   assistant, sharing and search. They travel only in the owner's portable archive. There is no
   variant lookup, no link from a variant to the family tree and no DNA-file import; upload the raw
@@ -215,6 +219,9 @@ item says what does not work or is simplified and, where there is one, the worka
   destination creates an ongoing medication, not one tied to the trip dates.
 - The emergency card can be printed on the web or shared as text from the phones. There is no
   lock-screen or wallet version.
+- Offline, the phones' emergency card shows the last saved copy and its date, without emergency
+  contacts, which are not saved on the phone. In a family with 2,000 or more records it cannot show
+  allergies and conditions offline and says so, because the saved copy may be missing the oldest.
 - The pedigree is exported with the browser's print dialog only. Year in review is print only and
   cannot be shared as a doctor link.
 - Six features ship switched off on a new installation: year in review, genetics, insurance,

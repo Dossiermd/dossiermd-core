@@ -40,16 +40,11 @@ private data class GlucoseBand(
     val pct: Double,
 )
 
-/**
- * The unit every threshold, tile and band in this file is expressed in. Rows are converted into
- * it on the way in (see [GlucoseAnalyticsCard]) so the literals below stay literals — do NOT
- * hard-code "mmol/L" at a call site instead, and do NOT read `MeasurementOut.value` here without
- * going through that conversion. Mirrors the backend canonical unit for `blood_glucose`.
- */
+/** The canonical glucose unit: what a card reads in when the account names no other. */
 internal const val GLUCOSE_DISPLAY_UNIT = "mmol/L"
 
 /**
- * Convert glucose rows into [GLUCOSE_DISPLAY_UNIT] so the mmol/L literals in this file are safe.
+ * Convert glucose rows into [unit], the account's, so its own cut-points ([glucoseEdges]) apply.
  *
  * `blood_glucose` is selectable in mmol/L or mg/dL (`Metrics.kt UNIT_OPTIONS`) and mg/dL is the
  * DEFAULT for an imperial account (`IMPERIAL_DEFAULT_UNIT`), while the server canonicalises only
@@ -59,10 +54,16 @@ internal const val GLUCOSE_DISPLAY_UNIT = "mmol/L"
  *
  * Current ready canonical receipts are the numeric authority. Original value/unit stay in
  * details; missing receipts and unsupported samples are excluded before any denominator.
+ *
+ * A reading entered exactly on a cut-point can come back beside it (70 mg/dL as 69.99999999999999),
+ * so an exact canonical match is given the cut-point itself. TWIN: Python `_points_in_unit`.
  */
-internal fun normaliseGlucoseRows(rows: List<MeasurementOut>): List<MeasurementOut> =
-    rows.mapNotNull { measurementForDisplay(it,GLUCOSE_DISPLAY_UNIT) }
-
+internal fun normaliseGlucoseRows(rows: List<MeasurementOut>, unit: String = GLUCOSE_DISPLAY_UNIT): List<MeasurementOut> {
+    val edges = glucoseEdges(unit).associateBy { metricValueOrNull("blood_glucose", it, unit, GLUCOSE_DISPLAY_UNIT) }
+    return rows.mapNotNull { row ->
+        measurementForDisplay(row, unit)?.let { it.copy(value = edges[row.canonical_value] ?: it.value) }
+    }
+}
 
 // Literal consensus conventions; never convert these edges with the value-conversion factor.
 // TWIN: Python measurement_policy.py, web glucoseSummary.ts, iOS glucoseConsensusBands.
@@ -71,37 +72,50 @@ internal data class GlucoseConsensusBand(
     val lo_inclusive: Boolean, val hi_inclusive: Boolean,
 )
 
+private val MMOL_EDGES = listOf(3.0, 3.9, 10.0, 13.9)
+private val MGDL_EDGES = listOf(54.0, 70.0, 180.0, 250.0)
+
+/** The cut-points of an account's glucose unit, which is one of these two. */
+internal fun glucoseEdges(unit: String): List<Double> = if (unit == "mg/dL") MGDL_EDGES else MMOL_EDGES
+
 internal fun glucoseConsensusBands(unit: String): List<GlucoseConsensusBand>? {
     val canonicalUnit = normaliseMeasurementUnit("blood_glucose", unit) ?: return null
-    val edges = when (canonicalUnit) {
-        "mmol/L" -> listOf(3.0, 3.9, 10.0, 13.9)
-        "mg/dL" -> listOf(54.0, 70.0, 180.0, 250.0)
-        else -> return null
-    }
+    val edges = glucoseEdges(canonicalUnit)
     return listOf("very_low", "low", "target", "high", "very_high").mapIndexed { i, key ->
         GlucoseConsensusBand(key, canonicalUnit, edges.getOrNull(i - 1), edges.getOrNull(i),
             i == 1 || i == 2, i == 2 || i == 3)
     }
 }
 
-// TWIN: iOS glucoseBandIndex; measurement_summary_policy_v1.json mmol/L consensus flags.
-internal fun glucoseBandIndex(v: Double): Int = when {
-    v < 3.0 -> 0
-    v < 3.9 -> 1
-    v <= 10.0 -> 2
-    v <= 13.9 -> 3
-    else -> 4
+/** The five bands' names with their ranges in [unit], lowest first. TWIN: iOS `glucoseBandLabels`. */
+internal fun glucoseBandLabels(unit: String): List<String> =
+    if (unit == "mg/dL") {
+        listOf("Very low (<54)", "Low (54–69)", "Target (70–180)", "High (181–250)", "Very high (>250)")
+    } else {
+        listOf("Very low (<3.0)", "Low (3.0–3.8)", "Target (3.9–10.0)", "High (10.1–13.9)", "Very high (>13.9)")
+    }
+
+// TWIN: iOS glucoseBandIndex; measurement_summary_policy_v1.json consensus flags.
+internal fun glucoseBandIndex(v: Double, unit: String = GLUCOSE_DISPLAY_UNIT): Int {
+    val edges = glucoseEdges(unit)
+    return when {
+        v < edges[0] -> 0
+        v < edges[1] -> 1
+        v <= edges[2] -> 2
+        v <= edges[3] -> 3
+        else -> 4
+    }
 }
 
-internal fun glucoseBandCounts(values: List<Double>): IntArray =
-    IntArray(5).also { counts -> values.forEach { counts[glucoseBandIndex(it)]++ } }
+internal fun glucoseBandCounts(values: List<Double>, unit: String = GLUCOSE_DISPLAY_UNIT): IntArray =
+    IntArray(5).also { counts -> values.forEach { counts[glucoseBandIndex(it, unit)]++ } }
 
 /**
  * Time-weighted time-in-range, ported from the web `timeWeightedTir`.
  * Returns per-band fraction of total weighted time, or null when there
  * isn't enough data to compute (caller falls back to count-based).
  */
-internal fun timeWeightedTir(filtered: List<MeasurementOut>): DoubleArray? {
+internal fun timeWeightedTir(filtered: List<MeasurementOut>, unit: String = GLUCOSE_DISPLAY_UNIT): DoubleArray? {
     val pts: List<Pair<Long, Double>> = filtered
         .mapNotNull { m ->
             runCatching {
@@ -113,7 +127,7 @@ internal fun timeWeightedTir(filtered: List<MeasurementOut>): DoubleArray? {
     if (pts.size < 2) return null
 
     // Internal band boundaries (band 0 lower = -inf, band 4 upper = +inf).
-    val boundaries = doubleArrayOf(3.0, 3.9, 10.0, 13.9)
+    val boundaries = glucoseEdges(unit)
     val maxGapMs = 30L * 60L * 1000L
     val weightedMs = DoubleArray(5)
 
@@ -124,7 +138,7 @@ internal fun timeWeightedTir(filtered: List<MeasurementOut>): DoubleArray? {
         if (dt <= 0) continue
 
         if (vA == vB) {
-            weightedMs[glucoseBandIndex(vA)] += dt.toDouble()
+            weightedMs[glucoseBandIndex(vA, unit)] += dt.toDouble()
         } else {
             val lo = minOf(vA, vB)
             val hi = maxOf(vA, vB)
@@ -154,20 +168,21 @@ private fun fmt(value: Double, decimals: Int = 1): String {
  * window**: time-weighted TIR integrates BETWEEN consecutive readings, so it cannot be derived
  * from any aggregate — never pass this rollup buckets (their means would read as a fake, far
  * tighter distribution). Callers bound the fetch (see MeasurementsScreen) and pass [windowNote]
- * so the card says which window it covers. TWIN: web GlucoseAnalytics / iOS GlucoseAnalyticsCard.
+ * so the card says which window it covers. [unit] is the account's glucose unit; every figure,
+ * band and the daily pattern read in it. TWIN: web GlucoseAnalytics / iOS GlucoseAnalyticsCard.
  */
 @Composable
-fun GlucoseAnalyticsCard(points: List<MeasurementOut>, windowNote: String? = null, controlledWindow: TimeRangeSel? = null, onWindow: ((TimeRangeSel) -> Unit)? = null) {
+fun GlucoseAnalyticsCard(points: List<MeasurementOut>, unit: String, windowNote: String? = null, controlledWindow: TimeRangeSel? = null, onWindow: ((TimeRangeSel) -> Unit)? = null) {
     // [onWindow]: the caller reads each window itself, so the choice stays on screen without readings.
     if (points.isEmpty() && onWindow == null) return
 
     var range by remember { mutableStateOf(TimeRangeSel(preset = "14d")) }
 
-    // Every threshold, tile label and AGP band below is a literal in mmol/L, so the rows are
-    // normalised into that unit once here — see normaliseGlucoseRows for why this is
-    // essential rather than tidiness.
+    // Every threshold, tile label and AGP band below is a literal in the account's unit, so the rows
+    // are normalised into it once here — see normaliseGlucoseRows for why this is essential rather
+    // than tidiness.
     val window = if (controlledWindow == null) editableMeasurementWindow(range) else null
-    val filtered = normaliseGlucoseRows(if (controlledWindow != null) points else points.filter { window != null && measurementContains(it.measured_at, window) })
+    val filtered = normaliseGlucoseRows(if (controlledWindow != null) points else points.filter { window != null && measurementContains(it.measured_at, window) }, unit)
 
     SectionCard(title = "Glucose analytics") {
         if (controlledWindow == null) TimeRangeChips(value = range, onChange = { range = it })
@@ -193,14 +208,14 @@ fun GlucoseAnalyticsCard(points: List<MeasurementOut>, windowNote: String? = nul
 
         // Per-band weights (stacked-bar) and percentages: time-weighted when we
         // have enough data, otherwise fall back to count-based.
-        val timeWeighted = timeWeightedTir(filtered)
+        val timeWeighted = timeWeightedTir(filtered, unit)
         val weights: FloatArray
         val pcts: DoubleArray
         if (timeWeighted != null) {
             weights = FloatArray(5) { timeWeighted[it].toFloat() }
             pcts = DoubleArray(5) { timeWeighted[it] * 100.0 }
         } else {
-            val counts = glucoseBandCounts(values)
+            val counts = glucoseBandCounts(values, unit)
             weights = FloatArray(5) { counts[it].toFloat() }
             pcts = DoubleArray(5) { if (total > 0) counts[it] * 100.0 / total else 0.0 }
         }
@@ -209,13 +224,9 @@ fun GlucoseAnalyticsCard(points: List<MeasurementOut>, windowNote: String? = nul
         // saturated on a dark card. Clay at both ends, ochre either side of target, sage in range —
         // the bar is stacked in value order, so position says which side of target a band is on and
         // the tone says only how far from it. Every band is labelled with its range as well.
-        val bands = listOf(
-            GlucoseBand("Very low (<3.0)", toneColor(glucoseBandTone(0)), weights[0], pcts[0]),
-            GlucoseBand("Low (3.0–3.8)", toneColor(glucoseBandTone(1)), weights[1], pcts[1]),
-            GlucoseBand("Target (3.9–10.0)", toneColor(glucoseBandTone(2)), weights[2], pcts[2]),
-            GlucoseBand("High (10.1–13.9)", toneColor(glucoseBandTone(3)), weights[3], pcts[3]),
-            GlucoseBand("Very high (>13.9)", toneColor(glucoseBandTone(4)), weights[4], pcts[4]),
-        )
+        val bands = glucoseBandLabels(unit).mapIndexed { i, label ->
+            GlucoseBand(label, toneColor(glucoseBandTone(i)), weights[i], pcts[i])
+        }
 
         // Stacked bar
         Row(
@@ -283,14 +294,14 @@ fun GlucoseAnalyticsCard(points: List<MeasurementOut>, windowNote: String? = nul
         } else 0.0
         val sd = sqrt(variance)
         val cv = if (mean != 0.0) sd / mean * 100.0 else 0.0
-        val meanMgdl = mean * 18.0182
+        val meanMgdl = if (unit == "mg/dL") mean else mean * 18.0182
         val gmi = 3.31 + 0.02392 * meanMgdl
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            StatTile("Average", "${fmt(mean)} $GLUCOSE_DISPLAY_UNIT", Modifier.weight(1f))
+            StatTile("Average", "${fmt(mean)} $unit", Modifier.weight(1f))
             StatTile("Min", fmt(minV), Modifier.weight(1f))
             StatTile("Max", fmt(maxV), Modifier.weight(1f))
         }
@@ -315,9 +326,9 @@ fun GlucoseAnalyticsCard(points: List<MeasurementOut>, windowNote: String? = nul
         // each slot still holds several readings per day.
         AgpChart(
             profile = agpProfile(filtered, slots = 48),
-            unit = GLUCOSE_DISPLAY_UNIT,
-            low = 3.9,
-            high = 10.0,
+            unit = unit,
+            low = glucoseEdges(unit)[1],
+            high = glucoseEdges(unit)[2],
         )
 
         MedicalDisclaimer(
