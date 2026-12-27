@@ -98,7 +98,7 @@ struct PersonHealthSections: View {
     var bloodType: String? = nil
     var birthYear: Int? = nil
     var birthDate: String? = nil
-    var minor = false
+    var minor: Bool? = false
     var isDeceased: Bool = false
     var deceasedOn: String? = nil
     // The outer screen's relationship-reload counter — adding/removing a relationship changes
@@ -842,7 +842,7 @@ struct PersonHealthSections: View {
                     repo: repo,
                     familyId: fid,
                     memberId: memberId,
-                    minor: minor,
+                    minor: minor != false,
                     onChanged: { measRefresh += 1 },
                     onDeleteReading: { m in deleteReading = m },
                     me: explanationSession?.me,

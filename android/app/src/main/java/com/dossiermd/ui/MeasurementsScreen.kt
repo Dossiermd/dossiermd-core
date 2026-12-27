@@ -831,7 +831,7 @@ private fun MeasurementsContent(
         // BMI + its body-shape alternatives, derived from latest readings — shown for the
         // body metrics (mirrors the web Measurements page BodyComposition block).
         if (!cached && activeMetric in setOf("weight", "height", "bmi", "waist", "hip")) {
-            BodyCompositionCard(readings, memberSex, mayBeMinor(activeMemberDto), growthOpener)
+            BodyCompositionCard(readings, memberSex, minorIfRead(activeMemberDto), growthOpener)
         }
 
         // Per-metric analytics below the chart: glucose gets its richer card, every other metric a
@@ -880,7 +880,7 @@ private fun MeasurementsContent(
                     // 1000)" state one number. Null off a raw chart.
                     readingCount = readingCount,
                     onOpenGrowth = growthOpener,
-                    minor = mayBeMinor(activeMemberDto),
+                    minor = minorIfRead(activeMemberDto),
                 )
                 MedicalDisclaimer(
                     "Categories and reference ranges (e.g. blood-pressure or BMI classifications) " +

@@ -552,8 +552,8 @@ struct MetricAnalyticsPanel: View {
     /// instead of an adult category. Declared LAST so the memberwise init takes it last.
     /// TWIN: web `growthHref`, Android `onOpenGrowth`.
     var onOpenGrowth: (() -> Void)? = nil
-    /// `isKnownMinor`: no adult blood pressure category or "Below 130/80" share. TWIN: Android.
-    var minor = false
+    /// `minorIfRead`: unless false, no adult category or "Below 130/80" share. TWIN: Android.
+    var minor: Bool? = false
 
     var body: some View {
         // Tiered by what the reading count can honestly support (`analyticsTier`): nothing at all
@@ -1026,16 +1026,16 @@ private struct MetricInsights: View {
     let low: Double?
     let high: Double?
     let sparse: Bool
-    let minor: Bool
+    let minor: Bool?
     let onOpenGrowth: (() -> Void)?
 
     var body: some View {
-        let tiles = metricInsightTiles(metric, series, stats, unit, low, high, sparse, minor)
+        let tiles = metricInsightTiles(metric, series, stats, unit, low, high, sparse, minor != false)
         if !tiles.isEmpty {
             StatTiles(tiles: tiles)
         }
         // A known child's BMI: the Growth note stands where the adult category would be.
-        if metric == "bmi", let latest = stats.latest, bmiCategory(latest, minor) == nil {
+        if metric == "bmi", stats.latest != nil, minor == true {
             BmiChildNote(onOpenGrowth: onOpenGrowth)
         }
     }
@@ -1271,14 +1271,14 @@ private func categoryColor(_ cat: String) -> Color {
 struct BodyCompositionCard: View {
     let readings: [MeasurementOut]
     let sex: String?
-    /// `mayBeMinor`: every category here is an adult's.
-    var minor = false
+    /// `minorIfRead`: every category here is an adult's, so none unless false.
+    var minor: Bool? = false
     var onOpenGrowth: (() -> Void)? = nil
 
     private struct Tile {
         let label: String
         let value: Double
-        /// Nil = a known child: BMI gets the Growth note, the shape figures one line below.
+        /// Nil = no adult category. A known child's BMI gets the Growth note, the shape figures one line below.
         let cat: String?
     }
 
@@ -1306,10 +1306,10 @@ struct BodyCompositionCard: View {
 
         let tiles: [Tile] = {
             var t: [Tile] = []
-            if let bmi { t.append(Tile(label: "BMI", value: bmi, cat: bmiCategory(bmi, minor))) }
-            if let whtr { t.append(Tile(label: "Waist-to-height", value: whtr, cat: whtrCategory(whtr, minor))) }
-            if let whr { t.append(Tile(label: "Waist-to-hip", value: whr, cat: whrCategory(whr, sex, minor))) }
-            if let bri { t.append(Tile(label: "Body roundness", value: bri, cat: briCategory(bri, minor))) }
+            if let bmi { t.append(Tile(label: "BMI", value: bmi, cat: bmiCategory(bmi, minor != false))) }
+            if let whtr { t.append(Tile(label: "Waist-to-height", value: whtr, cat: whtrCategory(whtr, minor != false))) }
+            if let whr { t.append(Tile(label: "Waist-to-hip", value: whr, cat: whrCategory(whr, sex, minor != false))) }
+            if let bri { t.append(Tile(label: "Body roundness", value: bri, cat: briCategory(bri, minor != false))) }
             return t
         }()
 
@@ -1334,7 +1334,7 @@ struct BodyCompositionCard: View {
                                 Text(cat)
                                     .font(.caption.weight(.medium))
                                     .foregroundStyle(categoryColor(cat))
-                            } else if t.label == "BMI" {
+                            } else if t.label == "BMI", minor == true {
                                 BmiChildNote(onOpenGrowth: onOpenGrowth)
                             }
                         }
@@ -1342,7 +1342,7 @@ struct BodyCompositionCard: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                if tiles.contains(where: { $0.label != "BMI" && $0.cat == nil }) { MutedText(SHAPE_CHILD_NOTE) }
+                if minor == true, tiles.contains(where: { $0.label != "BMI" }) { MutedText(SHAPE_CHILD_NOTE) }
                 if whtr == nil || whr == nil {
                     MutedText("Log waist" + (whr == nil ? " and hip" : "") + " circumference for waist-based indices.")
                 }

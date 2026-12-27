@@ -20,7 +20,7 @@ import UIKit
         return try JSONDecoder().decode(MeasurementOut.self, from: JSONSerialization.data(withJSONObject: row))
     }
 
-    private func labels(_ rows: [MeasurementOut], minor: Bool = false) -> [String] {
+    private func labels(_ rows: [MeasurementOut], minor: Bool? = false) -> [String] {
         let host = UIHostingController(rootView: BodyCompositionCard(readings: rows, sex: "female", minor: minor))
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 1000))
         window.rootViewController = host
@@ -93,6 +93,12 @@ import UIKit
         XCTAssertEqual(2, child.components(separatedBy: SHAPE_CHILD_NOTE).count)
         for word in ["Healthy", "Increased risk", "Abdominal obesity", "High risk", "Very lean", "Elevated"] {
             XCTAssertFalse(child.contains(word), word)
+        }
+        // While the person's row is unread nothing is judged, and nobody is told they are under 18.
+        let unread = labels(try rows + [reading("weight", 30)], minor: nil).joined(separator: "\n")
+        XCTAssertTrue(unread.contains("Waist-to-height"))
+        for word in ["Healthy", "Increased risk", "High risk", "Very lean", SHAPE_CHILD_NOTE, BMI_CHILD_NOTE] {
+            XCTAssertFalse(unread.contains(word), word)
         }
         let unknown = labels(rows).joined(separator: "\n")
         XCTAssertTrue(unknown.contains("Increased risk"))

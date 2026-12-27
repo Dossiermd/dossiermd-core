@@ -1898,6 +1898,7 @@ final class TwinLogicTests: XCTestCase {
         XCTAssertTrue(isKnownMinor("2016-01-01", 2016, true, nil, today))
         // The people list hasn't loaded or failed to load.
         XCTAssertTrue(mayBeMinor(nil))
+        XCTAssertNil(minorIfRead(nil))
     }
 
     func testBpInsightTilesRoundTheAverageAndLabelTheStage1Share() {

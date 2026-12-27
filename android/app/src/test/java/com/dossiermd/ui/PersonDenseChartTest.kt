@@ -1,5 +1,8 @@
 package com.dossiermd.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -39,6 +42,23 @@ class PersonDenseChartTest {
         compose.renderScreen {
             MeasurementsBody(listOf(latest), emptyList(), false, repo, FAMILY_ID, "m", {}, {}, null, minor = false, session = testSession(), days = listOf(bucket(now, "day", count)))
         }
+    }
+
+    // A corrected birth date changes what the server suggests, so the suggestion is read again.
+    @Test fun aCorrectedBirthDateReadsTheSuggestedRangeAgain() {
+        api.onSummaryPolicies(FAMILY_ID) { _, _ -> null }
+        val repo = api.repository()
+        val latest = canonicalReadingFixture(MeasurementOut("r", "m", "heart_rate", "bpm", now.toString(), 71.0, source = "manual"))
+        var minor by mutableStateOf(false)
+        compose.renderScreen {
+            MeasurementsBody(listOf(latest), emptyList(), false, repo, FAMILY_ID, "m", {}, {}, null, minor = minor, session = testSession())
+        }
+        fun reads() = api.requests.count { it.contains("measurements/summary") }
+        compose.waitUntil(10_000) { reads() > 0 }
+        compose.waitForIdle()
+        val before = reads()
+        minor = true
+        compose.waitUntil(10_000) { reads() > before }
     }
 
     @Test fun aLightlyLoggedSeriesKeepsItsReadings() {

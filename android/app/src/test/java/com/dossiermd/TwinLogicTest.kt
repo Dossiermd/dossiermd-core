@@ -5480,6 +5480,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertTrue(minor("2016-01-01", 2016, true, null))
         // The people list hasn't loaded or failed to load.
         assertTrue(com.dossiermd.ui.mayBeMinor(null))
+        assertNull(com.dossiermd.ui.minorIfRead(null))
     }
 
     @Test

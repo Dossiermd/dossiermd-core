@@ -454,7 +454,7 @@ fun PersonScreen(
                     birthDate = m?.birth_date,
                     isDeceased = m?.is_deceased == true,
                     deceasedOn = m?.deceased_on,
-                    minor = mayBeMinor(m),
+                    minor = minorIfRead(m),
                     relRefresh = relRefresh,
                     domain = domain,
                     onDocumentReadFailure = onDocumentReadFailure,
@@ -940,7 +940,7 @@ private fun PersonHealthSections(
     birthDate: String? = null,
     isDeceased: Boolean = false,
     deceasedOn: String? = null,
-    minor: Boolean = false,
+    minor: Boolean? = false,
     // The outer screen's relationship-reload counter — adding/removing a relationship changes
     // this person's hereditary-risk (which blood relatives are counted), so fold it into that fetch.
     relRefresh: Int = 0,
@@ -1346,7 +1346,7 @@ private fun PersonHealthSections(
                     onDeleteReading = { m -> deleteReading = m },
                     me = me,
                     days = measurementDays,
-                    minor = minor,
+                    minor = minor != false,
                     session = session,
                     onOpenDocument = onOpenDocument,
                 )
@@ -2148,7 +2148,8 @@ internal fun MeasurementsBody(
     // projected into the shown unit — never a local override/default resolution.
     val zone = displayZone()
     val policyScope = remember(originals, zone.id) { visibleSpanScope(originals, zone) }
-    val policy = rememberSummaryState(repo, familyId, policyScope)
+    // Read again when [minor] changes: a corrected birth date changes what the server suggests.
+    val policy = rememberSummaryState(repo, familyId, policyScope, refresh = minor)
     val resolved = effectiveRange((policy as? SummaryState.Ready)?.summary?.resolved_range, activeMetric, unit)
     val suggestedRange = (policy as? SummaryState.Ready)?.summary?.suggested_range
     val eff = drawableBand(resolved)

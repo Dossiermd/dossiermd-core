@@ -586,8 +586,8 @@ fun MetricAnalyticsPanel(
     // Opens the person's Growth screen, when reachable: a known child's BMI note links there
     // instead of an adult category. TWIN: web `growthHref`, iOS `onOpenGrowth`.
     onOpenGrowth: (() -> Unit)? = null,
-    // `isKnownMinor`: no adult blood pressure category or "Below 130/80" share. TWIN: iOS.
-    minor: Boolean = false,
+    // [minorIfRead]: unless false, no adult category or "Below 130/80" share. TWIN: iOS.
+    minor: Boolean? = false,
 ) {
     val stats = analyzeSeries(series, cumulative) ?: return
     // Bucketed series (rollup means) — the honesty gate below.
@@ -1001,13 +1001,13 @@ private fun MetricInsights(
     low: Double?,
     high: Double?,
     sparse: Boolean,
-    minor: Boolean,
+    minor: Boolean?,
     onOpenGrowth: (() -> Unit)?,
 ) {
-    val tiles = metricInsightTiles(metric, series, stats, unit, low, high, sparse, minor)
+    val tiles = metricInsightTiles(metric, series, stats, unit, low, high, sparse, minor != false)
     if (tiles.isNotEmpty()) StatTiles(tiles)
     // A known child's BMI: the Growth note stands where the adult category would be.
-    if (metric == "bmi" && stats.latest?.let { bmiCategory(it, minor) == null } == true) {
+    if (metric == "bmi" && stats.latest != null && minor == true) {
         BmiChildNote(onOpenGrowth)
     }
 }
@@ -1239,8 +1239,8 @@ private fun categoryColor(cat: String) = when (cat) {
 fun BodyCompositionCard(
     readings: List<MeasurementOut>,
     sex: String?,
-    // [mayBeMinor]: every category here is an adult's.
-    minor: Boolean = false,
+    // [minorIfRead]: every category here is an adult's, so none unless false.
+    minor: Boolean? = false,
     onOpenGrowth: (() -> Unit)? = null,
 ) {
     // TWIN: web BodyComposition.tsx / iOS Analytics.swift. Missing inputs are not rejected
@@ -1258,13 +1258,13 @@ fun BodyCompositionCard(
     val whr = if (waistCm != null && hipCm != null) computeWhr(waistCm, hipCm) else null
     val bri = if (waistCm != null && heightCm != null) computeBri(waistCm, heightCm) else null
 
-    // `cat` null = a known child: BMI gets the Growth note, the shape figures one line below.
+    // `cat` null = no adult category. A known child's BMI gets the Growth note, the shape figures one line below.
     data class Tile(val label: String, val value: Double, val cat: String?)
     val tiles = buildList {
-        if (bmi != null) add(Tile("BMI", bmi, bmiCategory(bmi, minor)))
-        if (whtr != null) add(Tile("Waist-to-height", whtr, whtrCategory(whtr, minor)))
-        if (whr != null) add(Tile("Waist-to-hip", whr, whrCategory(whr, sex, minor)))
-        if (bri != null) add(Tile("Body roundness", bri, briCategory(bri, minor)))
+        if (bmi != null) add(Tile("BMI", bmi, bmiCategory(bmi, minor != false)))
+        if (whtr != null) add(Tile("Waist-to-height", whtr, whtrCategory(whtr, minor != false)))
+        if (whr != null) add(Tile("Waist-to-hip", whr, whrCategory(whr, sex, minor != false)))
+        if (bri != null) add(Tile("Body roundness", bri, briCategory(bri, minor != false)))
     }
     if (tiles.isEmpty()) {
         if (exclusionNote != null) SectionCard("Body composition") { MutedText("Body composition unavailable"); MutedText(exclusionNote) }
@@ -1289,7 +1289,7 @@ fun BodyCompositionCard(
                     )
                     MutedText(t.label)
                     if (t.cat == null) {
-                        if (t.label == "BMI") BmiChildNote(onOpenGrowth)
+                        if (t.label == "BMI" && minor == true) BmiChildNote(onOpenGrowth)
                     } else {
                         Text(
                             t.cat,
@@ -1301,7 +1301,7 @@ fun BodyCompositionCard(
                 }
             }
         }
-        if (tiles.any { it.label != "BMI" && it.cat == null }) MutedText(SHAPE_CHILD_NOTE)
+        if (minor == true && tiles.any { it.label != "BMI" }) MutedText(SHAPE_CHILD_NOTE)
         if (whtr == null || whr == null) {
             MutedText("Log waist" + (if (whr == null) " and hip" else "") + " circumference for waist-based indices.")
         }

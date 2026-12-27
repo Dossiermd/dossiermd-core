@@ -84,6 +84,15 @@ class BodyCompositionRenderTest {
         compose.onNodeWithText(BMI_CHILD_NOTE).assertDoesNotExist()
     }
 
+    // While the person's row is unread nothing is judged, and nobody is told they are under 18.
+    @Test fun anUnreadPersonGetsNeitherACategoryNorAChildNote() {
+        compose.renderScreen { BodyCompositionCard(shape + reading("weight", 30.0), "female", minor = null) }
+        compose.onNodeWithText("0.50").assertExists()
+        listOf("Healthy weight", "Increased risk", "High risk", "Very lean", SHAPE_CHILD_NOTE, BMI_CHILD_NOTE).forEach {
+            compose.onNodeWithText(it).assertDoesNotExist()
+        }
+    }
+
     @Test fun anUnknownAgeKeepsTheAdultShapeCategories() {
         render(shape)
         compose.onNodeWithText("Increased risk").assertExists()
