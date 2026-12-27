@@ -787,10 +787,12 @@ private fun MeasurementsContent(
         // which an offline copy may have saved; without one they say so.
         if (series.isNotEmpty() && (primary.loading || primary.error != null)) MutedText("Refresh readings to update additional statistics and context.")
         if ((series.isNotEmpty() || chartHasExclusions) && policyReadable) {
+            // An offline copy already offers "Try to reconnect" above.
+            val retrySummary: (() -> Unit)? = if (cached) null else ({ refresh++ })
             if ((policy as? SummaryState.Unavailable)?.pending == true) {
                 MutedText("Loading reading-level statistics…")
             } else if (activeMetric == "blood_glucose") {
-                GlucoseAnalyticsCard(policy, accountGlucoseUnit(session.me), onRetry = { refresh++ })
+                GlucoseAnalyticsCard(policy, accountGlucoseUnit(session.me), onRetry = retrySummary)
             } else {
                 MetricAnalyticsPanel(
                     summaryState = policy,
@@ -802,7 +804,7 @@ private fun MeasurementsContent(
                     ageYears = memberAge,
                     onOpenGrowth = growthOpener,
                     minor = minorIfRead(activeMemberDto),
-                    onRetry = { refresh++ },
+                    onRetry = retrySummary,
                 )
                 // Only beside figures: an unavailable summary has no categories to qualify.
                 if (analyticsPanelContent(policy, unit) is PanelContent.Figures) MedicalDisclaimer(
