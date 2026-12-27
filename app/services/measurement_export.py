@@ -32,7 +32,6 @@ from app.security.boundary import open_family_cipher
 from app.security.envelope import FamilyCipher
 from app.security.principal import Principal
 from app.security.tno_metadata import is_blinded
-from app.services.cost_admission import thread_work_to_completion
 from app.services.measurement import (
     MeasurementDataUnreadable,
     _custom_metric_tokens,
@@ -188,7 +187,7 @@ async def _packed_copies(
                 continue  # ``_write_chunks`` refuses it when the export covers that day
         return found
 
-    packed = await thread_work_to_completion(_packed)
+    packed = await asyncio.to_thread(_packed)
     return {row_id for row_id, key in copies.items() if key in packed}
 
 
