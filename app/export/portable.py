@@ -2083,6 +2083,8 @@ async def _collect(
                     continue
                 raise
             je_row: dict[str, Any] = {
+                # Sealed words are bound to it, so their author's device needs it to open them.
+                "id": str(je.id),
                 "member_id": str(je.member_id),
                 "entry_date": je.entry_date.isoformat(),
                 "text": payload.get("text", ""),
@@ -2689,7 +2691,13 @@ async def build_portable_archive(
             # Structured data, one file per resource.
             await z.write_path("data/family.json", json.dumps(data["family"], indent=2))
             for key in _DATA_KEYS:
-                await z.write_path(f"data/{key}.json", json.dumps(data[key], indent=2))
+                await z.write_path(
+                    f"data/{key}.json",
+                    json.dumps(data[key], indent=2),
+                    # The author's device puts their words into these files before it saves the
+                    # archive (TWINS.md, "Journal words"), so they are written uncompressed.
+                    stored=key == "journal_entries",
+                )
             await z.write_path(
                 "fhir/bundle.json",
                 json.dumps(
@@ -2709,7 +2717,9 @@ async def build_portable_archive(
             for path, payload in iter_viewer_payload(
                 manifest, data, viewer_context, previews, assets
             ):
-                await z.write_path(path, payload)
+                await z.write_path(
+                    path, payload, stored=path.startswith("viewer/data/journal_entries-")
+                )
             spool = await writer.finish()
             async with AsyncSession(
                 bind=session.bind,
@@ -5890,5 +5900,7 @@ def _render_readme(manifest: dict[str, Any]) -> str:
         f"on a computer: it gives you back the ZIP, with no internet and no DossierMD server. "
         f"Save the page from Your data and keep it with the file.\n\n"
         f"This copy can contain authorised private records. Private journals are limited "
-        f"to those the requester can access. Store it securely.\n"
+        f"to those the requester can access. Words that a person's own device sealed can be "
+        f"read here only when that person downloaded the archive in a DossierMD app, which adds "
+        f"them on the device. Otherwise the entry says it is sealed. Store it securely.\n"
     )

@@ -5,9 +5,11 @@ preservation without server knowledge of `VK_Journal`."""
 from __future__ import annotations
 
 import datetime
+import io
 import json
 import time
 import uuid
+import zipfile
 
 import pytest
 from sqlalchemy import select
@@ -262,6 +264,24 @@ async def test_claimed_journal_prose_stays_client_only_0x04_and_survives_archive
                 zip_bytes = archive_fh.read()
             finally:
                 archive_fh.close()
+
+    # The author's device puts the words into the two journal files itself (TWINS.md, "Journal
+    # words"). It needs them uncompressed, with the entry's own id, in a ZIP without a comment.
+    with zipfile.ZipFile(io.BytesIO(zip_bytes)) as z:
+        rows = json.loads(z.read("data/journal_entries.json"))
+        shard = z.read("viewer/data/journal_entries-000.js").decode()
+        for name in ("data/journal_entries.json", "viewer/data/journal_entries-000.js"):
+            info = z.getinfo(name)
+            assert (info.compress_type, info.flag_bits, info.extra) == (zipfile.ZIP_STORED, 0, b"")
+        assert z.getinfo("viewer/data/boot.js").compress_type == zipfile.ZIP_DEFLATED
+    assert zip_bytes[-22:-18] == b"PK\x05\x06"
+    assert secret_prose.encode() not in zip_bytes
+    [sealed_row] = [row for row in rows if row.get("encrypted_text")]
+    assert sealed_row["id"] == fetched["id"]
+    assert (sealed_row["text"], sealed_row["author_user_id"]) == ("", str(uid))
+    prefix = 'window.__DMD_DELIVER__.push(["journal_entries",0,'
+    payload = json.loads(shard[shard.index(prefix) + len(prefix) : -len("]);")])
+    assert fetched["id"] in {row["id"] for row in payload["rows"]}
 
     with await prepare_portable_import(zip_bytes, get_scanner(), family_id=fid_dest) as prepared:
         async with _appdb.SessionLocal() as imp_session:

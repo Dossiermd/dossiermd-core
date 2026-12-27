@@ -2164,6 +2164,30 @@ final class TnoCryptoTwinTests: XCTestCase {
             // 0x07: the private ingest seed goes only with both.
             XCTAssertEqual(flags, [0x00, 0x01, 0x07], sentPath)
         }
+
+        // 4. A new API key or AI assistant connection names its family in the body, not the path.
+        let token = #"{"id":"t","name":"n","family_id":"\#(fid)","last_four":"abcd","created_at":"2026-01-01T00:00:00Z"}"#
+        let made = #"{"grant":{"id":"g","family_id":"\#(fid)","family_name":"F","name":"n","scope":"read","kind":"connector","created_at":"2026-01-01T00:00:00Z"},"token":"dmc_x"}"#
+        for (sentPath, answer) in [("/me/api-tokens", token), ("/me/mcp/tokens", made)] {
+            TnoStubURLProtocol.reset()
+            var sent = 0
+            TnoStubURLProtocol.handler = { _ in
+                sent += 1
+                return sent == 1 ? (428, "application/json", refusal("vault_pending_batches")) : (201, "application/json", Data(answer.utf8))
+            }
+            if sentPath == "/me/api-tokens" {
+                _ = try await api.createApiToken(ApiTokenCreate(name: "n", current_password: "", family_id: fid))
+            } else {
+                _ = try await api.createMcpToken(McpTokenCreate(family_id: fid, name: "n"))
+            }
+            let flags = try TnoStubURLProtocol.captured.map {
+                try openVaultGrantForTest(
+                    try XCTUnwrap($0.headers["X-Vault-Grant"]),
+                    epochKp: epochKp, bearerToken: bearer, method: "POST", path: sentPath
+                ).flags
+            }
+            XCTAssertEqual(flags, [0x00, 0x02], sentPath)
+        }
     }
 
     /// ADR-0062: a 428 `vault_key_epoch_mismatch` gets ONE refresh of that family's keys and ONE

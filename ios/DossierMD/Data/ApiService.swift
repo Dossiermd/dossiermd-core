@@ -346,8 +346,10 @@ class ApiService: @unchecked Sendable {
     }
 
     /// Attaches the bearer and retries a 401 once through the owner-bound refresh flight.
+    /// `keysOf` names the family whose keys the request needs where its path names none: a new API
+    /// key or AI assistant connection wraps them. TWIN: Android `NamesFamily` ↔ web `familyIdOverride`.
     /// TWIN: Android AuthInterceptor + TokenAuthenticator in Network.kt.
-    private func execute(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    private func execute(_ req: URLRequest, keysOf familyId: String? = nil) async throws -> (Data, HTTPURLResponse) {
         try refuseWhileViewingOffline(req.url)
         var request = req
         let isBackgroundWrite = request.value(forHTTPHeaderField: Self.backgroundWriteHeader) != nil ||
@@ -394,7 +396,8 @@ class ApiService: @unchecked Sendable {
                    rawPath: rawPath,
                    method: request.httpMethod ?? "GET",
                    bearerToken: access,
-                   baseURL: reqOriginUrl
+                   baseURL: reqOriginUrl,
+                   familyId: familyId
                ) {
                 request.setValue(grant, forHTTPHeaderField: "X-Vault-Grant")
             }
@@ -419,7 +422,8 @@ class ApiService: @unchecked Sendable {
                         rawPath: rawPath,
                         method: request.httpMethod ?? "GET",
                         bearerToken: refreshed,
-                        baseURL: reqOriginUrl
+                        baseURL: reqOriginUrl,
+                        familyId: familyId
                     ) {
                         request.setValue(grant, forHTTPHeaderField: "X-Vault-Grant")
                     } else {
@@ -438,7 +442,7 @@ class ApiService: @unchecked Sendable {
         // go again with them. TWIN: Android Network.kt isExportOrder.
         if !isBackgroundWrite, let bearer = activeBearer, !nonReplayable || capturedPreparation,
            let resent = try await resendWithVaultKeys(&request, data, response, owner: owner, bearer: bearer,
-                                                      rawPath: rawPath, origin: reqOriginUrl) {
+                                                      rawPath: rawPath, familyId: familyId, origin: reqOriginUrl) {
             (data, response) = resent
         }
         // The keys could not be refreshed, or the one re-send got the same answer: say so. Never a
@@ -458,13 +462,13 @@ class ApiService: @unchecked Sendable {
     /// TWIN: Android Network.kt AuthInterceptor's 428 loop, web lib/api.ts `escalatedGrantScope`.
     private func resendWithVaultKeys(
         _ request: inout URLRequest, _ data: Data, _ response: HTTPURLResponse,
-        owner: TokenStore.RefreshOwner?, bearer: String, rawPath: String, origin: URL
+        owner: TokenStore.RefreshOwner?, bearer: String, rawPath: String, familyId: String?, origin: URL
     ) async throws -> (Data, HTTPURLResponse)? {
         var codes: Set<String> = []
         var answer: (Data, HTTPURLResponse)?
         while let next = try await resendOnceWithVaultKeys(
             &request, answer?.0 ?? data, answer?.1 ?? response, answered: &codes,
-            owner: owner, bearer: bearer, rawPath: rawPath, origin: origin
+            owner: owner, bearer: bearer, rawPath: rawPath, familyId: familyId, origin: origin
         ) { answer = next }
         return answer
     }
@@ -475,7 +479,7 @@ class ApiService: @unchecked Sendable {
     /// a 428, its code was answered already, or no grant can be sealed (no keys on this device).
     private func resendOnceWithVaultKeys(
         _ request: inout URLRequest, _ data: Data, _ response: HTTPURLResponse, answered: inout Set<String>,
-        owner: TokenStore.RefreshOwner?, bearer: String, rawPath: String, origin: URL
+        owner: TokenStore.RefreshOwner?, bearer: String, rawPath: String, familyId: String?, origin: URL
     ) async throws -> (Data, HTTPURLResponse)? {
         guard response.statusCode == 428,
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -486,7 +490,7 @@ class ApiService: @unchecked Sendable {
                 code == VAULT_KEY_EPOCH_CODE else { return nil }
         // ONLY re-send keys for the family the original request addressed.
         // If `detail.family_id` names a different family (or the path had none), send NO keys.
-        let addressedFamilyId = VaultCustody.familyIdFromPath(rawPath)
+        let addressedFamilyId = familyId?.lowercased() ?? VaultCustody.familyIdFromPath(rawPath)
         let rawDetailFamily = (detail["family_id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let serverFamilyId = (rawDetailFamily?.isEmpty == false) ? rawDetailFamily : nil
         guard let addressedFamilyId, serverFamilyId == nil || serverFamilyId == addressedFamilyId,
@@ -512,7 +516,8 @@ class ApiService: @unchecked Sendable {
             bearerToken: bearer,
             baseURL: origin,
             includePrivate: answered.contains("vault_private_key_required"),
-            includeBlindSeeds: answered.contains("vault_pending_batches")
+            includeBlindSeeds: answered.contains("vault_pending_batches"),
+            familyId: addressedFamilyId
         ) else { return nil }
         request.setValue(retryGrant, forHTTPHeaderField: "X-Vault-Grant")
         let resent = try await dataResponse(for: request)
@@ -1266,7 +1271,7 @@ class ApiService: @unchecked Sendable {
         }
         if let bearer = activeBearer,
            let resent = try await resendWithVaultKeys(&request, data, response, owner: owner, bearer: bearer,
-                                                      rawPath: rawPath, origin: origin) {
+                                                      rawPath: rawPath, familyId: nil, origin: origin) {
             (data, response) = resent
         }
         // Same strict acknowledgement as the typed queue adapters; no read DTO or PHI retained.
@@ -1305,7 +1310,7 @@ class ApiService: @unchecked Sendable {
         var request = makeRequest("POST", "me/api-tokens", query: [], bodyData: encoded,
                                   contentType: "application/json", headers: [:])
         request.timeoutInterval = OfflinePolicy.formWriteDeadline
-        let (data, _) = try await execute(request)
+        let (data, _) = try await execute(request, keysOf: body.family_id)
         return try decodeBody(data)
     }
 
@@ -1325,7 +1330,11 @@ class ApiService: @unchecked Sendable {
 
     /// Sharing step-up: callers wrap it in `runSharing` (twin: Android SharingCallSitesTest).
     func createMcpToken(_ body: McpTokenCreate, idempotencyKey: String? = nil, stepUpToken: String? = nil) async throws -> McpTokenCreatedOut {
-        try await request("POST", "me/mcp/tokens", body: body, headers: keyedStepUp(idempotencyKey, stepUpToken))
+        let encoded = try await encodeBody(body)
+        let request = makeRequest("POST", "me/mcp/tokens", query: [], bodyData: encoded,
+                                  contentType: "application/json", headers: keyedStepUp(idempotencyKey, stepUpToken))
+        let (data, _) = try await execute(request, keysOf: body.family_id)
+        return try decodeBody(data)
     }
 
     func revokeMcpGrant(_ grantId: String) async throws {
@@ -2522,19 +2531,15 @@ class ApiService: @unchecked Sendable {
     // --- data portability (portable archive ZIP) ---
 
     /// The complete, browsable, re-importable archive: structured data + raw files +
-    /// photos + an offline index.html viewer. The optional passphrase wraps the archive
-    /// in an Argon2id + AES-256-GCM container — a header, not a query (a secret must not
-    /// be logged with the request line).
+    /// photos + an offline index.html viewer. A passphrase is not sent: `protectArchive`
+    /// makes the protected file on this phone.
     ///
     /// Both downloads wait `longRequestDeadline` for bytes: the server builds the whole ZIP
     /// before it sends the first one, so the session's 10 s inactivity timer gave up on any
     /// sizeable unit, and each such attempt still counted against the export budget.
-    func downloadArchive(_ familyId: String, passphrase: String? = nil, stepUpToken:String?=nil, memberIds:[String]=[]) async throws -> Data {
-        var headers: [String: String] = [:]
-        if let passphrase { headers["X-Archive-Passphrase"] = archivePassphraseHeader(passphrase) }
-        headers.merge(stepUpHeaders(stepUpToken)){_,new in new}
-        return try await requestData("GET", "families/\(p(familyId))/archive", query:memberIds.map{("member_id",Optional($0))}, headers: headers,
-                                     timeout: OfflinePolicy.longRequestDeadline)
+    func downloadArchive(_ familyId: String, stepUpToken:String?=nil, memberIds:[String]=[]) async throws -> Data {
+        try await requestData("GET", "families/\(p(familyId))/archive", query:memberIds.map{("member_id",Optional($0))}, headers: stepUpHeaders(stepUpToken),
+                              timeout: OfflinePolicy.longRequestDeadline)
     }
 
     /// The still-ENCRYPTED, restorable backup ZIP (dossiermd.backup.v2) — restore needs the
@@ -2562,13 +2567,11 @@ class ApiService: @unchecked Sendable {
     /// the 10 s inactivity timer — a timeout here fails an import the server then completes, and
     /// the retry's 409 "Import anyway" makes a second copy. TWIN: android Network.kt
     /// `LongDownloadTimeoutInterceptor` (its `archiveImport` match).
-    func importArchive(_ familyId: String, _ file: MultipartPart, passphrase: String? = nil, force: Bool = false) async throws -> ArchiveImportResult {
-        var headers: [String: String] = [:]
-        if let passphrase { headers["X-Archive-Passphrase"] = archivePassphraseHeader(passphrase) }
-        return try await multipartRequest("POST", "families/\(p(familyId))/archive/import",
-                                          fields: [], parts: [file],
-                                          query: [("force", force ? "true" : nil)], headers: headers,
-                                          timeout: OfflinePolicy.longRequestDeadline)
+    func importArchive(_ familyId: String, _ file: MultipartPart, force: Bool = false) async throws -> ArchiveImportResult {
+        try await multipartRequest("POST", "families/\(p(familyId))/archive/import",
+                                   fields: [], parts: [file],
+                                   query: [("force", force ? "true" : nil)],
+                                   timeout: OfflinePolicy.longRequestDeadline)
     }
 
     // --- async (worker-offloaded) exports — no request timeout / OOM for big families ---

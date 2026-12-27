@@ -878,14 +878,14 @@ describe("claimSelf / archive import (duplicate + force)", () => {
     fetchMock.mockResolvedValueOnce(
       resp(409, { detail: "archive_already_imported: first imported 2026-07-01" }),
     );
-    await expect(api.importArchive("fam1", new File(["x"], "a.zip"))).rejects.toMatchObject({
+    await expect(api.importArchive("fam1", new Blob(["x"]), "a.zip")).rejects.toMatchObject({
       status: 409,
       message: expect.stringContaining("archive_already_imported"),
     });
     fetchMock.mockResolvedValueOnce(
       resp(200, { counts: { records: 1 }, created_member_ids: [], suggested_self_member_id: null }),
     );
-    await api.importArchive("fam1", new File(["x"], "a.zip"), undefined, true);
+    await api.importArchive("fam1", new Blob(["x"]), "a.zip", true);
     expect(lastCall()[0]).toContain("force=true");
   });
 });
@@ -1665,16 +1665,15 @@ describe("bulk proof header isolation", () => {
     expect(sessionIdentity()).toBe(before);
     expect(fetchMock.mock.calls[0][0]).toBe(`${BASE}/auth/step-up`);
   });
-  it("carries receipts only on protected headers, with independent passphrase and CSV filters", async () => {
+  it("carries receipts only on protected headers, with independent CSV filters", async () => {
     fetchMock.mockImplementation(async()=>({...resp(200,{}),blob:async()=>new Blob(["file"])}));
     const token="receipt-sentinel";
-    await api.downloadArchive("family","archive-pass",{stepUpToken:token});
+    await api.downloadArchive("family",{stepUpToken:token});
     await api.downloadBackup("family",{stepUpToken:token});
     await api.requestExport("family","archive",{stepUpToken:token});
     await api.downloadExportJob("family","job",{stepUpToken:token});
     await api.exportMeasurementsCsv("family",{metric_type:"other",custom_metric:"mood",source:"manual"},{stepUpToken:token});
     for(const [url,init] of fetchMock.mock.calls){expect(String(url)).not.toContain(token);expect(String(init.body)).not.toContain(token);expect(new Headers(init.headers).get("X-Step-Up-Token")).toBe(token);}
-    expect(new Headers(fetchMock.mock.calls[0][1].headers).get("X-Archive-Passphrase")).toBe("archive-pass");
     expect(String(fetchMock.mock.calls[4][0])).toContain("custom_metric=mood");
     fetchMock.mockClear();await api.listExports("family");expect(new Headers(fetchMock.mock.calls[0][1].headers).has("X-Step-Up-Token")).toBe(false);
   });
@@ -2589,6 +2588,22 @@ describe("TNO minimal X-Vault-Grant retry and voice journal sealing", () => {
     expect(firstFlags).toBe(0x00);
     expect(retryFlags & 0x01).toBe(0);
     expect(retryFlags & 0x02).toBe(0x02);
+  });
+
+  it.each([
+    ["an API key", "/me/api-tokens", () => api.createApiToken({ name: "Home Assistant", current_password: "", family_id: familyId, expires_in: "90d", read_only: true })],
+    ["an AI assistant connection", "/me/mcp/tokens", () => api.createMcpToken({ family_id: familyId, name: "Claude Desktop", scope: "read", expires_in: "90d" })],
+    ["an approved AI assistant", "/me/mcp/authorize/handle-1", () => api.decideMcpAuthorization("handle-1", { family_id: familyId, scope: "read", approve: true })],
+  ])("sends %s the keys of the family its body names, and the seed when asked", async (_what, path, send) => {
+    const { epoch, epochKp } = await setupUnlockedFamily();
+    fetchMock
+      .mockResolvedValueOnce(resp(428, { detail: { code: "vault_pending_batches", family_id: familyId } }))
+      .mockResolvedValueOnce(resp(200, {}));
+    await send();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const flags = await Promise.all(fetchMock.mock.calls.map(([, init]) =>
+      extractGrantFlags(init as RequestInit, epoch, epochKp, "POST", path)));
+    expect(flags).toEqual([0x00, 0x02]);
   });
 
   it("enforces family scoping on 428 vault_private_key_required with mismatched detail.family_id (no retry)", async () => {

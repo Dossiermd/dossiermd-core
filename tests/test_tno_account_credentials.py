@@ -156,7 +156,7 @@ async def test_a_wrong_password_on_a_form_still_makes_the_next_one_wait(client, 
         proof = await reauth_proof(client, account, password="Wrong-Every-Single-Time-3!")
         refused = await client.post(
             "/me/api-tokens",
-            headers=headers,
+            headers={**headers, **vault_grant(account, "POST", "/me/api-tokens")},
             json={"name": "Guess", "current_password": "", **proof},
         )
         assert refused.status_code == 400, refused.text
@@ -342,7 +342,11 @@ async def test_a_sensitive_form_passes_with_the_proof_and_not_with_a_password(
     body = {"name": "automation", "scopes": ["read"], "current_password": PASSWORD}
 
     # The password itself can never pass (there is no hash): a clear code, and no charge.
-    refused = await client.post("/me/api-tokens", headers=headers, json=body)
+    refused = await client.post(
+        "/me/api-tokens",
+        headers={**headers, **vault_grant(account, "POST", "/me/api-tokens")},
+        json=body,
+    )
     assert refused.status_code == 400, refused.text
     assert refused.json()["detail"]["code"] == "opaque_proof_required"
     assert _failures(memory_auth_policy, email) == 0
@@ -358,7 +362,9 @@ async def test_a_sensitive_form_passes_with_the_proof_and_not_with_a_password(
     assert _failures(memory_auth_policy, email) == 0  # ...and a valid proof clears it
 
     replay = await client.post(
-        "/me/api-tokens", headers=headers, json={**body, "current_password": "", **proof}
+        "/me/api-tokens",
+        headers={**headers, **vault_grant(account, "POST", "/me/api-tokens")},
+        json={**body, "current_password": "", **proof},
     )
     assert replay.status_code == 400  # one ceremony, one request
 
@@ -412,7 +418,7 @@ async def test_a_wrong_password_proof_is_refused_and_charged_once(client, memory
     proof = await reauth_proof(client, account, password="Not-The-Password-6!")
     refused = await client.post(
         "/me/api-tokens",
-        headers=bearer(account["tokens"]),
+        headers={**bearer(account["tokens"]), **vault_grant(account, "POST", "/me/api-tokens")},
         json={"name": "x", "scopes": ["read"], "current_password": "", **proof},
     )
     assert refused.status_code == 400
@@ -428,7 +434,7 @@ async def test_another_accounts_ceremony_proves_nothing(client):
     proof = await reauth_proof(client, bob)  # Bob's own, valid proof
     refused = await client.post(
         "/me/api-tokens",
-        headers=bearer(alice["tokens"]),
+        headers={**bearer(alice["tokens"]), **vault_grant(alice, "POST", "/me/api-tokens")},
         json={"name": "x", "scopes": ["read"], "current_password": "", **proof},
     )
     assert refused.status_code == 400
@@ -753,7 +759,7 @@ async def test_a_request_with_a_made_up_proof_adds_no_failure(client, memory_aut
         ),
         await client.post(
             "/me/api-tokens",
-            headers=headers,
+            headers={**headers, **vault_grant(account, "POST", "/me/api-tokens")},
             json={
                 "name": "Junk",
                 "current_password": "",

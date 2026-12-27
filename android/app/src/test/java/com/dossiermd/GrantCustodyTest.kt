@@ -1,6 +1,8 @@
 package com.dossiermd
 
+import com.dossiermd.data.ApiTokenCreate
 import com.dossiermd.data.JournalEntryOut
+import com.dossiermd.data.McpTokenCreate
 import com.dossiermd.data.MeasurementBatch
 import com.dossiermd.data.MeasurementCreate
 import com.dossiermd.data.Network
@@ -322,6 +324,70 @@ class GrantCustodyTest {
             assertEquals(428, mismatchResp.code)
             mismatchResp.close()
             assertEquals(1, requests.count { it.path == "/families/$famA/mismatch-private" })
+        } finally {
+            runBlocking { tokens.clear() }
+            clients.api.dispatcher.cancelAll()
+            clients.refresh.dispatcher.cancelAll()
+            server.shutdown()
+        }
+    }
+
+    /** Neither path names a family, so the keys are those of the family the body names. */
+    @Test
+    fun aNewApiKeyAndAssistantConnectionCarryTheKeysOfTheFamilyTheirBodyNames() {
+        val fam = "11111111-2222-4333-8444-555555555571"
+        val bearer = "access-mint"
+        val nowSec = System.currentTimeMillis() / 1000L
+        val issuerSeed = ByteArray(32) { (it + 91).toByte() }
+        val issuerPub = TnoCrypto.ed25519PublicKeyFromSeed(issuerSeed)
+        val epochKp = TnoCrypto.xwingKeygenDerand(ByteArray(32) { (it + 101).toByte() })
+        val ep = signEpoch(issuerSeed, epochKp.publicKey, "epwp800000000004", nowSec - 60L, nowSec + 3600L)
+        val pvSeed = ByteArray(32) { 0x3e }
+        val bundles = listOf(
+            TnoCrypto.VaultKeyBundle(fam, 1, ByteArray(32) { 0x1c }, ByteArray(32) { 0x2d }, pvSeed, ByteArray(32) { 0x4f }),
+            TnoCrypto.VaultKeyBundle("11111111-2222-4333-8444-555555555572", 1, ByteArray(32) { 0x55 }, ByteArray(32) { 0x66 }),
+        )
+        val grantRow = """{"id":"g","family_id":"$fam","family_name":"F","name":"n","scope":"read","kind":"connector","created_at":"2026-01-01T00:00:00Z"}"""
+        val answers = mapOf(
+            "/me/api-tokens" to """{"id":"t","name":"n","family_id":"$fam","scopes":[],"read_only":true,"last_four":"abcd","created_at":"2026-01-01T00:00:00Z"}""",
+            "/me/mcp/tokens" to """{"grant":$grantRow,"token":"dmc_x"}""",
+        )
+        val requests = CopyOnWriteArrayList<RecordedRequest>()
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requests.add(request)
+                val answer = MockResponse().setHeader("Content-Type", "application/json")
+                return if (requests.count { it.path == request.path } == 1) {
+                    answer.setResponseCode(428)
+                        .setBody("""{"detail":{"code":"vault_pending_batches","family_id":"$fam"}}""")
+                } else {
+                    answer.setResponseCode(201).setBody(answers.getValue(request.path.orEmpty()))
+                }
+            }
+        }
+        server.start()
+        val baseUrl = server.url("/").toString()
+        val tokens = TokenStore(app, apiBase = { baseUrl })
+        val clients = Network.build(tokens, baseUrl)
+        try {
+            runBlocking { tokens.save(TokenPair(bearer, "refresh-mint")) }
+            VaultCustody.confirmServerKeyPin(baseUrl, TnoCrypto.b64uEncode(issuerPub), null, app)
+            VaultCustody.storeBundles(incoming = bundles, epoch = ep, context = app)
+
+            runBlocking {
+                clients.service.createApiToken(ApiTokenCreate("n", "", fam))
+                clients.service.createMcpToken(McpTokenCreate(fam, "n"))
+            }
+
+            for (path in answers.keys) {
+                val sent = requests.filter { it.path == path }.map {
+                    openVaultGrant(requireNotNull(it.getHeader("X-Vault-Grant")), epochKp, bearer, "POST", path)
+                }
+                assertEquals(path, listOf(0x00, 0x02), sent.map { it.flags })
+                assertArrayEquals(ByteArray(32) { 0x1c }, sent[1].dkStandard)
+                assertArrayEquals(pvSeed, sent[1].privVaultSeed)
+            }
         } finally {
             runBlocking { tokens.clear() }
             clients.api.dispatcher.cancelAll()

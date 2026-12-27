@@ -1,6 +1,5 @@
 import { measurementRequestBounds } from "@/lib/timeRange";
 import { effectiveTimeZone, formatDateTime, setUserMeasurementPrefs } from "@/lib/utils";
-import { archivePassphraseHeader } from "@/lib/archivePassphrase";
 import { browserSession, BROWSER_BOUNDARY_EVENT } from "./browserSession";
 import { ASSESSMENT_DRAFT_PREFIX } from "./assessmentDraft";
 import { browserCredentials, BrowserSessionError, PASSWORD_NOT_CHANGED, type BrowserOwner, type SigninReservation } from "@dossiermd/shared/browserSession";
@@ -755,7 +754,8 @@ interface RequestOptions {
   _grantIncludePrivate?: boolean;
   /** Internal grant flag: attach the ingest seed (`flags & 0x02`); set only by the server's 428. */
   _grantIncludeBlindSeeds?: boolean;
-  /** Optional explicit family UUID override for sealing `X-Vault-Grant` on non-`/families/` routes. */
+  /** The family whose keys the request needs, where its path names none: a new API key or AI
+   *  assistant connection wraps them. TWIN: Android `NamesFamily` ↔ iOS `keysOf`. */
   familyIdOverride?: string;
 }
 
@@ -1987,7 +1987,7 @@ export const api = {
   listApiTokens: () => request<Schemas["ApiTokenOut"][]>("/me/api-tokens"),
   // The response's `token` field is present ONLY here — shown once, never again.
   createApiToken: (body: Schemas["ApiTokenCreate"]) =>
-    requestWithin<Schemas["ApiTokenOut"]>("/me/api-tokens", { method: "POST", body }, FORM_WRITE_TIMEOUT_MS),
+    requestWithin<Schemas["ApiTokenOut"]>("/me/api-tokens", { method: "POST", body, familyIdOverride: body.family_id ?? undefined }, FORM_WRITE_TIMEOUT_MS),
   revokeApiToken: (id: string) => request<void>(`/me/api-tokens/${seg(id)}`, { method: "DELETE" }),
   apiTokenUsage: (id: string, days = 30) =>
     request<Schemas["ApiUsageOut"]>(`/me/api-tokens/${seg(id)}/usage?days=${days}`),
@@ -1996,14 +1996,14 @@ export const api = {
   mcpOverview: () => request<Schemas["McpOverviewOut"]>("/me/mcp"),
   // An outward share: callers wrap it in withSharingAuth. The raw `token` is returned only here.
   createMcpToken: (body: Schemas["McpTokenCreate"], opts?: CreateOptions) =>
-    requestWithin<Schemas["McpTokenCreatedOut"]>("/me/mcp/tokens", { method: "POST", body, headers: idempotencyHeader(opts) }, FORM_WRITE_TIMEOUT_MS),
+    requestWithin<Schemas["McpTokenCreatedOut"]>("/me/mcp/tokens", { method: "POST", body, headers: idempotencyHeader(opts), familyIdOverride: body.family_id }, FORM_WRITE_TIMEOUT_MS),
   revokeMcpGrant: (id: string) =>
     requestWithin<void>(`/me/mcp/grants/${seg(id)}`, { method: "DELETE" }, FORM_WRITE_TIMEOUT_MS),
   mcpAuthorizeRequest: (handle: string) =>
     request<Schemas["McpAuthorizeRequestOut"]>(`/me/mcp/authorize/${seg(handle)}`),
   // Approving is an outward share (withSharingAuth); the request handle is single use.
   decideMcpAuthorization: (handle: string, body: Schemas["McpAuthorizeDecision"], opts?: CreateOptions) =>
-    requestWithin<Schemas["McpAuthorizeRedirectOut"]>(`/me/mcp/authorize/${seg(handle)}`, { method: "POST", body, headers: idempotencyHeader(opts) }, FORM_WRITE_TIMEOUT_MS),
+    requestWithin<Schemas["McpAuthorizeRedirectOut"]>(`/me/mcp/authorize/${seg(handle)}`, { method: "POST", body, headers: idempotencyHeader(opts), familyIdOverride: body.family_id }, FORM_WRITE_TIMEOUT_MS),
   // Denying shares nothing, so it needs no sharing proof (the server checks it on approve only).
   denyMcpAuthorization: (handle: string, familyId: string) =>
     requestWithin<Schemas["McpAuthorizeRedirectOut"]>(`/me/mcp/authorize/${seg(handle)}`, { method: "POST", body: { family_id: familyId, scope: "read", approve: false } }, FORM_WRITE_TIMEOUT_MS),
@@ -4041,14 +4041,11 @@ export const api = {
   // --- data portability ---
   downloadArchive: async (
     familyId: string,
-    passphrase?: string,
     options?: { stepUpToken?: string; memberIds?: readonly string[] },
   ): Promise<{ blob: Blob; filename: string }> => {
-    // Passphrase rides a header, never the URL query — a self-custody secret must not be
-    // co-logged with the request line by a reverse proxy / access log.
     const res = await request<Response>(`/families/${seg(familyId)}/archive${options?.memberIds?.length ? `?${new URLSearchParams(options.memberIds.map(id => ["member_id", id]))}` : ""}`, {
       raw: true,
-      headers: { ...(passphrase ? { "X-Archive-Passphrase": archivePassphraseHeader(passphrase) } : {}), ...(options?.stepUpToken ? { "X-Step-Up-Token": options.stepUpToken } : {}) },
+      headers: options?.stepUpToken ? { "X-Step-Up-Token": options.stepUpToken } : undefined,
     });
     const disp = res.headers.get("content-disposition") ?? "";
     const match = /filename="?([^"]+)"?/.exec(disp);
@@ -4112,30 +4109,18 @@ export const api = {
     ),
   recoveryPhraseWrap: (familyId: string) =>
     request<Schemas["RecoveryWrapOut"]>(`/units/${seg(familyId)}/recovery-phrase/wrap`),
-  importArchive: (familyId: string, file: File, passphrase?: string, force = false) => {
+  /** `file` comes from `archiveForImport`: a plain ZIP without the words of sealed journals. */
+  importArchive: (familyId: string, file: Blob, filename: string, force = false) => {
     const fd = new FormData();
-    fd.append("file", file);
+    fd.append("file", file, filename);
     return request<Schemas["ArchiveImportResult"]>(
       `/families/${seg(familyId)}/archive/import${force ? "?force=true" : ""}`,
-      {
-        method: "POST",
-        body: fd,
-        headers: passphrase ? { "X-Archive-Passphrase": archivePassphraseHeader(passphrase) } : undefined,
-      },
+      { method: "POST", body: fd },
     );
   },
   // --- Async export/backup/import (worker-offloaded — for large families) ---
   requestExport: (familyId: string, kind: "archive" | "backup", options?: { stepUpToken?: string }) =>
     request<ExportJob>(`/families/${seg(familyId)}/exports`, { method: "POST", retry: false, body: { kind }, headers: options?.stepUpToken ? {"X-Step-Up-Token": options.stepUpToken} : undefined }),
-  requestImport: (familyId: string, file: File, passphrase?: string) => {
-    const fd = new FormData();
-    fd.append("file", file);
-    return request<ExportJob>(`/families/${seg(familyId)}/exports/import`, {
-      method: "POST",
-      body: fd,
-      headers: passphrase ? { "X-Archive-Passphrase": archivePassphraseHeader(passphrase) } : undefined,
-    });
-  },
   listExports: (familyId: string) => request<ExportJob[]>(`/families/${seg(familyId)}/exports`),
   deleteExport: (familyId: string, jobId: string) =>
     request<void>(`/families/${seg(familyId)}/exports/${seg(jobId)}`, { method: "DELETE" }),

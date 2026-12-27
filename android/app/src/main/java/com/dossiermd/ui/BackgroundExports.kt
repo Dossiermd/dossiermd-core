@@ -36,7 +36,9 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.ExportJobOut
 import com.dossiermd.data.ExportRequest
+import com.dossiermd.data.addJournalWords
 import com.dossiermd.data.isMetered
+import com.dossiermd.data.journalWordsNote
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.data.shouldConfirmLargeTransfer
 import com.dossiermd.ui.design.SectionReadError
@@ -113,6 +115,7 @@ internal fun prepareExportFailure(kind: String, e: Throwable): String {
 fun BackgroundExports(
     repo: DossierMDRepository,
     familyId: String,
+    userId: String,
     editable: Boolean,
     onClaimed: () -> Unit,
     recentAuth: RecentAuthState? = null,
@@ -203,10 +206,14 @@ fun BackgroundExports(
             try {
                 auth.run(RecentAuthAction.Job(familyId, job.id), trigger) { token, captured, valid ->
                     val action = captured as RecentAuthAction.Job
-                    val file = downloadZip(context, job.id, GeneratedFileFormat.ZIP, repo.tokens, valid) {
+                    var note: String? = null
+                    val finish = { download: java.io.File ->
+                        if (job.kind == "archive") note = journalWordsNote(addJournalWords(download, action.familyId, userId, repo.zeroKnowledgeAccount()))
+                    }
+                    val file = downloadZip(context, job.id, GeneratedFileFormat.ZIP, repo.tokens, valid, finish) {
                         repo.api.downloadExportJob(action.familyId, action.jobId, token)
                     }
-                    onReady(ReadyExport(file, GeneratedFileFormat.ZIP, "Your ${job.kind} is ready — choose where to save or share it."))
+                    onReady(ReadyExport(file, GeneratedFileFormat.ZIP, listOfNotNull("Your ${job.kind} is ready — choose where to save or share it.", note).joinToString(" ")))
                 }
             } catch (e: RecentAuthCancelled) { writeError = null }
             catch (e: CancellationException) { throw e }
