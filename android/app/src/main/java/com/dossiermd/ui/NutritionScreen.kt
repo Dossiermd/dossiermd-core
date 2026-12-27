@@ -2227,6 +2227,12 @@ private fun dayTotal(rows: List<MeasurementOut>, amount: (MeasurementOut) -> Dou
 /** One day's water in the ml custom scale; absent/incompatible days stay unavailable. TWIN: web nutrition.ts ↔ iOS. */
 internal fun hydrationDailyMl(rows: List<MeasurementOut>): Double? = dayTotal(rows, ::hydrationMl)
 
+/** Whether today's water is still to come rather than zero, for a today with no [water] row: before
+ *  [now]'s noon, when the newest is the phone's own total, which it sends from noon
+ *  (`dayTotalStamp`). TWIN: iOS `phoneWaterAwaited`. */
+internal fun phoneWaterAwaited(water: List<MeasurementOut>, now: java.time.LocalTime): Boolean =
+    now.hour < 12 && water.maxByOrNull { it.measured_at }?.let { it.source == "health_app" && it.source_app == null } == true
+
 /** One day's kcal burned. TWIN: web nutrition.ts ↔ iOS. */
 internal fun expendedDailyKcal(rows: List<MeasurementOut>): Double? = dayTotal(rows, ::expendedEnergyKcal)
 

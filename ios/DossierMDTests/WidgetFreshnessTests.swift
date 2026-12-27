@@ -23,6 +23,19 @@ final class WidgetFreshnessTests: XCTestCase {
         XCTAssertEqual(WidgetRefresh.waterSnap([excluded], window: window, targetMl: 2000, imperial: false).display, "Unavailable")
     }
 
+    /// The phone sends today's water from noon: until then the widget has no figure, not zero.
+    func testWidgetWaterShowsADashUntilThePhonesTotalForTodayArrives() throws {
+        let window = measurementFetchBounds(TimeRangeSel(preset: "custom", start: "2026-10-16", end: "2026-10-16"), zone: utc)
+        func display(_ source: String, at hour: Int) throws -> String {
+            let row = try JSONDecoder().decode(MeasurementOut.self, from: Data(#"{"id":"w","member_id":"mem-1","metric_type":"other","custom_metric":"hydration","unit":"ml","value":250,"canonical_status":"custom","canonical_version":1,"measured_at":"2026-10-15T12:00:00Z","source":"\#(source)"}"#.utf8))
+            let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-16T\(hour):00:00Z"))
+            return WidgetRefresh.waterSnap([row], window: window, targetMl: 2000, imperial: false, now: now).display
+        }
+        XCTAssertEqual(try display("health_app", at: 11), "—")
+        XCTAssertEqual(try display("health_app", at: 12), formatWater(0, false))
+        XCTAssertEqual(try display("manual", at: 11), formatWater(0, false))
+    }
+
     private let utc = TimeZone(identifier: "UTC")!
 
     private func ms(_ iso: String) -> Int64 {

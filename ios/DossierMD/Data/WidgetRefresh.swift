@@ -439,7 +439,7 @@ enum WidgetRefresh {
 
     /// Today's hydration total against [targetMl], in the family's own units. Shared by the full and
     /// fast paths so the two can't disagree about it.
-    static func waterSnap(_ readings: [MeasurementOut], window: MeasurementWindow, targetMl: Int, imperial: Bool) -> WaterSnap {
+    static func waterSnap(_ readings: [MeasurementOut], window: MeasurementWindow, targetMl: Int, imperial: Bool, now: Date = Date()) -> WaterSnap {
         let loggedMl = hydrationDailyMl(readings
             .filter {
                 $0.metric_type == "other"
@@ -448,11 +448,15 @@ enum WidgetRefresh {
             }) ?? 0
         let originals=readings.filter { isHydration($0) && measurementContains($0.measured_at, window) }
         let unavailable = !originals.isEmpty && originals.allSatisfy { hydrationMl($0) == nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: window.tz) ?? .current
+        let awaited = originals.isEmpty
+            && phoneWaterAwaited(readings.filter(isHydration), hour: calendar.component(.hour, from: now))
         let quick = waterQuickAdds(imperial).first ?? ("+200 ml", 200)
         return WaterSnap(
             loggedMl: Int(loggedMl.rounded()),
             targetMl: targetMl,
-            display: unavailable ? WATER_UNAVAILABLE : formatWater(loggedMl, imperial),
+            display: unavailable ? WATER_UNAVAILABLE : awaited ? "—" : formatWater(loggedMl, imperial),
             unit: targetMl > 0 ? formatWater(Double(targetMl), imperial) : "",
             quickAddMl: Int(quick.1.rounded()),
             quickAddLabel: quick.0

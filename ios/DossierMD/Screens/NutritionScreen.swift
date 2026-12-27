@@ -1665,6 +1665,14 @@ private func dayTotal(_ rows: [MeasurementOut], _ amount: (MeasurementOut) -> Do
 /// One day's water in the ml custom scale; absent/incompatible days stay unavailable. TWIN: web nutrition.ts ↔ Android.
 func hydrationDailyMl(_ rows: [MeasurementOut]) -> Double? { dayTotal(rows, hydrationMl) }
 
+/// Whether today's water is still to come rather than zero, for a today with no `water` row: before
+/// noon (`hour`), when the newest is the phone's own total, which it sends from noon
+/// (`dayTotalStamp`). TWIN: Android `phoneWaterAwaited`.
+func phoneWaterAwaited(_ water: [MeasurementOut], hour: Int) -> Bool {
+    guard hour < 12, let newest = water.max(by: { $0.measured_at < $1.measured_at }) else { return false }
+    return newest.source == "health_app" && newest.source_app == nil
+}
+
 /// One day's kcal burned. TWIN: web nutrition.ts ↔ Android.
 func expendedDailyKcal(_ rows: [MeasurementOut]) -> Double? { dayTotal(rows, expendedEnergyKcal) }
 

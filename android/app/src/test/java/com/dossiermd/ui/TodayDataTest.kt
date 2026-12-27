@@ -136,10 +136,13 @@ class TodayDataTest {
     @Test fun waterTileShowsADashUntilThePhonesTotalForTodayArrives() {
         val yesterday = hydration("2026-09-28T12:00:00Z", 1.5)
         val day = LocalDate.of(2026, 9, 29)
-        fun value(vararg rows: MeasurementOut) = waterTile(rows.toList(), null, day, ZoneId.of("UTC"), "mem-1")!!.value
-        assertEquals("—", value(yesterday.copy(source = "health_app", source_app = null)))
-        assertEquals(fmtLitres(0.0), value(yesterday.copy(source = "manual")))
-        assertEquals(fmtLitres(0.3), value(yesterday.copy(source = "health_app", source_app = null), hydration("2026-09-29T12:00:00Z", 0.3)))
+        fun value(hour: Int, vararg rows: MeasurementOut) =
+            waterTile(rows.toList(), null, day, ZoneId.of("UTC"), "mem-1", java.time.LocalTime.of(hour, 0))!!.value
+        val fromPhone = yesterday.copy(source = "health_app", source_app = null)
+        assertEquals("—", value(11, fromPhone))
+        assertEquals("a day without water is zero once noon has passed", fmtLitres(0.0), value(12, fromPhone))
+        assertEquals(fmtLitres(0.0), value(11, yesterday.copy(source = "manual")))
+        assertEquals(fmtLitres(0.3), value(11, fromPhone, hydration("2026-09-29T08:00:00Z", 0.3)))
     }
 
     private fun fmtLitres(value: Double) = String.format(java.util.Locale.getDefault(), "%.1f", value)
