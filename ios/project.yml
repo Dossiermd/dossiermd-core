@@ -112,6 +112,8 @@ targets:
       - path: DossierMDTests
       - path: ../tests/fixtures/measurement_summary_contract_v1.json
         buildPhase: resources
+      - path: ../tests/fixtures/agp_profile_v1.json
+        buildPhase: resources
       - path: ../tests/fixtures/measurement_summary_policy_v1.json
         buildPhase: resources
       - path: ../tests/fixtures/measurement_summary_snapshot_v1.json
@@ -204,6 +206,8 @@ targets:
         buildPhase: resources
       - path: ../tests/fixtures/connection_scope_v1.json
         buildPhase: resources
+      - path: ../tests/fixtures/emergency_card_vectors.json
+        buildPhase: resources
       - path: ../tests/fixtures/family_departure_v1.json
         buildPhase: resources
       - path: ../tests/fixtures/dicom_jpeg_v1.json
@@ -211,6 +215,8 @@ targets:
       - path: ../tests/fixtures/immunization_schedule_v1.json
         buildPhase: resources
       - path: ../tests/fixtures/family_key_change_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/private_omitted_v1.json
         buildPhase: resources
     # The widget chart maths + snapshot schema (DossierMDWidgetsShared) are pure, so they are
     # testable without a device. The app target compiles them, so the tests reach them through

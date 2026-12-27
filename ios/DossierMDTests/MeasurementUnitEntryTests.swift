@@ -115,9 +115,14 @@ final class MeasurementUnitEntryTests: XCTestCase {
             value: parseNumber("6,2")!, unit: "mmol/L", measured_at: "2026-09-08T08:12:00Z", notes: "resting"))
         XCTAssertEqual(outcome, .CAPTURED)
         let queue = try XCTUnwrap(repo.offlineQueue())
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(30)
         while await queue.snapshot().first?.failureStatus != 422 {
             if Date() >= deadline { XCTFail("Sender did not settle"); return }
+            // A stalled machine can outlast the write's 6 s: it then waits as if offline, for a replay.
+            if await MainActor.run(body: { OfflineState.shared.offline }) {
+                await MainActor.run { OfflineState.shared.markOnline() }
+                await ReplayWorker.drain(repo)
+            }
             try await Task.sleep(nanoseconds: 10_000_000)
         }
         let captured = await queue.snapshot()

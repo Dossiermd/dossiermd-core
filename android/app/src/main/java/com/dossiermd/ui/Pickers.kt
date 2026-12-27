@@ -88,7 +88,11 @@ fun DateField(label: String, value: String, maxDate: String? = null, enabled: Bo
         DatePickerDialog(
             onDismissRequest = { show = false },
             confirmButton = {
-                TextButton(onClick = { onChange(millisToDate(state.selectedDateMillis)); show = false }) {
+                TextButton(
+                    // A typed date past the limit counts as no selection: OK would clear the field.
+                    enabled = maxDate == null || state.selectedDateMillis != null,
+                    onClick = { onChange(millisToDate(state.selectedDateMillis)); show = false },
+                ) {
                     Text("OK")
                 }
             },

@@ -870,6 +870,7 @@ internal fun HubGlucosePanel(ctx: HubTileContext) {
     ) { points ->
         GlucoseAnalyticsCard(
             points.sortedBy { it.measured_at },
+            accountGlucoseUnit(ctx.session.me),
             controlledWindow = TimeRangeSel("custom", start.toString(), winEnd.toString()),
             windowNote = "Individual readings since ${fmtDate(start.toString())} — time in range needs every " +
                 "reading, so it looks back at most $RAW_TIR_DAYS days.",
@@ -1024,6 +1025,7 @@ internal fun HubDocumentsBody(ctx: HubTileContext) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
+    PrivateOmittedLine(listOf("documents"), ctx.memberId)
 }
 
 /** Screening tile: the Screening screen's coverage engine, scoped to this tile's keys. */
@@ -1056,6 +1058,7 @@ internal fun HubScreeningBody(ctx: HubTileContext, keys: List<String>) {
             else MutedText("Recommended checks for this condition — your local programme may differ.")
         }
     }
+    PrivateOmittedLine(listOf("events"), ctx.memberId)
     defs.forEach { def -> androidx.compose.runtime.key(ctx.familyId, ctx.memberId, def.key) {
         val write = rememberCreateFormWrite(ctx.repo, ctx.familyId, listOf(ctx.memberId, def.key))
         if (scheduling?.key == def.key || write.snapshot != null) ScheduleScreeningDialog(def, open = scheduling?.key == def.key, onDismiss = { if (!write.busy && scheduling?.key == def.key) scheduling = null }, busy = write.busy, error = write.error, write = write) { date ->
@@ -1102,5 +1105,6 @@ internal fun HubMedicationsBody(ctx: HubTileContext, ids: List<String>) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
+    PrivateOmittedLine(listOf("supplements"), ctx.memberId)
     TextButton(onClick = { ctx.nav.onOpenMedications(ctx.memberId) }) { Text("Open medications") }
 }

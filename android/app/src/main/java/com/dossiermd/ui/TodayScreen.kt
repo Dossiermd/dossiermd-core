@@ -376,15 +376,18 @@ private fun TodayScreenContent(
         val files = whenOn("documents", documents?.getOrNull())
         val medicines = whenOn("medications", medications?.getOrNull())
         val labs = whenOn("labs", labPanels?.getOrNull())
+        // A private entry this phone can't open is left out of the answer, but the account holds it.
+        val held = { resource: String -> PrivateOmitted.has(listOf(resource), null) }
         if (!offline) {
-            OpenWelcomeSetupWhenNew(session, listOf(records?.getOrNull(), readings, files, medicines, labs), roster)
+            OpenWelcomeSetupWhenNew(session, listOf(records?.getOrNull(), readings, files, medicines, labs), roster,
+                holdsPrivate = listOf("records", "documents", "supplements", "lab-panels").any(held))
             // A step counts as open until the server has said otherwise, so the card waits for every answer.
             if (firstStepsWanted(session) && readings != null && files != null && medicines != null && labs != null && roster != null) {
                 val done = buildSet {
-                    if (medicines.isNotEmpty()) add("medication")
-                    if (labs.isNotEmpty()) add("lab")
+                    if (medicines.isNotEmpty() || held("supplements")) add("medication")
+                    if (labs.isNotEmpty() || held("lab-panels")) add("lab")
                     if (roster.size > 1) add("person")
-                    if (files.isNotEmpty()) add("document")
+                    if (files.isNotEmpty() || held("documents")) add("document")
                     if (readings.isNotEmpty()) add("reading")
                     if (readings.any { it.source_id != null && !isUserEntered(it.source) }) add("device")
                 }

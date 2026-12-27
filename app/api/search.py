@@ -36,6 +36,7 @@ from app.models.nutrition import MealPreset
 from app.models.supplement import Supplement
 from app.schemas import SearchHit, SearchResults
 from app.security.boundary import open_family_cipher
+from app.security.envelope import PRIVATE_UNREADABLE
 from app.security.locks import acquire_family_crypto_read_lock
 from app.security.tno_metadata import hydrate_member_display_names
 from app.services.members import family_names
@@ -153,7 +154,10 @@ async def _own_private_regimen_hits(
                     # Old/imported custom kinds are valid storage, not a search discriminator.
                     if row.kind not in {"medication", "supplement"}:
                         continue
-                    payload = decrypt_payload(cipher, row)
+                    try:
+                        payload = decrypt_payload(cipher, row)
+                    except PRIVATE_UNREADABLE:
+                        continue
                     title = str(
                         payload.get("name")
                         or ("Medication" if row.kind == "medication" else "Supplement")

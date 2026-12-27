@@ -1291,6 +1291,12 @@ sealed class ConversionResult {
 }
 private fun measurementUnitKey(raw: String): String = raw.trim().lowercase(java.util.Locale.ROOT).replace(Regex("\\s+"), " ").replace(Regex("\\s*/\\s*"), "/")
 fun metricDefinition(metric: String, registry: Map<String, com.dossiermd.data.MetricUnitDefinitionOut> = MEASUREMENT_REGISTRY_V1) = registry[metric]
+/** True for a scale whose zero is arbitrary: temperature, and a custom series kept in °C or °F. A CV or a
+ * percentage change divides by the value, so the same readings would give another answer in the other unit.
+ * TWIN: web lib/units.ts ↔ iOS UI/Metrics.swift `isIntervalScale`. */
+fun isIntervalScale(metric: String, unit: String?): Boolean =
+    if (metric == "other") !unit.isNullOrBlank() && normaliseMeasurementUnit("temperature", unit) != null
+    else metricDefinition(metric)?.dimension == "temperature"
 fun normaliseMeasurementUnit(metric: String, raw: String?, registry: Map<String, com.dossiermd.data.MetricUnitDefinitionOut> = MEASUREMENT_REGISTRY_V1): String? {
     val d = metricDefinition(metric, registry) ?: return if (metric == "other") raw?.trim() ?: "" else null
     return if (raw.isNullOrBlank()) d.canonical_unit else d.aliases[measurementUnitKey(raw)]
@@ -1567,6 +1573,9 @@ fun measurementDisplayUnit(metric: String, system: String?, country: String?, te
  * global, so one session's preference cannot leak into another's screen). */
 fun accountDisplayUnit(metric: String, me: com.dossiermd.data.Me?): String? =
     measurementDisplayUnit(metric, me?.unit_system, me?.country, me?.temperature_unit)
+
+/** The unit an account's glucose card reads in. TWIN: iOS UI/Metrics.swift `accountGlucoseUnit`. */
+fun accountGlucoseUnit(me: com.dossiermd.data.Me?): String = accountDisplayUnit("blood_glucose", me) ?: GLUCOSE_DISPLAY_UNIT
 
 /** A fetched observation as the account sees it: a known metric in its display unit, a custom
  * series on its own scale. Null when it is excluded from calculations. */

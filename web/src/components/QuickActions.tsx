@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import { AddEventDialog } from "@/components/AddEventDialog";
 import { AddMeasurementDialog } from "@/components/AddMeasurementDialog";
 import { AddMemberDialog } from "@/components/AddMemberDialog";
@@ -28,6 +29,10 @@ export type QuickAction =
   | "cycle"
   | "intimacy";
 
+/** Actions about one person, which cannot start until the family's people have loaded. */
+const NEEDS_PERSON: QuickAction[] = ["measurement", "dose", "medication", "sleep", "cycle", "intimacy"];
+
+const PeopleLoadingContext = createContext(false);
 const QuickActionsContext = createContext<((action: QuickAction, returnFocusRef?: FocusRef) => boolean) | null>(null);
 const QuickActionHandoffContext = createContext<((path: string, target: FocusRef) => void) | undefined>(undefined);
 const QuickActionRouteContext = createContext<(DialogFocusOptions & { onReturnFocus: () => void }) | null>(null);
@@ -54,6 +59,12 @@ export function useQuickActions(): (action: QuickAction, returnFocusRef?: FocusR
   const ctx = useContext(QuickActionsContext);
   if (!ctx) throw new Error("useQuickActions must be used within QuickActionsProvider");
   return ctx;
+}
+
+/** Whether an action still waits for the family's people: show it as not ready, never as a dead choice. */
+export function useQuickActionLoading(): (action: QuickAction) => boolean {
+  const loading = useContext(PeopleLoadingContext);
+  return (action) => loading && NEEDS_PERSON.includes(action);
 }
 
 export function QuickActionsProvider({ children }: { children: ReactNode }) {
@@ -134,11 +145,20 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
     local.find((m) => m.id === activeMemberId) ?? local.find((m) => m.id === self?.id) ?? local[0];
 
   const subjectId = subject?.id;
+  const { isError: peopleFailed, refetch: readPeople } = members;
+  const peopleMissing = !!activeUnit && !members.data;
   // A cycle day follows the sleep rule (a person held in this unit) and, unlike intimacy, the
   // header's person: it is how another adult's day, intimacy included, gets logged.
   const cyclePersonId = sleepPerson?.id;
   const openAction = useCallback(
     (action: QuickAction, target?: FocusRef) => {
+      if (peopleMissing && NEEDS_PERSON.includes(action)) {
+        if (peopleFailed) {
+          toast.error("Couldn't load your people. Check your connection and try again.");
+          void readPeople();
+        }
+        return false;
+      }
       // Unavailable destinations cannot own a handoff: there would be no dialog to finish it.
       if (!activeUnit ||
         (["measurement", "dose", "intimacy", "medication"].includes(action) && !subjectId) ||
@@ -161,12 +181,13 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
       setActive(action);
       return true;
     },
-    [activeUnit, navigate, subjectId, cyclePersonId, sleepPerson, flag, handoff],
+    [activeUnit, navigate, subjectId, cyclePersonId, sleepPerson, flag, handoff, peopleMissing, peopleFailed, readPeople],
   );
 
   // Every quick action is a create flow, so a read-only viewer gets a no-op opener and
   // no mounted dialogs — the header QuickAdd and ⌘K action rows go quiet with it.
   return (
+    <PeopleLoadingContext.Provider value={peopleMissing && !peopleFailed}>
     <QuickActionsContext.Provider value={canEdit ? openAction : () => false}>
       <QuickActionHandoffContext.Provider value={canEdit ? handoff : undefined}>
       <QuickActionRouteContext.Provider value={routeFocus}>
@@ -238,5 +259,6 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
       </DialogFocusScope>
       </QuickActionHandoffContext.Provider>
     </QuickActionsContext.Provider>
+    </PeopleLoadingContext.Provider>
   );
 }

@@ -279,7 +279,7 @@ private fun MeScreenContent(
                 // "None recorded." about an allergy is the one empty state that can get someone
                 // hurt if it is really a failed read, so it is said only after a successful one.
                 ReadFactSection(allergyFact, "your allergies", onRetry = { readRefresh++ }) { allergyRecords ->
-                    if(allergyRecords.isEmpty()) MutedText("None recorded.")
+                    if(allergyRecords.isEmpty()) MutedText(noAllergiesText(meId))
                     allergyRecords.sortedByDescending { allergySeverityRank(it.details?.get("severity")) }.forEach { AllergyRow(it) }
                 }
             }

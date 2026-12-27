@@ -219,11 +219,13 @@ def resolve_measurement_policy(
     context: PolicyContext,
     *,
     custom_metric: str | None,
+    minor: bool = False,
 ) -> ResolvedMeasurementPolicy:
     # Known-series policy is canonical regardless of display preference.
     unit = canonical_unit(metric) if metric != MetricType.other else unit
-    general = _GENERAL.get(metric)
-    secondary = metric_normal_range2(metric)
+    # The general reference is an adult's, so nobody known to be under 18 is offered it.
+    general = None if minor else _GENERAL.get(metric)
+    secondary = None if minor else metric_normal_range2(metric)
     defaults = {
         "low": general[0] if general else None,
         "high": general[1] if general else None,

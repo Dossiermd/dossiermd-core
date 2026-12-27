@@ -46,7 +46,7 @@ function Probe() {
 function mount(route: string, unit: Unit = demoUnit, flags: Record<string, boolean> = { hub_builder: true }, seed?: (qc: QueryClient) => void) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } } });
   qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], flags);
-  qc.setQueryData(["records", "fam_demo"], demoRecords);
+  qc.setQueryData(["records", "fam_demo", "complete", "all"], demoRecords);
   qc.setQueryData(["members", "fam_demo"], demoMembers);
   qc.setQueryData(["hubs", "fam_demo", "list", "mem_self"], [
     { ...hub, id: "r:rec_condition:1", position: 1 },
@@ -102,6 +102,25 @@ describe("ConditionHubRedirect", () => {
   it("opens the record's first hub and keeps a reminder's ?do= intent", async () => {
     mount("/condition/rec_condition?do=checkin");
     expect((await screen.findByTestId("where")).textContent).toBe("/hubs/r%3Arec_condition%3A0?do=checkin");
+  });
+
+  it("finds a record past the server's first page, and reports a page that failed", async () => {
+    const rows = Array.from({ length: 2_500 }, (_, i) => ({ ...demoRecords[0], id: `rec_${i}` }));
+    rows[2_499].id = "rec_condition";
+    const read = vi.spyOn(api, "listRecords").mockImplementation(async (_family, params) =>
+      rows.slice(params?.offset ?? 0, (params?.offset ?? 0) + (params?.limit ?? 2_000)));
+    mount("/condition/rec_condition", demoUnit, {}, (qc) => { qc.removeQueries({ queryKey: ["records", "fam_demo"] }); });
+    expect((await screen.findByTestId("where")).textContent).toBe("/hubs/r%3Arec_condition%3A0");
+    expect(read).toHaveBeenCalledTimes(2);
+    cleanup();
+
+    read.mockImplementation(async (_family, params) => {
+      if (params?.offset) throw new ApiError(500, "unavailable");
+      return rows.slice(0, 2_000);
+    });
+    mount("/condition/rec_condition", demoUnit, {}, (qc) => { qc.removeQueries({ queryKey: ["records", "fam_demo"] }); });
+    expect(await screen.findByText("Couldn't load this condition's hubs.")).toBeTruthy();
+    expect(screen.queryByText("That record wasn't found.")).toBeNull();
   });
 
   it("says so when the record has no hub", async () => {

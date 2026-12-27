@@ -484,12 +484,16 @@ suspend fun refreshWidget(context: Context, repo: DossierMDRepository, session: 
     // `startedAt` also says when the doses were read: a widget tap trusts a snapshot stamped after its
     // write to hold its dose (`refreshAfterWrite`). Read five reads later, a rebuild already running
     // when the dose was tapped took it in under an earlier stamp, and the tap counted it again.
+    val shortMeds = com.dossiermd.ui.PrivateOmitted.answers("supplements")
     val supplements = if (selfId == null) {
         emptyList()
     } else {
         runCatching { repo.rawApi.supplements(familyId, memberId = selfId) }.getOrElse { return dayUnread() }
     }
+    val medsLeftOut = com.dossiermd.ui.PrivateOmitted.answers("supplements") != shortMeds
+    val shortEvents = com.dossiermd.ui.PrivateOmitted.answers("events")
     val events = runCatching { repo.rawApi.events(familyId) }.getOrElse { return dayUnread() }
+    val eventsLeftOut = com.dossiermd.ui.PrivateOmitted.answers("events") != shortEvents
     val upcoming = events
         .filter { it.status == "scheduled" && it.scheduled_for >= today }
         .sortedWith(compareBy({ it.scheduled_for }, { it.scheduled_time ?: "" }))
@@ -576,14 +580,14 @@ suspend fun refreshWidget(context: Context, repo: DossierMDRepository, session: 
 
         val active = supplements.filter { it.active && !it.course_complete }
         val medsNow = medsSlices(active, today, formatContext)
-        doses = medsNow.doses
+        doses = medsNow.doses.takeUnless { medsLeftOut }
         meds = medsNow.meds
         val target = doses?.target ?: 0
         // 30-day adherence is server-derived; the pips want the last seven days, which we don't
         // have per-day without another call — so show the regimen's own 30-day figure and leave
         // the pips to today's completeness. Honest: no invented per-day history.
         val adherences = active.mapNotNull { it.adherence_30d }
-        if (adherences.isNotEmpty()) {
+        if (adherences.isNotEmpty() && !medsLeftOut) {
             adherencePct = (adherences.average() * 100).roundToInt().coerceIn(0, 100)
         }
         adherence = if (target > 0) {
@@ -628,6 +632,8 @@ suspend fun refreshWidget(context: Context, repo: DossierMDRepository, session: 
         latestReadingAt = latestAt,
         latestReadingMetric = latestMetric,
         zone = zone.id,
+        medsLeftOut = medsLeftOut,
+        eventsLeftOut = eventsLeftOut,
     )
     val cached = WidgetSnapshot.parse(runCatching { repo.tokens.widgetSnapshot() }.getOrNull())
     val ours = cached.familyId == familyId && cached.memberId == selfId

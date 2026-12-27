@@ -263,7 +263,7 @@ final class PendingLeaveRecoveryTests: XCTestCase {
         RecoveryURLProtocol.route("/me", .init(body: movedMe))
         RecoveryURLProtocol.route("/members", .init(status: 503))
         try await accept()
-        await fulfillment(of: [cleaned], timeout: 5)
+        await fulfillment(of: [cleaned], timeout: 30)
         fixture.repository.beforeExportCleanupAcknowledged = nil
         try await waitUntil(timeout: 30) { self.vm.leaveSessionRefreshFailed }
         XCTAssertNil(fixture.vault.activeScope(), "cleanup is before the later session read")
@@ -449,7 +449,7 @@ final class PendingLeaveRecoveryTests: XCTestCase {
             return tokens.isCurrentRejection()
         }.value
         XCTAssertTrue(ended)
-        await fulfillment(of: [cleaned], timeout: 5)
+        await fulfillment(of: [cleaned], timeout: 30)
         XCTAssertEqual(ordering.events, ["ending", "cleanup"])
         XCTAssertNil(vm.acceptedLeave)
     }

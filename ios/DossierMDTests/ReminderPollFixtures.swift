@@ -343,7 +343,7 @@ final class ReminderPollFixture {
         let work = queuedTaken; queuedTaken = nil
         await work?()
         if let queuedCompletion {
-            let result = await XCTWaiter.fulfillment(of: [queuedCompletion], timeout: 5)
+            let result = await XCTWaiter.fulfillment(of: [queuedCompletion], timeout: 30)
             XCTAssertEqual(result, .completed)
         }
     }

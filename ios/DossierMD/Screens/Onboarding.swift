@@ -15,6 +15,8 @@ func accountIsNew(_ api: ApiService, _ session: Session) async throws -> Bool {
     guard try await api.members(fid).count <= 1, try await api.records(fid, limit: 1).isEmpty else { return false }
     if session.flag("documents"), try await !api.documents(fid, limit: 1).isEmpty { return false }
     if session.flag("medications"), try await !api.supplements(fid, includeInactive: true, kind: "medication").isEmpty { return false }
+    // A private entry this phone can't open is left out of the answer, but the account holds it.
+    if await PrivateOmitted.shared.has(["records", "documents", "supplements"], nil) { return false }
     return try await api.measurements(fid, limit: 1).isEmpty
 }
 

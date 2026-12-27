@@ -279,6 +279,7 @@ internal fun QuickDoseSheet(
 
                 val state = items
                 val rows = itemList?.let { quickDoseRows(it, todayIso, taken) }
+                PrivateOmittedLine(listOf("supplements"), subject)
                 when {
                     state == null -> CenteredLoader()
                     // A failed read is not "nothing tracked" (read honesty): say so, offer the retry.
@@ -286,7 +287,8 @@ internal fun QuickDoseSheet(
                         "${memberName?.let { "$it's" } ?: "The"} medications and supplements couldn't be loaded, so none are listed here.",
                         onRetry = { retry++ },
                     )
-                    rows.isNullOrEmpty() -> EmptyState(
+                    // Private ones may be tracked, so an empty list doesn't say that nothing is.
+                    rows.isNullOrEmpty() -> if (!PrivateOmitted.has(listOf("supplements"), subject)) EmptyState(
                         Icons.Outlined.Medication,
                         if (memberName != null) "Nothing tracked for $memberName yet" else "Nothing tracked yet",
                     )

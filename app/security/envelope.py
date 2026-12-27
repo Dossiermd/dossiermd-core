@@ -117,6 +117,10 @@ class LockedPrivateEpochError(PermissionError):
     """Raised when a pre-recovery ``SLOT_PRIVATE`` epoch key was unescrowed and is unavailable."""
 
 
+# A private entry the keys at hand cannot open, for either reason: readers leave it out.
+PRIVATE_UNREADABLE = (PrivateSlotUnavailableError, LockedPrivateEpochError)
+
+
 @dataclass
 class _CipherLease:
     session: Any = field(repr=False)
@@ -338,6 +342,9 @@ class FamilyCipher:
     _batch_deks: dict[bytes, tuple[int, bytearray]] = field(default_factory=dict, repr=False)
     strict_versioned: bool = False
     _closed: bool = field(default=False, init=False, repr=False)
+    # On a device's request: a missing private key asks the device for it (428) instead of
+    # raising the error a list answers by leaving the row out.
+    _can_retry_private: bool = field(default=False, init=False, repr=False)
 
     @property
     def has_private_key(self) -> bool:

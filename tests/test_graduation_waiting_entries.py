@@ -207,6 +207,55 @@ async def test_a_copy_moved_from_another_batch_does_not_open(client, mail):
     _assert_waiting(await _accept(client, mail, token, key, email))
 
 
+async def test_a_link_made_without_the_private_key_opens_nothing_private(client, mail):
+    """A device that holds no private key leaves private entries out of what it shows. The link it
+    makes must neither open them nor hand the person over without them in silence."""
+    v = await _vault(client, "grad-nokey-owner@example.com")
+    person, email = await _person(v, "Grown Kid"), "grad-nokey-kid@example.com"
+    await v.post(
+        f"/families/{v.fid}/records",
+        {
+            "member_id": person,
+            "record_type": "note",
+            "title": "Kept private",
+            "exclude_from_processing": True,
+        },
+    )
+    path = f"/families/{v.fid}/members/{person}/graduation-invite"
+    device = VaultKeyBundle(
+        family_id=v.fid,
+        key_epoch=1,
+        dk_standard=bytearray(v.reg["dk_std"]),
+        priv_vault_seed=bytearray(v.reg["pv_seed"]),
+        no_private_key=True,
+    )
+    made = await client.post(path, headers=v.headers("POST", path, device), json={"email": email})
+    assert made.status_code == 201, made.text
+    token, key = made.json()["token"].split("&gk=", 1)
+    await _sync(v, _reading(person))
+    async with appdb.SessionLocal() as db:
+        async with open_public_family_cipher(db, v.fid, member_id=uuid.UUID(person), private=True):
+            pass
+        await db.commit()
+        invitation = await db.get(Invitation, uuid.UUID(made.json()["id"]))
+        carried = open_graduation_bundle(
+            key,
+            invitation_id=invitation.id,
+            expected_family_id=v.fid,
+            wrapped=invitation.wrapped_graduation_bundle,
+        )
+    assert carried.dk_private is None and carried.priv_vault_private_seed is None
+    assert {(b.slot, b.graduation_wrap is not None) for b in await _batches(v)} == {
+        (1, True),
+        (2, False),
+    }
+
+    finished = await _accept(client, mail, token, key, email)
+    assert finished.status_code == 409, finished.text
+    assert finished.json()["detail"]["code"] == "graduation_private_items"
+    assert await _users(email) == 0
+
+
 async def _swap_key(invitation_id: str, stored: bytes) -> None:
     async with appdb.SessionLocal() as db:
         await db.execute(

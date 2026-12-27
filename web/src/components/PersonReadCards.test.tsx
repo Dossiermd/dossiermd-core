@@ -6,6 +6,7 @@ import type { ReactElement, ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { api, ApiError, NetworkError } from "@/lib/api";
+import { clearPrivateOmitted, notePrivateOmitted, PRIVATE_NONE_SHOWN } from "@/lib/privateOmitted";
 import type { DocumentCollection, DocumentMeta, LabPanel, Measurement, MedicalRecord, Member, WorkoutSession } from "@/lib/types";
 import { useMeasurementSeries, type MeasurementSeriesResult } from "@/lib/useMeasurementSeries";
 import { ResolvedFlagFixture } from "@/test/ResolvedFlagFixture";
@@ -198,6 +199,17 @@ describe("AllergiesCard", () => {
   it("still says 'None recorded.' when the read landed empty", async () => {
     card();
     expect(await screen.findByText(/None recorded/)).toBeTruthy();
+  });
+});
+
+describe("AllergiesCard on a device without the private key", () => {
+  it("does not say 'None recorded.' when a private entry was left out", async () => {
+    vi.mocked(api.listRecords).mockResolvedValue([]);
+    notePrivateOmitted(`/families/f1/records?member_id=${member.id}`, true);
+    renderUi(<AllergiesCard familyId="f1" member={member} />);
+    expect(await screen.findByText(PRIVATE_NONE_SHOWN, { exact: false })).toBeTruthy();
+    expect(screen.queryByText(/None recorded/)).toBeNull();
+    act(() => clearPrivateOmitted());
   });
 });
 

@@ -9,8 +9,7 @@
  * as an all-clear over reads that never answered.
  *
  * TWINS: Android `ui/design/ReadFact.kt` / `ui/Screens.kt` RetainedRead and iOS
- * `UI/RetainedRead.swift` / `Screens/PersonSections.swift`. The ICE
- * card's `emergencyRead` (components/EmergencyCard.tsx) is this function under its old name.
+ * `UI/RetainedRead.swift` / `Screens/PersonSections.swift`.
  *
  * Pure on purpose — no TanStack import, only the structural `{isError, data}` slice of a query
  * result — because everything in `web/src/lib` is also the offline archive viewer's code.

@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Link, MemoryRouter, useLocation } from "react-router-dom";
 import type { Member } from "@/lib/types";
-import { QuickActionsProvider, useQuickActions, type QuickAction } from "./QuickActions";
+import { QuickActionsProvider, useQuickActionLoading, useQuickActions, type QuickAction } from "./QuickActions";
 import { RouteFocusFallback, RouteFocusProvider } from "./RouteFocus";
 import { PageHeader } from "./PageHeader";
 
@@ -62,11 +63,12 @@ const sam = { id: "m2", display_name: "Sam", user_id: null, is_self: false } as 
 
 function Opener() {
   const openAction = useQuickActions();
+  const loading = useQuickActionLoading();
   const actions: QuickAction[] = ["measurement", "dose", "medication", "intimacy", "sleep", "cycle"];
   return (
     <>
       {actions.map((a) => (
-        <button key={a} type="button" onClick={() => openAction(a)}>
+        <button key={a} type="button" disabled={loading(a)} onClick={() => openAction(a)}>
           {`open ${a}`}
         </button>
       ))}
@@ -105,6 +107,7 @@ afterEach(() => {
   state.listMembers.mockReset();
   state.listSupplements.mockReset();
   state.createSleep.mockReset();
+  vi.mocked(toast.error).mockReset();
 });
 
 describe("QuickActionsProvider", () => {
@@ -122,6 +125,31 @@ describe("QuickActionsProvider", () => {
     expect(state.navigate).toHaveBeenCalledWith("/cycle/m2?do=log-day");
     fireEvent.click(screen.getByRole("link", { name: "Leave launch owner" }));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Next page" })));
+  });
+
+  it("shows every action about a person as not ready until the people have loaded", async () => {
+    let arrive!: (people: Member[]) => void;
+    state.listMembers.mockReturnValueOnce(new Promise<Member[]>((resolve) => { arrive = resolve; }));
+    await mount();
+    const buttons = screen.getAllByRole("button") as HTMLButtonElement[];
+    expect(buttons.map((b) => b.disabled)).toEqual(buttons.map(() => true));
+    await act(async () => arrive([mia, sam]));
+    await waitFor(() => expect(buttons.map((b) => b.disabled)).toEqual(buttons.map(() => false)));
+    openAction("dose");
+    expect(await screen.findByRole("heading", { name: "Log a dose" })).toBeTruthy();
+  });
+
+  it("says so when the people couldn't be loaded, and reads them again", async () => {
+    state.listMembers.mockRejectedValueOnce(new Error("offline"));
+    await mount();
+    await waitFor(() => expect((screen.getByRole("button", { name: "open dose" }) as HTMLButtonElement).disabled).toBe(false));
+    openAction("dose");
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith("Couldn't load your people. Check your connection and try again.");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+    openAction("dose");
+    expect(await screen.findByRole("heading", { name: "Log a dose" })).toBeTruthy();
+    expect(toast.error).toHaveBeenCalledOnce();
   });
 
   it("records a reading for the header's active person", async () => {

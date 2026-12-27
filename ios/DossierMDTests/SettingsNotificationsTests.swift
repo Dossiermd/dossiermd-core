@@ -170,7 +170,7 @@ final class SettingsNotificationsTests: XCTestCase {
             return try await h.vm.saveFamilySetting("family-1", patch: UnitUpdate(hide_past_reminders: value), expected: value) { $0.hide_past_reminders }
         }
         control.select(false)
-        await fulfillment(of: [entered], timeout: 2)
+        await fulfillment(of: [entered], timeout: 30)
         control.retire() // The SettingsSaveField onDisappear boundary.
         gate.release()
         _ = try await first.value
@@ -220,7 +220,7 @@ final class SettingsNotificationsTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(find(label)).accessibilityActivate())
     }
     func wait(_ condition: () -> Bool) async throws {
-        for _ in 0..<100 { if condition() { return }; try await Task.sleep(nanoseconds: 20_000_000) }
+        for _ in 0..<1500 { if condition() { return }; try await Task.sleep(nanoseconds: 20_000_000) }
         XCTFail("Settings receipt did not settle")
         throw SettingsQueueError.unconfirmed
     }

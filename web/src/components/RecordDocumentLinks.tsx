@@ -2,11 +2,13 @@ import { FileText, Folder } from "lucide-react";
 import { useId } from "react";
 import { Link } from "react-router-dom";
 import { FileScanBadge } from "@/components/FileScanBadge";
+import { PrivateOmittedLine } from "@/components/PrivateOmittedLine";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/feedback";
 import { api } from "@/lib/api";
 import { documentName } from "@/lib/documents";
 import { visibleRecordDocuments } from "@/lib/documentLinks";
+import { linkedDocumentsOf, usePrivateOmitted } from "@/lib/privateOmitted";
 import { useFeatureFlags } from "@/lib/featureFlags";
 import { useFeatureQuery } from "@/lib/useFeatureQuery";
 
@@ -27,6 +29,7 @@ export function RecordDocumentLinks({ familyId, recordId }: { familyId: string; 
     queryKey: ["record-document-links", familyId, recordId],
     queryFn: ({ signal }) => api.recordDocumentLinks(familyId, recordId, signal),
   });
+  const leftOut = usePrivateOmitted([linkedDocumentsOf(recordId)], null, familyId);
   if (!flag("documents")) return null;
 
   const collections = links.data?.collections ?? [];
@@ -36,6 +39,7 @@ export function RecordDocumentLinks({ familyId, recordId }: { familyId: string; 
       <h3 id={headingId} className="text-sm font-semibold">
         Linked documents
       </h3>
+      <PrivateOmittedLine resources={[linkedDocumentsOf(recordId)]} familyId={familyId} />
       {links.isError ? (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
           {LINKED_DOCUMENTS_ERROR}
@@ -46,7 +50,7 @@ export function RecordDocumentLinks({ familyId, recordId }: { familyId: string; 
       ) : !links.isSuccess ? (
         <Spinner className="size-4" />
       ) : collections.length === 0 && documents.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{NO_LINKED_DOCUMENTS}</p>
+        !leftOut && <p className="text-sm text-muted-foreground">{NO_LINKED_DOCUMENTS}</p>
       ) : (
         <ul className="space-y-1.5 text-sm">
           {collections.map((c) => (

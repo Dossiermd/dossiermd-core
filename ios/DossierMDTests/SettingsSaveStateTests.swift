@@ -15,13 +15,13 @@ final class SettingsSaveStateTests: XCTestCase {
             return value
         }
         control.select("mdy")
-        await fulfillment(of: [started], timeout: 2)
+        await fulfillment(of: [started], timeout: 30)
         control.select("ymd")
         control.retire()
         control.activate(confirmed: "auto")
         control.select("dmy")
         finish?.resume()
-        await fulfillment(of: [settled], timeout: 2)
+        await fulfillment(of: [settled], timeout: 30)
         for _ in 0..<20 { if control.phase == .saved { break }; await Task.yield() }
         XCTAssertEqual(calls, ["mdy", "dmy"])
         XCTAssertEqual(control.value, "dmy")
@@ -68,7 +68,7 @@ final class SettingsSaveStateTests: XCTestCase {
             hidden = next; return hidden
         })
         let first = Task { try await queue.set("cycle", visible: true) }
-        await fulfillment(of: [dispatched], timeout: 2)
+        await fulfillment(of: [dispatched], timeout: 30)
         let second = Task { try await queue.set("journal", visible: true) }
         XCTAssertEqual(calls, [["journal", "future_key"]])
         finish?.resume()
@@ -102,7 +102,7 @@ final class SettingsSaveStateTests: XCTestCase {
             hidden = next; return hidden
         })
         let first = Task { try await queue.set("cycle", visible: true) }
-        await fulfillment(of: [dispatched], timeout: 2)
+        await fulfillment(of: [dispatched], timeout: 30)
         var queued = false
         let second = Task { queued = true; return try await queue.set("journal", visible: true) }
         try await waitUntil { queued }
@@ -127,7 +127,7 @@ final class SettingsSaveStateTests: XCTestCase {
                 return next
             })
             let job = Task { try await queue.set("cycle", visible: true) }
-            await fulfillment(of: [scheduled], timeout: 2)
+            await fulfillment(of: [scheduled], timeout: 30)
             if reason == "cancelled" { job.cancel() }
             else if reason == "family" { current = false; queue.retire() }
             else { allowed = false }

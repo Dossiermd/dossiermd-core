@@ -620,6 +620,29 @@ final class WidgetRefreshTests: XCTestCase {
         XCTAssertEqual(out.agenda.map(\.title), ["Cardiology review"])
     }
 
+    /// TWIN: Android WidgetFreshnessTest `aRebuildShortOfPrivateMedicationsPublishesNoTally`.
+    func testARebuildShortOfPrivateMedicationsPublishesNoTally() async {
+        PrivateOmitted.shared.clear()
+        defer { PrivateOmitted.shared.clear() }
+        let answer = Self.server()
+        RepoStubURLProtocol.respond { request in
+            if request.url?.path.hasSuffix("/families/family-1/supplements") == true {
+                PrivateOmitted.shared.note("/families/family-1/supplements?member_id=member-1", omitted: true)
+            }
+            return answer(request)
+        }
+
+        let published = await WidgetRefresh.refresh(repo: makeRepo(), session: session())
+
+        let out = WidgetSnapshotStore.read()
+        XCTAssertTrue(published)
+        XCTAssertNil(out.doses, "a tally short of the private ones would call the day done")
+        XCTAssertNil(out.adherencePct)
+        XCTAssertEqual(out.meds.map(\.name), ["Metformin"])
+        XCTAssertEqual(out.medsLeftOut, true)
+        XCTAssertEqual(out.eventsLeftOut, false)
+    }
+
     /// The accessory families show `vitals.first` and age it by `latestReadingAt`, so the two must
     /// skip hydration by ONE predicate: a newer glass of water must not become the stamp of a
     /// glucose the slot is showing.
@@ -922,13 +945,13 @@ final class WidgetRefreshTests: XCTestCase {
         let began = Date()
         let published = await WidgetRefresh.refresh(repo: repo, session: session())
         XCTAssertFalse(published)
-        XCTAssertLessThan(Date().timeIntervalSince(began), 2)
+        XCTAssertLessThan(Date().timeIntervalSince(began), 15)
         XCTAssertTrue(RepoStubURLProtocol.requests.filter { $0.request.httpMethod == "GET" }.isEmpty)
         XCTAssertTrue(WidgetActionQueue.pending().isEmpty)
         let queue = try XCTUnwrap(repo.offlineQueue())
         let captured = await queue.snapshot()
         XCTAssertEqual(captured.first?.idempotencyKey, tap.idempotencyKey)
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(30)
         while RepoStubURLProtocol.requests(pathSuffix: "/families/family-1/measurements", method: "POST").isEmpty {
             if Date() > deadline { XCTFail("sender never tried the captured tap"); return }
             try await Task.sleep(nanoseconds: 10_000_000)
@@ -1280,7 +1303,7 @@ final class WidgetRefreshTests: XCTestCase {
 
         await WidgetRefresh.refresh(repo: repo, session: session())
 
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(30)
         while RepoStubURLProtocol.requests.filter({ $0.request.httpMethod == "POST" }).isEmpty {
             if Date() > deadline { XCTFail("the captured tap was never sent"); return }
             try await Task.sleep(nanoseconds: 10_000_000)

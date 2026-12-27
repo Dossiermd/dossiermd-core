@@ -54,12 +54,13 @@ import type {
   ReportWorkout,
   WorkoutSession,
 } from "@/lib/types";
+import { isKnownMinor } from "@/lib/analytics";
 import { type DocumentRow, toWorkoutSession, type LoadedRows, type MemberRow } from "./datasets";
 import type { BootPayload } from "./contract";
 import { archiveMeasurement, archiveMeasurementPolicy } from "./measurement";
 import { archivedReference, foodInterpretationFor } from "./nutrientReference";
 import {
-  archivePolicies, archiveSummaryState, isKnownMinor, policyFor, reduceMeasurementSummary, seriesKeyOf, type SummaryWindow,
+  archivePolicies, archiveSummaryState, policyFor, reduceMeasurementSummary, seriesKeyOf, type SummaryWindow,
 } from "./measurementSummary";
 
 /** Per-series cap on charted readings, mirroring the backend's downsample budget: enough

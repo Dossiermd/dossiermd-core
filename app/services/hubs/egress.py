@@ -5,6 +5,7 @@ told is left out is exactly what is left out."""
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import uuid
 from dataclasses import dataclass, field
@@ -19,7 +20,7 @@ from app.models.lab import LabPanel, LabResult
 from app.models.schedule import CalendarEvent, EventStatus, EventType
 from app.models.supplement import Supplement
 from app.schemas.hubs import DroppedItem
-from app.security.envelope import FamilyCipher
+from app.security.envelope import PRIVATE_UNREADABLE, FamilyCipher
 from app.security.tno_metadata import (
     REDACTED_FILENAME,
     hydrate_documents_with_cipher,
@@ -117,16 +118,14 @@ async def _private_facts(
             )
         )
     ).scalars()
-    supplements = {
-        str(s.id): (
-            (decrypt_supplement(cipher, s).get("name") or "Private item")
-            if include_drop_names
-            else "Private item",
-            s.kind,
-            bool(s.active),
-        )
-        for s in supps
-    }
+
+    def supplement_name(s: Supplement) -> str:
+        if include_drop_names:
+            with contextlib.suppress(*PRIVATE_UNREADABLE):
+                return decrypt_supplement(cipher, s).get("name") or "Private item"
+        return "Private item"
+
+    supplements = {str(s.id): (supplement_name(s), s.kind, bool(s.active)) for s in supps}
     private_labs = set(
         (
             await session.execute(
@@ -184,17 +183,16 @@ async def _private_facts(
                 )
             )
         ).scalars()
-        events = [
-            (
-                cipher.decrypt_str(e.title_ciphertext, context=e.aad_context("title_ciphertext"))
-                if include_drop_names
-                else "Private visit",
-                e.scheduled_for,
-                e.status,
-                e.event_type,
-            )
-            for e in rows
-        ]
+
+        def event_title(e: CalendarEvent) -> str:
+            if include_drop_names:
+                with contextlib.suppress(*PRIVATE_UNREADABLE):
+                    return cipher.decrypt_str(
+                        e.title_ciphertext, context=e.aad_context("title_ciphertext")
+                    )
+            return "Private visit"
+
+        events = [(event_title(e), e.scheduled_for, e.status, e.event_type) for e in rows]
     return _Private(supplements, analytes, documents, events)
 
 

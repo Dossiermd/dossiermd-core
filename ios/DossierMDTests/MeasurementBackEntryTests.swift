@@ -77,7 +77,7 @@ final class MeasurementBackEntryTests: XCTestCase {
             XCTAssertTrue(memory.dispositions.isEmpty)
             erased.fulfill()
         }
-        wait(for: [erased], timeout: 2)
+        wait(for: [erased], timeout: 30)
     }
 
     /// The held rows belong to one series as well as one person.

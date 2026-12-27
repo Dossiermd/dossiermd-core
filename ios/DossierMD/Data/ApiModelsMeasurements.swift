@@ -208,6 +208,7 @@ struct PairedSummary: Codable, Hashable {
 }
 
 struct AgpSlot: Codable, Hashable {
+    @DefaultZeroInt var days_observed: Int = 0
     @DefaultZeroInt var from_minute: Int = 0
     @DefaultZeroInt var n: Int = 0
     var p25: Double?

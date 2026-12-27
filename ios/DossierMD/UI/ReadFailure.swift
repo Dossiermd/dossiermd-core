@@ -39,8 +39,12 @@ final class ReadObservation: @unchecked Sendable {
     private let lock = NSLock()
     private var savedFailure: ReadFailure?
     private var savedAt: Int64?
+    private var leftOut = false
     var failure: ReadFailure? { lock.withLock { savedFailure } }
     var syncedAt: Int64? { lock.withLock { savedAt } }
+    /// Private entries are missing from what was read (`PrivateOmitted`).
+    var privateLeftOut: Bool { lock.withLock { leftOut } }
+    func recordPrivateLeftOut() { lock.withLock { leftOut = true } }
     func record(failure: ReadFailure, syncedAt: Int64? = nil) {
         lock.withLock { savedFailure = failure; savedAt = syncedAt }
     }
@@ -58,6 +62,16 @@ func withReadObservation<T: Sendable>(
     return try await ReadObservation.$current.withValue(observation) {
         ObservedRead(value: try await operation(), observation: observation)
     }
+}
+
+/// The same for one person's `resource` (nil: the whole family's), which can lack private entries.
+func withReadObservation<T: Sendable>(
+    _ resource: String, _ memberId: String?, _ operation: @escaping @Sendable () async throws -> T
+) async rethrows -> ObservedRead<T> {
+    let before = PrivateOmitted.shared.answers(resource, memberId)
+    let read = try await withReadObservation(operation)
+    if PrivateOmitted.shared.answers(resource, memberId) != before { read.observation.recordPrivateLeftOut() }
+    return read
 }
 
 // Fixed copy twins: web/src/lib/readState.ts ↔ Android ui/ReadFailure.kt.

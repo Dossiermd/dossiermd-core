@@ -15,7 +15,7 @@ func allergySeverityRank(_ sev: String?) -> Int {
     }
 }
 
-private func severityLabel(_ sev: String?) -> String? {
+func severityLabel(_ sev: String?) -> String? {
     switch sev {
     case "mild": return "Mild"
     case "moderate": return "Moderate"
@@ -42,6 +42,11 @@ func allergyPatternLabel(_ p: String?) -> String? {
     ALLERGY_PATTERN_OPTIONS.first { $0.0 == p }?.1
 }
 
+/// What a person's empty allergy list says. TWIN: Android `noAllergiesText`.
+@MainActor func noAllergiesText(_ memberId: String) -> String {
+    PrivateOmitted.shared.has(["records"], memberId) ? PRIVATE_NONE_SHOWN : "None recorded."
+}
+
 /// Allergies & intolerances — the iOS mirror of the web AllergiesPage. Lists
 /// allergy/intolerance records with life-threatening ones surfaced in an emergency banner;
 /// add/edit reuses the canonical [AddRecordDialog].
@@ -53,6 +58,7 @@ struct AllergiesScreen: View {
 
     // The person comes from the top-bar switcher (ActivePerson); a deep-link arg wins.
     @ObservedObject private var activePerson = ActivePerson.shared
+    @ObservedObject private var privateOmitted = PrivateOmitted.shared
 
     @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
@@ -153,8 +159,10 @@ struct AllergiesScreen: View {
                 SectionCard { MutedText("Loading…") }
             } else if active.isEmpty && resolved.isEmpty {
                 BlurredPreview(
-                    title: "No known allergies or intolerances",
-                    description: "Record an allergy or intolerance so it's on hand for you and your clinicians — like the preview behind this.",
+                    title: privateLeftOut ? "No allergies or intolerances shown" : "No known allergies or intolerances",
+                    description: privateLeftOut
+                        ? "Private entries are left out, so there may be one that isn't on this page."
+                        : "Record an allergy or intolerance so it's on hand for you and your clinicians — like the preview behind this.",
                     sample: .LIST
                 )
             } else {
@@ -194,6 +202,8 @@ struct AllergiesScreen: View {
         .loadTask(id: "\(fid)|\(refresh)", session: session, flags: [], into: $records) { try await repo.api.records(fid) }
         .loadTask(id: fid, session: session, flags: [], into: $usage) { try await repo.api.usage(fid) }
     }
+
+    private var privateLeftOut: Bool { privateOmitted.has(["records"], nil) }
 
     @ViewBuilder
     private func addDialog(memberId: String?, preferred: String) -> some View {

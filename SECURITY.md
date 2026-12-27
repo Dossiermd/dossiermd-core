@@ -106,7 +106,10 @@ eliminating standing per-family decryption keys from both PostgreSQL and the KMS
 - **Minimal-scope `X-Vault-Grant`:** Default interactive requests carry `DK_Standard` (`0x01`)
   only, bound to `kid || ts || SHA256(Bearer) || method || path` and checked against
   `FamilyKey.key_epoch`. `DK_Private` (`0x02`) and one-way ingest seeds are sent only on demand
-  when the server responds with a typed `HTTP 428` retry code. Background phone uploads use the
+  when the server responds with a typed `HTTP 428` retry code. A device that holds no `DK_Private`
+  says so with a flag inside the sealed grant; lists then leave private entries out and the answer
+  carries `X-Vault-Private-Omitted: 1`, while an export is refused rather than written with
+  entries missing. The flag only narrows what an answer holds. Background phone uploads use the
   write-only ingest path with no key bundle attached, except rows that replace a stored one (below).
   A keyless write can only add: without a usable
   grant for that family an `overwrite` never deletes or replaces a stored reading. A reading
@@ -1830,7 +1833,10 @@ GitHub issues, which are the source of truth.
   stored zone falls back to UTC, marked `assumed_utc`, never an error.
 - **Tier-2 (`exclude_from_processing`) is enforced on every egress** — RAG, propagation,
   manual sharing, AND the physician report builder (`report_share.py` / `hereditary.py`)
-  all exclude it. Treat any new export/egress path the same way.
+  all exclude it. Treat any new export/egress path the same way. Two outward exceptions exist: a
+  break-glass release whose grant includes private records and documents, and the emergency card,
+  which a family member prints or shares from the app; the app says on screen first when it holds
+  private entries.
 - Operator-supplied **import URLs are SSRF-guarded** (`app/services/net_guard.py`,
   redirects disabled, private/loopback/metadata addresses blocked) and local-file paths
   are CLI-only.

@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { describeSchedule, type DoseSchedule } from "@/lib/doseSchedule";
 import type { Member, Supplement } from "@/lib/types";
 import { formatClock, setUserTimeZone, today } from "@/lib/utils";
+import { clearPrivateOmitted, notePrivateOmitted, PRIVATE_OMITTED_MESSAGE } from "@/lib/privateOmitted";
 import { QuickDoseDialog } from "./QuickDoseDialog";
 
 const state = vi.hoisted(() => ({
@@ -188,6 +189,20 @@ describe("QuickDoseDialog", () => {
     fireEvent.click(logButton());
     await waitFor(() => expect(state.logSupplement).toHaveBeenCalledOnce());
     expect(state.logSupplement.mock.calls[0][2]).not.toHaveProperty("dose");
+  });
+
+  it("never says nothing is tracked when private medications were left out", async () => {
+    state.listSupplements.mockResolvedValue([]);
+    notePrivateOmitted("/families/f1/supplements?member_id=m1", true);
+    try {
+      open();
+      await waitFor(() => expect(state.listSupplements).toHaveBeenCalled());
+      expect(await screen.findByText(PRIVATE_OMITTED_MESSAGE)).toBeTruthy();
+      await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull());
+      expect(screen.queryByText("Nothing tracked for Mia yet")).toBeNull();
+    } finally {
+      clearPrivateOmitted();
+    }
   });
 
   it("is titled and explains itself", () => {

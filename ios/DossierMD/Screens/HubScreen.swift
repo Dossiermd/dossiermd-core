@@ -114,7 +114,7 @@ struct HubScreen: View {
         }
         .loadTask(id: "\(fid)|\(hub?.member_id ?? "")|\(hub?.record_id ?? "")|hub-record", session: session, flags: [], into: $records) {
             guard let h = hub, h.record_id != nil else { return [] }
-            return try await repo.api.records(fid, memberId: h.member_id)
+            return try await readRecordsOrSaved(repo.api, fid, memberId: h.member_id).rows
         }
         .loadTask(id: dataKey(hub), into: $dataState) {
             guard let h = hub else { return nil }

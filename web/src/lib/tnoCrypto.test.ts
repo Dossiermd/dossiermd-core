@@ -457,6 +457,26 @@ describe("tnoCrypto cross-platform twin parity (tno_crypto_vectors_v1.json)", ()
     });
     expect(sealed).toBe(vg.header_value);
 
+    // A device that holds no private key says so (flags & 0x08).
+    const withoutPrivateKey = await sealVaultGrant({
+      epoch: vg.epoch_header,
+      bundle: {
+        familyId: vg.family_id,
+        keyEpoch: vg.key_epoch,
+        dkStandard: hexToBytes(vg.dk_standard),
+        privVaultSeed: hexToBytes(vg.priv_vault_seed),
+        noPrivateKey: true,
+      },
+      bearerToken: vg.bearer_token,
+      method: vg.method,
+      path: vg.path,
+      timestamp: vg.timestamp,
+      pinnedIssuerPublicKey: issuerPub,
+      detEseed: hexToBytes(vg.grant_eseed),
+      detNonce: hexToBytes(vg.grant_nonce),
+    });
+    expect(withoutPrivateKey).toBe(vg.no_private_key_header_value);
+
     await expect(
       verifyGrantEpoch(
         { ...vg.epoch_header, issued_at: 0 },
