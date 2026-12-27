@@ -5230,10 +5230,12 @@
         "decrypt: app.api.measurement.log_dose > app.services.measurement.create_dose > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
-        "app.api.measurement.log_dose > app.deps.require_family_member",
-        "app.deps.require_family_member > app.deps.get_current_user",
+        "app.api.measurement.log_dose > app.deps.require_locked_family_member",
+        "app.deps.require_locked_family_member > app.deps.require_locked_family_access",
+        "app.deps.require_locked_family_access > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
-        "app.deps.require_family_member > app.db.get_session",
+        "app.deps.require_locked_family_access > app.db.get_session",
+        "app.deps.require_locked_family_member > app.db.get_session",
         "app.api.measurement.log_dose > app.db.get_session",
         "app.api.measurement.log_dose > app.deps.get_redis"
       ],
@@ -5595,10 +5597,12 @@
         "decrypt: app.api.episodes.create_episode > app.services.episode.create_episode > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
-        "app.api.episodes.create_episode > app.deps.require_family_member",
-        "app.deps.require_family_member > app.deps.get_current_user",
+        "app.api.episodes.create_episode > app.deps.require_locked_family_member",
+        "app.deps.require_locked_family_member > app.deps.require_locked_family_access",
+        "app.deps.require_locked_family_access > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
-        "app.deps.require_family_member > app.db.get_session",
+        "app.deps.require_locked_family_access > app.db.get_session",
+        "app.deps.require_locked_family_member > app.db.get_session",
         "app.api.episodes.create_episode > app.db.get_session",
         "app.api.episodes.create_episode > app.deps.get_redis"
       ],
@@ -6236,10 +6240,12 @@
         "decrypt: app.api.newborn.create_log > app.services.newborn.create_newborn_log > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
-        "app.api.newborn.create_log > app.deps.require_family_member",
-        "app.deps.require_family_member > app.deps.get_current_user",
+        "app.api.newborn.create_log > app.deps.require_locked_family_member",
+        "app.deps.require_locked_family_member > app.deps.require_locked_family_access",
+        "app.deps.require_locked_family_access > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
-        "app.deps.require_family_member > app.db.get_session",
+        "app.deps.require_locked_family_access > app.db.get_session",
+        "app.deps.require_locked_family_member > app.db.get_session",
         "app.api.newborn.create_log > app.db.get_session",
         "app.api.newborn.create_log > app.deps.get_redis"
       ],
@@ -6708,10 +6714,12 @@
         "decrypt: app.api.triggers.create_checkin > app.services.checkin.log_checkin > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
-        "app.api.triggers.create_checkin > app.deps.require_family_member",
-        "app.deps.require_family_member > app.deps.get_current_user",
+        "app.api.triggers.create_checkin > app.deps.require_locked_family_member",
+        "app.deps.require_locked_family_member > app.deps.require_locked_family_access",
+        "app.deps.require_locked_family_access > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
-        "app.deps.require_family_member > app.db.get_session",
+        "app.deps.require_locked_family_access > app.db.get_session",
+        "app.deps.require_locked_family_member > app.db.get_session",
         "app.api.triggers.create_checkin > app.db.get_session",
         "app.api.triggers.create_checkin > app.deps.get_redis"
       ],
@@ -6754,10 +6762,12 @@
         "decrypt: app.api.triggers.create_stand_test_endpoint > app.services.stand_test.create_stand_test > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
-        "app.api.triggers.create_stand_test_endpoint > app.deps.require_family_member",
-        "app.deps.require_family_member > app.deps.get_current_user",
+        "app.api.triggers.create_stand_test_endpoint > app.deps.require_locked_family_member",
+        "app.deps.require_locked_family_member > app.deps.require_locked_family_access",
+        "app.deps.require_locked_family_access > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
-        "app.deps.require_family_member > app.db.get_session",
+        "app.deps.require_locked_family_access > app.db.get_session",
+        "app.deps.require_locked_family_member > app.db.get_session",
         "app.api.triggers.create_stand_test_endpoint > app.db.get_session",
         "app.api.triggers.create_stand_test_endpoint > app.deps.get_redis"
       ],
@@ -7805,10 +7815,12 @@
         "decrypt: app.api.sleep.log_sleep > app.services.sleep.create_sleep_entry > app.security.boundary.family_cipher_scope"
       ],
       "dependencies": [
-        "app.api.sleep.log_sleep > app.deps.require_family_member",
-        "app.deps.require_family_member > app.deps.get_current_user",
+        "app.api.sleep.log_sleep > app.deps.require_locked_family_member",
+        "app.deps.require_locked_family_member > app.deps.require_locked_family_access",
+        "app.deps.require_locked_family_access > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
-        "app.deps.require_family_member > app.db.get_session",
+        "app.deps.require_locked_family_access > app.db.get_session",
+        "app.deps.require_locked_family_member > app.db.get_session",
         "app.api.sleep.log_sleep > app.db.get_session",
         "app.api.sleep.log_sleep > app.deps.get_redis"
       ],
@@ -7816,7 +7828,6 @@
         "app.api.sleep._out",
         "app.realtime.publish_change",
         "app.security.boundary.open_family_cipher",
-        "app.security.locks.acquire_family_crypto_lock",
         "app.services.connector_activity.deleted_night",
         "app.services.connector_activity.settle_live_night",
         "app.services.device_precedence.upload_is_cloud_covered",
@@ -7907,10 +7918,12 @@
         "app.deps.require_flag.<locals>._dep(key='cycle') > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
         "app.deps.require_flag.<locals>._dep(key='cycle') > app.db.get_session",
-        "app.api.cycle.log_cycle > app.deps.require_family_member",
-        "app.deps.require_family_member > app.deps.get_current_user",
+        "app.api.cycle.log_cycle > app.deps.require_locked_family_member",
+        "app.deps.require_locked_family_member > app.deps.require_locked_family_access",
+        "app.deps.require_locked_family_access > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
-        "app.deps.require_family_member > app.db.get_session",
+        "app.deps.require_locked_family_access > app.db.get_session",
+        "app.deps.require_locked_family_member > app.db.get_session",
         "app.api.cycle.log_cycle > app.db.get_session",
         "app.api.cycle.log_cycle > app.deps.get_redis"
       ],
@@ -7971,10 +7984,12 @@
         "app.deps.require_flag.<locals>._dep(key='intimacy_log') > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
         "app.deps.require_flag.<locals>._dep(key='intimacy_log') > app.db.get_session",
-        "app.api.cycle.log_intimacy > app.deps.require_family_member",
-        "app.deps.require_family_member > app.deps.get_current_user",
+        "app.api.cycle.log_intimacy > app.deps.require_locked_family_member",
+        "app.deps.require_locked_family_member > app.deps.require_locked_family_access",
+        "app.deps.require_locked_family_access > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
-        "app.deps.require_family_member > app.db.get_session",
+        "app.deps.require_locked_family_access > app.db.get_session",
+        "app.deps.require_locked_family_member > app.db.get_session",
         "app.api.cycle.log_intimacy > app.db.get_session",
         "app.api.cycle.log_intimacy > app.deps.get_redis"
       ],
@@ -8242,10 +8257,12 @@
         "app.deps.require_flag.<locals>._dep(key='pregnancy') > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
         "app.deps.require_flag.<locals>._dep(key='pregnancy') > app.db.get_session",
-        "app.api.pregnancy.create_log > app.deps.require_family_member",
-        "app.deps.require_family_member > app.deps.get_current_user",
+        "app.api.pregnancy.create_log > app.deps.require_locked_family_member",
+        "app.deps.require_locked_family_member > app.deps.require_locked_family_access",
+        "app.deps.require_locked_family_access > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
-        "app.deps.require_family_member > app.db.get_session",
+        "app.deps.require_locked_family_access > app.db.get_session",
+        "app.deps.require_locked_family_member > app.db.get_session",
         "app.api.pregnancy.create_log > app.db.get_session",
         "app.api.pregnancy.create_log > app.deps.get_redis"
       ],
@@ -8438,10 +8455,12 @@
         "decrypt: app.api.nutrition.log_food > app.services.nutrition.create_food_entry > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
-        "app.api.nutrition.log_food > app.deps.require_family_member",
-        "app.deps.require_family_member > app.deps.get_current_user",
+        "app.api.nutrition.log_food > app.deps.require_locked_family_member",
+        "app.deps.require_locked_family_member > app.deps.require_locked_family_access",
+        "app.deps.require_locked_family_access > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
-        "app.deps.require_family_member > app.db.get_session",
+        "app.deps.require_locked_family_access > app.db.get_session",
+        "app.deps.require_locked_family_member > app.db.get_session",
         "app.api.nutrition.log_food > app.db.get_session",
         "app.api.nutrition.log_food > app.deps.get_redis"
       ],
@@ -8676,10 +8695,12 @@
         "decrypt: app.api.nutrition.log_meal_preset > app.services.nutrition.log_preset > app.services.nutrition.create_food_entry > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
-        "app.api.nutrition.log_meal_preset > app.deps.require_family_member",
-        "app.deps.require_family_member > app.deps.get_current_user",
+        "app.api.nutrition.log_meal_preset > app.deps.require_locked_family_member",
+        "app.deps.require_locked_family_member > app.deps.require_locked_family_access",
+        "app.deps.require_locked_family_access > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
-        "app.deps.require_family_member > app.db.get_session",
+        "app.deps.require_locked_family_access > app.db.get_session",
+        "app.deps.require_locked_family_member > app.db.get_session",
         "app.api.nutrition.log_meal_preset > app.db.get_session",
         "app.api.nutrition.log_meal_preset > app.deps.get_redis"
       ],
@@ -8953,10 +8974,12 @@
         "decrypt: app.api.exercise.log_workout > app.services.exercise.create_workout_session > app.services.exercise._decrypt_session > app.security.boundary.family_cipher_scope"
       ],
       "dependencies": [
-        "app.api.exercise.log_workout > app.deps.require_family_member",
-        "app.deps.require_family_member > app.deps.get_current_user",
+        "app.api.exercise.log_workout > app.deps.require_locked_family_member",
+        "app.deps.require_locked_family_member > app.deps.require_locked_family_access",
+        "app.deps.require_locked_family_access > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
-        "app.deps.require_family_member > app.db.get_session",
+        "app.deps.require_locked_family_access > app.db.get_session",
+        "app.deps.require_locked_family_member > app.db.get_session",
         "app.api.exercise.log_workout > app.db.get_session",
         "app.api.exercise.log_workout > app.deps.get_redis"
       ],
@@ -9441,10 +9464,12 @@
         "decrypt: app.api.supplement.log_supplement > app.services.supplement.log_intake > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
-        "app.api.supplement.log_supplement > app.deps.require_family_member",
-        "app.deps.require_family_member > app.deps.get_current_user",
+        "app.api.supplement.log_supplement > app.deps.require_locked_family_member",
+        "app.deps.require_locked_family_member > app.deps.require_locked_family_access",
+        "app.deps.require_locked_family_access > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
-        "app.deps.require_family_member > app.db.get_session",
+        "app.deps.require_locked_family_access > app.db.get_session",
+        "app.deps.require_locked_family_member > app.db.get_session",
         "app.api.supplement.log_supplement > app.db.get_session",
         "app.api.supplement.log_supplement > app.deps.get_redis"
       ],
@@ -10175,10 +10200,12 @@
         "decrypt: app.api.journal.put_entry > app.services.journal.upsert_journal_entry > app.security.boundary.open_family_cipher"
       ],
       "dependencies": [
-        "app.api.journal.put_entry > app.deps.require_family_member",
-        "app.deps.require_family_member > app.deps.get_current_user",
+        "app.api.journal.put_entry > app.deps.require_locked_family_member",
+        "app.deps.require_locked_family_member > app.deps.require_locked_family_access",
+        "app.deps.require_locked_family_access > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
-        "app.deps.require_family_member > app.db.get_session",
+        "app.deps.require_locked_family_access > app.db.get_session",
+        "app.deps.require_locked_family_member > app.db.get_session",
         "app.api.journal.put_entry > app.db.get_session",
         "app.api.journal.put_entry > app.deps.get_redis"
       ],
