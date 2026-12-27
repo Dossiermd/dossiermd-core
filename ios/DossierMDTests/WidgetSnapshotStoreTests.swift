@@ -30,7 +30,7 @@ final class WidgetSnapshotStoreTests: XCTestCase {
         XCTAssertEqual(stored.lockArmed, true)
         XCTAssertEqual(stored.hasSession, false)
         XCTAssertEqual(stored.lockDueAtMs, 1_060_000)
-        XCTAssertEqual(stored.mode(at: 1_000_000), .LOCKED)
+        XCTAssertEqual(stored.mode(at: 1_000_000, onLockScreen: true), .LOCKED)
     }
 
     func testUnlockKeepsTheCachedContent() {
@@ -38,13 +38,13 @@ final class WidgetSnapshotStoreTests: XCTestCase {
         cached.meds = [MedSnap(id: "fixture", time: "08:00", name: "Medication reminder", taken: false)]
         WidgetSnapshotStore.write(cached)
         WidgetSnapshotStore.setLockState(lockArmed: true, hasSession: false)
-        XCTAssertEqual(WidgetSnapshotStore.read().mode(at: 1_000_000), .LOCKED)
+        XCTAssertEqual(WidgetSnapshotStore.read().mode(at: 1_000_000, onLockScreen: true), .LOCKED)
 
         WidgetSnapshotStore.setLockState(lockArmed: true, hasSession: true,
                                          foregroundLease: appLockDeadline(.now(), timeoutMinutes: 5))
 
         XCTAssertEqual(WidgetSnapshotStore.read().meds, cached.meds)
-        XCTAssertEqual(WidgetSnapshotStore.read().mode(at: widgetEpochMs(Date())), .FULL)
+        XCTAssertEqual(WidgetSnapshotStore.read().mode(at: widgetEpochMs(Date()), onLockScreen: true), .FULL)
     }
 
     func testMigrationRemovesDefaultsBlobAndExcludesTheFileFromBackup() throws {

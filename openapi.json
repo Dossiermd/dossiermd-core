@@ -24190,6 +24190,13 @@
             "minimum": 0.0,
             "title": "Skipped Invalid",
             "type": "integer"
+          },
+          "skipped_stored": {
+            "default": 0,
+            "description": "Overwrite rows left out because the reading is already stored and the request carried no family keys to replace it with.",
+            "minimum": 0.0,
+            "title": "Skipped Stored",
+            "type": "integer"
           }
         },
         "required": [
@@ -101436,6 +101443,13 @@
                 "default": 0,
                 "minimum": 0.0,
                 "title": "Skipped Invalid",
+                "type": "integer"
+              },
+              "skipped_stored": {
+                "default": 0,
+                "description": "Overwrite rows left out because the reading is already stored and the request carried no family keys to replace it with.",
+                "minimum": 0.0,
+                "title": "Skipped Stored",
                 "type": "integer"
               }
             },

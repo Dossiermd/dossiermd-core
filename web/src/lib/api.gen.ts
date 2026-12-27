@@ -18407,6 +18407,12 @@ export interface components {
              * @default 0
              */
             skipped_invalid: number;
+            /**
+             * Skipped Stored
+             * @description Overwrite rows left out because the reading is already stored and the request carried no family keys to replace it with.
+             * @default 0
+             */
+            skipped_stored: number;
         };
         /** MeasurementBatchRejectionOut */
         MeasurementBatchRejectionOut: {

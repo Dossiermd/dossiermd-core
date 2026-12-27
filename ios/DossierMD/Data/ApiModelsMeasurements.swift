@@ -800,14 +800,16 @@ struct MeasurementBatchOut: Decodable, Hashable {
     var measurements: [MeasurementOut]
     var skipped_cloud: Int = 0
     var skipped_invalid: Int = 0
+    var skipped_stored: Int = 0
     var rejected: [MeasurementBatchRejectionOut] = []
 
-    private enum CodingKeys: String, CodingKey { case measurements, skipped_cloud, skipped_invalid, rejected }
+    private enum CodingKeys: String, CodingKey { case measurements, skipped_cloud, skipped_invalid, skipped_stored, rejected }
 
-    init(measurements: [MeasurementOut], skipped_cloud: Int = 0, skipped_invalid: Int = 0, rejected: [MeasurementBatchRejectionOut] = []) {
+    init(measurements: [MeasurementOut], skipped_cloud: Int = 0, skipped_invalid: Int = 0, skipped_stored: Int = 0, rejected: [MeasurementBatchRejectionOut] = []) {
         self.measurements = measurements
         self.skipped_cloud = skipped_cloud
         self.skipped_invalid = skipped_invalid
+        self.skipped_stored = skipped_stored
         self.rejected = rejected
     }
 
@@ -821,6 +823,7 @@ struct MeasurementBatchOut: Decodable, Hashable {
             measurements: try body.decode([MeasurementOut].self, forKey: .measurements),
             skipped_cloud: try body.decodeIfPresent(Int.self, forKey: .skipped_cloud) ?? 0,
             skipped_invalid: try body.decodeIfPresent(Int.self, forKey: .skipped_invalid) ?? 0,
+            skipped_stored: try body.decodeIfPresent(Int.self, forKey: .skipped_stored) ?? 0,
             rejected: try body.decodeIfPresent([MeasurementBatchRejectionOut].self, forKey: .rejected) ?? []
         )
     }

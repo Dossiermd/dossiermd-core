@@ -728,6 +728,11 @@ internal fun PinSetupDialog(onDismiss: () -> Unit, onConfirm: (String, String?) 
                         "differ from your real PIN.",
                 )
                 MutedText(
+                    "Home screen widgets keep showing your last values while DossierMD is locked, and " +
+                        "go blank when you enter the duress PIN. Someone watching could tell that the " +
+                        "empty app is a decoy. To avoid that, remove the DossierMD widgets.",
+                )
+                MutedText(
                     "A filler blob is stored either way, so what's on disk never reveals whether " +
                         "a duress PIN is armed.",
                 )

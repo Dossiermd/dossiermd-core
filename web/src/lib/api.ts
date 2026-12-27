@@ -2726,8 +2726,8 @@ export const api = {
   batchMeasurements: async (familyId: string, body: Schemas["MeasurementBatch"]): Promise<Omit<Required<Schemas["MeasurementBatchOut"]>, "measurements"> & { measurements: Measurement[] }> => {
     const response=await request<Schemas["MeasurementBatchOut"] | Measurement[]>(`/families/${seg(familyId)}/measurements/batch?report_rejections=true`, {method:"POST",body});
     return Array.isArray(response)
-      ? {measurements:response,skipped_cloud:0,skipped_invalid:0,rejected:[]}
-      : {...response,skipped_cloud:response.skipped_cloud ?? 0,skipped_invalid:response.skipped_invalid ?? 0,rejected:response.rejected ?? []};
+      ? {measurements:response,skipped_cloud:0,skipped_invalid:0,skipped_stored:0,rejected:[]}
+      : {...response,skipped_cloud:response.skipped_cloud ?? 0,skipped_invalid:response.skipped_invalid ?? 0,skipped_stored:response.skipped_stored ?? 0,rejected:response.rejected ?? []};
   },
   getMeasurementBounds: () => request<MetricBounds[]>("/measurement-bounds"),
   /**
