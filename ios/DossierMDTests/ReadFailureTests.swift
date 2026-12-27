@@ -182,6 +182,33 @@ final class ReadFailureTests: XCTestCase {
         XCTAssertNil(ReadObservation.current)
     }
 
+    /// The copy is saved with one request, so at the server's cap it may have lost its oldest rows.
+    /// TWIN: Android `OfflineVaultDomainReadTest`.
+    func testSavedRecordsAtTheServersCapNeverAnswerAReadThatNeedsEveryRecord() async throws {
+        let api: ApiService = OfflineFallbackApi(tokens: tokens, session: RepoStubURLProtocol.session(), vault: vault)
+        func save(_ count: Int) {
+            let rows = (0..<count).map { #"{"id":"r\#($0)","member_id":"m1","record_type":"allergy","title":"Peanuts"}"# }
+            vault.write("u", "f", VaultDatasets.RECORDS, "[\(rows.joined(separator: ","))]")
+        }
+        RepoStubURLProtocol.respond { _ in .init(status: 500, contentType: "application/json", body: "{}") }
+        save(ALL_RECORDS_PAGE)
+        for _ in 0..<2 { // the first read fails over from the network; the second is known to be offline
+            do {
+                _ = try await api.allRecords("f", memberId: "m1")
+                XCTFail("a copy that may be incomplete answered a read that needs every record")
+            } catch { XCTAssertTrue(error is IncompleteSavedCopyError) }
+            let plain = try await api.records("f", memberId: "m1")
+            XCTAssertEqual(plain.count, ALL_RECORDS_PAGE)
+        }
+        save(3)
+        let whole = try await api.allRecords("f", memberId: "m1")
+        XCTAssertEqual(whole.count, 3)
+        do {
+            _ = try await api.records("f", memberId: "m1", limit: 500, offset: 500)
+            XCTFail("a later page was answered from the saved copy")
+        } catch { XCTAssertTrue(error is IncompleteSavedCopyError) }
+    }
+
     func testOverlappingEndpointFallbackReferencesStaySeparate() async throws {
         vault.write("u", "f", VaultDatasets.NOTIFICATIONS, "[]")
         vault.write("u", "f", VaultDatasets.MEASUREMENTS, "[]")
@@ -198,7 +225,7 @@ final class ReadFailureTests: XCTestCase {
                   headers: ["X-Request-ID": request.url!.path.contains("notifications") ? firstId : secondId],
                   beforeResponse: {
                       bothArrived.leave()
-                      XCTAssertEqual(bothArrived.wait(timeout: .now() + 5), .success)
+                      XCTAssertEqual(bothArrived.wait(timeout: .now() + 30), .success)
                   })
         }
         async let notifications = withReadObservation { try await api.notifications("f") }

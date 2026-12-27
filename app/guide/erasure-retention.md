@@ -168,8 +168,9 @@ row-deleting loop in an endpoint or CLI.
   family_members row lock while waiting for a family advisory lock: `quota.lock_family`
   (seat/storage/edge checks) takes the crypto lock first for that reason. The same holds for
   the caller's `users` row: an Idempotency-Key receipt INSERT takes FOR KEY SHARE on it, and
-  a cut's successor check takes `users FOR UPDATE` under the advisory lock, so member and
-  relationship creates take the family lock before `reserve()` (as documents do).
+  a cut's successor check takes `users FOR UPDATE` under the advisory lock, so every
+  keyed create, quick logs included, takes the family lock before its receipt
+  (`require_locked_family_member`; quick-log proof: `tests/test_quick_log_lock_order_pg.py`).
   Owner grant writes (edit, switch-off, delete) freeze through `lock_grant` before the
   grant row and its links/requests, the order the cut uses. Race proofs:
   `tests/test_report_erasure_pg.py`; SQLite regressions: `tests/test_report_erasure.py`,

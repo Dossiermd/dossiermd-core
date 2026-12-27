@@ -65,15 +65,44 @@ class BodyCompositionRenderTest {
     @Test fun aKnownChildGetsTheGrowthNoteInsteadOfAnAdultCategory() {
         var opened = 0
         val rows = listOf(reading("weight", 30.0), reading("height", 120.0))
-        compose.renderScreen { BodyCompositionCard(rows, "female", ageYears = 4, onOpenGrowth = { opened++ }) }
+        compose.renderScreen { BodyCompositionCard(rows, "female", minor = true, onOpenGrowth = { opened++ }) }
         compose.onNodeWithText("Healthy weight").assertDoesNotExist()
         compose.onNodeWithText(BMI_CHILD_NOTE).assertHasClickAction().performClick()
         org.junit.Assert.assertEquals(1, opened)
     }
 
+    // 60 cm waist and hip at 120 cm: on adult bands "Increased risk", "High risk" and "Very lean".
+    private val shape = listOf(reading("height", 120.0), reading("waist", 60.0), reading("hip", 60.0))
+
+    @Test fun aKnownChildsShapeFiguresHaveNoAdultCategoryAndOneNote() {
+        compose.renderScreen { BodyCompositionCard(shape, "female", minor = true) }
+        listOf("Waist-to-height", "Waist-to-hip", "Body roundness", "0.50").forEach { compose.onNodeWithText(it).assertExists() }
+        listOf("Healthy", "Increased risk", "Abdominal obesity", "High risk", "Very lean", "Elevated").forEach {
+            compose.onNodeWithText(it).assertDoesNotExist()
+        }
+        compose.onAllNodesWithText(SHAPE_CHILD_NOTE).assertCountEquals(1)
+        compose.onNodeWithText(BMI_CHILD_NOTE).assertDoesNotExist()
+    }
+
+    // While the person's row is unread nothing is judged, and nobody is told they are under 18.
+    @Test fun anUnreadPersonGetsNeitherACategoryNorAChildNote() {
+        compose.renderScreen { BodyCompositionCard(shape + reading("weight", 30.0), "female", minor = null) }
+        compose.onNodeWithText("0.50").assertExists()
+        listOf("Healthy weight", "Increased risk", "High risk", "Very lean", SHAPE_CHILD_NOTE, BMI_CHILD_NOTE).forEach {
+            compose.onNodeWithText(it).assertDoesNotExist()
+        }
+    }
+
+    @Test fun anUnknownAgeKeepsTheAdultShapeCategories() {
+        render(shape)
+        compose.onNodeWithText("Increased risk").assertExists()
+        compose.onNodeWithText("High risk").assertExists()
+        compose.onNodeWithText(SHAPE_CHILD_NOTE).assertDoesNotExist()
+    }
+
     @Test fun anAdultKeepsTheAdultCategory() {
         val rows = listOf(reading("weight", 30.0), reading("height", 120.0))
-        compose.renderScreen { BodyCompositionCard(rows, "female", ageYears = 18) }
+        compose.renderScreen { BodyCompositionCard(rows, "female", minor = false) }
         compose.onNodeWithText("Healthy weight").assertExists()
         compose.onNodeWithText(BMI_CHILD_NOTE).assertDoesNotExist()
     }

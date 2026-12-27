@@ -34,6 +34,37 @@ final class TwinLogicTests: XCTestCase {
         }
     }
 
+    // TWIN: Android TwinLogicTest; the server's mg/dL consensus vectors.
+    func testGlucoseConsensusEdgesInMgPerDl() throws {
+        struct Vector: Decodable { let unit: String; let values: [Double]; let indices: [Int] }
+        struct Fixture: Decodable { let consensus: [Vector] }
+        let url = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "measurement_summary_policy_v1", withExtension: "json"))
+        let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
+        let vector = try XCTUnwrap(fixture.consensus.first { $0.unit == "mg/dL" })
+        XCTAssertEqual(vector.values.map { glucoseBandIndex($0, "mg/dL") }, vector.indices)
+        XCTAssertEqual(glucoseBandCounts(vector.values, "mg/dL"), [1, 2, 2, 2, 1])
+        // 70 mg/dL is stored in mmol/L and comes back as 69.99999999999999, which is "Low".
+        let edges: [Double] = [54, 70, 180, 250]
+        let rows = try edges.map { edge in
+            let canonical = try XCTUnwrap(metricValueOrNull("blood_glucose", edge, "mg/dL", "mmol/L"))
+            let json = #"{"id":"g","member_id":"p","metric_type":"blood_glucose","value":\#(edge),"unit":"mg/dL","canonical_value":\#(canonical),"canonical_unit":"mmol/L","canonical_status":"ready","canonical_version":1,"measured_at":"2026-10-16T08:00:00Z","source":"manual"}"#
+            return try JSONDecoder().decode(MeasurementOut.self, from: Data(json.utf8))
+        }
+        let shown = normaliseGlucoseRows(rows, "mg/dL").map(\.value)
+        XCTAssertEqual(shown, edges)
+        XCTAssertEqual(shown.map { glucoseBandIndex($0, "mg/dL") }, [1, 2, 2, 3])
+    }
+
+    // TWIN: web units.test.ts ↔ Android TwinLogicTest.
+    func testIntervalScalesAreTheTemperatures() {
+        let vectors: [(String, String?, Bool)] = [
+            ("temperature", "°C", true), ("temperature", "°F", true), ("temperature", nil, true),
+            ("other", "°F", true), ("other", "celsius", true), ("other", "", false), ("other", nil, false), ("other", "ml", false),
+            ("weight", "kg", false), ("blood_glucose", "mg/dL", false), ("heart_rate", "bpm", false),
+        ]
+        for (metric, unit, expected) in vectors { XCTAssertEqual(isIntervalScale(metric, unit), expected, "\(metric) \(unit ?? "nil")") }
+    }
+
     func testMeasurementMidnightGapsAndRepeatsUseTheFirstLegalInstant() throws {
         let f = ISO8601DateFormatter()
         let vectors = [
@@ -1688,7 +1719,7 @@ final class TwinLogicTests: XCTestCase {
     private var bpSplit: [MeasurementOut] { bpSeries([(118, 95), (85, 70), (130, 55), (110, 55), (110, 70)]) }
 
     private func bpInsightTiles(_ s: [MeasurementOut], minor: Bool = false) -> [(String, String)] {
-        metricInsightTiles("blood_pressure", s, analyzeSeries(s, false)!, "mmHg", 90, 120, false, nil, minor)
+        metricInsightTiles("blood_pressure", s, analyzeSeries(s, false)!, "mmHg", 90, 120, false, minor)
     }
 
     func testDiastolicSeriesIsTheSecondValueAsItsOwnSeries() {
@@ -1898,6 +1929,7 @@ final class TwinLogicTests: XCTestCase {
         XCTAssertTrue(isKnownMinor("2016-01-01", 2016, true, nil, today))
         // The people list hasn't loaded or failed to load.
         XCTAssertTrue(mayBeMinor(nil))
+        XCTAssertNil(minorIfRead(nil))
     }
 
     func testBpInsightTilesRoundTheAverageAndLabelTheStage1Share() {
@@ -1952,14 +1984,10 @@ final class TwinLogicTests: XCTestCase {
     func testBmiCategoryIsAdultOnly() {
         XCTAssertEqual(18, ADULT_BMI_MIN_AGE)
         XCTAssertEqual("Adult BMI bands don't apply under 18 — see Growth for centiles", BMI_CHILD_NOTE)
-        XCTAssertNil(bmiCategory(16.0, 4))
-        XCTAssertEqual("Underweight", bmiCategory(16.0, 40))
+        XCTAssertNil(bmiCategory(16.0, true))
         XCTAssertEqual("Underweight", bmiCategory(16.0))
-        XCTAssertEqual("Underweight", bmiCategory(16.0, nil))
-        XCTAssertNil(bmiCategory(16.0, 17))
-        XCTAssertEqual("Underweight", bmiCategory(16.0, 18))
-        XCTAssertNil(bmiCategory(31.0, 0))
-        XCTAssertEqual("Obese", bmiCategory(31.0, 18))
+        XCTAssertNil(bmiCategory(31.0, true))
+        XCTAssertEqual("Obese", bmiCategory(31.0, false))
         // The analytics panel's tiles: a known child keeps "Latest BMI" but gets no "Category".
         let bmi = [15.8, 16.0].enumerated().map { i, v in
             MeasurementOut(
@@ -1967,12 +1995,23 @@ final class TwinLogicTests: XCTestCase {
                 measured_at: localIso(2026, 1, 5 + i, 0), value: v
             )
         }
-        func tiles(_ age: Int?) -> [String] {
-            metricInsightTiles("bmi", bmi, analyzeSeries(bmi, false)!, nil, nil, nil, false, age).map { "\($0.0)=\($0.1)" }
+        func tiles(_ minor: Bool) -> [String] {
+            metricInsightTiles("bmi", bmi, analyzeSeries(bmi, false)!, nil, nil, nil, false, minor).map { "\($0.0)=\($0.1)" }
         }
-        XCTAssertEqual(["Latest BMI=16"], tiles(4))
-        XCTAssertEqual(["Latest BMI=16", "Category=Underweight"], tiles(40))
-        XCTAssertEqual(["Latest BMI=16", "Category=Underweight"], tiles(nil))
+        XCTAssertEqual(["Latest BMI=16"], tiles(true))
+        XCTAssertEqual(["Latest BMI=16", "Category=Underweight"], tiles(false))
+    }
+
+    // The body-shape cut-points are adults' too. Same vectors as web analytics.test.ts /
+    // Android TwinLogicTest `body_shape_categories_are_adult_only`.
+    func testBodyShapeCategoriesAreAdultOnly() {
+        XCTAssertEqual("Adult waist and body-shape categories don't apply under 18.", SHAPE_CHILD_NOTE)
+        XCTAssertNil(whtrCategory(0.55, true))
+        XCTAssertNil(whrCategory(0.95, "female", true))
+        XCTAssertNil(briCategory(3.0, true))
+        XCTAssertEqual("Increased risk", whtrCategory(0.55))
+        XCTAssertEqual("High risk", whrCategory(0.95, "female"))
+        XCTAssertEqual("Very lean", briCategory(3.0))
     }
 
     // A deceased child is measured at death, like web `ageInYears` (lib/age.ts), so the BMI gate
@@ -1981,7 +2020,7 @@ final class TwinLogicTests: XCTestCase {
     func testMemberAgeStopsAtDeathForTheBmiGate() {
         let child = memberAgeYears("1995-06-01", nil, true, "2000-05-01")
         XCTAssertEqual(4, child)
-        XCTAssertNil(bmiCategory(16.0, child))
+        XCTAssertTrue(isKnownMinor("1995-06-01", nil, true, "2000-05-01"))
         XCTAssertEqual(82, memberAgeYears(nil, 1938, true, "2020-05-01"))
         XCTAssertEqual(81, memberAgeYears("1938-06-10", nil, true, "2020-05-01"))
         XCTAssertNil(memberAgeYears(nil, 1938, true, nil))

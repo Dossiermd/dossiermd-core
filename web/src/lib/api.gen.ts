@@ -9836,6 +9836,11 @@ export interface components {
          * @description One time-of-day slot of the day-overlay profile, as a percentile envelope.
          */
         AgpSlot: {
+            /**
+             * Days Observed
+             * @default 0
+             */
+            days_observed: number;
             /** From Minute */
             from_minute: number;
             /** N */

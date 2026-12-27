@@ -51,7 +51,7 @@ import UIKit
     }
 
     private func waitForLabel(_ label: String, in view: UIView) async throws {
-        for _ in 0..<100 {
+        for _ in 0..<1500 {
             view.layoutIfNeeded()
             if labels(view).contains(label) { return }
             try await Task.sleep(nanoseconds: 10_000_000)

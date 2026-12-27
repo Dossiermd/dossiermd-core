@@ -18,7 +18,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.log import record_audit
 from app.db import get_session
-from app.deps import CurrentUser, get_redis, require_family_access, require_family_member
+from app.deps import (
+    CurrentUser,
+    get_redis,
+    require_family_access,
+    require_family_member,
+    require_locked_family_member,
+)
 from app.models.audit import ActorType, AuditAction
 from app.models.journal import JournalEntry
 from app.models.record import MedicalRecord
@@ -148,7 +154,7 @@ async def put_entry(
     family_id: uuid.UUID,
     req: JournalEntryUpsert,
     request: Request,
-    current: CurrentUser = Depends(require_family_member),
+    current: CurrentUser = Depends(require_locked_family_member),
     idempotency_key: str | None = Header(
         default=None,
         alias="Idempotency-Key",

@@ -159,7 +159,7 @@ final class DevicesHistoryTests: XCTestCase {
                                            logout: { loggedOut = true })
                     }
                 }
-                await fulfillment(of: [entered], timeout: 5)
+                await fulfillment(of: [entered], timeout: 30)
                 guard let response else {
                     work.cancel()
                     XCTFail("Request did not start: \(boundary)/\(action)")

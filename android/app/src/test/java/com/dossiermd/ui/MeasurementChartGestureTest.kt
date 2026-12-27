@@ -117,7 +117,7 @@ class MeasurementChartGestureTest {
 
     @Test fun clearingTheStandaloneGlucosePickerDoesNotComposeAnInvalidWindow() {
         val glucose = readings.map { it.copy(metric_type = "blood_glucose", unit = "mmol/L", value = 5.5, value2 = null) }
-        compose.renderScreen { GlucoseAnalyticsCard(glucose) }
+        compose.renderScreen { GlucoseAnalyticsCard(glucose, "mmol/L") }
         compose.onNodeWithText("Custom", substring = false).performClick()
         compose.onNodeWithContentDescription("From picker").performClick()
         compose.onNodeWithContentDescription("Switch to text input mode").performClick()

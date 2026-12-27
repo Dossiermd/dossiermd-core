@@ -227,6 +227,7 @@ fun friendlyWriteError(e: Throwable, fallback: String): String {
     }.getOrNull()
     privateEgressMessage(http.code(), code)?.let { return it }
     if (http.code() == 409 && code == CONDITION_EXISTS_CODE) return CONDITION_EXISTS_MESSAGE
+    if (http.code() == 422 && code == "invalid_emergency_contact") return EMERGENCY_CONTACT_NEEDS
     if (http.code() == 503 && detail == "artifact_cleanup_deferred") return EXPORT_DELETE_RETRY_MESSAGE
     if (http.code() == 409 && detail == "export_authority_changed") return "Prepare a new archive."
     policyDeniedMessage(detail)?.let { return it }

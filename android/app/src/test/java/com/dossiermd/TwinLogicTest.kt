@@ -273,6 +273,10 @@ import com.dossiermd.ui.diastolicSeries
 import com.dossiermd.ui.metricInsightTiles
 import com.dossiermd.ui.ADULT_BMI_MIN_AGE
 import com.dossiermd.ui.BMI_CHILD_NOTE
+import com.dossiermd.ui.SHAPE_CHILD_NOTE
+import com.dossiermd.ui.briCategory
+import com.dossiermd.ui.whrCategory
+import com.dossiermd.ui.whtrCategory
 import com.dossiermd.ui.bmiCategory
 import com.dossiermd.ui.partOfDayAverages
 import com.dossiermd.ui.rangeDistribution
@@ -1282,14 +1286,10 @@ class TwinLogicTest {
     fun bmi_category_is_adult_only() {
         assertEquals(18, ADULT_BMI_MIN_AGE)
         assertEquals("Adult BMI bands don't apply under 18 — see Growth for centiles", BMI_CHILD_NOTE)
-        assertNull(bmiCategory(16.0, 4))
-        assertEquals("Underweight", bmiCategory(16.0, 40))
+        assertNull(bmiCategory(16.0, true))
         assertEquals("Underweight", bmiCategory(16.0))
-        assertEquals("Underweight", bmiCategory(16.0, null))
-        assertNull(bmiCategory(16.0, 17))
-        assertEquals("Underweight", bmiCategory(16.0, 18))
-        assertNull(bmiCategory(31.0, 0))
-        assertEquals("Obese", bmiCategory(31.0, 18))
+        assertNull(bmiCategory(31.0, true))
+        assertEquals("Obese", bmiCategory(31.0, false))
         // The analytics panel's tiles: a known child keeps "Latest BMI" but gets no "Category".
         val bmi = listOf(15.8, 16.0).mapIndexed { i, x ->
             MeasurementOut(
@@ -1299,11 +1299,23 @@ class TwinLogicTest {
                 value = x,
             )
         }
-        fun tiles(age: Int?) =
-            metricInsightTiles("bmi", bmi, analyzeSeries(bmi, false)!!, null, null, null, false, age).toMap()
-        assertEquals(mapOf("Latest BMI" to "16"), tiles(4))
-        assertEquals("Underweight", tiles(40)["Category"])
-        assertEquals("Underweight", tiles(null)["Category"])
+        fun tiles(minor: Boolean) =
+            metricInsightTiles("bmi", bmi, analyzeSeries(bmi, false)!!, null, null, null, false, minor).toMap()
+        assertEquals(mapOf("Latest BMI" to "16"), tiles(true))
+        assertEquals("Underweight", tiles(false)["Category"])
+    }
+
+    // The body-shape cut-points are adults' too. Same vectors as web analytics.test.ts /
+    // iOS TwinLogicTests `testBodyShapeCategoriesAreAdultOnly`.
+    @Test
+    fun body_shape_categories_are_adult_only() {
+        assertEquals("Adult waist and body-shape categories don't apply under 18.", SHAPE_CHILD_NOTE)
+        assertNull(whtrCategory(0.55, true))
+        assertNull(whrCategory(0.95, "female", true))
+        assertNull(briCategory(3.0, true))
+        assertEquals("Increased risk", whtrCategory(0.55))
+        assertEquals("High risk", whrCategory(0.95, "female"))
+        assertEquals("Very lean", briCategory(3.0))
     }
 
     // A deceased child is measured at death, like web `ageInYears` (lib/age.ts), so the BMI gate
@@ -1313,7 +1325,7 @@ class TwinLogicTest {
     fun member_age_stops_at_death_for_the_bmi_gate() {
         val child = com.dossiermd.ui.memberAgeYears("1995-06-01", null, true, "2000-05-01")
         assertEquals(4, child)
-        assertNull(bmiCategory(16.0, child))
+        assertTrue(com.dossiermd.ui.isKnownMinor("1995-06-01", null, true, "2000-05-01"))
         assertEquals(82, com.dossiermd.ui.memberAgeYears(null, 1938, true, "2020-05-01"))
         assertEquals(81, com.dossiermd.ui.memberAgeYears("1938-06-10", null, true, "2020-05-01"))
         assertNull(com.dossiermd.ui.memberAgeYears(null, 1938, true, null))
@@ -5468,6 +5480,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertTrue(minor("2016-01-01", 2016, true, null))
         // The people list hasn't loaded or failed to load.
         assertTrue(com.dossiermd.ui.mayBeMinor(null))
+        assertNull(com.dossiermd.ui.minorIfRead(null))
     }
 
     @Test
@@ -5484,7 +5497,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         // The stages are adults' cut-points: a known child gets the average alone.
         assertEquals(
             listOf("Average BP" to "120/79 mmHg"),
-            metricInsightTiles("blood_pressure", five, analyzeSeries(five, false)!!, "mmHg", 90.0, 120.0, false, 6, true),
+            metricInsightTiles("blood_pressure", five, analyzeSeries(five, false)!!, "mmHg", 90.0, 120.0, false, true),
         )
         assertEquals(
             listOf("Average BP" to "120/79 mmHg", "Below 130/80" to "100%"),
@@ -8162,6 +8175,37 @@ WORKOUT_SECONDS_VECTORS_V1_END */
             assertEquals(0.61, weights[2], 1e-12)
             assertEquals(0.39, weights[3], 1e-12)
         }
+    }
+
+    // TWIN: iOS TwinLogicTests; the server's mg/dL consensus vectors.
+    @Test fun glucose_consensus_edges_in_mg_per_dl() {
+        val fixture = com.google.gson.JsonParser.parseString(
+            File(repoRoot(), "tests/fixtures/measurement_summary_policy_v1.json").readText()
+        ).asJsonObject.getAsJsonArray("consensus").first { it.asJsonObject["unit"].asString == "mg/dL" }.asJsonObject
+        val values = fixture.getAsJsonArray("values").map { it.asDouble }
+        val indices = fixture.getAsJsonArray("indices").map { it.asInt }
+        assertEquals(indices, values.map { glucoseBandIndex(it, "mg/dL") })
+        assertEquals(listOf(1, 2, 2, 2, 1), glucoseBandCounts(values, "mg/dL").toList())
+        val flat = timeWeightedTir(
+            listOf(glucoseAt("2026-10-16T08:00:00Z", 180.0), glucoseAt("2026-10-16T08:15:00Z", 180.0)), "mg/dL")!!
+        assertEquals(1.0, flat[2], 1e-12)
+    }
+
+    @Test fun a_reading_entered_on_a_mg_per_dl_cut_point_keeps_its_band() {
+        // 70 mg/dL is stored in mmol/L and comes back as 69.99999999999999, which is "Low".
+        val out = normaliseGlucoseRows(listOf(54.0, 70.0, 180.0, 250.0).mapIndexed { i, v -> glucose(v, "mg/dL", i) }, "mg/dL")
+        assertEquals(listOf(54.0, 70.0, 180.0, 250.0), out.map { it.value })
+        assertEquals(listOf(1, 2, 2, 3), out.map { glucoseBandIndex(it.value, "mg/dL") })
+    }
+
+    // TWIN: web units.test.ts ↔ iOS TwinLogicTests.
+    @Test fun interval_scales_are_the_temperatures() {
+        for ((metric, unit, expected) in listOf(
+            Triple("temperature", "°C", true), Triple("temperature", "°F", true), Triple("temperature", null, true),
+            Triple("other", "°F", true), Triple("other", "celsius", true), Triple("other", "", false),
+            Triple("other", null, false), Triple("other", "ml", false), Triple("weight", "kg", false),
+            Triple("blood_glucose", "mg/dL", false), Triple("heart_rate", "bpm", false),
+        )) assertEquals("$metric $unit", expected, com.dossiermd.ui.isIntervalScale(metric, unit))
     }
 
     // --- Growth: monthsBetween (twin of web growth.ts / iOS GrowthScreen.swift) -------------

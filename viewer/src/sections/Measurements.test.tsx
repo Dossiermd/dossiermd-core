@@ -11,6 +11,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DatasetRows, MeasurementDailyBucket } from "~/data/datasets";
 import { bootOrNull, ingest } from "~/data/loader";
+import { AGP_NOT_ENOUGH } from "@/lib/agp";
 import type { ViewerContext } from "~/data/contract";
 import { canonicalFixtureMeasurement, deliverCanonicalFixtureArchive as deliverFixtureArchive, canonicalFixtureBoot as fixtureBoot, resetArchive } from "~/test/archive";
 import { expectNoAxeViolations } from "~/test/axe";
@@ -905,16 +906,15 @@ describe("the glucose view", () => {
     return showDetail("blood_glucose");
   };
 
-  it("shows time in range, the A1c estimate and the daily pattern, as the app does", async () => {
+  it("shows time in range, the A1c estimate and no pattern from two times of day, as the app does", async () => {
     deliverFixtureArchive(clinicalPolicyMetadata(MAYA));
     const { container } = showGlucose();
     expect(await screen.findByRole("heading", { name: "Glucose analytics" })).toBeTruthy();
     expect(screen.getByText(/in target/).textContent).toBe("100% in target");
     expect(screen.getByText("est. A1c")).toBeTruthy();
-    // Readings at 06:30 and 20:45 only, so the pattern is two half-hour slots.
-    const pattern = screen.getByRole("img", { name: /^Daily pattern: every day in this window/ });
-    expect(pattern.textContent).toContain("Time of day");
-    expect(pattern.textContent).toContain("Glucose (mmol/L)");
+    // Readings at 06:30 and 20:45 only.
+    expect(screen.queryByRole("img", { name: /^Daily pattern/ })).toBeNull();
+    expect(screen.getByText(AGP_NOT_ENOUGH)).toBeTruthy();
     // The generic panel's figures are not repeated beside it.
     expect(screen.queryByText("Distribution & patterns")).toBeNull();
     await expectNoAxeViolations(container);

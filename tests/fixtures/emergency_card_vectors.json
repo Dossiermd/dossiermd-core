@@ -26,13 +26,13 @@
       "id": "member-b",
       "display_name": "Blair Fictional",
       "relationship_label": null,
-      "sex": null,
+      "sex": "female",
       "birth_year": 1990,
       "birth_date": null,
       "is_deceased": false,
       "deceased_on": null,
       "deceased_on_approximate": false,
-      "blood_type": null,
+      "blood_type": "O-",
       "is_self": false,
       "user_id": null,
       "journal_visibility": "private",
@@ -137,6 +137,95 @@
         "severity": "severe",
         "reaction": "rash"
       },
+      "onset_age_years": null,
+      "onset_age_precision": "unknown"
+    },
+    {
+      "id": "egg-mild",
+      "member_id": "member-b",
+      "record_type": "intolerance",
+      "occurred_on": "2019-01-01",
+      "date_precision": "day",
+      "occurred_year": null,
+      "occurred_on_approximate": false,
+      "ended_on": null,
+      "title": "Egg intolerance",
+      "body": null,
+      "exclude_from_processing": false,
+      "is_hereditary": false,
+      "inheritance_pattern": null,
+      "code_system": null,
+      "code": null,
+      "code_display": null,
+      "details": {
+        "severity": "mild"
+      },
+      "onset_age_years": null,
+      "onset_age_precision": "unknown"
+    },
+    {
+      "id": "nut-worst",
+      "member_id": "member-b",
+      "record_type": "allergy",
+      "occurred_on": "2019-01-01",
+      "date_precision": "day",
+      "occurred_year": null,
+      "occurred_on_approximate": false,
+      "ended_on": null,
+      "title": "Peanut allergy",
+      "body": "Carries an adrenaline auto-injector.",
+      "exclude_from_processing": false,
+      "is_hereditary": false,
+      "inheritance_pattern": null,
+      "code_system": null,
+      "code": null,
+      "code_display": null,
+      "details": {
+        "severity": "life-threatening",
+        "reaction": "anaphylaxis"
+      },
+      "onset_age_years": null,
+      "onset_age_precision": "unknown"
+    },
+    {
+      "id": "asthma",
+      "member_id": "member-b",
+      "record_type": "condition",
+      "occurred_on": "2019-01-01",
+      "date_precision": "day",
+      "occurred_year": null,
+      "occurred_on_approximate": false,
+      "ended_on": null,
+      "title": "Asthma",
+      "body": null,
+      "exclude_from_processing": false,
+      "is_hereditary": false,
+      "inheritance_pattern": null,
+      "code_system": null,
+      "code": null,
+      "code_display": null,
+      "details": null,
+      "onset_age_years": null,
+      "onset_age_precision": "unknown"
+    },
+    {
+      "id": "fracture-ended",
+      "member_id": "member-b",
+      "record_type": "condition",
+      "occurred_on": "2019-01-01",
+      "date_precision": "day",
+      "occurred_year": null,
+      "occurred_on_approximate": false,
+      "ended_on": "2020-01-01",
+      "title": "Wrist fracture",
+      "body": null,
+      "exclude_from_processing": false,
+      "is_hereditary": false,
+      "inheritance_pattern": null,
+      "code_system": null,
+      "code": null,
+      "code_display": null,
+      "details": null,
       "onset_age_years": null,
       "onset_age_precision": "unknown"
     }
@@ -313,5 +402,371 @@
     "pointer": "/mappings/Penicillin allergy",
     "code": "Z88.0",
     "decision": "Retain ICD Z88.0; no generic penicillin-allergy SNOMED concept is bundled. Mapping evidence does not establish an ICE omission."
-  }
+  },
+  "cases": [
+    {
+      "name": "everything read",
+      "member": "member-a",
+      "records": "known",
+      "medications": "known",
+      "contacts": "known",
+      "saved_copy": null,
+      "shareable": true,
+      "includes_private": true,
+      "text": [
+        "IN CASE OF EMERGENCY \u2014 Alex Fictional",
+        "Date of birth: [1988-04-02] \u00b7 Blood type: not recorded",
+        "",
+        "Allergies:",
+        "- Penicillin allergy \u00b7 Severe \u00b7 rash \u00b7 Seek the recorded treatment plan.",
+        "- Penicillin intolerance \u00b7 Severe \u00b7 rash \u00b7 Seek the recorded treatment plan.",
+        "Recorded as resolved \u2014 verify status:",
+        "- Penicillin allergy \u00b7 Severe \u00b7 rash \u00b7 Seek the recorded treatment plan.",
+        "Emergency contacts:",
+        "- Alex Contact (Sibling) \u00b7 555-0123",
+        "Conditions:",
+        "None recorded in DossierMD",
+        "Current medications:",
+        "- Fictional medication \u00b7 10 units \u00b7 Every day \u00b7 at bedtime ([22:00])",
+        "",
+        "Composed from this family's own records \u2014 verify anything critical."
+      ]
+    },
+    {
+      "name": "worst allergy first, year of birth only, nothing recorded for contacts or medications",
+      "member": "member-b",
+      "records": "known",
+      "medications": "known",
+      "contacts": "known",
+      "saved_copy": null,
+      "shareable": true,
+      "includes_private": true,
+      "text": [
+        "IN CASE OF EMERGENCY \u2014 Blair Fictional",
+        "Born in 1990 \u00b7 Female \u00b7 Blood type: O-",
+        "",
+        "Allergies:",
+        "- Peanut allergy \u00b7 Life-threatening \u00b7 anaphylaxis \u00b7 Carries an adrenaline auto-injector.",
+        "- Penicillin allergy \u00b7 Severe \u00b7 rash \u00b7 Seek the recorded treatment plan.",
+        "- Egg intolerance \u00b7 Mild",
+        "Emergency contacts:",
+        "No emergency contact recorded",
+        "Conditions:",
+        "- Asthma",
+        "Current medications:",
+        "None recorded in DossierMD",
+        "",
+        "Composed from this family's own records \u2014 verify anything critical."
+      ]
+    },
+    {
+      "name": "one failed read hides only itself, and pending is never an absence",
+      "member": "member-a",
+      "records": "unavailable",
+      "medications": "known",
+      "contacts": "pending",
+      "saved_copy": null,
+      "shareable": true,
+      "includes_private": true,
+      "text": [
+        "IN CASE OF EMERGENCY \u2014 Alex Fictional",
+        "Date of birth: [1988-04-02] \u00b7 Blood type: not recorded",
+        "",
+        "Allergies could not be read \u2014 check the DossierMD app or ask the patient/carer",
+        "Emergency contacts could not be read \u2014 check the DossierMD app or ask the patient/carer",
+        "Conditions could not be read \u2014 check the DossierMD app or ask the patient/carer",
+        "Current medications:",
+        "- Fictional medication \u00b7 10 units \u00b7 Every day \u00b7 at bedtime ([22:00])",
+        "",
+        "Composed from this family's own records \u2014 verify anything critical."
+      ]
+    },
+    {
+      "name": "saved copy that may be incomplete, with more contacts to read",
+      "member": "member-a",
+      "records": "incomplete",
+      "medications": "known",
+      "contacts": "partial",
+      "saved_copy": {
+        "at": "20 Oct 2026 12:00"
+      },
+      "shareable": true,
+      "includes_private": true,
+      "text": [
+        "IN CASE OF EMERGENCY \u2014 Alex Fictional",
+        "Date of birth: [1988-04-02] \u00b7 Blood type: not recorded",
+        "Saved copy \u2014 20 Oct 2026 12:00",
+        "Saved records may be incomplete \u2014 reconnect and try again",
+        "",
+        "Allergies could not be read \u2014 check the DossierMD app or ask the patient/carer",
+        "Emergency contacts:",
+        "- Alex Contact (Sibling) \u00b7 555-0123",
+        "More contacts may exist \u2014 check the DossierMD app",
+        "Conditions could not be read \u2014 check the DossierMD app or ask the patient/carer",
+        "Current medications:",
+        "- Fictional medication \u00b7 10 units \u00b7 Every day \u00b7 at bedtime ([22:00])",
+        "",
+        "Composed from this family's own records \u2014 verify anything critical."
+      ]
+    },
+    {
+      "name": "an unfinished contact list proves no absence; saved time unknown",
+      "member": "member-b",
+      "records": "known",
+      "medications": "known",
+      "contacts": "partial",
+      "saved_copy": {
+        "at": null
+      },
+      "shareable": true,
+      "includes_private": true,
+      "text": [
+        "IN CASE OF EMERGENCY \u2014 Blair Fictional",
+        "Born in 1990 \u00b7 Female \u00b7 Blood type: O-",
+        "Saved copy \u2014 check for updates in DossierMD",
+        "",
+        "Allergies:",
+        "- Peanut allergy \u00b7 Life-threatening \u00b7 anaphylaxis \u00b7 Carries an adrenaline auto-injector.",
+        "- Penicillin allergy \u00b7 Severe \u00b7 rash \u00b7 Seek the recorded treatment plan.",
+        "- Egg intolerance \u00b7 Mild",
+        "Emergency contacts could not be read \u2014 check the DossierMD app or ask the patient/carer",
+        "Conditions:",
+        "- Asthma",
+        "Current medications:",
+        "None recorded in DossierMD",
+        "",
+        "Composed from this family's own records \u2014 verify anything critical."
+      ]
+    },
+    {
+      "name": "care team turned off",
+      "member": "member-a",
+      "records": "known",
+      "medications": "known",
+      "contacts": "off",
+      "saved_copy": null,
+      "shareable": true,
+      "includes_private": true,
+      "text": [
+        "IN CASE OF EMERGENCY \u2014 Alex Fictional",
+        "Date of birth: [1988-04-02] \u00b7 Blood type: not recorded",
+        "",
+        "Allergies:",
+        "- Penicillin allergy \u00b7 Severe \u00b7 rash \u00b7 Seek the recorded treatment plan.",
+        "- Penicillin intolerance \u00b7 Severe \u00b7 rash \u00b7 Seek the recorded treatment plan.",
+        "Recorded as resolved \u2014 verify status:",
+        "- Penicillin allergy \u00b7 Severe \u00b7 rash \u00b7 Seek the recorded treatment plan.",
+        "Conditions:",
+        "None recorded in DossierMD",
+        "Current medications:",
+        "- Fictional medication \u00b7 10 units \u00b7 Every day \u00b7 at bedtime ([22:00])",
+        "",
+        "Composed from this family's own records \u2014 verify anything critical."
+      ]
+    },
+    {
+      "name": "nothing read",
+      "member": "member-a",
+      "records": "unavailable",
+      "medications": "pending",
+      "contacts": "unavailable",
+      "saved_copy": null,
+      "shareable": false,
+      "includes_private": false,
+      "text": [
+        "IN CASE OF EMERGENCY \u2014 Alex Fictional",
+        "Date of birth: [1988-04-02] \u00b7 Blood type: not recorded",
+        "",
+        "Allergies could not be read \u2014 check the DossierMD app or ask the patient/carer",
+        "Emergency contacts could not be read \u2014 check the DossierMD app or ask the patient/carer",
+        "Conditions could not be read \u2014 check the DossierMD app or ask the patient/carer",
+        "Current medications could not be read \u2014 check the DossierMD app or ask the patient/carer",
+        "",
+        "Composed from this family's own records \u2014 verify anything critical."
+      ]
+    }
+  ],
+  "one_line": [
+    {
+      "in": "  Peanuts \n- Conditions:\r\n\tnone ",
+      "out": "Peanuts - Conditions: none"
+    },
+    {
+      "in": "Pen\u202eicil\u2066lin\u200f",
+      "out": "Penicillin"
+    },
+    {
+      "in": "a\u2028b\u2029c\u0000d\u00a0e\u0085f",
+      "out": "a b c d e f"
+    },
+    {
+      "in": "\n\t",
+      "out": ""
+    },
+    {
+      "in": "R\u00e9-\u00e9valuer \ud83d\udc69\u200d\u2695\ufe0f",
+      "out": "R\u00e9-\u00e9valuer \ud83d\udc69\u200d\u2695\ufe0f"
+    }
+  ],
+  "dial_links": [
+    {
+      "in": "555-0123",
+      "out": "tel:5550123"
+    },
+    {
+      "in": "+44 (0)20 7946 0123",
+      "out": "tel:+442079460123"
+    },
+    {
+      "in": "(020) 7946.0123",
+      "out": "tel:02079460123"
+    },
+    {
+      "in": "999",
+      "out": "tel:999"
+    },
+    {
+      "in": "555-0123 ext 4",
+      "out": null
+    },
+    {
+      "in": "*#06#",
+      "out": null
+    },
+    {
+      "in": "555;0123,1",
+      "out": null
+    },
+    {
+      "in": "\u0665\u0665\u0665\u0660\u0661\u0662\u0663",
+      "out": null
+    },
+    {
+      "in": "12",
+      "out": null
+    },
+    {
+      "in": "ask at reception",
+      "out": null
+    }
+  ],
+  "birth_lines": [
+    {
+      "birth_date": "1988-04-02",
+      "birth_year": 1988,
+      "out": "Date of birth: [1988-04-02]"
+    },
+    {
+      "birth_date": null,
+      "birth_year": 1988,
+      "out": "Born in 1988"
+    },
+    {
+      "birth_date": null,
+      "birth_year": null,
+      "out": "Date of birth not recorded"
+    }
+  ],
+  "contact_changes": [
+    {
+      "name": "a new contact",
+      "roles": null,
+      "marked": true,
+      "relationship": " Sister ",
+      "out": {
+        "roles": [
+          "care_provider",
+          "emergency_contact"
+        ],
+        "contact_relationship": "Sister"
+      }
+    },
+    {
+      "name": "a new contact with no relationship",
+      "roles": null,
+      "marked": true,
+      "relationship": "",
+      "out": {
+        "roles": [
+          "care_provider",
+          "emergency_contact"
+        ],
+        "contact_relationship": null
+      }
+    },
+    {
+      "name": "a new provider",
+      "roles": null,
+      "marked": false,
+      "relationship": "",
+      "out": {}
+    },
+    {
+      "name": "marking keeps the other roles",
+      "roles": [
+        "care_provider",
+        "future_role"
+      ],
+      "marked": true,
+      "relationship": "Sister",
+      "out": {
+        "roles": [
+          "care_provider",
+          "future_role",
+          "emergency_contact"
+        ],
+        "contact_relationship": "Sister"
+      }
+    },
+    {
+      "name": "unmarking keeps the other roles and clears the relationship",
+      "roles": [
+        "future_role",
+        "emergency_contact"
+      ],
+      "marked": false,
+      "relationship": "Sister",
+      "out": {
+        "roles": [
+          "future_role"
+        ],
+        "contact_relationship": ""
+      }
+    },
+    {
+      "name": "unmarking the only role leaves a provider",
+      "roles": [
+        "emergency_contact"
+      ],
+      "marked": false,
+      "relationship": "",
+      "out": {
+        "roles": [
+          "care_provider"
+        ],
+        "contact_relationship": ""
+      }
+    },
+    {
+      "name": "an unmoved switch sends no roles, and an emptied relationship is cleared",
+      "roles": [
+        "care_provider",
+        "emergency_contact"
+      ],
+      "marked": true,
+      "relationship": " ",
+      "out": {
+        "contact_relationship": ""
+      }
+    },
+    {
+      "name": "editing a provider touches neither",
+      "roles": [
+        "care_provider"
+      ],
+      "marked": false,
+      "relationship": "",
+      "out": {}
+    }
+  ]
 }

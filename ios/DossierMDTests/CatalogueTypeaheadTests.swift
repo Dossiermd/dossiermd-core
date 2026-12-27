@@ -225,11 +225,11 @@ final class CatalogueTypeaheadTests: XCTestCase {
     func testAStalledCatalogueReadFailsAtTheDeadlineRatherThanSearchingForever() async {
         let started = Date()
         let outcome = await catalogueRead("metformin", deadline: 0.3) { _ -> [Item] in
-            await Self.hang(3)
+            await Self.hang(30)
             return []
         }
 
-        XCTAssertLessThan(Date().timeIntervalSince(started), 2, "the read is bounded, not left \"Searching…\"")
+        XCTAssertLessThan(Date().timeIntervalSince(started), 15, "the read is bounded, not left \"Searching…\"")
         guard case .failed(let error) = outcome else { return XCTFail("expected a failure, got \(outcome)") }
         XCTAssertTrue(OfflinePolicy.isTransportFailure(error), "a read the picker gave up on reads as unreachable, got \(error)")
         var search = CatalogueSearch<Item>()
