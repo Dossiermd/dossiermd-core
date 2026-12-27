@@ -148,7 +148,7 @@ private fun HubGroup(
 /** An index row: the label, its one-line summary, and a badge or a chevron. The index is a quiet filing
  *  list and deliberately has no leading icon column. */
 @Composable
-private fun HubRow(
+internal fun HubRow(
     label: String,
     status: String?,
     badge: String? = null,

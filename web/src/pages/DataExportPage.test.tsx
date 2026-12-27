@@ -37,6 +37,20 @@ it("does not reuse family's A import capability when B is selected", async () =>
   await waitFor(() => expect(api.unitUsage).toHaveBeenCalledWith("B"));
   expect(screen.queryByLabelText("Import archive file")).toBeNull();
 });
+it("asks for the agreement again when a protected archive becomes a readable one", async () => {
+  mount();
+  const consent = () => screen.getByRole("checkbox") as HTMLInputElement;
+  expect(consent().labels?.[0].textContent).toContain("This archive is not encrypted");
+  await userEvent.click(screen.getByText("Add a passphrase"));
+  const input = screen.getByLabelText("Passphrase", { selector: "input#arc-pass" });
+  await userEvent.type(input, "archive-secret");
+  expect(consent().labels?.[0].textContent).toContain("I'll keep the file and its passphrase safe.");
+  await userEvent.click(consent());
+  expect(consent().checked).toBe(true);
+  await userEvent.clear(input);
+  expect(consent().labels?.[0].textContent).toContain("This archive is not encrypted");
+  expect(consent().checked).toBe(false);
+});
 it("retains archive acknowledgement, passphrase and duplicate import file through proof cancellation", async () => {
   const download = vi.spyOn(api, "downloadArchive");
   let refuseImport: (error: unknown) => void = () => { };

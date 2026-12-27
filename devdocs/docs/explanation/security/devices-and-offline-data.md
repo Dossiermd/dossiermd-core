@@ -84,7 +84,8 @@ so another app can show them. All of these are cleared when the session ends and
 PIN ([`LocalPhi`](gh:android/app/src/main/java/com/dossiermd/ui/WorkoutDraft.kt#LocalPhi),
 [`LocalPHI.swift`](gh:ios/DossierMD/Data/LocalPHI.swift)). On iOS a document opened from the app
 is also deleted when its preview closes and when the app locks. On Android another app may still be
-reading the file, so files older than an hour are deleted when the app locks and when it starts.
+reading the file, so files older than an hour are deleted when the app locks and when it starts. For
+a downloaded archive or backup the hour starts again each time you save or share it.
 
 ### The snapshot
 
