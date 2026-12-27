@@ -99,6 +99,22 @@ class HealthSyncHeroTest {
         assertFalse(healthSyncHasFigure(result(0, 0, 0)))
     }
 
+    // Twin vectors: HealthSyncFigureTests.swift testStoredAndHeldReadingsAreNamed.
+    @Test fun storedAndHeldReadingsAreNamedNotCountedAsMissing() {
+        fun result(count: Int, stored: Int, held: Int, cloud: Int = 0) = com.dossiermd.data.HealthSyncResult(
+            count, true, skippedCloud = cloud, skippedStored = stored, heldForKeys = held)
+        assertEquals("42 readings (1398 already saved)", healthSyncFigure(result(42, 1398, 0)))
+        assertEquals("42 readings (6 waiting until your encryption keys are unlocked)", healthSyncFigure(result(42, 0, 6)))
+        assertEquals(
+            "0 readings (3 skipped — a cloud connection supplies them; 2 already saved; " +
+                "1 waiting until your encryption keys are unlocked)",
+            healthSyncFigure(result(0, 2, 1, cloud = 3)),
+        )
+        // Every sync reads a few days again, so readings already saved alone are "Up to date".
+        assertFalse(healthSyncHasFigure(result(0, 5, 0)))
+        assertTrue(healthSyncHasFigure(result(0, 0, 1)))
+    }
+
     // A night is stored only as a sleep entry, so the receipt names it. Twin vectors:
     // HealthSyncFigureTests.swift testTheFigureNamesNewNights.
     @Test fun newNightsAreNamedBesideTheReadingsOrAlone() {

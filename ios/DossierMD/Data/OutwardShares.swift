@@ -565,15 +565,17 @@ enum OutwardShares {
     // MARK: - Pending work
 
     /// Work through `/outward/pending` one item at a time: prepare each listed schedule run and
-    /// refresh each listed emergency snapshot. Declares `private_keys=false` (a private snapshot
-    /// needs a private-scoped grant, asked for only on the server's 428). A `rekey_required` grant
+    /// refresh each listed emergency snapshot. Declares `private_keys` when this device holds
+    /// the family's private key, so grants that include private items are listed too; their prepare
+    /// answers the typed 428 and is sent again with that key. A `rekey_required` grant
     /// gets its next key epoch first when `owner` is known (`rekeyEmergencyGrant`, automatic: only
     /// against the grant's stored approval — a grant without one waits for its owner's Review); a
     /// `rekey_required` schedule waits for its owner's "New password". One item's failure does not
     /// stop the rest; nothing is queued, nothing prompts. Returns how many were done.
     static func processPending(_ api: ApiService, familyId: String, owner: GrantOwner? = nil) async throws -> Int {
         guard sealsOnDevice(familyId) else { return 0 }
-        let pending = try await api.outwardPending(familyId, privateKeys: false)
+        let pending = try await api.outwardPending(
+            familyId, privateKeys: VaultCustody.outwardFamilyKeys(familyId)?.dkPrivate != nil)
         var done = 0
         for item in pending.schedules where item.reason != "rekey_required" {
             try Task.checkCancellation()

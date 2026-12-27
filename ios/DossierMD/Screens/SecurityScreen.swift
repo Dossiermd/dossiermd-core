@@ -297,6 +297,10 @@ private struct BiometricLockSettings: View {
         MutedText(
             "DossierMD always hides app contents in the app switcher. This does not block screenshots."
         )
+        MutedText(
+            "While the app lock is on and DossierMD is locked, Lock Screen widgets show nothing. " +
+            "Home Screen widgets keep showing their last values."
+        )
 
         // Biometric lock — hidden while the PIN lock is on (the two are mutually exclusive).
         let canUse = vm.biometricCapability == AppLock.Capability.AVAILABLE

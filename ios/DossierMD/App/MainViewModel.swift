@@ -3102,8 +3102,8 @@ func mimeType(for url: URL) -> String? {
 /// Sleep uploads one night at a time and each night can fail on its own; "Synced 42 readings" over
 /// an import that lost a month of nights is a false receipt, and the next sync re-sends them (the
 /// cursor holds). A parenthesis, so it reads inside every sentence the figure is placed in.
-/// Rows a connected cloud account supplies are named in their own
-/// clause, never as missing. Twin of Android `healthSyncFigure` (ui/HealthSyncPresentation.kt):
+/// Rows a connected cloud account supplies, rows the server already holds and rows that wait for
+/// the family's keys are named in their own clauses, never as missing. Twin of Android `healthSyncFigure` (ui/HealthSyncPresentation.kt):
 /// same clauses, same order, same "; ". iOS reports no submitted count or workout uploads.
 func healthSyncFigure(_ result: HealthSyncResult) -> String {
     let readings = "\(result.count) \(result.count == 1 ? "reading" : "readings")"
@@ -3118,12 +3118,18 @@ func healthSyncFigure(_ result: HealthSyncResult) -> String {
     if result.skippedCloud > 0 {
         clauses.append("\(result.skippedCloud) skipped — a cloud connection supplies them")
     }
+    if result.skippedStored > 0 { clauses.append("\(result.skippedStored) already saved") }
+    if result.heldForKeys > 0 {
+        clauses.append("\(result.heldForKeys) waiting until your encryption keys are unlocked")
+    }
     return clauses.isEmpty ? synced : "\(synced) (\(clauses.joined(separator: "; ")))"
 }
 
 /// True when a sync has something for ``healthSyncFigure(_:)`` to report. Keyed on the reading
-/// count alone, a sync that stored nothing but lost a night said "Up to date". Twin of Android
+/// count alone, a sync that stored nothing but lost a night said "Up to date". Readings already
+/// saved are no news: every sync reads a few days again. Twin of Android
 /// `healthSyncHasFigure`.
 func healthSyncHasFigure(_ result: HealthSyncResult) -> Bool {
-    result.count > 0 || result.sleepImported > 0 || result.sleepFailed > 0 || result.skippedCloud > 0
+    result.count > 0 || result.sleepImported > 0 || result.sleepFailed > 0 || result.skippedCloud > 0 ||
+        result.heldForKeys > 0
 }

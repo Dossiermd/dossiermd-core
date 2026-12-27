@@ -589,16 +589,16 @@ enum class WidgetMode {
     /** On the lock screen without opt-in: counts and scores only, never a name or a value. */
     REDACTED,
 
-    /** An app lock is armed and nobody has unlocked: show nothing at all. */
+    /** On the lock screen while the app lock is shut: show nothing at all. */
     LOCKED,
 }
 
 /**
  * The single place that decides how much a widget may reveal.
  *
- * `LOCKED` outranks everything: if the user armed a biometric/PIN lock and hasn't unlocked since,
- * the app's own data is off-limits wherever the widget happens to be sitting. Only then does the
- * lock-screen question arise.
+ * The home screen sits behind the phone's own lock, so a widget there keeps its last values while
+ * the app lock is shut ([appLockShut]); it only stops writing ([canWriteFromWidget]). On the lock
+ * screen a shut app lock hides everything, whatever the lock-screen detail switch says.
  *
  * @param lockArmed either app lock is enabled (read from DataStore — NOT the `TokenStore.lockMode`
  *   volatile, which is primed only by `MainViewModel.restore()` and is therefore always false in a
@@ -622,18 +622,25 @@ fun widgetMode(
     lockDeadline: AppLockDeadline? = null,
     clock: LockClock? = null,
 ): WidgetMode = when {
-    lockArmed && (!hasSession || (lockDueAtMs != null && nowMs >= lockDueAtMs) ||
-        (lockDeadline != null && (clock == null || lockDeadline.isDue(clock)))) -> WidgetMode.LOCKED
+    onKeyguard && appLockShut(lockArmed, hasSession, lockDueAtMs, nowMs, lockDeadline, clock) -> WidgetMode.LOCKED
     onKeyguard && !lockScreenDetail -> WidgetMode.REDACTED
     else -> WidgetMode.FULL
 }
 
+/** An app lock is armed and nobody has unlocked since it fell due. */
+fun appLockShut(
+    lockArmed: Boolean,
+    hasSession: Boolean,
+    lockDueAtMs: Long? = null,
+    nowMs: Long = System.currentTimeMillis(),
+    lockDeadline: AppLockDeadline? = null,
+    clock: LockClock? = null,
+): Boolean = lockArmed && (!hasSession || (lockDueAtMs != null && nowMs >= lockDueAtMs) ||
+    (lockDeadline != null && (clock == null || lockDeadline.isDue(clock))))
+
 /**
- * The single place that decides whether a widget tap may WRITE.
- *
- * The twin of [widgetMode], and it has to be read as one with it: the read policy and the write
- * policy encode the same English sentence, so they belong side by side where the four
- * combinations can be pinned together.
+ * The single place that decides whether a widget tap may WRITE: never while the app lock is shut,
+ * though the home screen still shows the last values then ([widgetMode]).
  *
  * A live session AND an unexpired app-lock deadline are required. Tokens can outlive the
  * background timeout until foreground clears them. Twin: iOS WidgetSnapshot.swift.
@@ -645,7 +652,7 @@ fun canWriteFromWidget(
     nowMs: Long = System.currentTimeMillis(),
     lockDeadline: AppLockDeadline? = null,
     clock: LockClock? = null,
-): Boolean = hasSession && widgetMode(lockArmed, hasSession, false, true, lockDueAtMs, nowMs, lockDeadline, clock) != WidgetMode.LOCKED
+): Boolean = hasSession && !appLockShut(lockArmed, hasSession, lockDueAtMs, nowMs, lockDeadline, clock)
 
 /** Twin: ios/DossierMDWidgetsShared/WidgetSnapshot.swift `appLockDueAt`. */
 fun appLockDueAt(backgroundedAtMs: Long, timeoutMinutes: Int): Long =

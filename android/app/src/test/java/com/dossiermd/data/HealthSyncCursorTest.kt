@@ -454,6 +454,22 @@ class HealthSyncCursorTest {
         assertTrue("the cursor moves once nothing is held", repo.tokens.lastSync() != cursor)
     }
 
+    /** A keyless upload leaves out what the server already holds: not offered, and no shortfall. */
+    @Test fun readingsAlreadyStoredAreCountedApartFromTheOffered() = runBlocking {
+        repo.tokens.setLastSync(Instant.now().minus(Duration.ofDays(1)).toString())
+        val raw = repo.rawApi
+        repo.rebindApi(object : ApiService by raw {
+            override suspend fun batchDevice(familyId: String, body: MeasurementBatch, backgroundWrite: String?) =
+                if (backgroundWrite == null) raw.batchDevice(familyId, body, backgroundWrite)
+                else MeasurementBatchOut(emptyList(), skipped_stored = body.measurements.size)
+        })
+        val result = repo.syncHealth(session)
+        assertEquals(1, result.skippedStored)
+        assertEquals(1, result.count)
+        assertEquals("a stored reading must not read as a partial import", 1, result.submitted)
+        assertTrue(Instant.parse(repo.tokens.lastSync()).isAfter(Instant.now().minus(Duration.ofHours(1))))
+    }
+
     /** Only a 428 means "no keys right now". Any other refusal of the keyed write fails the sync. */
     @Test fun anyOtherFailureOfTheKeyedWriteStillFailsTheSync() = runBlocking {
         val cursor = Instant.now().minus(Duration.ofDays(1)).toString()
@@ -1067,6 +1083,10 @@ class HealthSyncCursorTest {
         val result = repo.syncHealth(session)
         assertEquals(1, result.sleepFailed)
         assertNull("the cursor moved past a night the next unlocked sync could send", repo.tokens.lastSync())
+
+        sleepFailure = null
+        assertEquals("the next sync with the keys files it", 1, repo.syncHealth(session).sleepImported)
+        assertNotNull(repo.tokens.lastSync())
     }
 
     @Test fun theLongestSessionOfABrokenNightIsTheOneKept() = runBlocking {

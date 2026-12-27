@@ -57,15 +57,24 @@ struct SnapshotProvider: TimelineProvider {
 /// Twin: Kotlin `NOT_SYNCED_TODAY` (android/…/widget/DossierMDWidget.kt).
 let NOT_SYNCED_TODAY = "Not synced today."
 
-/// One gate for home-screen, lock-screen, StandBy and watch accessory families.
+/// One gate for every family. The accessory families are the lock screen's and the watch's, and
+/// hide while the app lock is shut; the home screen keeps its last values. `privacySensitive` stays
+/// on both, so iOS still redacts them on a locked phone when the owner has chosen that.
 private struct WidgetPrivacyGate<Content: View>: View {
     @Environment(\.widgetFamily) private var family
     let snapshot: WidgetSnapshot
     let now: Date
     @ViewBuilder var content: () -> Content
 
+    private var onLockScreen: Bool {
+        switch family {
+        case .accessoryCircular, .accessoryRectangular, .accessoryInline: return true
+        default: return false
+        }
+    }
+
     var body: some View {
-        if snapshot.mode(at: widgetEpochMs(now)) == .LOCKED {
+        if snapshot.mode(at: widgetEpochMs(now), onLockScreen: onLockScreen) == .LOCKED {
             if family == .accessoryCircular {
                 Image(systemName: "lock.fill").accessibilityLabel("DossierMD locked")
             } else {
@@ -474,7 +483,7 @@ struct WaterView: View {
                             .font(.system(size: 12))
                             .foregroundStyle(Color.brandMutedFg)
                         Spacer(minLength: 0)
-                        if let w = snapshot.water { WaterQuickAdd(water: w) }
+                        if let w = snapshot.water { WaterQuickAdd(water: w, lockShut: snapshot.isLockShut(at: widgetEpochMs(now))) }
                     }
                 )
             }
@@ -521,7 +530,7 @@ struct WaterView: View {
                     .accessibilityElement()
                     .accessibilityLabel("Hydration \(w.display)" + (w.unit.isEmpty ? "" : " of \(w.unit)"))
                     Spacer(minLength: 0)
-                    WaterQuickAdd(water: w)
+                    WaterQuickAdd(water: w, lockShut: snapshot.isLockShut(at: widgetEpochMs(now)))
                 }
             )
         }
@@ -532,14 +541,23 @@ struct WaterView: View {
 /// Kotlin `WaterQuickAdd`.
 struct WaterQuickAdd: View {
     let water: WaterSnap
+    /// The app lock is shut: a tap opens the app, which asks for the unlock, instead of logging.
+    let lockShut: Bool
     var body: some View {
-        Button(intent: LogWaterIntent(amountMl: water.quickAddMl)) {
-            Text(water.quickAddLabel)
-                .font(.system(size: 12, weight: .bold))
-                .frame(maxWidth: .infinity)
+        if lockShut {
+            label.padding(.vertical, 7).foregroundStyle(.white)
+                .background(Color.brandPrimary, in: Capsule())
+        } else {
+            Button(intent: LogWaterIntent(amountMl: water.quickAddMl)) { label }
+                .buttonStyle(.borderedProminent)
+                .tint(Color.brandPrimary)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(Color.brandPrimary)
+    }
+
+    private var label: some View {
+        Text(water.quickAddLabel)
+            .font(.system(size: 12, weight: .bold))
+            .frame(maxWidth: .infinity)
     }
 }
 
@@ -559,10 +577,36 @@ struct MedsWidget: Widget {
     }
 }
 
+/// One dose on the checklist.
+private struct MedRow: View {
+    let med: MedSnap
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: med.taken ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 12))
+                .foregroundStyle(med.taken ? toneColor(.PLUM) : Color.brandMutedFg)
+            if !med.time.isEmpty {
+                Text(med.time)
+                    .font(.system(size: 11))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.brandMutedFg)
+            }
+            Text(med.name)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Color.brandForeground)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+    }
+}
+
 struct MedsView: View {
     @Environment(\.widgetFamily) private var family
     let snapshot: WidgetSnapshot
     let now: Date
+
+    private var lockShut: Bool { snapshot.isLockShut(at: widgetEpochMs(now)) }
 
     var body: some View {
         // Past its day the checklist is another day's: its ✓ rows would say a dose is taken, and its
@@ -621,29 +665,16 @@ struct MedsView: View {
                         Spacer(minLength: 0)
                     } else {
                         ForEach(Array(snapshot.meds.prefix(4).enumerated()), id: \.offset) { _, m in
-                            Button(intent: LogDoseIntent(supplementId: m.id)) {
-                                HStack(spacing: 7) {
-                                    Image(systemName: m.taken ? "checkmark.circle.fill" : "circle")
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(m.taken ? toneColor(.PLUM) : Color.brandMutedFg)
-                                    if !m.time.isEmpty {
-                                        Text(m.time)
-                                            .font(.system(size: 11))
-                                            .monospacedDigit()
-                                            .foregroundStyle(Color.brandMutedFg)
-                                    }
-                                    Text(m.name)
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundStyle(Color.brandForeground)
-                                        .lineLimit(1)
-                                    Spacer(minLength: 0)
-                                }
+                            // While the app lock is shut a tap opens the app instead of logging.
+                            if m.taken || lockShut {
+                                MedRow(med: m)
+                                    .accessibilityElement(children: .ignore)
+                                    .accessibilityLabel(m.taken ? "\(m.name), taken" : "\(m.name), not taken")
+                            } else {
+                                Button(intent: LogDoseIntent(supplementId: m.id)) { MedRow(med: m) }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Mark \(m.name) taken")
                             }
-                            .buttonStyle(.plain)
-                            .disabled(m.taken)
-                            .accessibilityLabel(
-                                m.taken ? "\(m.name), taken" : "Mark \(m.name) taken"
-                            )
                         }
                         Spacer(minLength: 0)
                     }

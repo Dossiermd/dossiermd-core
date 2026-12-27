@@ -398,19 +398,25 @@ public extension WidgetSnapshot {
         latestReadingMetric = other.latestReadingMetric
     }
 
-    /// Extensions cannot read a live token. An armed persisted session requires clock/boot proof.
-    /// Android can trust a live in-process token without a record (widget/WidgetData.kt).
-    func mode(at nowMs: Int64, clock: LockClock = .now()) -> WidgetMode {
+    /// Whether the app lock is shut, as far as the extension can tell. It cannot read a live token,
+    /// so an armed persisted session requires clock/boot proof. Android can trust a live in-process
+    /// token without a record (widget/WidgetData.kt).
+    func isLockShut(at nowMs: Int64, clock: LockClock = .now()) -> Bool {
         let record = lockDeadline ?? foregroundLease
-        if (lockArmed ?? true) && record == nil { return .LOCKED }
-        return widgetMode(lockArmed: lockArmed ?? true, hasSession: hasSession ?? false,
-                          onKeyguard: false, lockScreenDetail: true,
-                          lockDueAtMs: lockDueAtMs ?? record?.wallDueAtMs, nowMs: nowMs,
-                          lockDeadline: record, clock: clock)
+        if (lockArmed ?? true) && record == nil { return true }
+        return appLockShut(lockArmed: lockArmed ?? true, hasSession: hasSession ?? false,
+                           lockDueAtMs: lockDueAtMs ?? record?.wallDueAtMs, nowMs: nowMs,
+                           lockDeadline: record, clock: clock)
+    }
+
+    /// The home screen keeps the last values while the app lock is shut; the lock screen and the
+    /// watch hide them. Until the app has published a lock policy, nothing is shown anywhere.
+    func mode(at nowMs: Int64, onLockScreen: Bool, clock: LockClock = .now()) -> WidgetMode {
+        lockArmed == nil || (onLockScreen && isLockShut(at: nowMs, clock: clock)) ? .LOCKED : .FULL
     }
 
     func canWrite(at nowMs: Int64, clock: LockClock = .now()) -> Bool {
-        hasSession == true && mode(at: nowMs, clock: clock) != .LOCKED
+        hasSession == true && !isLockShut(at: nowMs, clock: clock)
     }
 
     /// The app holds the live token; Instant's extension lease must not disable in-app work.
@@ -444,7 +450,8 @@ public extension WidgetSnapshot {
 }
 
 /// App-side twin: android/app/…/widget/WidgetData.kt. A live token permits foreground work
-/// without a deadline. iOS extension callers must use WidgetSnapshot.mode/canWrite for lease proof.
+/// without a deadline. iOS extension callers must use WidgetSnapshot.mode/isLockShut/canWrite for
+/// lease proof.
 public enum WidgetMode { case LOCKED, REDACTED, FULL }
 
 public func appLockDueAt(backgroundedAtMs: Int64, timeoutMinutes: Int) -> Int64 {
@@ -456,18 +463,27 @@ public func widgetMode(
     lockDueAtMs: Int64? = nil, nowMs: Int64 = widgetEpochMs(Date()),
     lockDeadline: AppLockDeadline? = nil, clock: LockClock? = nil
 ) -> WidgetMode {
-    if lockArmed && (!hasSession || lockDueAtMs.map { nowMs >= $0 } == true ||
-        lockDeadline.map { deadline in clock.map { deadline.isDue($0) } ?? true } == true) { return .LOCKED }
+    if onKeyguard && appLockShut(lockArmed: lockArmed, hasSession: hasSession, lockDueAtMs: lockDueAtMs,
+                                 nowMs: nowMs, lockDeadline: lockDeadline, clock: clock) { return .LOCKED }
     if onKeyguard && !lockScreenDetail { return .REDACTED }
     return .FULL
+}
+
+/// An app lock is armed and nobody has unlocked since it fell due. Twin: Kotlin `appLockShut`.
+public func appLockShut(
+    lockArmed: Bool, hasSession: Bool, lockDueAtMs: Int64? = nil, nowMs: Int64 = widgetEpochMs(Date()),
+    lockDeadline: AppLockDeadline? = nil, clock: LockClock? = nil
+) -> Bool {
+    lockArmed && (!hasSession || lockDueAtMs.map { nowMs >= $0 } == true ||
+        lockDeadline.map { deadline in clock.map { deadline.isDue($0) } ?? true } == true)
 }
 
 public func canWriteFromWidget(
     lockArmed: Bool, hasSession: Bool, lockDueAtMs: Int64? = nil, nowMs: Int64 = widgetEpochMs(Date()),
     lockDeadline: AppLockDeadline? = nil, clock: LockClock? = nil
 ) -> Bool {
-    hasSession && widgetMode(lockArmed: lockArmed, hasSession: hasSession, onKeyguard: false,
-                             lockScreenDetail: true, lockDueAtMs: lockDueAtMs, nowMs: nowMs, lockDeadline: lockDeadline, clock: clock) != .LOCKED
+    hasSession && !appLockShut(lockArmed: lockArmed, hasSession: hasSession, lockDueAtMs: lockDueAtMs,
+                               nowMs: nowMs, lockDeadline: lockDeadline, clock: clock)
 }
 
 /// Atomic, backup-excluded App Group content, fenced by the persisted session generation.

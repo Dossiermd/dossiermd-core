@@ -40,6 +40,26 @@ final class HealthSyncFigureTests: XCTestCase {
         XCTAssertTrue(healthSyncHasFigure(HealthSyncResult(count: 3, incremental: false)))
     }
 
+    /// Twin vectors: Android `HealthSyncHeroTest.storedAndHeldReadingsAreNamedNotCountedAsMissing`.
+    func testStoredAndHeldReadingsAreNamed() {
+        XCTAssertEqual(
+            healthSyncFigure(HealthSyncResult(count: 42, incremental: true, skippedStored: 1398)),
+            "42 readings (1398 already saved)"
+        )
+        XCTAssertEqual(
+            healthSyncFigure(HealthSyncResult(count: 42, incremental: true, heldForKeys: 6)),
+            "42 readings (6 waiting until your encryption keys are unlocked)"
+        )
+        XCTAssertEqual(
+            healthSyncFigure(HealthSyncResult(count: 0, incremental: true, skippedCloud: 3, skippedStored: 2, heldForKeys: 1)),
+            "0 readings (3 skipped — a cloud connection supplies them; 2 already saved; " +
+            "1 waiting until your encryption keys are unlocked)"
+        )
+        // Every sync reads a few days again, so readings already saved alone are "Up to date".
+        XCTAssertFalse(healthSyncHasFigure(HealthSyncResult(count: 0, incremental: true, skippedStored: 5)))
+        XCTAssertTrue(healthSyncHasFigure(HealthSyncResult(count: 0, incremental: true, heldForKeys: 1)))
+    }
+
     func testCloudSkipsAreNamedNotCountedAsMissing() {
         XCTAssertEqual(
             healthSyncFigure(HealthSyncResult(count: 42, incremental: true, skippedCloud: 258)),

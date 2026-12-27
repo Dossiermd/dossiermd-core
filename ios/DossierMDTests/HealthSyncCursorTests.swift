@@ -20,14 +20,16 @@ import XCTest
 final class HealthSyncCursorTests: XCTestCase {
     func testBatchReceiptDecodesBothResponseShapes() throws {
         let counted = try JSONDecoder().decode(
-            MeasurementBatchOut.self, from: Data(#"{"measurements":[],"skipped_cloud":2}"#.utf8))
+            MeasurementBatchOut.self, from: Data(#"{"measurements":[],"skipped_cloud":2,"skipped_stored":4}"#.utf8))
         XCTAssertEqual(counted.skipped_cloud, 2)
+        XCTAssertEqual(counted.skipped_stored, 4)
         let legacy = try JSONDecoder().decode(MeasurementBatchOut.self, from: Data("[]".utf8))
         XCTAssertEqual(legacy.measurements.count, 0)
         XCTAssertEqual(legacy.skipped_cloud, 0)
         let uncounted = try JSONDecoder().decode(
             MeasurementBatchOut.self, from: Data(#"{"measurements":[]}"#.utf8))
         XCTAssertEqual(uncounted.skipped_cloud, 0)
+        XCTAssertEqual(uncounted.skipped_stored, 0)
     }
 
     private var tokens: TokenStore!
@@ -211,6 +213,81 @@ final class HealthSyncCursorTests: XCTestCase {
 
         XCTAssertEqual(result.sleepFailed, 1)
         XCTAssertNil(tokens.lastSync())
+
+        RepoStubURLProtocol.respond(Self.server())
+        let next = try await repo.syncHealth(session())
+        XCTAssertEqual(next.sleepImported, 1, "the next sync with the keys files it")
+        XCTAssertNotNil(tokens.lastSync())
+    }
+
+    private struct SentBatch {
+        let marked: Bool
+        let metrics: [String]
+    }
+
+    private func sentBatches() -> [SentBatch] {
+        RepoStubURLProtocol.requests(pathSuffix: "/measurements/batch").compactMap { seen in
+            guard let body = seen.body,
+                  let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+                  let rows = json["measurements"] as? [[String: Any]] else { return nil }
+            return SentBatch(marked: seen.request.value(forHTTPHeaderField: ApiService.backgroundWriteHeader) == "1",
+                             metrics: rows.compactMap { $0["metric_type"] as? String })
+        }
+    }
+
+    /// The server refuses a whole keyless batch that holds an overwrite of a custom series, so those
+    /// rows go up apart, with keys. Without keys only they wait, and they hold the cursor. The next
+    /// sync that has the keys sends them. Twin: Android `HealthSyncCursorTest`.
+    func testCustomSeriesGoUpApartAndWaitForTheKeys() async throws {
+        let energy = HcSample(metricType: "other", value: 1800, unit: "kcal",
+                              measuredAt: Date().addingTimeInterval(-86_400), customMetric: "dietary_energy")
+        health.samples = [energy, Self.reading]
+        let started = "2026-09-01T00:00:00Z"
+        tokens.setLastSync(started)
+        // A write that is not marked keyless is refused while the phone holds no keys.
+        let server: (Bool) -> (URLRequest) -> RepoStubURLProtocol.Reply = { hasKeys in
+            { request in
+                guard request.url?.path.hasSuffix("/measurements/batch") == true else { return Self.server()(request) }
+                if request.value(forHTTPHeaderField: ApiService.backgroundWriteHeader) != "1", !hasKeys {
+                    return .init(status: 428, contentType: "application/json",
+                                 body: #"{"detail":{"code":"vault_locked","family_id":"family-1"}}"#)
+                }
+                return .init(status: 201, contentType: "application/json", body: #"{"measurements":[],"skipped_stored":1}"#)
+            }
+        }
+        RepoStubURLProtocol.respond(server(false))
+
+        let locked = try await repo.syncHealth(session())
+
+        XCTAssertEqual(sentBatches().map(\.marked), [true, false])
+        XCTAssertEqual(sentBatches().map(\.metrics), [["weight"], ["other"]])
+        XCTAssertEqual(locked.skippedStored, 1)
+        XCTAssertEqual(locked.heldForKeys, 1)
+        XCTAssertEqual(tokens.lastSync(), started, "held readings must stay in reach of the next sync")
+
+        RepoStubURLProtocol.respond(server(true))
+        let unlocked = try await repo.syncHealth(session())
+        XCTAssertEqual(unlocked.heldForKeys, 0)
+        XCTAssertNotEqual(tokens.lastSync(), started)
+    }
+
+    /// In a background run no write carries keys, so the custom series wait there too.
+    func testABackgroundSyncHoldsCustomSeriesAndSendsTheRest() async throws {
+        health.samples = [HcSample(metricType: "other", value: 1800, unit: "kcal",
+                                   measuredAt: Date().addingTimeInterval(-86_400), customMetric: "dietary_energy"), Self.reading]
+        tokens.setLastSync("2026-09-01T00:00:00Z")
+        var batches = 0
+        RepoStubURLProtocol.respond { request in
+            guard request.url?.path.hasSuffix("/measurements/batch") == true else { return Self.server()(request) }
+            batches += 1
+            return batches == 2
+                ? .init(status: 428, contentType: "application/json", body: #"{"detail":{"code":"vault_locked","family_id":"family-1"}}"#)
+                : .init(status: 201, contentType: "application/json", body: #"{"measurements":[]}"#)
+        }
+        let result = try await ApiService.$backgroundWrite.withValue(true) { try await repo.syncHealth(session()) }
+        XCTAssertEqual(result.heldForKeys, 1)
+        XCTAssertEqual(sentBatches().map(\.metrics), [["weight"], ["other"]])
+        XCTAssertEqual(tokens.lastSync(), "2026-09-01T00:00:00Z")
     }
 
     /// A night already on the record (the server's 409) is neither new nor failed.

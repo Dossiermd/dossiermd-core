@@ -568,7 +568,7 @@ final class WidgetRefreshTests: XCTestCase {
         XCTAssertEqual(out.zone, "Asia/Kathmandu")
         XCTAssertEqual(DateFormatPrefs.context, visible)
         XCTAssertTrue(widgetFreshness(out, nowMs: frozen, zone: TimeZone(identifier: "Asia/Kathmandu")!).day)
-        XCTAssertEqual(widgetMode(lockArmed: true, hasSession: false, onKeyguard: false, lockScreenDetail: true), .LOCKED)
+        XCTAssertEqual(widgetMode(lockArmed: true, hasSession: false, onKeyguard: true, lockScreenDetail: true), .LOCKED)
     }
 
     func testARebuildStampsWhenItSyncedAndWhenTheLatestReadingWasTaken() async {
@@ -810,7 +810,7 @@ final class WidgetRefreshTests: XCTestCase {
         WidgetRefresh.setLockState(lockArmed: armed,
             hasSession: widgetSessionOnLaunch(lockArmed: armed, hasTokens: headless.hasSession()))
         let snapshot = WidgetSnapshotStore.read()
-        XCTAssertEqual(snapshot.mode(at: widgetEpochMs(Date())), .LOCKED)
+        XCTAssertEqual(snapshot.mode(at: widgetEpochMs(Date()), onLockScreen: true), .LOCKED)
         XCTAssertFalse(snapshot.canWrite(at: widgetEpochMs(Date())))
         let reminder = reminderDeliveryText(lockArmed: armed, title: "Private fixture", body: "Person fixture")
         XCTAssertEqual(reminder.title, "DossierMD")
@@ -826,7 +826,7 @@ final class WidgetRefreshTests: XCTestCase {
         let snapshot = WidgetSnapshotStore.read()
         XCTAssertFalse(snapshot.meds.isEmpty)
         XCTAssertNil(snapshot.lockArmed)
-        XCTAssertEqual(snapshot.mode(at: widgetEpochMs(Date())), .LOCKED)
+        XCTAssertEqual(snapshot.mode(at: widgetEpochMs(Date()), onLockScreen: true), .LOCKED)
         XCTAssertFalse(snapshot.canWrite(at: widgetEpochMs(Date())))
     }
 

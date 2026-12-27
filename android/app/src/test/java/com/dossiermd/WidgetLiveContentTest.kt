@@ -33,11 +33,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 
@@ -100,6 +103,12 @@ class WidgetLiveContentTest {
         else -> emptyList()
     }
 
+    private fun find(view: View, text: String): View? = when (view) {
+        is TextView -> view.takeIf { it.text.toString() == text }
+        is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { find(view.getChildAt(it), text) }
+        else -> null
+    }
+
     private fun shown(): String =
         latest.get()?.let { texts(it.apply(appContext, FrameLayout(appContext))).joinToString("|") }.orEmpty()
 
@@ -113,7 +122,7 @@ class WidgetLiveContentTest {
         throw AssertionError("expected \"$text\", the widget shows \"${shown()}\"")
     }
 
-    @Test fun aLiveWidgetShowsItsFiguresFollowsARefreshAndHidesThemWhenClearedOrLocked() {
+    @Test fun aLiveWidgetShowsItsFiguresFollowsARefreshAndHidesThemWhenCleared() {
         store("750 ml")
         compose()
         // First thing shown: the figure, not "Unlock DossierMD", because no app lock is set.
@@ -134,12 +143,22 @@ class WidgetLiveContentTest {
         runBlocking { updateAllWidgets(context) }
         awaitShown("|900|")
 
+        val unlocked = latest.get()
         runBlocking {
             tokens.enablePinLock("sealed", "duress")
             tokens.setLockDueAtMs(System.currentTimeMillis())
             updateAllWidgets(context)
         }
-        awaitShown("Unlock DossierMD")
-        assertFalse(shown(), "|900|" in shown())
+        // The home screen keeps the last figures while the app lock is shut. Its button then opens
+        // the app, which asks for the unlock, instead of logging.
+        val redrawn = System.nanoTime() + 15_000_000_000L
+        while (latest.get() === unlocked && System.nanoTime() < redrawn) { ShadowLooper.idleMainLooper(); Thread.sleep(25) }
+        assertTrue(shown(), "|900|" in shown())
+        assertFalse(shown(), "Unlock DossierMD" in shown())
+        assertNull(shadowOf(appContext).nextStartedActivity)
+        var button: View? = find(latest.get()!!.apply(appContext, FrameLayout(appContext)), "+200 ml")
+        while (button != null && !button.hasOnClickListeners()) button = button.parent as? View
+        requireNotNull(button) { "no +200 ml button" }.performClick()
+        assertNotNull("the button must open the app", shadowOf(appContext).nextStartedActivity)
     }
 }

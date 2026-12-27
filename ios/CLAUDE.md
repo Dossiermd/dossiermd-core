@@ -49,9 +49,12 @@ the old UserDefaults blob is migrated once and removed. It carries the app-lock 
 background wall/continuous-clock deadlines, both recorded background readings, and the boot identity.
 Either clock expiring or moving backwards, an incomplete record, or an unreadable/changed boot locks
 that policy. Armed extensions require a record: foreground unlock publishes a separate timeout lease,
-so a crash/jetsam expires disclosure without a background callback. Instant's foreground lease is
-already due: its widgets stay LOCKED while the app is in use. All widget families schedule a neutral
-LOCKED entry at the background/lease deadline. App-side drains and Taken actions consult the real
+so a crash/jetsam expires disclosure without a background callback. **A shut app lock hides the
+accessory families only** (`mode(at:onLockScreen:)`): Home Screen widgets keep their last values,
+and their buttons open the app instead of logging (`isLockShut`). With no
+published policy nothing is shown anywhere. Instant's foreground lease is already due: its lock
+counts as shut while the app is in use. All widget families schedule an entry at the
+background/lease deadline. App-side drains and Taken actions consult the real
 background deadline and live token only, never the foreground lease. A no-lock process launch can
 publish its Keychain session proof, including a background-only launch. Content refreshes preserve
 the latest lock policy. The persisted `widget-cache/session.json`
@@ -239,8 +242,10 @@ Twin: Android `data/DossierMDRepository.kt` / `security/VaultCustody.kt`, web `l
   every non-GET request goes out with no `X-Vault-Grant` and no keyed 428 re-send.
   `X-DossierMD-Background-Write: 1` (`backgroundWriteHeader`) is SENT ON THE WIRE for
   `POST …/measurements` and `POST …/measurements/batch` (`takesBackgroundWriteMarker`; `batch` /
-  `batchDevice` always pass it): the server takes a keyless write only from a request that carries
-  it. Any other background write (sleep entries, health sources) goes keyless without the marker,
+  `batchDevice` pass it): the server takes a keyless write only from a request that carries it.
+  One exception, as on Android: overwrites of a custom series (`needsVaultKeysToReplace`) go up
+  apart with `keyless: false`, and a 428 there holds them (`HealthSyncResult.heldForKeys`) and the
+  cursor until a sync that has the keys. Any other background write (sleep entries, health sources) goes keyless without the marker,
   is refused, and waits for a foreground sync.
 - **Journal prose.** `journalSealAuthor` is the one rule for which journal is sealed;
   `DossierMDRepository.sealedJournalBody` binds the family and entry id like the screen does; a

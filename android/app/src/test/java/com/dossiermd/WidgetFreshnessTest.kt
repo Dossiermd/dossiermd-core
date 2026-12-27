@@ -380,7 +380,7 @@ class WidgetFreshnessTest {
         assertEquals(visible, com.dossiermd.ui.DateFormatPrefs.context)
         assertTrue(widgetFreshness(snap, frozen, java.time.ZoneId.of(snap.zone)).day)
         assertEquals(com.dossiermd.widget.WidgetMode.LOCKED,
-            com.dossiermd.widget.widgetMode(lockArmed = true, hasSession = false, onKeyguard = false, lockScreenDetail = true))
+            com.dossiermd.widget.widgetMode(lockArmed = true, hasSession = false, onKeyguard = true, lockScreenDetail = true))
         com.dossiermd.ui.DateFormatPrefs.clear()
     }
 
@@ -545,6 +545,24 @@ class WidgetFreshnessTest {
         runBlocking { repo.tokens.setWidgetSnapshot(cached) }
 
         offMain { refreshWidget(contextWithApp(repo), repo, testSession()) }
+
+        assertEquals("the last good snapshot stands", cached, stored(repo))
+    }
+
+    /** With the family's keys not on hand the server answers every health read 428. */
+    @Test
+    fun aRebuildWithoutTheFamilyKeysKeepsTheLastGoodSnapshot() {
+        val locked = """{"detail":{"code":"vault_locked","family_id":"$FAMILY_ID"}}"""
+        api = FakeApi().on("families/$FAMILY_ID/supplements", locked, statusCode = 428)
+            .on("families/$FAMILY_ID/measurements", locked, statusCode = 428)
+            .on("families/$FAMILY_ID/measurements/summary", locked, statusCode = 428)
+        val repo = signedIn(api.service())
+        val cached = cachedWithReadings()
+        runBlocking { repo.tokens.setWidgetSnapshot(cached) }
+        val ctx = contextWithApp(repo)
+
+        offMain { refreshWidget(ctx, repo, testSession()) }
+        offMain { refreshMeasurements(ctx, repo, testSession()) }
 
         assertEquals("the last good snapshot stands", cached, stored(repo))
     }

@@ -63,8 +63,9 @@ internal fun HealthSyncHero(
  * is the same lie. A parenthesis, so it reads inside every sentence the figure is placed in. New
  * nights are named beside the readings, or alone when a sync brought no reading: a night is stored
  * only as a sleep entry, never as a reading.
- * Rows a connected cloud account supplies are excluded from [submitted] by the sync and named
- * in their own clause, so a skip never reads as a partial import.
+ * Rows a connected cloud account supplies, rows the server already holds and rows that wait for the
+ * family's keys are excluded from [submitted] by the sync and named in their own clauses, so none
+ * of them reads as a partial import.
  */
 internal fun healthSyncFigure(result: com.dossiermd.data.HealthSyncResult): String {
     val readings = if (result.submitted > result.count) {
@@ -88,13 +89,17 @@ internal fun healthSyncFigure(result: com.dossiermd.data.HealthSyncResult): Stri
     val clauses = listOfNotNull(
         missing.takeIf { it.isNotEmpty() }?.let { "${it.joinToString(" and ")} did not upload" },
         result.skippedCloud.takeIf { it > 0 }?.let { "$it skipped — a cloud connection supplies them" },
+        result.skippedStored.takeIf { it > 0 }?.let { "$it already saved" },
+        result.heldForKeys.takeIf { it > 0 }?.let { "$it waiting until your encryption keys are unlocked" },
     )
     return if (clauses.isEmpty()) synced else "$synced (${clauses.joinToString("; ")})"
 }
 
 /**
  * True when a sync has something for [healthSyncFigure] to report: readings the server took, readings
- * it skipped, a new sleep session, or a sleep session or workout that did not upload. The receipts
+ * it skipped, readings that wait for the family's keys, a new sleep session, or a sleep session or
+ * workout that did not upload. Readings already saved are no news: every sync reads a few days again.
+ * The receipts
  * used to key on
  * [com.dossiermd.data.HealthSyncResult.count] alone, so a sync that stored nothing but lost a night
  * said "Up to date", or on a first sync that no app had written to Health Connect, and the automatic
@@ -102,4 +107,5 @@ internal fun healthSyncFigure(result: com.dossiermd.data.HealthSyncResult): Stri
  */
 internal fun healthSyncHasFigure(result: com.dossiermd.data.HealthSyncResult): Boolean =
     result.count > 0 || result.submitted > result.count ||
-        result.sleepImported + result.sleepFailed + result.workoutsFailed + result.skippedCloud > 0
+        result.sleepImported + result.sleepFailed + result.workoutsFailed + result.skippedCloud +
+        result.heldForKeys > 0
