@@ -113,7 +113,7 @@ _POLICY_FIELDS = {
     ),
     "measurements": (
         "family_id=families.id member_id=family_members.id metric_type custom_metric? unit? "
-        "measured_at source source_id?=health_data_sources.id source_app? "
+        "measured_at source source_id?=health_data_sources.id source_app? total_day? "
         "document_id?=documents.id origin_id?=measurements.id !written_by_user_id?=users.id "
         "value_ciphertext notes_ciphertext? original_unit? id created_at updated_at"
     ),

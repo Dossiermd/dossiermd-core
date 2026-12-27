@@ -76,7 +76,17 @@ data class HcSample(
     val originApp: String? = null,
     // Keep CGM identity through mapping; friendly source labels are not origin identifiers.
     val isCgm: Boolean = false,
+    // The local day a running total counts, sent as `total_day`: the server replaces that day's
+    // earlier total with this one, whatever time either was stamped with.
+    val totalDay: LocalDate? = null,
 )
+
+/** When a phone's total for [day] is stored: local noon, or the sync's own time [until] while noon
+ *  is still ahead, because the server refuses a future reading. The stamp may move between two
+ *  syncs; [HcSample.totalDay] is what keeps the day to one row.
+ *  Twin: iOS `dayTotalStamp` (Health/HealthKitManager.swift). */
+internal fun dayTotalStamp(day: LocalDate, zone: ZoneId, until: Instant): Instant =
+    minOf(day.atTime(12, 0).atZone(zone).toInstant(), until)
 
 /** Samsung Health's package. Its data reaches us THROUGH Health Connect (Samsung Health is a
  *  Health Connect writer), so the "Samsung Health integration" is that supported bridge —
@@ -677,13 +687,13 @@ class HealthConnectManager(private val context: Context) {
 
     /** De-duplicated daily totals for cumulative/interval metrics, via Health Connect's
      *  aggregation API (which merges overlapping data from every source). One [HcSample] per
-     *  day, stamped at local noon. Incremental windows are disjoint, so the per-day chart sum
-     *  across syncs still equals the true daily total — and no source is counted twice. */
+     *  day at [dayTotalStamp], and always the WHOLE day: a sync's window opens in the middle of a
+     *  day, and the first bucket starts where the filter does, so the filter starts at midnight. */
     private suspend fun aggregateDailyTotals(since: Instant, until: Instant, out: MutableList<HcSample>, granted: Set<String>): Boolean {
         var complete = true
         val zone = ZoneId.systemDefault()
         val filter = TimeRangeFilter.between(
-            LocalDateTime.ofInstant(since, zone),
+            LocalDateTime.ofInstant(since, zone).toLocalDate().atStartOfDay(),
             LocalDateTime.ofInstant(until, zone),
         )
 
@@ -702,14 +712,8 @@ class HealthConnectManager(private val context: Context) {
                 ).forEach { bucket ->
                     val v = extract(bucket.result) ?: return@forEach
                     if (v <= 0.0) return@forEach
-                    // Stamp at local noon of the bucket day — EXCEPT today's (still partial)
-                    // total, whose noon is in the future when we sync before midday. The backend
-                    // rejects a future measured_at (clock-skew guard), silently dropping the
-                    // reading, and disjoint incremental windows never re-send it. Cap to the sync
-                    // end (≈ now) so today's steps/distance/calories always import.
-                    val noon = bucket.startTime.toLocalDate().atTime(12, 0).atZone(zone).toInstant()
-                    val at = if (noon.isAfter(until)) until else noon
-                    out += HcSample(name, v, null, unit, at, custom)
+                    val day = bucket.startTime.toLocalDate()
+                    out += HcSample(name, v, null, unit, dayTotalStamp(day, zone, until), custom, totalDay = day)
                 }
             } catch (e: CancellationException) {
                 throw e

@@ -21,6 +21,8 @@ struct MeasurementCreate: Codable, Hashable {
     var document_id: String? = nil
     // Replace a same-(member,metric,time) reading instead of duplicating (re-import).
     @DefaultFalse var overwrite: Bool = false
+    // The local day a running total counts (batch uploads): `overwrite` replaces that day's total.
+    var total_day: String? = nil
 }
 
 // TWIN: Android data/ApiModels.kt. A replay never supplies reading values.
