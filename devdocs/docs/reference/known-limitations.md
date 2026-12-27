@@ -752,6 +752,14 @@ item says what does not work or is simplified and, where there is one, the worka
   reading is not copied to a unit whose own cloud connection covers it. After you remove that
   connection, import the phone's history again to copy those readings. When the connection is in
   the other unit, the phone's reading stays beside the copy of the cloud's.
+- When two of your units each hold the same phone or device reading, each unit lists only its own,
+  so the two can show different values. Readings match when the person, metric, time and app are the
+  same, also when no app is named. If you delete a unit's own reading, the copy from the other
+  unit can appear in its place. A phone that sends a reading again while it has no access to the
+  family's keys can't be matched to the stored one, so that unit lists it twice until the phone sends
+  it again with the keys. A reading in this unit's packed older history can be listed beside the
+  other unit's copy, or hidden by it, after this unit is restored from an encrypted backup, or after the other unit is
+  erased.
 - A night or workout from a cloud connection stays deleted once you delete it, including after you
   reconnect. DossierMD keeps the night's date or the provider's workout ID, and nothing else from
   the entry, so it can skip that item. The encrypted backup carries this list; the portable archive

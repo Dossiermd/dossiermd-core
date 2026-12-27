@@ -4778,7 +4778,8 @@
         "app.services.profile_sync.copied_instants",
         "app.services.profile_sync.lock_measurement_families",
         "app.services.profile_sync.mirror_measurement",
-        "app.services.profile_sync.require_replaceable_mirrors"
+        "app.services.profile_sync.require_replaceable_mirrors",
+        "app.services.search_index.invalidate"
       ],
       "endpoint": "app.api.measurement.log_measurement",
       "middleware": 0,
@@ -7787,6 +7788,7 @@
         "app.schemas.DomainFreshness",
         "app.schemas.MemberDataQuality",
         "app.services.life_dates.life_date_errors",
+        "app.services.measurement.listed_once",
         "app.services.tree.EdgeGuard"
       ],
       "endpoint": "app.api.data_quality.data_quality",
@@ -11770,6 +11772,7 @@
         "app.api.search.search > app.db.get_session"
       ],
       "direct_calls": [
+        "app.api.search._newest_readings",
         "app.api.search._own_private_regimen_hits",
         "app.api.search._revalidate_regimen_hits",
         "app.api.search._tier2_ids",

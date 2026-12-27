@@ -1,11 +1,11 @@
 """Global search across a unit's people, documents, records, and other named entities.
 
-Tier-0 names (people, document/collection names, lab panel types, meal presets, workout
-routines, custom-metric names) match cheaply in SQL. Tier-1 names live in encrypted payloads
-(record titles, supplement/food/workout/exercise names, event titles, care-provider names,
-document body text) — those are served from a per-family **transient in-process index** built
-once through the audited crypto boundary and cached behind a short TTL, so repeat searches are
-instant and the WHOLE corpus stays findable. Tier-2
+Tier-0 names (people, collection names, lab panel types, meal presets, workout routines) match
+cheaply in SQL. Tier-1 names live in encrypted payloads (record titles,
+supplement/food/workout/exercise names, event titles, care-provider names, file and
+custom-metric names, document body text) — those are served from a per-family **transient
+in-process index** built once through the audited crypto boundary and cached behind a short TTL,
+so repeat searches are instant and the WHOLE corpus stays findable. Tier-2
 (`exclude_from_processing`) rows are excluded from the index. Reference catalogs (global
 food/exercise/supplement libraries) are intentionally NOT searched — they'd flood results with
 rows the user doesn't own.
@@ -17,6 +17,7 @@ import asyncio
 import datetime
 import uuid
 from collections.abc import Sequence
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, or_, select, tuple_
@@ -26,7 +27,7 @@ from app.audit.log import record_audit
 from app.db import get_session
 from app.deps import CurrentUser, refresh_current_user, require_family_access
 from app.models.audit import AuditAction
-from app.models.document import Document, DocumentCollection
+from app.models.document import DocumentCollection
 from app.models.exercise import WorkoutRoutine
 from app.models.family import FamilyMember, Membership
 from app.models.lab import LabPanel
@@ -264,6 +265,46 @@ async def _revalidate_regimen_hits(
     return public_hits + [hit for hit in private_hits if (hit.kind, hit.id) not in seen]
 
 
+async def _newest_readings(
+    session: AsyncSession, family_id: uuid.UUID, member_ids: set[uuid.UUID], tokens: set[str]
+) -> list[tuple[uuid.UUID, uuid.UUID, str]]:
+    """``(id, member_id, custom_metric)`` of the newest reading of each of these custom series.
+    A fully compacted series has no rows left, so its packed chunks count too."""
+    found: list[tuple[uuid.UUID, uuid.UUID, str]] = []
+    if not tokens:
+        return found
+    sources: tuple[tuple[Any, Any, Any], ...] = (
+        (
+            Measurement,
+            Measurement.measured_at,
+            source_predicate("measurements", family_id=family_id),
+        ),
+        (MeasurementChunk, MeasurementChunk.start_at, MeasurementChunk.family_id == family_id),
+    )
+    for model, at, live in sources:
+        rank = func.row_number().over(
+            partition_by=(model.member_id, model.custom_metric), order_by=(at.desc(), model.id)
+        )
+        ranked = (
+            select(model.id, model.member_id, model.custom_metric, at.label("at"), rank.label("n"))
+            .where(
+                live,
+                model.member_id.in_(member_ids),
+                model.metric_type == "other",
+                model.custom_metric.in_(tokens),
+            )
+            .subquery()
+        )
+        rows = await session.execute(
+            select(ranked.c.id, ranked.c.member_id, ranked.c.custom_metric)
+            .where(ranked.c.n == 1)
+            .order_by(ranked.c.at.desc())
+            .limit(_TIER1_LIMIT)
+        )
+        found += [(rid, mid, token) for rid, mid, token in rows]
+    return found
+
+
 @router.get(
     "/search",
     response_model=SearchResults,
@@ -331,7 +372,7 @@ async def search(
             )
 
     # --- Tier-0 name matches (cheap SQL) -------------------------------------
-    async def tier0(model, field, kind: str, label: str, name_attr: str = "name", alternate=None):
+    async def tier0(model, kind: str, label: str):
         eligible = (
             source_predicate(model.__tablename__, family_id=family_id)
             if model.__tablename__ in PROCESSING_SOURCES
@@ -344,9 +385,7 @@ async def search(
                     .where(
                         model.family_id == family_id,
                         eligible,
-                        or_(func.lower(field).like(like), func.lower(alternate).like(like))
-                        if alternate is not None
-                        else func.lower(field).like(like),
+                        func.lower(model.name).like(like),
                     )
                     .order_by(model.created_at.desc())
                     .limit(_TIER0_LIMIT)
@@ -354,32 +393,19 @@ async def search(
             ).scalars()
         )
         for r in rows:
-            mid = getattr(r, "member_id", None)
             hits.append(
                 SearchHit(
                     kind=kind,
                     id=r.id,
-                    title=(
-                        (r.display_name or r.filename)
-                        if kind == "document"
-                        else getattr(r, name_attr)
-                    ),
-                    subtitle=sub(label, mid),
-                    member_id=mid,
+                    title=r.name,
+                    subtitle=sub(label, r.member_id),
+                    member_id=r.member_id,
                 )
             )
 
-    await tier0(
-        Document,
-        Document.filename,
-        "document",
-        "Document",
-        name_attr="filename",
-        alternate=Document.display_name,
-    )
-    await tier0(DocumentCollection, DocumentCollection.name, "collection", "Scan collection")
-    await tier0(MealPreset, MealPreset.name, "food", "Saved meal")
-    await tier0(WorkoutRoutine, WorkoutRoutine.name, "workout", "Workout routine")
+    await tier0(DocumentCollection, "collection", "Scan collection")
+    await tier0(MealPreset, "food", "Saved meal")
+    await tier0(WorkoutRoutine, "workout", "Workout routine")
 
     # Lab panels (Tier-0 panel_type catalog key, e.g. "lipid_panel").
     for p in (
@@ -403,63 +429,38 @@ async def search(
             )
         )
 
-    # Custom metric names (Tier-0; metric_type='other'), de-duplicated by name+member.
-    cm_rows = list(
-        (
-            await session.execute(
-                select(Measurement.id, Measurement.custom_metric, Measurement.member_id)
-                .where(
-                    source_predicate("measurements", family_id=family_id),
-                    Measurement.metric_type == "other",
-                    Measurement.custom_metric.is_not(None),
-                    func.lower(Measurement.custom_metric).like(like),
-                )
-                .order_by(Measurement.measured_at.desc())
-                .limit(200)
+    # Custom series. The index holds their names; a live reading decides what is still there.
+    series_names = {
+        (uuid.UUID(str(e.member_id)), e.id): e.title
+        for e in index.entries
+        if e.kind == "measurement" and needle in e.haystack
+    }
+    seen_series: set[tuple[str, uuid.UUID]] = set()
+    for reading_id, member_id, token in await _newest_readings(
+        session, family_id, allowed_members, {token for _, token in series_names}
+    ):
+        name = series_names.get((member_id, token))
+        if name is None or (name.lower(), member_id) in seen_series:
+            continue
+        seen_series.add((name.lower(), member_id))
+        hits.append(
+            SearchHit(
+                kind="measurement",
+                id=reading_id,
+                title=name,
+                subtitle=sub("Custom metric", member_id),
+                member_id=member_id,
             )
-        ).all()
-    )
-    # A fully-compacted custom device series has no rows left — its name lives on
-    # the chunks' Tier-0 columns; union so it stays findable.
-    cm_rows += list(
-        (
-            await session.execute(
-                select(
-                    MeasurementChunk.id, MeasurementChunk.custom_metric, MeasurementChunk.member_id
-                )
-                .where(
-                    MeasurementChunk.family_id == family_id,
-                    MeasurementChunk.member_id.in_(allowed_members),
-                    MeasurementChunk.metric_type == "other",
-                    MeasurementChunk.custom_metric.is_not(None),
-                    func.lower(MeasurementChunk.custom_metric).like(like),
-                )
-                .order_by(MeasurementChunk.day.desc())
-                .limit(200)
-            )
-        ).all()
-    )
-    seen_cm: set[tuple[str, uuid.UUID | None]] = set()
-    for mid_, cm, member_id in cm_rows:
-        key = (cm.lower(), member_id)
-        if cm and key not in seen_cm:
-            seen_cm.add(key)
-            hits.append(
-                SearchHit(
-                    kind="measurement",
-                    id=mid_,
-                    title=cm,
-                    subtitle=sub("Custom metric", member_id),
-                    member_id=member_id,
-                )
-            )
+        )
 
     # --- Tier-1 matches (warm in-process index) -----------------------------------------------
     # Built once through the audited boundary and cached in-process behind a short TTL, covering
     # the whole corpus (older content stays findable). A cache hit does no decryption.
     truncated = truncated or index.truncated
     index = FamilySearchIndex(
-        await current_search_entries(session, family_id, index.entries),
+        await current_search_entries(
+            session, family_id, [e for e in index.entries if e.kind != "measurement"]
+        ),
         index.built,
         index.truncated,
     )
