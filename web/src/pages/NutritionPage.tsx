@@ -164,7 +164,8 @@ function nutritionVerdictBase(
 
   // --- too little of the week to read ---------------------------------------
   if (n < VERDICT_MIN_DAYS) {
-    const viewedCal = Math.round(sumNutrients(byDay.get(day) ?? []).calories);
+    const viewedEntries = byDay.get(day) ?? [];
+    const viewedCal = Math.round(sumNutrients(viewedEntries).calories);
     if (viewedCal > 0) {
       // Something IS logged on the day being viewed. Say that — an "nothing logged" verdict
       // sitting above a summary card showing 320 kcal reads as a bug.
@@ -181,6 +182,16 @@ function nutritionVerdictBase(
           },
           daysLogged,
         ],
+      };
+    }
+    const windowHasEntries = windowDates.some((d) => (byDay.get(d)?.length ?? 0) > 0);
+    if (n === 0 && (viewedEntries.length > 0 || windowHasEntries)) {
+      return {
+        tone: "neutral",
+        eyebrow,
+        headline: "Food logged without calories — add calories to see a daily average.",
+        detail: `${VERDICT_MIN_DAYS} days or more with calories logged gives a daily average worth reading.`,
+        metrics: [],
       };
     }
     return {

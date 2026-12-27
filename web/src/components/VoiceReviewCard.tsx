@@ -825,7 +825,7 @@ function FoodFields({ d, id, onChange }: FieldsProps) {
               </Button>
             </div>
             {item.nutrients == null ? (
-              <p className="text-xs font-medium text-destructive">{FOOD_NOT_FOUND}</p>
+              <p role="alert" className="text-xs font-medium text-destructive">{FOOD_NOT_FOUND}</p>
             ) : (
               <div className="grid grid-cols-3 gap-2">
                 <DecimalInput label="Qty"

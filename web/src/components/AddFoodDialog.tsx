@@ -1477,7 +1477,7 @@ function EstimateTab({
       {upload.snapshot && (
         <FormWriteError id={photoErrorId} nothingToCorrect write={upload} onRetry={upload.retry} onStartNewAfterReview={upload.startNewAfterReview} />
       )}
-      {error && <p className="text-[12px] text-destructive">{error}</p>}
+      {error && <p role="alert" className="text-[12px] text-destructive">{error}</p>}
       <p className="text-[11px] text-muted-foreground">
         Estimates are rough — you'll be able to check and correct every line before it's saved.
       </p>

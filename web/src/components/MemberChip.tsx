@@ -1,4 +1,4 @@
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, Users } from "lucide-react";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import {
   DropdownMenu,
@@ -20,6 +20,30 @@ const CHIP_LIMIT = 10;
  *  crowding the top of every picker. */
 function livingFirst(members: Member[]): Member[] {
   return [...members].sort((a, b) => Number(a.is_deceased) - Number(b.is_deceased));
+}
+
+function ChipAvatar({ familyId, member, className }: { familyId: string; member: Member; className: string }) {
+  if (!member.id) {
+    return (
+      <span
+        aria-hidden="true"
+        className={cn("inline-flex shrink-0 items-center justify-center rounded-full bg-accent text-primary", className)}
+      >
+        <Users className="size-3" />
+      </span>
+    );
+  }
+  return (
+    <MemberAvatar
+      familyId={familyId}
+      memberId={member.id}
+      name={member.display_name}
+      hasPhoto={member.has_photo}
+      photoScanStatus={member.photo_scan_status}
+      className={className}
+      decorative
+    />
+  );
 }
 
 /**
@@ -60,15 +84,7 @@ export function MemberChip({
   }
   const inner = (
     <>
-      <MemberAvatar
-        familyId={familyId}
-        memberId={active.id}
-        name={active.display_name}
-        hasPhoto={active.has_photo}
-        photoScanStatus={active.photo_scan_status}
-        className="size-[22px] text-[9px]"
-        decorative
-      />
+      <ChipAvatar familyId={familyId} member={active} className="size-[22px] text-[9px]" />
       <span className="max-w-[8rem] truncate">{active.display_name.split(" ")[0]}</span>
     </>
   );
@@ -88,15 +104,7 @@ export function MemberChip({
       <DropdownMenuContent align="end">
         {sorted.map((m) => (
           <DropdownMenuItem key={m.id} onSelect={() => onChange(m.id)}>
-            <MemberAvatar
-              familyId={familyId}
-              memberId={m.id}
-              name={m.display_name}
-              hasPhoto={m.has_photo}
-              photoScanStatus={m.photo_scan_status}
-              className="size-5 text-[8px]"
-              decorative
-            />
+            <ChipAvatar familyId={familyId} member={m} className="size-5 text-[8px]" />
             {m.display_name}
           </DropdownMenuItem>
         ))}

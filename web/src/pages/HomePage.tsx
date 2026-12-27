@@ -285,7 +285,7 @@ function HomeContent() {
               {canEdit && (
                 <Link
                   to={`/measurements/${me.id}`}
-                  className="inline-flex min-h-[44px] items-center rounded-xl border border-border px-4 text-[14px] font-semibold hover:bg-muted/50"
+                  className="inline-flex min-h-[44px] items-center rounded-xl border border-foreground/30 px-4 text-[14px] font-semibold hover:bg-muted/50"
                 >
                   Log a reading
                 </Link>
@@ -500,9 +500,9 @@ function HomeContent() {
                 </span>
               )}
               <span>
-                {humanAuditAction(e.action)}{" "}
+                {humanAuditAction(e.action)}
                 <span className="text-muted-foreground">
-                  {e.actor_label} · {formatDateTime(e.created_at)}
+                  {e.actor_label ? ` · ${e.actor_label}` : ""} · {formatDateTime(e.created_at)}
                 </span>
               </span>
             </span>

@@ -111,31 +111,39 @@ export function GrowthPage() {
       />
 
       {!member?.birth_date ? (
-        <p className="rounded-md border border-ochre/40 bg-ochre-tint px-3 py-2 text-sm text-ochre">
+        <p className="rounded-md border border-ochre/40 bg-ochre-tint px-3 py-2 text-sm text-foreground">
           Add this person's <strong>date of birth</strong> (on their profile) to plot growth — the
           charts are by age, so an exact birth date is needed.
         </p>
       ) : measurements.isLoading ? (
         <PageSkeleton kind="cards" rows={4} />
       ) : (
-        <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))]">
-          {GROWTH_CHARTS.map((chart) => (
-            <GrowthChartCard
-              key={chart.metric}
-              chart={chart}
-              sex={activeSex}
-              birthDate={member.birth_date!}
-              measurements={measurements.data ?? []}
-            />
-          ))}
-        </div>
+        <>
+          {monthsBetween(member.birth_date, today()) > 240 && (
+            <p className="mb-4 rounded-xl border border-border bg-muted/50 px-3.5 py-2.5 text-sm text-muted-foreground">
+              WHO and CDC growth percentile curves apply to ages 0–20. Readings recorded after age
+              20 appear on the Measurements page instead.
+            </p>
+          )}
+          <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))]">
+            {GROWTH_CHARTS.map((chart) => (
+              <GrowthChartCard
+                key={chart.metric}
+                chart={chart}
+                sex={activeSex}
+                birthDate={member.birth_date!}
+                measurements={measurements.data ?? []}
+              />
+            ))}
+          </div>
+        </>
       )}
 
       {excluded > 0 && <p className="mt-3 text-xs text-muted-foreground">{excluded} excluded from calculations — Unit needs review.</p>}
       <p className="mt-6 text-xs text-muted-foreground">
         Percentiles are an approximate visualisation from a curated subset of the WHO (0–5y) and CDC
         (BMI 2–20y) growth standards — for tracking, not a clinical growth assessment. Discuss any
-        concern about growth with your pediatrician.
+        concern about growth with your paediatrician.
       </p>
     </div>
   );
