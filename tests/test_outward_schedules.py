@@ -199,6 +199,22 @@ async def test_sealed_schedule_round_trip(client, mail):
     assert wrong.status_code == 401
 
 
+async def test_the_sharing_page_says_when_a_sealed_schedule_has_a_password(client):
+    dev, mid = await device_member(client, "seal-sched-overview")
+    created = await _create(dev, mid)
+
+    async def protected() -> bool:
+        overview = await dev.get(f"/families/{dev.fid}/shares/overview")
+        assert overview.status_code == 200, overview.text
+        [row] = overview.json()["report_schedules"]
+        return row["password_protected"]
+
+    assert await protected() is False
+    body, _keys_made = _keys()
+    assert (await _set_keys(dev, created["id"], body)).status_code == 200
+    assert await protected() is True
+
+
 async def test_a_sealed_schedule_is_created_without_keys_and_sends_nothing(client, mail):
     """A schedule's key is bound to its id, so a device-held family's create carries none: the
     schedule is sealed and password-required, prepares nothing and mails nothing."""
