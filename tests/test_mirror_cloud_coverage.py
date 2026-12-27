@@ -69,6 +69,33 @@ async def test_a_covered_phone_reading_is_not_copied(client):
     assert synced.json() == {"mirrored": 2}
 
 
+@pytest.mark.parametrize("batch", [False, True])
+async def test_a_resync_keeps_a_copy_made_before_the_connection(client, batch):
+    """An overwrite deletes the reading and its copies, then writes them again. The cloud may not
+    hold this one, and connecting never deletes."""
+    token, a, a_self, b, b_self, row_id = await _connected_elsewhere(
+        client, f"mirror-kept-{batch}@example.com"
+    )
+    await disconnect(row_id)
+    first = reading(a_self, overwrite=True)
+    await counted(client, a, _auth(token), [first])
+    await connect(b, b_self, "oura")
+    again = [first | {"value": 64}, reading(a_self, days_ago=2, overwrite=True)]
+    if batch:
+        result = await counted(client, a, _auth(token), again)
+        assert result.status_code == 201, result.text
+    else:
+        for row in again:
+            saved = await client.post(f"/families/{a}/measurements", headers=_auth(token), json=row)
+            assert saved.status_code == 201, saved.text
+    listed = await client.get(
+        f"/families/{b}/measurements",
+        headers=_auth(token),
+        params={"start": "2026-01-01T00:00:00Z"},
+    )
+    assert [m["value"] for m in listed.json()] == [64]  # and only the one it already had
+
+
 async def test_the_history_sync_and_single_saves_respect_coverage(client):
     token, a, a_self, b, _, _ = await _connected_elsewhere(client, "mirror-cover-2@example.com")
     saved = await client.post(

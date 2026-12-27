@@ -738,10 +738,12 @@ item says what does not work or is simplified and, where there is one, the worka
   the 90-day window. When a pull skips a malformed row, phone copies of that kind are accepted until
   a pull that reads every row. Later pulls read only recent days, so phone copies from the rest of
   the period the first pull read, up to 90 days, are still accepted until you reconnect. After an
-  outage longer than a pull can reach back, phone copies are accepted for the days no pull read:
-  import the phone's history again to fill them.
+  outage longer than a pull can reach back, phone copies are accepted for the days no complete
+  pull read: import the phone's history again to fill them. If only part of the connection failed
+  in that time, a reading the cloud did deliver is then listed twice.
 - If you belong to several family units, your readings are copied to your profile in each. A phone
-  reading is not copied to a unit whose own cloud connection covers it. When the connection is in
+  reading is not copied to a unit whose own cloud connection covers it. After you remove that
+  connection, import the phone's history again to copy those readings. When the connection is in
   the other unit, the phone's reading stays beside the copy of the cloud's.
 - A night or workout from a cloud connection stays deleted once you delete it, including after you
   reconnect. DossierMD keeps the night's date or the provider's workout ID, and nothing else from
