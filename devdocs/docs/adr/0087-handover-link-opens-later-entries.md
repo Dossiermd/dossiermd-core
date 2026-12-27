@@ -47,8 +47,8 @@ We will give each link a key of its own, and leave nothing waiting when the link
 - **Making the link needs the ingest seed.** The server first unseals every entry that already
   waits. If one of that person's can't be opened, no link is made.
 - **The link's private half exists only inside the link's sealed bundle.** The server stores the
-  public half on the invitation, with a server MAC over it. A key swapped in the database is not
-  used.
+  public half on the invitation, with a server MAC over it. A key the server did not make for
+  that family is not used.
 - **Only that person's own batches get the second copy.** Forwarded mail, public questionnaires,
   other families' shares, private entries and batches without a person never do. An upload that
   holds several people is split into one batch per person.
