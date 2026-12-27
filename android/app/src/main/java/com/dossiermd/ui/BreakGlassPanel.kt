@@ -363,8 +363,8 @@ internal fun breakGlassRow(
 }
 
 /**
- * The newest link this screen still holds for a person whose latest request is pending: it may be
- * the only way in until the new veto window ends. TWIN: iOS `earlierRelease`, web `earlierUrl`.
+ * The newest link this screen still holds for a person whose latest request has nothing to open
+ * here (waiting, no copy, or a link issued elsewhere): it may be the only way in. TWIN: iOS `earlierRelease`, web `earlierUrl`.
  */
 internal fun earlierRelease(reqs: List<BreakGlassRequestOut>, memberId: String): BreakGlassRequestOut? =
     reqs.firstOrNull {
@@ -873,9 +873,9 @@ private fun GranteeRequests(repo: DossierMDRepository, session: Session, connect
             it.member_id == g.member_id && (it.status == "pending" || it.status == "released")
         }
         val row = breakGlassRow(req, requestsKnown = outgoingState.data != null, canManage = manage)
-        // What Open report opens: this request's link, or an earlier one while this one waits.
+        // What Open report opens: this request's link, or an earlier one while this one has none.
         val opens = if (row == BreakGlassRow.OPEN) req
-            else if (req?.status == "pending") earlierRelease(reqs, g.member_id) else null
+            else if (req != null) earlierRelease(reqs, g.member_id) else null
         // Not while something is being sent, nor while the list is re-read: the retained rows do
         // not have a new request in them yet, and nothing said the first tap was still going.
         val canRequest = !sending && !outgoingState.loading

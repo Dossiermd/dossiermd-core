@@ -643,8 +643,8 @@ func breakGlassRow(_ req: BreakGlassRequestOut?, requestsKnown: Bool, canManage:
     return canManage ? .request : .askAdmin
 }
 
-/// The newest link this screen still holds for a person whose latest request is pending: it may be
-/// the only way in until the new veto window ends. TWIN: Android `earlierRelease`, web `earlierUrl`.
+/// The newest link this screen still holds for a person whose latest request has nothing to open
+/// here (waiting, no copy, or a link issued elsewhere): it may be the only way in. TWIN: Android `earlierRelease`, web `earlierUrl`.
 func earlierRelease(_ reqs: [BreakGlassRequestOut], memberId: String) -> BreakGlassRequestOut? {
     reqs.first {
         $0.member_id == memberId && $0.status == "released"
@@ -809,9 +809,9 @@ private struct GranteeRequests: View {
                         $0.member_id == g.member_id && ($0.status == "pending" || $0.status == "released")
                     }
                     let row = breakGlassRow(req, requestsKnown: outgoing.value != nil, canManage: manage)
-                    // What Open report opens: this request's link, or an earlier one while this one waits.
+                    // What Open report opens: this request's link, or an earlier one while this one has none.
                     let opens = row == .open ? req
-                        : req?.status == "pending" ? earlierRelease(reqs, memberId: g.member_id) : nil
+                        : req != nil ? earlierRelease(reqs, memberId: g.member_id) : nil
                     let refused = row == .open && req.map { notReplaced.contains($0.id) } == true
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 8) {

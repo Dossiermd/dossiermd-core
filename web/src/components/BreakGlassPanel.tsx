@@ -1016,9 +1016,9 @@ function GranteeRequests({ connection, familyId }: { connection: Connection; fam
       {grants.map((g) => {
         const req = statusFor(g.member_id);
         const url = req ? urlFor(req) : undefined;
-        // A newer request never hides a link this screen still holds: it may be the only way in
-        // until the new veto window ends.
-        const earlierUrl = req?.status === "pending"
+        // A newer request with nothing to open here (waiting, no copy, or a link issued elsewhere)
+        // never hides an earlier link this screen still holds: it may be the only way in.
+        const earlierUrl = req && !url
           ? reqs.filter((r) => r.member_id === g.member_id && r.status === "released").map(urlFor).find(Boolean)
           : undefined;
         // A release this screen holds: its link, or a sealed copy this device couldn't open (it may
@@ -1036,14 +1036,19 @@ function GranteeRequests({ connection, familyId }: { connection: Connection; fam
             </span>
             {!requestsKnown ? null : held ? (
               <span className="flex flex-wrap items-center gap-1.5">
-                {url ? openReport(url, req) : sealedState(req)}
+                {url ? openReport(url, req) : earlierUrl && openReport(earlierUrl)}
+                {!url && sealedState(req)}
                 {canManage && newLinkButton(req, true)}
                 {refused && requestButton(g.member_id, "Request again")}
               </span>
             ) : req?.status === "released" && sealedState(req) ? (
-              sealedState(req)
+              <span className="flex flex-wrap items-center justify-end gap-1.5">
+                {earlierUrl && openReport(earlierUrl)}
+                {sealedState(req)}
+              </span>
             ) : req?.status === "released" ? (
               <span className="flex flex-wrap items-center justify-end gap-1.5">
+                {earlierUrl && openReport(earlierUrl)}
                 <span className="text-muted-foreground">
                   Released{req.released_at ? ` ${formatDateTime(req.released_at)}` : ""} — the
                   one-time link was already issued.

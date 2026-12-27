@@ -249,6 +249,14 @@ class BreakGlassNewLinkTest {
         compose.onNodeWithText(BREAK_GLASS_NEW_LINK).assertDoesNotExist()
     }
 
+    @Test fun aNewerReleaseWithNoLinkHereNeverHidesALinkStillHeld() {
+        api.on(REQUESTS, "[${request("req-3", "mem-9", "Maya Ellison")},${request("req-1", "mem-9", "Maya Ellison", OLD)}]")
+        show()
+        compose.awaitText("the one-time link was already issued.")
+        compose.onNodeWithText("Open report").assertIsEnabled()
+        compose.onNodeWithText(BREAK_GLASS_NEW_LINK).assertIsEnabled()
+    }
+
     @Test fun someoneWhoCannotManageIsNotOfferedAReplacement() {
         api.on(REQUESTS, "[${request("req-1", "mem-9", "Maya Ellison", OLD)}]")
         show(role = "viewer")

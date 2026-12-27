@@ -219,6 +219,15 @@ final class BreakGlassNewLinkTests: XCTestCase {
         }
     }
 
+    func testANewerReleaseWithNoLinkHereNeverHidesALinkStillHeld() async throws {
+        let issuedElsewhere = Self.request("req-3", "mem-9", "Maya Ellison")
+        try await withPanel(requests: "[\(issuedElsewhere),\(Self.held.dropFirst())") { host in
+            try await host.waitFor { self.says("the one-time link was already issued.", host) }
+            XCTAssertEqual(count("Open report", host), 1)
+            XCTAssertEqual(count(BREAK_GLASS_NEW_LINK, host), 1)
+        }
+    }
+
     func testSomeoneWhoCannotManageIsNotOfferedAReplacement() async throws {
         try await withPanel(role: "viewer", requests: Self.held) { host in
             try await host.waitFor { self.count("Open report", host) == 1 && self.says("24h delay", host) }

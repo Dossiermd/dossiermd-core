@@ -269,6 +269,14 @@ describe("a released link this screen still holds", () => {
     expect(screen.queryByRole("button", { name: BREAK_GLASS_NEW_LINK })).toBeNull();
   });
 
+  it("is not hidden by a newer release whose link went to another screen", async () => {
+    stub({ ...held, id: "req-2", url: null }, held);
+    mount(panel());
+    expect(await screen.findByText(/one-time link was already issued/)).toBeTruthy();
+    expect(href()).toBe(OLD);
+    expect(screen.getByRole("button", { name: BREAK_GLASS_NEW_LINK })).toBeTruthy();
+  });
+
   it("offers no replacement to someone who cannot manage the unit", async () => {
     stub(held);
     mount(panel(), "viewer");

@@ -155,6 +155,18 @@ describe("the contact opens a released sealed copy", () => {
     expect(screen.queryByRole("link", { name: "Open report" })).toBeNull();
   });
 
+  it("still offers an earlier copy when the newer release has none", async () => {
+    vi.spyOn(api, "listBreakGlassGrants").mockResolvedValue([]);
+    vi.spyOn(api, "listAvailableBreakGlass").mockResolvedValue([grant]);
+    const empty = { ...released, id: "req-2", emergency: { ...emergency, snapshot: null } };
+    vi.spyOn(api, "listBreakGlassOutgoing").mockResolvedValue([empty, released]);
+    flows.emergencyReleaseUrl = async (p) =>
+      (p as { release: typeof emergency }).release.snapshot ? "https://app.example/report#token=t&k=KEY" : null;
+    mount(panel());
+    expect(await screen.findByText(emergencyNoneContact("Smith family"))).toBeTruthy();
+    expect((await screen.findByRole("link", { name: "Open report" })).getAttribute("href")).toBe("https://app.example/report#token=t&k=KEY");
+  });
+
   it("says this device couldn't open it, and offers no link", async () => {
     stubContact();
     flows.emergencyReleaseUrl = async () => {
