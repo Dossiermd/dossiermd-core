@@ -9,15 +9,17 @@ import os
 import uuid
 from contextvars import ContextVar
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import func, select, text
 
 from app import db
-from app.api import outward, reports
+from app.api import members, outward, reports
 from app.models.report import ProfileShareLink, ReportSchedule
 from app.services import report_schedule
 from app.services.report_sections import REVIEW_REQUIRED_STATUS
+from tests.device_transport import open_families_on_the_server
 from tests.report_review_cases import enforced_mode, reviewed_template  # noqa: F401
 from tests.schedule_helpers import ready_to_send
 from tests.test_creator_access_pg import WAIT_S, _blocked, _tasks
@@ -132,6 +134,16 @@ async def test_report_work_admission_follows_authority(pg_client, monkeypatch, m
             )
             assert edited.status_code == 200, edited.text
             assert await redis.hget(key, "count") == b"6"
+            # No family can reach the unsealed mint any more. Until that route goes, its work
+            # and password budgets keep their proof.
+            open_families_on_the_server(monkeypatch.setattr)
+            monkeypatch.setattr(members, "is_tno_v3_family", AsyncMock(return_value=False))
+            token = (await c.preview({"sections": ["records"]})).json()["review_token"]
+            plain = await c.mint(
+                {"sections": ["records"], "password_protect": True, "review_token": token}
+            )
+            assert plain.status_code == 201, plain.text
+            assert await redis.hget(key, "count") == b"8"
         finally:
             await redis.delete(key)
             if previous is None:

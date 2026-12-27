@@ -1891,7 +1891,6 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
     for chain, entry in (
         (("app.api.documents.create_share_link", *prepared), "document"),
         (("app.api.documents.create_collection_share_link", *prepared), "collection"),
-        (("app.api.members.create_member_report_link", *prepared), "report"),
         (("app.api.intake.create_intake_link", *prepared), "intake"),
         (("app.api.reports.create_report_schedule", *share_hash), "schedule_create"),
         (("app.api.reports.replace_report_schedule_password", *share_hash), "schedule_create"),
@@ -1906,6 +1905,10 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
     ):
         bind_control("kdf.process", chain, mint_node.format(entry))
         bind_control("kdf.family", chain, mint_node.format(entry))
+    report_mint = ("app.api.members.create_member_report_link", *prepared)
+    report_node = "tests/test_report_review_pg.py::test_report_work_admission_follows_authority"
+    bind_control("kdf.process", report_mint, report_node)
+    bind_control("kdf.family", report_mint, report_node)
     # ZIP build admission at every builder entrance (the family lease, then
     # a process slot). Streaming a finished artifact holds neither.
     entrance = ("app.services.zip_build.build_entrance", "app.services.zip_build.zip_build_slot")

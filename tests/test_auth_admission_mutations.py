@@ -660,6 +660,7 @@ async def test_real_redis_mutation_enforcement(
         functools.partial(_exercise_leave_copy, take_copy=False),
         _exercise_closure_survivors,
         _exercise_family_erase_survivors,
+        _exercise_family_claim,
     ):
         # Each story from its own network: together they sign up more people than one may an hour.
         pg_client._transport.client = (str(ipaddress.IPv6Address(uuid.uuid4().int)), 12345)
@@ -1003,6 +1004,24 @@ async def _exercise_family_erase_survivors(client, monkeypatch, redis=None, *, m
     assert remaining.status_code == 200, remaining.text
     assert remaining.json()["units"]
     assert all(unit["id"] != fid for unit in remaining.json()["units"])
+
+
+async def _exercise_family_claim(client, monkeypatch, redis=None, *, mail):
+    """Claiming a restored family erases the claimant's own, which prepares a recovery phrase."""
+    from app.deps import get_redis
+    from app.main import app
+    from tests.test_family_claim import _claim, _issue, _restored_family
+    from tests.test_tno_account_support import register
+
+    if redis is not None:
+        app.dependency_overrides[get_redis] = lambda: redis
+    old = await _restored_family(client)
+    claimant = await register(client, email="claimant@example.com", password=PASSWORD)
+    link = await _issue(old["family_id"])
+    done = await _claim(
+        client, claimant, old["family_id"], link, pv_seed=old["pv_seed"], vk=old["vk"]
+    )
+    assert done.status_code == 201, done.text
 
 
 async def test_family_erase_provisions_survivors_with_nested_kdf(client, monkeypatch, mail):
