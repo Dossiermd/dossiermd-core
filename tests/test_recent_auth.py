@@ -15,7 +15,6 @@ from app.api.auth import _enc_totp
 from app.models.audit import AuditAction, AuditLog
 from app.models.user import User
 from app.security import totp
-from app.services import ratelimit
 from tests.recent_auth_cases import (  # noqa: F401
     add_passkey,
     assertion,
@@ -105,12 +104,9 @@ async def test_failed_proof_keeps_session(
     assert r.status_code == 400
     assert r.json()["detail"]["code"] == "reauth_failed"
     assert not receipt_store.receipts
-    failures = memory_auth_policy.failures.get(
-        ratelimit.auth_account_key(
-            (await client.get("/me", headers=egress_actor.headers)).json()["email"]
-        )
-    )
-    assert (failures is None) if field == "missing" else failures["count"] == 1
+    # Starting the password proof costs one attempt; a wrong code beside it costs another.
+    [failures] = memory_auth_policy.failures.values()
+    assert failures["count"] == (2 if field == "totp_code" else 1)
     assert (await client.get("/me", headers=egress_actor.headers)).status_code == 200
 
 
@@ -507,7 +503,14 @@ async def test_receipt_never_substitutes_for_pat_proof(client, egress_actor, rec
         ({"current_password": "x", "passkey_handle": "x", "credential": {}}, 422),
         ({"current_password": None, "passkey_handle": "x"}, 422),
         ({"unknown": "secret-sentinel"}, 422),
-        ({"current_password": "secret-sentinel" * 100}, 422),
+        (
+            {
+                "current_password": None,
+                "opaque_ceremony_id": "secret-sentinel" * 100,
+                "opaque_ke3": "A" * 43,
+            },
+            422,
+        ),
         (
             {
                 "current_password": None,
@@ -541,9 +544,14 @@ async def test_invalid_proof_request_is_safe_422(
 async def test_recovery_lost_store_reply_is_consumed_without_receipt(
     client, egress_actor, receipt_store, enabled_factor, monkeypatch
 ):
-    from unittest.mock import AsyncMock
+    store = receipt_store.set
 
-    monkeypatch.setattr(receipt_store, "set", AsyncMock(side_effect=ConnectionError))
+    async def lost_receipt(key, value, **options):
+        if key.startswith("recent-auth:v1:receipt:"):
+            raise ConnectionError
+        return await store(key, value, **options)
+
+    monkeypatch.setattr(receipt_store, "set", lost_receipt)
     payload = {
         "purpose": "bulk_egress",
         "family_id": egress_actor.family_id,
@@ -711,7 +719,7 @@ async def test_foreign_passkey_does_not_prove_this_user(client, egress_actor, re
     assert not receipt_store.receipts
 
 
-async def test_success_does_not_reset_failures_and_recovery_is_single_use(
+async def test_success_resets_failures_and_recovery_is_single_use(
     client, egress_actor, receipt_store, enabled_factor, memory_auth_policy
 ):
     payload = {
@@ -726,9 +734,10 @@ async def test_success_does_not_reset_failures_and_recovery_is_single_use(
         json={**payload, "current_password": "wrong-primary"},
     )
     assert wrong.status_code == 400
+    assert [f["count"] for f in memory_auth_policy.failures.values()] == [1]
     good = await client.post("/auth/step-up", headers=egress_actor.headers, json=payload)
     assert good.status_code == 200
-    assert [f["count"] for f in memory_auth_policy.failures.values()] == [1]
+    assert not memory_auth_policy.failures
     reused = await client.post("/auth/step-up", headers=egress_actor.headers, json=payload)
     assert reused.status_code == 400
     assert [f["count"] for f in memory_auth_policy.failures.values()] == [2]

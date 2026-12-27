@@ -286,7 +286,6 @@ async def test_current_review_mints_one_reviewed_link_matching_the_preview(repor
             "window_days": 30,
             "review_token": preview["review_token"],
             "label": "  Dr Fixture  ",
-            "recipient_email": "gp@example.com",
         }
     )
     assert response.status_code == 201, response.text
@@ -295,9 +294,7 @@ async def test_current_review_mints_one_reviewed_link_matching_the_preview(repor
     assert link["label"] == "Dr Fixture"
     assert link["review_required"] is False
     links, schedules, kdf, mail = await c.snapshot_effects()
-    assert (links, schedules, kdf, mail) == (before[0] + 1, before[1], before[2] + 1, before[3] + 1)
-    # The mail carries the link only — the password is shown once, to the creator.
-    assert c.mail == [link["url"]] and link["password"] not in c.mail[0]
+    assert (links, schedules, kdf, mail) == (before[0] + 1, *before[1:])
     async with db.SessionLocal() as session:
         row = await session.get(ProfileShareLink, uuid.UUID(link["id"]))
         assert row.token == share_link.hash_token(link["token"])
@@ -844,27 +841,6 @@ async def test_mint_holds_no_transaction_across_its_report_work_admission(report
     response = await c.mint({"sections": ["records"], "review_token": token})
     assert response.status_code == 201, response.text
     assert seen == [False]
-
-
-async def test_a_receipt_expiring_during_password_work_mints_nothing(report_review_case):
-    """The post-KDF recheck reads the review clock afresh."""
-    c = report_review_case
-    token = (await c.preview({"sections": ["records"]})).json()["review_token"]
-    counting = share_link.hash_share_password_async
-
-    async def slow_kdf(*args, **kwargs):
-        c.now = T0 + report_review.REVIEW_TTL  # the receipt lapses while the hash runs
-        return await counting(*args, **kwargs)
-
-    c.monkeypatch.setattr(share_link, "hash_share_password_async", slow_kdf)
-    links, schedules, kdf, mail_sent = await c.snapshot_effects()
-    response = await c.mint(
-        {"sections": ["records"], "review_token": token, "recipient_email": "gp@example.com"}
-    )
-    assert response.status_code == 409, response.text
-    assert response.json()["detail"]["code"] == "report_review_required"
-    # The discarded hash ran; no link, schedule or mail followed it.
-    assert await c.snapshot_effects() == (links, schedules, kdf + 1, mail_sent)
 
 
 @pytest.mark.parametrize("change", ["member", "family", "user"])

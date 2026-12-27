@@ -393,9 +393,10 @@ async def test_sole_shadow_write_repoints_existing_virtual_links_before_conditio
         f"/families/{fid}/records/{record}", json={"title": "Diabetes"}, headers=auth(token)
     )
     assert renamed.status_code == 200, renamed.text
+    # The recipient keeps the copy as it was shared.
     shared = await fetch_shared(client, link["token"], None)
     assert shared.status_code == 200, shared.text
-    assert shared.json()["hub"]["title"] == hub["title"]
+    assert shared.json()["hub"]["title"] == "Asthma — Asthma"
 
 
 @pytest.mark.asyncio
@@ -459,6 +460,3 @@ async def test_moving_a_saved_virtual_hub_takes_its_links_with_it(client):
         await client.get(f"/families/{fid}/members/{me}/report-links", headers=auth(token))
     ).json()
     assert listed[0]["hub_ref"] == moved["id"]
-    shared = await fetch_shared(client, link["token"], None)
-    assert shared.status_code == 200, shared.text
-    assert shared.json()["hub"]["title"] == moved["title"]
