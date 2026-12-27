@@ -55,32 +55,44 @@ export function notePrivateOmitted(path: string, omitted: boolean, hubId?: strin
   publish(next);
 }
 
+const isOf = (familyId: string, key: string) =>
+  key.toLowerCase().startsWith(`/families/${familyId.toLowerCase()}/`);
+
 /** Forget everything, or one family's reads once this device holds its private key. */
 export function clearPrivateOmitted(familyId?: string): void {
-  const kept = familyId
-    ? [...reads].filter(([key]) => !key.toLowerCase().startsWith(`/families/${familyId.toLowerCase()}/`))
-    : [];
+  const kept = familyId ? [...reads].filter(([key]) => !isOf(familyId, key)) : [];
   if (kept.length !== reads.size) publish(new Map(kept));
 }
 
 /** Whether a read of one of `resources` left private entries out. With a person, only reads of
  *  that person count: a whole-family read can't say whose entries are missing, so a page that
- *  reads the whole family asks without one. */
-export function hasPrivateOmitted(resources: readonly string[], memberId?: string | null): boolean {
+ *  reads the whole family asks without one, and names the family it shows. */
+export function hasPrivateOmitted(resources: readonly string[], memberId?: string | null, familyId?: string): boolean {
   const person = memberId?.toLowerCase();
-  for (const r of reads.values()) {
-    if (resources.includes(r.resource) && (!person || r.memberId === person)) return true;
+  for (const [key, r] of reads) {
+    if (!resources.includes(r.resource)) continue;
+    if (person ? r.memberId === person : !familyId || isOf(familyId, key)) return true;
   }
   return false;
 }
 
-export function usePrivateOmitted(resources: readonly string[], memberId?: string | null): boolean {
+/** Whether the page of `resource` at `offset` left private entries out: it can then be short, or
+ *  empty, without being the last. */
+export function pageLeftPrivateOut(familyId: string, resource: string, offset: number): boolean {
+  for (const [key, r] of reads) {
+    if (r.resource !== resource || !isOf(familyId, key)) continue;
+    if (Number(new URLSearchParams(key.split("?")[1]).get("offset") ?? 0) === offset) return true;
+  }
+  return false;
+}
+
+export function usePrivateOmitted(resources: readonly string[], memberId?: string | null, familyId?: string): boolean {
   return useSyncExternalStore(
     (l) => {
       listeners.add(l);
       return () => listeners.delete(l);
     },
-    () => hasPrivateOmitted(resources, memberId),
+    () => hasPrivateOmitted(resources, memberId, familyId),
   );
 }
 

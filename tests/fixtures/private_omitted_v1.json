@@ -241,6 +241,7 @@
       "resources": [
         "records",
         "events",
+        "lab-panels",
         "hubs"
       ]
     },

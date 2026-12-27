@@ -15,6 +15,7 @@ import { api } from "@/lib/api";
 import type { MedicalRecord, TreeResponse } from "@/lib/types";
 import { UnitContext } from "@/providers/UnitProvider";
 import { PedigreePage } from "./PedigreePage";
+import { clearPrivateOmitted, notePrivateOmitted, PRIVATE_OMITTED_MESSAGE } from "@/lib/privateOmitted";
 
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
@@ -85,6 +86,20 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(api.tree).mockResolvedValue(TREE);
   vi.mocked(api.listRecords).mockResolvedValue([]);
+});
+
+it("won't print while private entries are left out, which may be hereditary ones", async () => {
+  notePrivateOmitted(`/families/${FID}/records?is_hereditary=true`, true);
+  try {
+    renderPage();
+    await chart();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(PRIVATE_OMITTED_MESSAGE);
+    expect(printButton().disabled).toBe(true);
+    expect(screen.getByText(CAP_REASON)).toBeTruthy();
+  } finally {
+    clearPrivateOmitted();
+  }
 });
 
 describe("PedigreePage tree read", () => {

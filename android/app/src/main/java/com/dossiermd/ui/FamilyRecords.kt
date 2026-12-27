@@ -17,9 +17,9 @@ internal suspend fun readFamilyRecords(repo: com.dossiermd.data.DossierMDReposit
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             owner?.assertCurrent()
             page.forEach { records[it.id] = it }
+            // A page that left private entries out can be short, or empty, without being the last.
+            if (page.size < 500 && !PrivateOmitted.pageLeftOut(familyId, "records", offset)) break
             offset += 500
-            // A page that left private entries out is short without being the last.
-            if (page.isEmpty() || (page.size < 500 && !PrivateOmitted.has(listOf("records"), null))) break
         }
         records.values.toList()
     }

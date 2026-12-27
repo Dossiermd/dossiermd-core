@@ -11,6 +11,10 @@ vi.mock("@/providers/ActiveMemberProvider", () => ({
   useActiveMember: () => ({ members: [{ id: ana }, { id: ben }], activeMemberId: ana }),
 }));
 
+vi.mock("@/providers/UnitProvider", () => ({
+  useUnit: () => ({ activeUnit: { id: "11111111-2222-3333-4444-555555555555" } }),
+}));
+
 const family = "/families/11111111-2222-3333-4444-555555555555";
 
 /** Signed-in pages that show no list that can hold private entries. */
@@ -40,6 +44,16 @@ describe("PagePrivateOmittedLine", () => {
     expect(screen.queryByRole("status")).toBeNull();
     cleanup();
     at("/settings");
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("shows on the full timeline for a private lab result, and not for another family", () => {
+    notePrivateOmitted(`${family}/lab-panels?member_id=${ana}`, true);
+    at("/history");
+    expect(screen.getByRole("status")).toBeTruthy();
+    cleanup();
+    notePrivateOmitted("/families/22222222-2222-3333-4444-555555555555/events", true);
+    at("/calendar");
     expect(screen.queryByRole("status")).toBeNull();
   });
 

@@ -9,7 +9,6 @@ virtual hub back.
 
 from __future__ import annotations
 
-import contextlib
 import datetime
 import re
 import uuid
@@ -147,8 +146,13 @@ def collapsed_virtual_ids(records: list[ConditionRecord], views: list[HubView]) 
 
 
 async def condition_records(
-    session: AsyncSession, cipher: FamilyCipher, family_id: uuid.UUID, member_id: uuid.UUID
+    session: AsyncSession,
+    cipher: FamilyCipher,
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    locked: set[uuid.UUID] | None = None,
 ) -> list[ConditionRecord]:
+    """The conditions these keys open; the ids of the others go into ``locked``."""
     rows = (
         await session.execute(
             select(MedicalRecord)
@@ -162,8 +166,11 @@ async def condition_records(
     ).scalars()
     out = []
     for r in rows:
-        with contextlib.suppress(*PRIVATE_UNREADABLE):
+        try:
             out.append(_condition(cipher, r))
+        except PRIVATE_UNREADABLE:
+            if locked is not None:
+                locked.add(r.id)
     return out
 
 
@@ -192,6 +199,9 @@ class HubView:
     updated_at: datetime.datetime | None = None
     restorable_id: str | None = None
     shadowed_id: str | None = None
+    # The hub's private condition can't be opened with the keys at hand, so nobody can tell
+    # whether its template would come back.
+    condition_locked: bool = False
 
     def summary(self) -> HubSummaryOut:
         return HubSummaryOut(
@@ -207,7 +217,8 @@ class HubView:
             position=self.position,
             # On the SUMMARY: an authorised read, never in a URL.
             template_key=self.payload.template_key,
-            template_restorable=self.restorable_id is not None,
+            # Locked counts as restorable: "no" would offer to delete it for good instead.
+            template_restorable=self.restorable_id is not None or self.condition_locked,
         )
 
     def out(self) -> HubOut:
@@ -229,7 +240,9 @@ def restorable_virtual_id(rec: ConditionRecord | None, template_key: str | None)
     return None
 
 
-def row_view(cipher: FamilyCipher, row: Hub, rec: ConditionRecord | None = None) -> HubView:
+def row_view(
+    cipher: FamilyCipher, row: Hub, rec: ConditionRecord | None = None, *, locked: bool = False
+) -> HubView:
     payload = decrypt_payload(cipher, row)
     return HubView(
         id=str(row.id),
@@ -246,6 +259,7 @@ def row_view(cipher: FamilyCipher, row: Hub, rec: ConditionRecord | None = None)
         shadowed_id=restorable_virtual_id(
             replace(rec, ended_on=None) if rec is not None else None, payload.template_key
         ),
+        condition_locked=locked and payload.template_key is not None,
         row=row,
         # SQLite returns timestamptz values without tzinfo; create and replay must
         # serialize the same UTC timestamps. PostgreSQL keeps its timezone intact.
@@ -329,11 +343,17 @@ async def list_views(
     session: AsyncSession, cipher: FamilyCipher, family_id: uuid.UUID, member_id: uuid.UUID
 ) -> list[HubView]:
     """Rows (incl. hidden ones — the client filters) then the un-shadowed virtual hubs."""
-    records = await condition_records(session, cipher, family_id, member_id)
+    locked: set[uuid.UUID] = set()
+    records = await condition_records(session, cipher, family_id, member_id, locked)
     by_id = {r.id: r for r in records}
     views = _sole_shadows(
         [
-            row_view(cipher, r, by_id.get(r.record_id) if r.record_id is not None else None)
+            row_view(
+                cipher,
+                r,
+                by_id.get(r.record_id) if r.record_id is not None else None,
+                locked=r.record_id in locked,
+            )
             for r in await _rows(session, family_id, member_id)
         ]
     )
@@ -439,7 +459,7 @@ async def get_view(
             try:
                 rec = _condition(cipher, record)
             except PRIVATE_UNREADABLE:
-                return row_view(cipher, row)  # the saved layout opens without its condition
+                return row_view(cipher, row, locked=True)
             views = await _record_views(session, cipher, family_id, rec)
             return next(v for v in views if v.id == str(row.id))
         return row_view(cipher, row)

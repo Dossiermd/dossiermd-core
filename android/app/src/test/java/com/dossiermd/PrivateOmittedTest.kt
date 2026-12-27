@@ -90,19 +90,39 @@ class PrivateOmittedTest {
         assertFalse(PrivateOmitted.has(listOf("hub-data/hub-1"), null))
     }
 
-    @Test fun offlineTheSavedCopyOfTheWholeFamilyCountsAfterARestart() {
+    @Test fun aWholeFamilysReadCountsForTheFamilyOnScreenOnly() {
+        PrivateOmitted.note("$family/events", omitted = true)
+        PrivateOmitted.show(fid, emptyMap())
+        assertTrue(PrivateOmitted.has(listOf("events"), null))
+        PrivateOmitted.show("22222222-2222-3333-4444-555555555555", emptyMap())
+        assertFalse(PrivateOmitted.has(listOf("events"), null))
+    }
+
+    @Test fun aPageThatLeftEntriesOutIsKnownByItsOffset() {
+        PrivateOmitted.note("$family/records?limit=500&offset=500", omitted = true)
+        assertTrue(PrivateOmitted.pageLeftOut(fid, "records", 500))
+        assertFalse(PrivateOmitted.pageLeftOut(fid, "records", 0))
+        assertFalse(PrivateOmitted.pageLeftOut(fid, "documents", 500))
+    }
+
+    @Test fun anOfflineCopyKeepsItsNoteUntilThatCopyIsWrittenAgain() {
         val vault = OfflineVault(File(RuntimeEnvironment.getApplication().cacheDir, "omitted-vault")) { SecretKeySpec(ByteArray(32) { 7 }, "AES") }
         vault.setActiveScope("user", fid)
-        vault.write("user", fid, VaultDatasets.PRIVATE_OMITTED, """["$family/supplements"]""")
-        VaultSync.restorePrivateOmitted(vault, "user", fid)
+        VaultSync.writeCopy(vault, "user", fid, VaultDatasets.SUPPLEMENTS, "[]", omitted = true)
+        VaultSync.writeCopy(vault, "user", fid, VaultDatasets.EVENTS, "[]", omitted = true)
         assertFalse(PrivateOmitted.has(listOf("supplements"), ana))
         OfflineState.markOffline(1L)
         assertTrue(PrivateOmitted.has(listOf("supplements"), ana))
-        OfflineState.markOnline()
-        // This run's own answer is newer than the saved one.
-        PrivateOmitted.note("$family/supplements", omitted = false)
-        VaultSync.restorePrivateOmitted(vault, "user", fid)
-        assertFalse(PrivateOmitted.has(listOf("supplements"), null))
+        // The private key arriving doesn't change what the copy holds, and neither does a restart.
+        PrivateOmitted.clear(fid)
+        assertTrue(PrivateOmitted.has(listOf("supplements"), ana))
+        PrivateOmitted.clear()
+        assertFalse(PrivateOmitted.has(listOf("supplements"), ana))
+        VaultSync.showPrivateOmitted(vault, "user", fid)
+        assertTrue(PrivateOmitted.has(listOf("supplements"), ana))
+        VaultSync.writeCopy(vault, "user", fid, VaultDatasets.SUPPLEMENTS, "[]", omitted = false)
+        assertFalse(PrivateOmitted.has(listOf("supplements"), ana))
+        assertTrue(PrivateOmitted.has(listOf("events"), ana))
     }
 
     @Test fun theAnswerToAReadIsNoted() {
@@ -116,11 +136,13 @@ class PrivateOmittedTest {
         try {
             val base = server.url("/api/").toString()
             val api = Network.build(TokenStore(RuntimeEnvironment.getApplication(), apiBase = { base }), base).service
+            val answers = PrivateOmitted.answers("records")
             runBlocking {
                 api.records(fid, ana)
                 runCatching { api.hubData(fid, ana, HubDataRequest(hub_id = "hub-1", window = HubWindow(preset = "90d"))) }
             }
             assertTrue(PrivateOmitted.has(listOf("records"), ana))
+            assertEquals(answers + 1, PrivateOmitted.answers("records"))
             assertTrue(PrivateOmitted.has(listOf("hub-data/hub-1"), null))
             assertNull(omittedRead(""))
         } finally {

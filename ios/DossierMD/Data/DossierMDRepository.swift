@@ -1874,11 +1874,11 @@ final class DossierMDRepository: @unchecked Sendable {
         }
     }
 
-    /// See `VaultSync.restorePrivateOmitted`; the shell asks once it knows whose copies it may show.
-    func restorePrivateOmitted(_ session: Session) async {
+    /// See `VaultSync.showPrivateOmitted`; the shell asks once it knows whose copies it may show.
+    func showPrivateOmitted(_ session: Session) async {
         guard let v = vault else { return }
         let (uid, fid) = (session.me.id, session.activeFamilyId)
-        await Task.detached { VaultSync.restorePrivateOmitted(v, uid, fid) }.value
+        await Task.detached { VaultSync.showPrivateOmitted(v, uid, fid) }.value
     }
 
     /// Reads one dataset again after a write that is not a capture changed it (a capture's own

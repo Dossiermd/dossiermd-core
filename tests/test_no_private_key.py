@@ -176,12 +176,11 @@ async def test_every_list_leaves_private_entries_out_and_says_so(client, keys):
         assert whole.status_code == 200, (kind, whole.text)
         assert both <= {row["id"] for row in whole.json()}, kind
         assert OMITTED not in whole.headers, kind
-        if kind != "document":  # a file's name was always optional
-            keys("standard")
-            asked = await client.get(url, headers=auth(token))
-            assert asked.status_code == 428, (kind, asked.text)
-            assert asked.json()["detail"]["code"] == "vault_private_key_required"
-            assert OMITTED not in asked.headers, kind
+        keys("standard")
+        asked = await client.get(url, headers=auth(token))
+        assert asked.status_code == 428, (kind, asked.text)
+        assert asked.json()["detail"]["code"] == "vault_private_key_required"
+        assert OMITTED not in asked.headers, kind
         keys("none")
         less = await client.get(url, headers=auth(token))
         assert less.status_code == 200, (kind, less.text)
@@ -195,8 +194,15 @@ async def test_every_list_leaves_private_entries_out_and_says_so(client, keys):
 async def test_one_private_entry_still_asks_for_the_key(client, keys):
     token, fid, _me, ids = await _seed(client, "no-private-one@example.com")
     keys("none")
-    for path in (f"records/{ids['record'][True]}", f"documents/{ids['document'][True]}/content"):
-        r = await client.get(f"/families/{fid}/{path}", headers=auth(token))
+    file = f"documents/{ids['document'][True]}"
+    for method, path in (
+        ("GET", f"records/{ids['record'][True]}"),
+        ("GET", file),
+        ("GET", f"{file}/content"),
+        ("PATCH", file),
+    ):
+        body = {"json": {"tags": ["x"]}} if method == "PATCH" else {}
+        r = await client.request(method, f"/families/{fid}/{path}", headers=auth(token), **body)
         assert r.status_code == 428, (path, r.text)
         assert r.json()["detail"]["code"] == "vault_private_key_required"
         assert OMITTED not in r.headers
@@ -261,6 +267,29 @@ async def test_a_condition_page_shows_what_it_can(client, keys):
     )
     assert preview.status_code == 200, preview.text
     assert "Hidden" not in preview.text
+
+
+async def test_a_hub_of_a_private_condition_is_not_offered_for_deletion(client, keys):
+    token, fid, me, ids = await _seed(client, "no-private-revert@example.com")
+    base, headers = f"/families/{fid}", auth(token)
+    made = await client.post(
+        f"{base}/members/{me}/hubs",
+        json={"mode": "template", "template_key": "asthma", "record_id": ids["record"][True]},
+        headers=headers,
+    )
+    assert made.status_code == 201, made.text
+    hub = f"{base}/hubs/{made.json()['id']}"
+    keys("none")
+    listed = await client.get(f"{base}/members/{me}/hubs", headers=headers)
+    row = next(h for h in listed.json() if h["id"] == made.json()["id"])
+    # "Not restorable" is what offers a permanent Delete.
+    assert row["template_restorable"] is True
+    assert (await client.get(hub, headers=headers)).json()["template_restorable"] is True
+    for query in ("", "?revert=true"):
+        refused = await client.delete(hub + query, headers=headers)
+        assert refused.status_code == 428, refused.text
+        assert refused.json()["detail"]["code"] == "vault_private_key_required"
+    assert (await client.get(hub, headers=headers)).status_code == 200
 
 
 async def test_an_export_is_never_silently_incomplete(client, keys):

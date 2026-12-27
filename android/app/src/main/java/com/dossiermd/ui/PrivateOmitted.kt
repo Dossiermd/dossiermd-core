@@ -60,7 +60,12 @@ internal fun omittedRead(key: String): OmittedRead? {
 /** Snapshot state, so it is safe to write from the OkHttp threads, like [OfflineState]. */
 object PrivateOmitted {
     private var reads by mutableStateOf<Set<String>>(emptySet())
-    private val restored = mutableSetOf<String>()
+    /** The offline copies of [family] that lack private entries: dataset to resource. Each entry
+     *  changes only when its copy is written again ([com.dossiermd.data.offline.VaultSync]). */
+    private var saved by mutableStateOf<Map<String, String>>(emptyMap())
+    /** The family on screen. */
+    private var family by mutableStateOf<String?>(null)
+    private val answers = mutableMapOf<String, Int>()
 
     /** Remember what the latest answer to this read said. A condition page's tiles are one address
      *  for every page of a person, so they are kept by [hubId]. */
@@ -68,43 +73,57 @@ object PrivateOmitted {
     fun note(path: String, omitted: Boolean, hubId: String? = null) {
         val families = path.indexOf("/families/").takeIf { it >= 0 } ?: return
         val key = path.substring(families) + hubId?.let { "#$it" }.orEmpty()
+        if (omitted) omittedRead(key)?.let { answers.merge(it.resource, 1, Int::plus) }
         if ((key in reads) != omitted) reads = if (omitted) reads + key else reads - key
     }
 
-    /** Forget everything, or one family's reads once this phone holds its private key. */
+    /** How many answers so far left something out of [resource]: a rise across a fetch means that
+     *  fetch did (or one beside it, which errs towards saying so). */
+    @Synchronized
+    fun answers(resource: String): Int = answers[resource] ?: 0
+
+    /** Forget everything, or one family's reads once this phone holds its private key. The offline
+     *  copies stay as they were saved, so what is known of them stays too. */
     @Synchronized
     fun clear(familyId: String? = null) {
         if (familyId == null) {
-            restored.clear()
             reads = emptySet()
+            saved = emptyMap()
+            family = null
         } else {
-            reads = reads - of(familyId)
+            reads = reads.filterNotTo(mutableSetOf()) { isOf(familyId, it) }
         }
     }
 
-    /** What to keep beside the offline copy, which was read with the same keys. */
+    /** The family on screen, and which of its offline copies lack private entries. */
     @Synchronized
-    fun saved(familyId: String): Set<String> = of(familyId)
-
-    /** Once for each start of the app: this phone's own reads are newer after that. */
-    @Synchronized
-    fun restore(familyId: String, saved: Collection<String>) {
-        if (restored.add(familyId.lowercase(Locale.ROOT))) reads = reads + saved
+    fun show(familyId: String, copies: Map<String, String>) {
+        family = familyId
+        saved = copies
     }
 
     /** Whether a read of one of [resources] left private entries out. With a person, only reads of
      *  that person count: a whole-family read can't say whose entries are missing. The offline copy
-     *  is read as a whole family, so offline those count for everyone. */
+     *  is read as a whole family, so offline it counts for everyone. */
     fun has(resources: List<String>, memberId: String?): Boolean {
-        val person = memberId?.takeUnless { OfflineState.offline }?.lowercase(Locale.ROOT)
+        val offline = OfflineState.offline
+        if (offline && saved.values.any { it in resources }) return true
+        val person = memberId?.takeUnless { offline }?.lowercase(Locale.ROOT)
         return reads.any { key ->
             val read = omittedRead(key)
-            read != null && read.resource in resources && (person == null || read.memberId == person)
+            read != null && read.resource in resources &&
+                if (person == null) family?.let { isOf(it, key) } ?: true else read.memberId == person
         }
     }
 
-    private fun of(familyId: String): Set<String> =
-        reads.filterTo(mutableSetOf()) { it.startsWith("/families/$familyId/", ignoreCase = true) }
+    /** Whether the page of [resource] at [offset] left private entries out: it can then be short,
+     *  or empty, without being the last. */
+    fun pageLeftOut(familyId: String, resource: String, offset: Int): Boolean = reads.any { key ->
+        isOf(familyId, key) && omittedRead(key)?.resource == resource &&
+            (Regex("[?&]offset=(\\d+)").find(key)?.groupValues?.get(1)?.toIntOrNull() ?: 0) == offset
+    }
+
+    private fun isOf(familyId: String, key: String) = key.startsWith("/families/$familyId/", ignoreCase = true)
 }
 
 /** [resources] are the lists a page shows that can hold private entries. [family]: it shows the
@@ -147,7 +166,7 @@ internal val PAGES_WITH_PRIVATE_ENTRIES: Map<String, PageReads> = mapOf(
     "cycle" to PageReads(listOf("cycle-logs", "events", "pregnancies")),
     "intimacy" to PageReads(listOf("cycle-logs")),
     "pregnancy" to PageReads(listOf("pregnancies")),
-    "medical-history" to PageReads(listOf("records", "events", "hubs")),
+    "medical-history" to PageReads(listOf("records", "events", "lab-panels", "hubs")),
     "labs" to PageReads(listOf("lab-panels", "lab-results")),
     "supplements" to PageReads(listOf("supplements", "supplement-intakes")),
     "medications" to PageReads(listOf("supplements", "supplement-intakes")),

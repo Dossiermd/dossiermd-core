@@ -1649,7 +1649,7 @@ private fun MainShellContent(
         val offlineQueue = remember(vm.repo, state.session.activeFamilyId, state.session.me.id) { vm.repo.offlineQueue() }
         ShellOfflineBanner(offlineQueue, retrying = vm.recovering, onRetry = vm::reloadSession)
         FamilyKeyBanners(vm.repo, state.session, onSecurity = route == Dest.Security.route) { nav.navigate(Dest.Security.route) }
-        LaunchedEffect(state.session.me.id, state.session.activeFamilyId) { vm.repo.restorePrivateOmitted(state.session) }
+        LaunchedEffect(state.session.me.id, state.session.activeFamilyId) { vm.repo.showPrivateOmitted(state.session) }
         PagePrivateOmittedLine(
             route,
             memberId = if (route == Dest.Me.route) selfId else {

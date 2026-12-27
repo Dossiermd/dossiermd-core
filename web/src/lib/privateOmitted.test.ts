@@ -6,6 +6,7 @@ import {
   hasPrivateOmitted,
   notePrivateOmitted,
   omittedRead,
+  pageLeftPrivateOut,
   PRIVATE_OMITTED_HEADER,
   PRIVATE_OMITTED_MESSAGE,
 } from "./privateOmitted";
@@ -39,6 +40,20 @@ describe("reads that left private entries out", () => {
     expect(hasPrivateOmitted(["records"], ana)).toBe(true);
     notePrivateOmitted(`${family}/records?member_id=${ana}`, false);
     expect(hasPrivateOmitted(["records"], ana)).toBe(false);
+  });
+
+  it("counts a whole family's page for that family only", () => {
+    notePrivateOmitted(`${family}/events`, true);
+    expect(hasPrivateOmitted(["events"], null, "11111111-2222-3333-4444-555555555555")).toBe(true);
+    expect(hasPrivateOmitted(["events"], null, "22222222-2222-3333-4444-555555555555")).toBe(false);
+  });
+
+  it("knows which page of a list was short because entries were left out", () => {
+    const id = "11111111-2222-3333-4444-555555555555";
+    notePrivateOmitted(`${family}/records?limit=200&offset=200`, true);
+    expect(pageLeftPrivateOut(id, "records", 200)).toBe(true);
+    expect(pageLeftPrivateOut(id, "records", 0)).toBe(false);
+    expect(pageLeftPrivateOut(id, "documents", 200)).toBe(false);
   });
 
   it("keeps one condition page apart from another", () => {

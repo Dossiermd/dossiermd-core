@@ -636,6 +636,12 @@ final class OfflineVault: @unchecked Sendable {
         queuesLock.lock(); defer { queuesLock.unlock() }
         generation += 1
     }
+    /// Several reads and writes as one step.
+    func exclusively<T>(_ body: () -> T) -> T {
+        lock.lock(); defer { lock.unlock() }
+        return body()
+    }
+
     func withScope<T>(_ stamp: ScopeStamp, _ body: () throws -> T) throws -> T {
         lock.lock(); defer { lock.unlock() }
         guard scopeStamp() == stamp else { throw CancellationError() }

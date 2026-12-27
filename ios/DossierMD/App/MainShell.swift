@@ -314,7 +314,7 @@ struct MainShell: View {
                     .id("\(session.me.id)|\(session.activeFamilyId)")
             }
         }
-        .task(id: "\(session.me.id)|\(session.activeFamilyId)") { await vm.repo.restorePrivateOmitted(session) }
+        .task(id: "\(session.me.id)|\(session.activeFamilyId)") { await vm.repo.showPrivateOmitted(session) }
         .observeCaptures(vm.repo, shellCaptures, "\(session.me.id)|\(session.activeFamilyId)")
         // "Saved offline — will sync" confirmation from the repository's quick-log path
         // (the Android application-context Toast equivalent).

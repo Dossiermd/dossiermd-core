@@ -117,10 +117,11 @@ enum VaultSync {
         }
         guard !Task.isCancelled else { return 0 }
         publish { vault.setActiveScope(uid, fid) }
-        restorePrivateOmitted(vault, uid, fid)
+        showPrivateOmitted(vault, uid, fid)
 
         func put<T: Encodable>(_ dataset: String, _ fetch: @escaping @Sendable () async throws -> T) async {
             if let queueOwner, !vault.publishForQueue(queueOwner, uid, fid, {}) { return }
+            let answers = PrivateOmitted.shared.answers(resourceOf(dataset))
             // Encoded inside the bounded work, so only Data crosses the deadline race; an expired
             // read is nil here and leaves the previous file untouched.
             guard !Task.isCancelled, publication?.active != false, epoch?.active != false,
@@ -128,11 +129,12 @@ enum VaultSync {
                       try JSONEncoder().encode(try await fetch())
                   }),
                   let json = String(data: data, encoding: .utf8), !Task.isCancelled else { return }
+            let omitted = PrivateOmitted.shared.answers(resourceOf(dataset)) != answers
             // A wipe that finished while this fetch was on the wire left no active scope, and
             // `write` re-checks the scope under the vault's lock before it asks for the key: no
             // dataset file, and no fresh Keychain key minted to seal one, for a signed-out account.
             publish {
-                let write = { if vault.write(uid, fid, dataset, json) { written += 1 } }
+                let write = { if writeCopy(vault, uid, fid, dataset, json, omitted: omitted) { written += 1 } }
                 // TWIN: Android VaultSync.put. Keep all non-ME publications alive during a save.
                 if dataset == VaultDatasets.ME, let mePublication { mePublication.publish(write) } else { write() }
             }
@@ -231,22 +233,47 @@ enum VaultSync {
         _ = try? await OfflinePolicy.withDeadline(fetchDeadline, {
             try await RecordExplanationAccess(api, vault).revalidate()
         })
-        publish {
-            let omitted = PrivateOmitted.shared.saved(fid)
-            guard vault.activeScope()?.user == uid, vault.activeScope()?.family == fid else { return }
-            if !omitted.isEmpty, let data = try? JSONEncoder().encode(omitted) {
-                vault.write(uid, fid, VaultDatasets.PRIVATE_OMITTED, String(decoding: data, as: UTF8.self))
-            } else if omitted.isEmpty, vault.hasSnapshot(uid, fid, VaultDatasets.PRIVATE_OMITTED) {
-                vault.remove(uid, fid, VaultDatasets.PRIVATE_OMITTED)
-            }
-        }
         return written
     }
 
-    /// After a restart, the offline copies still lack what they lacked when they were saved.
-    static func restorePrivateOmitted(_ vault: OfflineVault, _ uid: String, _ fid: String) {
-        let saved = vault.read(uid, fid, VaultDatasets.PRIVATE_OMITTED)
-            .flatMap { try? JSONDecoder().decode([String].self, from: Data($0.json.utf8)) }
-        PrivateOmitted.shared.restore(fid, saved ?? [])
+    /// Shows the family, and tells which of its offline copies lack private entries.
+    static func showPrivateOmitted(_ vault: OfflineVault, _ uid: String, _ fid: String) {
+        PrivateOmitted.shared.show(fid, copiesWithoutPrivate(vault, uid, fid))
+    }
+
+    private static func copiesWithoutPrivate(_ vault: OfflineVault, _ uid: String, _ fid: String) -> [String: String] {
+        vault.read(uid, fid, VaultDatasets.PRIVATE_OMITTED)
+            .flatMap { try? JSONDecoder().decode([String: String].self, from: Data($0.json.utf8)) } ?? [:]
+    }
+
+    /// What the server calls the list behind `dataset`.
+    static func resourceOf(_ dataset: String) -> String {
+        dataset.hasPrefix("hub_l") ? "hubs" : dataset.replacingOccurrences(of: "_", with: "-")
+    }
+
+    /// Writes one copy, and notes beside it whether private entries are missing from it. The note
+    /// goes first when they are, and a copy whose note can't be kept isn't written.
+    /// TWIN: Android VaultSync.writeCopy.
+    @discardableResult
+    static func writeCopy(
+        _ vault: OfflineVault, _ uid: String, _ fid: String, _ dataset: String, _ json: String,
+        omitted: Bool, resource: String? = nil
+    ) -> Bool {
+        vault.exclusively {
+            let before = copiesWithoutPrivate(vault, uid, fid)
+            var after = before
+            after[dataset] = omitted ? resource ?? resourceOf(dataset) : nil
+            func note() -> Bool {
+                guard after != before else { return true }
+                guard let data = try? JSONEncoder().encode(after),
+                      vault.write(uid, fid, VaultDatasets.PRIVATE_OMITTED, String(decoding: data, as: UTF8.self)) else { return false }
+                if vault.activeScope()?.user == uid, vault.activeScope()?.family == fid { PrivateOmitted.shared.show(fid, after) }
+                return true
+            }
+            if omitted, !note() { return false }
+            guard vault.write(uid, fid, dataset, json) else { return false }
+            if !omitted { _ = note() }
+            return true
+        }
     }
 }

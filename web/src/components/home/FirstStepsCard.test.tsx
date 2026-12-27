@@ -7,6 +7,7 @@ import { historyPageOf } from "@/lib/historyPage";
 import type { Member } from "@/lib/types";
 import { ResolvedFlagFixture } from "@/test/ResolvedFlagFixture";
 import { FirstStepsCard } from "./FirstStepsCard";
+import { clearPrivateOmitted, notePrivateOmitted } from "@/lib/privateOmitted";
 
 const auth = vi.hoisted(() => ({ goals: [] as string[], refreshUser: vi.fn() }));
 vi.mock("@/providers/AuthProvider", async (original) => ({
@@ -59,6 +60,15 @@ it("drops what the account already holds, and a typed reading is not a connected
   expect(await screen.findByText("2 of 4 done")).toBeTruthy();
   expect(screen.queryByText("Log a reading")).toBeNull();
   expect(screen.getByText("Connect a device")).toBeTruthy();
+});
+
+it("counts a private entry this device can't open", async () => {
+  auth.goals = ["condition"];
+  notePrivateOmitted("/families/f1/lab-panels?limit=1", true);
+  show();
+  await step(/^Add a medicine/);
+  expect(screen.queryByText("Add a lab result")).toBeNull();
+  clearPrivateOmitted();
 });
 
 it("counts a reading that came from a device", async () => {

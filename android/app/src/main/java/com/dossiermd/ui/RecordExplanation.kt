@@ -586,8 +586,8 @@ fun RecordExplanation(repo: DossierMDRepository, session: Session, source: Sourc
         if (epoch == authorizationEpoch && stamp == repo.explanationScopeStamp()) {
             candidates = explanationCandidates((if (more) candidates else emptyList()) + rows, primary)
             candidateOffset = offset + 50; moreCandidates = docCount == 50 || recordCount == 50 ||
-                // A page that left private entries out is short without being the last.
-                (docCount + recordCount > 0 && PrivateOmitted.has(listOf("records", "documents"), null))
+                // A page that left private entries out can be short, or empty, without being the last.
+                PrivateOmitted.pageLeftOut(family, "records", offset) || PrivateOmitted.pageLeftOut(family, "documents", offset)
         }
     }
 

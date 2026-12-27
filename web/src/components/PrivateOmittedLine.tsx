@@ -2,6 +2,7 @@ import { Lock } from "lucide-react";
 import { useLocation } from "react-router-dom";
 import { PRIVATE_OMITTED_MESSAGE, usePrivateOmitted } from "@/lib/privateOmitted";
 import { useActiveMember } from "@/providers/ActiveMemberProvider";
+import { useUnit } from "@/providers/UnitProvider";
 
 const EVERYTHING = [
   "records", "documents", "collections", "lab-panels", "lab-results", "supplements", "supplement-intakes",
@@ -39,10 +40,10 @@ export const PAGES_WITH_PRIVATE_ENTRIES: Record<string, PageReads> = {
   "care-team": { resources: ["records"], family: true },
   allergies: { resources: ["records"], family: true },
   "year-review": { resources: ["events", "supplements"] },
-  cycle: { resources: ["cycle-logs", "events"] },
+  cycle: { resources: ["cycle-logs", "events", "pregnancies"] },
   intimacy: { resources: ["cycle-logs"] },
   pregnancy: { resources: ["pregnancies", "cycle-logs", "events"] },
-  history: { resources: ["records"] },
+  history: { resources: ["records", "events", "lab-panels", "documents", "collections"] },
   labs: { resources: ["lab-panels", "lab-results"] },
   supplements: { resources: ["supplements", "supplement-intakes"] },
   medications: { resources: ["supplements", "supplement-intakes"] },
@@ -54,8 +55,12 @@ export const PAGES_WITH_PRIVATE_ENTRIES: Record<string, PageReads> = {
 /** One quiet line: this page left private entries out. Never dismissible, because a page that
  *  looks whole could hide a medicine. TWIN: Android `PrivateOmittedLine` (ui/PrivateOmitted.kt)
  *  ↔ iOS `PrivateOmittedLine` (UI/PrivateOmitted.swift). */
-export function PrivateOmittedLine({ resources, memberId }: { resources: string[]; memberId?: string | null }) {
-  if (!usePrivateOmitted(resources, memberId)) return null;
+export function PrivateOmittedLine({ resources, memberId, familyId }: {
+  resources: string[];
+  memberId?: string | null;
+  familyId?: string;
+}) {
+  if (!usePrivateOmitted(resources, memberId, familyId)) return null;
   return (
     <p role="status" className="mb-4 flex items-center gap-2 text-sm text-muted-foreground">
       <Lock className="size-4 shrink-0" aria-hidden />
@@ -68,11 +73,12 @@ export function PrivateOmittedLine({ resources, memberId }: { resources: string[
 export function PagePrivateOmittedLine() {
   const { pathname } = useLocation();
   const { members, activeMemberId } = useActiveMember();
+  const { activeUnit } = useUnit();
   // A condition page made from a template has colons in its id, which links escape.
   const [page = "", id] = pathname.replace(/%3A/gi, ":").split("/").filter(Boolean);
   const reads = PAGES_WITH_PRIVATE_ENTRIES[page];
   if (!reads) return null;
   const memberId = reads.family ? null : members.some((m) => m.id === id) ? id : activeMemberId;
   const resources = page === "hubs" && id ? [`hub-data/${id}`] : reads.resources;
-  return <PrivateOmittedLine resources={resources} memberId={page === "hubs" && id ? null : memberId} />;
+  return <PrivateOmittedLine resources={resources} memberId={page === "hubs" && id ? null : memberId} familyId={activeUnit?.id} />;
 }

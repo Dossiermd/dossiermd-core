@@ -42,7 +42,12 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
 
     private let lock = NSLock()
     private var reads: Set<String> = []
-    private var restored: Set<String> = []
+    /// The offline copies of `family` that lack private entries: dataset to resource. Each entry
+    /// changes only when its copy is written again (`VaultSync.writeCopy`).
+    private var saved: [String: String] = [:]
+    /// The family on screen.
+    private var family: String?
+    private var answers: [String: Int] = [:]
 
     private func update(_ change: (inout Set<String>) -> Void) {
         let changed = lock.withLock { () -> Bool in
@@ -50,48 +55,76 @@ final class PrivateOmitted: ObservableObject, @unchecked Sendable {
             change(&reads)
             return reads != before
         }
-        if changed { DispatchQueue.main.async { self.objectWillChange.send() } }
+        if changed { announce() }
     }
+
+    private func announce() { DispatchQueue.main.async { self.objectWillChange.send() } }
 
     /// Remember what the latest answer to this read said. A condition page's tiles are one address
     /// for every page of a person, so they are kept by `hubId`.
     func note(_ path: String, omitted: Bool, hubId: String? = nil) {
         guard let families = path.range(of: "/families/") else { return }
         let key = String(path[families.lowerBound...]) + (hubId.map { "#\($0)" } ?? "")
+        if omitted, let read = omittedRead(key) {
+            lock.withLock { answers[read.resource, default: 0] += 1 }
+        }
         update { reads in
             if omitted { reads.insert(key) } else { reads.remove(key) }
             return
         }
     }
 
-    /// Forget everything, or one family's reads once this phone holds its private key.
+    /// How many answers so far left something out of `resource`: a rise across a fetch means that
+    /// fetch did (or one beside it, which errs towards saying so).
+    func answers(_ resource: String) -> Int {
+        lock.withLock { answers[resource] ?? 0 }
+    }
+
+    /// Forget everything, or one family's reads once this phone holds its private key. The offline
+    /// copies stay as they were saved, so what is known of them stays too.
     func clear(_ familyId: String? = nil) {
         guard let familyId else {
-            lock.withLock { restored = [] }
+            lock.withLock {
+                saved = [:]
+                family = nil
+            }
             return update { $0 = [] }
         }
         update { $0 = $0.filter { !Self.isOf(familyId, $0) } }
     }
 
-    /// What to keep beside the offline copy, which was read with the same keys.
-    func saved(_ familyId: String) -> [String] {
-        lock.withLock { reads.filter { Self.isOf(familyId, $0) }.sorted() }
-    }
-
-    /// Once for each start of the app: this phone's own reads are newer after that.
-    func restore(_ familyId: String, _ saved: [String]) {
-        guard lock.withLock({ restored.insert(familyId.lowercased()).inserted }) else { return }
-        update { $0.formUnion(saved) }
+    /// The family on screen, and which of its offline copies lack private entries.
+    func show(_ familyId: String, _ copies: [String: String]) {
+        lock.withLock {
+            family = familyId
+            saved = copies
+        }
+        announce()
     }
 
     /// Whether a read of one of `resources` left private entries out. With a person, only reads of
     /// that person count: a whole-family read can't say whose entries are missing. The offline copy
-    /// is read as a whole family, so offline those count for everyone.
+    /// is read as a whole family, so offline it counts for everyone.
     @MainActor func has(_ resources: [String], _ memberId: String?) -> Bool {
-        let person = OfflineState.shared.offline ? nil : memberId?.lowercased()
-        return lock.withLock { reads }.contains { key in
+        let offline = OfflineState.shared.offline
+        let (reads, saved, family) = lock.withLock { (self.reads, self.saved, self.family) }
+        if offline, saved.values.contains(where: { resources.contains($0) }) { return true }
+        let person = offline ? nil : memberId?.lowercased()
+        return reads.contains { key in
             guard let read = omittedRead(key), resources.contains(read.resource) else { return false }
-            return person == nil || read.memberId == person
+            guard let person else { return family.map { Self.isOf($0, key) } ?? true }
+            return read.memberId == person
+        }
+    }
+
+    /// Whether the page of `resource` at `offset` left private entries out: it can then be short,
+    /// or empty, without being the last.
+    func pageLeftOut(_ familyId: String, _ resource: String, offset: Int) -> Bool {
+        lock.withLock { reads }.contains { key in
+            guard Self.isOf(familyId, key), omittedRead(key)?.resource == resource else { return false }
+            let query = key.split(separator: "?", maxSplits: 1).dropFirst().first ?? ""
+            let at = query.split(separator: "&").first { $0.hasPrefix("offset=") }.flatMap { Int($0.dropFirst("offset=".count)) }
+            return (at ?? 0) == offset
         }
     }
 
@@ -143,7 +176,7 @@ let PAGES_WITH_PRIVATE_ENTRIES: [String: PageReads] = [
     "cycle": PageReads(resources: ["cycle-logs", "events", "pregnancies"]),
     "intimacy": PageReads(resources: ["cycle-logs"]),
     "pregnancy": PageReads(resources: ["pregnancies"]),
-    "medical-history": PageReads(resources: ["records", "events", "hubs"]),
+    "medical-history": PageReads(resources: ["records", "events", "lab-panels", "hubs"]),
     "labs": PageReads(resources: ["lab-panels", "lab-results"]),
     "supplements": PageReads(resources: ["supplements", "supplement-intakes"]),
     "medications": PageReads(resources: ["supplements", "supplement-intakes"]),

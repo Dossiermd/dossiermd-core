@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 @testable import DossierMD
 
@@ -73,15 +74,41 @@ import XCTest
         XCTAssertFalse(omitted.has(["hub-data/hub-1"], nil))
     }
 
-    func testOfflineTheSavedCopyOfTheWholeFamilyCountsAfterARestart() {
-        omitted.restore(fid, ["\(family)/supplements"])
+    func testAWholeFamilysReadCountsForTheFamilyOnScreenOnly() {
+        omitted.note("\(family)/events", omitted: true)
+        omitted.show(fid, [:])
+        XCTAssertTrue(omitted.has(["events"], nil))
+        omitted.show("22222222-2222-3333-4444-555555555555", [:])
+        XCTAssertFalse(omitted.has(["events"], nil))
+    }
+
+    func testAPageThatLeftEntriesOutIsKnownByItsOffset() {
+        omitted.note("\(family)/records?limit=500&offset=500", omitted: true)
+        XCTAssertTrue(omitted.pageLeftOut(fid, "records", offset: 500))
+        XCTAssertFalse(omitted.pageLeftOut(fid, "records", offset: 0))
+        XCTAssertFalse(omitted.pageLeftOut(fid, "documents", offset: 500))
+    }
+
+    func testAnOfflineCopyKeepsItsNoteUntilThatCopyIsWrittenAgain() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("omitted-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let key = SymmetricKey(size: .bits256)
+        let vault = OfflineVault(baseDir: dir, key: { key })
+        vault.setActiveScope("user", fid)
+        XCTAssertTrue(VaultSync.writeCopy(vault, "user", fid, VaultDatasets.SUPPLEMENTS, "[]", omitted: true))
+        XCTAssertTrue(VaultSync.writeCopy(vault, "user", fid, VaultDatasets.EVENTS, "[]", omitted: true))
         XCTAssertFalse(omitted.has(["supplements"], ana))
         OfflineState.shared.markOffline(1)
         XCTAssertTrue(omitted.has(["supplements"], ana))
-        OfflineState.shared.markOnline()
-        // This run's own answer is newer than the saved one.
-        omitted.note("\(family)/supplements", omitted: false)
-        omitted.restore(fid, ["\(family)/supplements"])
-        XCTAssertFalse(omitted.has(["supplements"], nil))
+        // The private key arriving doesn't change what the copy holds, and neither does a restart.
+        omitted.clear(fid)
+        XCTAssertTrue(omitted.has(["supplements"], ana))
+        omitted.clear()
+        XCTAssertFalse(omitted.has(["supplements"], ana))
+        VaultSync.showPrivateOmitted(vault, "user", fid)
+        XCTAssertTrue(omitted.has(["supplements"], ana))
+        VaultSync.writeCopy(vault, "user", fid, VaultDatasets.SUPPLEMENTS, "[]", omitted: false)
+        XCTAssertFalse(omitted.has(["supplements"], ana))
+        XCTAssertTrue(omitted.has(["events"], ana))
     }
 }
