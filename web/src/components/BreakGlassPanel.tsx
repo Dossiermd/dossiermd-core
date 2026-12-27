@@ -19,7 +19,7 @@ import { LoadError, Spinner } from "@/components/ui/feedback";
 import { Input, Select } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, NetworkError } from "@/lib/api";
 import { withSharingAuth } from "@/lib/useRecentAuth";
 import {
   BREAK_GLASS_END_LINK_CANCEL,
@@ -70,6 +70,15 @@ export function isBreakGlassOff(err: unknown): boolean {
   return err instanceof ApiError && err.status === 404
     && (err.detail === "feature not available" || err.message === "feature not available" || err.message === POLICY_DENIED_MESSAGE);
 }
+// TWIN: Android ui/BreakGlassPanel.kt ↔ iOS Screens/BreakGlassPanel.swift (same names, copy).
+export const BREAK_GLASS_NEW_LINK = "Get a new link";
+export const BREAK_GLASS_NEW_LINK_UNCONFIRMED = "We couldn't confirm the new link. Press Get a new link again.";
+export const BREAK_GLASS_REPLACE_TITLE = "Get a new link?";
+export const BREAK_GLASS_REPLACE_BODY =
+  "The current link stops working for everyone who has it. The new one opens the same report and expires at the same time.";
+export const BREAK_GLASS_REPLACE_CANCEL = "Keep this link";
+export const BREAK_GLASS_NOT_REPLACED =
+  "A new link isn't available. The current one may still open. If it doesn't, request access again.";
 /** Only the covered person may include their own private records. */
 export const includePrivateSubjectOnly = (name: string) => `Only ${name} can include their private records.`;
 
@@ -793,10 +802,15 @@ function GranteeRequests({ connection, familyId }: { connection: Connection; fam
       }).then(
         (url) => {
           if (url) setKeptUrls((prev) => ({ ...prev, [r.id]: url }));
-          else setNoCopy((prev) => new Set(prev).add(r.id));
+          else {
+            dropUrl(r.id);
+            setNoCopy((prev) => new Set(prev).add(r.id));
+          }
         },
         () => {
           opening.current.delete(r.id);
+          // After a replacement the link kept for this release is the old, dead one.
+          dropUrl(r.id);
           setOpenFailed((prev) => new Set(prev).add(r.id));
         },
       );
@@ -849,11 +863,18 @@ function GranteeRequests({ connection, familyId }: { connection: Connection; fam
     },
     onError: (err) => toast.error(isBreakGlassOff(err) ? BREAK_GLASS_OFF : err instanceof ApiError ? err.message : "Could not request."),
   });
-  // Replace a lost one-time link (same scope and expiry; the previous link stops working). The
-  // result is merged into the cached list — refetching it would be a new releasing GET.
+  // A held link the person asked to replace, waiting for their confirmation: it may still work
+  // for someone else. And the held links the server would not replace: only these offer a new
+  // request, which starts a new veto window.
+  const [replacing, setReplacing] = useState<string | null>(null);
+  const [notReplaced, setNotReplaced] = useState<ReadonlySet<string>>(new Set());
+  // Replace a lost or dead one-time link (same scope and expiry; the previous link stops working).
+  // The result is merged into the cached list — refetching it would be a new releasing GET.
   const reissue = useMutation({
-    mutationFn: (requestId: string) => withSharingAuth(familyId, (stepUp) => api.reissueBreakGlass(connection.id, requestId, { stepUp })),
+    mutationFn: ({ requestId }: { requestId: string; held: boolean }) =>
+      withSharingAuth(familyId, (stepUp) => api.reissueBreakGlass(connection.id, requestId, { stepUp })),
     onSuccess: (fresh) => {
+      setNotReplaced((prev) => new Set([...prev].filter((id) => id !== fresh.id)));
       keepUrls([fresh]);
       opening.current.delete(fresh.id);
       openSealed([fresh]);
@@ -861,16 +882,23 @@ function GranteeRequests({ connection, familyId }: { connection: Connection; fam
         old?.map((r) => (r.id === fresh.id ? fresh : r)),
       );
     },
-    // Every refusal (expired, revoked, ended, erasing) is one 404 "This report is unavailable.";
-    // a withdrawn report (404/410) also retires the URL this panel held for it.
-    onError: (err, requestId) => {
+    // Every refusal (expired, revoked, ended, erasing) is one 404 "This report is unavailable.",
+    // and it does not say the held link is dead: a sealed copy still opens after its owner made
+    // new keys, but gets no new link. So the row keeps its link and offers a new request.
+    onError: (err, { requestId, held }) => {
       if (isBreakGlassOff(err)) {
         toast.error(BREAK_GLASS_OFF);
         return;
       }
       const refused = reportRefusalOf(err);
-      if (refused && refused.retryAfterSeconds === null) dropUrl(requestId);
-      toast.error(refused?.message ?? (err instanceof ApiError ? err.message : "Could not get a new link."));
+      if (held && refused && refused.retryAfterSeconds === null) {
+        setNotReplaced((prev) => new Set(prev).add(requestId));
+        return;
+      }
+      // No answer, or a server failure: the old link may already have stopped working.
+      const unconfirmed = err instanceof NetworkError || (err instanceof ApiError && err.status >= 500);
+      toast.error(refused?.message
+        ?? (unconfirmed ? BREAK_GLASS_NEW_LINK_UNCONFIRMED : err instanceof ApiError ? err.message : "Could not get a new link."));
     },
   });
   // A viewer's poll is a pure read that returns the same data, so nothing would re-render the
@@ -919,6 +947,30 @@ function GranteeRequests({ connection, familyId }: { connection: Connection; fam
       )}
     </span>
   );
+  const newLinkButton = (req: BreakGlassRequest, held: boolean) => (
+    <Button
+      variant="outline"
+      size="sm"
+      className="h-7"
+      onClick={() => (held ? setReplacing(req.id) : reissue.mutate({ requestId: req.id, held }))}
+      disabled={reissue.isPending}
+    >
+      {BREAK_GLASS_NEW_LINK}
+    </Button>
+  );
+  const requestButton = (memberId: string, label: string) => (
+    <Button
+      variant="outline"
+      size="sm"
+      className="h-7"
+      onClick={() => request.mutate(memberId)}
+      // Nor while the list is re-read: the rows on screen do not have the new request in them
+      // yet, and the server's pending-request check has no lock.
+      disabled={request.isPending || outgoing.isFetching}
+    >
+      {label}
+    </Button>
+  );
   /** A sealed release this device could not turn into a link: no copy was ever prepared, or
    *  this device can't open it. Null when it is neither. */
   const sealedState = (req: BreakGlassRequest) =>
@@ -964,6 +1016,15 @@ function GranteeRequests({ connection, familyId }: { connection: Connection; fam
       {grants.map((g) => {
         const req = statusFor(g.member_id);
         const url = req ? urlFor(req) : undefined;
+        // A newer request never hides a link this screen still holds: it may be the only way in
+        // until the new veto window ends.
+        const earlierUrl = req?.status === "pending"
+          ? reqs.filter((r) => r.member_id === g.member_id && r.status === "released").map(urlFor).find(Boolean)
+          : undefined;
+        // A release this screen holds: its link, or a sealed copy this device couldn't open (it may
+        // open elsewhere, or here after a new sign-in).
+        const held = req?.status === "released" && (!!url || (openFailed.has(req.id) && !noCopy.has(req.id)));
+        const refused = held && canManage && notReplaced.has(req.id);
         return (
           <div
             key={g.id}
@@ -973,8 +1034,12 @@ function GranteeRequests({ connection, familyId }: { connection: Connection; fam
               <span className="font-medium text-ink-1">{g.member_name}</span> —{" "}
               {g.sections.length ? `${g.sections.length} sections` : "all"}, {g.delay_hours}h delay
             </span>
-            {!requestsKnown ? null : req?.status === "released" && url ? (
-              openReport(url, req)
+            {!requestsKnown ? null : held ? (
+              <span className="flex flex-wrap items-center gap-1.5">
+                {url ? openReport(url, req) : sealedState(req)}
+                {canManage && newLinkButton(req, true)}
+                {refused && requestButton(g.member_id, "Request again")}
+              </span>
             ) : req?.status === "released" && sealedState(req) ? (
               sealedState(req)
             ) : req?.status === "released" ? (
@@ -985,45 +1050,23 @@ function GranteeRequests({ connection, familyId }: { connection: Connection; fam
                 </span>
                 {canManage && (
                   <>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-7"
-                      onClick={() => reissue.mutate(req.id)}
-                      disabled={reissue.isPending}
-                    >
-                      Get a new link
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-7"
-                      onClick={() => request.mutate(g.member_id)}
-                      // Nor while the list is re-read: the rows on screen do not have the new
-                      // request in them yet, and the server's pending-request check has no lock.
-                      disabled={request.isPending || outgoing.isFetching}
-                    >
-                      Request again
-                    </Button>
+                    {newLinkButton(req, false)}
+                    {requestButton(g.member_id, "Request again")}
                   </>
                 )}
               </span>
             ) : req?.status === "pending" ? (
-              pendingState(req)
+              <span className="flex flex-wrap items-center justify-end gap-1.5">
+                {earlierUrl && openReport(earlierUrl)}
+                {pendingState(req)}
+              </span>
             ) : canManage ? (
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-7"
-                onClick={() => request.mutate(g.member_id)}
-                // Nor while the list is re-read: the rows on screen do not have the new request
-                // in them yet, and the server's pending-request check has no lock.
-                disabled={request.isPending || outgoing.isFetching}
-              >
-                Request
-              </Button>
+              requestButton(g.member_id, "Request")
             ) : (
               <span className="text-muted-foreground">An owner or admin can request this.</span>
+            )}
+            {refused && (
+              <p role="alert" className="w-full text-destructive">{BREAK_GLASS_NOT_REPLACED}</p>
             )}
           </div>
         );
@@ -1061,6 +1104,18 @@ function GranteeRequests({ connection, familyId }: { connection: Connection; fam
             Request for {r.member_name} was {r.status === "vetoed" ? "declined" : "withdrawn"}.
           </p>
         ))}
+      <ConfirmDialog
+        open={replacing !== null}
+        onOpenChange={(o) => !o && setReplacing(null)}
+        title={BREAK_GLASS_REPLACE_TITLE}
+        description={BREAK_GLASS_REPLACE_BODY}
+        confirmLabel={BREAK_GLASS_NEW_LINK}
+        cancelLabel={BREAK_GLASS_REPLACE_CANCEL}
+        onConfirm={() => {
+          if (replacing) reissue.mutate({ requestId: replacing, held: true });
+          setReplacing(null);
+        }}
+      />
     </div>
   );
 }

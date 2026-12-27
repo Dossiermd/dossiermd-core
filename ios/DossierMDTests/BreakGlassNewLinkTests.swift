@@ -42,6 +42,22 @@ final class BreakGlassNewLinkTests: XCTestCase {
         XCTAssertEqual(row(nil, false, before), .askAdmin)
     }
 
+    func testAReplacedLinkIsNeverPutBackByTheListOnScreen() throws {
+        let old = "https://x.test/report#token=old", fresh = "https://x.test/report#token=fresh"
+        let kept = KeptReleases()
+        let list = [try req("released", url: old)]
+        XCTAssertEqual(keepReleases(kept, list).first?.url, old)
+        kept.byId["r"] = try req("released", url: fresh)
+        for _ in 0..<2 { XCTAssertEqual(keepReleases(kept, list).first?.url, fresh) }
+        // The same for a sealed release, and a later read carries neither.
+        func sealed(_ token: String) throws -> BreakGlassRequestOut {
+            try req("released", emergency: #"{"request_id":"r","owner_family_id":"fam","epoch":2,"wrapped_share_a":"AA","wrapped_share_b_release":"BB","snapshot":{"token":"\#(token)","as_of":"2026-12-05T00:00:00Z","expires_at":"2026-12-12T00:00:00Z"}}"#)
+        }
+        kept.byId["r"] = try sealed("fresh")
+        XCTAssertEqual(keepReleases(kept, [try sealed("old")]).first?.emergency?.snapshot?.token, "fresh")
+        XCTAssertEqual(keepReleases(kept, [try req("released")]).first?.emergency?.snapshot?.token, "fresh")
+    }
+
     func testOnlyALostAnswerIsUnconfirmed() {
         func http(_ status: Int, _ body: String, retryAfter: Double? = nil) -> ApiError {
             ApiError.http(status: status, body: body, contentType: "application/json", requestId: nil, retryAfterSeconds: retryAfter)
@@ -66,8 +82,8 @@ final class BreakGlassNewLinkTests: XCTestCase {
     private nonisolated static func json(_ body: String, status: Int = 200) -> AuthStubURLProtocol.Reply {
         .init(status: status, contentType: "application/json", body: body)
     }
-    private nonisolated static func request(_ id: String, _ member: String, _ name: String, url: String? = nil) -> String {
-        #"{"id":"\#(id)","grant_id":"grant-\#(member)","member_id":"\#(member)","member_name":"\#(name)","status":"released","veto_deadline":"2026-09-24T09:00:00Z","released_at":"2026-09-24T09:00:00Z","created_at":"2026-09-23T09:00:00Z""#
+    private nonisolated static func request(_ id: String, _ member: String, _ name: String, url: String? = nil, status: String = "released") -> String {
+        #"{"id":"\#(id)","grant_id":"grant-\#(member)","member_id":"\#(member)","member_name":"\#(name)","status":"\#(status)","veto_deadline":"2026-09-24T09:00:00Z","released_at":"2026-09-24T09:00:00Z","created_at":"2026-09-23T09:00:00Z""#
             + (url.map { #","url":"\#($0)""# } ?? "") + "}"
     }
     private nonisolated static func grant(_ member: String, _ name: String) -> String {
@@ -119,12 +135,13 @@ final class BreakGlassNewLinkTests: XCTestCase {
         }) { host in
             try await host.waitFor { self.says("the one-time link was already issued.", host) }
             XCTAssertEqual(count("Open report", host), 1, "only Sam's link is held")
-            try await host.activate(BREAK_GLASS_NEW_LINK)
+            // Maya's row is first; Sam's held link offers its own replacement below it.
+            XCTAssertTrue(host.accessibleObjects.first { $0.accessibilityLabel == BREAK_GLASS_NEW_LINK && $0.accessibilityTraits.contains(.button) }?.accessibilityActivate() == true)
             try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "Current password" } }
             try await host.paste("current password", into: host.field("Current password"))
             try await host.activate("Confirm")
             try await host.waitFor { self.count("Open report", host) == 2 }
-            XCTAssertEqual(count(BREAK_GLASS_NEW_LINK, host), 0)
+            XCTAssertEqual(count(BREAK_GLASS_REQUEST_AGAIN, host), 0)
             let sent = AuthStubURLProtocol.requests.filter { $0.url!.path.hasSuffix(Self.requestsPath + "/req-1/reissue") }
             XCTAssertEqual(sent.map { $0.value(forHTTPHeaderField: "X-Step-Up-Token") }, [nil, "receipt"])
             XCTAssertEqual(AuthStubURLProtocol.count(pathSuffix: Self.requestsPath), 1, "a new link is not a new releasing read")
@@ -142,6 +159,70 @@ final class BreakGlassNewLinkTests: XCTestCase {
             // The expired report would otherwise block this person for good: a new request is offered.
             try await host.activate(BREAK_GLASS_REQUEST_AGAIN)
             try await host.waitFor { AuthStubURLProtocol.requests.contains { $0.httpMethod == "POST" && $0.url!.path.hasSuffix(Self.requestsPath) } }
+        }
+    }
+
+    /// Opens the confirmation from the row and answers it with `answer`.
+    private func replaceHeldLink(_ answer: String, _ host: DecimalFormHost<BreakGlassPanelHarness>) async throws {
+        try await host.waitFor { self.count(BREAK_GLASS_NEW_LINK, host) == 1 && AlertActions.presentedAlert() == nil }
+        try await host.activate(BREAK_GLASS_NEW_LINK)
+        try await host.waitFor { AlertActions.presentedAlert()?.title == BREAK_GLASS_REPLACE_TITLE }
+        XCTAssertTrue(AlertActions.choose(answer))
+        try await host.waitFor { AlertActions.presentedAlert() == nil }
+    }
+    private func sentNewLinks() -> Int { AuthStubURLProtocol.count(pathSuffix: Self.requestsPath + "/req-1/reissue") }
+    private static let held = "[\(request("req-1", "mem-9", "Maya Ellison", url: "https://example.test/report#token=old"))]"
+
+    func testAHeldLinkIsReplacedOnlyOnceConfirmed() async throws {
+        try await withPanel(requests: Self.held, newLink: { _ in
+            Self.json(Self.request("req-1", "mem-9", "Maya Ellison", url: "https://example.test/report#token=fresh"))
+        }) { host in
+            try await host.waitFor { self.count("Open report", host) == 1 }
+            // A new request starts a new veto window: not offered while a new link may be had.
+            XCTAssertEqual(count(BREAK_GLASS_REQUEST_AGAIN, host), 0)
+            try await replaceHeldLink(BREAK_GLASS_REPLACE_CANCEL, host)
+            XCTAssertEqual(sentNewLinks(), 0)
+            try await replaceHeldLink(BREAK_GLASS_NEW_LINK, host)
+            try await host.waitFor { self.sentNewLinks() == 1 }
+            XCTAssertEqual(count("Open report", host), 1)
+            XCTAssertEqual(AuthStubURLProtocol.count(pathSuffix: Self.requestsPath), 1, "a new link is not a new releasing read")
+        }
+    }
+
+    func testAHeldLinkStaysWhenANewOneIsRefusedAndANewRequestIsOffered() async throws {
+        try await withPanel(requests: Self.held, newLink: { _ in
+            Self.json(#"{"detail":"This report is unavailable."}"#, status: 404)
+        }) { host in
+            try await replaceHeldLink(BREAK_GLASS_NEW_LINK, host)
+            try await host.waitFor { self.says(BREAK_GLASS_NOT_REPLACED, host) }
+            XCTAssertEqual(count("Open report", host), 1)
+            try await host.activate(BREAK_GLASS_REQUEST_AGAIN)
+            try await host.waitFor { AuthStubURLProtocol.requests.contains { $0.httpMethod == "POST" && $0.url!.path.hasSuffix(Self.requestsPath) } }
+        }
+    }
+
+    func testAServerFailureIsNotARefusal() async throws {
+        try await withPanel(requests: Self.held) { host in
+            try await replaceHeldLink(BREAK_GLASS_NEW_LINK, host)
+            try await host.waitFor { self.says(BREAK_GLASS_NEW_LINK_UNCONFIRMED, host) }
+            XCTAssertEqual(count("Open report", host), 1)
+            XCTAssertEqual(count(BREAK_GLASS_REQUEST_AGAIN, host), 0)
+        }
+    }
+
+    func testANewerPendingRequestNeverHidesALinkStillHeld() async throws {
+        let waiting = Self.request("req-3", "mem-9", "Maya Ellison", status: "pending")
+        try await withPanel(requests: "[\(waiting),\(Self.held.dropFirst())") { host in
+            try await host.waitFor { self.says("Pending until", host) }
+            XCTAssertEqual(count("Open report", host), 1)
+            XCTAssertEqual(count(BREAK_GLASS_NEW_LINK, host), 0)
+        }
+    }
+
+    func testSomeoneWhoCannotManageIsNotOfferedAReplacement() async throws {
+        try await withPanel(role: "viewer", requests: Self.held) { host in
+            try await host.waitFor { self.count("Open report", host) == 1 }
+            XCTAssertEqual(count(BREAK_GLASS_NEW_LINK, host), 0)
         }
     }
 

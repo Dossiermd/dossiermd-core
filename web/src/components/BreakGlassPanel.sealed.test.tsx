@@ -2,7 +2,7 @@
  *  from this device, and the contact opens a released copy on theirs. The URL is built in
  *  memory from the server's page URL; nothing about the key is fetched or stored. */
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { demoMe, demoMembers, demoUnit } from "../../.storybook/withApp";
@@ -48,7 +48,7 @@ vi.mock("@/lib/outwardFlows", async (importOriginal) => ({
 }));
 
 import { EmergencySettingsMismatch } from "@/lib/outwardFlows";
-import { BreakGlassPanel } from "./BreakGlassPanel";
+import { BREAK_GLASS_NEW_LINK, BreakGlassPanel } from "./BreakGlassPanel";
 
 let qc: QueryClient | null = null;
 afterEach(() => {
@@ -163,6 +163,30 @@ describe("the contact opens a released sealed copy", () => {
     mount(panel());
     expect((await screen.findByRole("alert")).textContent).toBe(EMERGENCY_OPEN_FAILED);
     expect(screen.queryByRole("link", { name: "Open report" })).toBeNull();
+  });
+
+  it.each([
+    ["the new copy's link replaces the old one", "https://app.example/report#token=new&k=KEY"],
+    ["the old link goes when this device can't open the new copy", null],
+  ])("after a replacement %s", async (_, rebuilt) => {
+    stubContact();
+    flows.emergencyReleaseUrl = async () => "https://app.example/report#token=t&k=KEY";
+    const reissue = vi.spyOn(api, "reissueBreakGlass").mockResolvedValue(released);
+    mount(panel());
+    fireEvent.click(await screen.findByRole("button", { name: BREAK_GLASS_NEW_LINK }));
+    flows.emergencyReleaseUrl = async () => {
+      if (!rebuilt) throw new Error("unwrap failed");
+      return rebuilt;
+    };
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: BREAK_GLASS_NEW_LINK }));
+    await waitFor(() => expect(reissue).toHaveBeenCalled());
+    if (rebuilt) {
+      await waitFor(() => expect(screen.getByRole("link", { name: "Open report" }).getAttribute("href")).toBe(rebuilt));
+    } else {
+      expect((await screen.findByRole("alert")).textContent).toBe(EMERGENCY_OPEN_FAILED);
+      expect(screen.queryByRole("link", { name: "Open report" })).toBeNull();
+      expect(screen.getByRole("button", { name: BREAK_GLASS_NEW_LINK })).toBeTruthy();
+    }
   });
 });
 

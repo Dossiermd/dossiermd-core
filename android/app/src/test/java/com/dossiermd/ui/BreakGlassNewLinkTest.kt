@@ -1,10 +1,16 @@
 package com.dossiermd.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.test.assertAll
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
@@ -85,6 +91,20 @@ class BreakGlassNewLinkTest {
         assertEquals(BreakGlassRow.ASK_ADMIN, row(null, admin = false))
     }
 
+    @Test fun aReplacedLinkIsNeverPutBackByTheListOnScreen() {
+        val kept = mutableMapOf<String, BreakGlassRequestOut>()
+        val list = listOf(req("released", url = OLD))
+        assertEquals(OLD, keepReleases(kept, list).single().url)
+        kept["r"] = req("released", url = FRESH)
+        repeat(2) { assertEquals(FRESH, keepReleases(kept, list).single().url) }
+        // The same for a sealed release, and a later read carries neither.
+        fun sealed(token: String) = req("released", emergency = EmergencyReleaseOut("r", "fam", 2, "AA", "BB",
+            EmergencySnapshotLink(token, "2026-12-05T00:00:00Z", "2026-12-12T00:00:00Z")))
+        kept["r"] = sealed("fresh")
+        assertEquals("fresh", keepReleases(kept, listOf(sealed("old"))).single().emergency?.snapshot?.token)
+        assertEquals("fresh", keepReleases(kept, listOf(req("released"))).single().emergency?.snapshot?.token)
+    }
+
     private fun http(code: Int, body: String, headers: Headers = Headers.headersOf()) = HttpException(
         Response.error<Any>(
             body.toResponseBody("application/json".toMediaType()),
@@ -133,12 +153,13 @@ class BreakGlassNewLinkTest {
 
         // The proof dialog focuses an animated text field; drive its frames explicitly.
         compose.mainClock.autoAdvance = false
-        compose.onNodeWithText(BREAK_GLASS_NEW_LINK).performClick()
+        // Maya's row is first; Sam's held link offers its own replacement below it.
+        compose.onAllNodesWithText(BREAK_GLASS_NEW_LINK)[0].performClick()
         compose.awaitUiWithFrames {
             runCatching { compose.onNodeWithContentDescription("Current password").assertIsEnabled().assertIsFocused() }.isSuccess
         }
         // One thing at a time: neither control sends while the first is being confirmed.
-        compose.onNodeWithText(BREAK_GLASS_NEW_LINK).assertIsNotEnabled()
+        compose.onAllNodesWithText(BREAK_GLASS_NEW_LINK).assertAll(isNotEnabled())
         compose.onNodeWithText(BREAK_GLASS_REQUEST_AGAIN).assertIsNotEnabled()
         compose.onNodeWithContentDescription("Current password").performTextInput("secret")
         compose.awaitUiWithFrames {
@@ -149,7 +170,7 @@ class BreakGlassNewLinkTest {
         compose.mainClock.autoAdvance = true
 
         compose.waitUntil(10_000) { compose.countOf("Open report") == 2 }
-        compose.onNodeWithText(BREAK_GLASS_NEW_LINK).assertDoesNotExist()
+        compose.onNodeWithText(BREAK_GLASS_REQUEST_AGAIN).assertDoesNotExist()
         assertEquals(listOf("", "receipt"), receipts.toList())
         assertEquals("a new link is not a new releasing read", 1, api.requests.count { it == "GET $REQUESTS" })
     }
@@ -168,6 +189,69 @@ class BreakGlassNewLinkTest {
         compose.onNodeWithText(BREAK_GLASS_REQUEST_AGAIN).assertIsEnabled().performClick()
         compose.waitUntil(10_000) { api.requests.count { it == "GET $REQUESTS" } > 1 }
         compose.onNodeWithText("This report is unavailable.").assertDoesNotExist()
+    }
+
+    /** Opens the confirmation from the row and answers it with [answer]. */
+    private fun replaceHeldLink(answer: String) {
+        compose.onNodeWithText(BREAK_GLASS_NEW_LINK).assertIsEnabled().performClick()
+        compose.awaitText(BREAK_GLASS_REPLACE_TITLE)
+        compose.onNode(hasText(answer) and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil(10_000) { compose.countOf(BREAK_GLASS_REPLACE_TITLE) == 0 }
+    }
+
+    @Test fun aHeldLinkIsReplacedOnlyOnceConfirmed() {
+        api.on(REQUESTS, "[${request("req-1", "mem-9", "Maya Ellison", OLD)}]")
+        api.onMethod(NEW_LINK, "POST", request("req-1", "mem-9", "Maya Ellison", FRESH))
+        show()
+        compose.awaitText("Open report")
+        // A new request starts a new veto window: not offered while a new link may be had.
+        compose.onNodeWithText(BREAK_GLASS_REQUEST_AGAIN).assertDoesNotExist()
+        replaceHeldLink(BREAK_GLASS_REPLACE_CANCEL)
+        assertEquals(0, api.requests.count { it == "POST $NEW_LINK" })
+        replaceHeldLink(BREAK_GLASS_NEW_LINK)
+        compose.waitUntil(10_000) { api.requests.count { it == "POST $NEW_LINK" } == 1 }
+        compose.onNodeWithText("Open report").assertIsEnabled()
+        assertEquals("a new link is not a new releasing read", 1, api.requests.count { it == "GET $REQUESTS" })
+    }
+
+    @Test fun aHeldLinkStaysWhenANewOneIsRefusedAndANewRequestIsOffered() {
+        api.on(REQUESTS, "[${request("req-1", "mem-9", "Maya Ellison", OLD)}]")
+        api.onMethod(NEW_LINK, "POST", """{"detail":"This report is unavailable."}""", statusCode = 404)
+        show()
+        compose.awaitText("Open report")
+        replaceHeldLink(BREAK_GLASS_NEW_LINK)
+        compose.awaitText(BREAK_GLASS_NOT_REPLACED)
+        compose.onNodeWithText("Open report").assertIsEnabled()
+        api.onMethod(REQUESTS, "POST", request("req-3", "mem-9", "Maya Ellison", status = "pending"))
+        compose.onNodeWithText(BREAK_GLASS_REQUEST_AGAIN).assertIsEnabled().performClick()
+        compose.waitUntil(10_000) { api.requests.count { it == "POST $REQUESTS" } == 1 }
+    }
+
+    @Test fun aServerFailureIsNotARefusal() {
+        api.on(REQUESTS, "[${request("req-1", "mem-9", "Maya Ellison", OLD)}]")
+        api.onMethod(NEW_LINK, "POST", "{}", statusCode = 500)
+        show()
+        compose.awaitText("Open report")
+        replaceHeldLink(BREAK_GLASS_NEW_LINK)
+        compose.awaitText(BREAK_GLASS_NEW_LINK_UNCONFIRMED)
+        compose.onNodeWithText("Open report").assertIsEnabled()
+        compose.onNodeWithText(BREAK_GLASS_REQUEST_AGAIN).assertDoesNotExist()
+    }
+
+    @Test fun aNewerPendingRequestNeverHidesALinkStillHeld() {
+        val waiting = request("req-3", "mem-9", "Maya Ellison", status = "pending")
+        api.on(REQUESTS, "[$waiting,${request("req-1", "mem-9", "Maya Ellison", OLD)}]")
+        show()
+        compose.awaitText("Pending until")
+        compose.onNodeWithText("Open report").assertIsEnabled()
+        compose.onNodeWithText(BREAK_GLASS_NEW_LINK).assertDoesNotExist()
+    }
+
+    @Test fun someoneWhoCannotManageIsNotOfferedAReplacement() {
+        api.on(REQUESTS, "[${request("req-1", "mem-9", "Maya Ellison", OLD)}]")
+        show(role = "viewer")
+        compose.awaitText("Open report")
+        compose.onNodeWithText(BREAK_GLASS_NEW_LINK).assertDoesNotExist()
     }
 
     @Test fun someoneWhoCannotAskIsToldWhoCan() {

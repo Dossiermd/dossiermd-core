@@ -270,6 +270,13 @@ async def test_emergency_round_trip_moves_the_snapshot_and_closes_the_epoch(clie
     assert rekeyed.status_code == 200, rekeyed.text
     await owner.snapshot(gid)
     assert "sections" in await _open(client, em["snapshot"]["token"], k)
+    # A refused replacement therefore says nothing about the link already held, so the apps keep it.
+    refused = await contact.post(
+        f"/connections/{owner.conn_id}/break-glass/{release['id']}/reissue"
+    )
+    assert refused.status_code == 404
+    assert refused.json()["detail"] == "This report is unavailable."
+    assert "sections" in await _open(client, em["snapshot"]["token"], k)
 
 
 async def test_the_recovery_service_clock_holds_a_backdated_veto_deadline(client, hsm):

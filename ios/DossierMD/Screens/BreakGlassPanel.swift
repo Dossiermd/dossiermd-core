@@ -602,7 +602,8 @@ final class KeptReleases {
 
 /// The grantee's requests with each released one's link or sealed block as first seen: the server
 /// sends them only in the answer that released them, so they are kept in `kept` (memory only, by
-/// request id) and filled back in on later reads. A request no longer listed as released drops its
+/// request id) and filled back in on later reads. The kept copy wins: after "Get a new link" the
+/// list on screen may still carry the link that was replaced. A request no longer listed as released drops its
 /// kept copy. TWIN: Android `keepReleases`, web `keptUrls`/`reconcileUrls`.
 func keepReleases(_ kept: KeptReleases, _ reqs: [BreakGlassRequestOut]) -> [BreakGlassRequestOut] {
     let released = Set(reqs.filter { $0.status == "released" }.map(\.id))
@@ -611,8 +612,8 @@ func keepReleases(_ kept: KeptReleases, _ reqs: [BreakGlassRequestOut]) -> [Brea
         guard r.status == "released" else { return r }
         let prev = kept.byId[r.id]
         var merged = r
-        if merged.url?.isEmpty ?? true { merged.url = prev?.url }
-        if merged.emergency == nil { merged.emergency = prev?.emergency }
+        if let url = prev?.url, !url.isEmpty { merged.url = url }
+        if let emergency = prev?.emergency { merged.emergency = emergency }
         if merged.url != nil || merged.emergency != nil { kept.byId[r.id] = merged }
         return merged
     }
@@ -642,7 +643,16 @@ func breakGlassRow(_ req: BreakGlassRequestOut?, requestsKnown: Bool, canManage:
     return canManage ? .request : .askAdmin
 }
 
-// TWIN: Android ui/BreakGlassPanel.kt (same names, copy); all but the last also web BreakGlassPanel.tsx.
+/// The newest link this screen still holds for a person whose latest request is pending: it may be
+/// the only way in until the new veto window ends. TWIN: Android `earlierRelease`, web `earlierUrl`.
+func earlierRelease(_ reqs: [BreakGlassRequestOut], memberId: String) -> BreakGlassRequestOut? {
+    reqs.first {
+        $0.member_id == memberId && $0.status == "released"
+            && breakGlassRow($0, requestsKnown: true, canManage: true) == .open
+    }
+}
+
+// TWIN: Android ui/BreakGlassPanel.kt (same names, copy), web BreakGlassPanel.tsx.
 let BREAK_GLASS_READY_FOR_ADMIN = "Ready — an owner or admin can open it."
 let BREAK_GLASS_ASK_ADMIN = "An owner or admin can request this."
 let BREAK_GLASS_NEW_LINK = "Get a new link"
@@ -650,6 +660,12 @@ let BREAK_GLASS_REQUEST_AGAIN = "Request again"
 let BREAK_GLASS_REQUEST_FAILED = "Couldn't send the request — try again."
 let BREAK_GLASS_NEW_LINK_FAILED = "Could not get a new link."
 let BREAK_GLASS_NEW_LINK_UNCONFIRMED = "We couldn't confirm the new link. Press Get a new link again."
+let BREAK_GLASS_REPLACE_TITLE = "Get a new link?"
+let BREAK_GLASS_REPLACE_BODY =
+    "The current link stops working for everyone who has it. The new one opens the same report and expires at the same time."
+let BREAK_GLASS_REPLACE_CANCEL = "Keep this link"
+let BREAK_GLASS_NOT_REPLACED =
+    "A new link isn't available. The current one may still open. If it doesn't, request access again."
 func breakGlassLinkIssued(_ releasedAt: String?) -> String {
     "Released\(releasedAt.map { " \(fmtDateTime($0))" } ?? "") — the one-time link was already issued."
 }
@@ -741,6 +757,10 @@ private struct GranteeRequests: View {
     // sent, or the request whose link is being replaced. A failure's line is per member.
     @State private var requesting: String?
     @State private var replacing: String?
+    // A held link the person asked to replace, waiting for their confirmation: it may still work
+    // for someone else. And the held links the server would not replace: only these offer a new request.
+    @State private var confirmReplace: BreakGlassRequestOut?
+    @State private var notReplaced: Set<String> = []
     @StateObject private var sharing = RecentAuthState(purpose: "sharing")
     @State private var requestErrors: [String: String] = [:]
     // A sealed release this device could not open (no vault seed, or shares that don't open).
@@ -789,6 +809,10 @@ private struct GranteeRequests: View {
                         $0.member_id == g.member_id && ($0.status == "pending" || $0.status == "released")
                     }
                     let row = breakGlassRow(req, requestsKnown: outgoing.value != nil, canManage: manage)
+                    // What Open report opens: this request's link, or an earlier one while this one waits.
+                    let opens = row == .open ? req
+                        : req?.status == "pending" ? earlierRelease(reqs, memberId: g.member_id) : nil
+                    let refused = row == .open && req.map { notReplaced.contains($0.id) } == true
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 8) {
                             VStack(alignment: .leading, spacing: 2) {
@@ -801,8 +825,8 @@ private struct GranteeRequests: View {
                                 )
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            if row == .open, let req {
-                                openButton(req)
+                            if let opens {
+                                openButton(opens)
                             } else if row == .request {
                                 Button(requesting == g.member_id ? "Requesting…" : "Request") { request(g) }
                                     .buttonStyle(.bordered)
@@ -810,16 +834,26 @@ private struct GranteeRequests: View {
                             }
                         }
                         rowNote(row, req)
-                        if row == .linkLost, manage, let req {
+                        if let opens, opens.id != req?.id { openErrorLine(opens) }
+                        if row == .open || row == .linkLost, manage, let req {
+                            if refused {
+                                Text(BREAK_GLASS_NOT_REPLACED)
+                                    .font(.footnote)
+                                    .foregroundStyle(Color.brandDestructive)
+                            }
                             HStack(spacing: 8) {
-                                Button(BREAK_GLASS_NEW_LINK) { newLink(req) }
-                                    .disabled(sending)
-                                Button(BREAK_GLASS_REQUEST_AGAIN) { request(g) }
-                                    .disabled(!canRequest)
+                                Button(BREAK_GLASS_NEW_LINK) {
+                                    if row == .open { confirmReplace = req } else { newLink(req, held: false) }
+                                }
+                                .disabled(sending)
+                                if row == .linkLost || refused {
+                                    Button(BREAK_GLASS_REQUEST_AGAIN) { request(g) }
+                                        .disabled(!canRequest)
+                                }
                             }
                             .buttonStyle(.bordered)
                         }
-                        if row == .linkLost || row == .request, let error = requestErrors[g.member_id] {
+                        if row == .open || row == .linkLost || row == .request, let error = requestErrors[g.member_id] {
                             Text(error)
                                 .font(.footnote)
                                 .foregroundStyle(Color.brandDestructive)
@@ -867,6 +901,16 @@ private struct GranteeRequests: View {
         .settledPoll(id: connectionId, refresh: refresh, into: $outgoing, next: breakGlassOutgoingPollNext) { [repo] in
             try await repo.api.breakGlassOutgoing(connectionId)
         }
+        .alert(
+            BREAK_GLASS_REPLACE_TITLE,
+            isPresented: Binding(get: { confirmReplace != nil }, set: { if !$0 { confirmReplace = nil } }),
+            presenting: confirmReplace
+        ) { r in
+            Button(BREAK_GLASS_NEW_LINK) { newLink(r, held: true) }
+            Button(BREAK_GLASS_REPLACE_CANCEL, role: .cancel) {}
+        } message: { _ in
+            Text(BREAK_GLASS_REPLACE_BODY)
+        }
         .sharingAuthHost(sharing, repo: repo, familyId: session.activeFamilyId)
     }
 
@@ -899,17 +943,23 @@ private struct GranteeRequests: View {
         case .askAdmin: MutedText(BREAK_GLASS_ASK_ADMIN)
         case .unknown, .request: EmptyView()
         }
-        if let r, let error = openErrors[r.id] {
+        if let r { openErrorLine(r) }
+    }
+
+    /// Why this device could not open a released copy.
+    @ViewBuilder
+    private func openErrorLine(_ r: BreakGlassRequestOut) -> some View {
+        if let error = openErrors[r.id] {
             Text(error).font(.footnote).foregroundStyle(Color.brandDestructive)
         }
     }
 
-    /// Replace a lost one-time link: same scope and expiry, and the old link stops working. The
+    /// Replace a lost or dead one-time link: same scope and expiry, and the old link stops working. The
     /// answer goes straight into the kept releases, and clearing `replacing` redraws the rows from
     /// them. Never through `keepReleases`, which reads its list as every release that still stands
     /// and would drop the other people's links.
     @MainActor
-    private func newLink(_ r: BreakGlassRequestOut) {
+    private func newLink(_ r: BreakGlassRequestOut, held: Bool) {
         guard requesting == nil, replacing == nil else { return }
         let connectionId = connection.id
         let requestId = r.id
@@ -925,11 +975,16 @@ private struct GranteeRequests: View {
                 // An answer that outlived its login is not the next person's to open.
                 guard repo.tokens.loginGeneration() == login else { return }
                 kept.byId[requestId] = fresh
+                notReplaced.remove(requestId)
+                openErrors[requestId] = nil
                 if breakGlassRow(fresh, requestsKnown: true, canManage: true) == .linkLost {
                     requestErrors[memberId] = BREAK_GLASS_NEW_LINK_FAILED
                 }
             } catch {
-                requestErrors[memberId] = breakGlassNewLinkFailure(error)
+                // The one refusal does not say the held link is dead (a sealed copy still opens
+                // after its owner made new keys): the row keeps it and offers a new request.
+                let failure = breakGlassNewLinkFailure(error)
+                if held, failure == REPORT_UNAVAILABLE_MESSAGE { notReplaced.insert(requestId) } else { requestErrors[memberId] = failure }
             }
         }
     }
