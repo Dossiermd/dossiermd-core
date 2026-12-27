@@ -2,6 +2,7 @@ import Foundation
 import XCTest
 import SwiftUI
 import UIKit
+@testable import DossierMD
 
 /// The test bundle's principal class (`NSPrincipalClass`), created by XCTest before any test runs.
 ///
