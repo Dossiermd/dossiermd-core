@@ -644,7 +644,7 @@ func breakGlassRow(_ req: BreakGlassRequestOut?, requestsKnown: Bool, canManage:
 }
 
 /// The newest link this screen still holds for a person whose latest request has nothing to open
-/// here (waiting, no copy, or a link issued elsewhere): it may be the only way in. TWIN: Android `earlierRelease`, web `earlierUrl`.
+/// here (waiting, no copy, or a link issued elsewhere): it may be the only way in. TWIN: Android `earlierRelease`, web `earlier`.
 func earlierRelease(_ reqs: [BreakGlassRequestOut], memberId: String) -> BreakGlassRequestOut? {
     reqs.first {
         $0.member_id == memberId && $0.status == "released"
@@ -666,6 +666,9 @@ let BREAK_GLASS_REPLACE_BODY =
 let BREAK_GLASS_REPLACE_CANCEL = "Keep this link"
 let BREAK_GLASS_NOT_REPLACED =
     "A new link isn't available. The current one may still open. If it doesn't, request access again."
+func breakGlassEarlierLink(_ releasedOn: String?) -> String {
+    releasedOn.map { "Earlier link, released \($0)." } ?? "Earlier link."
+}
 func breakGlassLinkIssued(_ releasedAt: String?) -> String {
     "Released\(releasedAt.map { " \(fmtDateTime($0))" } ?? "") — the one-time link was already issued."
 }
@@ -833,8 +836,12 @@ private struct GranteeRequests: View {
                                     .disabled(!canRequest)
                             }
                         }
+                        // An older release than the row's own, so it says how old: it may not be the latest record.
+                        if let opens, opens.id != req?.id {
+                            MutedText(breakGlassEarlierLink(opens.released_at.map { fmtDate($0) }))
+                            openErrorLine(opens)
+                        }
                         rowNote(row, req)
-                        if let opens, opens.id != req?.id { openErrorLine(opens) }
                         if row == .open || row == .linkLost, manage, let req {
                             if refused {
                                 Text(BREAK_GLASS_NOT_REPLACED)

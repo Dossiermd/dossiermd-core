@@ -249,6 +249,7 @@ describe("a released link this screen still holds", () => {
   it.each([
     ["no answer", new NetworkError(), BREAK_GLASS_NEW_LINK_UNCONFIRMED],
     ["a server failure", new ApiError(500, "Internal error"), BREAK_GLASS_NEW_LINK_UNCONFIRMED],
+    ["a refusal that names a wait", new ApiError(503, "Try again in 5 seconds.", undefined, true, undefined, 5), "Try again in 5 seconds."],
     ["a rate limit", new ApiError(429, "rate limited"), "rate limited"],
   ])("stays after %s, which is not a refusal", async (_, error, message) => {
     stub(held);
@@ -266,6 +267,7 @@ describe("a released link this screen still holds", () => {
     expect(await screen.findByText(/Pending until/)).toBeTruthy();
     expect(await screen.findByText(/24h delay/)).toBeTruthy();
     expect(href()).toBe(OLD);
+    expect(screen.getByText(/^Earlier link, released .*2026/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: BREAK_GLASS_NEW_LINK })).toBeNull();
   });
 

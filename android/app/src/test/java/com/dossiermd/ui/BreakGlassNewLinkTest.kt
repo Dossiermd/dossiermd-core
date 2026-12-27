@@ -246,6 +246,7 @@ class BreakGlassNewLinkTest {
         compose.awaitText("Pending until")
         compose.awaitText("24h delay")
         compose.onNodeWithText("Open report").assertIsEnabled()
+        compose.awaitText("Earlier link, released ")
         compose.onNodeWithText(BREAK_GLASS_NEW_LINK).assertDoesNotExist()
     }
 

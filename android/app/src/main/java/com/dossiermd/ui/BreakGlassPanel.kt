@@ -364,7 +364,7 @@ internal fun breakGlassRow(
 
 /**
  * The newest link this screen still holds for a person whose latest request has nothing to open
- * here (waiting, no copy, or a link issued elsewhere): it may be the only way in. TWIN: iOS `earlierRelease`, web `earlierUrl`.
+ * here (waiting, no copy, or a link issued elsewhere): it may be the only way in. TWIN: iOS `earlierRelease`, web `earlier`.
  */
 internal fun earlierRelease(reqs: List<BreakGlassRequestOut>, memberId: String): BreakGlassRequestOut? =
     reqs.firstOrNull {
@@ -387,6 +387,8 @@ internal const val BREAK_GLASS_REPLACE_BODY =
 internal const val BREAK_GLASS_REPLACE_CANCEL = "Keep this link"
 internal const val BREAK_GLASS_NOT_REPLACED =
     "A new link isn't available. The current one may still open. If it doesn't, request access again."
+internal fun breakGlassEarlierLink(releasedOn: String?): String =
+    releasedOn?.let { "Earlier link, released $it." } ?: "Earlier link."
 internal fun breakGlassLinkIssued(releasedAt: String?): String =
     "Released${releasedAt?.let { " ${fmtDateTime(it)}" } ?: ""} — the one-time link was already issued."
 
@@ -901,6 +903,8 @@ private fun GranteeRequests(repo: DossierMDRepository, session: Session, connect
                 OutlinedButton(enabled = canRequest, onClick = { request(g.member_id) }) { Text("Request") }
             }
         }
+        // An older release than the row's own, so it says how old: it may not be the latest record.
+        if (opens != null && opens.id != req?.id) MutedText(breakGlassEarlierLink(opens.released_at?.let { fmtDate(it) }))
         BreakGlassRowNote(row, req, connection)
         val held = row == BreakGlassRow.OPEN
         if ((held || row == BreakGlassRow.LINK_LOST) && manage && req != null) {

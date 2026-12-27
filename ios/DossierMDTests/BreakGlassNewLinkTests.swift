@@ -213,7 +213,7 @@ final class BreakGlassNewLinkTests: XCTestCase {
     func testANewerPendingRequestNeverHidesALinkStillHeld() async throws {
         let waiting = Self.request("req-3", "mem-9", "Maya Ellison", status: "pending")
         try await withPanel(requests: "[\(waiting),\(Self.held.dropFirst())") { host in
-            try await host.waitFor { self.says("Pending until", host) && self.says("24h delay", host) }
+            try await host.waitFor { self.says("Pending until", host) && self.says("24h delay", host) && self.says("Earlier link, released ", host) }
             XCTAssertEqual(count("Open report", host), 1)
             XCTAssertEqual(count(BREAK_GLASS_NEW_LINK, host), 0)
         }

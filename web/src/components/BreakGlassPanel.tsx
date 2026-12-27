@@ -79,6 +79,8 @@ export const BREAK_GLASS_REPLACE_BODY =
 export const BREAK_GLASS_REPLACE_CANCEL = "Keep this link";
 export const BREAK_GLASS_NOT_REPLACED =
   "A new link isn't available. The current one may still open. If it doesn't, request access again.";
+export const breakGlassEarlierLink = (releasedOn: string | null) =>
+  releasedOn ? `Earlier link, released ${releasedOn}.` : "Earlier link.";
 /** Only the covered person may include their own private records. */
 export const includePrivateSubjectOnly = (name: string) => `Only ${name} can include their private records.`;
 
@@ -895,8 +897,10 @@ function GranteeRequests({ connection, familyId }: { connection: Connection; fam
         setNotReplaced((prev) => new Set(prev).add(requestId));
         return;
       }
-      // No answer, or a server failure: the old link may already have stopped working.
-      const unconfirmed = err instanceof NetworkError || (err instanceof ApiError && err.status >= 500);
+      // No answer, or a server failure: the old link may already have stopped working. A refusal
+      // that names a wait came before anything was done, and says so itself.
+      const unconfirmed = err instanceof NetworkError
+        || (err instanceof ApiError && err.status >= 500 && err.retryAfterSeconds == null && !err.foregroundRetry);
       toast.error(refused?.message
         ?? (unconfirmed ? BREAK_GLASS_NEW_LINK_UNCONFIRMED : err instanceof ApiError ? err.message : "Could not get a new link."));
     },
@@ -945,6 +949,13 @@ function GranteeRequests({ connection, familyId }: { connection: Connection; fam
       {req?.emergency && req.released_at && (
         <span className="text-muted-foreground">{emergencyReleasedNote(formatDate(req.released_at))}</span>
       )}
+    </span>
+  );
+  /** An older release than the row's own, so it says how old: it may not be the latest record. */
+  const openEarlier = (req: BreakGlassRequest) => (
+    <span className="flex flex-col items-end gap-0.5">
+      {openReport(urlFor(req)!)}
+      <span className="text-muted-foreground">{breakGlassEarlierLink(req.released_at ? formatDate(req.released_at) : null)}</span>
     </span>
   );
   const newLinkButton = (req: BreakGlassRequest, held: boolean) => (
@@ -1018,8 +1029,8 @@ function GranteeRequests({ connection, familyId }: { connection: Connection; fam
         const url = req ? urlFor(req) : undefined;
         // A newer request with nothing to open here (waiting, no copy, or a link issued elsewhere)
         // never hides an earlier link this screen still holds: it may be the only way in.
-        const earlierUrl = req && !url
-          ? reqs.filter((r) => r.member_id === g.member_id && r.status === "released").map(urlFor).find(Boolean)
+        const earlier = req && !url
+          ? reqs.filter((r) => r.member_id === g.member_id && r.status === "released").find(urlFor)
           : undefined;
         // A release this screen holds: its link, or a sealed copy this device couldn't open (it may
         // open elsewhere, or here after a new sign-in).
@@ -1036,19 +1047,19 @@ function GranteeRequests({ connection, familyId }: { connection: Connection; fam
             </span>
             {!requestsKnown ? null : held ? (
               <span className="flex flex-wrap items-center gap-1.5">
-                {url ? openReport(url, req) : earlierUrl && openReport(earlierUrl)}
+                {url ? openReport(url, req) : earlier && openEarlier(earlier)}
                 {!url && sealedState(req)}
                 {canManage && newLinkButton(req, true)}
                 {refused && requestButton(g.member_id, "Request again")}
               </span>
             ) : req?.status === "released" && sealedState(req) ? (
               <span className="flex flex-wrap items-center justify-end gap-1.5">
-                {earlierUrl && openReport(earlierUrl)}
+                {earlier && openEarlier(earlier)}
                 {sealedState(req)}
               </span>
             ) : req?.status === "released" ? (
               <span className="flex flex-wrap items-center justify-end gap-1.5">
-                {earlierUrl && openReport(earlierUrl)}
+                {earlier && openEarlier(earlier)}
                 <span className="text-muted-foreground">
                   Released{req.released_at ? ` ${formatDateTime(req.released_at)}` : ""} — the
                   one-time link was already issued.
@@ -1062,7 +1073,7 @@ function GranteeRequests({ connection, familyId }: { connection: Connection; fam
               </span>
             ) : req?.status === "pending" ? (
               <span className="flex flex-wrap items-center justify-end gap-1.5">
-                {earlierUrl && openReport(earlierUrl)}
+                {earlier && openEarlier(earlier)}
                 {pendingState(req)}
               </span>
             ) : canManage ? (
