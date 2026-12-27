@@ -4433,11 +4433,12 @@ export const api = {
   // client offers a "type instead" fallback rather than treating it as a hard error).
   // `hints` = the person's regimen names (≤600 chars) — biases the sidecar's Whisper toward
   // "levothyroxine". They go only where the audio goes (the in-deployment sidecar).
+  // The server reads the regimen to check them, so the request carries this family's keys.
   transcribeAudio: (familyId: string, blob: Blob, hints?: string) => {
     const form = new FormData();
     form.append("file", blob, "audio.webm");
     if (hints) form.append("hints", hints.slice(0, 600));
-    return request<Schemas["VoiceTranscribeOut"]>(`/voice/transcribe?family_id=${encodeURIComponent(familyId)}`, { method: "POST", body: form });
+    return request<Schemas["VoiceTranscribeOut"]>(`/voice/transcribe?family_id=${encodeURIComponent(familyId)}`, { method: "POST", body: form, familyIdOverride: familyId });
   },
   // Parse an utterance into a PROPOSED action (no write) — the client renders a confirm card.
   parseVoiceIntent: (familyId: string, body: Schemas["VoiceIntentRequest"]) =>
