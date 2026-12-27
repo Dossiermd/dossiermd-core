@@ -239,7 +239,7 @@ and a non-dose day with no dose is neutral, never a miss — `adherenceDayLevel`
 month labels, and a legend — on every client. **Click-to-backfill:** tap a missed day to
 log a dose dated to it (`taken_on=<day>`), tap a logged day to remove the latest — so
 forgetting for a few days is one tap per day to fix; web cells hover-show the date + the
-day's intake **times**, Android lists recent days with their times; "Earlier…" still logs a
+day's intake **times** and recorded amounts, Android and iOS list recent days with the same; "Earlier…" still logs a
 precise past time/dose. Supplements + their intake history **round-trip
 through the portable archive** (`app/export/portable.py` build + import; re-encrypted
 under the target key) carrying the effective `schedule` (an archive without one falls back to

@@ -3780,7 +3780,7 @@ internal fun IntakeHeatmap(
                                 val status = if (lvl < 0) "Dose history unavailable" else "${entries.size} taken · " +
                                     if (outside) "outside active period" else expected
                                 val description = "${fmtDate(iso)} — $status · $personName · ${supplement.name}" +
-                                    entries.joinToString(separator = "", transform = { " · ${regimenInspectionTime(it.taken_at).replaceFirstChar { c -> c.lowercase() }}" })
+                                    entries.joinToString(separator = "", transform = { " · ${intakeHistoryLabel(it)}" })
                                 Box(Modifier.size(13.dp)
                                     .dateGridTarget(focus, iso, minOf(windowStart, today).toString(), today.toString(), "heatmap", 0)
                                     .clip(RoundedCornerShape(3.dp))
@@ -3832,9 +3832,7 @@ internal fun SupplementHistoryDialog(
     val coverage = intakes?.getOrNull()?.coverage
     // Read-safe: the history shows its own read state.
     val list = intakes?.getOrNull()?.rows.orEmpty()
-    val countByDay = list.groupingBy { it.taken_on }.eachCount()
-    val timesByDay = list.groupBy { it.taken_on }
-        .mapValues { (_, v) -> v.sortedBy { it.taken_at ?: "" }.map { doseChipTime(it) } }
+    val entriesByDay = list.groupBy { it.taken_on }
     val todayStr = today.toString()
     // The regimen's active window: don't count days before it started (or after it ended) as
     // missed. Fall back to the earliest logged intake, else today. TWIN: web SupplementsPage
@@ -3904,7 +3902,7 @@ internal fun SupplementHistoryDialog(
                     focusState = historyFocus,
                 )
                 Spacer(Modifier.height(4.dp))
-                // Recent doses with their times (not just dates).
+                // Recent doses with their times and recorded amounts (not just dates).
                 if (list.isEmpty()) {
                     MutedText(if (coverage != null) "No doses recorded in the saved range." else if (intakes?.isSuccess == true && historyRead.refreshError == null) "Nothing logged yet." else "Dose history unknown.")
                 } else {
@@ -3913,11 +3911,7 @@ internal fun SupplementHistoryDialog(
                         .distinct()
                         .take(14)
                         .forEach { day ->
-                            val times = timesByDay[day].orEmpty().filter { it != "logged" }
-                            val n = countByDay[day] ?: 0
-                            val detail = if (times.isNotEmpty()) times.joinToString(", ")
-                            else "$n dose${if (n == 1) "" else "s"}"
-                            MutedText("${fmtDate(day)} · $detail")
+                            MutedText("${fmtDate(day)} · ${intakeHistoryDetail(entriesByDay[day].orEmpty())}")
                         }
                 }
             }
