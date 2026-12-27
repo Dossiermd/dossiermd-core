@@ -1491,8 +1491,16 @@ private fun DataPortabilityCard(
     // A private copy of the picked archive, kept so "Import anyway" can retry the SAME file with
     // force=true once the duplicate-import prompt is confirmed. It goes with the page.
     var pendingImport by remember { mutableStateOf<java.io.File?>(null) }
-    DisposableEffect(Unit) { onDispose { pendingImport?.delete() } }
     var duplicateImportOpen by remember { mutableStateOf(false) }
+    fun dropImport() {
+        duplicateImportOpen = false
+        pendingImport?.delete()
+        pendingImport = null
+    }
+    DisposableEffect(Unit) { onDispose { dropImport() } }
+    // A lock ends an open question about the file, but not an upload under way.
+    val locked = LocalAppLocked.current
+    LaunchedEffect(locked) { if (locked && !busy) dropImport() }
     // An imported person looks like the caller's own self — offers "Is this you?".
     var claimMemberId by remember { mutableStateOf<String?>(null) }
     // "Sync only on Wi-Fi" (Data & background settings). An archive/backup is built on the
@@ -1517,7 +1525,7 @@ private fun DataPortabilityCard(
         val r = runCatching {
             // Off this phone without the words of sealed journals: the server must not see them.
             try {
-                withContext(kotlinx.coroutines.Dispatchers.IO) { archiveForImport(file, userId, importPassphrase) }
+                withContext(kotlinx.coroutines.Dispatchers.IO) { archiveForImport(file, userId, repo.zeroKnowledgeAccount(), importPassphrase) }
             } catch (_: java.io.IOException) {
                 throw IllegalStateException("The archive could not be prepared, so nothing was imported. Free up some space on this phone and try again.")
             }
@@ -1673,7 +1681,7 @@ private fun DataPortabilityCard(
                                 var note: String? = null
                                 // Both on this phone: the server never sees the words of a sealed journal, or the passphrase.
                                 val finish = { download: java.io.File ->
-                                    note = journalWordsNote(addJournalWords(download, action.familyId, userId))
+                                    note = journalWordsNote(addJournalWords(download, action.familyId, userId, repo.zeroKnowledgeAccount()))
                                     action.passphrase?.let { protectArchive(download, it) }
                                     Unit
                                 }
@@ -1800,10 +1808,7 @@ private fun DataPortabilityCard(
                 "again will create a second copy of everything it contains.",
             confirmLabel = "Import anyway",
             destructive = true,
-            onDismiss = {
-                duplicateImportOpen = false
-                pendingImport?.delete()
-            },
+            onDismiss = { dropImport() },
             onConfirm = {
                 duplicateImportOpen = false
                 pendingImport?.let { file -> scope.launch { runImport(file, force = true) } }
@@ -1819,7 +1824,10 @@ private fun DataPortabilityCard(
                 mobileConfirm = null
                 p.run()
             },
-            onDismiss = { mobileConfirm = null },
+            onDismiss = {
+                mobileConfirm = null
+                if (p.verb == "upload") dropImport()
+            },
         )
     }
 

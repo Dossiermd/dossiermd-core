@@ -118,11 +118,9 @@ final class ArchiveJournalTests: XCTestCase {
     }
 
     func testAFileWithNoSuchWordsIsSentAsItIs() async throws {
-        for bytes in [fixture.zip, Data("file".utf8)] {
-            var file = bytes
-            try await archiveForImport(&file, userId: fixture.user_id, passphrase: "")
-            XCTAssertEqual(bytes, file)
-        }
+        var file: Data = fixture.zip
+        try await archiveForImport(&file, userId: fixture.user_id, passphrase: "")
+        XCTAssertEqual(fixture.zip, file)
     }
 
     func testAZipAnotherProgramPackedAgainIsRefusedUnlessThisJournalIsNotSealed() async throws {

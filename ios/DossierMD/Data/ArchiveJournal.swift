@@ -164,7 +164,7 @@ let ARCHIVE_WORDS_STAY = "DossierMD can’t take the words of your journal out o
 
 /// Makes a picked file what an import sends: the plain archive without the words of sealed entries.
 /// The server keeps the sealed text and must not see the words, so a protected archive is opened
-/// here too, and someone whose journal is sealed can't send a ZIP this can't change. An async function of no actor, so the work stays off the main thread.
+/// here too, and someone whose journal is sealed can't send a file this can't change. An async function of no actor, so the work stays off the main thread.
 func archiveForImport(_ archive: inout Data, userId: String, passphrase: String) async throws {
     try openProtectedArchive(&archive, passphrase: passphrase)
     do {
@@ -172,7 +172,7 @@ func archiveForImport(_ archive: inout Data, userId: String, passphrase: String)
             (row["text"] as? String ?? "").isEmpty || (row["encrypted_text"] as? String ?? "").isEmpty ? nil : ""
         }
     } catch is UnsupportedZip {
-        if archive.starts(with: Data("PK".utf8)), ownJournalSealed(userId) { throw RepositoryError(ARCHIVE_WORDS_STAY) }
+        if ownJournalSealed(userId) { throw RepositoryError(ARCHIVE_WORDS_STAY) }
     }
 }
 

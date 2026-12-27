@@ -103,16 +103,14 @@ private fun RandomAccessFile.copy(from: Long, to: Long, out: WritableByteChannel
     while (at < to) at += channel.transferTo(at, to - at, out).also { check(it > 0) }
 }
 
-private fun ownJournalSealed(userId: String) = VaultCustody.isZeroKnowledgeAccount() || VaultCustody.hasJournalKey(userId)
-
 /** Whether [e] is a file this can't change, not a fault to report. The last is a phone without room
  *  for the second copy: the file itself is still whole. */
 private fun unchangeable(e: Exception) =
     e is IllegalStateException || e is com.google.gson.JsonParseException || e is java.io.IOException
 
 /** Puts the person's own journal words in the archive in [file]. Other people's entries stay as they
- *  are. Returns what [journalWordsNote] takes. */
-fun addJournalWords(file: File, familyId: String, userId: String): Int? {
+ *  are. [zeroKnowledge] is `repo.zeroKnowledgeAccount()`. Returns what [journalWordsNote] takes. */
+fun addJournalWords(file: File, familyId: String, userId: String, zeroKnowledge: Boolean): Int? {
     var unopened = 0
     try {
         rewriteJournal(file) { row ->
@@ -127,7 +125,7 @@ fun addJournalWords(file: File, familyId: String, userId: String): Int? {
     } catch (e: Exception) {
         if (!unchangeable(e)) throw e
         // Without sealed words of their own there is nothing missing to tell the person about.
-        return if (ownJournalSealed(userId)) null else 0
+        return if (zeroKnowledge || VaultCustody.hasJournalKey(userId)) null else 0
     }
 }
 
@@ -139,16 +137,15 @@ const val ARCHIVE_WORDS_STAY =
 
 /** Makes [file] what an import sends: the plain archive without the words of sealed entries. The
  *  server keeps the sealed text and must not see the words, so a protected archive is opened here
- *  too, and someone whose journal is sealed can't send a ZIP this can't change. */
-fun archiveForImport(file: File, userId: String, passphrase: String) {
+ *  too, and someone whose journal is sealed can't send a file this can't change. */
+fun archiveForImport(file: File, userId: String, zeroKnowledge: Boolean, passphrase: String) {
     openProtectedArchive(file, passphrase)
     try {
         rewriteJournal(file) { row -> if (row.text("text").isNotEmpty() && row.text("encrypted_text").isNotEmpty()) "" else null }
     } catch (e: Exception) {
         // No room for the changed copy: that file still holds the words.
         if (e is java.io.IOException || !unchangeable(e)) throw e
-        val zip = file.inputStream().use { it.read() == 'P'.code && it.read() == 'K'.code }
-        if (zip && ownJournalSealed(userId)) throw IllegalStateException(ARCHIVE_WORDS_STAY)
+        if (zeroKnowledge || VaultCustody.hasJournalKey(userId)) throw IllegalStateException(ARCHIVE_WORDS_STAY)
     }
 }
 

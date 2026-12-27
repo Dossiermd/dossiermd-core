@@ -76,7 +76,7 @@ class ArchiveJournalTest {
     fun theAuthorsOwnWordsAndNobodyElsesGoInTheDataAndTheViewersCopy() {
         val file = file(zip)
         val before = members(file)
-        assertEquals(fixture["unopened"].asInt, addJournalWords(file, familyId, userId.uppercase()))
+        assertEquals(fixture["unopened"].asInt, addJournalWords(file, familyId, userId.uppercase(), zeroKnowledge = false))
         val after = members(file)
         assertEquals(before.keys.toList(), after.keys.toList())
         val expected = JsonParser.parseString(String(before.getValue(data))).asJsonArray
@@ -94,9 +94,9 @@ class ArchiveJournalTest {
         val before = members(file(zip))
         for (passphrase in listOf("", "correct horse")) {
             val file = file(zip)
-            addJournalWords(file, familyId, userId)
+            addJournalWords(file, familyId, userId, zeroKnowledge = false)
             if (passphrase.isNotEmpty()) protectArchive(file, passphrase)
-            archiveForImport(file, userId, passphrase)
+            archiveForImport(file, userId, false, passphrase)
             val sent = members(file)
             assertEquals(JsonParser.parseString(String(before.getValue(data))), JsonParser.parseString(String(sent.getValue(data))))
             for (name in shards) assertEquals(name, rows(before.getValue(name)), rows(sent.getValue(name)))
@@ -105,9 +105,7 @@ class ArchiveJournalTest {
 
     @Test
     fun aFileWithNoSuchWordsIsSentAsItIs() {
-        for (bytes in listOf(zip, "file".toByteArray())) {
-            assertArrayEquals(bytes, file(bytes).also { archiveForImport(it, userId, "") }.readBytes())
-        }
+        assertArrayEquals(zip, file(zip).also { archiveForImport(it, userId, false, "") }.readBytes())
     }
 
     @Test
@@ -120,24 +118,25 @@ class ArchiveJournalTest {
                 }
             }
         }.toByteArray()
-        val refused = assertThrows(IllegalStateException::class.java) { archiveForImport(file(again), userId, "") }
+        val refused = assertThrows(IllegalStateException::class.java) { archiveForImport(file(again), userId, false, "") }
         assertEquals(ARCHIVE_WORDS_STAY, refused.message)
         VaultCustody.clearAll()
-        assertArrayEquals(again, file(again).also { archiveForImport(it, userId, "") }.readBytes())
+        assertThrows("the key is not open yet", IllegalStateException::class.java) { archiveForImport(file(again), userId, true, "") }
+        assertArrayEquals(again, file(again).also { archiveForImport(it, userId, false, "") }.readBytes())
     }
 
     @Test
     fun withoutTheJournalKeyTheArchiveStaysAsItCame() {
         VaultCustody.clearAll()
         val file = file(zip)
-        assertEquals(3, addJournalWords(file, familyId, userId))
+        assertEquals(3, addJournalWords(file, familyId, userId, zeroKnowledge = false))
         assertArrayEquals(zip, file.readBytes())
     }
 
     @Test
     fun nothingChangesForSomeoneWithNoSealedEntries() {
         val file = file(zip)
-        assertEquals(0, addJournalWords(file, familyId, "99999999-9999-4999-8999-999999999999"))
+        assertEquals(0, addJournalWords(file, familyId, "99999999-9999-4999-8999-999999999999", zeroKnowledge = false))
         assertArrayEquals(zip, file.readBytes())
     }
 
@@ -160,7 +159,7 @@ class ArchiveJournalTest {
         )
         for ((name, bytes) in files) {
             val file = file(bytes)
-            assertNull(name, addJournalWords(file, familyId, userId))
+            assertNull(name, addJournalWords(file, familyId, userId, zeroKnowledge = false))
             assertArrayEquals(name, bytes, file.readBytes())
         }
     }
@@ -168,7 +167,7 @@ class ArchiveJournalTest {
     @Test
     fun someoneWhoseWordsTheServerCanReadIsToldNothingAboutAFileItCannotChange() {
         VaultCustody.clearAll()
-        assertEquals(0, addJournalWords(file("file".toByteArray()), familyId, userId))
+        assertEquals(0, addJournalWords(file("file".toByteArray()), familyId, userId, zeroKnowledge = false))
     }
 
     @Test
@@ -176,7 +175,7 @@ class ArchiveJournalTest {
         val file = file(zip)
         // A folder where the copy would go: it can't be written, as on a full phone.
         File(File("${file.path}.words").apply { mkdir() }, "x").writeText("x")
-        assertNull(addJournalWords(file, familyId, userId))
+        assertNull(addJournalWords(file, familyId, userId, zeroKnowledge = false))
         assertArrayEquals(zip, file.readBytes())
     }
 

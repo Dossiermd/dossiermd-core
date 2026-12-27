@@ -300,7 +300,7 @@ private struct DataPortabilityCard: View {
                 pendingTransfer = nil
                 run(transfer)
             }
-            Button("Cancel", role: .cancel) {}
+            Button("Cancel", role: .cancel) { pendingBytes = nil }
         } message: { transfer in
             Text(mobileDataConfirmMessage(sizeBytes: transfer.sizeBytes, verb: transfer.verb))
         }

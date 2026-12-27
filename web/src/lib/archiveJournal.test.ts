@@ -59,7 +59,8 @@ describe("addJournalWords", () => {
   });
 
   it("sends a file with no such words as it is", async () => {
-    for (const file of [blob(zip), blob(Buffer.from("file"))]) expect(await archiveForImport(file, fixture.user_id, "")).toBe(file);
+    const file = blob(zip);
+    expect(await archiveForImport(file, fixture.user_id, "")).toBe(file);
   });
 
   it("refuses a ZIP another program packed again, unless this person's journal is not sealed", async () => {

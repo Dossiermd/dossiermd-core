@@ -174,14 +174,14 @@ export const ARCHIVE_WORDS_STAY =
 
 /** What an import sends: the plain archive without the words of sealed entries. The server keeps the
  *  sealed text and must not see the words, so a protected archive is opened here too, and someone
- *  whose journal is sealed can't send a ZIP this can't change. */
+ *  whose journal is sealed can't send a file this can't change. */
 export async function archiveForImport(file: Blob, userId: string, passphrase: string): Promise<Blob> {
   const zip = await openProtectedArchive(file, passphrase);
   try {
     return await rewriteJournal(zip, async (row) => (row.text && row.encrypted_text ? "" : null));
   } catch (error) {
     unchangeable(error);
-    if ((await zip.slice(0, 2).text()) === "PK" && (await mustSealOwnJournal(userId))) throw new ArchiveRefused(ARCHIVE_WORDS_STAY);
+    if (await mustSealOwnJournal(userId)) throw new ArchiveRefused(ARCHIVE_WORDS_STAY);
     return zip;
   }
 }
