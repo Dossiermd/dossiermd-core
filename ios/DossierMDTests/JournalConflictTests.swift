@@ -107,6 +107,9 @@ import XCTest
     private func type(_ text: String, _ host: Host) async throws {
         try await host.waitFor { self.editor(host)?.isEditable == true }
         let field = try XCTUnwrap(editor(host))
+        // An empty input view keeps the system keyboard away: on a shared CI simulator it can hang for
+        // longer than a save may take, and the words are then queued instead of sent.
+        field.inputView = UIView()
         XCTAssertTrue(field.becomeFirstResponder())
         UIPasteboard.general.string = text
         field.selectAll(nil)
