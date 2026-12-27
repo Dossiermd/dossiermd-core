@@ -22,7 +22,7 @@ final class WidgetLockPolicyTests: XCTestCase {
             XCTAssertEqual(widgetMode(lockArmed: true, hasSession: true, onKeyguard: true, lockScreenDetail: true,
                                       lockDeadline: deadline, clock: clock), .LOCKED)
             XCTAssertEqual(widgetMode(lockArmed: true, hasSession: true, onKeyguard: false, lockScreenDetail: true,
-                                      lockDeadline: deadline, clock: clock), .FULL)
+                                      lockDeadline: deadline, clock: clock, pinLock: false), .FULL)
             XCTAssertFalse(canWriteFromWidget(lockArmed: true, hasSession: true, lockDeadline: deadline, clock: clock))
         }
         XCTAssertTrue(appLockDeadline(LockClock(wallMs: 1_000_000, monotonicMs: 10_000, bootId: nil), timeoutMinutes: 1).isDue(inside))

@@ -21,6 +21,7 @@ final class WidgetSnapshotStoreTests: XCTestCase {
         var late = WidgetSnapshotStore.read()
         late.familyId = "fixture-family"
         late.lockArmed = false
+        late.lockIsPin = false
         late.hasSession = true
         late.lockDueAtMs = 9_000_000
         WidgetSnapshotStore.write(late)
@@ -28,6 +29,7 @@ final class WidgetSnapshotStoreTests: XCTestCase {
         let stored = WidgetSnapshotStore.read()
         XCTAssertEqual(stored.familyId, "fixture-family")
         XCTAssertEqual(stored.lockArmed, true)
+        XCTAssertEqual(stored.lockIsPin, true)
         XCTAssertEqual(stored.hasSession, false)
         XCTAssertEqual(stored.lockDueAtMs, 1_060_000)
         XCTAssertEqual(stored.mode(at: 1_000_000, onLockScreen: true), .LOCKED)

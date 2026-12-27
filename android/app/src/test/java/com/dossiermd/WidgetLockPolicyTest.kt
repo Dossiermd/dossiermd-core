@@ -30,7 +30,7 @@ class WidgetLockPolicyTest {
         )) {
             assertTrue(deadline.isDue(clock))
             assertEquals(WidgetMode.LOCKED, widgetMode(true, true, true, true, lockDeadline = deadline, clock = clock))
-            assertEquals(WidgetMode.FULL, widgetMode(true, true, false, true, lockDeadline = deadline, clock = clock))
+            assertEquals(WidgetMode.FULL, widgetMode(true, true, false, true, lockDeadline = deadline, clock = clock, pinLock = false))
             assertFalse(canWriteFromWidget(true, true, lockDeadline = deadline, clock = clock))
         }
         assertTrue(appLockDeadline(background.copy(bootId = null), 1).isDue(inside))

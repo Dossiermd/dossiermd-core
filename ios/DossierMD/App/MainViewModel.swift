@@ -1865,7 +1865,7 @@ final class MainViewModel: ObservableObject {
         let lease = foreground && appLockEnabled && usable
             ? appLockDeadline(.now(), timeoutMinutes: lockTimeoutMinutes) : nil
         WidgetRefresh.setLockState(lockArmed: appLockEnabled, hasSession: usable,
-                                   lockDeadline: deadline, foregroundLease: lease)
+                                   lockDeadline: deadline, foregroundLease: lease, pinLock: pinLockEnabled)
     }
 
     // --- Data & background settings (see Data/BackgroundPolicy.swift) ---

@@ -299,7 +299,9 @@ private struct BiometricLockSettings: View {
         )
         MutedText(
             "While the app lock is on and DossierMD is locked, Lock Screen widgets show nothing. " +
-            "Home Screen widgets keep showing their last values."
+            "Home Screen widgets then keep their last values with a biometric lock and show nothing with a PIN lock. " +
+            "Today View counts as the Home Screen, and iOS can open it on a locked phone: " +
+            "to stop that, turn off Today View and Search under Allow Access When Locked in the phone's settings."
         )
 
         // Biometric lock — hidden while the PIN lock is on (the two are mutually exclusive).

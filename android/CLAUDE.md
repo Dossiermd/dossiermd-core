@@ -224,19 +224,20 @@ the snapshot schema, and the ONE function that decides how much may be shown. Wi
 is device-only and unverifiable in CI, so anything that could leak lives here instead.
 
 **Three disclosure levels, decided by `widgetMode(...)`:**
-- **LOCKED** — the widget is on the **lock screen** and the app lock is shut (`appLockShut`): an app
+- **LOCKED** — the widget is on the **lock screen**, or the lock is the **PIN lock**, and the app lock is shut (`appLockShut`): an app
   lock (biometric or PIN) is armed and no session exists, or the persisted
   wall/elapsed-realtime deadline has arrived, the wall clock moved before the saved background
   instant, elapsed time moved before its recorded background reading, the record is incomplete,
   or BOOT_COUNT changed/cannot be read, even with live tokens. Shows nothing.
   `TokenStore.widgetLockDeadline` persists this policy across process restarts.
-  The lock-screen opt-in below must never defeat it. On the **home screen** a shut app lock hides
-  nothing: the last values stay, and the log buttons open the app instead of writing
+  The lock-screen opt-in below must never defeat it. On the **home screen** a shut
+  biometric lock hides nothing (a PIN lock does, because values that go blank at the duress PIN would
+  give the decoy away): the last values stay, and the log buttons open the app instead of writing
   (`canWriteFromWidget` still refuses). An unknown host counts as the lock screen.
 - **REDACTED** — the system placed the widget on the **lock screen** and the user has turned
   lock-screen detail OFF. Counts and scores only ("3 reminders due"), never a medication name,
   event title or reading.
-- **FULL** — normal home-screen rendering, app lock shut or not.
+- **FULL** — normal home-screen rendering, also while a biometric app lock is shut.
 
 **Why the lock screen matters:** Android 16 offers home-screen widgets in its lock-screen panel and
 that is **opt-OUT** (`widgetCategory="not_keyguard"`), so a medical app must ask at render time —

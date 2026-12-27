@@ -156,11 +156,11 @@ class WidgetLiveContentTest {
 
         val unlocked = latest.get()
         runBlocking {
-            tokens.enablePinLock("sealed", "duress")
+            tokens.enableBiometric("sealed")
             tokens.setLockDueAtMs(System.currentTimeMillis())
             updateAllWidgets(context)
         }
-        // The home screen keeps the last figures while the app lock is shut. Its button then opens
+        // The home screen keeps the last figures while a biometric lock is shut. Its button then opens
         // the app, which asks for the unlock, instead of logging.
         val redrawn = System.nanoTime() + 15_000_000_000L
         while (latest.get() === unlocked && System.nanoTime() < redrawn) { ShadowLooper.idleMainLooper(); Thread.sleep(25) }
@@ -171,5 +171,14 @@ class WidgetLiveContentTest {
         while (button != null && !button.hasOnClickListeners()) button = button.parent as? View
         requireNotNull(button) { "no +200 ml button" }.performClick()
         assertNotNull("the button must open the app", shadowOf(appContext).nextStartedActivity)
+
+        // A PIN lock hides them: going blank only at the duress PIN would give the decoy away.
+        runBlocking {
+            tokens.enablePinLock("sealed", "duress")
+            tokens.setLockDueAtMs(System.currentTimeMillis())
+            updateAllWidgets(context)
+        }
+        awaitShown("Unlock DossierMD")
+        assertFalse(shown(), "|900|" in shown())
     }
 }
