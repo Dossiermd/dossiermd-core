@@ -1032,7 +1032,12 @@ private struct MetricInsights: View {
     var body: some View {
         let tiles = metricInsightTiles(metric, series, stats, unit, low, high, sparse, ageYears, minor)
         if !tiles.isEmpty {
-            StatTiles(tiles: tiles)
+            StatTiles(
+                tiles: tiles,
+                // "182/110 mmHg" needs the room its key figures get.
+                minTileWidth: metric == "blood_pressure" ? 160 : 104,
+                valueLineLimit: metric == "blood_pressure" ? 2 : 1
+            )
         }
         // A known child's BMI: the Growth note stands where the adult category would be.
         if metric == "bmi", let latest = stats.latest, bmiCategory(latest, ageYears) == nil {

@@ -1005,7 +1005,8 @@ private fun MetricInsights(
     onOpenGrowth: (() -> Unit)?,
 ) {
     val tiles = metricInsightTiles(metric, series, stats, unit, low, high, sparse, ageYears, minor)
-    if (tiles.isNotEmpty()) StatTiles(tiles)
+    // At 2× text "182/110 mmHg" can need a second line.
+    if (tiles.isNotEmpty()) StatTiles(tiles, valueMaxLines = if (metric == "blood_pressure") 2 else 1)
     // A known child's BMI: the Growth note stands where the adult category would be.
     if (metric == "bmi" && stats.latest?.let { bmiCategory(it, ageYears) == null } == true) {
         BmiChildNote(onOpenGrowth)
