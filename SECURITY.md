@@ -239,7 +239,10 @@ eliminating standing per-family decryption keys from both PostgreSQL and the KMS
   the server says a journal is shared: it needs the author's own confirmation, kept on the device
   and dropped when the journal is private again or the session ends. A device that confirmed once and
   has not yet seen that another device made the journal private can still be told by a compromised
-  server that it is shared. Making the journal private closes it at once, and the author's device then seals the
+  server that it is shared. A login has one journal key for all its families, and a sealed text does not
+  say which family it belongs to. So a compromised server could also give a device that shares the
+  journal of one family the author's sealed texts from another, and the device would send their
+  words. Making the journal private closes it at once, and the author's device then seals the
   words again, when it has the key; that can't take back what was read or backed up.
 - **Honest compromise boundaries:**
   - *Database / S3 / backup theft:* A dump holds no conventional password hash and no

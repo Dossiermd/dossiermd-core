@@ -550,6 +550,9 @@ item says what does not work or is simplified and, where there is one, the worka
   on a device where the author agreed to it. A voice note, or an entry written on another device or
   offline, reaches the family when the author next opens the journal on such a device. Until then the
   family sees its mood and tags. The author is asked again after signing out.
+- Someone who keeps journals in two families has one journal key for both. If they share one of them
+  and the server is compromised, it could trick their app into sending words from the other. A server
+  that works as it should never does this.
 - Making a journal private again closes it to the family at once, but the words are locked with the
   author's own key only when their app finishes, on a device that has the key. A backup made while
   the journal was shared keeps the words, and the family recovery phrase opens it.
