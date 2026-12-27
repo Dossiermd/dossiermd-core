@@ -1,6 +1,9 @@
 """Authenticated admission must complete before locks, KDF and mutation."""
 
+import functools
+import ipaddress
 import json
+import uuid
 from unittest.mock import AsyncMock
 from uuid import UUID
 
@@ -652,10 +655,15 @@ async def test_real_redis_mutation_enforcement(
 ):
     for target in MUTATION_OPERATIONS:
         await _exercise_mutation_operation(pg_client, monkeypatch, target, redis=real_auth_redis)
-    await _exercise_leave_copy(pg_client, monkeypatch, real_auth_redis, mail=mail)
-    await _exercise_leave_copy(pg_client, monkeypatch, real_auth_redis, take_copy=False, mail=mail)
-    await _exercise_closure_survivors(pg_client, monkeypatch, real_auth_redis, mail=mail)
-    await _exercise_family_erase_survivors(pg_client, monkeypatch, real_auth_redis, mail=mail)
+    for exercise in (
+        _exercise_leave_copy,
+        functools.partial(_exercise_leave_copy, take_copy=False),
+        _exercise_closure_survivors,
+        _exercise_family_erase_survivors,
+    ):
+        # Each story from its own network: together they sign up more people than one may an hour.
+        pg_client._transport.client = (str(ipaddress.IPv6Address(uuid.uuid4().int)), 12345)
+        await exercise(pg_client, monkeypatch, real_auth_redis, mail=mail)
 
 
 async def test_passkey_enrollment_payload_is_bounded_before_verification(client, monkeypatch):

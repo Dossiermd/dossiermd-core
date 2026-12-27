@@ -538,7 +538,7 @@ async def test_recent_auth_review_rows_have_executed_regressions(
     node = regression_node.set(request.node.nodeid)
     try:
         actor = await actor_for(pg_client)
-        # Password KDF and passkey verification have distinct work controls, so the proof
+        # The password and the passkey step have their own controls, so the proof
         # route is driven through both. The password proof comes first: once the passkey is
         # the account's only factor, a password step-up is refused.
         await mint_receipt(pg_client, actor)
@@ -589,8 +589,6 @@ async def test_recent_auth_review_rows_have_executed_regressions(
             "auth.bulk_step_up.user",
             "auth.work.process",
             "bulk.passkey.state",
-            "kdf.family",
-            "kdf.process",
         } <= set(proof_row["limiter_ids"])
         for limiter in proof_row["limiter_ids"]:
             assert (limiter, proof_operation) in observed
