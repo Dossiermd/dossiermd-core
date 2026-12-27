@@ -741,8 +741,8 @@ async def _graduation_pub(
     """The key of the person's pending graduation link. Without this copy, entries stored after
     the link was made would block the handover until someone with the family's keys reads them.
 
-    A key that fails its MAC (not made by this server for this family) is not used, and the entry is still
-    stored: the handover then waits, as it does for any entry the link can't open."""
+    A key that fails its MAC (not made by this server for this family) is not used, and
+    the entry is still stored: the handover then waits, as for any entry the link can't open."""
     with session.no_autoflush:
         stored = await session.scalar(
             select(Invitation.graduation_key).where(
