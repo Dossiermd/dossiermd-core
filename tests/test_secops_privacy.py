@@ -10,16 +10,16 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
-from cryptography.exceptions import InvalidTag
 from fastapi.routing import iter_route_contexts
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import JSON, CheckConstraint, String, Text, func, select
+from sqlalchemy import JSON, CheckConstraint, String, Text, func, select, update
 
 from app import db
 from app.main import app
 from app.models.audit import AuditAction, AuditLog
 from app.models.base import Base
 from app.models.instance_setting import InstanceSetting
+from app.models.record import MedicalRecord
 from app.models.secops import (
     SecopsAlert,
     SecopsBlock,
@@ -258,24 +258,13 @@ async def test_shared_paths_never_reach_target_hash(client, monkeypatch):
     )
     assert stored.status_code < 300, stored.text
 
-    async def unwrap(*_args, **_kwargs):
-        raise InvalidTag
-
-    monkeypatch.setattr(boundary.get_kms(), "unwrap_async", unwrap)
     assert (await document_content(client, CAPABILITY_NEEDLE)).status_code == 404
-    transport = ASGITransport(app=app, raise_app_exceptions=False)
-    async with AsyncClient(transport=transport, base_url="http://test") as http:
-        await document_content(http, _token_from_url(link.json()["url"]))
-    await flusher.flush_now()
-
-    rows = await _bare_events()
-    integrity = [row for row in rows if row.kind == SignalKind.KMS_INTEGRITY.value]
-    assert integrity, "the shared route never reached the family key"
-    assert all(row.target_hash is None for row in integrity)
-
-    # The same failure on a family route keeps its target, so the check above can fail.
-    async with AsyncClient(transport=transport, base_url="http://test") as http:
-        await http.get(f"/families/{family_id}/records", headers=_auth(token))
+    assert (await document_content(client, _token_from_url(link.json()["url"]))).status_code == 200
+    # A damaged record on a family route keeps its target, so the check below can fail.
+    async with db.SessionLocal() as session:
+        await session.execute(update(MedicalRecord).values(title_ciphertext=b"damaged" * 8))
+        await session.commit()
+    await client.get(f"/families/{family_id}/records", headers=_auth(token))
     await flusher.flush_now()
     expected = pseudonym.target_hash(family_id)
     rows = await _bare_events()

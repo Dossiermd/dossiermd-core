@@ -63,7 +63,7 @@ from tests.session_cases import request_id
 from tests.test_auth_session_end import PASSWORD, _refusal_code, _register
 from tests.test_auth_step_up import MemoryRedis
 from tests.test_passkeys import _authentication_setup
-from tests.test_reset_enforcement import UNAVAILABLE, _request_reset, _reset
+from tests.test_reset_enforcement import UNAVAILABLE, _release, _request_reset, _reset
 from tests.test_session_enforcement_http import (
     NEW_PASSWORD,
     _login,
@@ -129,7 +129,8 @@ async def test_password_stops_working_and_mailbox_reset_restores_it(
 
     assert (await _login(client, email, DEVICE)).status_code == 401
     token = await _request_reset(client, mail, email)
-    assert (await _reset(client, token)).status_code == 204
+    assert (await _reset(client, token)).status_code == 202
+    assert await _release() == 1
     assert (await _login(client, email, DEVICE)).status_code == 401
     assert (await _login(client, email, DEVICE, NEW_PASSWORD)).status_code == 200
 

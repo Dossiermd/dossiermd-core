@@ -57,7 +57,6 @@ ADVANCED_TIER_KINDS = frozenset(
 AUDIT_PREFIX = "audit."
 # Pg tests this feature added to files it does not own.
 PG_TESTS_OUTSIDE_THE_SECOPS_FILES = (
-    "tests/test_canary_unit.py",
     *(_HOSTED.PG_TESTS_OUTSIDE_THE_SECOPS_FILES if _HOSTED else ()),
 )
 # `emit` adds this row itself beside the signal that came from a Tor exit.

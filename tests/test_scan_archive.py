@@ -534,6 +534,10 @@ async def test_move_out_stores_moved_files_pending(client, monkeypatch, *, mail)
     )
     assert resp.status_code == 200, resp.text
     new_family = resp.json()["new_family_id"]
+    # The person's device now holds the new family's key.
+    assert (
+        await client.get(f"/families/{new_family}/documents", headers=_auth(teen))
+    ).status_code == 200
 
     async with _appdb.SessionLocal() as s:
         moved = (
@@ -542,6 +546,7 @@ async def test_move_out_stores_moved_files_pending(client, monkeypatch, *, mail)
         person = (
             await s.scalars(select(FamilyMember).where(FamilyMember.family_id == UUID(new_family)))
         ).one()
+        await hydrate_document_names(s, UUID(new_family), moved)
     # The removed file's record moves as metadata only (no bytes, still blocked,
     # never scanned); the files with bytes are stored pending and scanned in the new home.
     with_bytes = [d for d in moved if d.file_available]
@@ -567,7 +572,7 @@ async def test_move_out_stores_moved_files_pending(client, monkeypatch, *, mail)
 async def test_import_clinical_originals_are_preserved_and_source_verdict_ignored(
     client, monkeypatch, extension, mime
 ):
-    from tests.file_safety_helpers import CORPUS, portable_file
+    from tests.file_safety_helpers import CORPUS, portable_file, read_stored_file
 
     _, target, _ = await _ctx(client, "clinical-import@example.com")
     monkeypatch.setattr(get_settings(), "clamav_host", "synthetic-clamd")
@@ -582,30 +587,14 @@ async def test_import_clinical_originals_are_preserved_and_source_verdict_ignore
             actor_user_id=await family_owner(UUID(target)),
         )
         await session.commit()
-    from app.security.boundary import open_family_cipher
-    from app.services.blob_codec import decompress_blob
-    from app.services.documents import load_document_blob
-
     async with _appdb.SessionLocal() as session:
         doc = (
             await session.scalars(select(Document).where(Document.family_id == UUID(target)))
         ).one()
         assert doc.content_type == mime
         assert doc.scan_status is ScanStatus.pending
-        # Ciphertext preservation is an internal backup invariant; pending files cannot
-        # use the public serving adapter to verify their bytes.
-        blob = await load_document_blob(session, doc)
-        async with open_family_cipher(
-            session,
-            doc.family_id,
-            Principal.worker("fixture"),
-            reason="download document",
-            for_write=False,
-        ) as cipher:
-            assert (
-                decompress_blob(cipher.decrypt(blob, context=doc.aad_context("content_ciphertext")))
-                == raw
-            )
+        doc.scan_status = ScanStatus.not_scanned  # a pending file's bytes are never served
+        assert await read_stored_file(session, doc, Principal.worker("fixture")) == raw
 
 
 async def test_import_photo_does_not_trust_source_mime_or_clean_verdict(client):
@@ -782,6 +771,7 @@ async def test_metadata_only_linked_files_survive_archive_import(client, source_
         )
         control = await session.get(Document, ids["available"])
         study_slice = await session.get(Document, ids["slice"])
+        await hydrate_document_names(session, missing.family_id, [missing])
     assert (missing.file_available, missing.scan_status) == (False, ScanStatus(source_status))
     assert (missing.display_name, missing.size_bytes) == (
         "Imported study",
@@ -863,12 +853,11 @@ async def test_unavailable_original_export_and_moveout_remain_metadata_only(
     third = await backup_ctx(client, f"p07-third-{uuid.uuid4().hex[:8]}@example.com")
     await _import(blob, third[1])
     async with _appdb.SessionLocal() as session:
-        again = {
-            d.filename: d
-            for d in await session.scalars(
-                select(Document).where(Document.family_id == UUID(third[1]))
-            )
-        }
+        copies = list(
+            await session.scalars(select(Document).where(Document.family_id == UUID(third[1])))
+        )
+        await hydrate_document_names(session, UUID(third[1]), copies)
+        again = {d.filename: d for d in copies}
     assert (again["unavailable.pdf"].file_available, again["unavailable.pdf"].scan_status) == (
         False,
         ScanStatus.pending,
