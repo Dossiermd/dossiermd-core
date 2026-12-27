@@ -19,6 +19,7 @@ from app.models.outward import BLOB_DELETED, OutwardBlob, OutwardSource
 from app.models.report import ProfileShareLink
 from app.models.schedule import Notification
 from app.security import outward_seal as seal
+from app.services.private_egress import EgressPurpose, SourceRef, sources_eligible
 from tests.outward_helpers import Device, device_member, open_handle, sealed_report
 from tests.report_review_cases import enforced_mode  # noqa: F401
 from tests.test_share_links import DOC
@@ -494,6 +495,19 @@ async def test_one_blocked_file_does_not_stop_the_rest_of_a_study_link(client):
     left, later = await share()
     assert left == files[1:]
     assert await opened(later, 2) == [200, 200, 200]
+
+    # A study named on its own still needs every file to be safe.
+    whole = SourceRef("document_collections", uuid.UUID(study["id"]), uuid.UUID(mid))
+    one = SourceRef("documents", uuid.UUID(files[1]), uuid.UUID(mid))
+    async with db.SessionLocal() as session:
+        for sources, safe in (((whole,), False), ((whole, one), True)):
+            assert safe is await sources_eligible(
+                session,
+                family_id=uuid.UUID(str(dev.fid)),
+                sources=sources,
+                member_ids=frozenset({uuid.UUID(mid)}),
+                purpose=EgressPurpose.PUBLIC_SHARE,
+            )
 
     # Privacy still covers the study as a whole.
     async with db.SessionLocal() as session:
