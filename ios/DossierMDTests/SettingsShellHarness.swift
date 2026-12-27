@@ -241,6 +241,11 @@ struct LiveSettingsShell: View {
             throw NSError(domain: "SettingsShellHarness", code: 2)
         }
         await Task.yield()
+        // The menu's sheet starts to open a little later. Until then the page underneath is still
+        // read, and the next step could press a control of the same name there.
+        if label == "Menu" {
+            try await waitUntil { self.window.rootViewController?.presentedViewController?.isBeingDismissed == false }
+        }
     }
     /// Retain a real SwiftUI accessibility action across a route/lifetime transition.
     func retainedAction(_ label: String) async throws -> () -> Bool {
