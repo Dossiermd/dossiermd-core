@@ -169,7 +169,7 @@ class WidgetLiveContentTest {
         assertNull(shadowOf(appContext).nextStartedActivity)
         var button: View? = find(latest.get()!!.apply(appContext, FrameLayout(appContext)), "+200 ml")
         while (button != null && !button.hasOnClickListeners()) button = button.parent as? View
-        requireNotNull(button) { "no +200 ml button" }.performClick()
+        requireNotNull(button) { "no +200 ml button" }.callOnClick()
         assertNotNull("the button must open the app", shadowOf(appContext).nextStartedActivity)
     }
 
