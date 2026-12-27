@@ -239,6 +239,8 @@ struct ScheduleDose: Hashable {
     /// with a date. A missing dose between could be given today at the earliest, then adds its own
     /// wait. Nil with no dated dose to count from.
     let spacedOn: LocalDate?
+    /// An earlier dose is dated in the future, so nothing says yet when this one falls due.
+    let afterBooked: Bool
 }
 
 private let OVERDUE_GRACE_MONTHS = 1
@@ -300,11 +302,12 @@ func scheduleStatus(_ records: [ImmunizationOut], _ birthDate: String?, _ today:
         if let born, let lastStartDays = vaccine.lastStartDays { startClosed = today > born.plusDays(lastStartDays) }
         var lastOpenDay: LocalDate?
         if let born, let maxMonths = vaccine.maxMonths { lastOpenDay = born.plusMonths(maxMonths).plusDays(vaccine.openOnMaxDay ? 0 : -1) }
-        // The latest day an earlier dose was given. A date still to come can't be counted from.
+        // The latest day an earlier dose was given.
         var lastGivenOn: LocalDate?
         // `lastGivenOn`, or for a missing dose the first day it could be given.
         var previousOn: LocalDate?
         var previousGiven = false
+        var afterBooked = false
         for dose in vaccine.doses {
             // A repeating vaccine is as current as its latest dose, whatever number that carries.
             var rec = vaccine.recurring ? given.last : byNumber[dose.dose]
@@ -332,6 +335,8 @@ func scheduleStatus(_ records: [ImmunizationOut], _ birthDate: String?, _ today:
                 status = .UPCOMING
             } else if ageMonths! >= ADULT_AGE_MONTHS {
                 status = .NO_RECORD
+            } else if afterBooked {
+                status = .UPCOMING
             } else if endsTooLate {
                 status = .NOT_APPLICABLE
             } else if waiting {
@@ -344,15 +349,18 @@ func scheduleStatus(_ records: [ImmunizationOut], _ birthDate: String?, _ today:
                 status = .OVERDUE
             }
             out.append(ScheduleDose(
-                vaccine: vaccine, dose: dose, status: status, givenOn: rec?.given_on, spacedOn: spacedOn
+                vaccine: vaccine, dose: dose, status: status, givenOn: rec?.given_on, spacedOn: spacedOn,
+                afterBooked: afterBooked
             ))
-            if let givenOn = rec?.given_on.flatMap(LocalDate.parse), givenOn <= tomorrow {
+            let givenOn = rec?.given_on.flatMap(LocalDate.parse)
+            if let givenOn, givenOn <= tomorrow {
                 lastGivenOn = max(givenOn, lastGivenOn ?? givenOn)
                 previousOn = lastGivenOn
             } else {
                 previousOn = rec == nil ? spacedOn.map { max($0, today) } : spacedOn
             }
             previousGiven = rec != nil
+            if let givenOn { afterBooked = givenOn > tomorrow }
         }
     }
     return out
@@ -403,7 +411,7 @@ func doseStatusLabel(_ s: ScheduleDose) -> String {
 /// an adult's "No record" is not a missed dose, so it never gets a date. Nil too for a repeating
 /// vaccine, and for a "+" dose with no dated dose before it. TWIN: web/Android `doseDueOn`.
 func doseDueOn(_ s: ScheduleDose, _ birthDate: String?) -> String? {
-    guard [.UPCOMING, .DUE, .OVERDUE].contains(s.status), !s.vaccine.recurring,
+    guard [.UPCOMING, .DUE, .OVERDUE].contains(s.status), !s.vaccine.recurring, !s.afterBooked,
           let birthDate, let born = LocalDate.parse(birthDate) else { return nil }
     if countsFromDoseBefore(s.dose) { return s.spacedOn?.description }
     let day = born.plusMonths(s.dose.months)

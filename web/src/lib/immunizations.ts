@@ -282,6 +282,8 @@ export interface ScheduleDose {
    *  a date. A missing dose between could be given today at the earliest, then adds its own wait.
    *  Null with no dated dose to count from. */
   spacedOn: string | null;
+  /** An earlier dose is dated in the future, so nothing says yet when this one falls due. */
+  afterBooked: boolean;
 }
 
 const OVERDUE_GRACE_MONTHS = 1;
@@ -356,11 +358,12 @@ export function scheduleStatus(
       birthDate && vaccine.maxMonths != null
         ? addToIso(birthDate, vaccine.maxMonths, vaccine.openOnMaxDay ? 0 : -1)
         : null;
-    /** The latest day an earlier dose was given. A date still to come can't be counted from. */
+    /** The latest day an earlier dose was given. */
     let lastGivenOn: string | null = null;
     /** `lastGivenOn`, or for a missing dose the first day it could be given. */
     let previousOn: string | null = null;
     let previousGiven = false;
+    let afterBooked = false;
     vaccine.doses.forEach((dose) => {
       // A repeating vaccine is as current as its latest dose, whatever number that carries.
       let rec = vaccine.recurring ? given[given.length - 1] : byNumber.get(dose.dose);
@@ -376,6 +379,7 @@ export function scheduleStatus(
         status = "not_applicable";
       else if (byAge && ageMonths < dose.months) status = "upcoming";
       else if (ageMonths >= ADULT_AGE_MONTHS) status = "no_record";
+      else if (afterBooked) status = "upcoming";
       // Closed too when the wait would only end after the routine window has.
       else if (lastOpenDay && spacedOn && spacedOn > lastOpenDay) status = "not_applicable";
       else if (spacedOn && todayIso < spacedOn) status = "upcoming";
@@ -386,12 +390,13 @@ export function scheduleStatus(
       )
         status = "due";
       else status = "overdue";
-      out.push({ vaccine, dose, status, givenOn: rec?.given_on ?? null, spacedOn });
+      out.push({ vaccine, dose, status, givenOn: rec?.given_on ?? null, spacedOn, afterBooked });
       if (rec?.given_on && rec.given_on <= tomorrow) {
         lastGivenOn = later(rec.given_on, lastGivenOn ?? "");
         previousOn = lastGivenOn;
       } else previousOn = spacedOn && !rec ? later(spacedOn, todayIso) : spacedOn;
       previousGiven = !!rec;
+      if (rec?.given_on) afterBooked = rec.given_on > tomorrow;
     });
   }
   return out;
@@ -445,10 +450,12 @@ export function doseStatusLabel(s: ScheduleDose): string {
  * shorter month, or the day its interval after the dose before allows (`spacedOn`) when that is
  * later. A "+" dose goes by the interval alone. Null unless the dose is upcoming, due or overdue:
  * an adult's "No record" is not a missed dose, so it never gets a date. Null too for a repeating
- * vaccine, and for a "+" dose with no dated dose before it. TWIN: Android/iOS.
+ * vaccine, for a "+" dose with no dated dose before it, and
+ * after a dose dated in the future. TWIN: Android/iOS.
  */
 export function doseDueOn(s: ScheduleDose, birthDate: string | null | undefined): string | null {
-  if (!birthDate || !["upcoming", "due", "overdue"].includes(s.status) || s.vaccine.recurring) return null;
+  if (!birthDate || !["upcoming", "due", "overdue"].includes(s.status)) return null;
+  if (s.vaccine.recurring || s.afterBooked) return null;
   if (countsFromDoseBefore(s.dose)) return s.spacedOn;
   const day = addToIso(birthDate, s.dose.months);
   return s.spacedOn && s.spacedOn > day ? s.spacedOn : day;

@@ -275,6 +275,8 @@ data class ScheduleDose(
      *  with a date. A missing dose between could be given today at the earliest, then adds its own
      *  wait. Null with no dated dose to count from. */
     val spacedOn: java.time.LocalDate?,
+    /** An earlier dose is dated in the future, so nothing says yet when this one falls due. */
+    val afterBooked: Boolean = false,
 )
 
 private const val OVERDUE_GRACE_MONTHS = 1
@@ -335,11 +337,12 @@ fun scheduleStatus(records: List<ImmunizationOut>, birthDate: String?, today: ja
         val startClosed = born != null && vaccine.lastStartDays != null &&
             today.isAfter(born.plusDays(vaccine.lastStartDays.toLong()))
         val lastOpenDay = vaccine.maxMonths?.let { born?.plusMonths(it.toLong())?.minusDays(if (vaccine.openOnMaxDay) 0 else 1) }
-        // The latest day an earlier dose was given. A date still to come can't be counted from.
+        // The latest day an earlier dose was given.
         var lastGivenOn: java.time.LocalDate? = null
         // `lastGivenOn`, or for a missing dose the first day it could be given.
         var previousOn: java.time.LocalDate? = null
         var previousGiven = false
+        var afterBooked = false
         for (dose in vaccine.doses) {
             // A repeating vaccine is as current as its latest dose, whatever number that carries.
             val rec = (if (vaccine.recurring) given.lastOrNull() else byNumber[dose.dose])
@@ -356,6 +359,7 @@ fun scheduleStatus(records: List<ImmunizationOut>, birthDate: String?, today: ja
                     (startClosed && (dose.dose == 1 || given.isEmpty())) -> DoseStatus.NOT_APPLICABLE
                 byAge && ageMonths < dose.months -> DoseStatus.UPCOMING
                 ageMonths >= ADULT_AGE_MONTHS -> DoseStatus.NO_RECORD
+                afterBooked -> DoseStatus.UPCOMING
                 // Closed too when the wait would only end after the routine window has.
                 lastOpenDay != null && spacedOn != null && spacedOn > lastOpenDay -> DoseStatus.NOT_APPLICABLE
                 spacedOn != null && today < spacedOn -> DoseStatus.UPCOMING
@@ -364,7 +368,7 @@ fun scheduleStatus(records: List<ImmunizationOut>, birthDate: String?, today: ja
                     (spacedOn != null && today.isBefore(spacedOn.plusMonths(OVERDUE_GRACE_MONTHS.toLong()))) -> DoseStatus.DUE
                 else -> DoseStatus.OVERDUE
             }
-            out.add(ScheduleDose(vaccine, dose, status, rec?.given_on, spacedOn))
+            out.add(ScheduleDose(vaccine, dose, status, rec?.given_on, spacedOn, afterBooked))
             val givenOn = rec?.given_on?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
             if (givenOn != null && givenOn <= tomorrow) {
                 lastGivenOn = maxOf(givenOn, lastGivenOn ?: givenOn)
@@ -373,6 +377,7 @@ fun scheduleStatus(records: List<ImmunizationOut>, birthDate: String?, today: ja
                 previousOn = if (rec == null) spacedOn?.let { maxOf(it, today) } else spacedOn
             }
             previousGiven = rec != null
+            if (givenOn != null) afterBooked = givenOn > tomorrow
         }
     }
     return out
@@ -422,7 +427,7 @@ fun doseStatusLabel(s: ScheduleDose): String {
  *  an adult's "No record" is not a missed dose, so it never gets a date. Null too for a repeating
  *  vaccine, and for a "+" dose with no dated dose before it. TWIN: web/iOS `doseDueOn`. */
 fun doseDueOn(s: ScheduleDose, birthDate: String?): String? {
-    if (s.status !in setOf(DoseStatus.UPCOMING, DoseStatus.DUE, DoseStatus.OVERDUE) || s.vaccine.recurring) return null
+    if (s.status !in setOf(DoseStatus.UPCOMING, DoseStatus.DUE, DoseStatus.OVERDUE) || s.vaccine.recurring || s.afterBooked) return null
     val born = birthDate?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() } ?: return null
     if (countsFromDoseBefore(s.dose)) return s.spacedOn?.toString()
     val day = born.plusMonths(s.dose.months.toLong())
