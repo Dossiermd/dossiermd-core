@@ -111,15 +111,13 @@ private suspend fun snapshot(context: Context): WidgetSnapshot =
  * Android 16 offers home-screen widgets in its lock-screen panel and the behaviour is opt-OUT, so
  * a medical app has to ask at render time rather than assume the home screen. Glance hands us a
  * [GlanceId]; the host category lives on the platform AppWidget options bundle behind the integer
- * id. Any failure answers `false` — the safe direction is "assume home screen and let the LOCKED /
- * detail checks do their job", never "crash the widget".
+ * id. A failure or a missing category answers `true` ([hostIsKeyguard]), never a crash.
  */
 private suspend fun onKeyguard(context: Context, id: GlanceId): Boolean = runCatching {
     val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
     val options = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
-    options.getInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY, -1) ==
-        AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD
-}.getOrDefault(false)
+    hostIsKeyguard(options.getInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY, 0))
+}.getOrDefault(true)
 
 /**
  * Resolve how much this widget may reveal. Reads the lock flags through the DIRECT DataStore
@@ -140,12 +138,27 @@ internal suspend fun mode(context: Context, id: GlanceId): WidgetMode = runCatch
     )
 }.getOrDefault(WidgetMode.LOCKED) // fail closed: reveal nothing if we can't tell
 
+/** Whether the app lock is shut, so a tap opens the app instead of logging. Fails closed. */
+private suspend fun lockShut(context: Context): Boolean = runCatching {
+    val repo = (context.applicationContext as DossierMDApp).repository
+    val tokens = repo.tokens
+    appLockShut(
+        lockArmed = tokens.biometricEnabled() || tokens.pinLockEnabled(),
+        hasSession = repo.hasSession(),
+        lockDueAtMs = tokens.lockDueAtMs(),
+        lockDeadline = tokens.widgetLockDeadline(),
+        clock = com.dossiermd.data.lockClock(context),
+    )
+}.getOrDefault(true)
+
 /** Everything one render shows, privacy mode included; see [provideLive].
+ *  [lockShut]: a log button opens the app, which asks for the unlock.
  *  [fresh] is read against the clock at render time: which of [snap]'s day figures are still today's ([widgetFreshness]).
  *  [headNote] is what the head vital's figure says instead of standing as current, or null
  *  ([staleReadingNote]). */
 private data class Ctx(
     val mode: WidgetMode,
+    val lockShut: Boolean,
     val snap: WidgetSnapshot,
     val theming: WidgetTheming,
     val fresh: WidgetFreshness,
@@ -162,10 +175,12 @@ private suspend fun ctx(context: Context, id: GlanceId): Ctx {
     val zone = displayZone(formatContext)
     // Before the snapshot: a sign-out between the two reads must not show locked figures unlocked.
     val mode = mode(context, id)
+    val lockShut = lockShut(context)
     val snap = snapshot(context)
     val now = System.currentTimeMillis()
     return Ctx(
         mode,
+        lockShut,
         snap,
         resolveWidgetTheming(context),
         widgetFreshness(snap, now, zone),
@@ -246,7 +261,7 @@ class MeasurementsWidget : GlanceAppWidget() {
  * Today's readiness — the one surface worth a glance on a day when nothing happened.
  *
  * A score is not PHI, so unlike the list widgets it renders identically on the lock screen; only
- * the LOCKED state hides it.
+ * the LOCKED state (the lock screen while the app lock is shut) hides it.
  */
 class ReadinessWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(setOf(TINY, SMALL))
@@ -583,7 +598,10 @@ private fun AgendaWidgetBody(
     when (fit()) {
         Fit.TINY -> WidgetCard(p, pad = 12.dp) {
             val next = items.firstOrNull()
-            if (next == null) {
+            // This size draws no date, so another day's item would read as today's.
+            if (!c.fresh.day) {
+                Body(NOT_SYNCED_TODAY, p, p.mutedFg, size = 12)
+            } else if (next == null) {
                 Body(empty, p, p.mutedFg, size = 12)
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -856,7 +874,7 @@ private fun WaterBody(c: Ctx) {
             Body(NOT_SYNCED_TODAY, p, p.mutedFg, size = 12)
             if (w != null && fit() != Fit.TINY && c.mode != WidgetMode.REDACTED) {
                 Spacer(GlanceModifier.defaultWeight())
-                WaterQuickAdd(w, p)
+                WaterQuickAdd(c, w, p)
             }
         }
         return
@@ -899,18 +917,18 @@ private fun WaterBody(c: Ctx) {
         Spacer(GlanceModifier.defaultWeight())
         if (fit() != Fit.TINY && !redacted) {
             Spacer(GlanceModifier.height(6.dp))
-            WaterQuickAdd(w, p)
+            WaterQuickAdd(c, w, p)
         }
     }
 }
 
 /** Water's one-tap "+N ml" — the same button whether or not today's total can be shown. */
 @Composable
-private fun WaterQuickAdd(w: WaterSnap, p: WidgetPalette) {
+private fun WaterQuickAdd(c: Ctx, w: WaterSnap, p: WidgetPalette) {
     Box(
         GlanceModifier.fillMaxWidth().cornerRadius(14.dp).background(p.primary)
             .padding(vertical = 9.dp)
-            .clickable(logWaterAction(w.quickAddMl)),
+            .clickable(if (c.lockShut) openRoute("nutrition") else logWaterAction(w.quickAddMl)),
         contentAlignment = Alignment.Center,
     ) {
         Body(w.quickAddLabel, p, p.primaryFg, size = 12, bold = true)
@@ -975,7 +993,7 @@ private fun MedsBody(c: Ctx) {
                     .cornerRadius(12.dp)
                     .background(if (m.taken) p.plumTint else p.card)
                     .padding(horizontal = 7.dp, vertical = 5.dp)
-                    .clickable(if (m.taken) openRoute("medications") else logDoseAction(m.id)),
+                    .clickable(if (m.taken || c.lockShut) openRoute("medications") else logDoseAction(m.id)),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Body(if (m.taken) "✓" else "○", p, if (m.taken) p.plum else p.mutedFg, size = 12, bold = true)
@@ -1019,7 +1037,7 @@ private fun QuickLogBody(c: Ctx) {
                 detail = if (counts && c.fresh.water && w != null) w.display else "",
                 toneKey = "steel",
                 p = p,
-                action = if (w != null) logWaterAction(w.quickAddMl) else openRoute("nutrition"),
+                action = if (w != null && !c.lockShut) logWaterAction(w.quickAddMl) else openRoute("nutrition"),
                 modifier = GlanceModifier.defaultWeight().fillMaxSize(),
             )
             Spacer(GlanceModifier.width(8.dp))
@@ -1028,7 +1046,7 @@ private fun QuickLogBody(c: Ctx) {
                 detail = if (counts && c.fresh.day && d != null) "${d.taken} / ${d.target}" else "",
                 toneKey = "plum",
                 p = p,
-                action = if (nextMed != null) logDoseAction(nextMed.id) else openRoute("medications"),
+                action = if (nextMed != null && !c.lockShut) logDoseAction(nextMed.id) else openRoute("medications"),
                 modifier = GlanceModifier.defaultWeight().fillMaxSize(),
             )
             if (fit() == Fit.WIDE) {

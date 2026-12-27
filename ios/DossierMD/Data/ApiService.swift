@@ -226,7 +226,8 @@ class ApiService: @unchecked Sendable {
     /// "1", to the two measurement routes of `takesBackgroundWriteMarker`: the server takes a
     /// keyless write from a signed-in session only from a request that carries it (without it, and
     /// without keys, the answer is 428 `vault_locked`; a keyless `overwrite` of a custom series is
-    /// 428 even with it). `batch` / `batchDevice` always pass it.
+    /// 428 even with it). `batch` and `batchDevice` pass it, except for a `batchDevice` call with
+    /// `keyless: false` (those custom series).
     /// TWIN: Android Network.kt `BACKGROUND_WRITE_HEADER` (same name, value "1").
     static let backgroundWriteHeader = "X-DossierMD-Background-Write"
 
@@ -2026,10 +2027,13 @@ class ApiService: @unchecked Sendable {
         try await request("GET", "measurement-reference")
     }
 
-    func batchDevice(_ familyId: String, _ body: MeasurementBatch, reportRejections: Bool = false) async throws -> MeasurementBatchOut {
+    /// `keyless` marks it a write that carries no family keys; false sends an ordinary write, for
+    /// rows only the keys can replace (`needsVaultKeysToReplace`).
+    func batchDevice(_ familyId: String, _ body: MeasurementBatch, reportRejections: Bool = false,
+                     keyless: Bool = true) async throws -> MeasurementBatchOut {
         try await request("POST", "families/\(p(familyId))/measurements/batch",
                           query: [("report_skipped_cloud", "true"), ("report_rejections", String(reportRejections))],
-                          body: body, headers: [Self.backgroundWriteHeader: "1"],
+                          body: body, headers: keyless ? [Self.backgroundWriteHeader: "1"] : [:],
                           timeout: OfflinePolicy.longRequestDeadline)
     }
 

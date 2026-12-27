@@ -97,6 +97,21 @@ struct HealthSyncResult {
     var sleepFound: Bool = false
     /// Readings and nights a connected cloud account supplies instead; neither failed nor unsent.
     var skippedCloud: Int = 0
+    /// Readings the server already holds, left out because the upload carried no family keys to
+    /// replace them with.
+    var skippedStored: Int = 0
+    /// Readings left on the phone because replacing them needs the family's keys and this device
+    /// holds none right now (`needsVaultKeysToReplace`). They hold the cursor, and the next sync
+    /// that has the keys sends them.
+    var heldForKeys: Int = 0
+}
+
+/// Whether the server can file `row` only with the family's keys. A custom series
+/// (`metric_type = "other"`) is stored under a keyed index of its name, so an `overwrite` of one
+/// sent keyless is refused with 428 `vault_locked`, and with it the WHOLE batch. Every other row
+/// goes up keyless. TWIN: Android `needsVaultKeysToReplace`.
+func needsVaultKeysToReplace(_ row: MeasurementCreate) -> Bool {
+    row.overwrite && row.metric_type == "other"
 }
 
 /// Outcome of a cycle import from the health store: [found] days read, [imported] of them saved. A
@@ -1065,13 +1080,19 @@ final class DossierMDRepository: @unchecked Sendable {
         return request == flagGeneration
     }
 
+    /// With no app lock, a new process gets its family keys back from the device's own wrap.
+    /// TWIN: Android `restoreBackgroundKeys`.
+    private func restoreBackgroundKeys() {
+        if !(tokens.biometricEnabled() || tokens.pinLockEnabled()), VaultCustody.restoreHardwareBackgroundWrap() {
+            onVaultUnlocked()
+        }
+    }
+
     func loadSession(
         refreshVault: Bool = true, applyPreferences: Bool = true, callDeadline: TimeInterval? = nil, preferredFamilyId: String? = nil,
         background: Bool = false
     ) async throws -> Session {
-        if !(tokens.biometricEnabled() || tokens.pinLockEnabled()), VaultCustody.restoreHardwareBackgroundWrap() {
-            onVaultUnlocked()
-        }
+        restoreBackgroundKeys()
         let login = tokens.loginGeneration()
         let flagsRequest = background ? currentFlagRequest() : beginFlagRequest()
         let order = nextReadOrder()
@@ -2329,6 +2350,9 @@ final class DossierMDRepository: @unchecked Sendable {
             $0.willReplay && $0.familyId == entry.familyId && !replayIndependent($0, entry)
         }) else { return nil }
         guard await prepareQueuedSend(), current() else { return nil }
+        // A notification tap can start the process, before any session read has brought the family's
+        // keys back. TWIN: Android quickLog.
+        if headless { restoreBackgroundKeys() }
         let captured: OfflineQueue.PendingWrite
         do {
             guard let prepared = try await queue.prepareForSend(entry.idempotencyKey, queue.retryClock.wallMs()) else { return nil }
@@ -2345,9 +2369,16 @@ final class DossierMDRepository: @unchecked Sendable {
                 // Refused by the app lock: the entry waits, and the connection is not to blame.
                 if !headless, !isAppLocked(error) { await MainActor.run { if current() { OfflineState.shared.markOffline(nil) } } }
             } else if !(error is CancellationError) {
+                if error is VaultKeysChangedError { noteReplayAwaitsVaultKeys() }
                 // TWIN: Android quickLog. An undecodable 2xx never becomes a server refusal.
                 if !(error is ApiError) { return nil }
                 let status = (error as? ApiError)?.status ?? 422
+                // The family's keys are not on hand: no verdict on this entry. It stays queued, and
+                // the replay that follows the unlock sends it, as in the drain.
+                if replayAwaitsVaultKeys(status, (error as? ApiError)?.body) {
+                    noteReplayAwaitsVaultKeys()
+                    return nil
+                }
                 let refusal = error
                 do { try await queue.setFailure(entry.idempotencyKey, status, failureBody: (refusal as? ApiError)?.body) } catch {
                     do { try await queue.setFailure(entry.idempotencyKey, status, failureBody: (refusal as? ApiError)?.body) } catch { return refusal }
@@ -3108,13 +3139,27 @@ final class DossierMDRepository: @unchecked Sendable {
         }
         var accepted = 0
         var skippedCloud = 0
-        for chunk in measurements.chunked(2000) {
+        var skippedStored = 0
+        var heldForKeys = 0
+        // Keyless first: a replacement goes after the reading it replaces. The keyed rows carry the
+        // family's keys when this device holds them; in a background run no write does
+        // (ApiService.backgroundWrite). A 428 means there are none right now: those rows stay on the
+        // phone and hold the cursor. TWIN: Android syncHealth sendKeyless / sendKeyed.
+        let uploads = measurements.filter { !needsVaultKeysToReplace($0) }.chunked(2000).map { ($0, false) }
+            + measurements.filter(needsVaultKeysToReplace).chunked(2000).map { ($0, true) }
+        for (chunk, keyed) in uploads {
             try tokens.withLogin(login)
             do {
-                let receipt = try await api.batchDevice(familyId, MeasurementBatch(source_id: sourceId, measurements: chunk))
+                let receipt = try await api.batchDevice(
+                    familyId, MeasurementBatch(source_id: sourceId, measurements: chunk), keyless: !keyed)
                 accepted += receipt.measurements.count
                 skippedCloud += receipt.skipped_cloud
+                skippedStored += receipt.skipped_stored
             } catch {
+                if keyed, (error as? ApiError)?.status == 428 || error is VaultKeysChangedError {
+                    heldForKeys += chunk.count
+                    continue
+                }
                 // Defence in depth: the server no longer 404s a batch over a deleted source
                 // (app/api/measurement.py batch_log_measurements treats an unknown-but-not-
                 // foreign source as "no source"), but if this id is ever reported gone, forget
@@ -3210,9 +3255,9 @@ final class DossierMDRepository: @unchecked Sendable {
         }
         // A non-empty reading window settles even when the cloud supplies every reading instead.
         // An empty sync must NOT pin the window to "now", or backfilled history (older timestamps) is
-        // never seen on later syncs. Nor past a night that never reached DossierMD: the cursor
-        // would put it out of reach for good. Nights count: a phone that shares only sleep has no readings.
-        if (!measurements.isEmpty || !sessions.isEmpty) && unsent == 0 {
+        // never seen on later syncs. Nor past a night that never reached DossierMD or readings held for
+        // the family's keys: the cursor would put them out of reach for good. Nights count: a phone that shares only sleep has no readings.
+        if (!measurements.isEmpty || !sessions.isEmpty) && unsent == 0 && heldForKeys == 0 {
             // Nights alone post no readings, and only the batch records the sync on the source. The
             // nights are stored already, so a failure here only leaves "last synced" behind.
             if measurements.isEmpty {
@@ -3233,7 +3278,7 @@ final class DossierMDRepository: @unchecked Sendable {
         return HealthSyncResult(
             count: accepted, incremental: incremental,
             sleepImported: sleepImported, sleepFailed: sleepFailed, sleepFound: !sessions.isEmpty,
-            skippedCloud: skippedCloud
+            skippedCloud: skippedCloud, skippedStored: skippedStored, heldForKeys: heldForKeys
         )
     }
 

@@ -5060,6 +5060,12 @@ class MeasurementBatchOut(BaseModel):
     measurements: list[MeasurementOut]
     skipped_cloud: int = Field(default=0, ge=0)
     skipped_invalid: int = Field(default=0, ge=0)
+    skipped_stored: int = Field(
+        default=0,
+        ge=0,
+        description="Overwrite rows left out because the reading is already stored and the "
+        "request carried no family keys to replace it with.",
+    )
     rejected: list[MeasurementBatchRejectionOut] = Field(default_factory=list)
 
 

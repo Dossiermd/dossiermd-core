@@ -8,7 +8,7 @@ final class WidgetLockPolicyTests: XCTestCase {
         let deadline = appLockDeadline(background, timeoutMinutes: 1)
         let inside = LockClock(wallMs: 1_059_999, monotonicMs: 69_999, bootId: "boot-1")
         XCTAssertFalse(deadline.isDue(inside))
-        XCTAssertEqual(widgetMode(lockArmed: true, hasSession: true, onKeyguard: false, lockScreenDetail: true,
+        XCTAssertEqual(widgetMode(lockArmed: true, hasSession: true, onKeyguard: true, lockScreenDetail: true,
                                   lockDeadline: deadline, clock: inside), .FULL)
         XCTAssertTrue(canWriteFromWidget(lockArmed: true, hasSession: true, lockDeadline: deadline, clock: inside))
         for clock in [
@@ -19,8 +19,10 @@ final class WidgetLockPolicyTests: XCTestCase {
             LockClock(wallMs: 1_059_999, monotonicMs: 69_999, bootId: nil)
         ] {
             XCTAssertTrue(deadline.isDue(clock))
-            XCTAssertEqual(widgetMode(lockArmed: true, hasSession: true, onKeyguard: false, lockScreenDetail: true,
+            XCTAssertEqual(widgetMode(lockArmed: true, hasSession: true, onKeyguard: true, lockScreenDetail: true,
                                       lockDeadline: deadline, clock: clock), .LOCKED)
+            XCTAssertEqual(widgetMode(lockArmed: true, hasSession: true, onKeyguard: false, lockScreenDetail: true,
+                                      lockDeadline: deadline, clock: clock), .FULL)
             XCTAssertFalse(canWriteFromWidget(lockArmed: true, hasSession: true, lockDeadline: deadline, clock: clock))
         }
         XCTAssertTrue(appLockDeadline(LockClock(wallMs: 1_000_000, monotonicMs: 10_000, bootId: nil), timeoutMinutes: 1).isDue(inside))
@@ -55,7 +57,7 @@ final class WidgetLockPolicyTests: XCTestCase {
         let deadline = appLockDeadline(LockClock(wallMs: 1_000_000, monotonicMs: 10_000, bootId: "boot-1"), timeoutMinutes: 1)
         let clock = LockClock(wallMs: 1_010_000, monotonicMs: 9_999, bootId: "boot-1")
         XCTAssertTrue(deadline.isDue(clock))
-        XCTAssertEqual(widgetMode(lockArmed: true, hasSession: true, onKeyguard: false, lockScreenDetail: true,
+        XCTAssertEqual(widgetMode(lockArmed: true, hasSession: true, onKeyguard: true, lockScreenDetail: true,
                                   lockDeadline: deadline, clock: clock), .LOCKED)
         XCTAssertFalse(canWriteFromWidget(lockArmed: true, hasSession: true, lockDeadline: deadline, clock: clock))
     }

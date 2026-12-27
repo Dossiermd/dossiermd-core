@@ -578,6 +578,41 @@ final class QuickLogCaptureTests: XCTestCase {
         XCTAssertEqual(entries.first?.willReplay, false)
     }
 
+    /// No family keys on hand is no verdict on the entry: it waits, and the unlock sends it.
+    /// TWIN: Android QuickLogCaptureTest.aVaultKeys428KeepsTheEntryAndTheUnlockSendsIt.
+    func testAVaultKeys428KeepsTheEntryAndTheUnlockSendsIt() async throws {
+        let replays = CommittedRows()
+        repo.scheduleSessionReplay = { _ = replays.insert(UUID().uuidString) }
+        RepoStubURLProtocol.respond { _ in
+            .init(status: 428, contentType: "application/json", body: #"{"detail":{"code":"vault_locked","family_id":"family-1"}}"#)
+        }
+        let outcome = try await repo.logSupplementIntake("family-1", "s", SupplementIntakeCreate(), headless: true)
+        XCTAssertEqual(outcome, .CAPTURED)
+        try await awaitSender { !RepoStubURLProtocol.requests(pathSuffix: "/families/family-1/supplements/s/log").isEmpty }
+        let queue = try XCTUnwrap(repo.offlineQueue())
+        await queue.sender.acquire()
+        await queue.sender.release()
+        let kept = await queued()
+        XCTAssertEqual(kept.count, 1)
+        XCTAssertEqual(kept.first?.willReplay, true)
+        XCTAssertNil(kept.first?.failureStatus)
+        let offline = await isOffline()
+        XCTAssertFalse(offline)
+
+        XCTAssertEqual(replays.count, 0)
+        repo.onVaultUnlocked()
+        XCTAssertEqual(replays.count, 1, "the unlock asks for a replay")
+    }
+
+    /// Any other 428 is still a refusal.
+    func testAnother428IsVisibleAndNeverReplayed() async throws {
+        RepoStubURLProtocol.respond { _ in .init(status: 428, contentType: "application/json", body: #"{"detail":"Precondition required"}"#) }
+        _ = try await repo.logMeasurement("family-1", weight())
+        try await awaitSender { await self.queued().first?.failureStatus == 428 }
+        let entries = await queued()
+        XCTAssertEqual(entries.first?.willReplay, false)
+    }
+
     /// A captive portal's HTML 403 is not DossierMD refusing the write: captured.
     func testACaptivePortalsHtml403IsCaptured() async throws {
         RepoStubURLProtocol.respond { _ in .init(status: 403, contentType: "text/html", body: "<html>Sign in to Hotel Wi-Fi</html>") }

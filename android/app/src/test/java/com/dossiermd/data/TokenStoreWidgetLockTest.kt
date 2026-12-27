@@ -81,7 +81,7 @@ class TokenStoreWidgetLockTest {
         org.junit.Assert.assertTrue(headless.loadFlags() is CredentialLoadState.Unavailable)
         val mode = com.dossiermd.widget.widgetMode(
             lockArmed = headless.biometricEnabled() || headless.pinLockEnabled(),
-            hasSession = headless.hasSession(), onKeyguard = false, lockScreenDetail = true)
+            hasSession = headless.hasSession(), onKeyguard = true, lockScreenDetail = true)
         assertEquals(com.dossiermd.widget.WidgetMode.LOCKED, mode)
         assertEquals(initial, tokens.credentialsToSeal(requireNotNull(tokens.refreshOwner())))
     }
@@ -103,7 +103,7 @@ class TokenStoreWidgetLockTest {
             tokens.setWidgetSnapshot(snapshot.toJson())
             val retained = com.dossiermd.widget.WidgetSnapshot.parse(headless.widgetSnapshot())
             org.junit.Assert.assertFalse(retained.events.isEmpty())
-            val mode = com.dossiermd.widget.widgetMode(armed, headless.hasSession(), false, true,
+            val mode = com.dossiermd.widget.widgetMode(armed, headless.hasSession(), true, true,
                 lockDueAtMs = 1_060_000, nowMs = 1_060_001)
             assertEquals(com.dossiermd.widget.WidgetMode.LOCKED, mode)
         }
@@ -118,7 +118,7 @@ class TokenStoreWidgetLockTest {
         headless.loadFlags()
         unreadable = true
         val armed = headless.biometricEnabled() || headless.pinLockEnabled()
-        assertEquals(com.dossiermd.widget.WidgetMode.LOCKED, com.dossiermd.widget.widgetMode(armed, headless.hasSession(), false, true))
+        assertEquals(com.dossiermd.widget.WidgetMode.LOCKED, com.dossiermd.widget.widgetMode(armed, headless.hasSession(), true, true))
         org.junit.Assert.assertTrue(headless.lockArmed())
         org.junit.Assert.assertTrue(headless.pinLockArmed())
     }
@@ -134,7 +134,7 @@ class TokenStoreWidgetLockTest {
             org.junit.Assert.assertFalse(com.dossiermd.widget.WidgetSnapshot.parse(headless.widgetSnapshot()).events.isEmpty())
             val armed = headless.biometricEnabled() || headless.pinLockEnabled()
             assertEquals(com.dossiermd.widget.WidgetMode.LOCKED,
-                com.dossiermd.widget.widgetMode(armed, headless.hasSession(), false, true))
+                com.dossiermd.widget.widgetMode(armed, headless.hasSession(), true, true))
         }
     }
 
