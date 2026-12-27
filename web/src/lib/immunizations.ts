@@ -49,8 +49,8 @@ export interface Vaccine {
   /** True for vaccines given on a repeating basis (e.g. flu) rather than a fixed series. */
   recurring?: boolean;
   /**
-   * Last whole month of age in the ROUTINE schedule, which stays open to the day the next month is
-   * reached (`Y(7) - 1` = to the 7th birthday); undefined = open-ended.
+   * Age in months from which the ROUTINE schedule no longer applies (`Y(7)` = closed on the 7th
+   * birthday); undefined = open-ended.
    * Without it, `ageMonths >= dose.months + grace` stays true forever and a 47-year-old is
    * told he is overdue for rotavirus. Catch-up dose counts are deliberately out of
    * scope — this catalog is a tracking convenience, not medical advice.
@@ -61,6 +61,8 @@ export interface Vaccine {
    * Android/iOS twins.
    */
   maxMonths?: number;
+  /** The day `maxMonths` is reached is still open. */
+  openOnMaxDay?: boolean;
   /** Last day of life, in days, on which the series may start. Past it, a series with no dose on
    *  record is closed: it is not a missed dose. */
   lastStartDays?: number;
@@ -75,7 +77,7 @@ export const VACCINES: Vaccine[] = [
     code: "hepb",
     name: "Hepatitis B",
     category: "childhood",
-    maxMonths: Y(19) - 1, // routine childhood series, catch-up through 18
+    maxMonths: Y(19), // routine childhood series, catch-up through 18
     doses: [
       { dose: 1, months: 0, label: "Birth" },
       { dose: 2, months: 1, label: "1–2 months", after: { weeks: 4 } },
@@ -86,7 +88,8 @@ export const VACCINES: Vaccine[] = [
     code: "rv",
     name: "Rotavirus",
     category: "childhood",
-    maxMonths: 7, // the last dose is given by 8 months, 0 days
+    maxMonths: 8, // the last dose is given by 8 months, 0 days
+    openOnMaxDay: true,
     lastStartDays: 104, // 14 weeks, 6 days
     doses: [
       { dose: 1, months: 2, label: "2 months" },
@@ -98,7 +101,7 @@ export const VACCINES: Vaccine[] = [
     code: "dtap",
     name: "DTaP (diphtheria, tetanus, pertussis)",
     category: "childhood",
-    maxMonths: Y(7) - 1, // DTaP is for under-7s; Tdap covers older
+    maxMonths: Y(7), // DTaP is for under-7s; Tdap covers older
     doses: [
       { dose: 1, months: 2, label: "2 months" },
       { dose: 2, months: 4, label: "4 months", after: { weeks: 4 } },
@@ -111,7 +114,7 @@ export const VACCINES: Vaccine[] = [
     code: "hib",
     name: "Hib (Haemophilus influenzae b)",
     category: "childhood",
-    maxMonths: 59, // routine series ends at 59 months
+    maxMonths: 60, // routine series ends at 59 months
     doses: [
       { dose: 1, months: 2, label: "2 months" },
       { dose: 2, months: 4, label: "4 months", after: { weeks: 4 }, late: { after: { weeks: 8 }, previousFromMonths: 12 } },
@@ -122,7 +125,7 @@ export const VACCINES: Vaccine[] = [
     code: "pcv",
     name: "Pneumococcal (PCV)",
     category: "childhood",
-    maxMonths: 59, // routine PCV series ends at 59 months
+    maxMonths: 60, // routine PCV series ends at 59 months
     doses: [
       { dose: 1, months: 2, label: "2 months" },
       { dose: 2, months: 4, label: "4 months", after: { weeks: 4 }, late: { after: { weeks: 8 }, previousFromMonths: 12 } },
@@ -134,7 +137,7 @@ export const VACCINES: Vaccine[] = [
     code: "ipv",
     name: "Polio (IPV)",
     category: "childhood",
-    maxMonths: Y(19) - 1, // routine childhood series, catch-up through 18
+    maxMonths: Y(19), // routine childhood series, catch-up through 18
     doses: [
       { dose: 1, months: 2, label: "2 months" },
       { dose: 2, months: 4, label: "4 months", after: { weeks: 4 } },
@@ -164,7 +167,7 @@ export const VACCINES: Vaccine[] = [
     code: "hepa",
     name: "Hepatitis A",
     category: "childhood",
-    maxMonths: Y(19) - 1, // routine childhood series, catch-up through 18
+    maxMonths: Y(19), // routine childhood series, catch-up through 18
     doses: [
       { dose: 1, months: 12, label: "12–23 months" },
       { dose: 2, months: 18, label: "+6 months later", after: { months: 6 } },
@@ -187,7 +190,7 @@ export const VACCINES: Vaccine[] = [
     code: "hpv",
     name: "HPV",
     category: "adolescent",
-    maxMonths: Y(27) - 1, // routine catch-up through 26
+    maxMonths: Y(27), // routine catch-up through 26
     doses: [
       { dose: 1, months: Y(11), label: "11–12 years" },
       { dose: 2, months: Y(11) + 6, label: "+6–12 months, or 1–2 from age 15", after: { months: 6 }, late: { after: { weeks: 4 }, previousFromMonths: Y(15) } },
@@ -197,7 +200,7 @@ export const VACCINES: Vaccine[] = [
     code: "menacwy",
     name: "Meningococcal (MenACWY)",
     category: "adolescent",
-    maxMonths: Y(24) - 1, // routine series ends at 23
+    maxMonths: Y(24), // routine series ends at 23
     doses: [
       { dose: 1, months: Y(11), label: "11–12 years" },
       { dose: 2, months: Y(16), label: "16 years", after: { weeks: 8 } },
@@ -350,7 +353,9 @@ export function scheduleStatus(
     const startClosed =
       !!birthDate && vaccine.lastStartDays != null && todayIso > addToIso(birthDate, 0, vaccine.lastStartDays);
     const lastOpenDay =
-      birthDate && vaccine.maxMonths != null ? addToIso(birthDate, vaccine.maxMonths + 1) : null;
+      birthDate && vaccine.maxMonths != null
+        ? addToIso(birthDate, vaccine.maxMonths, vaccine.openOnMaxDay ? 0 : -1)
+        : null;
     /** The latest day an earlier dose was given. A date still to come can't be counted from. */
     let lastGivenOn: string | null = null;
     /** `lastGivenOn`, or for a missing dose the first day it could be given. */

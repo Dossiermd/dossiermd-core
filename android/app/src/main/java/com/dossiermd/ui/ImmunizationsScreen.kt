@@ -99,8 +99,8 @@ data class Vaccine(
     val name: String,
     val category: String, // "childhood" | "adolescent" | "adult"
     val recurring: Boolean = false,
-    /** Last whole month of age in the ROUTINE schedule, which stays open to the day the next month
-     *  is reached (`yrs(7) - 1` = to the 7th birthday). null = open-ended.
+    /** Age in months from which the ROUTINE schedule no longer applies (`yrs(7)` = closed on the 7th
+     *  birthday). null = open-ended.
      *  Without this, `ageMonths >= dose.months + 1` stays true forever and a 47-year-old is told
      *  he is overdue for rotavirus. Catch-up dose counts are deliberately out of scope —
      *  this catalog is a tracking convenience, not medical advice.
@@ -109,6 +109,8 @@ data class Vaccine(
      *  (tracked as an issue). The tests assert behaviour, never these numbers, so any one of them
      *  can be corrected without breaking the suite. Keep them identical across the web/iOS twins. */
     val maxMonths: Int? = null,
+    /** The day [maxMonths] is reached is still open. */
+    val openOnMaxDay: Boolean = false,
     /** Last day of life, in days, on which the series may start. Past it, a series with no dose on
      *  record is closed: it is not a missed dose. */
     val lastStartDays: Int? = null,
@@ -118,7 +120,7 @@ data class Vaccine(
 val VACCINES: List<Vaccine> = listOf(
     Vaccine(
         "hepb", "Hepatitis B", "childhood",
-        maxMonths = yrs(19) - 1, // routine childhood series, catch-up through 18
+        maxMonths = yrs(19), // routine childhood series, catch-up through 18
         doses = listOf(
             VaccineDose(1, 0, "Birth"),
             VaccineDose(2, 1, "1–2 months", after = DoseWait(weeks = 4)),
@@ -127,7 +129,8 @@ val VACCINES: List<Vaccine> = listOf(
     ),
     Vaccine(
         "rv", "Rotavirus", "childhood",
-        maxMonths = 7, // the last dose is given by 8 months, 0 days
+        maxMonths = 8, // the last dose is given by 8 months, 0 days
+        openOnMaxDay = true,
         lastStartDays = 104, // 14 weeks, 6 days
         doses = listOf(
             VaccineDose(1, 2, "2 months"),
@@ -137,7 +140,7 @@ val VACCINES: List<Vaccine> = listOf(
     ),
     Vaccine(
         "dtap", "DTaP (diphtheria, tetanus, pertussis)", "childhood",
-        maxMonths = yrs(7) - 1, // DTaP is for under-7s; Tdap covers older
+        maxMonths = yrs(7), // DTaP is for under-7s; Tdap covers older
         doses = listOf(
             VaccineDose(1, 2, "2 months"),
             VaccineDose(2, 4, "4 months", after = DoseWait(weeks = 4)),
@@ -148,7 +151,7 @@ val VACCINES: List<Vaccine> = listOf(
     ),
     Vaccine(
         "hib", "Hib (Haemophilus influenzae b)", "childhood",
-        maxMonths = 59, // routine series ends at 59 months
+        maxMonths = 60, // routine series ends at 59 months
         doses = listOf(
             VaccineDose(1, 2, "2 months"),
             VaccineDose(2, 4, "4 months", after = DoseWait(weeks = 4), late = LateWait(DoseWait(weeks = 8), previousFromMonths = 12)),
@@ -157,7 +160,7 @@ val VACCINES: List<Vaccine> = listOf(
     ),
     Vaccine(
         "pcv", "Pneumococcal (PCV)", "childhood",
-        maxMonths = 59, // routine PCV series ends at 59 months
+        maxMonths = 60, // routine PCV series ends at 59 months
         doses = listOf(
             VaccineDose(1, 2, "2 months"),
             VaccineDose(2, 4, "4 months", after = DoseWait(weeks = 4), late = LateWait(DoseWait(weeks = 8), previousFromMonths = 12)),
@@ -167,7 +170,7 @@ val VACCINES: List<Vaccine> = listOf(
     ),
     Vaccine(
         "ipv", "Polio (IPV)", "childhood",
-        maxMonths = yrs(19) - 1, // routine childhood series, catch-up through 18
+        maxMonths = yrs(19), // routine childhood series, catch-up through 18
         doses = listOf(
             VaccineDose(1, 2, "2 months"),
             VaccineDose(2, 4, "4 months", after = DoseWait(weeks = 4)),
@@ -191,7 +194,7 @@ val VACCINES: List<Vaccine> = listOf(
     ),
     Vaccine(
         "hepa", "Hepatitis A", "childhood",
-        maxMonths = yrs(19) - 1, // routine childhood series, catch-up through 18
+        maxMonths = yrs(19), // routine childhood series, catch-up through 18
         doses = listOf(
             VaccineDose(1, 12, "12–23 months"),
             VaccineDose(2, 18, "+6 months later", after = DoseWait(months = 6)),
@@ -207,7 +210,7 @@ val VACCINES: List<Vaccine> = listOf(
     ),
     Vaccine(
         "hpv", "HPV", "adolescent",
-        maxMonths = yrs(27) - 1, // routine catch-up through 26
+        maxMonths = yrs(27), // routine catch-up through 26
         doses = listOf(
             VaccineDose(1, yrs(11), "11–12 years"),
             VaccineDose(2, yrs(11) + 6, "+6–12 months, or 1–2 from age 15", after = DoseWait(months = 6), late = LateWait(DoseWait(weeks = 4), previousFromMonths = yrs(15))),
@@ -215,7 +218,7 @@ val VACCINES: List<Vaccine> = listOf(
     ),
     Vaccine(
         "menacwy", "Meningococcal (MenACWY)", "adolescent",
-        maxMonths = yrs(24) - 1, // routine series ends at 23
+        maxMonths = yrs(24), // routine series ends at 23
         doses = listOf(
             VaccineDose(1, yrs(11), "11–12 years"),
             VaccineDose(2, yrs(16), "16 years", after = DoseWait(weeks = 8)),
@@ -331,7 +334,7 @@ fun scheduleStatus(records: List<ImmunizationOut>, birthDate: String?, today: ja
         var nextUnnumbered = 0
         val startClosed = born != null && vaccine.lastStartDays != null &&
             today.isAfter(born.plusDays(vaccine.lastStartDays.toLong()))
-        val lastOpenDay = vaccine.maxMonths?.let { born?.plusMonths(it + 1L) }
+        val lastOpenDay = vaccine.maxMonths?.let { born?.plusMonths(it.toLong())?.minusDays(if (vaccine.openOnMaxDay) 0 else 1) }
         // The latest day an earlier dose was given. A date still to come can't be counted from.
         var lastGivenOn: java.time.LocalDate? = null
         // `lastGivenOn`, or for a missing dose the first day it could be given.

@@ -147,7 +147,7 @@
         { "code": "mmr", "given_on": null, "dose": 1 },
         { "code": "mmr", "given_on": null, "dose": 1 }
       ],
-      "summary": { "recorded": 2, "given": 2, "due": 0, "overdue": 24 },
+      "summary": { "recorded": 2, "given": 2, "due": 0, "overdue": 17 },
       "expect": [
         { "code": "mmr", "dose": 1, "status": "given", "given_on": null, "label": "Given, date unknown" },
         { "code": "mmr", "dose": 2, "status": "given", "given_on": null, "label": "Given, date unknown" }
@@ -198,7 +198,10 @@
     { "name": "chickenpox: three months under thirteen", "birth_date": "2016-06-01", "today": "2026-12-27", "records": [{ "code": "varicella", "given_on": "2026-12-01", "dose": 1 }], "code": "varicella", "dose": 2, "status": "upcoming", "due_on": "2027-03-01" },
     { "name": "chickenpox: four weeks from thirteen", "birth_date": "2012-06-01", "today": "2026-12-27", "records": [{ "code": "varicella", "given_on": "2026-12-10", "dose": 1 }], "code": "varicella", "dose": 2, "status": "upcoming", "due_on": "2027-01-07" },
     { "name": "DTaP: no dose after the seventh birthday", "birth_date": "2020-01-15", "today": "2026-12-27", "records": [{ "code": "dtap", "given_on": "2026-01-10", "dose": 1 }, { "code": "dtap", "given_on": "2026-02-10", "dose": 2 }, { "code": "dtap", "given_on": "2026-07-20", "dose": 3 }], "code": "dtap", "dose": 4, "status": "not_applicable", "due_on": null },
-    { "name": "DTaP: open to the seventh birthday", "birth_date": "2020-01-20", "today": "2026-12-27", "records": [{ "code": "dtap", "given_on": "2026-01-10", "dose": 1 }, { "code": "dtap", "given_on": "2026-02-10", "dose": 2 }, { "code": "dtap", "given_on": "2026-07-20", "dose": 3 }], "code": "dtap", "dose": 4, "status": "upcoming", "due_on": "2027-01-20" },
+    { "name": "DTaP: closed on the seventh birthday", "birth_date": "2020-01-20", "today": "2026-12-27", "records": [{ "code": "dtap", "given_on": "2026-01-10", "dose": 1 }, { "code": "dtap", "given_on": "2026-02-10", "dose": 2 }, { "code": "dtap", "given_on": "2026-07-20", "dose": 3 }], "code": "dtap", "dose": 4, "status": "not_applicable", "due_on": null },
+    { "name": "DTaP: open the day before the seventh birthday", "birth_date": "2020-01-21", "today": "2026-12-27", "records": [{ "code": "dtap", "given_on": "2026-01-10", "dose": 1 }, { "code": "dtap", "given_on": "2026-02-10", "dose": 2 }, { "code": "dtap", "given_on": "2026-07-20", "dose": 3 }], "code": "dtap", "dose": 4, "status": "upcoming", "due_on": "2027-01-20" },
+    { "name": "Hib: open the day before the fifth birthday", "birth_date": "2021-12-28", "today": "2026-12-27", "records": [], "code": "hib", "dose": 1, "status": "overdue", "due_on": "2022-02-28" },
+    { "name": "Hib: closed on the fifth birthday", "birth_date": "2021-12-27", "today": "2026-12-27", "records": [], "code": "hib", "dose": 1, "status": "not_applicable", "due_on": null },
     { "name": "a dose before dated tomorrow was given today further east", "birth_date": "2020-06-01", "today": "2026-12-27", "records": [{ "code": "mmr", "given_on": "2026-12-28", "dose": 1 }], "code": "mmr", "dose": 2, "status": "upcoming", "due_on": "2027-01-25" },
     { "name": "pneumococcal: four weeks after a first dose before the first birthday", "birth_date": "2025-06-01", "today": "2026-06-01", "records": [{ "code": "pcv", "given_on": "2026-04-25", "dose": 1 }], "code": "pcv", "dose": 2, "status": "due", "due_on": "2026-05-23" },
     { "name": "a six-month wait is held to the end of a shorter month", "birth_date": "2012-01-15", "today": "2026-12-27", "records": [{ "code": "hpv", "given_on": "2026-08-31", "dose": 1 }], "code": "hpv", "dose": 2, "status": "upcoming", "due_on": "2027-02-28" },

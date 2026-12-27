@@ -53,8 +53,8 @@ struct Vaccine: Hashable {
     let name: String
     let category: String // "childhood" | "adolescent" | "adult"
     let recurring: Bool
-    /// Last whole month of age in the ROUTINE schedule, which stays open to the day the next month is
-    /// reached (`yrs(7) - 1` = to the 7th birthday). nil = open-ended.
+    /// Age in months from which the ROUTINE schedule no longer applies (`yrs(7)` = closed on the 7th
+    /// birthday). nil = open-ended.
     /// Without this, `ageMonths >= dose.months + 1` stays true forever and a 47-year-old is told
     /// he is overdue for rotavirus. Catch-up dose counts are deliberately out of scope —
     /// this catalog is a tracking convenience, not medical advice.
@@ -63,6 +63,8 @@ struct Vaccine: Hashable {
     /// (tracked as an issue). The twin tests assert behaviour, never these numbers. Keep them
     /// identical across the Android/web twins.
     let maxMonths: Int?
+    /// The day `maxMonths` is reached is still open.
+    let openOnMaxDay: Bool
     /// Last day of life, in days, on which the series may start. Past it, a series with no dose on
     /// record is closed: it is not a missed dose.
     let lastStartDays: Int?
@@ -70,13 +72,14 @@ struct Vaccine: Hashable {
 
     init(
         _ code: String, _ name: String, _ category: String, recurring: Bool = false,
-        maxMonths: Int? = nil, lastStartDays: Int? = nil, doses: [VaccineDose]
+        maxMonths: Int? = nil, openOnMaxDay: Bool = false, lastStartDays: Int? = nil, doses: [VaccineDose]
     ) {
         self.code = code
         self.name = name
         self.category = category
         self.recurring = recurring
         self.maxMonths = maxMonths
+        self.openOnMaxDay = openOnMaxDay
         self.lastStartDays = lastStartDays
         self.doses = doses
     }
@@ -85,7 +88,7 @@ struct Vaccine: Hashable {
 let VACCINES: [Vaccine] = [
     Vaccine(
         "hepb", "Hepatitis B", "childhood",
-        maxMonths: yrs(19) - 1, // routine childhood series, catch-up through 18
+        maxMonths: yrs(19), // routine childhood series, catch-up through 18
         doses: [
             VaccineDose(1, 0, "Birth"),
             VaccineDose(2, 1, "1–2 months", after: DoseWait(weeks: 4)),
@@ -94,7 +97,8 @@ let VACCINES: [Vaccine] = [
     ),
     Vaccine(
         "rv", "Rotavirus", "childhood",
-        maxMonths: 7, // the last dose is given by 8 months, 0 days
+        maxMonths: 8, // the last dose is given by 8 months, 0 days
+        openOnMaxDay: true,
         lastStartDays: 104, // 14 weeks, 6 days
         doses: [
             VaccineDose(1, 2, "2 months"),
@@ -104,7 +108,7 @@ let VACCINES: [Vaccine] = [
     ),
     Vaccine(
         "dtap", "DTaP (diphtheria, tetanus, pertussis)", "childhood",
-        maxMonths: yrs(7) - 1, // DTaP is for under-7s; Tdap covers older
+        maxMonths: yrs(7), // DTaP is for under-7s; Tdap covers older
         doses: [
             VaccineDose(1, 2, "2 months"),
             VaccineDose(2, 4, "4 months", after: DoseWait(weeks: 4)),
@@ -115,7 +119,7 @@ let VACCINES: [Vaccine] = [
     ),
     Vaccine(
         "hib", "Hib (Haemophilus influenzae b)", "childhood",
-        maxMonths: 59, // routine series ends at 59 months
+        maxMonths: 60, // routine series ends at 59 months
         doses: [
             VaccineDose(1, 2, "2 months"),
             VaccineDose(2, 4, "4 months", after: DoseWait(weeks: 4), late: LateWait(after: DoseWait(weeks: 8), previousFromMonths: 12)),
@@ -124,7 +128,7 @@ let VACCINES: [Vaccine] = [
     ),
     Vaccine(
         "pcv", "Pneumococcal (PCV)", "childhood",
-        maxMonths: 59, // routine PCV series ends at 59 months
+        maxMonths: 60, // routine PCV series ends at 59 months
         doses: [
             VaccineDose(1, 2, "2 months"),
             VaccineDose(2, 4, "4 months", after: DoseWait(weeks: 4), late: LateWait(after: DoseWait(weeks: 8), previousFromMonths: 12)),
@@ -134,7 +138,7 @@ let VACCINES: [Vaccine] = [
     ),
     Vaccine(
         "ipv", "Polio (IPV)", "childhood",
-        maxMonths: yrs(19) - 1, // routine childhood series, catch-up through 18
+        maxMonths: yrs(19), // routine childhood series, catch-up through 18
         doses: [
             VaccineDose(1, 2, "2 months"),
             VaccineDose(2, 4, "4 months", after: DoseWait(weeks: 4)),
@@ -158,7 +162,7 @@ let VACCINES: [Vaccine] = [
     ),
     Vaccine(
         "hepa", "Hepatitis A", "childhood",
-        maxMonths: yrs(19) - 1, // routine childhood series, catch-up through 18
+        maxMonths: yrs(19), // routine childhood series, catch-up through 18
         doses: [
             VaccineDose(1, 12, "12–23 months"),
             VaccineDose(2, 18, "+6 months later", after: DoseWait(months: 6)),
@@ -174,7 +178,7 @@ let VACCINES: [Vaccine] = [
     ),
     Vaccine(
         "hpv", "HPV", "adolescent",
-        maxMonths: yrs(27) - 1, // routine catch-up through 26
+        maxMonths: yrs(27), // routine catch-up through 26
         doses: [
             VaccineDose(1, yrs(11), "11–12 years"),
             VaccineDose(2, yrs(11) + 6, "+6–12 months, or 1–2 from age 15", after: DoseWait(months: 6), late: LateWait(after: DoseWait(weeks: 4), previousFromMonths: yrs(15))),
@@ -182,7 +186,7 @@ let VACCINES: [Vaccine] = [
     ),
     Vaccine(
         "menacwy", "Meningococcal (MenACWY)", "adolescent",
-        maxMonths: yrs(24) - 1, // routine series ends at 23
+        maxMonths: yrs(24), // routine series ends at 23
         doses: [
             VaccineDose(1, yrs(11), "11–12 years"),
             VaccineDose(2, yrs(16), "16 years", after: DoseWait(weeks: 8)),
@@ -295,7 +299,7 @@ func scheduleStatus(_ records: [ImmunizationOut], _ birthDate: String?, _ today:
         var startClosed = false
         if let born, let lastStartDays = vaccine.lastStartDays { startClosed = today > born.plusDays(lastStartDays) }
         var lastOpenDay: LocalDate?
-        if let born, let maxMonths = vaccine.maxMonths { lastOpenDay = born.plusMonths(maxMonths + 1) }
+        if let born, let maxMonths = vaccine.maxMonths { lastOpenDay = born.plusMonths(maxMonths).plusDays(vaccine.openOnMaxDay ? 0 : -1) }
         // The latest day an earlier dose was given. A date still to come can't be counted from.
         var lastGivenOn: LocalDate?
         // `lastGivenOn`, or for a missing dose the first day it could be given.
