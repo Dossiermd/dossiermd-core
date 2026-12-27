@@ -86,8 +86,8 @@ export function DisconnectDialog({
         return 0;
       }
       const ended = await (pending
-        ? api.revokeConnection(c.id, "pending")
-        : api.revokeConnection(c.id, "accepted", mode, revokeShares));
+        ? api.revokeConnection(familyId, c.id, "pending")
+        : api.revokeConnection(familyId, c.id, "accepted", mode, revokeShares));
       return ended.relationships_not_kept;
     },
     onSuccess: async (notKept) => {

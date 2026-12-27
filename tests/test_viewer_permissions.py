@@ -428,7 +428,7 @@ async def test_viewer_cannot_use_connection_endpoints(client, *, mail):
         await client.post(f"/connections/{conn}/reject", headers=_auth(viewer))
     ).status_code == 404
     assert (
-        await client.post(f"/connections/{conn}/revoke", headers=_auth(viewer))
+        await client.post(f"/connections/{conn}/revoke?family_id={unit1}", headers=_auth(viewer))
     ).status_code == 404
 
 
