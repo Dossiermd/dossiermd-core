@@ -13,18 +13,39 @@
   "had_it_date_unknown": "I've had this, date unknown",
   "has_died": { "name": "Tom", "line": "Tom has died." },
   "ages": [
-    { "name": "living, on the day of the month", "birth_date": "2026-01-15", "is_deceased": false, "deceased_on": null, "today": "2026-04-15", "months": 3 },
-    { "name": "living, before the day of the month", "birth_date": "2026-01-15", "is_deceased": false, "deceased_on": null, "today": "2026-04-10", "months": 2 },
-    { "name": "no date of birth", "birth_date": null, "is_deceased": false, "deceased_on": null, "today": "2026-04-10", "months": null },
-    { "name": "born after today", "birth_date": "2026-06-01", "is_deceased": false, "deceased_on": null, "today": "2026-01-01", "months": null },
-    { "name": "deceased, measured at death", "birth_date": "2010-03-20", "is_deceased": true, "deceased_on": "2012-05-10", "today": "2026-04-10", "months": 25 },
-    { "name": "deceased, no date of death", "birth_date": "2010-03-20", "is_deceased": true, "deceased_on": null, "today": "2026-04-10", "months": null },
-    { "name": "deceased before birth", "birth_date": "2010-03-20", "is_deceased": true, "deceased_on": "2009-01-01", "today": "2026-04-10", "months": null }
+    { "name": "living, on the day of the month", "birth_date": "2026-01-15", "today": "2026-04-15", "months": 3 },
+    { "name": "living, before the day of the month", "birth_date": "2026-01-15", "today": "2026-04-10", "months": 2 },
+    { "name": "no date of birth", "birth_date": null, "today": "2026-04-10", "months": null },
+    { "name": "born after today", "birth_date": "2026-06-01", "today": "2026-01-01", "months": null }
+  ],
+  "intervals": [
+    { "code": "hepb", "dose": 2, "weeks": 4 },
+    { "code": "hepb", "dose": 3, "weeks": 12 },
+    { "code": "rv", "dose": 2, "weeks": 4 },
+    { "code": "rv", "dose": 3, "weeks": 4 },
+    { "code": "dtap", "dose": 2, "weeks": 4 },
+    { "code": "dtap", "dose": 3, "weeks": 4 },
+    { "code": "dtap", "dose": 4, "months": 6 },
+    { "code": "dtap", "dose": 5, "months": 6 },
+    { "code": "hib", "dose": 2, "weeks": 4, "late": { "from_months": 12, "weeks": 8 } },
+    { "code": "hib", "dose": 3, "weeks": 8 },
+    { "code": "pcv", "dose": 2, "weeks": 4 },
+    { "code": "pcv", "dose": 3, "weeks": 4, "late": { "from_months": 12, "weeks": 8 } },
+    { "code": "pcv", "dose": 4, "weeks": 8 },
+    { "code": "ipv", "dose": 2, "weeks": 4 },
+    { "code": "ipv", "dose": 3, "weeks": 4, "late": { "from_months": 48, "months": 6 } },
+    { "code": "ipv", "dose": 4, "months": 6 },
+    { "code": "mmr", "dose": 2, "weeks": 4 },
+    { "code": "varicella", "dose": 2, "months": 3 },
+    { "code": "hepa", "dose": 2, "months": 6 },
+    { "code": "hpv", "dose": 2, "months": 6 },
+    { "code": "menacwy", "dose": 2, "weeks": 8 }
   ],
   "schedules": [
     {
       "name": "an adult with no records has nothing due or overdue",
-      "age_months": 480,
+      "birth_date": "1986-12-27",
+      "today": "2026-12-27",
       "records": [],
       "summary": { "recorded": 0, "given": 0, "due": 0, "overdue": 0 },
       "expect": [
@@ -37,9 +58,10 @@
     },
     {
       "name": "the month before adulthood still reads overdue",
-      "age_months": 215,
+      "birth_date": "2009-01-27",
+      "today": "2026-12-27",
       "records": [],
-      "summary": { "recorded": 0, "given": 0, "due": 0, "overdue": 20 },
+      "summary": { "recorded": 0, "given": 0, "due": 0, "overdue": 18 },
       "expect": [
         { "code": "mmr", "dose": 1, "status": "overdue", "given_on": null, "label": "Overdue" },
         { "code": "td", "dose": 1, "status": "upcoming", "given_on": null, "label": "Upcoming" }
@@ -47,7 +69,8 @@
     },
     {
       "name": "the first month of adulthood reads no record, and later doses stay upcoming",
-      "age_months": 216,
+      "birth_date": "2008-12-27",
+      "today": "2026-12-27",
       "records": [],
       "summary": { "recorded": 0, "given": 0, "due": 0, "overdue": 0 },
       "expect": [
@@ -58,9 +81,10 @@
     },
     {
       "name": "a child with a missed dose is overdue",
-      "age_months": 24,
+      "birth_date": "2024-12-27",
+      "today": "2026-12-27",
       "records": [{ "code": "mmr", "given_on": "2025-02-01", "dose": 2 }],
-      "summary": { "recorded": 1, "given": 1, "due": 0, "overdue": 23 },
+      "summary": { "recorded": 1, "given": 1, "due": 0, "overdue": 22 },
       "expect": [
         { "code": "mmr", "dose": 1, "status": "overdue", "given_on": null, "label": "Overdue" },
         { "code": "mmr", "dose": 2, "status": "given", "given_on": "2025-02-01", "label": "Given" }
@@ -68,7 +92,8 @@
     },
     {
       "name": "one adult dose without a date is given, and the other stays no record",
-      "age_months": 480,
+      "birth_date": "1986-12-27",
+      "today": "2026-12-27",
       "records": [{ "code": "mmr", "given_on": null, "dose": 1 }],
       "summary": { "recorded": 1, "given": 1, "due": 0, "overdue": 0 },
       "expect": [
@@ -78,7 +103,8 @@
     },
     {
       "name": "a repeating vaccine without a date does not claim to be up to date",
-      "age_months": 480,
+      "birth_date": "1986-12-27",
+      "today": "2026-12-27",
       "records": [{ "code": "influenza", "given_on": null, "dose": 1 }],
       "summary": { "recorded": 1, "given": 1, "due": 0, "overdue": 0 },
       "expect": [
@@ -87,7 +113,8 @@
     },
     {
       "name": "a repeating vaccine shows its latest dated dose",
-      "age_months": 480,
+      "birth_date": "1986-12-27",
+      "today": "2026-12-27",
       "records": [
         { "code": "influenza", "given_on": "2025-10-01", "dose": 2 },
         { "code": "influenza", "given_on": null, "dose": 1 },
@@ -100,7 +127,8 @@
     },
     {
       "name": "a dated record of a dose replaces an undated one and does not credit the next dose",
-      "age_months": 480,
+      "birth_date": "1986-12-27",
+      "today": "2026-12-27",
       "records": [
         { "code": "mmr", "given_on": null, "dose": 1 },
         { "code": "mmr", "given_on": "1990-05-01", "dose": 1 }
@@ -113,12 +141,13 @@
     },
     {
       "name": "two undated records of one dose number are two doses",
-      "age_months": 60,
+      "birth_date": "2021-12-27",
+      "today": "2026-12-27",
       "records": [
         { "code": "mmr", "given_on": null, "dose": 1 },
         { "code": "mmr", "given_on": null, "dose": 1 }
       ],
-      "summary": { "recorded": 2, "given": 2, "due": 0, "overdue": 25 },
+      "summary": { "recorded": 2, "given": 2, "due": 0, "overdue": 24 },
       "expect": [
         { "code": "mmr", "dose": 1, "status": "given", "given_on": null, "label": "Given, date unknown" },
         { "code": "mmr", "dose": 2, "status": "given", "given_on": null, "label": "Given, date unknown" }
@@ -126,38 +155,66 @@
     }
   ],
   "due_dates": [
-    { "name": "two months after birth", "birth_date": "2026-01-15", "age_months": 1, "records": [], "code": "dtap", "dose": 1, "due_on": "2026-03-15" },
-    { "name": "four years after birth", "birth_date": "2023-03-14", "age_months": 40, "records": [], "code": "mmr", "dose": 2, "due_on": "2027-03-14" },
-    { "name": "born on the 31st, held to the end of February", "birth_date": "2026-01-31", "age_months": 0, "records": [], "code": "hepb", "dose": 2, "due_on": "2026-02-28" },
-    { "name": "born on the 31st, held to the end of a leap February", "birth_date": "2028-01-31", "age_months": 0, "records": [], "code": "hepb", "dose": 2, "due_on": "2028-02-29" },
-    { "name": "due at birth", "birth_date": "2026-12-31", "age_months": 0, "records": [], "code": "hepb", "dose": 1, "due_on": "2026-12-31" },
-    { "name": "an overdue dose keeps the day it fell due", "birth_date": "2024-01-15", "age_months": 24, "records": [], "code": "mmr", "dose": 1, "due_on": "2025-01-15" },
-    { "name": "no date of birth", "birth_date": null, "age_months": null, "records": [], "code": "mmr", "dose": 1, "due_on": null },
-    { "name": "past its routine age", "birth_date": "2018-01-15", "age_months": 96, "records": [], "code": "rv", "dose": 1, "due_on": null },
-    { "name": "an adult with no record", "birth_date": "1986-01-15", "age_months": 480, "records": [], "code": "mmr", "dose": 1, "due_on": null },
-    { "name": "already given", "birth_date": "2024-01-15", "age_months": 24, "records": [{ "code": "mmr", "given_on": "2025-02-01", "dose": 1 }], "code": "mmr", "dose": 1, "due_on": null },
-    { "name": "a repeating vaccine given on an unknown date", "birth_date": "2024-01-15", "age_months": 24, "records": [{ "code": "influenza", "given_on": null, "dose": 1 }], "code": "influenza", "dose": 1, "due_on": null },
-    { "name": "a repeating vaccine with no record", "birth_date": "2015-01-01", "age_months": 130, "records": [], "code": "covid", "dose": 1, "due_on": null },
-    { "name": "counted from the dose before, which was given late", "birth_date": "2012-01-15", "age_months": 179, "records": [{ "code": "hpv", "given_on": "2026-12-01", "dose": 1 }], "code": "hpv", "dose": 2, "due_on": null },
-    { "name": "the dose before was only given after this one's usual day", "birth_date": "2019-01-01", "age_months": 95, "records": [{ "code": "hepb", "given_on": "2026-12-22", "dose": 1 }], "code": "hepb", "dose": 2, "due_on": null },
-    { "name": "the dose before was given in time", "birth_date": "2026-01-15", "age_months": 1, "records": [{ "code": "hepb", "given_on": "2026-01-15", "dose": 1 }], "code": "hepb", "dose": 2, "due_on": "2026-02-15" }
+    { "name": "two months after birth", "birth_date": "2026-01-15", "today": "2026-02-15", "records": [], "code": "dtap", "dose": 1, "status": "upcoming", "due_on": "2026-03-15" },
+    { "name": "four years after birth", "birth_date": "2023-03-14", "today": "2026-07-14", "records": [], "code": "mmr", "dose": 2, "status": "upcoming", "due_on": "2027-03-14" },
+    { "name": "born on the 31st, held to the end of February", "birth_date": "2026-01-31", "today": "2026-01-31", "records": [], "code": "hepb", "dose": 2, "status": "upcoming", "due_on": "2026-02-28" },
+    { "name": "born on the 31st, held to the end of a leap February", "birth_date": "2028-01-31", "today": "2028-01-31", "records": [], "code": "hepb", "dose": 2, "status": "upcoming", "due_on": "2028-02-29" },
+    { "name": "due at birth", "birth_date": "2026-12-31", "today": "2026-12-31", "records": [], "code": "hepb", "dose": 1, "status": "due", "due_on": "2026-12-31" },
+    { "name": "an overdue dose keeps the day it fell due", "birth_date": "2024-01-15", "today": "2026-01-15", "records": [], "code": "mmr", "dose": 1, "status": "overdue", "due_on": "2025-01-15" },
+    { "name": "no date of birth", "birth_date": null, "today": "2026-12-27", "records": [], "code": "mmr", "dose": 1, "status": "unknown", "due_on": null },
+    { "name": "past its routine age", "birth_date": "2018-01-15", "today": "2026-01-15", "records": [], "code": "rv", "dose": 1, "status": "not_applicable", "due_on": null },
+    { "name": "an adult with no record", "birth_date": "1986-01-15", "today": "2026-01-15", "records": [], "code": "mmr", "dose": 1, "status": "no_record", "due_on": null },
+    { "name": "already given", "birth_date": "2024-01-15", "today": "2026-01-15", "records": [{ "code": "mmr", "given_on": "2025-02-01", "dose": 1 }], "code": "mmr", "dose": 1, "status": "given", "due_on": null },
+    { "name": "a repeating vaccine given on an unknown date", "birth_date": "2024-01-15", "today": "2026-01-15", "records": [{ "code": "influenza", "given_on": null, "dose": 1 }], "code": "influenza", "dose": 1, "status": "date_unknown", "due_on": null },
+    { "name": "a repeating vaccine with no record", "birth_date": "2015-01-01", "today": "2025-11-01", "records": [], "code": "covid", "dose": 1, "status": "overdue", "due_on": null },
+    { "name": "counted from the dose before, which was given late", "birth_date": "2012-01-15", "today": "2026-12-15", "records": [{ "code": "hpv", "given_on": "2026-12-01", "dose": 1 }], "code": "hpv", "dose": 2, "status": "upcoming", "due_on": "2027-06-01" },
+    { "name": "the dose before was only given after this one's usual day", "birth_date": "2019-01-01", "today": "2026-12-27", "records": [{ "code": "hepb", "given_on": "2026-12-22", "dose": 1 }], "code": "hepb", "dose": 2, "status": "upcoming", "due_on": "2027-01-19" },
+    { "name": "the dose before was given a day after birth, so age sets the day", "birth_date": "2026-01-15", "today": "2026-02-15", "records": [{ "code": "hepb", "given_on": "2026-01-16", "dose": 1 }], "code": "hepb", "dose": 2, "status": "due", "due_on": "2026-02-15" },
+    { "name": "interval dose: the day before the wait ends", "birth_date": "2012-01-15", "today": "2026-12-09", "records": [{ "code": "hpv", "given_on": "2026-06-10", "dose": 1 }], "code": "hpv", "dose": 2, "status": "upcoming", "due_on": "2026-12-10" },
+    { "name": "interval dose: the wait has just ended", "birth_date": "2012-01-15", "today": "2026-12-10", "records": [{ "code": "hpv", "given_on": "2026-06-10", "dose": 1 }], "code": "hpv", "dose": 2, "status": "due", "due_on": "2026-12-10" },
+    { "name": "interval dose: still due on the last day of the month after", "birth_date": "2012-01-15", "today": "2027-01-09", "records": [{ "code": "hpv", "given_on": "2026-06-10", "dose": 1 }], "code": "hpv", "dose": 2, "status": "due", "due_on": "2026-12-10" },
+    { "name": "interval dose: overdue a month after the wait ended", "birth_date": "2012-01-15", "today": "2027-01-10", "records": [{ "code": "hpv", "given_on": "2026-06-10", "dose": 1 }], "code": "hpv", "dose": 2, "status": "overdue", "due_on": "2026-12-10" },
+    { "name": "interval dose: the first one was early, so this one comes before its usual age", "birth_date": "2017-01-15", "today": "2026-12-27", "records": [{ "code": "hpv", "given_on": "2026-06-10", "dose": 1 }], "code": "hpv", "dose": 2, "status": "due", "due_on": "2026-12-10" },
+    { "name": "interval dose: the first one has no date", "birth_date": "2012-01-15", "today": "2026-12-27", "records": [{ "code": "hpv", "given_on": null, "dose": 1 }], "code": "hpv", "dose": 2, "status": "due", "due_on": null },
+    { "name": "interval dose: the first one is not on record", "birth_date": "2012-01-15", "today": "2026-12-27", "records": [], "code": "hpv", "dose": 2, "status": "upcoming", "due_on": null },
+    { "name": "interval dose: an adult still inside the wait", "birth_date": "2006-01-15", "today": "2026-12-27", "records": [{ "code": "hpv", "given_on": "2026-12-01", "dose": 1 }], "code": "hpv", "dose": 2, "status": "upcoming", "due_on": "2027-06-01" },
+    { "name": "interval dose: an adult past the wait", "birth_date": "2006-01-15", "today": "2026-12-27", "records": [{ "code": "hpv", "given_on": "2024-12-01", "dose": 1 }], "code": "hpv", "dose": 2, "status": "no_record", "due_on": null },
+    { "name": "late start: four weeks after the dose before", "birth_date": "2022-01-15", "today": "2026-02-10", "records": [{ "code": "dtap", "given_on": "2026-01-31", "dose": 1 }], "code": "dtap", "dose": 2, "status": "upcoming", "due_on": "2026-02-28" },
+    { "name": "late start: a later dose waits for the missing one between", "birth_date": "2022-01-15", "today": "2026-02-10", "records": [{ "code": "dtap", "given_on": "2026-01-31", "dose": 1 }], "code": "dtap", "dose": 4, "status": "upcoming", "due_on": "2026-09-28" },
+    { "name": "late start: six months between later doses", "birth_date": "2022-01-15", "today": "2026-12-27", "records": [{ "code": "dtap", "given_on": "2026-01-10", "dose": 1 }, { "code": "dtap", "given_on": "2026-02-10", "dose": 2 }, { "code": "dtap", "given_on": "2026-09-20", "dose": 3 }], "code": "dtap", "dose": 4, "status": "upcoming", "due_on": "2027-03-20" },
+    { "name": "late start: overdue only once the wait is a month past", "birth_date": "2022-01-15", "today": "2026-12-27", "records": [{ "code": "dtap", "given_on": "2026-01-10", "dose": 1 }, { "code": "dtap", "given_on": "2026-02-10", "dose": 2 }, { "code": "dtap", "given_on": "2026-03-10", "dose": 3 }], "code": "dtap", "dose": 4, "status": "overdue", "due_on": "2026-09-10" },
+    { "name": "the wait ends before the usual age, so age sets the day", "birth_date": "2026-01-15", "today": "2026-06-01", "records": [{ "code": "dtap", "given_on": "2026-03-15", "dose": 1 }, { "code": "dtap", "given_on": "2026-05-15", "dose": 2 }], "code": "dtap", "dose": 3, "status": "upcoming", "due_on": "2026-07-15" },
+    { "name": "polio: four weeks between doses under four", "birth_date": "2024-01-15", "today": "2026-12-27", "records": [{ "code": "ipv", "given_on": "2026-10-20", "dose": 1 }, { "code": "ipv", "given_on": "2026-12-20", "dose": 2 }], "code": "ipv", "dose": 3, "status": "upcoming", "due_on": "2027-01-17" },
+    { "name": "polio: six months before the third dose from four", "birth_date": "2020-01-15", "today": "2026-12-27", "records": [{ "code": "ipv", "given_on": "2026-10-20", "dose": 1 }, { "code": "ipv", "given_on": "2026-12-20", "dose": 2 }], "code": "ipv", "dose": 3, "status": "upcoming", "due_on": "2027-06-20" },
+    { "name": "a six-month wait is held to the end of a shorter month", "birth_date": "2012-01-15", "today": "2026-12-27", "records": [{ "code": "hpv", "given_on": "2026-08-31", "dose": 1 }], "code": "hpv", "dose": 2, "status": "upcoming", "due_on": "2027-02-28" },
+    { "name": "hepatitis B: the third dose waits 16 weeks after the first", "birth_date": "2018-01-15", "today": "2026-12-27", "records": [{ "code": "hepb", "given_on": "2026-11-01", "dose": 1 }, { "code": "hepb", "given_on": "2026-11-29", "dose": 2 }], "code": "hepb", "dose": 3, "status": "upcoming", "due_on": "2027-02-21" },
+    { "name": "the wait would end after the routine window closes", "birth_date": "2020-01-15", "today": "2026-12-27", "records": [{ "code": "dtap", "given_on": "2024-10-01", "dose": 1 }, { "code": "dtap", "given_on": "2024-11-01", "dose": 2 }, { "code": "dtap", "given_on": "2026-12-01", "dose": 3 }], "code": "dtap", "dose": 4, "status": "not_applicable", "due_on": null },
+    { "name": "rotavirus: the last day it can be started", "birth_date": "2026-01-01", "today": "2026-04-15", "records": [], "code": "rv", "dose": 1, "status": "overdue", "due_on": "2026-03-01" },
+    { "name": "rotavirus: too late to start", "birth_date": "2026-01-01", "today": "2026-04-16", "records": [], "code": "rv", "dose": 1, "status": "not_applicable", "due_on": null },
+    { "name": "rotavirus: no second dose of a series never started", "birth_date": "2026-01-01", "today": "2026-06-15", "records": [], "code": "rv", "dose": 2, "status": "not_applicable", "due_on": null },
+    { "name": "rotavirus: a series started in time goes on", "birth_date": "2026-01-01", "today": "2026-06-15", "records": [{ "code": "rv", "given_on": "2026-03-01", "dose": 1 }], "code": "rv", "dose": 2, "status": "overdue", "due_on": "2026-05-01" },
+    { "name": "rotavirus: started, with only the second dose on record", "birth_date": "2026-01-01", "today": "2026-06-15", "records": [{ "code": "rv", "given_on": "2026-05-01", "dose": 2 }], "code": "rv", "dose": 1, "status": "not_applicable", "due_on": null },
+    { "name": "rotavirus: the series ends at eight months", "birth_date": "2026-01-01", "today": "2026-09-01", "records": [{ "code": "rv", "given_on": "2026-03-01", "dose": 1 }], "code": "rv", "dose": 2, "status": "not_applicable", "due_on": null }
   ],
   "next_doses": [
-    { "name": "a newborn: the dose due now is the earliest", "age_months": 0, "records": [], "next": { "code": "hepb", "dose": 1 } },
-    { "name": "nothing overdue: the earliest dose still to come, in catalog order", "age_months": 1, "records": [{ "code": "hepb", "given_on": "2026-01-01", "dose": 1 }, { "code": "hepb", "given_on": "2026-02-01", "dose": 2 }], "next": { "code": "rv", "dose": 1 } },
-    { "name": "an overdue dose comes before an earlier one that is only due", "age_months": 2, "records": [{ "code": "hepb", "given_on": "2026-01-01", "dose": 1 }], "next": { "code": "hepb", "dose": 2 } },
-    { "name": "the earliest of several overdue doses", "age_months": 24, "records": [{ "code": "hepb", "given_on": "2025-01-01", "dose": 1 }], "next": { "code": "hepb", "dose": 2 } },
-    { "name": "a repeating vaccine due now comes before a dose months away", "age_months": 6, "records": [{ "code": "hepb", "given_on": "2026-01-01", "dose": 1 }, { "code": "hepb", "given_on": "2026-01-01", "dose": 2 }, { "code": "hepb", "given_on": "2026-01-01", "dose": 3 }, { "code": "rv", "given_on": "2026-01-01", "dose": 1 }, { "code": "rv", "given_on": "2026-01-01", "dose": 2 }, { "code": "rv", "given_on": "2026-01-01", "dose": 3 }, { "code": "dtap", "given_on": "2026-01-01", "dose": 1 }, { "code": "dtap", "given_on": "2026-01-01", "dose": 2 }, { "code": "dtap", "given_on": "2026-01-01", "dose": 3 }, { "code": "hib", "given_on": "2026-01-01", "dose": 1 }, { "code": "hib", "given_on": "2026-01-01", "dose": 2 }, { "code": "hib", "given_on": "2026-01-01", "dose": 3 }, { "code": "pcv", "given_on": "2026-01-01", "dose": 1 }, { "code": "pcv", "given_on": "2026-01-01", "dose": 2 }, { "code": "pcv", "given_on": "2026-01-01", "dose": 3 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 1 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 2 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 3 }], "next": { "code": "influenza", "dose": 1 } },
-    { "name": "no date of birth", "age_months": null, "records": [], "next": null },
-    { "name": "an adult with no records has no next dose", "age_months": 480, "records": [], "next": null },
-    { "name": "an overdue repeating vaccine does not hide a dose due now", "age_months": 132, "records": [{ "code": "hepb", "given_on": "2026-01-01", "dose": 1 }, { "code": "hepb", "given_on": "2026-01-01", "dose": 2 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 1 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 2 }, { "code": "hepb", "given_on": "2026-01-01", "dose": 3 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 3 }, { "code": "mmr", "given_on": "2026-01-01", "dose": 1 }, { "code": "varicella", "given_on": "2026-01-01", "dose": 1 }, { "code": "hepa", "given_on": "2026-01-01", "dose": 1 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 4 }, { "code": "mmr", "given_on": "2026-01-01", "dose": 2 }, { "code": "varicella", "given_on": "2026-01-01", "dose": 2 }], "next": { "code": "tdap", "dose": 1 } },
-    { "name": "a repeating vaccine never hides a dose that age can date", "age_months": 144, "records": [{ "code": "hepb", "given_on": "2026-01-01", "dose": 1 }, { "code": "hepb", "given_on": "2026-01-01", "dose": 2 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 1 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 2 }, { "code": "hepb", "given_on": "2026-01-01", "dose": 3 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 3 }, { "code": "mmr", "given_on": "2026-01-01", "dose": 1 }, { "code": "varicella", "given_on": "2026-01-01", "dose": 1 }, { "code": "hepa", "given_on": "2026-01-01", "dose": 1 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 4 }, { "code": "mmr", "given_on": "2026-01-01", "dose": 2 }, { "code": "varicella", "given_on": "2026-01-01", "dose": 2 }], "next": { "code": "tdap", "dose": 1 } },
-    { "name": "a follow-up counted from the dose before never hides a dose that age can date", "age_months": 194, "records": [{ "code": "hpv", "given_on": "2026-12-22", "dose": 1 }, { "code": "hepb", "given_on": "2026-01-01", "dose": 1 }, { "code": "hepb", "given_on": "2026-01-01", "dose": 2 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 1 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 2 }, { "code": "hepb", "given_on": "2026-01-01", "dose": 3 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 3 }, { "code": "mmr", "given_on": "2026-01-01", "dose": 1 }, { "code": "varicella", "given_on": "2026-01-01", "dose": 1 }, { "code": "hepa", "given_on": "2026-01-01", "dose": 1 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 4 }, { "code": "mmr", "given_on": "2026-01-01", "dose": 2 }, { "code": "varicella", "given_on": "2026-01-01", "dose": 2 }, { "code": "tdap", "given_on": "2026-01-01", "dose": 1 }, { "code": "menacwy", "given_on": "2026-01-01", "dose": 1 }], "next": { "code": "menacwy", "dose": 2 } },
-    { "name": "only doses that age can't date are left", "age_months": 24, "records": [{ "code": "hepb", "given_on": "2026-01-01", "dose": 1 }, { "code": "hepb", "given_on": "2026-01-01", "dose": 2 }, { "code": "dtap", "given_on": "2026-01-01", "dose": 1 }, { "code": "hib", "given_on": "2026-01-01", "dose": 1 }, { "code": "pcv", "given_on": "2026-01-01", "dose": 1 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 1 }, { "code": "dtap", "given_on": "2026-01-01", "dose": 2 }, { "code": "hib", "given_on": "2026-01-01", "dose": 2 }, { "code": "pcv", "given_on": "2026-01-01", "dose": 2 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 2 }, { "code": "hepb", "given_on": "2026-01-01", "dose": 3 }, { "code": "dtap", "given_on": "2026-01-01", "dose": 3 }, { "code": "pcv", "given_on": "2026-01-01", "dose": 3 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 3 }, { "code": "hib", "given_on": "2026-01-01", "dose": 3 }, { "code": "pcv", "given_on": "2026-01-01", "dose": 4 }, { "code": "mmr", "given_on": "2026-01-01", "dose": 1 }, { "code": "varicella", "given_on": "2026-01-01", "dose": 1 }, { "code": "hepa", "given_on": "2026-01-01", "dose": 1 }, { "code": "dtap", "given_on": "2026-01-01", "dose": 4 }], "next": { "code": "influenza", "dose": 1 } },
-    { "name": "rotavirus is not named once its first dose is overdue", "age_months": 5, "records": [{ "code": "hepb", "given_on": "2026-01-01", "dose": 1 }, { "code": "hepb", "given_on": "2026-02-01", "dose": 2 }], "next": { "code": "dtap", "dose": 1 } }
+    { "name": "a newborn: the dose due now is the earliest", "birth_date": "2026-12-27", "today": "2026-12-27", "records": [], "next": { "code": "hepb", "dose": 1 } },
+    { "name": "nothing overdue: the earliest dose still to come, in catalog order", "birth_date": "2026-11-27", "today": "2026-12-27", "records": [{ "code": "hepb", "given_on": "2026-01-01", "dose": 1 }, { "code": "hepb", "given_on": "2026-02-01", "dose": 2 }], "next": { "code": "rv", "dose": 1 } },
+    { "name": "an overdue dose comes before an earlier one that is only due", "birth_date": "2026-10-27", "today": "2026-12-27", "records": [{ "code": "hepb", "given_on": "2026-01-01", "dose": 1 }], "next": { "code": "hepb", "dose": 2 } },
+    { "name": "the earliest of several overdue doses", "birth_date": "2024-12-27", "today": "2026-12-27", "records": [{ "code": "hepb", "given_on": "2025-01-01", "dose": 1 }], "next": { "code": "hepb", "dose": 2 } },
+    { "name": "a repeating vaccine due now comes before a dose months away", "birth_date": "2026-06-27", "today": "2026-12-27", "records": [{ "code": "hepb", "given_on": "2026-01-01", "dose": 1 }, { "code": "hepb", "given_on": "2026-01-01", "dose": 2 }, { "code": "hepb", "given_on": "2026-01-01", "dose": 3 }, { "code": "rv", "given_on": "2026-01-01", "dose": 1 }, { "code": "rv", "given_on": "2026-01-01", "dose": 2 }, { "code": "rv", "given_on": "2026-01-01", "dose": 3 }, { "code": "dtap", "given_on": "2026-01-01", "dose": 1 }, { "code": "dtap", "given_on": "2026-01-01", "dose": 2 }, { "code": "dtap", "given_on": "2026-01-01", "dose": 3 }, { "code": "hib", "given_on": "2026-01-01", "dose": 1 }, { "code": "hib", "given_on": "2026-01-01", "dose": 2 }, { "code": "hib", "given_on": "2026-01-01", "dose": 3 }, { "code": "pcv", "given_on": "2026-01-01", "dose": 1 }, { "code": "pcv", "given_on": "2026-01-01", "dose": 2 }, { "code": "pcv", "given_on": "2026-01-01", "dose": 3 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 1 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 2 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 3 }], "next": { "code": "influenza", "dose": 1 } },
+    { "name": "no date of birth", "birth_date": null, "today": "2026-12-27", "records": [], "next": null },
+    { "name": "an adult with no records has no next dose", "birth_date": "1986-12-27", "today": "2026-12-27", "records": [], "next": null },
+    { "name": "an overdue repeating vaccine does not hide a dose due now", "birth_date": "2015-12-27", "today": "2026-12-27", "records": [{ "code": "hepb", "given_on": "2026-01-01", "dose": 1 }, { "code": "hepb", "given_on": "2026-01-01", "dose": 2 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 1 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 2 }, { "code": "hepb", "given_on": "2026-01-01", "dose": 3 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 3 }, { "code": "mmr", "given_on": "2026-01-01", "dose": 1 }, { "code": "varicella", "given_on": "2026-01-01", "dose": 1 }, { "code": "hepa", "given_on": null, "dose": 1 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 4 }, { "code": "mmr", "given_on": "2026-01-01", "dose": 2 }, { "code": "varicella", "given_on": "2026-01-01", "dose": 2 }], "next": { "code": "tdap", "dose": 1 } },
+    { "name": "a repeating vaccine never hides a dose with a due date", "birth_date": "2014-12-27", "today": "2026-12-27", "records": [{ "code": "hepb", "given_on": "2026-01-01", "dose": 1 }, { "code": "hepb", "given_on": "2026-01-01", "dose": 2 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 1 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 2 }, { "code": "hepb", "given_on": "2026-01-01", "dose": 3 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 3 }, { "code": "mmr", "given_on": "2026-01-01", "dose": 1 }, { "code": "varicella", "given_on": "2026-01-01", "dose": 1 }, { "code": "hepa", "given_on": null, "dose": 1 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 4 }, { "code": "mmr", "given_on": "2026-01-01", "dose": 2 }, { "code": "varicella", "given_on": "2026-01-01", "dose": 2 }], "next": { "code": "tdap", "dose": 1 } },
+    { "name": "a follow-up with no date to count from never hides a dose with a due date", "birth_date": "2010-10-27", "today": "2026-12-27", "records": [{ "code": "hpv", "given_on": "2026-12-22", "dose": 1 }, { "code": "hepb", "given_on": "2026-01-01", "dose": 1 }, { "code": "hepb", "given_on": "2026-01-01", "dose": 2 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 1 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 2 }, { "code": "hepb", "given_on": "2026-01-01", "dose": 3 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 3 }, { "code": "mmr", "given_on": "2026-01-01", "dose": 1 }, { "code": "varicella", "given_on": "2026-01-01", "dose": 1 }, { "code": "hepa", "given_on": null, "dose": 1 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 4 }, { "code": "mmr", "given_on": "2026-01-01", "dose": 2 }, { "code": "varicella", "given_on": "2026-01-01", "dose": 2 }, { "code": "tdap", "given_on": "2026-01-01", "dose": 1 }, { "code": "menacwy", "given_on": "2026-01-01", "dose": 1 }], "next": { "code": "menacwy", "dose": 2 } },
+    { "name": "only doses without a due date are left", "birth_date": "2024-12-27", "today": "2026-12-27", "records": [{ "code": "hepb", "given_on": "2026-01-01", "dose": 1 }, { "code": "hepb", "given_on": "2026-01-01", "dose": 2 }, { "code": "dtap", "given_on": "2026-01-01", "dose": 1 }, { "code": "hib", "given_on": "2026-01-01", "dose": 1 }, { "code": "pcv", "given_on": "2026-01-01", "dose": 1 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 1 }, { "code": "dtap", "given_on": "2026-01-01", "dose": 2 }, { "code": "hib", "given_on": "2026-01-01", "dose": 2 }, { "code": "pcv", "given_on": "2026-01-01", "dose": 2 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 2 }, { "code": "hepb", "given_on": "2026-01-01", "dose": 3 }, { "code": "dtap", "given_on": "2026-01-01", "dose": 3 }, { "code": "pcv", "given_on": "2026-01-01", "dose": 3 }, { "code": "ipv", "given_on": "2026-01-01", "dose": 3 }, { "code": "hib", "given_on": "2026-01-01", "dose": 3 }, { "code": "pcv", "given_on": "2026-01-01", "dose": 4 }, { "code": "mmr", "given_on": "2026-01-01", "dose": 1 }, { "code": "varicella", "given_on": "2026-01-01", "dose": 1 }, { "code": "hepa", "given_on": null, "dose": 1 }, { "code": "dtap", "given_on": "2026-01-01", "dose": 4 }], "next": { "code": "influenza", "dose": 1 } },
+    { "name": "rotavirus is not named once it is too late to start", "birth_date": "2026-07-27", "today": "2026-12-27", "records": [{ "code": "hepb", "given_on": "2026-01-01", "dose": 1 }, { "code": "hepb", "given_on": "2026-02-01", "dose": 2 }], "next": { "code": "dtap", "dose": 1 } },
+    { "name": "rotavirus is named while it can still be started", "birth_date": "2026-01-01", "today": "2026-04-10", "records": [{ "code": "hepb", "given_on": "2026-01-01", "dose": 1 }, { "code": "hepb", "given_on": "2026-02-01", "dose": 2 }, { "code": "dtap", "given_on": "2026-03-01", "dose": 1 }, { "code": "hib", "given_on": "2026-03-01", "dose": 1 }, { "code": "pcv", "given_on": "2026-03-01", "dose": 1 }, { "code": "ipv", "given_on": "2026-03-01", "dose": 1 }], "next": { "code": "rv", "dose": 1 } },
+    { "name": "the earliest due date comes first, not the earliest usual age", "birth_date": "2016-01-20", "today": "2026-12-27", "records": [{ "code": "hepb", "given_on": "2016-01-20", "dose": 1 }, { "code": "hepb", "given_on": "2016-02-20", "dose": 2 }, { "code": "hepb", "given_on": "2016-07-20", "dose": 3 }, { "code": "ipv", "given_on": "2016-03-20", "dose": 1 }, { "code": "ipv", "given_on": "2016-05-20", "dose": 2 }, { "code": "ipv", "given_on": "2016-07-20", "dose": 3 }, { "code": "ipv", "given_on": "2020-01-20", "dose": 4 }, { "code": "mmr", "given_on": "2017-01-20", "dose": 1 }, { "code": "mmr", "given_on": "2020-01-20", "dose": 2 }, { "code": "varicella", "given_on": "2017-01-20", "dose": 1 }, { "code": "varicella", "given_on": "2020-01-20", "dose": 2 }, { "code": "hepa", "given_on": "2026-12-01", "dose": 1 }, { "code": "influenza", "given_on": "2026-10-01", "dose": 1 }, { "code": "covid", "given_on": "2026-10-01", "dose": 1 }], "next": { "code": "tdap", "dose": 1 } }
   ],
   "next_line": {
     "birth_date": "2023-03-14",
+    "today": "2026-07-14",
     "series": { "code": "mmr", "dose": 2, "timing": "4–6 years · due {2027-03-14}", "line": "Next: MMR (measles, mumps, rubella) dose 2, due {2027-03-14}" },
     "single": { "code": "tdap", "dose": 1, "timing": "11–12 years · due {2034-03-14}", "line": "Next: Tdap booster, due {2034-03-14}" },
     "undated": { "code": "hepa", "dose": 2, "timing": "+6 months later", "line": "Next: Hepatitis A dose 2" }

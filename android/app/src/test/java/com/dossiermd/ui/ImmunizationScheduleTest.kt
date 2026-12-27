@@ -52,10 +52,7 @@ class ImmunizationScheduleTest {
             assertEquals(
                 row["name"].asString,
                 if (row["months"].isJsonNull) null else row["months"].asInt,
-                ageInMonths(
-                    row["birth_date"].stringOrNull(), row["is_deceased"].asBoolean,
-                    row["deceased_on"].stringOrNull(), LocalDate.parse(row["today"].asString),
-                ),
+                ageInMonths(row["birth_date"].stringOrNull(), LocalDate.parse(row["today"].asString)),
             )
         }
     }
@@ -69,14 +66,32 @@ class ImmunizationScheduleTest {
     }
 
     private fun schedule(row: JsonObject) =
-        scheduleStatus(records(row), if (row["age_months"].isJsonNull) null else row["age_months"].asInt)
+        scheduleStatus(records(row), row["birth_date"].stringOrNull(), LocalDate.parse(row["today"].asString))
+
+    /** The schedule on 27 December 2026 for someone born that many months before. */
+    private fun atAge(records: List<ImmunizationOut>, months: Int?): List<ScheduleDose> {
+        val today = LocalDate.of(2026, 12, 27)
+        return scheduleStatus(records, months?.let { today.minusMonths(it.toLong()).toString() }, today)
+    }
+
+    @Test
+    fun `the waits after the dose before match the shared fixture`() {
+        fun wait(o: JsonObject) = DoseWait(o["weeks"]?.asInt ?: 0, o["months"]?.asInt ?: 0)
+        assertEquals(
+            fixture.getAsJsonArray("intervals").map { it.asJsonObject }.map { row ->
+                listOf(row["code"].asString, row["dose"].asInt, wait(row),
+                    row.getAsJsonObject("late")?.let { it["from_months"].asInt to wait(it) })
+            },
+            VACCINES.flatMap { v -> v.doses.filter { it.after != null }.map { listOf(v.code, it.dose, it.after, it.late) } },
+        )
+    }
 
     @Test
     fun `schedules match the shared vectors`() {
         for (row in fixture.getAsJsonArray("schedules").map { it.asJsonObject }) {
             val name = row["name"].asString
             val records = records(row)
-            val schedule = scheduleStatus(records, row["age_months"].asInt)
+            val schedule = schedule(row)
             val summary = row.getAsJsonObject("summary")
             assertEquals(
                 name,
@@ -102,7 +117,11 @@ class ImmunizationScheduleTest {
     fun `due dates match the shared vectors`() {
         for (row in fixture.getAsJsonArray("due_dates").map { it.asJsonObject }) {
             val s = schedule(row).first { it.vaccine.code == row["code"].asString && it.dose.dose == row["dose"].asInt }
-            assertEquals(row["name"].asString, row["due_on"].stringOrNull(), doseDueOn(s, row["birth_date"].stringOrNull()))
+            assertEquals(
+                row["name"].asString,
+                row["status"].asString to row["due_on"].stringOrNull(),
+                s.status.name.lowercase() to doseDueOn(s, row["birth_date"].stringOrNull()),
+            )
         }
     }
 
@@ -113,7 +132,7 @@ class ImmunizationScheduleTest {
             assertEquals(
                 row["name"].asString,
                 want?.let { it["code"].asString to it["dose"].asInt },
-                nextDose(schedule(row))?.let { it.vaccine.code to it.dose.dose },
+                nextDose(schedule(row), row["birth_date"].stringOrNull())?.let { it.vaccine.code to it.dose.dose },
             )
         }
     }
@@ -124,7 +143,7 @@ class ImmunizationScheduleTest {
         val birthDate = copy["birth_date"].asString
         fun shown(key: JsonElement) = Regex("\\{(.+)\\}").replace(key.asString) { fmtDate(it.groupValues[1]) }
         for (want in listOf("series", "single", "undated").map { copy.getAsJsonObject(it) }) {
-            val s = scheduleStatus(emptyList(), 40)
+            val s = scheduleStatus(emptyList(), birthDate, LocalDate.parse(copy["today"].asString))
                 .filter { it.vaccine.code == want["code"].asString && it.dose.dose == want["dose"].asInt }
             assertEquals(shown(want["timing"]), doseTiming(s.single(), birthDate))
             assertEquals(shown(want["line"]), nextDoseLine(s, birthDate))
@@ -154,7 +173,7 @@ class ImmunizationScheduleTest {
 
     @Test
     fun `a 47-year-old is not overdue for rotavirus`() {
-        val rv = scheduleStatus(emptyList(), yr(47)).filter { it.vaccine.code == "rv" }
+        val rv = atAge(emptyList(), yr(47)).filter { it.vaccine.code == "rv" }
         assertTrue("the catalog must still emit a row for every dose", rv.isNotEmpty())
         assertTrue(
             "an infant series must leave the schedule once its window has closed",
@@ -164,7 +183,7 @@ class ImmunizationScheduleTest {
 
     @Test
     fun `an 8-year-old is not overdue for the infant series`() {
-        val out = scheduleStatus(emptyList(), yr(8))
+        val out = atAge(emptyList(), yr(8))
         assertTrue(
             out.filter { it.vaccine.code in listOf("rv", "hib", "pcv") }
                 .none { it.status == DoseStatus.OVERDUE },
@@ -178,7 +197,7 @@ class ImmunizationScheduleTest {
 
     @Test
     fun `with no date of birth the schedule says so instead of guessing`() {
-        val out = scheduleStatus(emptyList(), null)
+        val out = atAge(emptyList(), null)
         assertTrue(
             "'Upcoming' is a claim about the future we cannot make with no DOB",
             out.none { it.status == DoseStatus.UPCOMING },
@@ -188,7 +207,7 @@ class ImmunizationScheduleTest {
 
     @Test
     fun `a recorded dose is still given even with no date of birth`() {
-        val out = scheduleStatus(listOf(dose("hepb", 1)), null)
+        val out = atAge(listOf(dose("hepb", 1)), null)
         val hepb = out.filter { it.vaccine.code == "hepb" }
         assertEquals(DoseStatus.GIVEN, hepb[0].status)
         assertEquals(DoseStatus.UNKNOWN, hepb[1].status)
@@ -196,7 +215,7 @@ class ImmunizationScheduleTest {
 
     @Test
     fun `a recorded dose is credited to its own dose number`() {
-        val hepb = scheduleStatus(listOf(dose("hepb", 3)), 24).filter { it.vaccine.code == "hepb" }
+        val hepb = atAge(listOf(dose("hepb", 3)), 24).filter { it.vaccine.code == "hepb" }
         assertEquals(DoseStatus.GIVEN, hepb[2].status)
         assertEquals("2026-01-01", hepb[2].givenOn)
         assertFalse(
@@ -207,7 +226,7 @@ class ImmunizationScheduleTest {
 
     @Test
     fun `a recorded dose with no dose number still falls back to order`() {
-        val hepb = scheduleStatus(
+        val hepb = atAge(
             listOf(dose("hepb", null, "2026-01-01"), dose("hepb", null, "2026-02-01")), 24,
         ).filter { it.vaccine.code == "hepb" }
         assertEquals(DoseStatus.GIVEN, hepb[0].status)
@@ -220,7 +239,7 @@ class ImmunizationScheduleTest {
     fun `a numbered dose does not steal the slot an unnumbered one falls into`() {
         // One record says "dose 3"; one says nothing. The numbered one takes dose 3 and the
         // unnumbered one fills the first slot still free — never the slot already claimed.
-        val hepb = scheduleStatus(
+        val hepb = atAge(
             listOf(dose("hepb", 3, "2026-01-01"), dose("hepb", null, "2026-02-01")), 24,
         ).filter { it.vaccine.code == "hepb" }
         assertEquals(DoseStatus.GIVEN, hepb[0].status)
@@ -232,7 +251,7 @@ class ImmunizationScheduleTest {
     @Test
     fun `a dose that was actually given outranks a closed window`() {
         // A fact beats a catalog. A 47-year-old who HAS a rotavirus record still sees it as given.
-        val rv = scheduleStatus(listOf(dose("rv", 1)), yr(47)).filter { it.vaccine.code == "rv" }
+        val rv = atAge(listOf(dose("rv", 1)), yr(47)).filter { it.vaccine.code == "rv" }
         assertEquals(DoseStatus.GIVEN, rv[0].status)
         assertEquals(DoseStatus.NOT_APPLICABLE, rv[1].status)
     }
@@ -240,7 +259,7 @@ class ImmunizationScheduleTest {
     @Test
     fun `every recorded dose is counted, even one the catalog does not know`() {
         val records = listOf(dose("hepb", 1), dose("hepb", 2), dose("mmr", 1), dose("bcg", 1))
-        val summary = summarize(scheduleStatus(records, 24), records)
+        val summary = summarize(atAge(records, 24), records)
         assertEquals("the Recorded tile counts RECORDS; four were recorded", 4, summary.recorded)
         assertEquals("only three of them matched a catalog dose", 3, summary.given)
     }

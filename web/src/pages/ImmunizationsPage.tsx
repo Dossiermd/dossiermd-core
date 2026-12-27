@@ -42,7 +42,6 @@ import {
   HAD_IT_DATE_UNKNOWN,
   type ScheduleDose,
   VACCINES,
-  ageInMonths,
   doseDetails,
   doseStatusLabel,
   doseTiming,
@@ -105,12 +104,13 @@ export function ImmunizationsPage() {
     enabled: !!familyId && !!activeMember,
   });
 
-  const ageMonths = member ? ageInMonths(member, today()) : null;
+  const birthDate = member?.birth_date;
+  const day = today();
   // Someone who has died has recorded doses and no schedule: nothing is due or upcoming.
   const deceased = !!member?.is_deceased;
   const schedule = useMemo(
-    () => (deceased ? [] : scheduleStatus(imms.data ?? [], ageMonths)),
-    [imms.data, ageMonths, deceased],
+    () => (deceased ? [] : scheduleStatus(imms.data ?? [], birthDate, day)),
+    [imms.data, birthDate, day, deceased],
   );
   const summary = summarize(schedule, imms.data ?? []);
 
