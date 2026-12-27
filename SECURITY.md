@@ -232,6 +232,15 @@ eliminating standing per-family decryption keys from both PostgreSQL and the KMS
   it, so an app whose user's journal is sealed refuses an archive that another tool packed again.
   A file sent straight to the API is not changed. The archive's offline viewer still comes from the server: a
   compromised server could send a viewer that leaks what the opened file holds.
+  **A journal shared with the family** is the author's own exception. Ordinary saves stay sealed. After
+  the author confirms on a device, that device sends the words once more, readable, through one
+  author-only route, and they are stored under the family's private-slot key, so the server sees
+  them during those requests and an encrypted backup made meanwhile holds them. The device never does this because
+  the server says a journal is shared: it needs the author's own confirmation, kept on the device
+  and dropped when the journal is private again or the session ends. A device that confirmed once and
+  has not yet seen that another device made the journal private can still be told by a compromised
+  server that it is shared. Making the journal private closes it at once, and the author's device then seals the
+  words again, when it has the key; that can't take back what was read or backed up.
 - **Honest compromise boundaries:**
   - *Database / S3 / backup theft:* A dump holds no conventional password hash and no
     KMS-wrapped family DEK for `tno_v3` families. It does hold each login's OPAQUE record and
@@ -270,7 +279,8 @@ eliminating standing per-family decryption keys from both PostgreSQL and the KMS
     sits in those same server-unwrappable credentials, so whoever runs the API can still recover
     those older values by dictionary search over the small value range (the ledger's value tags
     were scrubbed; nothing value-derived is written since, and packed history
-    loses the old ids when it is compacted; tracked as an issue). `0x04` claimed diary prose stays unreadable to the API. A family with the default escrow is protected here by the
+    loses the old ids when it is compacted; tracked as an issue). `0x04` claimed diary prose stays unreadable to the API,
+    except the words of a journal its author shared with the family. A family with the default escrow is protected here by the
     recovery service's delay and warning, not by the absence of a key.
   - *API RCE vs. active sessions:* Requests arriving during a live API compromise carry
     ephemeral `X-Vault-Grant` keys (`DK_Standard`, plus `DK_Private` when requested) into API

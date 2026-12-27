@@ -172,7 +172,8 @@ private to its author by default, and even the family's owner cannot read it thr
 unless the author shares it with the family. In a legacy family this is an access rule, not separate encryption: the journal is encrypted
 under the family key like everything else, so anyone who restores a family backup with the
 recovery phrase can read it. In a zero-standing-key family the written text of a claimed
-person's entry is encrypted by their own app under a key the server never holds
+person's entry is encrypted by their own app under a key the server never holds, until the author
+shares the journal and their app saves the words again for the family
 ([data tiers](../security/data-tiers.md)).
 :::
 

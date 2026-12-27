@@ -37,7 +37,12 @@ owner's password in such a family (see [account recovery](authentication-and-ses
 
 In a zero-standing-key family the server refuses journal text for a person with a login unless
 the client has already encrypted it
-([`app/api/journal.py`](gh:app/api/journal.py#put_entry)), and an OPAQUE account recovers as
+([`app/api/journal.py`](gh:app/api/journal.py#put_entry)). An author who shares the journal is asked
+first; their app then sends the words of every day to a separate author-only route
+([`save_journal_words`](gh:app/api/journal.py#save_journal_words)), which stores them under the
+family's private-slot key. The app does this only on a device where the author agreed, never because
+the server reports the journal as shared. Making it private closes it to the family at once, and the
+app seals the words again. Copies, and backups made while it was shared, keep the words. An OPAQUE account recovers as
 described in [recovery under OPAQUE](authentication-and-sessions.md#recovery-under-opaque). The
 mood and factors of an entry stay under the family's private-slot key, which a restore with the
 phrase can read.

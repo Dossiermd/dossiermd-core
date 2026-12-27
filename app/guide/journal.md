@@ -60,7 +60,15 @@ async archive job is built under its requester), while the **encrypted backup de
 keeps every row** (it is the only complete copy — filtering it would corrupt restore) but not
 `journal_author_user_id`, so a restored journal is tied to no login. This is an
 *authorization* control over the family DEK, **not** per-user encryption: a recovery-phrase
-holder can still read everything via a backup, and the UI copy says so.
+holder can still read everything via a backup, and the UI copy says so. **On `tno_v3` the author's
+words are sealed on their device** (`encrypted_text`), and every ordinary save stays sealed, also
+while the journal is `family`. `POST /members/{id}/journal-words` (`save_journal_words`, author
+only) is the only path for readable words: it swaps the words of up to 25 entries between the two
+forms and keeps mood, tags, links and the revision. It takes `text` only while the journal is `family` and
+`encrypted_text` only while it is `private`, else 409 `journal_visibility_changed`. The apps call
+it after the author agreed on that device, and finish what is left when the journal is opened
+(`web/src/lib/journalWords.ts` ↔ `ui/JournalShare.kt` ↔ `UI/JournalShare.swift`); never send
+readable words because the server says `family`.
 
 **Privacy invariant:
 journal entries never ride reports/shares** (no report section exists — regression-tested)

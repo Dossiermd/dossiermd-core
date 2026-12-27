@@ -539,6 +539,13 @@ item says what does not work or is simplified and, where there is one, the worka
   backup. The app says so. In a zero-standing-key family the written text of an entry by a
   person with their own login is encrypted by their app under a key the server never holds; the
   mood and other fields are stored under the private key.
+- In a family that holds its own keys, the words of a shared journal are shared by the author's app,
+  on a device where the author agreed to it. A voice note, or an entry written on another device or
+  offline, reaches the family when the author next opens the journal on such a device. Until then the
+  family sees its mood and tags. The author is asked again after signing out.
+- Making a journal private again closes it to the family at once, but the words are locked with the
+  author's own key only when their app finishes, on a device that has the key. A backup made while
+  the journal was shared keeps the words, and the family recovery phrase opens it.
 - Sharing a journal gives read access only. A co-member cannot write in it or share it on.
 - The journal and the free-text note on a sleep entry never go into reports, shares, global search
   or the assistant. Mood insights are worked out on the device.

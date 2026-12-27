@@ -79,7 +79,7 @@ Even if a bug let another family's ciphertext into a response path, it would not
 
 ### Members of the same family
 
-The family is the encryption boundary ([ADR-0003](/adr/0003-family-as-the-tenancy-boundary)). Everyone in one family shares its keys, so separation between members is access control, not cryptography. The exception is the written text of a claimed person's journal in a zero-standing-key family, which their own app encrypts under a key only it holds.
+The family is the encryption boundary ([ADR-0003](/adr/0003-family-as-the-tenancy-boundary)). Everyone in one family shares its keys, so separation between members is access control, not cryptography. The exception is the written text of a claimed person's journal in a zero-standing-key family, which their own app encrypts under a key only it holds, unless the author shares the journal with the family.
 
 | Role | Reads | Writes | Notable extras |
 | --- | --- | --- | --- |
