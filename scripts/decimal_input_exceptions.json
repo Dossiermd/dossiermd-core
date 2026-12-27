@@ -762,10 +762,7 @@
       "GrowthCanvas.yOf": ["( ( v - yMin ) / ( ( yMax - yMin ) . takeIf { it != 0.0 } ?: 1.0 ) ) . toFloat ( )"]
     },
     "android/app/src/main/java/com/dossiermd/ui/HomeDashboard.kt": {
-      "HomeSparkline": ["( 1 - ( a - low ) / span ) . toFloat ( )", "( 1 - ( b - low ) / span ) . toFloat ( )", "index . toFloat ( )"],
-      "HomeSparkline.bottom": ["( 1 - ( ( band . first ?: low ) - low ) / span ) . toFloat ( )"],
-      "HomeSparkline.top": ["( 1 - ( ( band . second ?: high ) - low ) / span ) . toFloat ( )"],
-      "HomeSparkline.x1": ["index . toFloat ( )", "index . toFloat ( )"],
+      "HomeSparkline.x": ["index . toFloat ( )"],
       "HomeSparkline.y": ["( 1 - ( value - low ) / span ) . toFloat ( )"],
       "homeBloodPressureSignal.number": ["n . toLong ( ) . toDouble ( )"]
     },

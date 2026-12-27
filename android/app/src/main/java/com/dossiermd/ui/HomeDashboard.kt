@@ -306,12 +306,12 @@ internal fun HomeSparkline(values: List<Double>, tone: Tone, modifier: Modifier 
         val inset = 4.dp.toPx()
         val plotW = (size.width - inset).coerceAtLeast(1f)
         fun x(index: Int) = index.toFloat() / (values.size - 1) * plotW
+        fun y(value: Double) = (size.height - 8.dp.toPx()) * (1 - (value - low) / span).toFloat() + 4.dp.toPx()
         if (band != null) {
-            val top = size.height * (1 - ((band.second ?: high) - low) / span).toFloat()
-            val bottom = size.height * (1 - ((band.first ?: low) - low) / span).toFloat()
+            val top = y(band.second ?: high)
+            val bottom = y(band.first ?: low)
             drawRect(color.copy(alpha = 0.12f), Offset(0f, top), Size(plotW, (bottom - top).coerceAtLeast(0f)))
         }
-        fun y(value: Double) = (size.height - 8.dp.toPx()) * (1 - (value - low) / span).toFloat() + 4.dp.toPx()
         values.zipWithNext().forEachIndexed { index, (a, b) ->
             val x1 = x(index)
             val x2 = x(index + 1)
