@@ -119,12 +119,12 @@ final class FamilyHistoryTwinTests: XCTestCase {
         XCTAssertNil(timelineYear(row))
         let timeline = row.toTimelineRow(subjectLabel: "You")
         XCTAssertNil(timeline.dateLabel)
-        XCTAssertTrue(timeline.rowSubtitle().contains("Relationship unknown · shared by another unit · Date unknown · shared \(shared)"), timeline.rowSubtitle())
+        XCTAssertTrue(timeline.rowSubtitle().contains("Relationship unknown · shared by another family · Date unknown · shared \(shared)"), timeline.rowSubtitle())
     }
 
     func testAConditionSharedAboutTheSubjectNamesThem() throws {
         let row = try entry(["source_member_name": "Me elsewhere", "degree": 0, "occurred_on": "2019-03-12"])
         XCTAssertEqual(row.toTimelineRow(subjectLabel: "You").rowSubtitle(),
-                       "You · shared by another unit · \(fmtDate("2019-03-12")) · Onset age unknown")
+                       "You · shared by another family · \(fmtDate("2019-03-12")) · Onset age unknown")
     }
 }
