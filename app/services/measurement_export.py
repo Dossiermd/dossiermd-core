@@ -16,7 +16,7 @@ import datetime
 import io
 import tempfile
 import uuid
-from typing import IO
+from typing import IO, Any
 
 from sqlalchemy import and_, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,12 +33,16 @@ from app.security.envelope import FamilyCipher
 from app.security.principal import Principal
 from app.security.tno_metadata import is_blinded
 from app.services.measurement import (
+    MeasurementDataUnreadable,
     _custom_metric_tokens,
     _dedup_key,
+    _rollup_day,
     chunks_available,
     decrypt_measurement,
     explode_chunk,
+    listed_once,
     measurement_computation,
+    writer_key,
 )
 from app.services.measurement_units import measurement_original_unit
 from app.services.output_encoding import csv_cell
@@ -101,7 +105,7 @@ async def build_measurements_csv(
     writer.writerow(_HEADER)
 
     def _row_filters(stmt, cipher: FamilyCipher):
-        stmt = stmt.where(Measurement.family_id == family_id)
+        stmt = stmt.where(Measurement.family_id == family_id, listed_once())
         if member_id is not None:
             stmt = stmt.where(Measurement.member_id == member_id)
         if metric_type is not None:
@@ -148,6 +152,45 @@ async def build_measurements_csv(
     return spool
 
 
+async def _packed_copies(
+    session: AsyncSession, cipher: FamilyCipher, rows: list[Measurement]
+) -> set[uuid.UUID]:
+    """The copies in ``rows``, all of one unit, whose reading that unit holds packed.
+    ``listed_once`` can't see inside a packed day."""
+    copies = {m.id: writer_key(m, m.custom_metric) for m in rows if m.origin_id is not None}
+    if not copies or not await chunks_available(session):
+        return set()
+    slots = {
+        (m.member_id, m.metric_type, _rollup_day(m.measured_at)) for m in rows if m.id in copies
+    }
+    chunks = list(
+        await session.scalars(
+            select(MeasurementChunk)
+            .where(
+                MeasurementChunk.family_id == rows[0].family_id,
+                tuple_(
+                    MeasurementChunk.member_id, MeasurementChunk.metric_type, MeasurementChunk.day
+                ).in_(slots),
+            )
+            .options(undefer(MeasurementChunk.payload_ciphertext))
+        )
+    )
+
+    def _packed() -> set[tuple[Any, ...]]:
+        found = set()
+        for chunk in chunks:
+            try:
+                found.update(
+                    writer_key(cr, chunk.custom_metric) for cr, _ in explode_chunk(cipher, chunk)
+                )
+            except MeasurementDataUnreadable:
+                continue  # ``_write_chunks`` refuses it when the export covers that day
+        return found
+
+    packed = await asyncio.to_thread(_packed)
+    return {row_id for row_id, key in copies.items() if key in packed}
+
+
 async def _write_rows(
     session, cipher: FamilyCipher, writer, row_filters, custom_metric: str | None = None
 ) -> None:
@@ -165,10 +208,13 @@ async def _write_rows(
         rows = list((await session.execute(stmt)).scalars())
         if not rows:
             return
+        packed = await _packed_copies(session, cipher, rows)
 
-        def _decode(rows: list[Measurement] = rows) -> list[list]:
+        def _decode(rows: list[Measurement] = rows, packed: set[uuid.UUID] = packed) -> list[list]:
             out = []
             for m in rows:
+                if m.id in packed:
+                    continue
                 v = decrypt_measurement(cipher, m)
                 cm = getattr(m, "_raw_custom_metric", None) or m.custom_metric
                 if post_filter and cm != custom_metric:
@@ -245,6 +291,7 @@ async def _write_chunks(
             Measurement.measured_at,
         ).where(
             Measurement.family_id == family_id,
+            Measurement.origin_id.is_(None),
             or_(
                 *[
                     and_(

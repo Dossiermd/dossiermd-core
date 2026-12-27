@@ -36,7 +36,7 @@ from app.services.hubs.context import DecryptBudget, TileError
 from app.services.hubs.labs import analyte_names
 from app.services.hubs.metrics import is_cumulative_metric, metric_label
 from app.services.hubs.series import nutrient_unit
-from app.services.measurement import chunks_available, sealed_series_names
+from app.services.measurement import chunks_available, listed_once, sealed_series_names
 from app.services.supplement import decrypt_payload as decrypt_supplement
 
 MACRO_KEYS = ("calories", "protein_g", "carbs_g", "fat_g", "fiber_g", "sugar_g", "sodium_mg")
@@ -103,7 +103,9 @@ async def _measurements(
             func.max(Measurement.measured_at),
             func.max(Measurement.unit),
         )
-        .where(Measurement.family_id == family_id, Measurement.member_id == member_id)
+        .where(
+            Measurement.family_id == family_id, Measurement.member_id == member_id, listed_once()
+        )
         .group_by(Measurement.metric_type, Measurement.custom_metric)
     )
     for metric, custom, n, first, last, unit in rows.all():

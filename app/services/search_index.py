@@ -26,7 +26,7 @@ import os
 import time
 import uuid
 from collections import OrderedDict, defaultdict
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass
 from itertools import batched
 from typing import Any
@@ -57,6 +57,7 @@ from app.security.grant_context import resolve_vault_bundle_for_family
 from app.security.locks import acquire_family_crypto_read_lock
 from app.security.principal import Principal
 from app.services.lab import decrypt_panel
+from app.services.measurement import read_series_names, series_name_sources
 from app.services.nutrition import decrypt_food
 from app.services.private_egress import (
     SourceRef,
@@ -199,7 +200,17 @@ class FamilySearchIndex:
                     if len(scored) >= limit * 3:
                         break
         scored.sort(key=lambda t: t[0])  # stable → recency order preserved within a score
-        return [e for _, e in scored[:limit]]
+        # A document has one entry for its names and one for its text: keep the better match.
+        # Files count towards a limit of their own, so many appointments with one title can't
+        # push out the file of that name.
+        best: dict[tuple[str, str], SearchEntry] = {}
+        room = {True: limit, False: limit}
+        for _, e in scored:
+            is_file = e.kind == "document"
+            if room[is_file] and (e.kind, e.id) not in best:
+                room[is_file] -= 1
+                best[e.kind, e.id] = e
+        return list(best.values())
 
 
 # --- the in-process cache -----------------------------------------------------------------
@@ -571,41 +582,71 @@ async def _build(
         .order_by(LabPanel.collected_on.desc()),
         LabPanel,
     )
+    # One scan can hold thousands of files, so files of their own come first.
+    doc_order = (Document.collection_id.is_not(None), Document.created_at.desc())
+    docs = (
+        await read_source(
+            select(
+                Document.id,
+                Document.member_id,
+                Document.filename,
+                Document.display_name,
+                Document.filename_ciphertext,
+                Document.collection_id,
+            )
+            .where(
+                Document.family_id == family_id,
+                source_predicate("documents", family_id=family_id),
+            )
+            .order_by(*doc_order)
+            .limit(per_type),
+            Document,
+        )
+    ).all()
     # Document BODIES are the largest per-row payload: opt-out via search_doc_text_cap=0 and
     # hard-capped in count so a family's whole extracted-text corpus is never detoasted at once.
-    docs: Sequence[Any] = []
-    if doc_cap > 0:
-        docs = (
-            await read_source(
-                select(
-                    Document.id,
-                    Document.member_id,
-                    Document.filename,
-                    Document.display_name,
-                    Document.filename_ciphertext,
-                    Document.text_ciphertext,
-                )
-                .where(
-                    Document.family_id == family_id,
-                    source_predicate("documents", family_id=family_id),
-                    Document.text_ciphertext.is_not(None),
-                )
-                .order_by(Document.created_at.desc())
-                .limit(doc_limit),
-                Document,
+    doc_texts: dict[uuid.UUID, bytes] = {}
+    if doc_cap > 0 and docs:
+        text_rows = await read_source(
+            select(Document.id, Document.text_ciphertext)
+            .where(
+                Document.family_id == family_id,
+                source_predicate("documents", family_id=family_id),
+                Document.id.in_([doc.id for doc in docs]),
+                Document.text_ciphertext.is_not(None),
             )
-        ).all()
+            .order_by(*doc_order)
+            .limit(doc_limit),
+            Document,
+        )
+        doc_texts = {doc_id: text_ct for doc_id, text_ct in text_rows}
+    series = await series_name_sources(session, family_id, allowed_members)
 
     fetch_truncated = (
         any(
             len(rows) >= per_type
             for rows in (records, supps, providers, foods, sessions_, events, lab_panels)
         )
+        # Files of a scan left out are no loss worth a warning: the scan is found by its own name.
+        or (len(docs) >= per_type and docs[-1].collection_id is None)
         or len(ex_rows) >= per_type
-        or (doc_cap > 0 and len(docs) >= doc_limit)
+        or (doc_cap > 0 and len(doc_texts) >= doc_limit)
     )
 
-    if not any((records, supps, providers, foods, sessions_, ex_rows, events, lab_panels, docs)):
+    if not any(
+        (
+            records,
+            supps,
+            providers,
+            foods,
+            sessions_,
+            ex_rows,
+            events,
+            lab_panels,
+            docs,
+            *series,
+        )
+    ):
         empty = FamilySearchIndex([], time.monotonic(), fetch_truncated)
         return empty, empty
 
@@ -627,6 +668,8 @@ async def _build(
             events,
             lab_panels,
             docs,
+            doc_texts,
+            series,
             settings,
         )
         live_idx = FamilySearchIndex(
@@ -701,6 +744,8 @@ def _entries(
     events,
     lab_panels,
     docs,
+    doc_texts,
+    series,
     settings,
 ) -> tuple[list[SearchEntry], bool]:
     """Decrypt every fetched row into a :class:`SearchEntry`. Pure CPU (AES-GCM releases the
@@ -884,31 +929,56 @@ def _entries(
                 sub(f"Lab panel · {lp.collected_on}", lp.member_id),
                 f"{title} {pcontent.lab_name or ''} {lp.panel_type}".lower(),
             )
-    doc_cap = settings.search_doc_text_cap
-    if doc_cap > 0:
-        for doc_id, doc_member, filename, display_name, fname_ct, text_ct in docs:
-            if corpus.full:
-                break
-            try:
-                text = cipher.decrypt_str(
-                    text_ct, context=field_aad("document", doc_id, "text_ciphertext")
-                )
-                if fname_ct:
-                    fmeta = json.loads(
-                        cipher.decrypt_str(
-                            fname_ct, context=field_aad("document", doc_id, "filename_ciphertext")
-                        )
+    # A series has no row of its own: its entry carries the stored index of its name, and the
+    # search route finds a live reading of it.
+    for (series_member, token), name in read_series_names(cipher, *series).items():
+        if corpus.full:
+            break
+        corpus.add(
+            "measurement",
+            token,
+            series_member,
+            name,
+            sub("Custom metric", series_member),
+            name.lower(),
+        )
+    for doc_id, doc_member, filename, display_name, fname_ct, _ in docs:
+        if corpus.full:
+            break
+        try:
+            if fname_ct:
+                fmeta = json.loads(
+                    cipher.decrypt_str(
+                        fname_ct, context=field_aad("document", doc_id, "filename_ciphertext")
                     )
-                    filename = str(fmeta.get("filename") or filename)
-                    display_name = fmeta.get("display_name") or display_name
-            except Exception:  # noqa: BLE001, S112
-                continue
-            corpus.add(
-                "document",
-                doc_id,
-                doc_member,
-                display_name or filename,
-                sub("Document · matched text", doc_member),
-                text[:doc_cap].lower(),
+                )
+                filename = str(fmeta.get("filename") or filename)
+                display_name = fmeta.get("display_name") or display_name
+        except Exception:  # noqa: BLE001, S112
+            continue
+        title = display_name or filename
+        corpus.add(
+            "document",
+            doc_id,
+            doc_member,
+            title,
+            sub("Document", doc_member),
+            f"{display_name or ''} {filename}".lower(),
+        )
+        if doc_id not in doc_texts:
+            continue
+        try:
+            text = cipher.decrypt_str(
+                doc_texts[doc_id], context=field_aad("document", doc_id, "text_ciphertext")
             )
+        except Exception:  # noqa: BLE001, S112
+            continue
+        corpus.add(
+            "document",
+            doc_id,
+            doc_member,
+            title,
+            sub("Document · matched text", doc_member),
+            text[: settings.search_doc_text_cap].lower(),
+        )
     return corpus.entries, corpus.truncated
