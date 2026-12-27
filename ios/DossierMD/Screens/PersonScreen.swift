@@ -62,6 +62,8 @@ struct PersonScreen: View {
     @State private var memberRefresh = 0
     @State private var relRefresh = 0
     @State private var member: LoadState<MemberDto> = .loading
+    /// DossierMD itself refused the person (gone, or not allowed): no saved copy may stand in.
+    @State private var memberRefused = false
     @State private var observedMembers: LoadState<ObservedRead<[MemberDto]>> = .loading
     private var members: LoadState<[MemberDto]> { observedMembers.map(\.value) }
     @State private var rels: LoadState<[RelationshipOut]> = .loading
@@ -149,7 +151,13 @@ struct PersonScreen: View {
             relationshipsCard
         }
         .actionWriteErrors(actions)
-        .loadTask(id: "\(memberId)|\(memberRefresh)", into: $member) { try await repo.api.member(fid, memberId) }
+        .loadTask(id: "\(memberId)|\(memberRefresh)", into: $member) {
+            memberRefused = false
+            do { return try await repo.api.member(fid, memberId) } catch {
+                if !Task.isCancelled { memberRefused = !OfflinePolicy.isUnreachable(error) }
+                throw error
+            }
+        }
         .loadTask(id: "\(fid)|\(relRefresh)|\(memberRefresh)|members", into: $observedMembers) {
             let api = repo.api, family = fid
             return try await withReadObservation { try await api.members(family) }
@@ -396,7 +404,8 @@ struct PersonScreen: View {
             birthYear: m?.birth_year,
             birthDate: m?.birth_date,
             minor: minorIfRead(m),
-            emergencyProfile: EmergencyProfile(memberId: memberId, member: m, roster: observedMembers.value),
+            emergencyProfile: EmergencyProfile(memberId: memberId, member: m,
+                                               roster: memberRefused ? nil : observedMembers.value),
             isDeceased: m?.is_deceased == true,
             deceasedOn: m?.deceased_on,
             relRefresh: relRefresh

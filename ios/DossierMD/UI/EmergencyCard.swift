@@ -40,11 +40,13 @@ struct EmergencyProfile {
     let observation: ReadObservation?
 
     init?(memberId: String, member: MemberDto?, roster: ObservedRead<[MemberDto]>?) {
+        // Switching person leaves the last one's row in place until the new read starts.
+        let own = member.flatMap { $0.id == memberId ? $0 : nil }
         // A linked person's health data is in their own account: no card from the roster either.
-        guard let row = member ?? roster?.value.first(where: { $0.id == memberId && $0.linked_unit_name == nil }) else { return nil }
+        guard let row = own ?? roster?.value.first(where: { $0.id == memberId && $0.linked_unit_name == nil }) else { return nil }
         person = EmergencyPerson(id: row.id, name: row.display_name, birthDate: row.birth_date, birthYear: row.birth_year,
                                  sex: row.sex, bloodType: row.blood_type)
-        observation = member == nil ? roster?.observation : nil
+        observation = own == nil ? roster?.observation : nil
     }
 }
 

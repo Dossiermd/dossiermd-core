@@ -1817,7 +1817,8 @@ GitHub issues, which are the source of truth.
   manual sharing, AND the physician report builder (`report_share.py` / `hereditary.py`)
   all exclude it. Treat any new export/egress path the same way. Two outward exceptions exist: a
   break-glass release whose grant includes private records and documents, and the emergency card,
-  which a family member prints or shares from the app and which says when it holds private entries.
+  which a family member prints or shares from the app; the app says on screen first when it holds
+  private entries.
 - Operator-supplied **import URLs are SSRF-guarded** (`app/services/net_guard.py`,
   redirects disabled, private/loopback/metadata addresses blocked) and local-file paths
   are CLI-only.

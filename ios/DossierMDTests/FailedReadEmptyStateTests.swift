@@ -225,6 +225,10 @@ import XCTest
         let roster = ObservedRead(value: [row], observation: saved)
         XCTAssertNil(EmergencyProfile(memberId: "member-9", member: nil, roster: roster))
         XCTAssertNil(EmergencyProfile(memberId: "member-1", member: row, roster: roster)?.observation)
+        XCTAssertNil(EmergencyProfile(memberId: "member-2", member: row, roster: nil), "another person's row")
+        let linked = try JSONDecoder().decode(MemberDto.self, from: Data(
+            #"{"id":"member-3","display_name":"Rosa Ellison","is_self":false,"linked_unit_name":"Rosa's family","journal_visibility":"private"}"#.utf8))
+        XCTAssertNil(EmergencyProfile(memberId: "member-3", member: nil, roster: ObservedRead(value: [linked], observation: saved)))
         let offline = try person(emergencyProfile: EmergencyProfile(memberId: "member-1", member: nil, roster: roster))
         defer { offline.close() }
         try await offline.waitFor { self.has(offline, "Saved copy") }
