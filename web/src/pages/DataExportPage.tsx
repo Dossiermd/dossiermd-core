@@ -167,7 +167,7 @@ function DataExportContent() {
       const archive = await archiveForImport(file, user.id, importPassphrase);
       // Opening a large archive takes a while: it must not go out under the next person's sign-in.
       if (sessionIdentity() !== session) throw new RecentAuthCancelled();
-      return api.importArchive(activeUnit.id, archive, file.name.replace(/\.enc$/i, ""), force);
+      return api.importArchive(activeUnit.id, archive, file.name, force);
     },
     onSuccess: (r) => {
       qc.invalidateQueries();

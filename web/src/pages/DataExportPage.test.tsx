@@ -393,7 +393,7 @@ it("imports a protected archive without its passphrase or the journal words in i
   await userEvent.upload(screen.getByLabelText("Import archive file"), protectedFile);
   await waitFor(() => expect(send).toHaveBeenCalled(), { timeout: 10_000 });
   const [, sent, filename] = send.mock.calls[0];
-  expect(filename).toBe("a.zip");
+  expect(filename).toBe("a.zip.enc");
   const body = await sent.text();
   expect(body.startsWith("PK")).toBe(true);
   expect(body).not.toContain("Walked by the lake.");
