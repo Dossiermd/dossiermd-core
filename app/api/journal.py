@@ -26,6 +26,7 @@ from app.deps import (
     require_locked_family_member,
 )
 from app.models.audit import ActorType, AuditAction
+from app.models.family import JournalVisibility
 from app.models.journal import JournalEntry
 from app.models.record import MedicalRecord
 from app.models.schedule import EventType
@@ -36,18 +37,25 @@ from app.schemas import (
     JournalEntryUpsert,
     JournalVisibilityOut,
     JournalVisibilityUpdate,
+    JournalWordsOut,
+    JournalWordsUpdate,
 )
+from app.security.envelope import validate_journal_ciphertext
+from app.security.locks import acquire_family_crypto_lock
 from app.security.tno_metadata import is_tno_v3_family
+from app.services.cost_admission import admit_journal_words
 from app.services.idempotency import queue_endpoint, reserve_idempotent
 from app.services.journal import (
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
     JournalEntryConflictError,
     JournalEntryUnreadableError,
+    JournalWords,
     entry_to_delete,
     list_journal_entries,
     require_journal_access,
     satisfied_journal_days,
+    swap_journal_words,
     upsert_journal_entry,
 )
 from app.services.measurement import require_keys_to_replace
@@ -212,8 +220,6 @@ async def put_entry(
             "journal entries must be client-encrypted (0x04) in client-key mode",
         )
     if enc_text is not None:
-        from app.security.envelope import validate_journal_ciphertext
-
         if not is_claimed:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -323,8 +329,9 @@ async def set_journal_visibility(
     family_id: uuid.UUID,
     member_id: uuid.UUID,
     req: JournalVisibilityUpdate,
-    current: CurrentUser = Depends(require_family_member),
+    current: CurrentUser = Depends(require_locked_family_member),
     session: AsyncSession = Depends(get_session),
+    redis=Depends(get_redis),
 ) -> JournalVisibilityOut:
     """Open this person's journal to the family, or close it again. **Author only.**
 
@@ -351,4 +358,68 @@ async def set_journal_visibility(
         reason=f"visibility:{req.journal_visibility.value}",
     )
     await session.commit()
+    await publish_change(redis, family_id, "members")
+    await publish_change(redis, family_id, "journal")
     return JournalVisibilityOut(member_id=member_id, journal_visibility=member.journal_visibility)
+
+
+@router.post("/members/{member_id}/journal-words", response_model=JournalWordsOut)
+async def save_journal_words(
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    req: JournalWordsUpdate,
+    current: CurrentUser = Depends(require_family_member),
+    session: AsyncSession = Depends(get_session),
+    redis=Depends(get_redis),
+) -> JournalWordsOut:
+    """Save the words of the caller's own entries again after the journal was shared with the
+    family, or made private again. **Author only.**
+
+    The only way plain words of a sealed journal reach the server: every ordinary save stays
+    sealed. The words must fit who may read the journal now, else 409
+    ``journal_visibility_changed`` and nothing is stored."""
+    await admit_journal_words(redis, family_id)
+    # Before the visibility is read, so a switch to private can't slip in before the words land.
+    await acquire_family_crypto_lock(session, family_id, blocking=True)
+    member = await require_journal_access(
+        session, family_id, member_id, current.user.id, write=True
+    )
+    if member.user_id != current.user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "only the author can do this")
+    shared = member.journal_visibility == JournalVisibility.family
+    if any((item.text is not None) != shared for item in req.entries):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            detail={
+                "code": "journal_visibility_changed",
+                "message": "Who can see this journal changed. Nothing was saved.",
+            },
+        )
+    for item in req.entries:
+        if item.encrypted_text is not None:
+            try:
+                validate_journal_ciphertext(item.encrypted_text)
+            except ValueError as exc:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    skipped = await swap_journal_words(
+        session,
+        family_id=family_id,
+        member_id=member_id,
+        author_id=current.user.id,
+        words=[
+            JournalWords(i.id, i.expected_updated_at, i.text, i.encrypted_text) for i in req.entries
+        ],
+        principal=current.principal,
+    )
+    await record_audit(
+        session,
+        actor_type=ActorType.user,
+        actor_id=str(current.user.id),
+        action=AuditAction.journal_update,
+        family_id=family_id,
+        resource=str(member_id),
+        reason=f"words:{member.journal_visibility.value}",
+    )
+    await session.commit()
+    await publish_change(redis, family_id, "journal")
+    return JournalWordsOut(skipped_ids=skipped)

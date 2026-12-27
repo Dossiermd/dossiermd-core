@@ -10252,20 +10252,51 @@
     },
     {
       "dependencies": [
-        "app.api.journal.set_journal_visibility > app.deps.require_family_member",
-        "app.deps.require_family_member > app.deps.get_current_user",
+        "app.api.journal.set_journal_visibility > app.deps.require_locked_family_member",
+        "app.deps.require_locked_family_member > app.deps.require_locked_family_access",
+        "app.deps.require_locked_family_access > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
-        "app.deps.require_family_member > app.db.get_session",
-        "app.api.journal.set_journal_visibility > app.db.get_session"
+        "app.deps.require_locked_family_access > app.db.get_session",
+        "app.deps.require_locked_family_member > app.db.get_session",
+        "app.api.journal.set_journal_visibility > app.db.get_session",
+        "app.api.journal.set_journal_visibility > app.deps.get_redis"
       ],
       "direct_calls": [
         "app.audit.log.record_audit",
+        "app.realtime.publish_change",
         "app.schemas.JournalVisibilityOut",
         "app.services.journal.require_journal_access"
       ],
       "endpoint": "app.api.journal.set_journal_visibility",
       "middleware": 0,
       "operation": "PATCH /families/{family_id}/members/{member_id}/journal-visibility"
+    },
+    {
+      "cost_evidence": [
+        "decrypt: app.api.journal.save_journal_words > app.services.journal.swap_journal_words > app.security.boundary.open_family_cipher"
+      ],
+      "dependencies": [
+        "app.api.journal.save_journal_words > app.deps.require_family_member",
+        "app.deps.require_family_member > app.deps.get_current_user",
+        "app.deps.get_current_user > app.db.get_session",
+        "app.deps.require_family_member > app.db.get_session",
+        "app.api.journal.save_journal_words > app.db.get_session",
+        "app.api.journal.save_journal_words > app.deps.get_redis"
+      ],
+      "direct_calls": [
+        "app.audit.log.record_audit",
+        "app.realtime.publish_change",
+        "app.schemas.JournalWordsOut",
+        "app.security.envelope.validate_journal_ciphertext",
+        "app.security.locks.acquire_family_crypto_lock",
+        "app.services.cost_admission.admit_journal_words",
+        "app.services.journal.JournalWords",
+        "app.services.journal.require_journal_access",
+        "app.services.journal.swap_journal_words"
+      ],
+      "endpoint": "app.api.journal.save_journal_words",
+      "middleware": 0,
+      "operation": "POST /families/{family_id}/members/{member_id}/journal-words"
     },
     {
       "dependencies": [

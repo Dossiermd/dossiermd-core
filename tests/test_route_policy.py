@@ -1729,6 +1729,9 @@ def test_measurement_reference_sealed_input_amendment():
     stock = "/families/{family_id}/supplements/{supplement_id}/stock"
     supply_operations = {("GET", stock), ("POST", stock), ("DELETE", stock + "/{event_id}")}
     assert supply_operations <= reviewed_keys
+    # The author's journal words in their other form, closed-admitted (no baseline or debt row).
+    journal_operations = {("POST", "/families/{family_id}/members/{member_id}/journal-words")}
+    assert journal_operations <= reviewed_keys
     tno_auth_operations = {
         ("GET", "/auth/vault-epoch"),
         ("POST", "/auth/opaque/register/start"),
@@ -1838,6 +1841,7 @@ def test_measurement_reference_sealed_input_amendment():
         + len(tno_auth_operations)
         + len(outward_operations)
         + len(client_policy_operations)
+        + len(journal_operations)
         + len(family_claim_operations)
         + len(key_change_operations)
         # One hosted operation reviewed without a baseline row.

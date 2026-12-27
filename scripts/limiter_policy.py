@@ -2615,6 +2615,30 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
             for handler in ("list_supply_stock", "record_supply_stock", "delete_supply_stock")
         ),
     )
+    # An author's journal words saved in their other form, one bounded batch at a time.
+    definitions["journal.words.family"] = LimiterDefinition(
+        "journal.words.family",
+        "family",
+        120,
+        60,
+        None,
+        1.0,
+        "closed",
+        None,
+        None,
+        (
+            EnforcementRef(
+                "app.services.cost_admission.admit_journal_words",
+                kind="service-call",
+                phase="handler",
+                call_chain=(
+                    "app.api.journal.save_journal_words",
+                    "app.services.cost_admission.admit_journal_words",
+                ),
+                regression_node="tests/test_tno_shared_journal.py::test_journal_words_admission",
+            ),
+        ),
+    )
     # One closed per-family budget for every reviewed report assembly.
     from app.services.cost_admission import REPORT_WORK_FAMILY_LIMIT
 

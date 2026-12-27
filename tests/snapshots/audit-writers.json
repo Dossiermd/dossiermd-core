@@ -796,6 +796,17 @@
     "classification": "D"
   },
   {
+    "path": "app/api/journal.py",
+    "function": "save_journal_words",
+    "action": "AuditAction.journal_update",
+    "arguments": {
+      "resource": "str(member_id)",
+      "reason": "f\"words:{member.journal_visibility.value}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
     "path": "app/api/lifestyle.py",
     "function": "get_social_history",
     "action": "AuditAction.social_history_read",
