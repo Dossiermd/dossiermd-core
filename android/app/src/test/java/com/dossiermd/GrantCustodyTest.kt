@@ -189,6 +189,13 @@ class GrantCustodyTest {
         assertNull(opened.dkPrivate)
         assertNull(opened.privVaultSeed)
         assertNull(opened.privVaultPrivateSeed)
+
+        // After a 72-hour recovery the phone holds the standard key alone, and says so.
+        VaultCustody.storeBundles(listOf(TnoCrypto.VaultKeyBundle(fid, 1, dkStd)), epoch = ep, context = app)
+        val standardOnly = requireNotNull(
+            VaultCustody.grantHeaderForRequest("/families/$fid/records", "GET", bearer, origin, app),
+        )
+        assertEquals(0x08, openVaultGrant(standardOnly, epochKp, bearer, "GET", "/families/$fid/records").flags)
     }
 
     @Test

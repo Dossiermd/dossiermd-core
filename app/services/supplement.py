@@ -54,7 +54,7 @@ from app.schemas import (
     SupplyOut,
 )
 from app.security.boundary import family_cipher_scope, open_family_cipher
-from app.security.envelope import FamilyCipher, PrivateSlotUnavailableError
+from app.security.envelope import PRIVATE_UNREADABLE, FamilyCipher, PrivateSlotUnavailableError
 from app.security.principal import Principal
 from app.services.catalogue_budget import (
     LIKE_ESCAPE,
@@ -1927,10 +1927,8 @@ async def list_supplements(
         for s in supps:
             try:
                 payloads[s.id] = decrypt_payload(cipher, s)
-            except PrivateSlotUnavailableError:
-                if cipher._dk_private is None:
-                    continue
-                raise
+            except PRIVATE_UNREADABLE:
+                continue
         supps = [s for s in supps if s.id in payloads]
         supply_of = (
             await supply_by_supplement(

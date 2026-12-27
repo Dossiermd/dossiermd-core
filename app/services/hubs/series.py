@@ -37,6 +37,7 @@ from app.models.sleep import SleepEntry
 from app.models.supplement import Supplement, SupplementIntake
 from app.schemas.hubs import SeriesPayload, SeriesPoint, SeriesRef
 from app.schemas.measurement_summary import SeriesSummaryOut
+from app.security.envelope import PRIVATE_UNREADABLE
 from app.security.tno_metadata import custom_metric_values_with_cipher, index_values_with_cipher
 from app.services.checkin import decrypt_checkin
 from app.services.day_total_sources import counted_in_day_total
@@ -751,7 +752,10 @@ async def _supplement(ctx: ResolveContext, ref: SeriesRef, win: Win) -> DaySerie
         ).all()
     )
     ctx.budget.charge(1)
-    name = decrypt_supplement(ctx.cipher, supp).get("name") or "Supplement"
+    try:
+        name = decrypt_supplement(ctx.cipher, supp).get("name") or "Supplement"
+    except PRIVATE_UNREADABLE:
+        raise TileError("forbidden", "private_item") from None
     # Zero-fill from when the item was being taken: its start (else creation) date, or the
     # earliest logged intake if that is older (back-filled history) — never before the window.
     anchor = supp.started_on or ctx.local_date(_aware(supp.created_at))
@@ -864,7 +868,10 @@ async def _mood(ctx: ResolveContext, ref: SeriesRef, win: Win) -> DaySeries:
     ctx.budget.charge(len(rows))
     values: dict[datetime.date, float] = {}
     for r in rows:
-        mood = _num(decrypt_journal(ctx.cipher, r).get("mood"))  # text is never kept
+        try:
+            mood = _num(decrypt_journal(ctx.cipher, r).get("mood"))  # text is never kept
+        except PRIVATE_UNREADABLE:
+            continue
         if mood is not None:
             values[r.entry_date] = mood
     return DaySeries("Mood", None, False, values, len(rows))

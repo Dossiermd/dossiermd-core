@@ -18,6 +18,7 @@ import {
   ScreeningListView,
 } from "@/components/hubs/RichTileViews";
 import { LoadError, Spinner } from "@/components/ui/feedback";
+import { PrivateOmittedLine } from "@/components/PrivateOmittedLine";
 import { api } from "@/lib/api";
 import { historyWindow } from "@/lib/historyPage";
 import type { HubTile as HubTileConfig, TileKind } from "@/lib/hubTypes";
@@ -152,7 +153,12 @@ function DocumentsTile({ familyId, member, recordId }: Ctx) {
   if (q.isLoading) return loading;
   if (q.isError) return <LoadError variant="inline" title="Couldn't load this tile" onRetry={() => void q.refetch()} />;
   const linked = (q.data ?? []).filter((d) => d.linked_record_ids.includes(recordId));
-  return <DocumentsListView documents={linked} onOpen={(id) => navigate(`/documents/${id}`)} />;
+  return (
+    <>
+      <DocumentsListView documents={linked} onOpen={(id) => navigate(`/documents/${id}`)} />
+      <PrivateOmittedLine resources={["documents"]} memberId={member.id} />
+    </>
+  );
 }
 
 function ScreeningTile({ familyId, member, tile }: Ctx & { tile: HubTileConfig }) {
@@ -168,6 +174,7 @@ function ScreeningTile({ familyId, member, tile }: Ctx & { tile: HubTileConfig }
   return (
     <>
       <ScreeningListView statuses={screeningPlan(member, q.data ?? [], [], today(), defs)} deceased={member.is_deceased} />
+      <PrivateOmittedLine resources={["events"]} memberId={member.id} />
       {more(`/screening/${member.id}`, "Open screening")}
     </>
   );
@@ -189,6 +196,7 @@ function MedicationsTile({ familyId, member, tile }: Ctx & { tile: HubTileConfig
   return (
     <>
       <MedicationsListView items={items} />
+      <PrivateOmittedLine resources={["supplements"]} memberId={member.id} />
       {more(`/medications/${member.id}`, "Open medications")}
     </>
   );

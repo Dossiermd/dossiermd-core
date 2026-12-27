@@ -18,6 +18,7 @@ import { api, isUnreachable, LOCAL_PHI_CLEARED_EVENT, sessionIdentity } from "@/
 import { historyWindow } from "@/lib/historyPage";
 import { documentName } from "@/lib/documents";
 import { readDidNotComeBack } from "@/lib/readFailure";
+import { hasPrivateOmitted } from "@/lib/privateOmitted";
 import { readState, sectionReadError } from "@/lib/readState";
 import {
   explanationReasonCopy,
@@ -35,6 +36,12 @@ import { useExplanationSubject } from "./OriginalRecordFields";
 import { SourceEvidence } from "./SourceEvidence";
 
 type SourceRef = Schemas["SourceRef"];
+
+/** The next page's offset. A page that left private entries out is short without being the last. */
+function nextPickerPage(last: unknown[], pages: unknown[][]): number | undefined {
+  const more = last.length === 200 || (last.length > 0 && hasPrivateOmitted(["records", "documents"]));
+  return more ? pages.length * 200 : undefined;
+}
 
 export function RecordExplanationPanel({
   familyId,
@@ -185,14 +192,14 @@ export function RecordExplanationPanel({
     queryKey: ["records", familyId, manifest?.member_id, "explanation-picker", ...sessionKey],
     initialPageParam: 0,
     queryFn: ({pageParam, signal}) => api.listRecords(familyId, { member_id: manifest!.member_id, limit: 200, offset: pageParam }, signal),
-    getNextPageParam: (last, pages) => last.length === 200 ? pages.length * 200 : undefined,
+    getNextPageParam: nextPickerPage,
     enabled: active && !!manifest,
   });
   const documents = useFeatureInfiniteQuery(["record_explanations", "documents"], {
     queryKey: ["documents", familyId, manifest?.member_id, "explanation-picker", ...sessionKey],
     initialPageParam: 0,
     queryFn: ({pageParam, signal}) => api.listDocuments(familyId, { member_id: manifest!.member_id, limit: 200, offset: pageParam }, signal),
-    getNextPageParam: (last, pages) => last.length === 200 ? pages.length * 200 : undefined,
+    getNextPageParam: nextPickerPage,
     enabled: active && !!manifest,
   });
   const labs = useFeatureQuery(["record_explanations", "labs"], {

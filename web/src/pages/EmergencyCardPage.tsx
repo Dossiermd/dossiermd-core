@@ -17,6 +17,7 @@ import { LoadingScreen } from "@/components/ui/feedback";
 import { ageInYears, formatAge, lifespan } from "@/lib/age";
 import { api } from "@/lib/api";
 import { ALLERGY_SEVERITY } from "@/lib/allergies";
+import { PRIVATE_OMITTED_MESSAGE, PRIVATE_OMITTED_SHORT, usePrivateOmitted } from "@/lib/privateOmitted";
 import type { Member } from "@/lib/types";
 import { today } from "@/lib/utils";
 import { useUnit } from "@/providers/UnitProvider";
@@ -54,6 +55,8 @@ export function EmergencyCardPage() {
     queryFn: () => api.listSupplements(familyId!, { member_id: memberId, kind: "medication" }),
     enabled: !!familyId && !!memberId,
   });
+
+  const leftOut = usePrivateOmitted(["records", "supplements"], memberId);
 
   const member = members.data?.find((m) => m.id === memberId);
   // A failed read is NOT an empty list. `(records.data ?? [])` printed "None recorded" from a
@@ -104,6 +107,7 @@ export function EmergencyCardPage() {
       ),
       "",
     ),
+    leftOut ? PRIVATE_OMITTED_SHORT : "",
   ]
     .filter(Boolean)
     .join("\n");
@@ -244,6 +248,7 @@ export function EmergencyCardPage() {
             </div>
           )}
         </div>
+        {leftOut && <p className="px-4 pb-4 text-sm">{PRIVATE_OMITTED_MESSAGE}</p>}
         <p className="border-t border-black/20 px-4 py-1.5 text-[10px] text-black/50">
           {EMERGENCY_CAVEAT}
         </p>

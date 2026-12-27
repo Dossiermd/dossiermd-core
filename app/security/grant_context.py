@@ -24,8 +24,9 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from fastapi import HTTPException, status
+from starlette.datastructures import MutableHeaders
 from starlette.requests import Request
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.security.vault_grant import (
     SignedGrantEpoch,
@@ -77,6 +78,9 @@ class GrantRequestContext:
     # security signal: the caller may not even belong to that family, so the signal waits for a
     # handler that opens the family's cipher (after its membership check).
     unsignalled: set[uuid.UUID] = field(default_factory=set)
+    # A private entry was left out because the device holds no key for it: the answer says so in
+    # ``PRIVATE_OMITTED_HEADER``.
+    private_omitted: bool = False
     # The signed-in user, for attributing the key-commitment signal.
     user_id: uuid.UUID | None = None
 
@@ -173,7 +177,21 @@ def is_grant_header_request() -> bool:
     return bool(ctx is not None and ctx.grant_header)
 
 
+def request_grant_family_id() -> uuid.UUID | None:
+    """The family whose keys this request's ``X-Vault-Grant`` carried, once opened."""
+    ctx = _grant_ctx.get()
+    return ctx.grant_family_id if ctx is not None and ctx.grant_header else None
+
+
 BACKGROUND_WRITE_HEADER = "X-DossierMD-Background-Write"
+PRIVATE_OMITTED_HEADER = "X-Vault-Private-Omitted"
+
+
+def note_private_omitted() -> None:
+    """Remember that this request met a private entry its device holds no key for."""
+    ctx = _grant_ctx.get()
+    if ctx is not None:
+        ctx.private_omitted = True
 
 
 def has_active_vault_bundle_or_grant(family_id: uuid.UUID) -> bool:
@@ -674,6 +692,7 @@ def _clone_bundle(b: VaultKeyBundle) -> VaultKeyBundle:
         priv_vault_private_seed=(
             bytearray(b.priv_vault_private_seed) if b.priv_vault_private_seed is not None else None
         ),
+        no_private_key=b.no_private_key,
     )
 
 
@@ -1001,9 +1020,16 @@ class VaultGrantMiddleware:
             redis=getattr(req.app.state, "redis", None),
             background_write=req.headers.get(BACKGROUND_WRITE_HEADER, "").strip() == "1",
         )
+
+        async def send_noting_omissions(message: Message) -> None:
+            if message["type"] == "http.response.start" and ctx.private_omitted:
+                if message["status"] < 400:
+                    MutableHeaders(scope=message)[PRIVATE_OMITTED_HEADER] = "1"
+            await send(message)
+
         tok = _grant_ctx.set(ctx)
         try:
-            await self.app(scope, receive, send)
+            await self.app(scope, receive, send_noting_omissions)
         finally:
             ctx.clear()
             _grant_ctx.reset(tok)

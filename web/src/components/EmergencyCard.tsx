@@ -17,6 +17,7 @@ import {
   sectionReadError,
   type ReadState,
 } from "@/lib/readState";
+import { PRIVATE_OMITTED_MESSAGE, usePrivateOmitted } from "@/lib/privateOmitted";
 import type { MedicalRecord, Member, Supplement } from "@/lib/types";
 import { formatClock, formatDate } from "@/lib/utils";
 
@@ -80,10 +81,11 @@ export { anyKnown };
 export function EmergencyCard({ familyId, member }: { familyId: string; member: Member }) {
   useFormatPreferences();
   const records = useFeatureQuery([], {
-    queryKey: ["records", familyId],
-    queryFn: ({ signal }) => api.listRecords(familyId, undefined, signal),
-    enabled: !!familyId,
+    queryKey: ["records", familyId, member.id],
+    queryFn: ({ signal }) => api.listRecords(familyId, { member_id: member.id }, signal),
+    enabled: !!familyId && !!member.id,
   });
+  const leftOut = usePrivateOmitted(["records", "supplements"], member.id);
   const meds = useQuery({
     queryKey: ["supplements", familyId, member.id, "medication"],
     queryFn: () => api.listSupplements(familyId, { member_id: member.id, kind: "medication" }),
@@ -157,6 +159,7 @@ ul{margin:0;padding-left:18px}p,li{margin:2px 0}.muted{color:#777777}.head{borde
 ${rows("Allergies", allergies)}
 ${rows("Conditions", conditions)}
 ${rows("Current medications", activeMeds)}
+${leftOut ? `<p>${esc(PRIVATE_OMITTED_MESSAGE)}</p>` : ""}
 <p class="muted">${esc(EMERGENCY_CAVEAT)} Printed ${esc(formatDate(new Date().toISOString()))}.</p>
 <script>window.print()</script></body></html>`;
     const w = window.open("", "_blank", "width=480,height=640");

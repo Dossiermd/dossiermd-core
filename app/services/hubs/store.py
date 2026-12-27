@@ -9,6 +9,7 @@ virtual hub back.
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import re
 import uuid
@@ -24,7 +25,7 @@ from app.models.hub import Hub
 from app.models.record import MedicalRecord, RecordType
 from app.models.report import ProfileShareLink
 from app.schemas.hubs import HubOut, HubPayload, HubSummaryOut, HubWindow
-from app.security.envelope import FamilyCipher
+from app.security.envelope import PRIVATE_UNREADABLE, FamilyCipher
 from app.services.condition_identity import (
     ConditionKey,
     condition_key,
@@ -159,7 +160,11 @@ async def condition_records(
             .order_by(MedicalRecord.created_at, MedicalRecord.id)
         )
     ).scalars()
-    return [_condition(cipher, r) for r in rows]
+    out = []
+    for r in rows:
+        with contextlib.suppress(*PRIVATE_UNREADABLE):
+            out.append(_condition(cipher, r))
+    return out
 
 
 def templates_for(rec: ConditionRecord) -> list[HubTemplateDef]:
@@ -431,7 +436,11 @@ async def get_view(
             # Public payloads need this layout only, not sibling titles or alias ordering.
             return row_view(cipher, row)
         if record is not None and record.record_type == RecordType.condition:
-            views = await _record_views(session, cipher, family_id, _condition(cipher, record))
+            try:
+                rec = _condition(cipher, record)
+            except PRIVATE_UNREADABLE:
+                return row_view(cipher, row)  # the saved layout opens without its condition
+            views = await _record_views(session, cipher, family_id, rec)
             return next(v for v in views if v.id == str(row.id))
         return row_view(cipher, row)
     # A pre-hub favourite: a bare condition record id → that record's first virtual hub.

@@ -117,6 +117,7 @@ enum VaultSync {
         }
         guard !Task.isCancelled else { return 0 }
         publish { vault.setActiveScope(uid, fid) }
+        restorePrivateOmitted(vault, uid, fid)
 
         func put<T: Encodable>(_ dataset: String, _ fetch: @escaping @Sendable () async throws -> T) async {
             if let queueOwner, !vault.publishForQueue(queueOwner, uid, fid, {}) { return }
@@ -230,6 +231,22 @@ enum VaultSync {
         _ = try? await OfflinePolicy.withDeadline(fetchDeadline, {
             try await RecordExplanationAccess(api, vault).revalidate()
         })
+        publish {
+            let omitted = PrivateOmitted.shared.saved(fid)
+            guard vault.activeScope()?.user == uid, vault.activeScope()?.family == fid else { return }
+            if !omitted.isEmpty, let data = try? JSONEncoder().encode(omitted) {
+                vault.write(uid, fid, VaultDatasets.PRIVATE_OMITTED, String(decoding: data, as: UTF8.self))
+            } else if omitted.isEmpty, vault.hasSnapshot(uid, fid, VaultDatasets.PRIVATE_OMITTED) {
+                vault.remove(uid, fid, VaultDatasets.PRIVATE_OMITTED)
+            }
+        }
         return written
+    }
+
+    /// After a restart, the offline copies still lack what they lacked when they were saved.
+    static func restorePrivateOmitted(_ vault: OfflineVault, _ uid: String, _ fid: String) {
+        let saved = vault.read(uid, fid, VaultDatasets.PRIVATE_OMITTED)
+            .flatMap { try? JSONDecoder().decode([String].self, from: Data($0.json.utf8)) }
+        PrivateOmitted.shared.restore(fid, saved ?? [])
     }
 }

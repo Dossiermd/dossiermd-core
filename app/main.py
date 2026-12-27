@@ -44,6 +44,11 @@ from app.observability.recent_errors import describe
 from app.route_freeze import build_routes, freeze_routes
 from app.schemas.sessions import register_session_schemas
 from app.security import exec_guard
+from app.security.envelope import PrivateSlotUnavailableError
+from app.security.grant_context import (
+    request_grant_family_id,
+    vault_private_key_required_exception,
+)
 from app.security.password_policy import common_password_hashes
 from app.services.email import drain_spawned_emails
 from app.services.meal_photo import MAX_MEAL_PHOTO_BYTES
@@ -889,6 +894,7 @@ class _CorsOutermostApp(FastAPI):
                 "X-RateLimit-Remaining",
                 "X-RateLimit-Reset",
                 "X-Vault-Epoch",
+                "X-Vault-Private-Omitted",
             ],
         )
 
@@ -1073,6 +1079,20 @@ def create_app() -> FastAPI:
             status_code=409,
             content={"detail": {"code": "sleep_data_unreadable"}},
             headers={"Cache-Control": "no-store"},
+        )
+
+    @app.exception_handler(PrivateSlotUnavailableError)
+    async def _private_key_required(
+        request: Request, exc: PrivateSlotUnavailableError
+    ) -> JSONResponse:
+        """A read of one private entry, not a list that leaves it out: the same answer
+        ``open_family_cipher`` gives, for ciphers opened without its block."""
+        family_id = request_grant_family_id()
+        if family_id is None:
+            raise exc
+        refusal = vault_private_key_required_exception(family_id=family_id)
+        return JSONResponse(
+            {"detail": refusal.detail}, status_code=refusal.status_code, headers=refusal.headers
         )
 
     @app.exception_handler(Exception)

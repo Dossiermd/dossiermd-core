@@ -585,7 +585,9 @@ fun RecordExplanation(repo: DossierMDRepository, session: Session, source: Sourc
         val (docCount, recordCount, rows) = loaded.getOrElse { if (epoch == authorizationEpoch) { candidatesFailed = true; candidatesFailedMore = more }; return }
         if (epoch == authorizationEpoch && stamp == repo.explanationScopeStamp()) {
             candidates = explanationCandidates((if (more) candidates else emptyList()) + rows, primary)
-            candidateOffset = offset + 50; moreCandidates = docCount == 50 || recordCount == 50
+            candidateOffset = offset + 50; moreCandidates = docCount == 50 || recordCount == 50 ||
+                // A page that left private entries out is short without being the last.
+                (docCount + recordCount > 0 && PrivateOmitted.has(listOf("records", "documents"), null))
         }
     }
 

@@ -1,0 +1,130 @@
+package com.dossiermd
+
+import com.dossiermd.data.HubDataRequest
+import com.dossiermd.data.HubWindow
+import com.dossiermd.data.Network
+import com.dossiermd.data.TokenStore
+import com.dossiermd.data.offline.OfflineVault
+import com.dossiermd.data.offline.VaultDatasets
+import com.dossiermd.data.offline.VaultSync
+import com.dossiermd.ui.OfflineState
+import com.dossiermd.ui.PAGES_WITH_PRIVATE_ENTRIES
+import com.dossiermd.ui.PRIVATE_OMITTED_HEADER
+import com.dossiermd.ui.PRIVATE_OMITTED_MESSAGE
+import com.dossiermd.ui.PrivateOmitted
+import com.dossiermd.ui.omittedRead
+import com.google.gson.JsonParser
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.File
+import javax.crypto.spec.SecretKeySpec
+
+/** `ui/PrivateOmitted.kt` on `tests/fixtures/private_omitted_v1.json`. TWINS: web
+ *  `privateOmitted.test.ts`, iOS `PrivateOmittedTests.swift`. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], application = android.app.Application::class)
+class PrivateOmittedTest {
+    private val fid = "11111111-2222-3333-4444-555555555555"
+    private val family = "/families/$fid"
+    private val ana = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    private val ben = "bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee"
+    private val fixture = JsonParser.parseString(
+        sequenceOf(
+            File("../tests/fixtures/private_omitted_v1.json"),
+            File("../../tests/fixtures/private_omitted_v1.json"),
+        ).first { it.exists() }.readText(),
+    ).asJsonObject
+
+    @After fun reset() {
+        PrivateOmitted.clear()
+        OfflineState.markOnline()
+    }
+
+    @Test fun theHeaderTheCopyThePathRuleAndThePagesAreShared() {
+        assertEquals(fixture["header"].asString, PRIVATE_OMITTED_HEADER)
+        assertEquals(fixture["message"].asString, PRIVATE_OMITTED_MESSAGE)
+        for (read in fixture["reads"].asJsonArray.map { it.asJsonObject }) {
+            val got = omittedRead(read["path"].asString)!!
+            assertEquals(read["resource"].asString, got.resource)
+            assertEquals(read["member_id"].takeUnless { it.isJsonNull }?.asString, got.memberId)
+        }
+        val pages = fixture["phone_pages"].asJsonObject.entrySet().associate { (page, reads) ->
+            page to (reads.asJsonObject["resources"].asJsonArray.map { it.asString } to reads.asJsonObject.has("family"))
+        }
+        assertEquals(pages, PAGES_WITH_PRIVATE_ENTRIES.mapValues { it.value.resources to it.value.family })
+    }
+
+    @Test fun everyPageIsOnOneOfTheTwoLists() {
+        val source = File("src/main/java/com/dossiermd/ui/AppRoot.kt").readText()
+        val routes = Regex("""appComposable\(\s*"([^"/?{]+)""").findAll(source).map { it.groupValues[1] } +
+            Regex("""Dest\("([^"/?{]+)""").findAll(source).map { it.groupValues[1] } + listOf("more", "records", "trends")
+        val known = PAGES_WITH_PRIVATE_ENTRIES.keys + fixture["phone_pages_without"].asJsonArray.map { it.asString }
+        assertTrue(routes.count() > 60)
+        assertEquals(emptyList<String>(), routes.filter { it !in known }.distinct().toList())
+    }
+
+    @Test fun aReadCountsForItsListAndItsPersonUntilItComesBackWhole() {
+        PrivateOmitted.note("/api$family/lab-panels?member_id=$ana", omitted = true)
+        assertTrue(PrivateOmitted.has(listOf("lab-panels"), ana))
+        assertFalse(PrivateOmitted.has(listOf("lab-panels"), ben))
+        assertFalse(PrivateOmitted.has(listOf("records"), ana))
+        PrivateOmitted.note("/api$family/lab-panels?member_id=$ana", omitted = false)
+        assertFalse(PrivateOmitted.has(listOf("lab-panels"), ana))
+        PrivateOmitted.note("$family/members/$ana/hub-data", omitted = true, hubId = "hub-1")
+        assertTrue(PrivateOmitted.has(listOf("hub-data/hub-1"), null))
+        assertFalse(PrivateOmitted.has(listOf("hub-data/hub-2"), null))
+        PrivateOmitted.clear(fid.uppercase())
+        assertFalse(PrivateOmitted.has(listOf("hub-data/hub-1"), null))
+    }
+
+    @Test fun offlineTheSavedCopyOfTheWholeFamilyCountsAfterARestart() {
+        val vault = OfflineVault(File(RuntimeEnvironment.getApplication().cacheDir, "omitted-vault")) { SecretKeySpec(ByteArray(32) { 7 }, "AES") }
+        vault.setActiveScope("user", fid)
+        vault.write("user", fid, VaultDatasets.PRIVATE_OMITTED, """["$family/supplements"]""")
+        VaultSync.restorePrivateOmitted(vault, "user", fid)
+        assertFalse(PrivateOmitted.has(listOf("supplements"), ana))
+        OfflineState.markOffline(1L)
+        assertTrue(PrivateOmitted.has(listOf("supplements"), ana))
+        OfflineState.markOnline()
+        // This run's own answer is newer than the saved one.
+        PrivateOmitted.note("$family/supplements", omitted = false)
+        VaultSync.restorePrivateOmitted(vault, "user", fid)
+        assertFalse(PrivateOmitted.has(listOf("supplements"), null))
+    }
+
+    @Test fun theAnswerToAReadIsNoted() {
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                MockResponse().setHeader("Content-Type", "application/json").setHeader(PRIVATE_OMITTED_HEADER, "1")
+                    .setBody(if (request.method == "POST") "{}" else "[]")
+        }
+        server.start()
+        try {
+            val base = server.url("/api/").toString()
+            val api = Network.build(TokenStore(RuntimeEnvironment.getApplication(), apiBase = { base }), base).service
+            runBlocking {
+                api.records(fid, ana)
+                runCatching { api.hubData(fid, ana, HubDataRequest(hub_id = "hub-1", window = HubWindow(preset = "90d"))) }
+            }
+            assertTrue(PrivateOmitted.has(listOf("records"), ana))
+            assertTrue(PrivateOmitted.has(listOf("hub-data/hub-1"), null))
+            assertNull(omittedRead(""))
+        } finally {
+            server.shutdown()
+        }
+    }
+}

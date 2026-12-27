@@ -845,6 +845,7 @@ internal fun emergencyShareText(
     birthYear: Int?,
     bloodType: String?,
     summary: EmergencySummary,
+    privateLeftOut: Boolean = false,
 ): String = buildString {
     appendLine("IN CASE OF EMERGENCY — $memberName")
     appendLine(
@@ -866,6 +867,7 @@ internal fun emergencyShareText(
     section("Conditions", summary.conditions)
     section("Current medications", summary.medications)
     appendLine()
+    if (privateLeftOut) appendLine(PRIVATE_OMITTED_MESSAGE)
     appendLine(EMERGENCY_CAVEAT)
 }
 
@@ -1199,7 +1201,10 @@ private fun PersonHealthSections(
                     type = "text/plain"
                     putExtra(
                         android.content.Intent.EXTRA_TEXT,
-                        emergencyShareText(memberName, birthYear, bloodType, summary),
+                        emergencyShareText(
+                            memberName, birthYear, bloodType, summary,
+                            privateLeftOut = PrivateOmitted.has(listOf("records", "supplements"), memberId),
+                        ),
                     )
                 }
                 runCatching {

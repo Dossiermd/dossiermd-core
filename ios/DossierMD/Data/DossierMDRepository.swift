@@ -1874,6 +1874,13 @@ final class DossierMDRepository: @unchecked Sendable {
         }
     }
 
+    /// See `VaultSync.restorePrivateOmitted`; the shell asks once it knows whose copies it may show.
+    func restorePrivateOmitted(_ session: Session) async {
+        guard let v = vault else { return }
+        let (uid, fid) = (session.me.id, session.activeFamilyId)
+        await Task.detached { VaultSync.restorePrivateOmitted(v, uid, fid) }.value
+    }
+
     /// Reads one dataset again after a write that is not a capture changed it (a capture's own
     /// confirmation already asks for a sweep). Only the food diary has such writes here. A top-up that
     /// fails leaves the version before the write as the offline copy, so it is tried again a few times;

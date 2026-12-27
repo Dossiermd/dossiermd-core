@@ -567,6 +567,7 @@ enum VaultCustody {
             bundles[b.familyId.lowercased()] = b
         }
         lock.unlock()
+        for b in incoming where b.dkPrivate != nil { PrivateOmitted.shared.clear(b.familyId) }
 
         if appLockEnabled {
             deleteHardwareBackgroundWrap()
@@ -834,7 +835,8 @@ enum VaultCustody {
     /// Builds an `X-Vault-Grant` header strictly for the family addressed by `rawPath`.
     /// Requires a verified server-key pin for `baseURL` (populated hosted pin or user-confirmed TOFU pin).
     ///
-    /// Default grants carry ONLY `dk_standard` (`flags = 0x00`). Private keys (`0x01`) and
+    /// Default grants carry ONLY `dk_standard` (`flags = 0x00`, or `0x08` from a phone that holds no
+    /// private key, so lists leave private entries out instead of asking for it). Private keys (`0x01`) and
     /// blind-ingest seeds (`0x02`) are attached only on a re-send of the same request after a matching
     /// `428` (`vault_private_key_required` / `vault_pending_batches`).
     static func grantHeaderForRequest(
@@ -855,7 +857,8 @@ enum VaultCustody {
             dkStandard: bundle.dkStandard,
             dkPrivate: includePrivate ? bundle.dkPrivate : nil,
             privVaultSeed: includeBlindSeeds ? bundle.privVaultSeed : nil,
-            privVaultPrivateSeed: (includePrivate && includeBlindSeeds) ? bundle.privVaultPrivateSeed : nil
+            privVaultPrivateSeed: (includePrivate && includeBlindSeeds) ? bundle.privVaultPrivateSeed : nil,
+            noPrivateKey: bundle.dkPrivate == nil
         )
         return sealForServer(scopedBundle, rawPath: rawPath, method: method, bearerToken: bearerToken, baseURL: baseURL)
     }
@@ -933,6 +936,7 @@ enum VaultCustody {
             clockSkewSec = 0
         }
         lock.unlock()
+        PrivateOmitted.shared.clear()
         ioLock.lock()
         _ = SecItemDelete(hwKeyQuery() as CFDictionary)
         KeychainStore.remove(hwBlobAccount)

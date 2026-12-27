@@ -259,6 +259,7 @@ object VaultSync {
         }
         currentCoroutineContext().ensureActive()
         runCatching { publish { vault.setActiveScope(uid, fid) } }
+        restorePrivateOmitted(vault, uid, fid)
 
         suspend fun put(dataset: String, fetch: suspend () -> Any) {
             currentCoroutineContext().ensureActive()
@@ -414,7 +415,24 @@ object VaultSync {
             withTimeoutOrNull(fetchDeadlineMs) { com.dossiermd.data.RecordExplanationAccess(api, vault).revalidate() }
         }
         currentCoroutineContext().ensureActive()
+        runCatching {
+            publish {
+                val omitted = com.dossiermd.ui.PrivateOmitted.saved(fid)
+                if (vault.activeScope() != (uid to fid)) Unit
+                else if (omitted.isNotEmpty()) vault.write(uid, fid, VaultDatasets.PRIVATE_OMITTED, gson.toJson(omitted))
+                else if (vault.hasSnapshot(uid, fid, VaultDatasets.PRIVATE_OMITTED)) vault.remove(uid, fid, VaultDatasets.PRIVATE_OMITTED)
+            }
+        }
         return written
+    }
+
+    /** After a restart, the offline copies still lack what they lacked when they were saved. */
+    fun restorePrivateOmitted(vault: OfflineVault, uid: String, fid: String) {
+        val saved = runCatching {
+            vault.read(uid, fid, VaultDatasets.PRIVATE_OMITTED)?.first
+                ?.let { gson.fromJson(it, Array<String>::class.java).toList() }
+        }.getOrNull()
+        com.dossiermd.ui.PrivateOmitted.restore(fid, saved.orEmpty())
     }
 
     /** A receipt leaves the queue only once the vault holds its confirmed row. */

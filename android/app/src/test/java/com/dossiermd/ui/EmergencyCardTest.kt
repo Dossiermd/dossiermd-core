@@ -91,6 +91,12 @@ class EmergencyCardTest {
         )
     }
 
+    @Test fun `the shared text says when private entries were left out`() {
+        val summary = emergencySummary(Result.success(emptyList()), Result.success(emptyList()))
+        assertFalse(emergencyShareText("Leo Whitaker", 2018, null, summary).contains(PRIVATE_OMITTED_MESSAGE))
+        assertTrue(emergencyShareText("Leo Whitaker", 2018, null, summary, privateLeftOut = true).contains(PRIVATE_OMITTED_MESSAGE))
+    }
+
     @Test fun `the shared text refuses to assert an absence it could not verify`() {
         val text = emergencyShareText(
             memberName = "Leo Whitaker",

@@ -728,7 +728,9 @@ struct PersonHealthSections: View {
         section("Allergies", summary.allergies)
         section("Conditions", summary.conditions)
         section("Current medications", summary.medications)
-        out += "\n\(Self.emergencyCaveat)\n"
+        out += "\n"
+        if PrivateOmitted.shared.has(["records", "supplements"], memberId) { out += "\(PRIVATE_OMITTED_MESSAGE)\n" }
+        out += "\(Self.emergencyCaveat)\n"
         return out
     }
 

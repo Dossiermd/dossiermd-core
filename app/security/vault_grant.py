@@ -57,6 +57,10 @@ _GRANT_HKDF_PREFIX = b"dm-grant-aead-v1|"
 _FLAG_HAS_PRIVATE = 0x01
 _FLAG_HAS_PRIV_VAULT = 0x02
 _FLAG_HAS_PRIV_VAULT_PRIVATE = 0x04
+# The device holds no private key at all, so asking for it again cannot help: reads leave
+# private entries out instead (``vault_private_key_required`` otherwise).
+_FLAG_NO_PRIVATE_KEY = 0x08
+_KNOWN_FLAGS = 0x0F
 
 
 class VaultGrantError(Exception):
@@ -120,6 +124,8 @@ class VaultKeyBundle:
     dk_private: bytearray | None = field(default=None, repr=False)
     priv_vault_seed: bytearray | None = field(default=None, repr=False)
     priv_vault_private_seed: bytearray | None = field(default=None, repr=False)
+    # The sender says it holds no private key, as opposed to not having sent it yet.
+    no_private_key: bool = False
 
     def zeroize(self) -> None:
         self.dk_standard[:] = b"\x00" * len(self.dk_standard)
@@ -262,6 +268,10 @@ def _encode_bundle(bundle: VaultKeyBundle) -> bytes:
             raise ValueError("priv_vault_private_seed must be 32 bytes")
         flags |= _FLAG_HAS_PRIV_VAULT_PRIVATE
         tail.extend(bundle.priv_vault_private_seed)
+    if bundle.no_private_key:
+        if bundle.dk_private is not None or bundle.priv_vault_private_seed is not None:
+            raise ValueError("no_private_key contradicts the private keys in the bundle")
+        flags |= _FLAG_NO_PRIVATE_KEY
     header = struct.pack(">B16sHB", GRANT_VERSION, bundle.family_id.bytes, bundle.key_epoch, flags)
     return header + bytes(tail)
 
@@ -272,6 +282,11 @@ def _decode_bundle(plaintext: bytes) -> VaultKeyBundle:
     ver, fam_bytes, key_epoch, flags = struct.unpack(">B16sHB", plaintext[:20])
     if ver != GRANT_VERSION:
         raise VaultGrantError(f"unsupported vault grant payload version: {ver}")
+    if flags & ~_KNOWN_FLAGS:
+        raise VaultGrantError("unknown flags in grant payload")
+    no_private_key = bool(flags & _FLAG_NO_PRIVATE_KEY)
+    if no_private_key and flags & (_FLAG_HAS_PRIVATE | _FLAG_HAS_PRIV_VAULT_PRIVATE):
+        raise VaultGrantError("contradictory flags in grant payload")
     pos = 20
     dk_std = bytearray(plaintext[pos : pos + 32])
     pos += 32
@@ -302,6 +317,7 @@ def _decode_bundle(plaintext: bytes) -> VaultKeyBundle:
         dk_private=dk_priv,
         priv_vault_seed=priv_v,
         priv_vault_private_seed=priv_vp,
+        no_private_key=no_private_key,
     )
 
 

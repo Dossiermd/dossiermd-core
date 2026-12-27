@@ -2129,6 +2129,12 @@ class DossierMDRepository(
         }
     }
 
+    /** See [VaultSync.restorePrivateOmitted]; the shell asks once it knows whose copies it may show. */
+    suspend fun restorePrivateOmitted(session: Session) = withContext(Dispatchers.IO) {
+        vault?.let { VaultSync.restorePrivateOmitted(it, session.me.id, session.activeFamilyId) }
+        Unit
+    }
+
     /** The active user's durable offline write queue, or null when the vault isn't wired
      *  (tests) or no session has ever been recorded on this install. */
     fun offlineQueue(): OfflineQueue? {

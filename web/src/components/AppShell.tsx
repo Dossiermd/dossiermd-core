@@ -35,6 +35,7 @@ import { DisclaimerGate } from "@/components/DisclaimerGate";
 import { useSettingsDraftGuard } from "@/components/settings/SettingsDraftGuard";
 import { FamilyKeyChangeBanner } from "@/components/FamilyKeyChangeCard";
 import { useSignOutConfirm } from "@/components/SignOutConfirm";
+import { PagePrivateOmittedLine } from "@/components/PrivateOmittedLine";
 import { OfflineBanner } from "@/components/OfflineBanner";
 import { WelcomeSetupProvider } from "@/components/WelcomeSetup";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -1109,6 +1110,7 @@ function AppShellContent({ children }: { children?: ReactNode }) {
               className="mb-4"
             />
           )}
+          <PagePrivateOmittedLine />
           {/* Keyed by route so navigating away clears a crashed page. */}
           <ErrorBoundary key={pathname}>
             <FamilyKeyGate familyId={familyId}><Suspense fallback={<PageSkeleton />}>{children ?? <Outlet />}</Suspense></FamilyKeyGate>

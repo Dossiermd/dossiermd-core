@@ -764,7 +764,7 @@ async def _collection_detail(
         ).scalars()
     )
     if docs:
-        await hydrate_document_names(session, family_id, docs)
+        docs = await hydrate_document_names(session, family_id, docs)
         docs.sort(key=lambda d: (d.filename, d.created_at))
     links = await _links_by_document(session, [d.id for d in docs])
     clinks = await _links_by_collection(session, [collection_id])
@@ -989,7 +989,7 @@ async def read_documents(
 
     documents = list((await session.execute(stmt)).scalars())
     if documents:
-        await hydrate_document_names(session, family_id, documents)
+        documents = await hydrate_document_names(session, family_id, documents)
     links = await _links_by_document(session, [d.id for d in documents])
     return [_to_out(d, links.get(d.id, [])) for d in documents]
 
@@ -2114,7 +2114,7 @@ async def link_collection_record(
         ).scalars()
     )
     if docs:
-        await hydrate_document_names(session, family_id, docs)
+        docs = await hydrate_document_names(session, family_id, docs)
         docs.sort(key=lambda d: (d.filename, d.created_at))
     dlinks = await _links_by_document(session, [d.id for d in docs])
     clinks = await _links_by_collection(session, [collection_id])
@@ -2183,7 +2183,7 @@ async def _record_documents(session: AsyncSession, record: MedicalRecord) -> lis
         ).scalars()
     )
     if documents:
-        await hydrate_document_names(session, record.family_id, documents)
+        documents = await hydrate_document_names(session, record.family_id, documents)
     links = await _links_by_document(session, [d.id for d in documents])
     return [_to_out(d, links.get(d.id, [])) for d in documents]
 

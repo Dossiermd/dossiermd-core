@@ -77,8 +77,10 @@ func readFamilyHubs(_ repo: DossierMDRepository, _ familyId: String) async throw
                     if let index = indices[record.id] { records[index] = record }
                     else { indices[record.id] = records.count; records.append(record) }
                 }
-                offset += page.count
-                if page.count < 500 { return records }
+                offset += 500
+                // A page that left private entries out is short without being the last.
+                if page.isEmpty { return records }
+                if page.count < 500, await !PrivateOmitted.shared.has(["records"], nil) { return records }
             }
         }) else { throw URLError(.timedOut) }
         try Task.checkCancellation()
