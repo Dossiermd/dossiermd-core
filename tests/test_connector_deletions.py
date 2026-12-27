@@ -640,13 +640,15 @@ def test_withheld_periods_follow_the_pulls():
     def at(day: int) -> dt.datetime:
         return dt.datetime(2026, 9, day, tzinfo=dt.UTC)
 
-    def after(column, day, skipped=(), complete=True, listed=None, unread=()):
+    def after(column, day, skipped=(), complete=True, listed=None, unread=(), resumes=None):
         return next_withheld(
             column,
             skipped=set(skipped),
             since=at(day),
             list_since={"sleep": at(listed)} if listed else {},
             unread=set(unread),
+            kinds=["sleep"],
+            resumes_from=at(resumes) if resumes else None,
             complete=complete,
         )
 
@@ -679,6 +681,78 @@ def test_withheld_periods_follow_the_pulls():
     assert spans(listed) == {"sleep": [[4, None]]}
     assert after(listed, 20, listed=5) is None
     assert spans(after(listed, 21, listed=6)) == {"sleep": [[4, 7]]}
+    # A pull that starts where the last one left off leaves no hole.
+    assert after(None, 20, resumes=20) is None
+    assert after(None, 20, resumes=19) is None  # less than the margin
+    # One that could not reach back that far leaves a hole for good, once it is complete.
+    assert after(None, 20, resumes=10, complete=False) is None
+    hole = after(None, 20, resumes=10)
+    assert spans(hole) == {"sleep": [[10, 21]]}
+    assert spans(after(hole, 25, resumes=25)) == {"sleep": [[10, 21]]}
+    assert spans(after(None, 20, resumes=10, listed=8)) == {}  # its list reaches further back
+    assert spans(after(None, 20, ["sleep"], resumes=10)) == {"sleep": [[10, None]]}
+    assert spans(after(trimmed, 20, resumes=11)) == {"sleep": [[9, 21]]}
+    assert spans(after(trimmed, 20, resumes=15)) == {"sleep": [[9, 13], [15, 21]]}
+
+
+async def _upload_by_day(client, token, unit, member, *days, **changes) -> list[int]:
+    """Which of these days' phone readings a re-import stores."""
+    from tests.test_device_precedence import counted, reading
+
+    stored = []
+    for days_ago in days:
+        row = reading(member, days_ago=days_ago, overwrite=True, **changes)
+        result = await counted(client, unit, _auth(token), [row])
+        assert result.status_code == 201, result.text
+        if result.json()["measurements"]:
+            stored.append(days_ago)
+    return stored
+
+
+async def test_a_reimport_fills_a_long_outage_that_ended_by_itself(client, monkeypatch):
+    """The phone's readings were skipped at the start of a 120-day outage, and the pull that
+    ended it reaches back 90 days. Nobody reconnected."""
+    token, unit, member = await _ctx(client, "outage-recovers@example.com")
+    row_id = await connection(unit, member, "oura")
+    await set_row(row_id, connected_at=ago(300), last_synced_at=ago(120))
+    # A pull that is still failing says nothing: the cursor stays and so does the hole's start.
+    row = await sync(monkeypatch, row_id, failures=["heartrate"])
+    assert row.coverage_withheld is None
+    for _ in range(3):  # and later pulls never forget the hole
+        await sync(monkeypatch, row_id)
+    days = (130, 119, 100, 91, 80, 1)
+    assert await _upload_by_day(client, token, unit, member, *days) == [119, 100, 91]
+
+
+async def test_a_healthy_connection_records_no_hole(client, monkeypatch):
+    for provider in ("oura", "polar"):
+        _, unit, member = await _ctx(client, f"no-hole-{provider}@example.com")
+        row_id = await connection(unit, member, provider)
+        await set_row(row_id, connected_at=ago(0.001))
+        for last in (None, ago(0.01), ago(20)):
+            await set_row(row_id, last_synced_at=last)
+            assert (await sync(monkeypatch, row_id)).coverage_withheld is None
+
+
+async def test_polar_nights_have_a_shorter_reach_than_its_readings(client, monkeypatch):
+    from app.services.device_precedence import cloud_covered
+    from tests.test_device_precedence import coverage_for
+
+    _, unit, member = await _ctx(client, "polar-hole@example.com")
+    row_id = await connection(unit, member, "polar")
+    await set_row(row_id, connected_at=ago(200), last_synced_at=ago(40))
+    await sync(monkeypatch, row_id)
+    coverage = await coverage_for(unit, member)
+
+    def covered(kind, days):
+        return cloud_covered(coverage, source_app="Polar", kind=kind, at=ago(days))
+
+    assert covered("heart_rate", 35)
+    # Nights before the cloud's own start are the phone's anyway, so ask the recorded hole.
+    gaps = coverage["Polar"].gaps
+    assert "heart_rate" not in gaps
+    [(first, end)] = gaps["sleep"]
+    assert first < ago(35) < end < ago(20)
 
 
 def test_a_date_with_a_withheld_period_inside_it_is_the_phones():

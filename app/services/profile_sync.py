@@ -9,7 +9,9 @@ family's key (the per-family boundary holds; the write is audited there).
 Mechanics: a mirror carries ``Measurement.origin_id`` = its primary's id. Only
 primaries are mirrored (loop guard); deleting a primary cascades its mirrors away
 (FK). Mirroring is idempotent (skips a target that already holds this primary's
-copy), so the live write-hook and the one-off backfill share one path.
+copy), so the live write-hook and the one-off backfill share one path. A phone reading that
+the destination's own cloud connection supplies is not copied there; one already stored in the
+unit a cloud reading is mirrored into stays, because connecting a cloud account never deletes.
 
 Scope today: **measurements** (the append-only series). Records / documents / labs
 / events follow the same shape and are a documented follow-up. Managed duplicates
@@ -47,6 +49,7 @@ from app.services.measurement import (
     decrypt_measurement,
     derive_canonical,
     lock_rollup_families,
+    stored_custom_name,
 )
 
 
@@ -335,6 +338,9 @@ async def mirror_measurements_bulk(
     authorization gates as the single path. Returns the number of mirrors created."""
     if acting_user_id is None or not primaries:
         return 0
+    # Imported here: device_precedence reaches this module through the connectors.
+    from app.services.device_precedence import cloud_coverage, cloud_covered, measurement_kind
+
     await lock_profile_families(
         session,
         source_family_ids={m.family_id for m, _, _ in primaries},
@@ -386,6 +392,13 @@ async def mirror_measurements_bulk(
                 )
             ).scalars()
         )
+        # As on the phone upload route: where the destination's own cloud connection supplies the
+        # reading, the phone's copy would list it twice.
+        coverage = (
+            await cloud_coverage(session, family_id=sib.family_id, member_id=sib.id)
+            if any(m.source == ObservationSource.health_app for m, _, _ in eligible)
+            else {}
+        )
         drafts = [
             MeasurementDraft(
                 member_id=sib.id,
@@ -401,6 +414,15 @@ async def mirror_measurements_bulk(
             )
             for m, _, reading in eligible
             if m.id not in already
+            and not (
+                m.source == ObservationSource.health_app
+                and cloud_covered(
+                    coverage,
+                    source_app=m.source_app,
+                    kind=measurement_kind(m.metric_type, stored_custom_name(m)),
+                    at=m.measured_at,
+                )
+            )
         ]
         if not drafts:
             continue

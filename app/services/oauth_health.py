@@ -3559,6 +3559,7 @@ async def sync_oauth_integration(
     and this sync stops without overwriting it."""
     from app.services.connector_ingest import persist_pulled_samples
     from app.services.device_precedence import next_withheld
+    from app.services.integration_registry import get_integration
     from app.services.integrations import lock_sync_grant, read_sync_grant, recheck_sync_grant
 
     if integration.status in {"disabled", "discontinued"}:
@@ -3932,6 +3933,8 @@ async def sync_oauth_integration(
             else {}
         ),
         unread=_kinds_of_endpoints(provider, result.unavailable),
+        kinds=definition.cloud_covers if (definition := get_integration(provider)) else (),
+        resumes_from=last - datetime.timedelta(days=_SYNC_OVERLAP_DAYS) if last else None,
         complete=not result.failures,
     )
     try:
