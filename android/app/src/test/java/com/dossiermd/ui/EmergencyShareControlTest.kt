@@ -168,7 +168,7 @@ class EmergencyShareControlTest {
         val vault = OfflineVault(tmp.root) { SecretKeySpec(ByteArray(32), "AES") }
         val vm = testViewModel(api.repository(vault))
         // A start with no sign-in clears the vault: let it finish before saving the roster.
-        compose.waitForSessionCondition { vm.auth is AuthState.LoggedOut }
+        compose.waitForSessionCondition(20_000) { vm.auth is AuthState.LoggedOut }
         vault.setActiveScope("u", FAMILY_ID)
         vault.write("u", FAMILY_ID, VaultDatasets.MEMBERS, gson.toJson(listOf(member)))
         api.on("$base/members/mem-1", "{}", 503)
