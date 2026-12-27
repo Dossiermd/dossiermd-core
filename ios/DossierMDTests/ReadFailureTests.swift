@@ -185,7 +185,7 @@ final class ReadFailureTests: XCTestCase {
     /// The copy is saved with one request, so at the server's cap it may have lost its oldest rows.
     /// TWIN: Android `OfflineVaultDomainReadTest`.
     func testSavedRecordsAtTheServersCapNeverAnswerAReadThatNeedsEveryRecord() async throws {
-        let api = OfflineFallbackApi(tokens: tokens, session: RepoStubURLProtocol.session(), vault: vault)
+        let api: ApiService = OfflineFallbackApi(tokens: tokens, session: RepoStubURLProtocol.session(), vault: vault)
         func save(_ count: Int) {
             let rows = (0..<count).map { #"{"id":"r\#($0)","member_id":"m1","record_type":"allergy","title":"Peanuts"}"# }
             vault.write("u", "f", VaultDatasets.RECORDS, "[\(rows.joined(separator: ","))]")
