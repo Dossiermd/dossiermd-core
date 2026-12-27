@@ -15,7 +15,7 @@ or an **ongoing** regimen (no end). `SupplementOut` derives `course_complete` (p
 complete", and drop completed courses out of the active stack (`active && !course_complete`).
 An end before the start is a 422 (`RegimenDatesReversed`) when an item is added, edited or filed from the
 Inbox. An edit is checked on the merged dates and only when it changes them, so a row stored reversed
-before the check stays editable; stopping an item that hasn't started ends it on its start day.
+before the check stays editable. A stop is never refused: an end before the start then says the item never began.
 `is_course` rides the portable archive. Twin UI: web `AddSupplementDialog` (`RegimenState.isCourse/
 courseDays`) ↔ Android `SupplementsScreen` (`courseEnd`/`courseDaysBetween`).
 

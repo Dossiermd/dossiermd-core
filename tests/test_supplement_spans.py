@@ -242,7 +242,6 @@ async def test_an_edit_is_checked_against_the_stored_dates(client):
     for bad in (
         {"ended_on": "2026-03-09"},
         {"started_on": "2026-03-17"},
-        {"active": False, "ended_on": "2026-03-09"},
     ):
         r = await client.patch(url, json={**bad, "notes": "changed"}, headers=h)
         assert (r.status_code, r.json()["detail"]) == (422, _END_REFUSED), bad
@@ -277,15 +276,28 @@ async def test_a_restarted_course_cannot_end_before_its_current_period(client):
 
 
 @pytest.mark.asyncio
-async def test_stopping_an_item_that_has_not_started_keeps_its_dates_in_order(client):
+@pytest.mark.parametrize("sent", [{}, {"ended_on": "2026-03-01"}], ids=["now", "older app"])
+async def test_an_item_can_be_stopped_before_it_starts(client, sent):
+    """Such a stop says the item never began: refusing it would leave its reminders armed."""
     token, unit, me = await _ctx(client, "span-stop-early@example.com")
     h = _auth(token)
     sid = (await _add(client, h, unit, me, started_on="2099-01-10")).json()["id"]
     url = f"/families/{unit}/supplements/{sid}"
+    r = await client.patch(url, json={"active": False, **sent}, headers=h)
+    assert r.status_code == 200, r.text
+    assert not r.json()["active"]
+    assert r.json()["ended_on"] < "2099-01-10"
+
+    # Restarted ahead of its planned start, its period runs from today: an end is judged on that.
+    r = await client.patch(url, json={"active": True}, headers=h)
+    assert r.status_code == 200, r.text
+    r = await client.patch(url, json={"is_course": True, "ended_on": "2098-01-01"}, headers=h)
+    assert r.status_code == 200, r.text
+    r = await client.patch(url, json={"ended_on": "2026-01-01"}, headers=h)
+    assert (r.status_code, r.json()["detail"]) == (422, _END_REFUSED)
     r = await client.patch(url, json={"active": False}, headers=h)
     assert r.status_code == 200, r.text
-    assert (r.json()["started_on"], r.json()["ended_on"]) == ("2099-01-10", "2099-01-10")
-    assert r.json()["spans"] == [{"started_on": "2099-01-10", "ended_on": "2099-01-10"}]
+    assert r.json()["ended_on"] < "2098-01-01"
 
 
 @pytest.mark.asyncio

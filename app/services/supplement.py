@@ -1543,8 +1543,6 @@ async def update_supplement(
         if was_active and "ended_on" not in fields:
             # A course that already finished keeps its own end.
             supp.ended_on = min(supp.ended_on or item_day, item_day)
-            if supp.started_on is not None:  # stopped before it began
-                supp.ended_on = max(supp.ended_on, supp.started_on)
         if current_span is not None and (was_active or "ended_on" in fields):
             current_span.ended_on = max(supp.ended_on or item_day, current_span.started_on)
         await clear_reminders(session, supp)
@@ -1561,16 +1559,18 @@ async def update_supplement(
     if "ended_on" in fields and fields.get("active") is not False and current_span is not None:
         current_span.ended_on = supp.ended_on
     # Judged on the dates as they now stand: an edit may send only one of them, and a restarted
-    # item's period begins after ``started_on``. A row stored reversed before this check keeps
-    # its dates through other edits.
+    # item's period has its own start. A stop is never refused: one before the start says the item
+    # never began. Nor is an edit that leaves the dates of an already reversed row alone.
+    begins = current_span.started_on if current_span is not None else supp.started_on
     if (
         {"started_on", "ended_on"} & fields.keys()
-        and supp.ended_on is not None
+        and fields.get("active") is not False
         and (reactivated or (supp.started_on, supp.ended_on) != (started_before, ended_before))
+        and begins is not None
+        and supp.ended_on is not None
+        and supp.ended_on < begins
     ):
-        starts = (supp.started_on, current_span.started_on if current_span else None)
-        if any(start is not None and supp.ended_on < start for start in starts):
-            raise RegimenDatesReversed
+        raise RegimenDatesReversed
     # Reminders are rebuilt only when something they depend on changed: the schedule, a
     # reactivation, a start bound, or a course end date (`recurrence_until`).
     schedule = new_schedule or current_schedule
