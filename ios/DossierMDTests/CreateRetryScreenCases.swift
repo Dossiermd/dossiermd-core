@@ -3,7 +3,7 @@ import SwiftUI
 
 @MainActor extension CreateRetryFixtures {
     static var specs: [Spec] {
-        people + clinical + tracking + exercise + composed + reminders + assessments + moreTracking + workouts + uploads + finalJourneys + onboardingSteps
+        people + clinical + tracking + exercise + composed + reminders + assessments + moreTracking + workouts + uploads + finalJourneys
     }
 
     private static var people: [Spec] { [
@@ -29,35 +29,8 @@ import SwiftUI
             group: "people", endpoint: "/events", response: event,
             prepare: [.tap("Add event")], fill: [.text("Title", "Fixture appointment")], submit: "Save",
             view: { AnyView(CalendarScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m", onOpenReminders: {})) }),
-        // The relationship rides the same POST /members.
-        Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding.swift:save:createMember:1"],
-            group: "people", endpoint: "/members", response: #"{"id":"new-member","display_name":"Fixture relative","journal_visibility":"private"}"#,
-            // Setup records each finished step on the account.
-            followingPatches: ["/me": Context.me],
-            prepare: [.tap("Next")], fill: [.text("Their name", "Fixture relative"), .tap("Father")], submit: "Save",
-            // A saved person moves setup on to its records step.
-            successLabel: "Record a condition, medication or allergy",
-            view: { onboarding($0) }),
-        Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding.swift:OnboardRecordForm:createRecord:1"],
-            group: "people", endpoint: "/records", response: record,
-            followingPatches: ["/me": Context.me],
-            prepare: [.tap("Next"), .see("Add a family member"), .tap("Skip step"), .see("Record a condition, medication or allergy")], fill: [.text("What is it? (e.g. Asthma)", "Fixture asthma")], submit: "Save",
-            // A saved record moves setup on to its measurement step.
-            successLabel: "Log a measurement",
-            view: { onboarding($0) }),
     ] }
 
-    /// The record step's Medication type: a real medication, sent by the medication step's own form. Not in
-    /// `specs`, which holds one case per registered sender, and that sender has its own.
-    static var onboardingRecordMedication: Spec {
-        Spec(ids: ["ios/onboarding-record-medication"],
-            group: "people", endpoint: "/supplements", response: supplement,
-            followingPatches: ["/me": Context.me],
-            prepare: [.tap("Next"), .tap("Skip step"), .tap("Medication")],
-            fill: [.text("Medication", "Fixture medicine")], submit: "Add medication",
-            successLabel: "Log a measurement",
-            view: { onboarding($0) })
-    }
 
     private struct ViewModelHost: View {
         @ObservedObject var vm: MainViewModel
@@ -71,58 +44,6 @@ import SwiftUI
             Text("schedule probe: \(writes.template?.id ?? "none"), \(ObjectIdentifier(writes).hashValue)").font(.caption2)
         }
     }
-    private struct OnboardingRetryHost: View {
-        let context: Context
-        let person: MemberDto
-        @ObservedObject private var welcome = WelcomeWizard.shared
-        var body: some View {
-            Button("Reopen setup") { welcome.forceOpen = true }
-            GettingStartedCard(vm: context.vm, session: context.session, forceOpen: welcome.forceOpen,
-                members: [person], records: [], measurements: [], documents: [])
-                .onAppear { welcome.forceOpen = true }
-        }
-    }
-    private static func onboarding(_ c: Context) -> AnyView {
-        let person = try! JSONDecoder().decode(MemberDto.self, from: Data(member.utf8))
-        return AnyView(OnboardingRetryHost(context: c, person: person))
-    }
-
-    /// The goal gate's follow-up steps mount as the wizard hosts them: the real step over a
-    /// `FollowUpScope` whose keyed write is a `FollowUpWrite` held by the host (the wizard's own role).
-    private struct FollowUpRetryHost: View {
-        let context: Context
-        let key: String
-        @StateObject private var write = FollowUpWrite()
-        var body: some View {
-            followUpDef(key).content(FollowUpScope(
-                familyId: "family-1", selfId: "m", onDone: { context.saved() }, markDirty: { _ in },
-                addRecap: { _ in }, vm: context.vm, session: context.session, write: write))
-        }
-    }
-
-    private static var onboardingSteps: [Spec] { [
-        Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding/MedicationStep.swift:dispatch:addSupplement:1"],
-            group: "clinical", endpoint: "/supplements", response: supplement,
-            fill: [.text("Medication", "Fixture medicine")], submit: "Add medication",
-            view: { c in AnyView(FollowUpRetryHost(context: c, key: FollowUpKey.medication)) }),
-        Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding/LabStep.swift:dispatch:createLabPanel:1"],
-            group: "clinical", endpoint: "/lab-panels", response: lab,
-            fill: [.text("Test name", "Fixture marker"), .text("Result", "5.4")], submit: "Save result",
-            view: { c in AnyView(FollowUpRetryHost(context: c, key: FollowUpKey.lab)) }),
-        Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding/RelativesStep.swift:dispatch:createMember:1"],
-            group: "people", endpoint: "/members", response: newMember,
-            // Nothing is preselected; the relationship is a deliberate choice.
-            fill: [.text("Their name", "Fixture relative"), .tap("Mother")], submit: "Save",
-            // The step finishes by offering the next relative.
-            successLabel: "Add another",
-            view: { c in AnyView(FollowUpRetryHost(context: c, key: FollowUpKey.relatives)) }),
-        Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding/InviteStep.swift:dispatch:inviteMember:1"],
-            group: "people", endpoint: "/units/family-1/invitations", response: invitation,
-            fill: [.text("Email", "relative@example.test")], submit: "Create invite",
-            // The step finishes on the invite's result, which offers Done.
-            successLabel: "Done",
-            view: { c in AnyView(FollowUpRetryHost(context: c, key: FollowUpKey.invite)) }),
-    ] }
 
     private struct IntakeRetryHost: View {
         let context: Context
@@ -215,11 +136,6 @@ import SwiftUI
             group: "tracking", endpoint: "/stand-tests", response: marker, responseStatus: 200,
             prepare: [.tap("Log a test")], fill: [.text("Resting (lying) heart rate", "60"), .text("1 min", "80")], submit: "Save",
             view: { AnyView(StandTestPanel(repo: $0.repo, session: $0.session, fid: "family-1", memberId: "m")) }),
-        Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding.swift:OnboardMeasurementForm:logMeasurement:2"],
-            group: "tracking", endpoint: "/measurements", response: marker, responseStatus: 200,
-            prepare: [.tap("Next"), .see("Add a family member"), .tap("Skip step"), .see("Record a condition, medication or allergy"), .tap("Skip step"), .see("Log a measurement")], fill: [.text("Value (kg)", "72.5")], submit: "Save",
-            // A saved reading moves setup on to its document step.
-            successLabel: "Upload a document", view: { onboarding($0) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/NutritionDialogs.swift:AddFoodDialog:logFood:2"], group: "tracking", endpoint: "/food-entries", response: marker, responseStatus: 200,
             followingPatches: ["/me": Context.me],
             prepare: [.tap("Custom")], fill: [.text("Food name", "Fixture oatmeal")], submit: "Add to diary",
@@ -582,24 +498,16 @@ import SwiftUI
             response: #"{"id":"collection-1","member_id":"m","name":"Fixture collection","document_type":"other","document_count":1,"size_bytes":24,"created_at":"2026-10-20T12:00:00Z"}"#,
             prepare: [.tap("Upload collection / study"), .tap("Choose files or a .zip"), .file("fixture.txt", Data("Fictional collection · café".utf8))],
             fill: [.text("Study name (e.g. Brain MRI 2024)", "Fixture collection")], submit: "Upload 1 file(s)", view: { documents($0) }),
-        Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding.swift:dispatch:uploadDocument:1"],
-            group: "exercise_uploads", endpoint: "/documents", response: "[\(document)]",
-            prepare: [.tap("Next"), .see("Add a family member"), .tap("Skip step"), .see("Record a condition, medication or allergy"), .tap("Skip step"), .see("Log a measurement"), .tap("Skip step"), .see("Upload a document"),
-                .tap("Choose a file"), .file("fixture.txt", Data("Fictional onboarding document".utf8))], submit: "Save",
-            // A saved document moves setup on to its goals screen.
-            successLabel: "What do you want to use DossierMD for?", view: { onboarding($0) }),
         Spec(ids: [
             "ios:ios/DossierMD/Screens/ParseDocumentScreen.swift:ExtractSection:logMeasurement:2",
         ], group: "exercise_uploads", endpoint: "/measurements", response: marker, responseStatus: 200,
             reads: ["/families/family-1/documents": "[\(document)]", "/families/family-1/documents/doc-1": document], precedingWrites: extractionWrites,
-            // The onboarding upload case before this one marks its step done (PATCH /me) as it leaves.
             followingPatches: ["/documents/doc-1": document, "/me": Context.me],
             prepare: [.tap("fixture.txt")], submit: "Import 1 reading(s)", successLabel: "Saved 1 reading.",
             view: { c in AnyView(ParseDocumentScreen(repo: c.repo, session: c.session, currentSession: { c.session })) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/ParseDocumentScreen.swift:ExtractSection:createLabPanel:1"],
             group: "exercise_uploads", endpoint: "/lab-panels", response: lab,
             reads: ["/families/family-1/documents": "[\(document)]", "/families/family-1/documents/doc-1": document], precedingWrites: extractionWrites,
-            // The onboarding upload case before this one marks its step done (PATCH /me) as it leaves.
             followingPatches: ["/documents/doc-1": document, "/me": Context.me],
             prepare: [.tap("fixture.txt"), .tap("Review 1 lab result")], fill: [.text("Panel name", "Fixture panel")], submit: "Save results",
             view: { c in AnyView(ParseDocumentScreen(repo: c.repo, session: c.session, currentSession: { c.session })) }),
@@ -617,7 +525,6 @@ import SwiftUI
         Spec(ids: ["ios:ios/DossierMD/Screens/VoiceAssistant.swift:confirm:voiceIntentApplyBatch:1"],
             group: "people", endpoint: "/voice-intent/apply-batch", response: #"{"results":[],"idempotent_replay":true}"#, responseStatus: 200,
             precedingWrites: ["/voice-intent": #"{"kind":"measurement","confidence":1,"transcript":"Weight 72.5 kilograms","member_id":"m","member_name":"Fixture Person","summary":"Weight 72.5 kg","metric_type":"weight","value":72.5,"unit":"kg"}"#],
-            // An onboarding case before this one marks its step done (PATCH /me) as it leaves.
             followingPatches: ["/me": Context.me],
             prepare: [.text("Or type what to log", "Weight 72.5 kilograms"), .tap("Parse")], submit: "Confirm & log", successLabel: "Done",
             view: { AnyView(VoiceRetryHost(context: $0)) }),

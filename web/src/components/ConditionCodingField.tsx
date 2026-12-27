@@ -12,7 +12,7 @@ import { isCodeableRecordType, RECORD_COPY } from "@/lib/records";
 export { isCodeableRecordType };
 
 /**
- * The coded condition/allergy picker behind "Add record" AND the setup wizard's record step — one
+ * The coded condition/allergy picker behind "Add record" and a record's Edit — one
  * definition, so both store the same `code_system` / `code` / `code_display`. Twins:
  * `ConditionCatalogSelection` in Android/iOS `WriteDialogs`. A read never chooses or clears coding;
  * only a deliberate choice, a title edit or a scope change does.
@@ -29,7 +29,7 @@ export function useConditionCoding({
   familyId: string;
   memberId: string;
   type: RecordType;
-  /** The form is on screen (a dialog open, a wizard step showing). */
+  /** The form is on screen (a dialog open). */
   enabled: boolean;
   title: string;
   setTitle: (title: string) => void;

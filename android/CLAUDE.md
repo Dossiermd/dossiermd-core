@@ -678,7 +678,7 @@ Code: `security/VaultCustody.kt`, `security/TnoCrypto.kt`, the sign-in block of
 - **A wrong password is found on the device.** The server answers every OPAQUE start alike; the
   check of its answer fails here (`finishOpaqueSignIn` → `InvalidSignInException`) and the form
   shows `INVALID_SIGNIN`, the copy DossierMD's own 401 gets, never the check's wording.
-- **Strict mode is toggled with proof of the current password.** `POST /auth/strict-tno` refuses
+- **Strict mode ("72-hour recovery is off" on screen) is toggled with proof of the current password.** `POST /auth/strict-tno` refuses
   a bare change, so the custody card's button opens a `FormDialog` prompt and
   `changeStrictMode` (`ui/StrictModeToggle.kt`) runs the two calls: `rebind_ke1` → the server's
   `rebind_ceremony_id` + `rebind_ke2` → the change with `rebind_ceremony_id` + `rebind_ke3`. A

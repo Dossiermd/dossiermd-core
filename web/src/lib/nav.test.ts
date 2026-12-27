@@ -146,6 +146,16 @@ describe("Settings navigation policy", () => {
     expect(item("/exercise").hub).toHaveLength(5);
   });
 
+  it("draws every primary page once in the side menu, with no heading over a single page", () => {
+    const menu = primaryNavGroups(allOn, contextFor());
+    expect(menu.map((g) => g.title)).toEqual([null, "Track", "Records", "Sharing and data"]);
+    expect(menu.flatMap((g) => g.items.map((i) => i.to)).sort()).toEqual(
+      items.filter((i) => i.placement === "primary").map((i) => i.to).sort(),
+    );
+    expect(menu.every((g) => g.items.length > 1)).toBe(true);
+    expect(menu[0].items.map((i) => i.to)).toContain("/inbox");
+  });
+
   it("projects the starter simulation without defaults, writes or registry mutation", () => {
     const hidden = Object.freeze(fixture.hideable_keys.filter(
       (key) => !fixture.starter_simulation_visible_optional.includes(key),
@@ -153,8 +163,8 @@ describe("Settings navigation policy", () => {
     const before = JSON.stringify(NAV_GROUPS);
     const result = projected((key) => !hidden.includes(key), { soloMembers: true, soloUsers: true });
     expect(result.map((i) => i.label)).toEqual([
-      "Home", "My profile", "Measurements", "Medications", "Medical history", "Documents",
-      "Calendar", "Your data",
+      "Home", "My profile", "Calendar", "Measurements", "Medications", "Medical history", "Documents",
+      "Your data",
     ]);
     expect(JSON.stringify(NAV_GROUPS)).toBe(before);
     expect(item("/people").label).toBe("People");

@@ -642,7 +642,7 @@ fun ComposeContentTestRule.clearSessionStore(tokens: TokenStore, timeoutMs: Long
 }
 
 /** The signed-in user, with the welcome wizard already dismissed so Home shows the dashboard the
- *  returning user sees rather than the one-time getting-started card. */
+ *  returning user sees rather than first-run setup. */
 fun testSession(
     role: String = "owner",
     displayName: String = "Robert Ellison",

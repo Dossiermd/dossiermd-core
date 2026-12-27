@@ -109,7 +109,7 @@ export function primaryNavGroups(
   flag: (key: string) => boolean,
   context: NavContext,
 ): { title: string | null; items: NavItem[] }[] {
-  return NAV_GROUPS.map((group) => ({
+  return MENU_GROUPS.map((group) => ({
     ...group,
     items: group.items
       .filter((item) => item.placement === "primary" && navItemAvailable(item, flag, context))
@@ -141,10 +141,7 @@ export const NAV_GROUPS: { title: string | null; items: (NavItem & { placement: 
     title: "Track",
     items: [
       { to: "/measurements", placement: "primary", label: "Measurements", icon: Activity },
-      { to: "/assessments", placement: "primary", label: "Assessments", icon: ClipboardList, flag: "assessments" },
-      { to: "/episodes", placement: "primary", label: "Episodes", icon: Zap, flag: "episodes" },
       { to: "/sleep", placement: "primary", label: "Sleep", icon: Moon, flag: "sleep" },
-      { to: "/journal", placement: "primary", label: "Journal", icon: NotebookPen, flag: "journal" },
       // Hub: Today (the single-day diary) + Trends (multi-day analysis). Both children
       // share the `nutrition` flag — a hub child needs no new flag key, and
       // navItemRoutes/features_na only ever look at top-level flags.
@@ -158,6 +155,7 @@ export const NAV_GROUPS: { title: string | null; items: (NavItem & { placement: 
           { to: "/nutrition/trends", label: "Trends", flag: "nutrition", icon: TrendingUp },
         ],
       },
+      { to: "/journal", placement: "primary", label: "Journal", icon: NotebookPen, flag: "journal" },
       // Hub: one nav door for everything someone is on. Medications and Supplements are
       // the one Supplement.kind subsystem; Treatment cycles is its own TreatmentCycle model,
       // grouped here for the patient only. Each child keeps its own page, route and flag.
@@ -187,6 +185,8 @@ export const NAV_GROUPS: { title: string | null; items: (NavItem & { placement: 
           { to: "/exercise/sport", label: "Sport & other", flag: "exercise", icon: Zap },
         ],
       },
+      { to: "/assessments", placement: "primary", label: "Assessments", icon: ClipboardList, flag: "assessments" },
+      { to: "/episodes", placement: "primary", label: "Episodes", icon: Zap, flag: "episodes" },
       { to: "/cycle", placement: "primary", label: "Cycle", icon: DropletIcon, flag: "cycle" },
       // Hub: expecting a baby, then having one. Named for what's inside it — Growth is a
       // CHILD's height/weight percentiles, which read as a category error under the old
@@ -262,6 +262,19 @@ export const NAV_GROUPS: { title: string | null; items: (NavItem & { placement: 
     ],
   },
 ];
+
+/** The side menu's sections. Calendar and Inbox join the everyday pages at the top, and Sharing and
+ *  Data are one section, so no heading stands over a single row. */
+export const MENU_GROUPS: typeof NAV_GROUPS = (() => {
+  const items = (title: string | null) => NAV_GROUPS.find((group) => group.title === title)!.items;
+  const inbox = items("Records").filter((item) => item.to === "/inbox");
+  return [
+    { title: null, items: [...items(null), ...items("Schedule"), ...inbox] },
+    { title: "Track", items: items("Track") },
+    { title: "Records", items: items("Records").filter((item) => item.to !== "/inbox") },
+    { title: "Sharing and data", items: [...items("Sharing"), ...items("Data")] },
+  ];
+})();
 
 // Settings + Help are pinned in the sidebar footer (the universal "utility" slot), so they're
 // always reachable without scrolling. They stay in NAV_GROUPS (the web↔Android twin) but are

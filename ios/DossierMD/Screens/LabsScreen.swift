@@ -140,6 +140,7 @@ struct LabsScreen: View {
             }
         }
         .actionWriteErrors(actions)
+        .consumeQuickAdd("lab") { if editable && !memberId.isEmpty { addOpen = true } }
         .loadTask(id: fid, session: session, flags: ["labs"], into: $members) { try await repo.api.members(fid) }
         .loadTask(id: fid, session: session, flags: ["labs"], into: $catalog) { try await repo.api.labCatalog(fid) }
         .loadTask(id: "\(fid)|\(memberId)|\(refresh)", session: session, flags: ["labs"], into: $panels) {
@@ -942,12 +943,6 @@ func seedRange(_ printedLow: Double?, _ printedHigh: Double?, _ catalogLow: Doub
         return SeedRange(low: printedLow, high: printedHigh, source: "report")
     }
     return SeedRange(low: catalogLow, high: catalogHigh, source: seedRefSource(nil, nil, catalogLow, catalogHigh))
-}
-
-/// Onboarding's line under the value: the suggested range it will save.
-func onboardingRangeNote(_ band: String, _ unit: String?) -> String {
-    let shown = unit.map { $0.isEmpty ? "" : " \($0)" } ?? ""
-    return "Suggested range \(band)\(shown). Saving accepts it; you can change it later in Labs."
 }
 
 /// A derived flag as the preview chip shows it (web FLAG_LABEL).

@@ -398,7 +398,7 @@ describe("LoginPage and the encryption keys", () => {
   it("labels the Secret Key field without an encryption claim", async () => {
     renderLogin(authStub());
     fireEvent.click(screen.getByRole("button", { name: "Use a Secret Key" }));
-    expect(screen.getByLabelText("Secret Key (strict mode)")).toBeTruthy();
+    expect(screen.getByLabelText("Secret Key")).toBeTruthy();
   });
 });
 

@@ -89,7 +89,8 @@ async function openMeasurement(targetPage = page) {
   return dialog;
 }
 async function saveMeasurement(dialog: Locator, method: "POST" | "PATCH", value: number, targetPage = page) {
-  const response = targetPage.waitForResponse((r) => isMeasurementWrite(r.request()) && r.request().method() === method);
+  // A 428 asks the app for fresher proof: it sends the same save again by itself.
+  const response = targetPage.waitForResponse((r) => isMeasurementWrite(r.request()) && r.request().method() === method && r.status() !== 428);
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   const saved = await response;
   expect(saved.ok()).toBe(true);
@@ -100,24 +101,19 @@ async function saveMeasurement(dialog: Locator, method: "POST" | "PATCH", value:
   return saved.json() as Promise<{ id: string }>;
 }
 
-test("wizard preserves comma text and sends one numeric reading", async ({}, info) => {
-  const wizard = page.getByRole("main");
+test("setup asks its three questions and opens the app", async () => {
+  const setup = page.getByRole("main");
   // Units are required: until one is chosen there is no way on, and none out.
-  await expect(wizard.getByRole("button", { name: "Get started", exact: true })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Finish later" })).toHaveCount(0);
-  await wizard.getByRole("radio", { name: /^Metric/ }).click();
-  await wizard.getByRole("button", { name: "Get started", exact: true }).click();
-  // The solo seat omits the member step; navigate actual steps rather than assume an index.
-  for (let step = 0; step < 5 && !(await wizard.getByLabel("Metric", { exact: true }).count()); step++) {
-    await wizard.getByRole("button", { name: /^(Skip step|Next)$/ }).click();
-  }
-  await wizard.getByLabel("Metric", { exact: true }).selectOption("blood_glucose");
-  const input = wizard.getByRole("textbox", { name: "Value (mmol/L)", exact: true });
-  await invalidNeverWrites(page, wizard, input, isMeasurementWrite, "Save");
-  await typeDecimal(input, info, "wizard-keys");
-  await saveMeasurement(wizard, "POST", 6.2);
-  await page.getByRole("button", { name: "Finish later" }).click();
+  await expect(setup.getByRole("button", { name: "Continue", exact: true })).toBeDisabled();
+  await expect(setup.getByRole("button", { name: "Skip" })).toHaveCount(0);
+  await setup.getByText("Metric", { exact: true }).click();
+  await expect(setup.getByRole("radio", { name: /^Metric/ })).toBeChecked();
+  await setup.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "About you", exact: true })).toBeFocused();
+  await setup.getByRole("button", { name: "Skip", exact: true }).click();
+  await setup.getByRole("button", { name: "Open DossierMD", exact: true }).click();
   await expect(page.getByRole("button", { name: "Quick add" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Good first steps" })).toBeVisible();
 });
 
 test("measurement add/edit retains synthetic composition, blocks malformed text and reopens unchanged", async ({}, info) => {

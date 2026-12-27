@@ -27,4 +27,10 @@ class StepUpPasskeysTest {
         assertEquals(expected,adapter.assertion("""{"challenge":"test","rpId":"example.com","userVerification":"required"}"""))
     }
     @Test fun cancellationDoesNotProduceAnAssertion()=runBlocking { assertNull(StepUpPasskeys {null}.assertion("{}")) }
+    @Test fun creatingAPasskeySaysWhyItFailedAndCancellingIsNotAFailure() {
+        assertNull(StepUpPasskeys.createRefusal(androidx.credentials.exceptions.CreateCredentialCancellationException()))
+        assertEquals(com.dossiermd.ui.PASSKEY_NO_PROVIDER,StepUpPasskeys.createRefusal(androidx.credentials.exceptions.CreateCredentialNoCreateOptionException())!!.message)
+        assertEquals(com.dossiermd.ui.PASSKEY_ALREADY_ADDED,StepUpPasskeys.createRefusal(androidx.credentials.exceptions.publickeycredential.CreatePublicKeyCredentialDomException(androidx.credentials.exceptions.domerrors.InvalidStateError()))!!.message)
+        assertEquals(com.dossiermd.ui.PASSKEY_CREATE_FAILED,StepUpPasskeys.createRefusal(androidx.credentials.exceptions.CreateCredentialUnknownException())!!.message)
+    }
 }

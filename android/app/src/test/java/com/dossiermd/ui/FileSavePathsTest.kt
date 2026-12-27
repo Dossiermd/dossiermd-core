@@ -86,9 +86,11 @@ class FileSavePathsTest {
         val bytes = "DMARC1\u0000\u0000synthetic".toByteArray()
         try {
             for (format in GeneratedFileFormat.entries) {
-                downloadZip(context, id, format, "Save or share export", TokenStore(context), { true }) {
+                val file = downloadZip(context, id, format, TokenStore(context), { true }) {
                     Response.success(bytes.toResponseBody("text/html".toMediaType()), Headers.headersOf("Content-Disposition", "attachment; filename=evil.html"))
                 }
+                assertNull(shadowOf(context).nextStartedActivity)
+                shareExport(context, ReadyExport(file, format, ""), "Share export")
                 assertShare(context, "$id.${format.suffix}", format.mime, bytes)
             }
         } finally { LocalPhi.cacheDir(context, "exports").listFiles()?.forEach { it.delete() } }

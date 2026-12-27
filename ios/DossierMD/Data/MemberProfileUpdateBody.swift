@@ -14,3 +14,16 @@ struct MemberProfileUpdateBody: Encodable {
         }
     }
 }
+
+/// What setup's "About you" saves. A cleared answer is sent as null: left out, the server would keep the old one.
+struct MemberAboutUpdate: Encodable {
+    let birth_year: Int?
+    let sex: String?
+    private enum CodingKeys: String, CodingKey { case birth_year, sex }
+
+    func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(birth_year, forKey: .birth_year)
+        try fields.encode(sex, forKey: .sex)
+    }
+}

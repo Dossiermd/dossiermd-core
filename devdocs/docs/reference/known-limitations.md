@@ -75,10 +75,6 @@ item says what does not work or is simplified and, where there is one, the worka
   relatives.
 - Moving out or graduating to your own family copies your data through the portable-archive
   importer, so that importer's size limits apply to the copy.
-- The setup wizard's follow-up steps always write to your own profile. Its lab step records one
-  numeric result, its medication step adds no reminders and its invite step creates a login without
-  a person. It refuses password-protected files; add those from Documents, where you can enter the
-  password. To set up another person's condition, start from that person's page.
 - The list of visible pages is saved as a whole. If two devices save it at the same time, the last
   save wins.
 

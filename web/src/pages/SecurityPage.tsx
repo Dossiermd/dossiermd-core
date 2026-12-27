@@ -29,10 +29,11 @@ export function SecurityPage() {
       <div className="grid items-start gap-4 md:grid-cols-2">
         <WriteGate anyRole block className="min-w-0">
           <div className="min-w-0 space-y-4">
-            <EmailCard />
-            <PasswordCard />
+            {/* First: Home's "Protect your health records" card leads here. */}
             <TwoFactorCard />
             <PasskeysCard />
+            <EmailCard />
+            <PasswordCard />
           </div>
         </WriteGate>
         <div className="min-w-0 space-y-4">

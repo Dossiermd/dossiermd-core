@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { LoadError, Spinner } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/input";
+import { Disclosure } from "@/components/ui/disclosure";
 import { FormError } from "@/components/ui/form-error";
 import { Field } from "@/components/ui/label";
 import { CardNote, SectionCard } from "@/components/ui/section";
@@ -1203,15 +1204,45 @@ export function EncryptionKeysCard() {
  *  unlocked. TWIN, byte-identical: Android `ui/StrictModeToggle.kt` ↔ iOS `Screens/SecurityScreen.swift`
  *  `STRICT_RECOVERY_LOCKED`. */
 export const STRICT_RECOVERY_LOCKED =
-  "Your encryption keys aren't unlocked on this device. Sign in again, then re-enable 72-hour recovery.";
+  "Your encryption keys aren't unlocked on this device. Sign in again, then turn on 72-hour recovery.";
 /** The server offers no recovery key to seal that copy to. TWIN, byte-identical: Android
  *  `ui/StrictModeToggle.kt` ↔ iOS `Screens/SecurityScreen.swift` `STRICT_RECOVERY_UNAVAILABLE`. */
-export const STRICT_RECOVERY_UNAVAILABLE = "72-hour recovery escrow is not available on this server.";
+export const STRICT_RECOVERY_UNAVAILABLE = "72-hour recovery is not available on this server.";
+
+// What the card says. Where the server offers no 72-hour recovery and the family has no copy, there
+// is nothing to switch, so the card shows no button. "Strict mode" is the server's name for recovery turned off
+// (`strict_tno`) and never appears here. TWIN, byte-identical: Android `ui/StrictModeToggle.kt` ↔
+// iOS `Screens/SecurityScreen.swift`; pinned by Android `StrictModeToggleTest`.
+const CUSTODY_STANDARD_NOTE =
+  "If you forget your password, use another signed-in device or your 24-word recovery phrase. The people who run this server can't recover your records for you.";
+const CUSTODY_RECOVERY_ACTIVE = "72-hour recovery is on";
+const CUSTODY_RECOVERY_ACTIVE_NOTE =
+  "If the family owner forgets their password and doesn't have the recovery phrase, they can ask for recovery by email. A warning email goes out first. If nobody cancels within 72 hours, they get the standard records back, but not private records or a personal diary.";
+const CUSTODY_RECOVERY_OFF = "72-hour recovery is off";
+const CUSTODY_RECOVERY_OFF_NOTE =
+  "If you forget your password, use another signed-in device or your 24-word recovery phrase. AI assistants that connect by signing in are blocked while this is off.";
+const CUSTODY_TURN_OFF_RECOVERY = "Turn off 72-hour recovery";
+const CUSTODY_TURN_ON_RECOVERY = "Turn on 72-hour recovery";
+const CUSTODY_ALLOW_ASSISTANTS = "Allow AI assistants again";
+const STRICT_PROMPT_DESCRIPTION_ON =
+  "This changes your whole family. It also stops scheduled email reports, turns off emergency access and disconnects AI assistants that connect by signing in. You can set up reports and emergency access again afterwards. AI assistants stay blocked until you turn 72-hour recovery back on.";
+const STRICT_PROMPT_DESCRIPTION_OFF =
+  "This device seals a recovery copy of the key to your standard records. It can never restore private records or a personal diary. If AI assistants were blocked, they can connect again.";
+const STRICT_PROMPT_DESCRIPTION_ALLOW =
+  "This server doesn't offer 72-hour recovery, so only the block on AI assistants changes.";
+const STRICT_PROMPT_PROOF =
+  "Enter your current password to confirm. It is checked on this device and is never sent to the server.";
+const SECRET_KEY_TITLE = "Ask for an extra key at sign-in";
+const SECRET_KEY_ON = "Your Secret Key is on";
+const SECRET_KEY_NOTE =
+  "A Secret Key is a 31-character code you enter with your password when you sign in, so a guessed password isn't enough. If you lose it, you need your 24-word recovery phrase to get back in. While it's on, the phone apps can't change your password or email, or confirm actions with your password. Use the web app for those.";
+const SECRET_KEY_ADD = "Add a Secret Key";
+const SECRET_KEY_REPLACE = "Replace your Secret Key";
 
 /**
- * Key custody: lets the family owner inspect TNO v3 custody status, toggle strict mode
- * (removing the 72-hour hosted Tier-1 recovery escrow), and optionally mint a 31-character
- * Client Secret Key (`DM3-...`). Every change is confirmed with the current password, proven
+ * How to get back in after a forgotten password. The family owner can turn 72-hour recovery off
+ * (strict mode, which removes the Tier-1 recovery escrow) and back on, and under Advanced mint a
+ * 31-character Client Secret Key (`DM3-...`). Every change is confirmed with the current password, proven
  * to the server by an OPAQUE exchange in this browser; the password itself is never sent.
  */
 export function ZeroKnowledgeCustodyCard() {
@@ -1246,6 +1277,8 @@ export function ZeroKnowledgeCustodyCard() {
   });
 
   const fk = (vaultKeys.data?.family_keys ?? []).find((k) => k.family_id === activeUnit?.id);
+  // The server answered and has no recovery key: leaving strict mode only unblocks AI assistants.
+  const noServerRecovery = Boolean(epochInfo.data) && !epochInfo.data?.pub_recovery;
   const closeStrictPrompt = () => {
     setStrictPrompt(null);
     setStrictPassword("");
@@ -1266,7 +1299,7 @@ export function ZeroKnowledgeCustodyCard() {
       // needs the server's KE2, so it runs AFTER the challenge, and a stretch that fails there is
       // reported as a wrong password and still costs one of the account's attempts.
       let escrowWrapped: string | null = null;
-      if (!nextStrict) {
+      if (!nextStrict && !noServerRecovery) {
         const epochData =
           epochInfo.data?.pub_recovery && epochInfo.data?.epoch
             ? epochInfo.data
@@ -1356,8 +1389,10 @@ export function ZeroKnowledgeCustodyCard() {
       closeStrictPrompt();
       toast.success(
         out.strict_tno
-          ? "Strict mode enabled — 72-hour server-assisted recovery removed."
-          : "72-hour email-warned recovery enabled.",
+          ? "72-hour recovery is off."
+          : out.recovery_escrow_active
+            ? "72-hour recovery is on."
+            : "AI assistants can connect again.",
       );
       void qc.invalidateQueries({ queryKey: ["vault-keys"] });
     },
@@ -1456,7 +1491,7 @@ export function ZeroKnowledgeCustodyCard() {
       }
     },
     onSuccess: () => {
-      toast.success("31-character Client Secret Key activated. Keep your saved copy safe.");
+      toast.success("Your Secret Key is on. Keep your saved copy safe.");
       setConfirmPassword("");
       setCurrentSecretKey("");
       setMintedSecretKey(null);
@@ -1465,84 +1500,70 @@ export function ZeroKnowledgeCustodyCard() {
       void qc.invalidateQueries({ queryKey: ["vault-keys"] });
     },
     onError: (err) => {
-      toast.error(keyFactor.message(err) ?? (err instanceof Error ? err.message : "Could not activate Client Secret Key."));
+      toast.error(keyFactor.message(err) ?? (err instanceof Error ? err.message : "Could not turn on the Secret Key."));
       void qc.invalidateQueries({ queryKey: ["vault-keys"] });
     },
   });
 
   if (!fk) return null;
 
+  const strictLabel = (nextStrict: boolean) =>
+    nextStrict ? CUSTODY_TURN_OFF_RECOVERY : noServerRecovery ? CUSTODY_ALLOW_ASSISTANTS : CUSTODY_TURN_ON_RECOVERY;
   return (
-    <SectionCard label="Key custody">
-      <CardNote>
-        Your vault uses post-quantum X-Wing and OPAQUE v3 keys. By default, a 72-hour email-warned
-        recovery exists and, if nobody cancels it, can restore access to standard records — 72-hour
-        recovery does not restore sealed diary text or private records. Strict mode
-        removes 72-hour server-assisted recovery, pauses scheduled email reports, and disables
-        hosted OAuth AI connectors, while your self-custodied 24-word recovery-phrase backup stays
-        because only the phrase holder can open it.
-      </CardNote>
+    <SectionCard label="Getting back into your account">
       <div className="space-y-3 text-sm">
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 p-3">
-          <div>
-            <p className="font-medium">
-              {fk.strict_tno
-                ? "Strict mode"
-                : fk.recovery_escrow_active
-                  ? "72-Hour Email-Warned Recovery Active"
-                  : "Standard custody (no hosted recovery)"}
+        <div className="rounded-xl border border-border bg-muted/40 p-3">
+          {(fk.strict_tno || fk.recovery_escrow_active) && (
+            <p className="font-medium">{fk.strict_tno ? CUSTODY_RECOVERY_OFF : CUSTODY_RECOVERY_ACTIVE}</p>
+          )}
+          <p className="text-muted-foreground">
+            {fk.strict_tno
+              ? CUSTODY_RECOVERY_OFF_NOTE
+              : fk.recovery_escrow_active
+                ? CUSTODY_RECOVERY_ACTIVE_NOTE
+                : CUSTODY_STANDARD_NOTE}
+          </p>
+          {fk.recovery_escrow_stale && (
+            <p className="mt-1 text-xs font-medium text-foreground" role="status">
+              {RECOVERY_ESCROW_COPY.escrow_stale}
             </p>
-            <p className="text-xs text-muted-foreground">
-              {fk.strict_tno
-                ? "72-hour server-assisted recovery is removed. Your self-custodied 24-word recovery-phrase backup stays because only the phrase holder can open it."
-                : fk.recovery_escrow_active
-                  ? "A 72-hour email-warned recovery is active. If nobody cancels it, it can restore access to standard records (not private records or your personal diary). 72-hour recovery does not restore sealed diary text."
-                  : "No 72-hour server-assisted recovery is stored on this server. Your self-custodied 24-word recovery-phrase backup stays because only the phrase holder can open it."}
-            </p>
-            {fk.recovery_escrow_stale && (
-              <p className="mt-1 text-xs font-medium text-foreground" role="status">
-                {RECOVERY_ESCROW_COPY.escrow_stale}
-              </p>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {vaultKeys.data?.has_secret_key && (
-              <Badge variant="outline">31-char Secret Key</Badge>
-            )}
-            <Badge variant={fk.strict_tno ? "default" : "secondary"}>
-              {fk.strict_tno ? "Strict TNO" : fk.recovery_escrow_active ? "72h Recovery" : "No Escrow"}
-            </Badge>
-          </div>
+          )}
         </div>
+        {canManage && (fk.strict_tno || fk.recovery_escrow_active || epochInfo.data?.pub_recovery) && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={toggleStrict.isPending || enrollSecretKey.isPending}
+            onClick={() => {
+              toggleStrict.reset();
+              setStrictPrompt(fk.recovery_escrow_active);
+            }}
+          >
+            {strictLabel(fk.recovery_escrow_active)}
+          </Button>
+        )}
         {canManage && (
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant={fk.strict_tno ? "outline" : "default"}
-              size="sm"
-              disabled={toggleStrict.isPending || enrollSecretKey.isPending}
-              onClick={() => {
-                toggleStrict.reset();
-                setStrictPrompt(!fk.strict_tno);
-              }}
-            >
-              {fk.strict_tno ? "Re-enable 72h recovery escrow" : "Turn on strict mode"}
-            </Button>
+          <Disclosure label="Advanced">
+            <div>
+              <p className="font-medium">{vaultKeys.data?.has_secret_key ? SECRET_KEY_ON : SECRET_KEY_TITLE}</p>
+              <p className="text-muted-foreground">{SECRET_KEY_NOTE}</p>
+            </div>
             {!mintedSecretKey && (
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => setMintedSecretKey(generateClientSecretKey())}
               >
-                {vaultKeys.data?.has_secret_key ? "Rotate 31-char Secret Key" : "Add 31-char Secret Key"}
+                {vaultKeys.data?.has_secret_key ? SECRET_KEY_REPLACE : SECRET_KEY_ADD}
               </Button>
             )}
-          </div>
+          </Disclosure>
         )}
         {mintedSecretKey && (
           <div className="rounded-xl border border-border bg-muted/40 p-3 space-y-2">
             <p className="text-xs font-medium">
-              Save this 31-character Secret Key offline before activating — it will be required
-              alongside your password on new devices:
+              Save this Secret Key somewhere safe before activating it. You will need it with your
+              password when you sign in:
             </p>
             <p className="font-mono text-xs select-all break-all rounded bg-background px-2 py-1.5 border border-border">
               {mintedSecretKey}
@@ -1611,12 +1632,12 @@ export function ZeroKnowledgeCustodyCard() {
       }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{strictPrompt ? "Turn on strict mode?" : "Re-enable 72-hour recovery?"}</DialogTitle>
+            <DialogTitle>{strictLabel(Boolean(strictPrompt))}?</DialogTitle>
             <DialogDescription>
               {strictPrompt
-                ? "72-hour server-assisted recovery will be removed. "
-                : "A recovery copy of your standard-records key will be sealed for 72-hour email-warned recovery. "}
-              Enter your current password to confirm. It is checked in this browser and is never sent to the server.
+                ? STRICT_PROMPT_DESCRIPTION_ON
+                : noServerRecovery ? STRICT_PROMPT_DESCRIPTION_ALLOW : STRICT_PROMPT_DESCRIPTION_OFF}{" "}
+              {STRICT_PROMPT_PROOF}
             </DialogDescription>
           </DialogHeader>
           <form className="space-y-4" onSubmit={(e) => {
@@ -1650,7 +1671,7 @@ export function ZeroKnowledgeCustodyCard() {
             )}
             <SecondFactorFields id="strict-toggle" factor={strictFactor} disabled={toggleStrict.isPending} />
             <FormError message={toggleStrict.isError
-              ? reauthErrorMessage(toggleStrict.error) ?? (toggleStrict.error instanceof Error ? toggleStrict.error.message : "Could not update strict mode.")
+              ? reauthErrorMessage(toggleStrict.error) ?? (toggleStrict.error instanceof Error ? toggleStrict.error.message : "Could not save this change. Try again.")
               : null} />
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" disabled={toggleStrict.isPending} onClick={closeStrictPrompt}>
@@ -1666,7 +1687,7 @@ export function ZeroKnowledgeCustodyCard() {
                 }
               >
                 {toggleStrict.isPending && <Spinner decorative className="size-4 text-primary-foreground" />}
-                {strictPrompt ? "Turn on strict mode" : "Re-enable recovery"}
+                {strictLabel(Boolean(strictPrompt))}
               </Button>
             </div>
           </form>

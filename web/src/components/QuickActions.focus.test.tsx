@@ -42,7 +42,7 @@ vi.mock("@/providers/ActiveMemberProvider", () => ({
 }));
 vi.mock("@/components/DisclaimerGate", () => ({ DisclaimerGate: () => null }));
 vi.mock("@/components/OfflineBanner", () => ({ OfflineBanner: () => null }));
-vi.mock("@/components/GettingStartedWizard", () => ({ OnboardingProvider: ({ children }: { children: ReactNode }) => children }));
+vi.mock("@/components/WelcomeSetup", () => ({ WelcomeSetupProvider: ({ children }: { children: ReactNode }) => children }));
 vi.mock("@/components/NotificationsBell", () => ({ NotificationsBell: () => null }));
 vi.mock("@/components/VoiceAssistantDialog", () => ({ VoiceAssistantDialog: () => null }));
 // A stand-in registry, so this reads the same in both editions.

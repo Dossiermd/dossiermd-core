@@ -312,7 +312,7 @@ export async function renderNavigationFixture(row: {hidden: string[]; profile?: 
     primaryMenuLabels() {
       const nav = screen.getByRole("navigation", {name: "Primary"});
       const labels = [...nav.querySelectorAll<HTMLElement>(".nav-row")]
-        .filter(node => !node.classList.contains("ml-3"))
+        .filter(node => !node.closest('[role="group"]'))
         .map(node => node.querySelector(".truncate")?.textContent?.trim() ?? node.getAttribute("aria-label") ?? node.textContent!.trim());
       for (const name of ["Settings", "Help center", "More features"]) {
         const node = screen.queryByRole("link", {name});

@@ -19,29 +19,28 @@ final class OnboardingGoalsTests: XCTestCase {
         try XCTUnwrap(value as? [String])
     }
 
-    private func context(_ value: Any?) throws -> GoalContext {
+    private func context(_ value: Any?) throws -> StepContext {
         let o = try XCTUnwrap(value as? [String: Any])
-        return GoalContext(
+        return StepContext(
             canManage: try XCTUnwrap(o["canManage"] as? Bool),
             soloMembers: try XCTUnwrap(o["soloMembers"] as? Bool),
-            soloUsers: try XCTUnwrap(o["soloUsers"] as? Bool),
-            emailInEnabled: try XCTUnwrap(o["emailInEnabled"] as? Bool),
             medicationsEnabled: try XCTUnwrap(o["medicationsEnabled"] as? Bool),
             labsEnabled: try XCTUnwrap(o["labsEnabled"] as? Bool),
             documentsEnabled: try XCTUnwrap(o["documentsEnabled"] as? Bool))
     }
 
-    func testIdsCopyAndFollowUpTableMatchTheFixture() throws {
+    func testIdsCopyAndStepTableMatchTheFixture() throws {
         let f = try fixture()
         XCTAssertEqual(GOAL_IDS, try strings(f["goal_ids"]))
-        let copy = try XCTUnwrap(f["copy"] as? [String: [String: String]])
-        XCTAssertEqual(Set(copy.keys), Set(GOAL_COPY.keys))
-        for (id, c) in GOAL_COPY {
-            XCTAssertEqual(copy[id]?["title"], c.title, id)
-            XCTAssertEqual(copy[id]?["blurb"], c.blurb, id)
+        for (key, ours) in [("copy", GOAL_COPY), ("step_copy", FIRST_STEP_COPY)] {
+            let copy = try XCTUnwrap(f[key] as? [String: [String: String]])
+            XCTAssertEqual(Set(copy.keys), Set(ours.keys))
+            for (id, c) in ours {
+                XCTAssertEqual(copy[id]?["title"], c.title, id)
+                XCTAssertEqual(copy[id]?["blurb"], c.blurb, id)
+            }
         }
-        let table = try XCTUnwrap(f["follow_ups"] as? [String: [String]])
-        XCTAssertEqual(table, GOAL_FOLLOW_UPS)
+        XCTAssertEqual(try XCTUnwrap(f["goal_steps"] as? [String: [String]]), GOAL_STEPS)
     }
 
     func testNormalizeGoalsVectors() throws {
@@ -55,14 +54,14 @@ final class OnboardingGoalsTests: XCTestCase {
 
     func testAvailableGoalsVectors() throws {
         for row in try rows(try fixture(), "available") {
-            XCTAssertEqual(availableGoals(try context(row["ctx"])), try strings(row["expected"]),
+            XCTAssertEqual(availableGoals(soloMembers: try XCTUnwrap(row["soloMembers"] as? Bool)), try strings(row["expected"]),
                            row["id"] as? String ?? "")
         }
     }
 
-    func testFollowUpKeysVectors() throws {
-        for row in try rows(try fixture(), "follow_up_keys") {
-            XCTAssertEqual(followUpKeys(try strings(row["goals"]), try context(row["ctx"])),
+    func testFirstStepVectors() throws {
+        for row in try rows(try fixture(), "first_steps") {
+            XCTAssertEqual(firstStepKeys(try strings(row["goals"]), try context(row["ctx"])),
                            try strings(row["expected"]), row["id"] as? String ?? "")
         }
     }

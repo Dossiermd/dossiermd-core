@@ -895,6 +895,7 @@ final class UnlockTests: XCTestCase {
     /// and 30 days later every unlock is refused and signs the user out.
     @MainActor func testUnlockReSealsTheRefreshedToken() async throws {
         _ = try await lockedWithAQueuedEntry()
+        vm.deadlines.session = 30 // not about the deadline, and a busy machine can pass 4 s
         let duress = try XCTUnwrap(fixture.tokens.pinDuressBlob())
         try await unlock()
         guard case .LoggedIn(let live) = vm.auth else { return XCTFail("unlock failed: \(vm.auth)") }

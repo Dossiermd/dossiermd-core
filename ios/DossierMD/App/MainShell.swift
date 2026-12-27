@@ -41,19 +41,11 @@ struct MainShell: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.scenePhase) private var scenePhase
 
-    // A brand-new, editable account lands on the Dashboard so the getting-started wizard (hosted
-    // there) auto-opens once the disclaimer is accepted; everyone else lands on Me. Twin of the
-    // Android NavHost startDestination.
-    init(session: Session) {
-        self.session = session
-        _rootRoute = State(
-            initialValue: (session.onboarding["welcome"] == nil && canEdit(session))
-                ? Dest.Home.route : Dest.Me.route
-        )
-    }
+    init(session: Session) { self.session = session }
 
     @StateObject private var shellCaptures = PendingCaptures()
     @ObservedObject private var clientUpgrade = ClientUpgradeState.shared
+    @ObservedObject private var welcome = WelcomeWizard.shared
     // Device-sealed sharing (ADR-0061): the scheduled reports and emergency copies this device
     // prepares while it is in front and unlocked. One pass at a time; nothing prompts.
     @State private var outwardPass: Task<Void, Never>?
@@ -409,7 +401,8 @@ struct MainShell: View {
         .alert(
             "Lock with Face ID?",
             isPresented: Binding(
-                get: { vm.offerBiometricSetup },
+                // Setup replaces this shell, so the offer waits until it is known whether setup is due.
+                get: { vm.offerBiometricSetup && (!welcomeSetupMayBeDue(session) || welcome.isInUse(session.me)) },
                 set: { if !$0 { vm.dismissBiometricOffer() } }
             )
         ) {

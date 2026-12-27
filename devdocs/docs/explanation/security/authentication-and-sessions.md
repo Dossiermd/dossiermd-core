@@ -432,7 +432,8 @@ from another of the person's signed-in devices, from the family's recovery phras
 - **Strict mode.** An owner can turn on strict mode (`/auth/strict-tno`), which deletes the
   family's escrow copy, cancels a pending escrow hold, switches off report schedules, revokes assistant
   connector grants and clears emergency-access key shares. Strict mode does not remove the
-  recovery phrase's wrap.
+  recovery phrase's wrap. The apps call this turning 72-hour recovery off, and show the switch only
+  where the server offers recovery, the family has a recovery copy or strict mode is already on.
 
 ## Account-takeover defences
 
