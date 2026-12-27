@@ -309,9 +309,13 @@ final class ConnectionCodeTests: XCTestCase {
                 server.holdWrite = true
                 try await self.confirmCodeAction(stop ? "Stop sharing this code" : "Replace code", in: host)
                 try await self.settle { server.pendingWrite != nil }
-                let end = Date().addingTimeInterval(6)
-                while self.elements(host.view).contains(where: { $0.accessibilityLabel == self.issued.code }) && Date() < end {
+                let expiry = try XCTUnwrap(isoMillis(server.first.expires_at))
+                // Up to a second of the app's own turns after the expiry. Not a clock time: when the
+                // simulator stalls, it passes before the app has had a turn to take the code away.
+                var turns = 0
+                while turns < 50, self.elements(host.view).contains(where: { $0.accessibilityLabel == self.issued.code }) {
                     try await Task.sleep(for: .milliseconds(20))
+                    if Int64(Date().timeIntervalSince1970 * 1000) >= expiry { turns += 1 }
                 }
                 XCTAssertFalse(self.elements(host.view).contains { $0.accessibilityLabel == self.issued.code })
                 server.releaseWrite()
