@@ -14,6 +14,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/feedback";
+import { FormError } from "@/components/ui/form-error";
 import { Field } from "@/components/ui/label";
 import { Input, Select } from "@/components/ui/input";
 import { api, ApiError, sessionEpoch } from "@/lib/api";
@@ -31,11 +32,13 @@ import { uploadRefusal, useUploadLimits } from "@/lib/useUploadLimits";
 export function UploadCollectionDialog({
   familyId,
   members,
+  defaultMemberId,
   open: controlledOpen,
   onOpenChange,
 }: {
   familyId: string;
   members: Member[];
+  defaultMemberId?: string;
   // Optional controlled mode (e.g. opened from a dropdown menu item). When
   // provided, the dialog is controlled and renders without its own trigger.
   open?: boolean;
@@ -52,11 +55,13 @@ export function UploadCollectionDialog({
     else setUncontrolledOpen(o);
   };
   const single = members.length === 1 ? members[0] : null;
-  const [memberId, setMemberId] = useState(single?.id ?? members.find((m) => m.is_self)?.id ?? "");
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const memberId = pickedId ?? defaultMemberId ?? single?.id ?? members.find((m) => m.is_self)?.id ?? "";
   const [name, setName] = useState("");
   const [type, setType] = useState<DocumentType>("imaging");
   const [date, setDate] = useState("");
   const [files, setFiles] = useState<File[]>([]);
+  const [fileError, setFileError] = useState<string | null>(null);
   const limits = useUploadLimits(familyId);
 
   // webkitdirectory isn't in the TS DOM types and must be present when the input
@@ -72,9 +77,11 @@ export function UploadCollectionDialog({
   };
 
   const reset = () => {
+    setPickedId(null);
     setName("");
     setDate("");
     setFiles([]);
+    setFileError(null);
     if (folderRef.current) folderRef.current.value = "";
     if (filesRef.current) filesRef.current.value = "";
   };
@@ -82,6 +89,7 @@ export function UploadCollectionDialog({
   const onPick = (list: FileList | null, deriveName: boolean) => {
     const picked = list ? Array.from(list) : [];
     setFiles(picked);
+    setFileError(null);
     if (deriveName && picked.length && !name.trim()) {
       // Folder name from the first file's relative path; else strip a .zip name.
       const rel = (picked[0] as File & { webkitRelativePath?: string }).webkitRelativePath;
@@ -116,16 +124,26 @@ export function UploadCollectionDialog({
       toast.success(
         (col.documents ?? []).some((d) => d.scan_status === "pending")
           ? "Document uploaded & encrypted — checking it now"
-          : `Uploaded "${col.name}" — ${col.document_count} files encrypted`,
+          : `Uploaded "${col.name}" — ${col.document_count} ${col.document_count === 1 ? "file" : "files"} encrypted`,
       );
       setOpen(false);
       reset();
     },
   });
   const submit = () => {
-    if (files.length === 0) { toast.error("Choose a folder or files to upload."); return; }
+    if (files.length === 0) {
+      const msg = "Choose a folder or files to upload.";
+      setFileError(msg);
+      toast.error(msg);
+      return;
+    }
     const tooBig = uploadRefusal(files, limits);
-    if (tooBig) { toast.error(tooBig); return; }
+    if (tooBig) {
+      setFileError(tooBig);
+      toast.error(tooBig);
+      return;
+    }
+    setFileError(null);
     const body = {
       files: [...files],
       member_id: subject,
@@ -136,6 +154,8 @@ export function UploadCollectionDialog({
     upload.correct(body);
     void upload.submit(body);
   };
+
+  const fileCountLabel = `${files.length} ${files.length === 1 ? "file" : "files"}`;
 
   return (
     <>
@@ -166,8 +186,8 @@ export function UploadCollectionDialog({
           <DialogHeader>
             <DialogTitle>Upload a scan or folder</DialogTitle>
             <DialogDescription>
-              Pick a folder of images (e.g. DICOM slices) or a .zip — they’re stored together as one
-              study and encrypted before upload.
+              Pick a folder of scan images or a .zip — they’re kept together as one study and
+              encrypted before they’re stored.
             </DialogDescription>
           </DialogHeader>
           <fieldset disabled={upload.editsLocked} className="mt-4 min-w-0 space-y-4">
@@ -194,8 +214,9 @@ export function UploadCollectionDialog({
               </Field>
             </div>
             {files.length > 0 && (
-              <p className="-mt-1 text-xs text-muted-foreground">{files.length} file(s) selected</p>
+              <p className="-mt-1 text-xs text-muted-foreground">{fileCountLabel} selected</p>
             )}
+            <FormError message={fileError} />
 
             <Field label="Study name" htmlFor="col-name" hint="e.g. Brain MRI, Chest CT.">
               <Input
@@ -213,7 +234,7 @@ export function UploadCollectionDialog({
               </p>
             ) : (
               <Field label="Person" htmlFor="col-member">
-                <Select id="col-member" required value={memberId} onChange={(e) => setMemberId(e.target.value)}>
+                <Select id="col-member" required value={memberId} onChange={(e) => setPickedId(e.target.value)}>
                   <option value="">Select…</option>
                   {members.map((m) => (
                     <option key={m.id} value={m.id}>
@@ -241,7 +262,7 @@ export function UploadCollectionDialog({
 
             <Button type="submit" className="w-full" disabled={upload.editsLocked}>
               {upload.busy && <Spinner className="size-4 text-primary-foreground" />}
-              Upload {files.length > 0 ? `${files.length} file(s)` : ""}
+              {files.length > 0 ? `Upload ${fileCountLabel}` : "Upload"}
             </Button>
           </fieldset>
           {upload.snapshot && <FormWriteError id={errorId} write={upload} onRetry={upload.retry} onStartNewAfterReview={upload.startNewAfterReview} />}

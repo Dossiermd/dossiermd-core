@@ -39,7 +39,6 @@ import com.dossiermd.ui.design.*
 import com.dossiermd.ui.theme.PillShape
 import com.dossiermd.ui.theme.Space
 import java.time.Instant
-import retrofit2.HttpException
 
 
 private const val IMPORT_SOURCE_FRAME_TAG = "import-source-row-frame"
@@ -80,6 +79,7 @@ fun ImportDataScreen(vm: MainViewModel, session: Session, onOpenDocuments: () ->
     var sourceRefresh by remember(identity) { mutableStateOf(0) }
     var expanded by remember(identity) { mutableStateOf(false) }
     var removing by remember(identity) { mutableStateOf<String?>(null) }
+    var confirmRemoveSource by remember(identity) { mutableStateOf<com.dossiermd.data.HealthSourceOut?>(null) }
     var error by remember(identity) { mutableStateOf<String?>(null) }
     val sourceState = scopedRead(
         identity = identity,
@@ -190,19 +190,12 @@ fun ImportDataScreen(vm: MainViewModel, session: Session, onOpenDocuments: () ->
                 list.forEach { source ->
                     RowItem(source.label, "${source.reading_count} readings" + (source.last_synced_at?.let { " · last synced ${fmtDateTime(it)}" } ?: ""))
                     if (canEdit(session)) TextButton(enabled = removing == null, onClick = {
-                        removing = source.id
-                        scope.launch {
-                            val outcome = runCatching { repo.api.deleteHealthSource(fid, source.id) }
-                            error = if (outcome.isFailure) "Couldn't remove ${source.label}. Try again." else null
-                            if (outcome.isSuccess) sourceRefresh++
-                            removing = null
-                        }
+                        confirmRemoveSource = source
                     }) { Text(if (removing == source.id) "Removing…" else "Remove ${source.label}") }
                 }
             }
         }
         if (sourceState.data == null && sourceState.error != null) SectionCard {
-                val sourceError = sourceState.error!!
                 Text(
                     "Registered sources could not be loaded",
                     style = MaterialTheme.typography.titleMedium,
@@ -216,22 +209,38 @@ fun ImportDataScreen(vm: MainViewModel, session: Session, onOpenDocuments: () ->
                     onClick = { if (!sourceState.loading) sourceRefresh++ },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
                 ) { Text("Try again") }
-                val diagnostic = listOfNotNull(
-                    (sourceError as? HttpException)?.let { "HTTP ${it.code()}" },
-                    sourceState.attemptedAt?.let { fmtTime(Instant.ofEpochMilli(it).atZone(displayZone()).toLocalTime()) },
-                ).joinToString(" · ")
-                if (diagnostic.isNotEmpty()) {
+                sourceState.attemptedAt?.let { attempted ->
                     Text(
-                        diagnostic,
+                        "Last checked ${fmtTime(Instant.ofEpochMilli(attempted).atZone(displayZone()).toLocalTime())}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-        error?.let { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
+        WriteError(error)
         // The persisted history of what has already been imported for this person. Last on the
         // page on purpose: it is a record of past runs, not something you act on to import.
         ImportHistoryCard(vm, session, target)
+    }
+    confirmRemoveSource?.let { source ->
+        ConfirmDialog(
+            title = "Remove ${source.label}?",
+            body = "This removes ${source.label} from your sources list. Readings already imported stay in your record.",
+            confirmLabel = "Remove source",
+            destructive = true,
+            busy = removing == source.id,
+            onDismiss = { if (removing == null) confirmRemoveSource = null },
+            onConfirm = {
+                removing = source.id
+                scope.launch {
+                    val outcome = runCatching { repo.api.deleteHealthSource(fid, source.id) }
+                    error = if (outcome.isFailure) "Couldn't remove ${source.label}. Try again." else null
+                    if (outcome.isSuccess) sourceRefresh++
+                    removing = null
+                    confirmRemoveSource = null
+                }
+            },
+        )
     }
     }
 }

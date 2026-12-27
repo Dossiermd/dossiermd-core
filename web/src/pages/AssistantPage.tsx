@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Markdown } from "@/components/Markdown";
 import { MemberChip } from "@/components/MemberChip";
@@ -27,7 +28,7 @@ import { WriteGate } from "@/components/WriteGate";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/feedback";
 import { Dot, IconTile, SectionCard, SectionLabel, type Tone } from "@/components/ui/section";
-import { ASSISTANT_UNAVAILABLE_MESSAGE, api, assistantChatStream, assistantConversationUnavailable } from "@/lib/api";
+import { ASSISTANT_UNAVAILABLE_MESSAGE, NetworkError, api, assistantChatStream, assistantConversationUnavailable } from "@/lib/api";
 import { useUnitRole } from "@/lib/roles";
 import type { AssistantCitation, AssistantThreadSummary, Member } from "@/lib/types";
 import { useAuth } from "@/providers/AuthProvider";
@@ -358,6 +359,7 @@ function AssistantConversation({ userId }: { userId?: string }) {
       qc.invalidateQueries({ queryKey: ["assistant-threads", userId, familyId] });
       if (id === threadId) newChat();
     },
+    onError: () => toast.error("Could not delete conversation. Please try again."),
   });
 
   function clearUnavailable(id: string | null) {
@@ -449,7 +451,11 @@ function AssistantConversation({ userId }: { userId?: string }) {
         clearUnavailable(threadId);
         return;
       }
-      patchLast({ content: "Something went wrong answering that. Please try again.", failed: true });
+      const message =
+        error instanceof NetworkError
+          ? "Could not reach the assistant. Check your connection and try again."
+          : "Something went wrong answering that. Please try again.";
+      patchLast({ content: message, failed: true });
     } finally {
       if (current()) {
         answerRef.current = null;
@@ -626,9 +632,18 @@ function AssistantConversation({ userId }: { userId?: string }) {
         )}
 
         <div aria-live="polite" className="space-y-4">
-          {messages.map((m, i) => (
-            <MessageBubble key={i} msg={m} />
-          ))}
+          {messages.map((m, i) => {
+            const prevUser = i > 0 && messages[i - 1]?.role === "user" ? messages[i - 1].content : null;
+            const canRetry =
+              canEdit && !streaming && i === messages.length - 1 && m.role === "assistant" && m.failed && !!prevUser;
+            return (
+              <MessageBubble
+                key={i}
+                msg={m}
+                onRetry={canRetry && prevUser ? () => void send(prevUser) : undefined}
+              />
+            );
+          })}
         </div>
         {(waitingFirstToken || (threadId && thread.isLoading)) && (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -637,7 +652,7 @@ function AssistantConversation({ userId }: { userId?: string }) {
         )}
 
         {/* Contextual follow-ups after the latest answer. */}
-        {canEdit && !streaming && last?.role === "assistant" && last.content && (
+        {canEdit && !streaming && last?.role === "assistant" && last.content && !last.failed && (
           <div className="flex flex-wrap gap-2 pt-1">
             {followUpsFor(last.citations).map((suggestion) => (
               <button
@@ -751,7 +766,7 @@ function ThreadRow({
           type="button"
           aria-label="Delete conversation"
           onClick={() => setConfirm(true)}
-          className="shrink-0 rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100"
+          className="shrink-0 rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
         >
           <Trash2 className="size-3.5" />
         </button>
@@ -772,7 +787,7 @@ function ThreadRow({
   );
 }
 
-function MessageBubble({ msg }: { msg: Msg }) {
+function MessageBubble({ msg, onRetry }: { msg: Msg; onRetry?: () => void }) {
   const isUser = msg.role === "user";
   // While streaming, the assistant bubble starts empty — the "Searching…" indicator covers
   // that gap, so don't draw an empty card until the first token lands.
@@ -780,14 +795,24 @@ function MessageBubble({ msg }: { msg: Msg }) {
   return (
     <div className={cn("flex flex-col gap-2", isUser ? "items-end" : "items-start")}>
       <div
+        role={!isUser && msg.failed ? "alert" : undefined}
         className={cn(
           "max-w-[85%] px-4 py-3 text-sm leading-relaxed",
           isUser
             ? "whitespace-pre-wrap rounded-[18px_18px_6px_18px] bg-primary text-primary-foreground"
-            : "rounded-[18px_18px_18px_6px] border border-border bg-card shadow-card",
+            : msg.failed
+              ? "rounded-[18px_18px_18px_6px] border border-destructive/30 bg-card shadow-card"
+              : "rounded-[18px_18px_18px_6px] border border-border bg-card shadow-card",
         )}
       >
         {isUser ? msg.content : <Markdown>{msg.content}</Markdown>}
+        {onRetry && (
+          <div className="mt-2">
+            <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+              Try again
+            </Button>
+          </div>
+        )}
       </div>
       {msg.citations && msg.citations.length > 0 && (
         <div className="flex flex-wrap gap-1.5">

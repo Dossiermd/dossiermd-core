@@ -339,9 +339,9 @@ private fun ResetPasswordContent(vm: MainViewModel, link: ResetLink, onClose: ()
             current == null -> {
                 Text(RESET_TITLE, style = MaterialTheme.typography.headlineMedium)
                 MutedText(RESET_SUBTITLE)
-                DossierTextField(link.email, label = "Email", onChange = { link.email = it }, enabled = !link.busy, keyboardType = KeyboardType.Email)
+                DossierTextField(link.email, label = "Email", onChange = { link.email = it }, enabled = !link.busy, keyboardType = KeyboardType.Email, contentType = androidx.compose.ui.autofill.ContentType.EmailAddress)
                 DossierTextField(link.password, label = "New password", onChange = { link.password = it; link.passwordError = null },
-                    enabled = !link.busy, isError = link.passwordError != null, password = true, keyboardType = KeyboardType.Password)
+                    enabled = !link.busy, isError = link.passwordError != null, password = true, keyboardType = KeyboardType.Password, contentType = androidx.compose.ui.autofill.ContentType.NewPassword)
                 WriteError(link.passwordError)
                 MutedText(RECOVERY_PASSWORD_NOT_SENT)
                 WriteError(retries.message("start", retryNow) ?: link.error)

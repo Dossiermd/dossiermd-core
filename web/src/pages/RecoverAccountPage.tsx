@@ -104,6 +104,7 @@ export function RecoverAccountPage() {
               <Input
                 id="rec-email"
                 type="email"
+                autoComplete="email"
                 required
                 autoFocus
                 value={email}

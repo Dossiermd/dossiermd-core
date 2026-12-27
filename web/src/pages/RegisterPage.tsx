@@ -244,7 +244,7 @@ export function RegisterPage() {
           <form onSubmit={onSubmit} className="space-y-4">
             {signupPlan && <signupPlan.Notice params={searchParams} />}
             <Field label="Your name" htmlFor="display_name">
-              <Input id="display_name" required value={form.display_name} onChange={set("display_name")} />
+              <Input id="display_name" autoComplete="name" required value={form.display_name} onChange={set("display_name")} />
             </Field>
             <Field
               label="What should we call your space?"

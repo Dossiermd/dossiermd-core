@@ -157,8 +157,8 @@ export function RecoveryCancelPage() {
         <CardContent className="pt-5 space-y-4">
           <p className="text-sm text-muted-foreground">
             {isBreakglass
-              ? "Confirming below tells the isolated recovery service to veto this emergency-access hold so your keys are not released."
-              : "Confirming below tells the isolated recovery service to cancel this recovery hold so your keys are not released."}
+              ? "Confirming below immediately blocks this emergency-access request so your records stay private."
+              : "Confirming below immediately cancels this 72-hour recovery request so your records stay private."}
           </p>
           <FormError message={error} />
           <Button

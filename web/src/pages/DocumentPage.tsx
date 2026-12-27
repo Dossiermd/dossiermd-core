@@ -377,7 +377,7 @@ export function DocumentPage() {
       <ConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
-        title="Delete this document?"
+        title={`Delete ${doc.data ? (doc.data.display_name ?? doc.data.filename) : "this document"}?`}
         description="This permanently removes the file. This can't be undone."
         confirmLabel="Delete"
         destructive

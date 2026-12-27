@@ -82,17 +82,20 @@ export function UploadDocumentDialog({
   const [needsPassword, setNeedsPassword] = useState(false);
   const [password, setPassword] = useState("");
   const [pwError, setPwError] = useState<string | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
 
   const { defaultPrivate, privacyReady } = useKeepPrivateDefault(familyId, open);
   const priv = privChoice ?? defaultPrivate;
   const limits = useUploadLimits(familyId);
   const reset = () => {
+    setPickedId(null);
     setDate("");
     setName("");
     setPrivChoice(null);
     setNeedsPassword(false);
     setPassword("");
     setPwError(null);
+    setFileError(null);
     if (fileRef.current) fileRef.current.value = "";
   };
 
@@ -165,9 +168,19 @@ export function UploadDocumentDialog({
   const submit = () => {
     if (!privacyReady) return;
     const file = fileRef.current?.files?.[0];
-    if (!file) { toast.error("Choose a file to upload."); return; }
+    if (!file) {
+      const msg = "Choose a file to upload.";
+      setFileError(msg);
+      toast.error(msg);
+      return;
+    }
     const tooBig = uploadRefusal([file], limits);
-    if (tooBig) { toast.error(tooBig); return; }
+    if (tooBig) {
+      setFileError(tooBig);
+      toast.error(tooBig);
+      return;
+    }
+    setFileError(null);
     const body: UploadBody = {
       file,
       member_id: subject,
@@ -217,7 +230,7 @@ export function UploadDocumentDialog({
             </DialogDescription>
           </DialogHeader>
           <fieldset disabled={upload.editsLocked} className="mt-4 min-w-0 space-y-4">
-            <Field label="File" htmlFor="doc-file">
+            <Field label="File" htmlFor="doc-file" error={fileError ?? undefined}>
               <Input
                 id="doc-file"
                 type="file"
@@ -228,6 +241,7 @@ export function UploadDocumentDialog({
                   setNeedsPassword(false);
                   setPassword("");
                   setPwError(null);
+                  setFileError(null);
                 }}
                 className="h-auto cursor-pointer py-2 text-muted-foreground file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-secondary file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-secondary-foreground hover:file:bg-secondary/70"
               />
@@ -251,6 +265,7 @@ export function UploadDocumentDialog({
                 <Input
                   id="doc-password"
                   type="password"
+                  autoComplete="off"
                   autoFocus
                   required
                   value={password}

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material3.Icon
 import com.dossiermd.data.AppGson
 import com.dossiermd.ui.design.ModalBottomSheet
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneTint
 import androidx.compose.foundation.layout.Box
@@ -344,7 +345,7 @@ internal fun UploadDocumentDialog(
                     }
                     Box(Modifier.weight(1f)) { SearchablePickerField("Type", type, DOC_TYPES, { if (!locked) type = it }, enabled = !locked) }
                 }
-                transferError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                WriteError(transferError)
                 FormActionMessage(write.error, onRetry = write.retryAction, failureRevision = write.failureRevision,
                     onStartNewAfterReview = write.startNewAction)
                 pickedLabel?.let { MutedText("Ready to upload: $it") }

@@ -61,7 +61,7 @@ export function ForgotPasswordPage() {
       <Card>
         <CardContent className="pt-5">
           {sent ? (
-            <p className="text-sm text-muted-foreground">
+            <p role="status" className="text-sm text-muted-foreground">
               If an account exists for <span className="font-medium text-foreground">{email}</span>,
               we’ve sent a reset link. It’s valid for 30 minutes — check your inbox (and spam).
             </p>
@@ -71,13 +71,20 @@ export function ForgotPasswordPage() {
                 <Input
                   id="fp-email"
                   type="email"
+                  autoComplete="email"
                   required
                   autoFocus
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                 />
               </Field>
-              <Field label="Prior sign-in code (optional)" htmlFor="fp-code"><Input id="fp-code" autoComplete="off" maxLength={64} value={priorCode} onChange={e => setPriorCode(e.target.value)} /></Field>
+              <Field
+                label="Prior sign-in code (optional)"
+                htmlFor="fp-code"
+                hint="Only needed if you've been asked to wait after too many reset requests — leave this blank otherwise."
+              >
+                <Input id="fp-code" autoComplete="off" maxLength={64} value={priorCode} onChange={e => setPriorCode(e.target.value)} />
+              </Field>
               <FormError message={retry.message(action) ?? error} />
               <Button type="submit" className="w-full" disabled={busy || !retry.canRetry(action)}>
                 {busy && <Spinner className="size-4 text-primary-foreground" />}

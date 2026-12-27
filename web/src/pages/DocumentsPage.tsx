@@ -312,12 +312,14 @@ export function DocumentsPage() {
           <UploadDocumentDialog
             familyId={activeUnit.id}
             members={members.data}
+            defaultMemberId={memberId || undefined}
             open={uploadDocOpen}
             onOpenChange={setUploadDocOpen}
           />
           <UploadCollectionDialog
             familyId={activeUnit.id}
             members={members.data}
+            defaultMemberId={memberId || undefined}
             open={uploadCollectionOpen}
             onOpenChange={setUploadCollectionOpen}
           />
@@ -459,6 +461,26 @@ export function DocumentsPage() {
         ) : (
           <div className="grid gap-3">{feed.map(renderItem)}</div>
         )
+      ) : type || year || conditionIds.size > 0 ? (
+        <div className="rounded-xl border border-dashed border-border bg-card px-6 py-10 text-center">
+          <FileText className="mx-auto size-8 text-muted-foreground" aria-hidden />
+          <h2 className="mt-3 text-base font-semibold">No documents match your filters</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Try a different document type, year, or condition, or clear your filters to see everything.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            className="mt-4"
+            onClick={() => {
+              setType("");
+              setYear("");
+              setSelection({ familyId, ids: new Set() });
+            }}
+          >
+            Clear filters
+          </Button>
+        </div>
       ) : (
         <BlurredPreview
           icon={<FileText />}
@@ -468,7 +490,11 @@ export function DocumentsPage() {
           action={
             members.data ? (
               <WriteGate>
-                <UploadDocumentDialog familyId={activeUnit.id} members={members.data} />
+                <UploadDocumentDialog
+                  familyId={activeUnit.id}
+                  members={members.data}
+                  defaultMemberId={memberId || undefined}
+                />
               </WriteGate>
             ) : undefined
           }

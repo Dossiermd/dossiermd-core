@@ -260,6 +260,7 @@ class PollLatchTest {
         compose.awaitText("Archive")
 
         compose.onAllNodesWithContentDescription("Delete export")[0].performClick()
+        compose.onNodeWithText("Delete export").performClick()
         compose.awaitText("Could not delete the export.")
         compose.waitUntil(10_000) { reads(EXPORTS) >= 2 }
     }
