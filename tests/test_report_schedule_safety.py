@@ -809,12 +809,13 @@ async def test_recipient_change_pauses_until_a_new_password(
             else created["last_status"]
         )
         if changed:
-            audit = (
+            audits = (
                 await session.scalars(
                     select(AuditLog).where(AuditLog.action == AuditAction.report_schedule_update)
                 )
-            ).one()
-            assert audit.reason == "Action recorded."
+            ).all()
+            # The password this schedule was given first, then the new recipient.
+            assert [audit.reason for audit in audits] == ["Action recorded."] * 2
     monkeypatch.setattr(report_schedule, "send_link_email", _sent)
     if changed:
         assert await _run(created["id"]) == 0

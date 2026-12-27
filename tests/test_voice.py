@@ -840,20 +840,28 @@ async def test_apply_refuses_a_future_or_ancient_time(client):
 
 @pytest.mark.asyncio
 async def test_journal_mood_merges_into_the_days_entry(client):
-    token, fid, me = await _unit(client, "voice-journal@example.com")
+    token, fid, _me = await _unit(client, "voice-journal@example.com")
+    # The server can add spoken words only to the diary of someone with no login of their own:
+    # everyone else's words are sealed on their device (tests/test_tno_voice_journal_sealed_prose.py).
+    child = await client.post(
+        f"/families/{fid}/members", json={"display_name": "Mia"}, headers=_auth(token)
+    )
+    assert child.status_code == 201, child.text
+    mia = child.json()["id"]
     day = datetime.date.today().isoformat()
-    await client.put(
+    written = await client.put(
         f"/families/{fid}/journal-entries",
-        json={"member_id": me, "entry_date": day, "text": "Morning walk.", "tags": ["walk"]},
+        json={"member_id": mia, "entry_date": day, "text": "Morning walk.", "tags": ["walk"]},
         headers=_auth(token),
     )
+    assert written.status_code == 200, written.text
     body = await _parse(client, token, fid, "feeling anxious", tz="UTC")
     assert body["kind"] == "journal" and body["mood"] == 2 and body["journal_tags"] == ["anxious"]
     resp = await client.post(
         f"/families/{fid}/voice-intent/apply-batch",
         json={
             "actions": [
-                {"kind": "journal", "member_id": me, "mood": 2, "journal_tags": ["anxious"],
+                {"kind": "journal", "member_id": mia, "mood": 2, "journal_tags": ["anxious"],
                  "journal_text": "Busy afternoon.", "tz": "UTC"}
             ]
         },
@@ -862,7 +870,7 @@ async def test_journal_mood_merges_into_the_days_entry(client):
     assert resp.status_code == 200, resp.text
     assert resp.json()["results"][0]["created_ids"] == []  # a merge isn't undoable
     entry = (
-        await client.get(f"/families/{fid}/journal-entries?member_id={me}", headers=_auth(token))
+        await client.get(f"/families/{fid}/journal-entries?member_id={mia}", headers=_auth(token))
     ).json()[0]
     assert entry["mood"] == 2
     assert entry["text"] == "Morning walk.\n\nBusy afternoon."  # merged, not replaced
@@ -2269,6 +2277,8 @@ async def test_voice_private_selected_source_refused_before_decrypt(client, monk
         opened.append(kwargs.get("context"))
         return original(cipher, *args, **kwargs)
 
+    # The first request that carries the family's keys seals the names the sign-up left.
+    await client.get(f"/families/{fid}/members", headers=_auth(token))
     monkeypatch.setattr(FamilyCipher, "decrypt", decrypt)
     action = {"kind": "supplement", "member_id": mid, "supplement_id": sid}
     response = await client.post(
@@ -2277,7 +2287,7 @@ async def test_voice_private_selected_source_refused_before_decrypt(client, monk
         json={"actions": [action]} if batch else action,
     )
     assert response.status_code == 404, response.text
-    assert opened == []
+    assert [c for c in opened if not c.startswith(b"member:")] == []  # people's names only
     async with db.SessionLocal() as session:
         assert (
             await session.scalar(

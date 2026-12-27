@@ -1440,5 +1440,12 @@ async def test_an_uploaded_document_follows_private_by_default(client, sent, pri
         files={"file": ("report.txt", b"hello world", "text/plain")},
         headers=_auth(pat),
     )
+    if private:
+        # The key holds no private keys: it is told so, and nothing is saved in the open instead.
+        assert uploaded.status_code == 409, uploaded.text
+        assert "can't save private documents" in uploaded.text
+        listed = await client.get(f"/families/{unit_id}/documents", headers=_auth(session_token))
+        assert listed.json() == []
+        return
     assert uploaded.status_code == 201, uploaded.text
-    assert uploaded.json()[0]["exclude_from_processing"] is private
+    assert uploaded.json()[0]["exclude_from_processing"] is False

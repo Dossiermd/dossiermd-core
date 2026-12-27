@@ -16,7 +16,8 @@ from __future__ import annotations
 
 import pytest
 
-from app.api import auth as auth_api, opaque_auth
+from app.api import auth as auth_api
+from app.api import opaque_auth
 from tests.account_acceptance import valid_acceptance
 from tests.invitation_helpers import complete_invite_signup
 

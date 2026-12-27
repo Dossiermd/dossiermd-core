@@ -134,7 +134,9 @@ async def test_polar_reuses_existing_sidecar_source_and_correction_mirrors(clien
     assert other.status_code == 201, other.text
     other_id = other.json()["id"]
     at = datetime.datetime.now(datetime.UTC)
-    assert await rows(client, token, other_id) == []  # its device now holds the second family's keys
+    assert (
+        await rows(client, token, other_id) == []
+    )  # its device now holds the second family's keys
     with holding_keys(unit):
         await put(integration_id, [sample(at, 60)])
     primary = (await rows(client, token, unit))[0]

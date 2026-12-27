@@ -15,8 +15,7 @@ import uuid
 
 import httpx
 import pytest
-from cryptography.exceptions import InvalidTag
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.models.family_key import FamilyKey
@@ -87,7 +86,11 @@ async def _seed(session, local: LocalKMS, *, families: int, users: int):
         fid = uuid.UUID(int=n + 1)
         deks[fid] = secrets.token_bytes(32)
         session.add(
-            FamilyKey(family_id=fid, wrapped_dek=local.wrap(deks[fid], aad=_family_aad(fid)))
+            FamilyKey(
+                family_id=fid,
+                custody_mode="tno_v3",
+                wrapped_dek=local.wrap(deks[fid], aad=_family_aad(fid)),
+            )
         )
     secrets_by_user = {}
     tokens = {}
@@ -169,9 +172,6 @@ async def test_master_rewrap_can_run_again_after_it_finished(scaled_service):
             moved = await stored(session)
 
             for key, skipped in ((new, (0, 0, 0)), (LocalKMS(secrets.token_bytes(32)), (2, 2, 1))):
-                # A family's own key still stops a wrong new key; these have none to stop it.
-                if key is not new:
-                    await session.execute(delete(FamilyKey))
                 again = await rewrap_all(
                     session, old, key, pacer=OperatorPacer(clock=clock, sleep=sleep)
                 )
@@ -232,7 +232,7 @@ async def test_master_rewrap_succeeds_beyond_one_window_with_nothing_held(scaled
             await session.commit()
             assert len(calls) == apply_calls_before_commit  # the commit makes no KMS call
             assert counts == {
-                "families": 4,
+                "families": 0,  # their keys are their own
                 "totp_rewrapped": 3,
                 "totp_skipped": 0,
                 "inbound_rewrapped": 3,
@@ -243,15 +243,13 @@ async def test_master_rewrap_succeeds_beyond_one_window_with_nothing_held(scaled
             assert pacer.busy_count > 0 and pacer.waited_seconds >= 60
             assert waits and all(not open_tx and not locks for open_tx, locks in waits)
             # Exactly the operations needed plus the refused attempts: nothing replayed.
-            admitted = 4 + 3 + 3
+            admitted = 3 + 3
             assert len(calls) == admitted + pacer.busy_count
             for row in await session.scalars(select(FamilyKey)):
                 assert (
-                    new.unwrap(row.wrapped_dek, aad=_family_aad(row.family_id))
+                    local_old.unwrap(row.wrapped_dek, aad=_family_aad(row.family_id))
                     == deks[row.family_id]
                 )
-                with pytest.raises(InvalidTag):
-                    local_old.unwrap(row.wrapped_dek, aad=_family_aad(row.family_id))
             for user in await session.scalars(select(User)):
                 raw = base64.b64decode(user.totp_secret)
                 assert new.unwrap(raw, aad=f"totp:{user.id}".encode()) == totps[user.id]

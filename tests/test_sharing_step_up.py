@@ -493,7 +493,9 @@ async def _send(client, call: Call, token: str | None = None, **headers):
 
 
 @pytest.mark.parametrize("case", list(CASES))
-async def test_a_share_needs_the_sharing_proof_and_a_fresh_one_passes(world, sharing_proof, case):
+async def test_a_share_needs_the_sharing_proof_and_a_fresh_one_passes(
+    world, sharing_proof, hub_copies, case
+):
     call = await CASES[case](world)
     await world.mail.flush()
     before, sent = await _state(), len(world.mail.sent)

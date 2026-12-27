@@ -289,12 +289,12 @@ async def test_import_history_survives_encrypted_backup_restore(client, db_sessi
     from app.audit.log import AUDIT_FIXED_REASON
     from app.backup.archive import create_backup_archive, restore_backup_archive
     from app.export.portable import build_portable_archive
-    from app.models.family_key import FamilyKey
     from app.models.measurement import HealthDataSource, Measurement
     from app.security import boundary
     from app.security.boundary import open_family_cipher
     from app.security.kms import LocalKMS
     from app.security.principal import Principal
+    from tests.device_transport import open_families_on_the_server
     from tests.import_issue_fixtures import ROW_8_CSV
     from tests.recent_auth_cases import proof_headers
     from tests.test_import_issue_flow import ROW_8_ISSUE, _commit, _scripted, _upload
@@ -312,10 +312,7 @@ async def test_import_history_survives_encrypted_backup_restore(client, db_sessi
     committed = await _commit(client, token, unit, ident)
     assert committed.status_code == 200, committed.text
     source_id = uuid.UUID(committed.json()["source_id"])
-    async with db.SessionLocal() as session:
-        source_key = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == family))
-        original_wrapped_dek = source_key.wrapped_dek
-        await session.commit()
+    open_families_on_the_server(monkeypatch.setattr)
     async with db.SessionLocal() as session:
         spool, _ = await create_backup_archive(session, family, Principal.worker("backup"))
         await session.commit()
@@ -337,10 +334,6 @@ async def test_import_history_survives_encrypted_backup_restore(client, db_sessi
             == family
         )
         await db_session.commit()
-        restored_key = await db_session.scalar(
-            select(FamilyKey).where(FamilyKey.family_id == family)
-        )
-        assert restored_key.wrapped_dek != original_wrapped_dek
         restored = await db_session.get(ImportRun, ident)
         await db_session.refresh(restored, ["staged_ciphertext"])
         assert restored.staged_ciphertext == b""
