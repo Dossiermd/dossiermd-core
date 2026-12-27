@@ -3336,7 +3336,6 @@
         "app.models.schedule.Notification",
         "app.services.connection_authority.lock_connection_sides",
         "app.services.connection_authority.require_bridge_admin",
-        "app.services.members.get_member",
         "app.services.members.require_member_present"
       ],
       "endpoint": "app.api.links.propose_link",
@@ -3355,7 +3354,6 @@
         "app.api.links._active_links_for",
         "app.api.links._clear_link_notification",
         "app.api.links._link_out",
-        "app.api.links._member_in",
         "app.api.links._publish_links",
         "app.audit.log.record_audit",
         "app.models.schedule.Notification",

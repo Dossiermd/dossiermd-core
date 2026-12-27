@@ -384,14 +384,20 @@ async def test_hereditary_auto_share_works_once_linked_between_device_held_famil
     assert connection.status_code == 201, connection.text
     accepted = await bob.post(f"/connections/{connection.json()['id']}/accept")
     assert accepted.status_code == 200, accepted.text
-    proposed = await amy.post(
-        f"/connections/{connection.json()['id']}/links", {"member_id": bob_in_amy}
+    # The apps send no keys with either step: neither path names a family.
+    proposed = await client.post(
+        f"/connections/{connection.json()['id']}/links",
+        json={"member_id": bob_in_amy},
+        headers={"Authorization": f"Bearer {amy.access}"},
     )
     assert proposed.status_code == 201, proposed.text
     link_path = f"/links/{proposed.json()['id']}/confirm"
-    # Bob confirms with his own grant alone: Amy's person is checked from Tier-0 columns,
-    # and her name, which only Amy's devices can read, comes back empty.
-    confirmed = await bob.post(link_path, {"member_id": bob_self})
+    # Both people are checked from Tier-0 columns, so their names come back empty.
+    confirmed = await client.post(
+        link_path,
+        json={"member_id": bob_self},
+        headers={"Authorization": f"Bearer {bob.access}"},
+    )
     assert confirmed.status_code == 200, confirmed.text
     assert confirmed.json()["status"] == "confirmed"
     assert confirmed.json()["a_member_name"] == ""

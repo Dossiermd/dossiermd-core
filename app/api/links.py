@@ -44,7 +44,7 @@ from app.services.exercise import create_routine
 from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
 from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.integration_authority import family_actor_allowed
-from app.services.members import get_member, require_member_present
+from app.services.members import require_member_present
 
 router = APIRouter(tags=["links"])
 
@@ -86,13 +86,6 @@ async def _accepted_connection(session: AsyncSession, connection_id: uuid.UUID) 
     if conn.status != ConnectionStatus.accepted:
         raise HTTPException(status.HTTP_409_CONFLICT, "connection is not accepted")
     return conn
-
-
-async def _member_in(
-    session: AsyncSession, member_id: uuid.UUID, family_id: uuid.UUID
-) -> FamilyMember:
-    member = await get_member(session, family_id, member_id, detail="member not found in that unit")
-    return member
 
 
 async def _link_out(session: AsyncSession, link: MemberLink) -> MemberLinkOut:
@@ -151,9 +144,10 @@ async def propose_link(
     # The proposer must administer the unit that owns the offered member.
     await require_bridge_admin(session, current.user.id, member.family_id)
     await _accepted_connection(session, connection_id)
-    member = await get_member(session, member.family_id, req.member_id)
-
+    # Tier-0 checks only, here and in the confirmation: the apps send a family's keys on that
+    # family's own paths, and these paths name none.
     a_family = member.family_id
+    await require_member_present(session, a_family, req.member_id)
     b_family = conn.other_family(a_family)
     for link in await _active_links_for(session, connection_id):
         if req.member_id in (link.a_member_id, link.b_member_id):
@@ -251,7 +245,9 @@ async def confirm_link(
     await require_member_present(
         session, link.a_family_id, link.a_member_id, detail="member not found in that unit"
     )
-    await _member_in(session, req.member_id, link.b_family_id)
+    await require_member_present(
+        session, link.b_family_id, req.member_id, detail="member not found in that unit"
+    )
 
     for other in await _active_links_for(session, link.connection_id):
         if other.id != link.id and req.member_id in (other.a_member_id, other.b_member_id):
