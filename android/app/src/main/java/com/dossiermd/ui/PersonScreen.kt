@@ -456,6 +456,7 @@ fun PersonScreen(
                     birthDate = m?.birth_date,
                     isDeceased = m?.is_deceased == true,
                     deceasedOn = m?.deceased_on,
+                    minor = minorIfRead(m),
                     relRefresh = relRefresh,
                     domain = domain,
                     onDocumentReadFailure = onDocumentReadFailure,
@@ -876,6 +877,7 @@ private fun PersonHealthSections(
     birthDate: String? = null,
     isDeceased: Boolean = false,
     deceasedOn: String? = null,
+    minor: Boolean? = false,
     // The outer screen's relationship-reload counter — adding/removing a relationship changes
     // this person's hereditary-risk (which blood relatives are counted), so fold it into that fetch.
     relRefresh: Int = 0,
@@ -1237,7 +1239,7 @@ private fun PersonHealthSections(
                 days = measurementDays,
             )
         }
-        BodyCompositionCard(it, sex, memberAgeYears(birthDate, birthYear, isDeceased, deceasedOn), onOpenGrowth)
+        BodyCompositionCard(it, sex, minor, onOpenGrowth)
     }
 
     ExpandSection("Measurements", defaultOpen = true) {
@@ -1265,6 +1267,7 @@ private fun PersonHealthSections(
                     onDeleteReading = { m -> deleteReading = m },
                     me = me,
                     days = measurementDays,
+                    minor = minor != false,
                     session = session,
                     onOpenDocument = onOpenDocument,
                 )
@@ -1302,8 +1305,8 @@ private fun PersonHealthSections(
         ?.filter { it.metric_type == "blood_glucose" }
         ?.takeIf { it.isNotEmpty() }
         ?.let { points ->
-            if (lineDays(points, measurementDays) == null) GlucoseAnalyticsCard(points)
-            else PersonGlucoseAnalytics(repo, fid, memberId, measRefresh)
+            if (lineDays(points, measurementDays) == null) GlucoseAnalyticsCard(points, accountGlucoseUnit(me))
+            else PersonGlucoseAnalytics(repo, fid, memberId, accountGlucoseUnit(me), measRefresh)
         }
 
     }
@@ -1959,7 +1962,7 @@ internal fun personCardSeries(originals: List<MeasurementOut>, metric: String, i
 /** The glucose card over a history too dense for the page's own read: time in range needs every
  *  reading, so each chosen window is read in full, up to [RAW_TIR_DAYS], and never from the thinned saved copy. TWIN: iOS PersonSections. */
 @Composable
-internal fun PersonGlucoseAnalytics(repo: DossierMDRepository, familyId: String, memberId: String, refresh: Int) {
+internal fun PersonGlucoseAnalytics(repo: DossierMDRepository, familyId: String, memberId: String, unit: String, refresh: Int) {
     var range by remember { mutableStateOf(TimeRangeSel(preset = "14d")) }
     var retry by remember { mutableIntStateOf(0) }
     val zone = displayZone()
@@ -1989,7 +1992,7 @@ internal fun PersonGlucoseAnalytics(repo: DossierMDRepository, familyId: String,
         return
     }
     GlucoseAnalyticsCard(
-        rows.sortedBy { it.measured_at }, controlledWindow = range, onWindow = { range = it },
+        rows.sortedBy { it.measured_at }, unit, controlledWindow = range, onWindow = { range = it },
         windowNote = "Individual readings since ${fmtDate(window.startDate)}. Time in range needs every reading, so it looks back at most $RAW_TIR_DAYS days."
             .takeIf { window.start != asked.start },
     )
@@ -2009,6 +2012,8 @@ internal fun MeasurementsBody(
     me: com.dossiermd.data.Me?,
     // The lines of a dense history ([PersonReadings.days]); null when [list] holds every reading.
     days: List<com.dossiermd.data.MeasurementDailyOut>? = null,
+    // [mayBeMinor]: the range editor never opens on the built-in adult band.
+    minor: Boolean,
     session: Session,
     onOpenDocument: (String) -> Unit = {},
 ) {
@@ -2064,7 +2069,8 @@ internal fun MeasurementsBody(
     // projected into the shown unit — never a local override/default resolution.
     val zone = displayZone()
     val policyScope = remember(originals, zone.id) { visibleSpanScope(originals, zone) }
-    val policy = rememberSummaryState(repo, familyId, policyScope)
+    // Read again when [minor] changes: a corrected birth date changes what the server suggests.
+    val policy = rememberSummaryState(repo, familyId, policyScope, refresh = minor)
     val resolved = effectiveRange((policy as? SummaryState.Ready)?.summary?.resolved_range, activeMetric, unit)
     val suggestedRange = (policy as? SummaryState.Ready)?.summary?.suggested_range
     val eff = drawableBand(resolved)
@@ -2141,6 +2147,7 @@ internal fun MeasurementsBody(
             override = override,
             suggested = suggestedRange,
             summaryDelivered = policy is SummaryState.Ready,
+            minor = minor,
             onDismiss = { editRangeOpen = false },
             onSaved = { editRangeOpen = false; onChanged() },
         )
@@ -3400,9 +3407,9 @@ internal data class ChartWindow(
 /** Direction of travel over the visible window — mean of the newer half vs the older
  *  half (robust to a single outlier). Mirrors the web MeasurementsCard insight. Shown only from
  *  SPARSE_READINGS points: it used to appear at 4, while the analytics panel says
- *  patterns start at 5. */
+ *  patterns start at 5. Never for a temperature, whose percentage depends on the unit. */
 internal fun trendInsight(pts: List<MeasurementOut>): String? {
-    if (pts.size < SPARSE_READINGS) return null
+    if (pts.size < SPARSE_READINGS || isIntervalScale(pts[0].metric_type, pts[0].unit)) return null
     val mid = pts.size / 2
     val older = pts.take(mid).map { it.value }.average()
     val newer = pts.drop(mid).map { it.value }.average()

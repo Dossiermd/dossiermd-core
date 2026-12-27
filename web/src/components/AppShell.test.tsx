@@ -336,7 +336,8 @@ it("NavLink selects descendants, clears inactive links and follows Back without 
 it("scrolls the menu to the current page, a sub-page that opens its hub included", async () => {
   const scrolled: (string | null)[] = [];
   const original = Element.prototype.scrollIntoView;
-  Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this.textContent); };
+  // Route focus scrolls the page heading too, a frame later: only the menu counts here.
+  Element.prototype.scrollIntoView = function (this: Element) { if (this.closest("nav")) scrolled.push(this.textContent); };
   try {
     renderShell(demoUnit.role, "/your-data");
     expect(scrolled).toEqual(["Your data"]);

@@ -577,7 +577,7 @@ export function FamilyTreeGraph({
 
       <div
         ref={scrollRef}
-        className="cursor-grab overflow-auto p-2"
+        className="cursor-grab overflow-auto p-2 pt-14 sm:pt-2"
         style={{ maxHeight: "70vh" }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}

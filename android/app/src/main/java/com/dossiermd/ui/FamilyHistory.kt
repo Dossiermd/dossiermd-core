@@ -93,7 +93,7 @@ internal fun FamilyHistoryEntry.toTimelineRow(subjectLabel: String) = toHeredita
         who = if (degree == 0) subjectLabel else row.who,
         relationLabel = if (degree == 0) null else sharedRelationLabel(this),
         undatedLabel = sharedEntryDateLabel(this),
-        source = "shared by ${owner_family_name ?: "another unit"}",
+        source = "shared by ${owner_family_name ?: "another family"}",
         degree = if (degree == 0) null else degree,
     )
 }

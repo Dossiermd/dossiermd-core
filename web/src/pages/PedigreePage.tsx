@@ -388,10 +388,10 @@ function CompletenessMeter({ data }: { data: GraphData }) {
                 aria-hidden
                 className={`inline-block size-2 rounded-full ${
                   item.done === true
-                    ? "bg-green-500"
+                    ? "bg-sage"
                     : item.done === null
-                      ? "bg-amber-400"
-                      : "bg-red-400"
+                      ? "bg-ochre"
+                      : "bg-clay"
                 }`}
               />
               {item.label}

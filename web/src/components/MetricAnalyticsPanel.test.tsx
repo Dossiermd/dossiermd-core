@@ -2,7 +2,7 @@
 // screen. Tiers, figures, shares, distributions and the trend are the response's; there is
 // no local reduction of drawing points, and a missing or mismatched summary says so instead.
 // Vectors are the shared wire cases (tests/fixtures/measurement_summary_contract_v1.json).
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { BMI_CHILD_NOTE } from "@/lib/analytics";
@@ -144,7 +144,7 @@ describe("MetricAnalyticsPanel blood pressure", () => {
     // A verdict can still come from the child's own range.
     panel({ ...adult, bp_below_stage1: null, verdicts: [{ ...stage, code: "high_range" }] } as SeriesSummary,
       { metric: "blood_pressure", unit: "mmHg" });
-    expect(screen.getByText("132/78")).toBeTruthy();
+    expect(screen.getByText("132/78 mmHg")).toBeTruthy();
     expect(screen.queryByText("Category")).toBeNull();
     expect(screen.queryByText("Below 130/80")).toBeNull();
   });
@@ -161,6 +161,25 @@ describe("MetricAnalyticsPanel cumulative series", () => {
   });
 });
 
+// 37 °C and 98.6 °F are one reading: a spread divided by either number is a different percentage.
+describe("MetricAnalyticsPanel consistency", () => {
+  const statistics = (metric_type: MetricType, unit: string) => {
+    panel({ ...summaryCase("complete"), metric_type, unit, mean: 37, sd: 0.5 } as SeriesSummary, { metric: metric_type, unit });
+    fireEvent.click(screen.getByRole("button", { name: "More statistics" }));
+  };
+
+  it.each(["°C", "°F"])("shows a temperature's spread but no CV in %s", (unit) => {
+    statistics("temperature", unit);
+    expect(screen.getByText("Spread (SD)")).toBeTruthy();
+    expect(screen.queryByText(/Consistency \(CV\)/)).toBeNull();
+  });
+
+  it("keeps the CV of a weight", () => {
+    statistics("weight", "kg");
+    expect(screen.getByText("Consistency (CV)")).toBeTruthy();
+  });
+});
+
 // The adult BMI cut-points never label a known child.
 describe("MetricAnalyticsPanel BMI category", () => {
   const bmi = (value: number): SeriesSummary => {
@@ -169,7 +188,7 @@ describe("MetricAnalyticsPanel BMI category", () => {
   };
 
   it("shows the Growth note, not an adult category, for a known child", () => {
-    panel(bmi(16), { ageYears: 4 });
+    panel(bmi(16), { adultBmiBands: false });
     expect(screen.queryByText("Underweight")).toBeNull();
     expect(screen.queryByText("Category")).toBeNull();
     expect(screen.getByRole("note").textContent).toBe(BMI_CHILD_NOTE);
@@ -181,7 +200,7 @@ describe("MetricAnalyticsPanel BMI category", () => {
     render(
       <MemoryRouter>
         <MetricAnalyticsPanel summaryState={stateOf(s)} displayUnit={null} metric="bmi" unit="kg/m²"
-          cumulative={false} ageYears={17} growthHref="/growth/m1" />
+          cumulative={false} adultBmiBands={false} growthHref="/growth/m1" />
       </MemoryRouter>,
     );
     const link = screen.getByRole("link", { name: BMI_CHILD_NOTE });
@@ -189,7 +208,7 @@ describe("MetricAnalyticsPanel BMI category", () => {
   });
 
   it("keeps the adult category for an adult or an unknown age", () => {
-    panel(bmi(16), { ageYears: 18 });
+    panel(bmi(16), { adultBmiBands: true });
     expect(screen.getByText("Underweight")).toBeTruthy();
     cleanup();
     panel(bmi(16));

@@ -2039,10 +2039,12 @@ async def test_reconnecting_a_provider_replaces_the_bundle_on_the_same_row(clien
     monkeypatch.setattr(oh, "exchange_code", AsyncMock(side_effect=lambda *a, **k: next(grants)))
     seen_cursors = []
     seen_withheld = []
+    seen_ledger_keys = []
 
     async def sync(session, integration, principal, *, reauthorize=None):
         seen_cursors.append(integration.last_synced_at)
         bundle = await oh._load_bundle(session, integration, principal)
+        seen_ledger_keys.append(bundle[oh.DEDUP_KEY])
         # The old consent lacked `workout`; the new one has it.
         integration.unavailable = "workout" if bundle["access_token"] == "old-grant" else None
         seen_withheld.append(integration.coverage_withheld)
@@ -2073,6 +2075,8 @@ async def test_reconnecting_a_provider_replaces_the_bundle_on_the_same_row(clien
     assert second["unavailable"] == [] and second["status"] == "active"
     # The reconnect re-reads the whole backfill window for the newly granted collections.
     assert seen_cursors[1] is None and seen_withheld == [None, None]
+    # Under a new ledger key, that window would be stored a second time.
+    assert seen_ledger_keys[0] == seen_ledger_keys[1]
     listed = (await client.get(f"/families/{family}/integrations", headers=_auth(token))).json()
     assert [row["id"] for row in listed if row["provider"] == "oura"] == [first["id"]]
     async with db.SessionLocal() as session:

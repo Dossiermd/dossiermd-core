@@ -30,7 +30,7 @@ struct AuditScreen: View {
         // A single top-level lazy column so a long audit history renders only its visible rows.
         LazyScreenColumn("Activity log") {
             MutedText(
-                "Every action in this unit — by you, co-members and background services — newest first."
+                "Every action in this family — by you, co-members and background services — newest first."
             )
             SectionCard("Filters") {
                 Field("Search actions, resources or reasons", text: $search)

@@ -18,8 +18,6 @@ import {
   SUMMARY_POLICY_VERSION, SUMMARY_SPARSE, SUMMARY_UNAVAILABLE, SUMMARY_UNSUPPORTED,
   type ResolvedRange, type SummaryState,
 } from "@/lib/measurementSummary";
-import { ageInYears } from "@/lib/age";
-import { ADULT_BMI_MIN_AGE } from "@/lib/analytics";
 import { countedInDayTotal } from "@/lib/dayTotals";
 import { convertMetricValueChecked, metricDefinition, MEASUREMENT_REGISTRY_VERSION } from "@/lib/units";
 import type { Measurement, MetricType, SeriesSummary } from "@/lib/types";
@@ -193,17 +191,20 @@ function agpProfile(points: readonly [number, number][], slots: number, tz: stri
   if (slots < 1) return [];
   const width = 1440 / slots;
   const buckets = new Map<number, number[]>();
+  const days = new Map<number, Set<string>>();
   for (const [t, v] of points) {
     const local = zonedParts(t, tz);
     const slot = Math.min(slots - 1, Math.trunc((local.hour * 60 + local.minute) / width));
     const list = buckets.get(slot) ?? [];
     list.push(v);
     buckets.set(slot, list);
+    days.set(slot, (days.get(slot) ?? new Set<string>()).add(local.date));
   }
   return [...buckets.keys()].sort((a, b) => a - b).map((slot) => {
     const vals = [...buckets.get(slot)!].sort((a, b) => a - b);
     return {
       slot, from_minute: Math.trunc(slot * width), to_minute: Math.trunc((slot + 1) * width), n: vals.length,
+      days_observed: days.get(slot)!.size,
       p5: quantile(vals, 0.05), p25: quantile(vals, 0.25), p50: quantile(vals, 0.5), p75: quantile(vals, 0.75), p95: quantile(vals, 0.95),
     };
   });
@@ -277,20 +278,6 @@ function pointsInUnit(points: readonly [number, number][], metric: string, unit:
     const native = convert(metric, value, canonical, unit);
     if (native === null) throw new Error("measurement threshold unit invalid");
     return [at, roundTrips.has(value) ? roundTrips.get(value)! : native];
-  });
-}
-
-/** Whether the stored birth date or year makes this person under 18 on `day`, or at their death.
- *  Either one is enough, because an edit can leave the other stale. TWIN: `is_known_minor` in
- *  `app/services/measurement_summary.py`. */
-export function isKnownMinor(
-  m: { birth_date?: string | null; birth_year?: number | null; is_deceased?: boolean; deceased_on?: string | null },
-  day: string,
-): boolean {
-  const on = (m.is_deceased && m.deceased_on) || day;
-  return [{ birth_date: m.birth_date }, { birth_year: m.birth_year }].some((born) => {
-    const age = ageInYears({ birth_date: null, birth_year: null, ...born }, on);
-    return age != null && age.years < ADULT_BMI_MIN_AGE;
   });
 }
 

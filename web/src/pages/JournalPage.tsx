@@ -340,7 +340,7 @@ export function JournalPage() {
         <SectionCard label="Journal">
           <div className="space-y-2">
             <p role="alert" className="text-sm text-muted-foreground">
-              Couldn&rsquo;t load the people in this unit, so the journal can&rsquo;t open yet.
+              Couldn&rsquo;t load the people in this family, so the journal can&rsquo;t open yet.
               Your entries are still saved.
             </p>
             <Button
