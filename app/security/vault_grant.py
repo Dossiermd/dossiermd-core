@@ -120,6 +120,8 @@ class VaultKeyBundle:
     dk_private: bytearray | None = field(default=None, repr=False)
     priv_vault_seed: bytearray | None = field(default=None, repr=False)
     priv_vault_private_seed: bytearray | None = field(default=None, repr=False)
+    # Only in the bundle of a graduation link: opens the batches sealed to that link.
+    graduation_seed: bytearray | None = field(default=None, repr=False)
 
     def zeroize(self) -> None:
         self.dk_standard[:] = b"\x00" * len(self.dk_standard)
@@ -129,6 +131,8 @@ class VaultKeyBundle:
             self.priv_vault_seed[:] = b"\x00" * len(self.priv_vault_seed)
         if self.priv_vault_private_seed is not None:
             self.priv_vault_private_seed[:] = b"\x00" * len(self.priv_vault_private_seed)
+        if self.graduation_seed is not None:
+            self.graduation_seed[:] = b"\x00" * len(self.graduation_seed)
 
 
 def server_key_fingerprint(issuer_public_key: bytes, pub_recovery: bytes) -> str:

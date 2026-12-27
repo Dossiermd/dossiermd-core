@@ -121,6 +121,17 @@ eliminating standing per-family decryption keys from both PostgreSQL and the KMS
   day's steps and calories until that day is over everywhere, at 16:00 UTC the next day. A keyless
   pull still sees the incoming readings in plain text
   while it encrypts them.
+- **Graduation links (`Invitation.graduation_key`, `vault_batches.graduation_wrap`):** a link that
+  hands a person their record carries `DK_Standard`, never `DK_Private` or an ingest seed. It also
+  carries the seed of its own X-Wing key, made for that link. While the link is pending, a one-way
+  batch written for that person is sealed to the link's key as well, so entries stored after the
+  link was made move with the record. The public key is stored with a server MAC under a slot
+  number no family key uses, and a key that fails it is not used (the entry is still stored). Only
+  standard batches of that one person get the copy: never private, outsider or person-less ones.
+  The copy wraps the batch's KEM secret with the family, slot and batch id as AAD, and opening it
+  still checks the batch's `commit_tag`. Folding the batch deletes the copy, no backup carries it,
+  and a cancelled, replaced, expired or accepted link gets no more. Limit: whoever holds a pending
+  link and also obtains the database rows can open that person's later entries.
 - **Key commitments (`family_keys.kc_std` / `kc_priv`):** each is
   HMAC-SHA256 under HKDF-SHA256(key, `dm-kc-v1|std` / `dm-kc-v1|priv`) over the family id and
   the epoch (`app/security/key_commitment.py`; vectors `tests/fixtures/key_commitments_v1.json`).

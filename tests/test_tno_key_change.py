@@ -585,6 +585,7 @@ KEY_CHANGE_RULE = {
     "break_glass_grants": "moved, dropped or renewed: _renew_emergency_access",
     "export_jobs.artifact_bytes": "retired: _retire_export_artifacts",
     "invitations.wrapped_graduation_bundle": "the invitation is revoked",
+    "invitations.graduation_key": "public, used only while the revoked invitation was pending",
     "report_schedules": "cleared until a new password: _pause_sealed_schedules",
     "shared_records": "_rewrap_shared_ceks",
     "vault_batches": "folded under the family key first",
