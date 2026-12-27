@@ -13,6 +13,7 @@ from app.security.principal import Principal
 from app.services.connector_ingest import ensure_pull_source, persist_pulled_samples
 from app.services.health_import import ImportedSample
 from tests.connector_policy_support import configured_connectors  # noqa: F401
+from tests.device_transport import holding_keys
 from tests.measurement_helpers import derived_pair
 from tests.quota_cases import legacy_create_unit
 from tests.test_oauth_sync import _auth, _creator_user_id, _make_integration, _register
@@ -133,7 +134,9 @@ async def test_polar_reuses_existing_sidecar_source_and_correction_mirrors(clien
     assert other.status_code == 201, other.text
     other_id = other.json()["id"]
     at = datetime.datetime.now(datetime.UTC)
-    await put(integration_id, [sample(at, 60)])
+    assert await rows(client, token, other_id) == []  # its device now holds the second family's keys
+    with holding_keys(unit):
+        await put(integration_id, [sample(at, 60)])
     primary = (await rows(client, token, unit))[0]
     assert primary["source_id"] == str(old_id)
     assert primary["source_app"] == "Polar"
@@ -142,7 +145,8 @@ async def test_polar_reuses_existing_sidecar_source_and_correction_mirrors(clien
         headers=_auth(token),
         json={"notes": "local note"},
     )
-    assert (await put(integration_id, [sample(at, 80)])).updated == 1
+    with holding_keys(unit, other_id):
+        assert (await put(integration_id, [sample(at, 80)])).updated == 1
     destination = await rows(client, token, other_id)
     assert len(destination) == 1 and destination[0]["value"] == 80
     assert destination[0]["notes"] is None
@@ -190,7 +194,8 @@ async def test_provider_unit_spellings_keep_provenance_and_canonical_values(clie
     integration_id = await _make_integration(
         unit, member, {"access_token": "AT"}, connected_by_user_id=await _creator_user_id(unit)
     )
-    at = datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=1)
+    # A day's steps are stored once the day is over.
+    at = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=2)
     counts = await put(
         integration_id,
         [
@@ -207,10 +212,13 @@ async def test_provider_unit_spellings_keep_provenance_and_canonical_values(clie
 
     from app.security.boundary import open_family_cipher
 
-    async with db.SessionLocal() as session:
-        async with open_family_cipher(
-            session, uuid.UUID(unit), P, reason="canonical provider test"
-        ) as cipher:
+    with holding_keys(unit):
+        async with (
+            db.SessionLocal() as session,
+            open_family_cipher(
+                session, uuid.UUID(unit), P, reason="canonical provider test"
+            ) as cipher,
+        ):
             for row in await session.scalars(
                 select(Measurement).where(Measurement.family_id == uuid.UUID(unit))
             ):

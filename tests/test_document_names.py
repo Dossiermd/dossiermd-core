@@ -282,7 +282,8 @@ async def test_document_name_rides_search_backup_export_archive_and_import(clien
     assert backup.status_code == 200, backup.text
     with zipfile.ZipFile(io.BytesIO(backup.content)) as z:
         manifest = json.loads(z.read("manifest.json"))
-        assert manifest["tables"]["documents"][0]["display_name"] == "Sleep test results"
+        row = manifest["tables"]["documents"][0]  # the names stay sealed under the family's keys
+        assert row["display_name"] is None and "Sleep test results" not in json.dumps(manifest)
     archived = await client.get(
         f"/families/{family}/archive", headers=await proof_headers(client, _auth(token), family)
     )

@@ -23,6 +23,7 @@ import os
 import re
 import time
 import uuid
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -231,6 +232,18 @@ def open_families_on_the_server(setattr: Any = setattr) -> None:
     setattr(boundary, "deterministic_demo_vault_bundle", bundle)
 
 
+@contextlib.contextmanager
+def holding_keys(*families: uuid.UUID | str) -> Iterator[None]:
+    """Run service code as a request that carries these families' keys."""
+    from app.security.grant_context import with_vault_bundle
+
+    with contextlib.ExitStack() as stack:
+        for family in families:
+            family_id = uuid.UUID(str(family))
+            stack.enter_context(with_vault_bundle(_family_devices[family_id].bundle(family_id)))
+        yield
+
+
 def forget_devices() -> None:
     _family_devices.clear()
 
@@ -408,7 +421,7 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
 
     @staticmethod
     def _bearer(request: httpx.Request) -> str:
-        return request.headers.get("authorization", "").removeprefix("Bearer ")
+        return request.headers.get("authorization", "")[len("Bearer ") :]
 
     async def _send_sealed(self, request: httpx.Request) -> httpx.Response:
         device = self._device(request)
@@ -417,7 +430,7 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
             family_id = (
                 uuid.UUID(match[1])
                 if match
-                else await self._token_family(request, device) or await self._linked_family(request)
+                else await self._named_family(request, device) or await self._linked_family(request)
             )
             if family_id is not None and family_id not in device.families:
                 await self._find_keys(device, family_id)
@@ -426,10 +439,13 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
         return await super().handle_async_request(request)
 
     @staticmethod
-    async def _token_family(request: httpx.Request, device: Device) -> uuid.UUID | None:
-        """The family a new API key or AI assistant connection is made for: the apps send its
-        keys because the token keeps a copy. A test that names none means the login's first."""
+    async def _named_family(request: httpx.Request, device: Device) -> uuid.UUID | None:
+        """The family a request names outside its path. The apps send its keys with a new API key
+        or AI assistant connection, which keeps a copy, and with a dictated clip, whose hints
+        the server checks. A token test that names none means the login's first."""
         path = request.url.path
+        if path == "/voice/transcribe" and "family_id" in request.url.params:
+            return uuid.UUID(request.url.params["family_id"])  # the web app names it in the query
         if request.method != "POST" or not (
             path in ("/me/api-tokens", "/me/mcp/tokens") or path.startswith("/me/mcp/authorize/")
         ):

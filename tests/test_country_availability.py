@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.api import opaque_auth
+from app.api import auth as auth_api, opaque_auth
 from tests.account_acceptance import valid_acceptance
 from tests.invitation_helpers import complete_invite_signup
 
@@ -51,6 +51,7 @@ def refuse_ru(monkeypatch: pytest.MonkeyPatch) -> None:
         return REFUSAL if country == "RU" else None
 
     monkeypatch.setattr(opaque_auth, "signup_country_refusal", refusal)
+    monkeypatch.setattr(auth_api, "signup_country_refusal", refusal)  # the public check
 
 
 # --- country collection at registration ------------------------------------------

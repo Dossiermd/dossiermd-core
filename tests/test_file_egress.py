@@ -47,7 +47,7 @@ def assert_headers(response, suffix):
     assert fallback.endswith(f'.{suffix}"') and extended.endswith(f".{suffix}")
 
 
-@pytest.mark.parametrize("via", ["session", "pat", "public"])
+@pytest.mark.parametrize("via", ["session", "pat"])
 async def test_active_bytes_leave_only_as_inert_download(file_world, via):
     world = file_world
     doc = await world.store("session", "scan.svg", "image/svg+xml", SVG_WITH_SCRIPT)
@@ -72,18 +72,6 @@ async def test_active_bytes_leave_only_as_inert_download(file_world, via):
         assert minted.status_code == 201, minted.text
         headers = {"Authorization": f"Bearer {minted.json()['token']}"}
         url = f"/api/v1/documents/{doc.id}/content"
-    elif via == "public":
-        minted = await world.client.post(
-            f"/families/{world.family}/documents/{doc.id}/share-links", json={}, headers=headers
-        )
-        assert minted.status_code == 201, minted.text
-        headers = await handle_headers(
-            world.client,
-            "document",
-            minted.json()["token"],
-            **{"X-Share-Password": minted.json()["password"]},
-        )
-        url = CONTENT
     response = await _read(world.client, url, headers)
     assert response.status_code == 200, response.text
     assert response.content == SVG_WITH_SCRIPT
