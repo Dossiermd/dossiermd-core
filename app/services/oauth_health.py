@@ -346,8 +346,9 @@ def _bundle(body: dict) -> dict:
         "expires_at": (_now() + datetime.timedelta(seconds=max(ttl - 60, 60))).isoformat(),
         "scope": body.get("scope"),
         "token_type": body.get("token_type", "Bearer"),
-        # Polar account identity is needed for registration/access after refresh too.
-        "x_user_id": body.get("x_user_id"),
+        # The vendor account, where the vendor names it: Polar's (needed for registration/access
+        # after refresh too), Withings' or Fitbit's.
+        "x_user_id": body.get("x_user_id") or body.get("userid") or body.get("user_id"),
     }
 
 
@@ -602,7 +603,7 @@ async def refresh_tokens(
     # Some providers don't re-issue a refresh token; keep the existing one.
     if not bundle.get("refresh_token"):
         bundle["refresh_token"] = refresh_token
-    # Preserve Polar account identity when a refresh response omits it.
+    # Preserve the account identity when a refresh response omits it.
     if bundle.get("x_user_id") is None and x_user_id is not None:
         bundle["x_user_id"] = x_user_id
     return bundle
@@ -3381,18 +3382,20 @@ async def kept_dedup_key(
     session: AsyncSession, integration: Integration, new: dict[str, Any], principal: Principal
 ) -> dict[str, Any]:
     """What a reconnect carries over from the stored bundle: its dedup key, if it has one and the
-    new grant isn't known to be for another vendor account (Polar alone names the account). A
+    new grant isn't known to be for another vendor account (Oura and Dexcom don't name it). A
     restored connection holds no such bundle, and one that no longer opens must not stop the
-    reconnect that replaces it. A key service that is busy or down still does: going on without
-    the key would add every known sample again."""
+    reconnect that replaces it. A key service that is busy, down or unreadable still does: going
+    on without the key would add every known sample again."""
     from app.security.kms import is_integrity_failure
 
-    if not is_kms_credential(integration.credentials_ciphertext):
+    try:
+        split_kms_credential(integration.credentials_ciphertext)
+    except ValueError:
         return {}
     try:
         bundle = await _load_bundle(session, integration, principal)
     except Exception as exc:
-        if not isinstance(exc, ValueError) and not is_integrity_failure(exc):
+        if not is_integrity_failure(exc):
             raise
         return {}
     accounts = {str(b["x_user_id"]) for b in (bundle, new) if b.get("x_user_id") is not None}
