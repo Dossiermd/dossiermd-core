@@ -66,3 +66,15 @@ it("opens on the account's time now and saves the typed time in the account zone
     expect(save.mock.calls[0][1]).toMatchObject({ started_at: "2026-10-18T19:30:00.000Z", ended_at: "2026-10-18T21:30:00.000Z" });
   } finally { setUserTimeZone(null); }
 });
+
+it("names the months of the frequency chart, and each episode's delete button", async () => {
+  const { completeHistoryOf } = await import("@/lib/historyPage");
+  mount(<EpisodesPage />, [[["episodes", "f", "m"], completeHistoryOf([
+    { id: "e1", member_id: "m", kind: "migraine", started_at: "2026-10-05T06:00:00Z", ended_at: "2026-10-05T07:00:00Z", fields: {} },
+    { id: "e2", member_id: "m", kind: "migraine", started_at: "2026-09-05T06:00:00Z", ended_at: "2026-09-05T07:00:00Z", fields: {} },
+  ])], [["sleep", "f", "m"], []], [["measurements", "f", "m"], []]]);
+  for (const month of ["May", "Jun", "Jul", "Aug", "Sep", "Oct"]) expect(screen.getByText(month)).toBeTruthy();
+  expect(screen.getByText(/Sep 2026: 1, Oct 2026: 1/)).toBeTruthy();
+  const names = screen.getAllByRole("button", { name: /^Delete Migraine, / }).map((b) => b.getAttribute("aria-label"));
+  expect(new Set(names).size).toBe(2);
+});

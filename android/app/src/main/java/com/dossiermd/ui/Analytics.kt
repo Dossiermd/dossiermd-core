@@ -303,14 +303,13 @@ fun bpFigures(series: List<MeasurementOut>): BpFigures? {
     )
 }
 
-/** The paired Latest / Average / Range tiles ("120/80 mmHg", "124/81 mmHg", "118/72–132/88 mmHg");
- *  empty when [bpFigures] is null. Web formats the same strings inline. */
+/** The paired Latest / Range tiles ("120/80 mmHg", "118/72–132/88 mmHg"); the average is the
+ *  "Average BP" insight above them. Empty when [bpFigures] is null. Web formats the same strings inline. */
 internal fun bpKeyFigureTiles(series: List<MeasurementOut>, unit: String?): List<Pair<String, String>> {
     val f = bpFigures(series) ?: return emptyList()
     val u = unit?.let { " $it" } ?: ""
     return listOf(
         "Latest" to "${n(f.latestSys)}/${f.latestDia?.let { n(it) } ?: "—"}$u",
-        "Average" to "${f.meanSys}/${f.meanDia}$u",
         "Range" to "${n(f.minSys)}/${n(f.minDia)}–${n(f.maxSys)}/${n(f.maxDia)}$u",
     )
 }
@@ -1005,7 +1004,12 @@ private fun MetricInsights(
     onOpenGrowth: (() -> Unit)?,
 ) {
     val tiles = metricInsightTiles(metric, series, stats, unit, low, high, sparse, minor != false)
-    if (tiles.isNotEmpty()) StatTiles(tiles)
+    // "182/110 mmHg" needs the room its key figures get.
+    if (metric == "blood_pressure") {
+        StatTiles(tiles, tileWidth = 160.dp, valueMaxLines = 2)
+    } else if (tiles.isNotEmpty()) {
+        StatTiles(tiles)
+    }
     // A known child's BMI: the Growth note stands where the adult category would be.
     if (metric == "bmi" && stats.latest != null && minor == true) {
         BmiChildNote(onOpenGrowth)
@@ -1047,7 +1051,7 @@ internal fun metricInsightTiles(
             // "normal" beside a Category tile that says Elevated. Hidden when sparse or unknowable.
             val below = bpBelowStage1Pct(series)
             listOfNotNull(
-                "Average BP" to (if (f != null) "${f.meanSys}/${f.meanDia}" else "$avgSys/—"),
+                "Average BP" to "$avgSys/${f?.meanDia ?: "—"}$u",
                 ("Category" to bpCategory(avgSys, f?.meanDia ?: 0))
                     .takeIf { !minor && bpMeanSufficient(series.size, series.count { it.value2 != null }) },
                 below?.let { "Below 130/80" to "$it%" }?.takeUnless { sparse || minor },

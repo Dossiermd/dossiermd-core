@@ -479,7 +479,7 @@ private fun IntegrationsContent(
                                     // once a unit holds two people, and this branch is reached when it
                                     // holds none at all, so the old copy named a control that was not
                                     // on screen.
-                                    syncMessage = "Add a person to this unit before connecting a device."
+                                    syncMessage = "Add a person to this family before connecting a device."
                                 } else {
                                     scope.launch {
                                         val result = runCatching {

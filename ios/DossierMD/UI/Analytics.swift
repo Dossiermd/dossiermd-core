@@ -278,14 +278,13 @@ func bpFigures(_ series: [MeasurementOut]) -> BpFigures? {
     )
 }
 
-/// The paired Latest / Average / Range tiles ("120/80 mmHg", "124/81 mmHg", "118/72–132/88 mmHg");
-/// empty when `bpFigures` is nil. Web formats the same strings inline.
+/// The paired Latest / Range tiles ("120/80 mmHg", "118/72–132/88 mmHg"); the average is the
+/// "Average BP" insight above them. Empty when `bpFigures` is nil. Web formats the same strings inline.
 func bpKeyFigureTiles(_ series: [MeasurementOut], _ unit: String?) -> [(String, String)] {
     guard let f = bpFigures(series) else { return [] }
     let u = unit.map { " \($0)" } ?? ""
     return [
         ("Latest", "\(n(f.latestSys))/\(f.latestDia.map { n($0) } ?? "—")\(u)"),
-        ("Average", "\(f.meanSys)/\(f.meanDia)\(u)"),
         ("Range", "\(n(f.minSys))/\(n(f.minDia))–\(n(f.maxSys))/\(n(f.maxDia))\(u)"),
     ]
 }
@@ -1032,7 +1031,12 @@ private struct MetricInsights: View {
     var body: some View {
         let tiles = metricInsightTiles(metric, series, stats, unit, low, high, sparse, minor != false)
         if !tiles.isEmpty {
-            StatTiles(tiles: tiles)
+            StatTiles(
+                tiles: tiles,
+                // "182/110 mmHg" needs the room its key figures get.
+                minTileWidth: metric == "blood_pressure" ? 160 : 104,
+                valueLineLimit: metric == "blood_pressure" ? 2 : 1
+            )
         }
         // A known child's BMI: the Growth note stands where the adult category would be.
         if metric == "bmi", stats.latest != nil, minor == true {
@@ -1068,7 +1072,7 @@ func metricInsightTiles(
         let f = bpFigures(series)
         let avgSys = f?.meanSys ?? Int(mathRound(average(series.map { $0.value })))
         var t: [(String, String)] = [
-            ("Average BP", f.map { "\($0.meanSys)/\($0.meanDia)" } ?? "\(avgSys)/—"),
+            ("Average BP", "\(avgSys)/\(f.map { String($0.meanDia) } ?? "—")\(u)"),
         ]
         if !minor, bpMeanSufficient(series.count, series.filter({ $0.value2 != nil }).count) {
             t.append(("Category", bpCategory(avgSys, f?.meanDia ?? 0)))

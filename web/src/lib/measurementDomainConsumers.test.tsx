@@ -185,6 +185,11 @@ it("body_growth_and_weight_goal_use_canonical_inputs: growth does not plot exclu
   expect(await screen.findByText(/1 excluded from calculations/)).toBeTruthy();
   expect(screen.queryByText("99999.0 kg")).toBeNull();
   expect(screen.getByText(/Weight-for-age readings unavailable/)).toBeTruthy();
+  cleanup();
+  vi.mocked(api.listMeasurements).mockResolvedValue([]);
+  mount(<GrowthPage />);
+  expect(await screen.findByText("No BMI-for-age readings in range yet.")).toBeTruthy();
+  expect(screen.getByText("No weight-for-age readings in range yet.")).toBeTruthy();
 });
 
 it("wearable_totals_and_hr_zones_use_checked_subseries", async () => {

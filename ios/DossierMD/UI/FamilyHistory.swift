@@ -93,7 +93,7 @@ extension FamilyHistoryEntry {
     /// The same entry on the shared timeline. `subjectLabel` names a condition shared about the subject.
     func toTimelineRow(subjectLabel: String) -> HereditaryRow {
         var row = toHereditaryRow()
-        row.source = "shared by \(owner_family_name ?? "another unit")"
+        row.source = "shared by \(owner_family_name ?? "another family")"
         row.undatedLabel = sharedEntryDateLabel(self)
         if degree == 0 {
             row.who = subjectLabel

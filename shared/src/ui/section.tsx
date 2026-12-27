@@ -273,7 +273,7 @@ export function Segmented<T extends string>({
   return (
     <div
       className={cn(
-        "inline-flex flex-wrap items-center gap-1 rounded-full border border-border bg-muted p-1",
+        "inline-flex flex-wrap items-center gap-1 rounded-2xl border border-border bg-muted p-1",
         className,
       )}
       role="tablist"

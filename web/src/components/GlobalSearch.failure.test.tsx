@@ -93,6 +93,13 @@ describe("GlobalSearch when the search read fails", () => {
     expect(screen.getAllByText(page.label).length).toBeGreaterThan(0);
   });
 
+  it("says which hub a page shortcut belongs to", () => {
+    vi.spyOn(api, "search").mockReturnValue(new Promise(() => {}));
+    const hub = NAV_GROUPS.flatMap((g) => g.items).find((i) => i.hub?.length)!;
+    openPaletteAndType(hub.hub![0].label);
+    expect(screen.getAllByText(hub.label).length).toBeGreaterThan(0);
+  });
+
   it("Enter on Try again is not taken by the palette's highlighted row", async () => {
     vi.spyOn(api, "search").mockRejectedValue(new NetworkError());
     const page = NAV_GROUPS.flatMap((g) => g.items).find((i) => !i.hub)!;
