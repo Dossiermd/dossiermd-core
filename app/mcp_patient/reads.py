@@ -71,6 +71,7 @@ from app.services.measurement import (
     MeasurementReadTooLarge,
     chunks_available,
     list_measurements,
+    listed_once,
     read_series,
 )
 from app.services.measurement_summary import (
@@ -257,6 +258,7 @@ async def metric_series(ctx: ToolContext, member_id: uuid.UUID | None) -> list[d
         Measurement.family_id == fid,
         # Never a person pending erasure (the rule every other egress read applies).
         ~pending_erasure_predicate(family_id=fid, member_id=Measurement.member_id),
+        listed_once(),
     )
     if member_id is not None:
         rows = rows.where(Measurement.member_id == member_id)

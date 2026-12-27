@@ -24,6 +24,7 @@ export const ONBOARDING_KEYS = [
   "hubs", // Hubs index first run — Android/iOS keys land in their lanes.
   "mfa_prompt", // Home's "Protect your health records" card.
   "first_steps", // Home's first steps after setup (FIRST_STEPS_KEY).
+  "health_prompt", // The phone's "Bring in your health data" card; web never shows it.
 ] as const;
 export type OnboardingKey = (typeof ONBOARDING_KEYS)[number];
 

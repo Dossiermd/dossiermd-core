@@ -508,6 +508,13 @@ def validate_regimen_dose(dose: float | None, unit: str | None) -> tuple[float |
     return dose, normalized_unit
 
 
+class RegimenDatesReversed(ValueError):
+    """An item's last day falls before its first (the API's 422)."""
+
+    def __init__(self) -> None:
+        super().__init__("The end date can't be before the start date.")
+
+
 def validate_regimen_class(kind: str, value: str | None) -> None:
     registry = MEDICATION_CLASS_LABELS if kind == "medication" else SUPPLEMENT_CLASSES
     if value is not None and value not in registry:
@@ -890,6 +897,12 @@ async def create_supplement(
         require_consistent_timing(req.schedule)
     if req.supply is not None:
         check_supply(req.supply, None)  # tracking starts with a count; refused before any write
+    # The day its first dose is filed on (``intake_day``), so no dose precedes the start.
+    started = req.started_on or (
+        schedule_today(req.schedule, now, today) if req.schedule else today
+    )
+    if req.ended_on is not None and req.ended_on < started:
+        raise RegimenDatesReversed
     req = req.model_copy(update={"dose": dose, "dose_unit": unit})
     intent = _create_intent(req)
     await check_duplicate_review(
@@ -908,10 +921,6 @@ async def create_supplement(
         today=today,
         disclosure=disclosure,
         cipher=cipher,
-    )
-    # The day its first dose is filed on (``intake_day``), so no dose precedes the start.
-    started = req.started_on or (
-        schedule_today(req.schedule, now, today) if req.schedule else today
     )
     # The schedule is the source of truth; a legacy client's frequency + reminder times are
     # translated once, here. Always anchored: is_dose_day reads a
@@ -1428,7 +1437,7 @@ async def update_supplement(
             disclosure=disclosure,
             cipher=cipher,
         )
-    started_before = supp.started_on
+    started_before, ended_before = supp.started_on, supp.ended_on
     current_span = None
     if {"active", "is_course", "started_on", "ended_on"} & fields.keys():
         existing = await spans_for(session, supp)
@@ -1517,7 +1526,9 @@ async def update_supplement(
         if reactivated:
             if current_span is not None and current_span.ended_on is None:
                 current_span.ended_on = max(item_day, current_span.started_on)
-            current_span = await open_span(session, supp, item_day, supp.ended_on)
+            # Restarted ahead of a planned start, it still begins on that day.
+            begins = max(item_day, supp.started_on or item_day)
+            current_span = await open_span(session, supp, begins, supp.ended_on)
             if supp.started_on is None and "started_on" not in fields:
                 supp.started_on = item_day
         elif current_span is not None:
@@ -1549,6 +1560,19 @@ async def update_supplement(
             current_span = await open_span(session, supp, supp.started_on, supp.ended_on)
     if "ended_on" in fields and fields.get("active") is not False and current_span is not None:
         current_span.ended_on = supp.ended_on
+    # Judged on the dates as they now stand: an edit may send only one of them, and a restarted
+    # item's period has its own start. Stopping is never refused: before the start, it says the item
+    # never began. Nor is an edit that leaves the dates of an already reversed row alone.
+    begins = current_span.started_on if current_span is not None else supp.started_on
+    if (
+        {"started_on", "ended_on"} & fields.keys()
+        and not (was_active and fields.get("active") is False)
+        and (reactivated or (supp.started_on, supp.ended_on) != (started_before, ended_before))
+        and begins is not None
+        and supp.ended_on is not None
+        and supp.ended_on < begins
+    ):
+        raise RegimenDatesReversed
     # Reminders are rebuilt only when something they depend on changed: the schedule, a
     # reactivation, a start bound, or a course end date (`recurrence_until`).
     schedule = new_schedule or current_schedule

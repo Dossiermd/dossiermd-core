@@ -1419,6 +1419,26 @@ internal fun importLeftOut(counts: Map<String, Int>): String? {
     return if (sentences.isEmpty()) null else sentences.joinToString(" ")
 }
 
+/** Counts in an import's result that say what was left out or changed, not what was added. */
+private val IMPORT_NOT_ITEMS = setOf(
+    "life_dates_skipped",
+    "relationships_skipped",
+    "schedule_zones_dropped",
+    "schedules_unreadable",
+    "duplicate_reminders_off",
+    "record_document_links_dropped",
+    "meal_photos_dropped_malware",
+    "record_explanations_skipped_no_file",
+)
+
+/** A finished background import in one line: how many items it added, then what it left out.
+ *  TWIN: web `lib/archiveImport.ts` ↔ iOS `Screens/DataExportScreen.swift` `importSummary`. */
+internal fun importSummary(counts: Map<String, Int>): String {
+    val items = counts.filterKeys { it !in IMPORT_NOT_ITEMS }.values.sum()
+    val added = "Imported ${com.dossiermd.ui.design.plural(items, "item")}"
+    return importLeftOut(counts)?.let { "$added. $it" } ?: added
+}
+
 /** Download a complete, browsable, re-importable portable archive (.zip), or import
  *  one back into this unit. Mirrors the web DataExportPage. */
 @Composable

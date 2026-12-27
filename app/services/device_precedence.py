@@ -4,8 +4,8 @@ A phone (`source="health_app"`) row is skipped only inside the period a cloud co
 and only for data types that connector actually fetches: its `source_app` is a connected
 provider's label, its kind is covered for that connection, and its time is on/after the kind's
 coverage start. Everything else is
-accepted. After an outage beyond the fetch horizon, reconnect before re-importing unretrievable
-history (the documented fixed-anchor limitation). Tier-0 only: never decrypts.
+accepted. After an outage beyond the fetch horizon, the days no pull could reach back to stay the
+phone's (``next_withheld``), so a re-import restores them. Tier-0 only: never decrypts.
 
 """
 
@@ -41,7 +41,7 @@ CLOUD_PRECEDENCE_DETAIL = {
 @dataclass(frozen=True)
 class CloudCoverage:
     kinds: dict[str, datetime.datetime]  # kind -> coverage start (aware UTC)
-    # kind -> each [from, to) in which a pull skipped a row that no later pull has read since.
+    # kind -> each [from, to) no pull has read in full: it skipped a row, or never reached back.
     gaps: dict[str, list[tuple[datetime.datetime, datetime.datetime]]] = field(default_factory=dict)
 
 
@@ -84,6 +84,16 @@ def _withheld_spans(column: str | None) -> dict[str, _Spans]:
     }
 
 
+def _withhold(spans: _Spans, first: datetime.datetime, end: datetime.datetime | None) -> None:
+    """Add [first, end) to the ordered spans, joined with the ones it touches. It never ends
+    before the last of them starts."""
+    while spans and (spans[-1][1] is None or spans[-1][1] >= first):
+        start, stop = spans.pop()
+        first = min(first, start)
+        end = None if end is None or stop is None else max(end, stop)
+    spans.append((first, end))
+
+
 def next_withheld(
     column: str | None,
     *,
@@ -91,23 +101,24 @@ def next_withheld(
     since: datetime.datetime,
     list_since: dict[str, datetime.datetime],
     unread: set[str],
+    kinds: Iterable[str],
+    resumes_from: datetime.datetime | None,
     complete: bool,
 ) -> str | None:
     """The column after a pull that read every row from ``since`` on (from ``list_since`` for a
     kind whose list reaches back a fixed time instead). A kind it skipped a row of is withheld
     from there, open-ended. A complete pull that skipped nothing of a kind restores it, but only
     for what it read: only the phone can supply a row skipped earlier than that. ``unread``: the
-    kinds of an endpoint that refused this grant, so nothing is known about their rows."""
+    kinds of an endpoint that refused this grant, so nothing is known about their rows.
+    ``resumes_from``: where the last complete pull's overlap starts (None before the first one).
+    A complete pull of the covered ``kinds`` that starts later than that, after a long outage,
+    leaves a hole no later pull reads, so they are withheld there for good."""
     withheld = _withheld_spans(column)
     # Vendors list by the wearer's local date, up to 14 hours from UTC's: a row this close to
     # the start of the window may or may not have been read.
     margin = datetime.timedelta(days=1)
     for kind in skipped:
-        first = list_since.get(kind, since) - margin
-        spans = withheld.setdefault(kind, [])
-        while spans and (spans[-1][1] is None or spans[-1][1] >= first):
-            first = min(first, spans.pop()[0])
-        spans.append((first, None))
+        _withhold(withheld.setdefault(kind, []), list_since.get(kind, since) - margin, None)
     if complete:
         for kind in withheld.keys() - skipped - unread:
             read = list_since.get(kind, since)
@@ -116,6 +127,11 @@ def next_withheld(
                 for first, end in withheld[kind]
                 if first < read - margin
             ]
+    if complete and resumes_from is not None:
+        for kind in kinds:
+            read = list_since.get(kind, since)
+            if resumes_from < read - margin:
+                _withhold(withheld.setdefault(kind, []), resumes_from, read + margin)
     column_value = {
         kind: [[first.isoformat(), end.isoformat() if end else None] for first, end in spans]
         for kind, spans in sorted(withheld.items())

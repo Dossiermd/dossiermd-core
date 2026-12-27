@@ -119,9 +119,11 @@ fun TodayScreen(
     onRetryOffline: (() -> Unit)? = null,
     nowMillis: () -> Long = System::currentTimeMillis,
     captureInstant: () -> String = { java.time.Instant.now().toString() },
+    healthAccess: (suspend () -> com.dossiermd.health.HealthConnectAccess)? = null,
 ) {
     RegimenDisplayOwner(vm.repo, session, !vm.locked) {
-        TodayScreenContent(vm, session, today, onOpen, onQuickLog, onLogReading, onRetryOffline ?: { vm.reloadSession() }, nowMillis, captureInstant)
+        TodayScreenContent(vm, session, today, onOpen, onQuickLog, onLogReading, onRetryOffline ?: { vm.reloadSession() }, nowMillis, captureInstant,
+            healthAccess ?: { vm.repo.health.presentationAccess() })
     }
 }
 
@@ -143,6 +145,7 @@ private fun TodayScreenContent(
     onRetryOffline: () -> Unit,
     nowMillis: () -> Long,
     captureInstant: () -> String,
+    healthAccess: suspend () -> com.dossiermd.health.HealthConnectAccess,
 ) {
     val repo = vm.repo
     val fid = session.activeFamilyId
@@ -362,6 +365,7 @@ private fun TodayScreenContent(
             },
         )
         if (!offline) RecoveryPhrasePromptCard(session) { onOpen("security") }
+        HealthConnectPrompt(vm, session, offline, healthAccess) { onOpen(Dest.Health.route) }
         if (!offline) MfaPromptCard(session.me, onSetUp = { onOpen(Dest.SignInProtection.route) },
             onNotNow = { vm.markOnboarding(MFA_PROMPT_ONBOARDING_KEY, "skipped") })
         if (offline) OfflineHomeContent(queuedProjection, roster.orEmpty())

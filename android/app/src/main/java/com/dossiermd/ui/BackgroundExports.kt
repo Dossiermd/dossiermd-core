@@ -41,7 +41,6 @@ import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.data.shouldConfirmLargeTransfer
 import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.WriteError
-import com.dossiermd.ui.design.plural
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -316,7 +315,7 @@ private fun ExportJobRow(
         when {
             expired -> "This export has expired — prepare a new one."
             job.status == "failed" -> exportJobErrorMessage(job.error)
-            job.kind == "import" && job.result != null -> "Imported ${plural(job.result.values.sum(), "item")}"
+            job.kind == "import" && job.result != null -> importSummary(job.result)
             else -> fmtDateTime(job.created_at)
         }
     Row(
