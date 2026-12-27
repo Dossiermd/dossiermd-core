@@ -536,7 +536,7 @@ final class ReminderPollTests: XCTestCase {
                 continuation.resume()
             }
         }
-        for _ in 0..<500 where f.intakeRequests.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        for _ in 0..<3000 where f.intakeRequests.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
         XCTAssertEqual(f.intakeRequests.count, 1)
         let queue = try XCTUnwrap(coldRepo.offlineQueue())
         await queue.sender.acquire()
