@@ -87304,7 +87304,7 @@
     },
     "/families/{family_id}/profile-sync": {
       "post": {
-        "description": "One-off: mirror the current user's existing readings across all the units\nthey belong to, so their profile matches everywhere. New readings sync\nautomatically; this unifies the history. Idempotent.",
+        "description": "One-off: mirror the current user's existing readings in this unit to the other\nunits they belong to. New readings sync automatically; called once per unit, this\nunifies the history. Idempotent.",
         "operationId": "sync_profile_families__family_id__profile_sync_post",
         "parameters": [
           {

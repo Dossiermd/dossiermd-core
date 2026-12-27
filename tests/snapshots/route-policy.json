@@ -1244,8 +1244,6 @@
         "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.move_out_member > app.export.portable.apply_portable_import > app.services.sleep.create_sleep_entry > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.move_out_member > app.export.portable.apply_portable_import > app.services.supplement.set_reminders > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.move_out_member > app.export.portable.apply_portable_import > app.services.supplement.set_reminders > app.services.schedule.create_event > app.security.boundary.family_cipher_scope",
-        "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_join > app.services.invitations.apply_acceptance > app.services.profile_sync.backfill_user_measurements > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_join > app.services.invitations.apply_acceptance > app.services.profile_sync.backfill_user_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.services.moveout.prepare_move_out > app.export.portable.build_portable_archive > app.export.portable._collect > app.security.boundary.open_family_cipher",
         "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.services.moveout.prepare_move_out > app.export.portable.build_portable_archive > app.export.portable._collect > app.services.file_snapshot.decrypt_file_snapshot > app.security.boundary.open_family_cipher",
         "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.services.moveout.prepare_move_out > app.export.portable.build_portable_archive > app.export.portable._collect > app.services.meal_photo.read_meal_photo > app.security.boundary.open_family_cipher",
@@ -13293,10 +13291,6 @@
       "operation": "POST /capabilities/invite/preview"
     },
     {
-      "cost_evidence": [
-        "decrypt: app.api.capabilities.invite_accept > app.api.units.accept_invitation_action > app.services.invitations.apply_acceptance > app.services.profile_sync.backfill_user_measurements > app.security.boundary.open_family_cipher",
-        "decrypt: app.api.capabilities.invite_accept > app.api.units.accept_invitation_action > app.services.invitations.apply_acceptance > app.services.profile_sync.backfill_user_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope"
-      ],
       "dependencies": [
         "app.api.capabilities.invite_accept > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",

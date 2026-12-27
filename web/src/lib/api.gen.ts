@@ -6850,9 +6850,9 @@ export interface paths {
         put?: never;
         /**
          * Sync Profile
-         * @description One-off: mirror the current user's existing readings across all the units
-         *     they belong to, so their profile matches everywhere. New readings sync
-         *     automatically; this unifies the history. Idempotent.
+         * @description One-off: mirror the current user's existing readings in this unit to the other
+         *     units they belong to. New readings sync automatically; called once per unit, this
+         *     unifies the history. Idempotent.
          */
         post: operations["sync_profile_families__family_id__profile_sync_post"];
         delete?: never;
