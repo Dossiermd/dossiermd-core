@@ -698,7 +698,11 @@ async def sources_eligible(
         # Match _notification_predicate: counting a blocked-file notice does not serve
         # the file. Keep the exception on that edge; a direct/file-derived root still
         # requires a safe scan even when the same document also backs a notice.
-        scan_required = set(sources) if check_scan else set()
+        # A study has no file of its own: what is served from it names each file beside it, so
+        # one blocked file does not stop the others.
+        scan_required = (
+            {ref for ref in sources if ref.kind != "document_collections"} if check_scan else set()
+        )
         pending = scan_required.copy()
         while pending:
             ref = pending.pop()
