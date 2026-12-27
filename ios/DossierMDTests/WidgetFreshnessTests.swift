@@ -98,6 +98,28 @@ final class WidgetFreshnessTests: XCTestCase {
                        "an undated day vouches for nothing")
     }
 
+    /// Past its deadline the home screen's head figure says when it was taken. Same cases as Android
+    /// `WidgetFreshnessTest` `staleReadingNote`.
+    func testAnOldHeadReadingSaysWhenItWasTaken() {
+        let now = ms("2026-09-23T12:00:00Z")
+        var glucose = snapshot(readingsSyncedAt: now - 60_000, latestReadingAt: now - 31 * 60_000,
+                               latestReadingMetric: GLUCOSE_METRIC, zone: "UTC")
+        glucose.latestReadingTime = "11:29"
+        XCTAssertEqual(staleReadingNote(glucose, nowMs: now, zone: utc), "at 11:29")
+        glucose.latestReadingAt = now - 10 * 60_000
+        XCTAssertNil(staleReadingNote(glucose, nowMs: now, zone: utc))
+        glucose.latestReadingAt = ms("2026-09-22T07:00:00Z")
+        XCTAssertEqual(staleReadingNote(glucose, nowMs: now, zone: utc), "No recent reading")
+        XCTAssertEqual(staleReadingNote(WidgetSnapshot(), nowMs: now, zone: utc), "No recent reading")
+    }
+
+    func testStandByAndTheIPadLockScreenCountAsTheLockScreen() {
+        XCTAssertTrue(widgetOnLockScreen(accessory: true, showsBackground: true, accented: false))
+        XCTAssertTrue(widgetOnLockScreen(accessory: false, showsBackground: false, accented: false))
+        XCTAssertFalse(widgetOnLockScreen(accessory: false, showsBackground: true, accented: false))
+        XCTAssertFalse(widgetOnLockScreen(accessory: false, showsBackground: false, accented: true), "a tinted Home Screen")
+    }
+
     /// The accessory families are the lock screen and the watch face, and a reading there shows no
     /// date: a glucose stands for 30 minutes from when it was TAKEN, any other reading for its day.
     func testAStaleReadingYieldsNoValue() {

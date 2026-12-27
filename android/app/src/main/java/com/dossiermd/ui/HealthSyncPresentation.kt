@@ -109,3 +109,11 @@ internal fun healthSyncHasFigure(result: com.dossiermd.data.HealthSyncResult): B
     result.count > 0 || result.submitted > result.count ||
         result.sleepImported + result.sleepFailed + result.workoutsFailed + result.skippedCloud +
         result.heldForKeys > 0
+
+/**
+ * Whether a sync with no figure still found data, so the message is "Up to date" and not that no app
+ * has written any. A first sync tried again finds everything already saved. Twin: iOS
+ * `healthSyncFoundData`.
+ */
+internal fun healthSyncFoundData(result: com.dossiermd.data.HealthSyncResult): Boolean =
+    result.incremental || result.sleepFound || result.skippedStored > 0

@@ -220,6 +220,8 @@ public struct WidgetSnapshot: Codable, Equatable {
     /// iOS draws no measurements list at all.
     public var latestReadingAt: Int64?
     public var latestReadingMetric: String?
+    /// [latestReadingAt] as a time of day in the account's zone and format, for [staleReadingNote].
+    public var latestReadingTime: String?
     /// The zone the day's figures were built in, as an IANA id — so every reader ends "today" at
     /// the midnight the figures were computed against, including the extension, which cannot read
     /// the account zone. nil in a snapshot cached before it existed; the reader's zone then stands in.
@@ -355,6 +357,30 @@ public func latestReadingFresh(_ snapshot: WidgetSnapshot, nowMs: Int64, zone: T
     standsAt(wearDeadlines(snapshot, zone: zone).latestReading, nowMs)
 }
 
+/// What the Vitals widget says of a head reading whose day has passed. Twin: Kotlin `NO_RECENT_READING`.
+public let NO_RECENT_READING = "No recent reading"
+
+/// What the home-screen Vitals widget says beside its head figure when that figure may no longer
+/// stand as the current reading, or nil when it may: when it was taken if that was today, else
+/// [NO_RECENT_READING]. The head figure is always the snapshot's latest reading here.
+/// Twin: Kotlin `staleReadingNote`.
+public func staleReadingNote(_ snapshot: WidgetSnapshot, nowMs: Int64, zone: TimeZone) -> String? {
+    if latestReadingFresh(snapshot, nowMs: nowMs, zone: zone) { return nil }
+    guard let at = snapshot.latestReadingAt, let time = snapshot.latestReadingTime else { return NO_RECENT_READING }
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = snapshot.zone.flatMap { $0.isEmpty ? nil : TimeZone(identifier: $0) } ?? zone
+    let sameDay = calendar.isDate(Date(timeIntervalSince1970: Double(at) / 1000),
+                                  inSameDayAs: Date(timeIntervalSince1970: Double(nowMs) / 1000))
+    return sameDay ? "at \(time)" : NO_RECENT_READING
+}
+
+/// Whether a widget is being drawn on a locked surface: the accessory families are the lock
+/// screen's and the watch's, and a home-screen family loses its background in StandBy and on the
+/// iPad Lock Screen. A tinted Home Screen may take the background away too, but draws accented.
+public func widgetOnLockScreen(accessory: Bool, showsBackground: Bool, accented: Bool) -> Bool {
+    accessory || (!showsBackground && !accented)
+}
+
 /// The next instant after [nowMs] at which [widgetFreshness] changes, or nil when nothing the
 /// home-screen widgets show will go stale by time alone. Twin: Kotlin `nextWidgetDeadline`.
 public func nextWidgetDeadline(_ snapshot: WidgetSnapshot, nowMs: Int64, zone: TimeZone) -> Int64? {
@@ -396,6 +422,7 @@ public extension WidgetSnapshot {
         readingsSyncedAt = other.readingsSyncedAt
         latestReadingAt = other.latestReadingAt
         latestReadingMetric = other.latestReadingMetric
+        latestReadingTime = other.latestReadingTime
     }
 
     /// Whether the app lock is shut, as far as the extension can tell. It cannot read a live token,

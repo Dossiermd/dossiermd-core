@@ -13,6 +13,7 @@ import com.dossiermd.widget.WidgetMode
 import com.dossiermd.widget.WidgetSnapshot
 import com.dossiermd.widget.canWriteFromWidget
 import com.dossiermd.widget.appLockDueAt
+import com.dossiermd.widget.hostIsKeyguard
 import com.dossiermd.widget.nextWidgetDeadline
 import com.dossiermd.widget.redactedCount
 import com.dossiermd.widget.wearDeadlines
@@ -131,6 +132,14 @@ class WidgetDataTest {
             WidgetMode.LOCKED,
             widgetMode(lockArmed = true, hasSession = false, onKeyguard = true, lockScreenDetail = true),
         )
+    }
+
+    @Test
+    fun `an unknown host counts as the lock screen`() {
+        val home = android.appwidget.AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN
+        val keyguard = android.appwidget.AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD
+        assertFalse(hostIsKeyguard(home))
+        for (category in listOf(0, keyguard, home or keyguard)) assertTrue("$category", hostIsKeyguard(category))
     }
 
     // --- the WRITE half of the same policy ----------------------

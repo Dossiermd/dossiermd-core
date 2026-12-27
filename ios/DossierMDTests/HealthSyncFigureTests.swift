@@ -58,6 +58,9 @@ final class HealthSyncFigureTests: XCTestCase {
         // Every sync reads a few days again, so readings already saved alone are "Up to date".
         XCTAssertFalse(healthSyncHasFigure(HealthSyncResult(count: 0, incremental: true, skippedStored: 5)))
         XCTAssertTrue(healthSyncHasFigure(HealthSyncResult(count: 0, incremental: true, heldForKeys: 1)))
+        // A first sync tried again finds everything saved: that is not "no data yet".
+        XCTAssertTrue(healthSyncFoundData(HealthSyncResult(count: 0, incremental: false, skippedStored: 5)))
+        XCTAssertFalse(healthSyncFoundData(HealthSyncResult(count: 0, incremental: false)))
     }
 
     func testCloudSkipsAreNamedNotCountedAsMissing() {

@@ -111,14 +111,12 @@ private suspend fun snapshot(context: Context): WidgetSnapshot =
  * Android 16 offers home-screen widgets in its lock-screen panel and the behaviour is opt-OUT, so
  * a medical app has to ask at render time rather than assume the home screen. Glance hands us a
  * [GlanceId]; the host category lives on the platform AppWidget options bundle behind the integer
- * id. Any failure answers `true`: the lock screen is where the app lock and the detail switch hide
- * things, so an unknown host gets the stricter rendering, never a crash.
+ * id. A failure or a missing category answers `true` ([hostIsKeyguard]), never a crash.
  */
 private suspend fun onKeyguard(context: Context, id: GlanceId): Boolean = runCatching {
     val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
     val options = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
-    options.getInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY, -1) ==
-        AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD
+    hostIsKeyguard(options.getInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY, 0))
 }.getOrDefault(true)
 
 /**

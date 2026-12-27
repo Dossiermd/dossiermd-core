@@ -2369,6 +2369,7 @@ final class DossierMDRepository: @unchecked Sendable {
                 // Refused by the app lock: the entry waits, and the connection is not to blame.
                 if !headless, !isAppLocked(error) { await MainActor.run { if current() { OfflineState.shared.markOffline(nil) } } }
             } else if !(error is CancellationError) {
+                if error is VaultKeysChangedError { noteReplayAwaitsVaultKeys() }
                 // TWIN: Android quickLog. An undecodable 2xx never becomes a server refusal.
                 if !(error is ApiError) { return nil }
                 let status = (error as? ApiError)?.status ?? 422
@@ -3155,7 +3156,7 @@ final class DossierMDRepository: @unchecked Sendable {
                 skippedCloud += receipt.skipped_cloud
                 skippedStored += receipt.skipped_stored
             } catch {
-                if keyed, (error as? ApiError)?.status == 428 {
+                if keyed, (error as? ApiError)?.status == 428 || error is VaultKeysChangedError {
                     heldForKeys += chunk.count
                     continue
                 }

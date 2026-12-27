@@ -113,6 +113,9 @@ class HealthSyncHeroTest {
         // Every sync reads a few days again, so readings already saved alone are "Up to date".
         assertFalse(healthSyncHasFigure(result(0, 5, 0)))
         assertTrue(healthSyncHasFigure(result(0, 0, 1)))
+        // A first sync tried again finds everything saved: that is not "no app has written any data".
+        assertTrue(healthSyncFoundData(com.dossiermd.data.HealthSyncResult(0, false, skippedStored = 5)))
+        assertFalse(healthSyncFoundData(com.dossiermd.data.HealthSyncResult(0, false)))
     }
 
     // A night is stored only as a sleep entry, so the receipt names it. Twin vectors:

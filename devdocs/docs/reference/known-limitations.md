@@ -804,7 +804,8 @@ item says what does not work or is simplified and, where there is one, the worka
   content, a medication name or a reading is visible without unlocking unless you turn lock-screen
   detail off or turn on the app lock, which hides them there.
 - The app lock does not hide home-screen widgets. They keep showing their last values while
-  DossierMD is locked; remove a widget to keep its values off the home screen.
+  DossierMD is locked; remove a widget to keep its values off the home screen. On iPhone, Today View counts as the home
+  screen, and iOS can show it on a locked phone unless you turn that off in the phone's settings.
 - With the Android app lock on, reminder checks cannot sign in after the app was closed by the
   system, because the tokens are sealed until unlock. This includes timed dose
   reminders. Reminders catch up at the next unlock.

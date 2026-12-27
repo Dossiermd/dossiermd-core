@@ -90,9 +90,20 @@ class WidgetLiveContentTest {
         )
     }
 
+    /** The system stamps the host category on every widget it binds. */
+    private val homeWidget by lazy {
+        val manager = android.appwidget.AppWidgetManager.getInstance(appContext)
+        shadowOf(manager).addBoundWidget(7, android.appwidget.AppWidgetProviderInfo())
+        manager.updateAppWidgetOptions(7, android.os.Bundle().apply {
+            putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY,
+                android.appwidget.AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN)
+        })
+        androidx.glance.appwidget.GlanceAppWidgetManager(appContext).getGlanceIdBy(7)
+    }
+
     private fun compose() {
         session = CoroutineScope(Dispatchers.Default).launch {
-            WaterWidget().runComposition(context, sizes = listOf(DpSize(140.dp, 140.dp)), state = emptyPreferences())
+            WaterWidget().runComposition(context, homeWidget, sizes = listOf(DpSize(140.dp, 140.dp)), state = emptyPreferences())
                 .collect { latest.set(it) }
         }
     }

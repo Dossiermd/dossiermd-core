@@ -1,5 +1,6 @@
 package com.dossiermd.widget
 
+import android.appwidget.AppWidgetProviderInfo
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -626,6 +627,14 @@ fun widgetMode(
     onKeyguard && !lockScreenDetail -> WidgetMode.REDACTED
     else -> WidgetMode.FULL
 }
+
+/**
+ * Whether a widget's host category (flags; 0 when unknown) may be the lock screen. The system stamps
+ * the home screen's on every widget it binds, so a widget without one gets the stricter rendering.
+ */
+internal fun hostIsKeyguard(category: Int): Boolean =
+    category and AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN == 0 ||
+        category and AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD != 0
 
 /** An app lock is armed and nobody has unlocked since it fell due. */
 fun appLockShut(

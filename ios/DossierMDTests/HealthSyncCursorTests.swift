@@ -271,6 +271,23 @@ final class HealthSyncCursorTests: XCTestCase {
         XCTAssertNotEqual(tokens.lastSync(), started)
     }
 
+    /// The family's keys changed and this phone still holds the old ones: held, like having none.
+    func testCustomSeriesWaitWhenTheFamilysKeysChanged() async throws {
+        health.samples = [HcSample(metricType: "other", value: 1800, unit: "kcal",
+                                   measuredAt: Date().addingTimeInterval(-86_400), customMetric: "dietary_energy")]
+        health.sleep = [Self.night]
+        tokens.setLastSync("2026-09-01T00:00:00Z")
+        RepoStubURLProtocol.respond { request in
+            guard request.url?.path.hasSuffix("/measurements/batch") == true else { return Self.server()(request) }
+            return .init(status: 428, contentType: "application/json",
+                         body: #"{"detail":{"code":"vault_key_epoch_mismatch","family_id":"family-1"}}"#)
+        }
+        let result = try await repo.syncHealth(session())
+        XCTAssertEqual(result.heldForKeys, 1)
+        XCTAssertEqual(result.sleepImported, 1, "the rest of the sync goes on")
+        XCTAssertEqual(tokens.lastSync(), "2026-09-01T00:00:00Z")
+    }
+
     /// In a background run no write carries keys, so the custom series wait there too.
     func testABackgroundSyncHoldsCustomSeriesAndSendsTheRest() async throws {
         health.samples = [HcSample(metricType: "other", value: 1800, unit: "kcal",

@@ -57,20 +57,25 @@ struct SnapshotProvider: TimelineProvider {
 /// Twin: Kotlin `NOT_SYNCED_TODAY` (android/…/widget/DossierMDWidget.kt).
 let NOT_SYNCED_TODAY = "Not synced today."
 
-/// One gate for every family. The accessory families are the lock screen's and the watch's, and
-/// hide while the app lock is shut; the home screen keeps its last values. `privacySensitive` stays
+/// One gate for every family. On the lock screen, StandBy and the watch everything hides while the
+/// app lock is shut (`widgetOnLockScreen`); the home screen keeps its last values. `privacySensitive` stays
 /// on both, so iOS still redacts them on a locked phone when the owner has chosen that.
 private struct WidgetPrivacyGate<Content: View>: View {
     @Environment(\.widgetFamily) private var family
+    @Environment(\.showsWidgetContainerBackground) private var showsBackground
+    @Environment(\.widgetRenderingMode) private var renderingMode
     let snapshot: WidgetSnapshot
     let now: Date
     @ViewBuilder var content: () -> Content
 
     private var onLockScreen: Bool {
+        let accessory: Bool
         switch family {
-        case .accessoryCircular, .accessoryRectangular, .accessoryInline: return true
-        default: return false
+        case .accessoryCircular, .accessoryRectangular, .accessoryInline: accessory = true
+        default: accessory = false
         }
+        return widgetOnLockScreen(accessory: accessory, showsBackground: showsBackground,
+                                  accented: renderingMode == .accented)
     }
 
     var body: some View {
@@ -265,6 +270,10 @@ struct VitalsView: View {
         // shown at all — a wrong number on a wrist is worse than an empty slot. Twin: Kotlin
         // `buildWearPayload`'s latestReading rule.
         let current = latestReadingFresh(snapshot, nowMs: widgetEpochMs(now), zone: .current)
+        // On the home screen the head figure is then drawn muted beside when it was taken. Twin:
+        // Kotlin `VitalsBody`.
+        let note = staleReadingNote(snapshot, nowMs: widgetEpochMs(now), zone: .current)
+        let headInk = note == nil ? Color.brandForeground : Color.brandMutedFg
         switch family {
         case .accessoryInline:
             return AnyView(Text("\(first.label.capitalized) \(current ? first.value : "—")"))
@@ -288,10 +297,12 @@ struct VitalsView: View {
                     Caption(text: first.label)
                     Spacer(minLength: 0)
                     HStack(alignment: .lastTextBaseline, spacing: 4) {
-                        Figure(text: first.value, size: 30)
+                        Figure(text: first.value, size: 30, color: headInk)
                         Text(first.unit).font(.system(size: 13)).foregroundStyle(Color.brandMutedFg)
                     }
-                    if !first.delta.isEmpty {
+                    if let note {
+                        Text(note).font(.system(size: 11, weight: .bold)).foregroundStyle(Color.brandMutedFg)
+                    } else if !first.delta.isEmpty {
                         Text("\(first.delta)  \(first.status.lowercased())")
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(toneColor(key: first.deltaTone))
@@ -304,13 +315,13 @@ struct VitalsView: View {
             return AnyView(
                 VStack(alignment: .leading, spacing: 0) {
                     Caption(text: "Vitals · trend")
-                    ForEach(Array(snapshot.vitals.prefix(4).enumerated()), id: \.offset) { _, v in
+                    ForEach(Array(snapshot.vitals.prefix(4).enumerated()), id: \.offset) { i, v in
                         Divider().overlay(Color.brandBorder)
                         HStack(spacing: 10) {
                             VStack(alignment: .leading, spacing: 1) {
                                 Caption(text: v.label)
                                 HStack(alignment: .lastTextBaseline, spacing: 3) {
-                                    Figure(text: v.value, size: 20)
+                                    Figure(text: v.value, size: 20, color: i == 0 ? headInk : .brandForeground)
                                     Text(v.unit).font(.system(size: 10)).foregroundStyle(Color.brandMutedFg)
                                 }
                             }
@@ -320,7 +331,8 @@ struct VitalsView: View {
                                 Text(v.delta.isEmpty ? "—" : v.delta)
                                     .font(.system(size: 12, weight: .bold))
                                     .foregroundStyle(toneColor(key: v.deltaTone))
-                                Text(v.status).font(.system(size: 9)).foregroundStyle(Color.brandMutedFg)
+                                Text(i == 0 ? note ?? v.status : v.status)
+                                    .font(.system(size: 9)).foregroundStyle(Color.brandMutedFg)
                             }
                             .frame(width: 56, alignment: .trailing)
                         }
@@ -335,13 +347,14 @@ struct VitalsView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Caption(text: "Vitals")
                     HStack(alignment: .top, spacing: 10) {
-                        ForEach(Array(snapshot.vitals.prefix(4).enumerated()), id: \.offset) { _, v in
+                        ForEach(Array(snapshot.vitals.prefix(4).enumerated()), id: \.offset) { i, v in
+                            let stale = i == 0 ? note : nil
                             VStack(alignment: .leading, spacing: 2) {
                                 Caption(text: v.label)
-                                Figure(text: v.value, size: 19)
-                                Text(v.delta.isEmpty ? "—" : v.delta)
+                                Figure(text: v.value, size: 19, color: i == 0 ? headInk : .brandForeground)
+                                Text(stale ?? (v.delta.isEmpty ? "—" : v.delta))
                                     .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(toneColor(key: v.deltaTone))
+                                    .foregroundStyle(stale == nil ? toneColor(key: v.deltaTone) : Color.brandMutedFg)
                                 Sparkline(vital: v, height: 24)
                             }
                         }

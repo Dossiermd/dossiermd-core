@@ -50,7 +50,8 @@ background wall/continuous-clock deadlines, both recorded background readings, a
 Either clock expiring or moving backwards, an incomplete record, or an unreadable/changed boot locks
 that policy. Armed extensions require a record: foreground unlock publishes a separate timeout lease,
 so a crash/jetsam expires disclosure without a background callback. **A shut app lock hides the
-accessory families only** (`mode(at:onLockScreen:)`): Home Screen widgets keep their last values,
+lock screen only**: the accessory families, StandBy and the iPad Lock Screen (`widgetOnLockScreen`,
+`mode(at:onLockScreen:)`): Home Screen widgets keep their last values,
 and their buttons open the app instead of logging (`isLockShut`). With no
 published policy nothing is shown anywhere. Instant's foreground lease is already due: its lock
 counts as shut while the app is in use. All widget families schedule an entry at the

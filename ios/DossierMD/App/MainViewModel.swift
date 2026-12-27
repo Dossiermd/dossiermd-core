@@ -2983,7 +2983,7 @@ final class MainViewModel: ObservableObject {
                 if Task.isCancelled { return }
                 if healthSyncHasFigure(r) {
                     syncMessage = "Synced \(healthSyncFigure(r)) from Apple Health."
-                } else if r.incremental || r.sleepFound {
+                } else if healthSyncFoundData(r) {
                     syncMessage = "Up to date — no new readings since your last sync."
                 } else {
                     syncMessage = "Apple Health has no data yet for the selected types. " +
@@ -3132,4 +3132,11 @@ func healthSyncFigure(_ result: HealthSyncResult) -> String {
 func healthSyncHasFigure(_ result: HealthSyncResult) -> Bool {
     result.count > 0 || result.sleepImported > 0 || result.sleepFailed > 0 || result.skippedCloud > 0 ||
         result.heldForKeys > 0
+}
+
+/// Whether a sync with no figure still found data, so the message is "Up to date" and not that no app
+/// has written any. A first sync tried again finds everything already saved. Twin: Android
+/// `healthSyncFoundData`.
+func healthSyncFoundData(_ result: HealthSyncResult) -> Bool {
+    result.incremental || result.sleepFound || result.skippedStored > 0
 }
