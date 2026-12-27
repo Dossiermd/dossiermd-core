@@ -49,22 +49,14 @@ import UIKit
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 2000))
         window.rootViewController = host
         window.makeKeyAndVisible()
-        host.view.layoutIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         defer { window.isHidden = true }
+        // The scroll bar has a label of its own.
         var found: [String] = []
-        var visited = Set<ObjectIdentifier>()
-        func collect(_ object: NSObject) {
-            guard visited.insert(ObjectIdentifier(object)).inserted else { return }
-            if let label = object.accessibilityLabel { found.append(label) }
-            if let view = object as? UIView { view.subviews.forEach(collect) }
-            let count = object.accessibilityElementCount()
-            guard count > 0, count != NSNotFound else { return }
-            for index in 0..<count {
-                if let element = object.accessibilityElement(at: index) as? NSObject { collect(element) }
-            }
+        AccessibilityTree.settle {
+            host.view.layoutIfNeeded()
+            found = AccessibilityTree.labels(host.view).filter { !$0.contains("scroll bar") }
+            return !found.isEmpty
         }
-        collect(host.view)
         return found
     }
 
