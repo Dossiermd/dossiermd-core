@@ -1368,7 +1368,7 @@ async def find_supply_alerts(
             continue
         alert = Notification(
             family_id=family_id,
-            kind=f"supply_{status}",
+            kind="supply_out" if status == "out" else "supply_low",
             member_id=member_of[sid],
             source_record_id=sid,
             due_on=day_of[sid],
