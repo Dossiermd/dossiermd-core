@@ -271,7 +271,8 @@ async def test_schedule_policy_serializes_with_creator_change(
     uid = uuid.UUID((await pg_client.get("/me", headers=_auth(token))).json()["id"])
     created = await _schedule(pg_client, token, fid, mid)
     sid = uuid.UUID(created["id"])
-    now = datetime.datetime.now(datetime.UTC)
+    # The database keeps other tests' due schedules; an old date finds only this one.
+    now = datetime.datetime(2000, 1, 1, tzinfo=datetime.UTC)
     async with db.SessionLocal() as session:
         (await session.get(ReportSchedule, sid)).next_run_at = now - datetime.timedelta(days=1)
         await session.commit()
