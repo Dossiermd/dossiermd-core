@@ -14,6 +14,7 @@ import XCTest
     private var h: SettingsShellHarness!
 
     override func setUp() async throws {
+        executionTimeAllowance = 600 // several waits of up to `pinWait`
         h = try await SettingsShellHarness.open(usageCase: "family", hidden: [])
         h.vm.enablePinLock(VMFixture.pin, duress)
         try await waitUntil(timeout: pinWait) { self.h.vm.pinLockEnabled }
@@ -436,7 +437,7 @@ import XCTest
     func testAScreenReadThatMeetsTheLockWaitsForTheUnlock() async throws {
         try await openSearch()
         lock()
-        let read = Task { await boundedRead { [repo = self.h.fixture.repository] in try await repo.api.me().id } }
+        let read = Task { await boundedRead(pinWait) { [repo = self.h.fixture.repository] in try await repo.api.me().id } }
         try await Task.sleep(nanoseconds: 300_000_000)
         try await enter(VMFixture.pin)
         guard case .loaded(let id) = await read.value else { return XCTFail("the read came back with the lock's refusal") }

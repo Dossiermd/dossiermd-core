@@ -26,6 +26,7 @@ final class OfflineRecoveryTests: XCTestCase {
     }
 
     override func setUp() async throws {
+        executionTimeAllowance = 600 // several waits of up to `pinWait`
         await MainActor.run {
             RecoveryURLProtocol.reset()
             OfflineState.shared.now = { Date() }
@@ -437,7 +438,7 @@ final class OfflineRecoveryTests: XCTestCase {
         fixture.armPinLock(VMFixture.pin, refresh: VMFixture.sealedRefresh)
         OfflineState.shared.markOffline(1234)
         vm = MainViewModel(repo: repository, startBackgroundWork: false)
-        vm.deadlines.session = 30 // not about the deadline, and a busy machine can pass 4 s
+        vm.deadlines.session = pinWait // not about the deadline, and a busy machine can pass 4 s
         try await waitUntil { self.vm.locked }
         vm.unlockWithPin(VMFixture.pin)
         try await waitUntil(timeout: pinWait) { !self.vm.unlocking }

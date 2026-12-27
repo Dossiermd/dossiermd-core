@@ -110,7 +110,7 @@ final class PinRefreshResealTests: XCTestCase {
         let release = DispatchSemaphore(value: 0)
         let store = TokenStore(pinResealer: { pin, current, plaintext in
             entered.signal()
-            guard release.wait(timeout: .now() + 10) == .success else { throw CredentialStorageError() }
+            guard release.wait(timeout: .now() + pinWait) == .success else { throw CredentialStorageError() }
             guard PinLock.open(pin, current) != nil else { return nil }
             return PinLock.seal(pin, Data(plaintext.utf8))
         })

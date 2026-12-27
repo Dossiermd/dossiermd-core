@@ -10,6 +10,7 @@ final class PendingLeaveRecoveryTests: XCTestCase {
     private let movedMe = #"{"id":"user-1","email":"test@example.com","display_name":"Live account","units":[{"id":"family-2","name":"Personal","is_personal":true,"role":"owner"}]}"#
 
     override func setUp() async throws {
+        executionTimeAllowance = 600 // several waits of up to `pinWait`
         await MainActor.run {
             RecoveryURLProtocol.reset()
             RecoveryURLProtocol.configure(status: 503)
@@ -200,7 +201,7 @@ final class PendingLeaveRecoveryTests: XCTestCase {
         RecoveryURLProtocol.route("/auth/refresh", .init(status: 503))
         vm.unlockWithPin(VMFixture.pin)
         try await waitUntil(timeout: pinWait) { !self.vm.unlocking && !self.vm.locked }
-        try await waitUntil(timeout: 30) { self.vm.leaveSessionRefreshFailed && !self.vm.leaveSessionRefreshing }
+        try await waitUntil(timeout: pinWait) { self.vm.leaveSessionRefreshFailed && !self.vm.leaveSessionRefreshing }
         XCTAssertNil(fixture.tokens.accessToken())
         XCTAssertNotNil(fixture.tokens.refreshToken())
         XCTAssertEqual(vm.acceptedLeave?.result, receipt)

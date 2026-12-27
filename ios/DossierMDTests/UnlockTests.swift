@@ -19,6 +19,7 @@ final class UnlockTests: XCTestCase {
     private var defaultClearShade: (() -> Void)?
 
     override func setUp() async throws {
+        executionTimeAllowance = 600 // several waits of up to `pinWait`
         await MainActor.run {
             RecoveryURLProtocol.reset()
             OfflineState.shared.markOnline()
@@ -265,7 +266,7 @@ final class UnlockTests: XCTestCase {
         vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
         // A busy test machine can take longer than 4 s over one PIN unlock. Tests about the
         // deadline set their own.
-        vm.deadlines.session = 30
+        vm.deadlines.session = pinWait
         try await waitUntil { self.vm.locked }
         return queue
     }
@@ -895,13 +896,13 @@ final class UnlockTests: XCTestCase {
     /// and 30 days later every unlock is refused and signs the user out.
     @MainActor func testUnlockReSealsTheRefreshedToken() async throws {
         _ = try await lockedWithAQueuedEntry()
-        vm.deadlines.session = 30 // not about the deadline, and a busy machine can pass 4 s
+        vm.deadlines.session = pinWait // not about the deadline, and a busy machine can pass 4 s
         let duress = try XCTUnwrap(fixture.tokens.pinDuressBlob())
         try await unlock()
         guard case .LoggedIn(let live) = vm.auth else { return XCTFail("unlock failed: \(vm.auth)") }
         XCTAssertEqual(live.me.display_name, "Live account")
         XCTAssertEqual(fixture.tokens.refreshToken(), RecoveryURLProtocol.mintedRefresh)
-        try await waitUntil(timeout: 30) {
+        try await waitUntil(timeout: pinWait) {
             self.fixture.tokens.pinSealedRefresh().flatMap { PinLock.open(VMFixture.pin, $0) }
                 .flatMap { try? CredentialRecord.decodeUnlocked(String(decoding: $0, as: UTF8.self), apiBase: Network.baseURL.absoluteString).refresh_token } == RecoveryURLProtocol.mintedRefresh
         }
@@ -922,7 +923,7 @@ final class UnlockTests: XCTestCase {
         try await unlock()
         XCTAssertEqual(fixture.tokens.refreshToken(), VMFixture.sealedRefresh, "the unlock's own mint answered in time")
         guard case .LoggedIn = vm.auth else { return XCTFail("a slow unlock signed out: \(vm.auth)") }
-        try await waitUntil(timeout: 30) {
+        try await waitUntil(timeout: pinWait) {
             self.fixture.tokens.pinSealedRefresh().flatMap { PinLock.open(VMFixture.pin, $0) }
                 .flatMap { try? CredentialRecord.decodeUnlocked(String(decoding: $0, as: UTF8.self), apiBase: Network.baseURL.absoluteString).refresh_token } == RecoveryURLProtocol.mintedRefresh
         }
@@ -1158,7 +1159,7 @@ final class UnlockTests: XCTestCase {
 
         try await changePassword()
 
-        try await waitUntil(timeout: 30) {
+        try await waitUntil(timeout: pinWait) {
             self.fixture.tokens.pinSealedRefresh().flatMap { PinLock.open(VMFixture.pin, $0) }
                 .flatMap { try? CredentialRecord.decodeUnlocked(String(decoding: $0, as: UTF8.self), apiBase: Network.baseURL.absoluteString).refresh_token } == Self.postChange
         }

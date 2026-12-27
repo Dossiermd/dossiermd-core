@@ -13,6 +13,7 @@ final class ReportScheduleSessionTests: XCTestCase {
 
     @MainActor
     override func setUp() async throws {
+        executionTimeAllowance = 600 // several waits of up to `pinWait`
         await MainActor.run {
             RecoveryURLProtocol.reset()
             OfflineState.shared.markOnline()

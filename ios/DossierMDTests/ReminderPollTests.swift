@@ -26,6 +26,7 @@ final class ReminderPollTests: XCTestCase {
     private var delivery: ReminderPollDelivery!
 
     override func setUp() async throws {
+        executionTimeAllowance = 600 // several waits of up to `pinWait`
         hostRepository = Reminders.repository
         hostAuthRequested = Reminders.authRequested
         Reminders.repository = nil
@@ -808,8 +809,8 @@ final class ReminderPollTests: XCTestCase {
         XCTAssertNil(f.publication.capture(), "refresh-only sessions cannot poll")
         ReminderLifecycleURLProtocol.reply("/auth/refresh", body: #"{"access_token":"access-2","refresh_token":"new.refresh.token","token_type":"bearer"}"#)
         // A refresh joins one already on the wire, which may still get the 503.
-        var refreshed = await f.repo.refreshAccess(deadline: 30)
-        if refreshed == .offline { refreshed = await f.repo.refreshAccess(deadline: 30) }
+        var refreshed = await f.repo.refreshAccess(deadline: pinWait)
+        if refreshed == .offline { refreshed = await f.repo.refreshAccess(deadline: pinWait) }
         XCTAssertEqual(refreshed, .ok)
         await assertFreshProductionPoll(f)
     }
