@@ -118,6 +118,34 @@ it("body composition gives a known child the Growth note, never an adult BMI cat
   expect(screen.queryByRole("note")).toBeNull();
 });
 
+it("body composition gives a known child's shape figures no adult category", () => {
+  // 60 cm waist and hip at 120 cm: on adult bands "Increased risk", "High risk" and "Very lean".
+  const rows = (["height", "waist", "hip"] as const).map((metric_type) => {
+    const value = metric_type === "height" ? 120 : 60;
+    return reading({ metric_type, value, unit: "cm", canonical_value: value, canonical_unit: "cm" });
+  });
+  const note = "Adult waist and body-shape categories don't apply under 18.";
+  const category = /^(Healthy|Increased risk|Abdominal obesity|High risk|Very lean|Elevated)$/;
+  const view = mount(<BodyComposition measurements={rows} member={member} growthHref="/growth/m1" />);
+  expect(screen.getByText("Waist-to-height").nextElementSibling?.textContent).toBe("0.5");
+  expect(screen.queryByText(category)).toBeNull();
+  expect(screen.getAllByText(note)).toHaveLength(1);
+  expect(screen.queryByRole("link")).toBeNull();
+  // A stale adult birth date, or a death with no date, leaves them a child.
+  for (const child of [
+    { ...member, birth_date: "1990-01-01", birth_year: 2020 },
+    { ...member, birth_date: null, birth_year: 2020, is_deceased: true, deceased_on: null },
+  ]) {
+    view.rerender(<BodyComposition measurements={rows} member={child} />);
+    expect(screen.queryByText(category)).toBeNull();
+    expect(screen.getAllByText(note)).toHaveLength(1);
+  }
+  view.unmount();
+  mount(<BodyComposition measurements={rows} member={{ ...member, birth_date: "1986-01-01", birth_year: 1986 }} />);
+  expect(screen.getAllByText(category)).toHaveLength(3);
+  expect(screen.queryByText(note)).toBeNull();
+});
+
 it("body composition stays hidden without a computable pair or excluded body readings", () => {
   const bp = reading({ metric_type: "blood_pressure", value: 128, value2: 82,
     unit: "mmHg", canonical_value: 128, canonical_value2: 82, canonical_unit: "mmHg" });
@@ -157,6 +185,11 @@ it("body_growth_and_weight_goal_use_canonical_inputs: growth does not plot exclu
   expect(await screen.findByText(/1 excluded from calculations/)).toBeTruthy();
   expect(screen.queryByText("99999.0 kg")).toBeNull();
   expect(screen.getByText(/Weight-for-age readings unavailable/)).toBeTruthy();
+  cleanup();
+  vi.mocked(api.listMeasurements).mockResolvedValue([]);
+  mount(<GrowthPage />);
+  expect(await screen.findByText("No BMI-for-age readings in range yet.")).toBeTruthy();
+  expect(screen.getByText("No weight-for-age readings in range yet.")).toBeTruthy();
 });
 
 it("wearable_totals_and_hr_zones_use_checked_subseries", async () => {

@@ -334,7 +334,7 @@ describe("RelationshipsCard over failed reads", () => {
     await screen.findByRole("alert");
     expect(trash().disabled).toBe(true);
     expect(screen.queryByText("Unknown")).toBeNull();
-    expect(screen.queryByText(/Add another person to this unit/)).toBeNull();
+    expect(screen.queryByText(/Add another person to this family/)).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: /Try again/ }));
     await waitFor(() => expect(trash().disabled).toBe(false));
     expect(screen.getAllByText("Sam").length).toBeGreaterThan(0);

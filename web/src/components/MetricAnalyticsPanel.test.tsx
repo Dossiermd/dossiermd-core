@@ -144,7 +144,7 @@ describe("MetricAnalyticsPanel blood pressure", () => {
     // A verdict can still come from the child's own range.
     panel({ ...adult, bp_below_stage1: null, verdicts: [{ ...stage, code: "high_range" }] } as SeriesSummary,
       { metric: "blood_pressure", unit: "mmHg" });
-    expect(screen.getByText("132/78")).toBeTruthy();
+    expect(screen.getByText("132/78 mmHg")).toBeTruthy();
     expect(screen.queryByText("Category")).toBeNull();
     expect(screen.queryByText("Below 130/80")).toBeNull();
   });
@@ -188,7 +188,7 @@ describe("MetricAnalyticsPanel BMI category", () => {
   };
 
   it("shows the Growth note, not an adult category, for a known child", () => {
-    panel(bmi(16), { ageYears: 4 });
+    panel(bmi(16), { adultBmiBands: false });
     expect(screen.queryByText("Underweight")).toBeNull();
     expect(screen.queryByText("Category")).toBeNull();
     expect(screen.getByRole("note").textContent).toBe(BMI_CHILD_NOTE);
@@ -200,7 +200,7 @@ describe("MetricAnalyticsPanel BMI category", () => {
     render(
       <MemoryRouter>
         <MetricAnalyticsPanel summaryState={stateOf(s)} displayUnit={null} metric="bmi" unit="kg/m²"
-          cumulative={false} ageYears={17} growthHref="/growth/m1" />
+          cumulative={false} adultBmiBands={false} growthHref="/growth/m1" />
       </MemoryRouter>,
     );
     const link = screen.getByRole("link", { name: BMI_CHILD_NOTE });
@@ -208,7 +208,7 @@ describe("MetricAnalyticsPanel BMI category", () => {
   });
 
   it("keeps the adult category for an adult or an unknown age", () => {
-    panel(bmi(16), { ageYears: 18 });
+    panel(bmi(16), { adultBmiBands: true });
     expect(screen.getByText("Underweight")).toBeTruthy();
     cleanup();
     panel(bmi(16));

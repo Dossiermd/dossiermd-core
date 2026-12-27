@@ -34,11 +34,11 @@ export function MedChangeCard({ familyId, memberId }: { familyId: string; member
   return (
     <SectionCard label="Titration tracker">
       <div className="space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-sm text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="min-w-0 flex-1 text-sm text-muted-foreground">
             Record a dose change to see how your sleep, mood, energy and heart rate followed.
           </p>
-          <Button variant="outline" size="sm" onClick={() => setLogOpen(true)}>
+          <Button variant="outline" size="sm" className="shrink-0" onClick={() => setLogOpen(true)}>
             <TrendingUp /> Log a change
           </Button>
         </div>

@@ -401,7 +401,7 @@ struct EpisodesScreen: View {
                             .frame(height: CGFloat(m.1) / CGFloat(maxCount) * 64 + 2)
                             .frame(maxWidth: .infinity)
                             .accessibilityHidden(true)
-                        MutedText(String(m.0.suffix(2)))
+                        MutedText(fmtMonthName(Int(m.0.suffix(2)) ?? 1))
                     }
                     .frame(maxWidth: .infinity)
                 }

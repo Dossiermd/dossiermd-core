@@ -98,6 +98,7 @@ struct PersonHealthSections: View {
     var bloodType: String? = nil
     var birthYear: Int? = nil
     var birthDate: String? = nil
+    var minor: Bool? = false
     var isDeceased: Bool = false
     var deceasedOn: String? = nil
     // The outer screen's relationship-reload counter — adding/removing a relationship changes
@@ -810,7 +811,7 @@ struct PersonHealthSections: View {
                     familyId: fid
                 )
             }
-            BodyCompositionCard(readings: list, sex: sex, ageYears: memberAgeYears(birthDate, birthYear, isDeceased, deceasedOn), onOpenGrowth: onOpenGrowth)
+            BodyCompositionCard(readings: list, sex: sex, minor: minor, onOpenGrowth: onOpenGrowth)
         }
     }
 
@@ -841,6 +842,7 @@ struct PersonHealthSections: View {
                     repo: repo,
                     familyId: fid,
                     memberId: memberId,
+                    minor: minor != false,
                     onChanged: { measRefresh += 1 },
                     onDeleteReading: { m in deleteReading = m },
                     me: explanationSession?.me,
@@ -1494,6 +1496,8 @@ private struct MeasurementsBody: View {
     let repo: DossierMDRepository
     let familyId: String
     let memberId: String
+    /// `mayBeMinor`: the range editor never opens on the built-in adult band.
+    let minor: Bool
     let onChanged: () -> Void
     let onDeleteReading: (MeasurementOut) -> Void
     /// The signed-in account: the chart, range and axis read in its display unit.
@@ -1513,7 +1517,8 @@ private struct MeasurementsBody: View {
     @State private var policy: ScopedSummaryState? = nil
 
     private var policyScope: SummaryScope? { visibleSpanScope(originals, displayZone()) }
-    private var policyKey: String { summaryScopeKey(familyId, policyScope) }
+    /// With `minor`: a corrected birth date changes what the server suggests.
+    private var policyKey: String { "\(summaryScopeKey(familyId, policyScope))|\(minor)" }
     private var deliveredPolicy: SummaryState {
         guard let policy, policy.key == policyKey else { return .unavailable(SUMMARY_UNAVAILABLE) }
         return policy.state
@@ -1693,6 +1698,7 @@ private struct MeasurementsBody: View {
                 override: override,
                 suggestion: policySuggestion,
                 summaryDelivered: policyDelivered,
+                minor: minor,
                 onDismiss: { editRangeOpen = false },
                 onSaved: {
                     editRangeOpen = false

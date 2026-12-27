@@ -1719,7 +1719,7 @@ final class TwinLogicTests: XCTestCase {
     private var bpSplit: [MeasurementOut] { bpSeries([(118, 95), (85, 70), (130, 55), (110, 55), (110, 70)]) }
 
     private func bpInsightTiles(_ s: [MeasurementOut], minor: Bool = false) -> [(String, String)] {
-        metricInsightTiles("blood_pressure", s, analyzeSeries(s, false)!, "mmHg", 90, 120, false, nil, minor)
+        metricInsightTiles("blood_pressure", s, analyzeSeries(s, false)!, "mmHg", 90, 120, false, minor)
     }
 
     func testDiastolicSeriesIsTheSecondValueAsItsOwnSeries() {
@@ -1777,8 +1777,8 @@ final class TwinLogicTests: XCTestCase {
 
     func testBpKeyFigureTilesReadLikeTheWebKeyFigures() {
         let tiles = bpKeyFigureTiles(bpV1, "mmHg")
-        XCTAssertEqual(["Latest", "Average", "Range"], tiles.map { $0.0 })
-        XCTAssertEqual(["120/80 mmHg", "124/81 mmHg", "118/72–132/88 mmHg"], tiles.map { $0.1 })
+        XCTAssertEqual(["Latest", "Range"], tiles.map { $0.0 })
+        XCTAssertEqual(["120/80 mmHg", "118/72–132/88 mmHg"], tiles.map { $0.1 })
         XCTAssertEqual("125/— mmHg", bpKeyFigureTiles(bpV4, "mmHg").first?.1)
         XCTAssertEqual("120/80", bpKeyFigureTiles(bpV1, nil).first?.1)
         XCTAssertTrue(bpKeyFigureTiles(bpV5, "mmHg").isEmpty)
@@ -1929,24 +1929,25 @@ final class TwinLogicTests: XCTestCase {
         XCTAssertTrue(isKnownMinor("2016-01-01", 2016, true, nil, today))
         // The people list hasn't loaded or failed to load.
         XCTAssertTrue(mayBeMinor(nil))
+        XCTAssertNil(minorIfRead(nil))
     }
 
     func testBpInsightTilesRoundTheAverageAndLabelTheStage1Share() {
         // A mean of 119.5 is 120 — "Elevated" — not a truncated 119 "Normal".
         let tiles = bpInsightTiles(bpSeries([(119, 79), (120, 79), (119, 79), (120, 79), (119.5, 79)]))
         XCTAssertEqual(["Average BP", "Category", "Below 130/80"], tiles.map { $0.0 })
-        XCTAssertEqual(["120/79", "Elevated", "100%"], tiles.map { $0.1 })
+        XCTAssertEqual(["120/79 mmHg", "Elevated", "100%"], tiles.map { $0.1 })
         // The stages are adults' cut-points: a known child gets the average alone.
         let five = bpSeries([(119, 79), (120, 79), (119, 79), (120, 79), (119.5, 79)])
         XCTAssertEqual(["Average BP"], bpInsightTiles(five, minor: true).map { $0.0 })
-        XCTAssertEqual(["120/79"], bpInsightTiles(five, minor: true).map { $0.1 })
+        XCTAssertEqual(["120/79 mmHg"], bpInsightTiles(five, minor: true).map { $0.1 })
         // Fewer than five of each component: no mean category (bpMeanSufficient).
         let two = bpInsightTiles(bpSeries([(119, 79), (120, 79)]))
         XCTAssertEqual(["Average BP", "Below 130/80"], two.map { $0.0 })
         // No diastolic at all: an average, no invented "/0", no share of nothing and no category.
         let sysOnly = bpInsightTiles(bpV5)
         XCTAssertEqual(["Average BP"], sysOnly.map { $0.0 })
-        XCTAssertEqual(["122/—"], sysOnly.map { $0.1 })
+        XCTAssertEqual(["122/— mmHg"], sysOnly.map { $0.1 })
     }
 
     func testEveryMobileInsightPercentageRoundsHalfUp() {
@@ -1983,14 +1984,10 @@ final class TwinLogicTests: XCTestCase {
     func testBmiCategoryIsAdultOnly() {
         XCTAssertEqual(18, ADULT_BMI_MIN_AGE)
         XCTAssertEqual("Adult BMI bands don't apply under 18 — see Growth for centiles", BMI_CHILD_NOTE)
-        XCTAssertNil(bmiCategory(16.0, 4))
-        XCTAssertEqual("Underweight", bmiCategory(16.0, 40))
+        XCTAssertNil(bmiCategory(16.0, true))
         XCTAssertEqual("Underweight", bmiCategory(16.0))
-        XCTAssertEqual("Underweight", bmiCategory(16.0, nil))
-        XCTAssertNil(bmiCategory(16.0, 17))
-        XCTAssertEqual("Underweight", bmiCategory(16.0, 18))
-        XCTAssertNil(bmiCategory(31.0, 0))
-        XCTAssertEqual("Obese", bmiCategory(31.0, 18))
+        XCTAssertNil(bmiCategory(31.0, true))
+        XCTAssertEqual("Obese", bmiCategory(31.0, false))
         // The analytics panel's tiles: a known child keeps "Latest BMI" but gets no "Category".
         let bmi = [15.8, 16.0].enumerated().map { i, v in
             MeasurementOut(
@@ -1998,12 +1995,23 @@ final class TwinLogicTests: XCTestCase {
                 measured_at: localIso(2026, 1, 5 + i, 0), value: v
             )
         }
-        func tiles(_ age: Int?) -> [String] {
-            metricInsightTiles("bmi", bmi, analyzeSeries(bmi, false)!, nil, nil, nil, false, age).map { "\($0.0)=\($0.1)" }
+        func tiles(_ minor: Bool) -> [String] {
+            metricInsightTiles("bmi", bmi, analyzeSeries(bmi, false)!, nil, nil, nil, false, minor).map { "\($0.0)=\($0.1)" }
         }
-        XCTAssertEqual(["Latest BMI=16"], tiles(4))
-        XCTAssertEqual(["Latest BMI=16", "Category=Underweight"], tiles(40))
-        XCTAssertEqual(["Latest BMI=16", "Category=Underweight"], tiles(nil))
+        XCTAssertEqual(["Latest BMI=16"], tiles(true))
+        XCTAssertEqual(["Latest BMI=16", "Category=Underweight"], tiles(false))
+    }
+
+    // The body-shape cut-points are adults' too. Same vectors as web analytics.test.ts /
+    // Android TwinLogicTest `body_shape_categories_are_adult_only`.
+    func testBodyShapeCategoriesAreAdultOnly() {
+        XCTAssertEqual("Adult waist and body-shape categories don't apply under 18.", SHAPE_CHILD_NOTE)
+        XCTAssertNil(whtrCategory(0.55, true))
+        XCTAssertNil(whrCategory(0.95, "female", true))
+        XCTAssertNil(briCategory(3.0, true))
+        XCTAssertEqual("Increased risk", whtrCategory(0.55))
+        XCTAssertEqual("High risk", whrCategory(0.95, "female"))
+        XCTAssertEqual("Very lean", briCategory(3.0))
     }
 
     // A deceased child is measured at death, like web `ageInYears` (lib/age.ts), so the BMI gate
@@ -2012,7 +2020,7 @@ final class TwinLogicTests: XCTestCase {
     func testMemberAgeStopsAtDeathForTheBmiGate() {
         let child = memberAgeYears("1995-06-01", nil, true, "2000-05-01")
         XCTAssertEqual(4, child)
-        XCTAssertNil(bmiCategory(16.0, child))
+        XCTAssertTrue(isKnownMinor("1995-06-01", nil, true, "2000-05-01"))
         XCTAssertEqual(82, memberAgeYears(nil, 1938, true, "2020-05-01"))
         XCTAssertEqual(81, memberAgeYears("1938-06-10", nil, true, "2020-05-01"))
         XCTAssertNil(memberAgeYears(nil, 1938, true, nil))

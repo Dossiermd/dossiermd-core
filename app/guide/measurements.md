@@ -182,7 +182,7 @@ band a chart shades is the **person's own range** (user-owned ranges, 2026-11-05
 the person set or accepted — a stored bound IS the acceptance (audited `metric_range_set`), so there is no
 extra column. `resolve_measurement_policy` returns `resolved_range` with PERSONAL components only (label
 `Personal target`, else `No reference`: no verdict, shaded band, range share or hub `in_range`), and a
-separate `suggested_range` (condition-based, else the general adult reference) that is NEVER judged
+separate `suggested_range` (condition-based, else the general adult reference, which nobody known to be under 18 gets: `minor`) that is NEVER judged
 against: it only pre-fills the editor / the **Choose a range** offer and is nulled for reports, non-app
 hub modes and the archive (a condition-based suggestion would disclose a condition). A within/normal
 verdict needs BOTH edges personal (one edge reports only high/low; a paired BP verdict needs both pairs).
@@ -243,12 +243,13 @@ other **preset** gets a bespoke insight block (blood_pressure → paired avg + A
 "Below 130/80", the stage-1 share of readings with BOTH values, both adults' cut-points: someone known
 to be under 18 (at death for the deceased) gets the average alone. The server summary withholds them
 (`is_known_minor`: `bp_below_stage1` null, no stage verdict, only the person's own range judges;
-twin `isKnownMinor` in the viewer and both phone apps), so web, shared reports and the AI connector
+twin `isKnownMinor` in `web/src/lib/analytics.ts` (web and viewer) and both phone apps), so web, shared reports and the AI connector
 follow it, and the phones pass `minor` to `metricInsightTiles`;
 heart_rate → resting/peak/% in 60–100; weight → net change + lowest; bmi → category (adult cut-points, so only for an adult or an unknown age —
 a known child under 18 — aged at death for the deceased — gets `BMI_CHILD_NOTE` pointing to Growth instead, here and on the body-composition
-tile; `bmiCategory(bmi, ageYears)` twin in `web/src/lib/analytics.ts` ↔ Android `ui/Analytics.kt` ↔ iOS
-`UI/Analytics.swift`); temperature →
+tile; `bmiCategory(bmi, minor)` twin in `web/src/lib/analytics.ts` ↔ Android `ui/Analytics.kt` ↔ iOS
+`UI/Analytics.swift`. The tile card's `whtrCategory`/`whrCategory`/`briCategory` take the same `minor`
+(`isKnownMinor`; phones `minorIfRead`, null while the row is unread: no category and no note) and return none for a known child, with one `SHAPE_CHILD_NOTE` under the figures); temperature →
 feverish-reading count; oxygen_saturation → lowest + #below-95; respiratory_rate → % in 12–20); **custom**
 metrics (and presets without a block) get generic stats + reference-range adherence. **Panel layout is
 progressive-disclosure (all three clients, kept in lockstep; tiered by how many readings the window holds —
@@ -266,8 +267,8 @@ population-percentile block collapse under **"Distribution & patterns"** (web `D
 `components/MetricAnalyticsPanel.tsx` ↔ Android `ui/Analytics.kt` ↔ iOS `UI/Analytics.swift` (`analyzeSeries`,
 `seriesValues`, `histogram`/`histogramBins`, `rangeDistribution`, `bpCategory`, `bmiCategory`,
 `analyticsTier`/`analyticsTierCount`/`sparseStatsHint`) wired in `MeasurementsScreen`. **Blood
-pressure is a pair:** paired key figures (Latest "120/80 mmHg" from one reading;
-on web the Average/Range and the insight's Average BP + Category come from the server summary when
+pressure is a pair:** paired key figures (Latest "120/80 mmHg" from one reading, and Range;
+the average shows once, as the "Average BP" insight; on web the Range, Average BP and Category come from the server summary when
 there is one), a range bar judged on both bands with a caption, six titled systolic/diastolic
 distribution and pattern charts (web reads the diastolic ones from `summary.value2`), " (systolic)" on the "More
 statistics" labels; web hides the paired shares when the payload is decimated. Panel props gain

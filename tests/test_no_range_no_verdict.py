@@ -192,3 +192,12 @@ def test_the_same_series_is_judged_once_the_person_accepts_a_range(metric):
     if metric != M.blood_pressure:
         assert (s.counts.below, s.counts.within, s.counts.above) == (2, 3, 2)
     assert s.suggested_range is None  # nothing left to suggest
+
+
+@pytest.mark.parametrize("metric", sorted(_GENERAL, key=lambda m: m.value))
+def test_no_general_adult_reference_is_suggested_for_a_child(metric):
+    policy = resolve_measurement_policy(
+        metric, canonical_unit(metric), None, PolicyContext(), custom_metric=None, minor=True
+    )
+    assert policy.suggested_range is None
+    assert policy.resolved_range.label == "No reference"

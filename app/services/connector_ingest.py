@@ -492,13 +492,13 @@ async def _ledger_key(
     from app.services import oauth_health
 
     bundle = await oauth_health._load_bundle(session, integration, principal)
-    raw_key_b64 = bundle.get("_dedup_hmac_key")
+    raw_key_b64 = bundle.get(oauth_health.DEDUP_KEY)
     if raw_key_b64:
         return b64u_decode(str(raw_key_b64))
     import os
 
     dedup_key = os.urandom(32)
-    bundle = {**bundle, "_dedup_hmac_key": b64u_encode(dedup_key)}
+    bundle = {**bundle, oauth_health.DEDUP_KEY: b64u_encode(dedup_key)}
     await oauth_health.store_bundle(session, integration, bundle, principal)
     return dedup_key
 

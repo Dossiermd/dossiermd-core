@@ -153,11 +153,11 @@ export function MetricAnalyticsPanel({
   // known age + sex.
   sex?: PctSex | null;
   ageYears?: number | null;
-  // False when a report says the person is under 18. Its profile may be off, or hold only the birth
-  // year, from which a 17-year-old can read as 18.
+  // False for someone known to be under 18 (`isKnownMinor`, or a report's own word). `ageYears` can't
+  // say: a birth date may be stale, or hold only the year, from which a 17-year-old can read as 18.
   adultBmiBands?: boolean;
   // The person's Growth page, when reachable: a known child's BMI links there instead of
-  // showing an adult category. (The adult-band gate itself needs only `ageYears`.)
+  // showing an adult category.
   growthHref?: string | null;
   // In a report/print context the collapsed disclosures are pinned open.
   forPrint?: boolean;
@@ -242,16 +242,16 @@ export function MetricAnalyticsPanel({
         {excluded > 0 && <p>{excluded} excluded from calculations — Unit needs review.</p>}
 
         <Insights metric={metric} s={s} unit={unit} low={low} high={high} sparse={sparse}
-          ageYears={ageYears} adultBmiBands={adultBmiBands} growthHref={growthHref} />
+          adultBmiBands={adultBmiBands} growthHref={growthHref} />
 
         {bp ? (
           <>
-            <div className="grid grid-cols-3 gap-3">
+            {/* The average leads the insights above ("Average BP"), so it isn't repeated here. */}
+            <div className="grid grid-cols-2 gap-3">
               <Stat
                 label="Latest"
                 value={latest ? `${num(latest.value)}/${latest.value2 != null ? num(latest.value2) : "—"}${u}` : "—"}
               />
-              <Stat label="Average" value={`${s.mean != null ? Math.round(s.mean) : "—"}/${v2?.mean != null ? Math.round(v2.mean) : "—"}${u}`} />
               <Stat
                 label="Range"
                 value={`${num(s.min)}/${num(v2?.min)}–${num(s.max)}/${num(v2?.max)}${u}`}
@@ -584,7 +584,6 @@ function Insights({
   low,
   high,
   sparse,
-  ageYears,
   adultBmiBands,
   growthHref,
 }: {
@@ -594,7 +593,6 @@ function Insights({
   low: number | null;
   high: number | null;
   sparse: boolean;
-  ageYears?: number | null;
   adultBmiBands: boolean;
   growthHref?: string | null;
 }) {
@@ -614,7 +612,7 @@ function Insights({
     const below = !sparse ? s.bp_below_stage1?.percentage ?? null : null;
     return (
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <Stat label="Average BP" value={`${sys}/${dia ?? "—"}`} />
+        <Stat label="Average BP" value={`${sys}/${dia ?? "—"}${u}`} />
         {meanReady && cat && <Stat label="Category" value={cat.label} tone={cat.tone} />}
         {below != null && (
           <Stat
@@ -661,7 +659,7 @@ function Insights({
 
   if (metric === "bmi" && latest != null) {
     // Adult cut-points only: a known child gets the Growth note in place of a category.
-    const cat = adultBmiBands ? bmiCategory(latest, ageYears) : null;
+    const cat = bmiCategory(latest, !adultBmiBands);
     return (
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         <Stat label="Latest BMI" value={num(latest)} tone={cat?.tone} />

@@ -454,6 +454,7 @@ fun PersonScreen(
                     birthDate = m?.birth_date,
                     isDeceased = m?.is_deceased == true,
                     deceasedOn = m?.deceased_on,
+                    minor = minorIfRead(m),
                     relRefresh = relRefresh,
                     domain = domain,
                     onDocumentReadFailure = onDocumentReadFailure,
@@ -939,6 +940,7 @@ private fun PersonHealthSections(
     birthDate: String? = null,
     isDeceased: Boolean = false,
     deceasedOn: String? = null,
+    minor: Boolean? = false,
     // The outer screen's relationship-reload counter — adding/removing a relationship changes
     // this person's hereditary-risk (which blood relatives are counted), so fold it into that fetch.
     relRefresh: Int = 0,
@@ -1316,7 +1318,7 @@ private fun PersonHealthSections(
                 days = measurementDays,
             )
         }
-        BodyCompositionCard(it, sex, memberAgeYears(birthDate, birthYear, isDeceased, deceasedOn), onOpenGrowth)
+        BodyCompositionCard(it, sex, minor, onOpenGrowth)
     }
 
     ExpandSection("Measurements", defaultOpen = true) {
@@ -1344,6 +1346,7 @@ private fun PersonHealthSections(
                     onDeleteReading = { m -> deleteReading = m },
                     me = me,
                     days = measurementDays,
+                    minor = minor != false,
                     session = session,
                     onOpenDocument = onOpenDocument,
                 )
@@ -2088,6 +2091,8 @@ internal fun MeasurementsBody(
     me: com.dossiermd.data.Me?,
     // The lines of a dense history ([PersonReadings.days]); null when [list] holds every reading.
     days: List<com.dossiermd.data.MeasurementDailyOut>? = null,
+    // [mayBeMinor]: the range editor never opens on the built-in adult band.
+    minor: Boolean,
     session: Session,
     onOpenDocument: (String) -> Unit = {},
 ) {
@@ -2143,7 +2148,8 @@ internal fun MeasurementsBody(
     // projected into the shown unit — never a local override/default resolution.
     val zone = displayZone()
     val policyScope = remember(originals, zone.id) { visibleSpanScope(originals, zone) }
-    val policy = rememberSummaryState(repo, familyId, policyScope)
+    // Read again when [minor] changes: a corrected birth date changes what the server suggests.
+    val policy = rememberSummaryState(repo, familyId, policyScope, refresh = minor)
     val resolved = effectiveRange((policy as? SummaryState.Ready)?.summary?.resolved_range, activeMetric, unit)
     val suggestedRange = (policy as? SummaryState.Ready)?.summary?.suggested_range
     val eff = drawableBand(resolved)
@@ -2220,6 +2226,7 @@ internal fun MeasurementsBody(
             override = override,
             suggested = suggestedRange,
             summaryDelivered = policy is SummaryState.Ready,
+            minor = minor,
             onDismiss = { editRangeOpen = false },
             onSaved = { editRangeOpen = false; onChanged() },
         )

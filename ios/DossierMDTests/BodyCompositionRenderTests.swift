@@ -20,8 +20,8 @@ import UIKit
         return try JSONDecoder().decode(MeasurementOut.self, from: JSONSerialization.data(withJSONObject: row))
     }
 
-    private func labels(_ rows: [MeasurementOut], ageYears: Int? = nil) -> [String] {
-        let host = UIHostingController(rootView: BodyCompositionCard(readings: rows, sex: "female", ageYears: ageYears))
+    private func labels(_ rows: [MeasurementOut], minor: Bool? = false) -> [String] {
+        let host = UIHostingController(rootView: BodyCompositionCard(readings: rows, sex: "female", minor: minor))
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 1000))
         window.rootViewController = host
         window.makeKeyAndVisible()
@@ -77,11 +77,31 @@ import UIKit
     // A known child's BMI (30 kg / 120 cm = 20.8) gets the Growth note, never an adult band.
     func testAKnownChildGetsTheGrowthNoteInsteadOfAnAdultCategory() throws {
         let rows = try [reading("weight", 30), reading("height", 120)]
-        let child = labels(rows, ageYears: 4).joined(separator: " ")
+        let child = labels(rows, minor: true).joined(separator: " ")
         XCTAssertTrue(child.contains(BMI_CHILD_NOTE))
         XCTAssertFalse(child.contains("Healthy"))
-        let adult = labels(rows, ageYears: 18).joined(separator: " ")
+        let adult = labels(rows, minor: false).joined(separator: " ")
         XCTAssertTrue(adult.contains("Healthy weight"))
         XCTAssertFalse(adult.contains(BMI_CHILD_NOTE))
+    }
+
+    // 60 cm waist and hip at 120 cm: on adult bands "Increased risk", "High risk" and "Very lean".
+    func testAKnownChildsShapeFiguresHaveNoAdultCategoryAndOneNote() throws {
+        let rows = try [reading("height", 120), reading("waist", 60), reading("hip", 60)]
+        let child = labels(rows, minor: true).joined(separator: "\n")
+        XCTAssertTrue(child.contains("Waist-to-height"))
+        XCTAssertEqual(2, child.components(separatedBy: SHAPE_CHILD_NOTE).count)
+        for word in ["Healthy", "Increased risk", "Abdominal obesity", "High risk", "Very lean", "Elevated"] {
+            XCTAssertFalse(child.contains(word), word)
+        }
+        // While the person's row is unread nothing is judged, and nobody is told they are under 18.
+        let unread = labels(try rows + [reading("weight", 30)], minor: nil).joined(separator: "\n")
+        XCTAssertTrue(unread.contains("Waist-to-height"))
+        for word in ["Healthy", "Increased risk", "High risk", "Very lean", SHAPE_CHILD_NOTE, BMI_CHILD_NOTE] {
+            XCTAssertFalse(unread.contains(word), word)
+        }
+        let unknown = labels(rows).joined(separator: "\n")
+        XCTAssertTrue(unknown.contains("Increased risk"))
+        XCTAssertFalse(unknown.contains(SHAPE_CHILD_NOTE))
     }
 }

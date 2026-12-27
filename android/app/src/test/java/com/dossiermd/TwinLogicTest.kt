@@ -273,6 +273,10 @@ import com.dossiermd.ui.diastolicSeries
 import com.dossiermd.ui.metricInsightTiles
 import com.dossiermd.ui.ADULT_BMI_MIN_AGE
 import com.dossiermd.ui.BMI_CHILD_NOTE
+import com.dossiermd.ui.SHAPE_CHILD_NOTE
+import com.dossiermd.ui.briCategory
+import com.dossiermd.ui.whrCategory
+import com.dossiermd.ui.whtrCategory
 import com.dossiermd.ui.bmiCategory
 import com.dossiermd.ui.partOfDayAverages
 import com.dossiermd.ui.rangeDistribution
@@ -1282,14 +1286,10 @@ class TwinLogicTest {
     fun bmi_category_is_adult_only() {
         assertEquals(18, ADULT_BMI_MIN_AGE)
         assertEquals("Adult BMI bands don't apply under 18 — see Growth for centiles", BMI_CHILD_NOTE)
-        assertNull(bmiCategory(16.0, 4))
-        assertEquals("Underweight", bmiCategory(16.0, 40))
+        assertNull(bmiCategory(16.0, true))
         assertEquals("Underweight", bmiCategory(16.0))
-        assertEquals("Underweight", bmiCategory(16.0, null))
-        assertNull(bmiCategory(16.0, 17))
-        assertEquals("Underweight", bmiCategory(16.0, 18))
-        assertNull(bmiCategory(31.0, 0))
-        assertEquals("Obese", bmiCategory(31.0, 18))
+        assertNull(bmiCategory(31.0, true))
+        assertEquals("Obese", bmiCategory(31.0, false))
         // The analytics panel's tiles: a known child keeps "Latest BMI" but gets no "Category".
         val bmi = listOf(15.8, 16.0).mapIndexed { i, x ->
             MeasurementOut(
@@ -1299,11 +1299,23 @@ class TwinLogicTest {
                 value = x,
             )
         }
-        fun tiles(age: Int?) =
-            metricInsightTiles("bmi", bmi, analyzeSeries(bmi, false)!!, null, null, null, false, age).toMap()
-        assertEquals(mapOf("Latest BMI" to "16"), tiles(4))
-        assertEquals("Underweight", tiles(40)["Category"])
-        assertEquals("Underweight", tiles(null)["Category"])
+        fun tiles(minor: Boolean) =
+            metricInsightTiles("bmi", bmi, analyzeSeries(bmi, false)!!, null, null, null, false, minor).toMap()
+        assertEquals(mapOf("Latest BMI" to "16"), tiles(true))
+        assertEquals("Underweight", tiles(false)["Category"])
+    }
+
+    // The body-shape cut-points are adults' too. Same vectors as web analytics.test.ts /
+    // iOS TwinLogicTests `testBodyShapeCategoriesAreAdultOnly`.
+    @Test
+    fun body_shape_categories_are_adult_only() {
+        assertEquals("Adult waist and body-shape categories don't apply under 18.", SHAPE_CHILD_NOTE)
+        assertNull(whtrCategory(0.55, true))
+        assertNull(whrCategory(0.95, "female", true))
+        assertNull(briCategory(3.0, true))
+        assertEquals("Increased risk", whtrCategory(0.55))
+        assertEquals("High risk", whrCategory(0.95, "female"))
+        assertEquals("Very lean", briCategory(3.0))
     }
 
     // A deceased child is measured at death, like web `ageInYears` (lib/age.ts), so the BMI gate
@@ -1313,7 +1325,7 @@ class TwinLogicTest {
     fun member_age_stops_at_death_for_the_bmi_gate() {
         val child = com.dossiermd.ui.memberAgeYears("1995-06-01", null, true, "2000-05-01")
         assertEquals(4, child)
-        assertNull(bmiCategory(16.0, child))
+        assertTrue(com.dossiermd.ui.isKnownMinor("1995-06-01", null, true, "2000-05-01"))
         assertEquals(82, com.dossiermd.ui.memberAgeYears(null, 1938, true, "2020-05-01"))
         assertEquals(81, com.dossiermd.ui.memberAgeYears("1938-06-10", null, true, "2020-05-01"))
         assertNull(com.dossiermd.ui.memberAgeYears(null, 1938, true, null))
@@ -5279,7 +5291,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     @Test
     fun bpKeyFigureTiles_read_like_the_web_key_figures() {
         assertEquals(
-            listOf("Latest" to "120/80 mmHg", "Average" to "124/81 mmHg", "Range" to "118/72–132/88 mmHg"),
+            listOf("Latest" to "120/80 mmHg", "Range" to "118/72–132/88 mmHg"),
             bpKeyFigureTiles(bpV1, "mmHg"),
         )
         assertEquals("Latest" to "125/— mmHg", bpKeyFigureTiles(bpV4, "mmHg").first())
@@ -5468,6 +5480,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertTrue(minor("2016-01-01", 2016, true, null))
         // The people list hasn't loaded or failed to load.
         assertTrue(com.dossiermd.ui.mayBeMinor(null))
+        assertNull(com.dossiermd.ui.minorIfRead(null))
     }
 
     @Test
@@ -5476,23 +5489,23 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         val tiles = metricInsightTiles("blood_pressure", five, analyzeSeries(five, false)!!, "mmHg", 90.0, 120.0, false)
         // A mean of 119.5 is 120 — "Elevated" — not a truncated 119 "Normal".
         assertEquals(
-            listOf("Average BP" to "120/79", "Category" to "Elevated", "Below 130/80" to "100%"),
+            listOf("Average BP" to "120/79 mmHg", "Category" to "Elevated", "Below 130/80" to "100%"),
             tiles,
         )
         // Fewer than five of each component: no mean category (bpMeanSufficient).
         val two = bpSeries(119.0 to 79.0, 120.0 to 79.0)
         // The stages are adults' cut-points: a known child gets the average alone.
         assertEquals(
-            listOf("Average BP" to "120/79"),
-            metricInsightTiles("blood_pressure", five, analyzeSeries(five, false)!!, "mmHg", 90.0, 120.0, false, 6, true),
+            listOf("Average BP" to "120/79 mmHg"),
+            metricInsightTiles("blood_pressure", five, analyzeSeries(five, false)!!, "mmHg", 90.0, 120.0, false, true),
         )
         assertEquals(
-            listOf("Average BP" to "120/79", "Below 130/80" to "100%"),
+            listOf("Average BP" to "120/79 mmHg", "Below 130/80" to "100%"),
             metricInsightTiles("blood_pressure", two, analyzeSeries(two, false)!!, "mmHg", 90.0, 120.0, false),
         )
         val sysOnly = metricInsightTiles("blood_pressure", bpV5, analyzeSeries(bpV5, false)!!, "mmHg", 90.0, 120.0, false)
         // No diastolic at all: an average, no invented "/0", no share of nothing and no category.
-        assertEquals(listOf("Average BP" to "122/—"), sysOnly)
+        assertEquals(listOf("Average BP" to "122/— mmHg"), sysOnly)
     }
 
     @Test

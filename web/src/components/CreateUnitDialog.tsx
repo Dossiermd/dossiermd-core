@@ -59,7 +59,7 @@ export function CreateUnitDialog({ trigger }: { trigger?: ReactNode }) {
     } catch (err) {
       const message = reauth.message(err) ?? quotaRefusalOf(err);
       if (message) setError(message);
-      else toast.error(err instanceof ApiError ? err.message : "Could not create the unit.");
+      else toast.error(err instanceof ApiError ? err.message : "Could not create the family.");
     } finally {
       setBusy(false);
     }
@@ -86,7 +86,7 @@ export function CreateUnitDialog({ trigger }: { trigger?: ReactNode }) {
           <>
             <DialogHeader>
               <DialogTitle>Unit created</DialogTitle>
-              <DialogDescription>Save this unit’s recovery code before you continue.</DialogDescription>
+              <DialogDescription>Save this family’s recovery code before you continue.</DialogDescription>
             </DialogHeader>
             <RecoveryReveal
               code={recovery.code}
