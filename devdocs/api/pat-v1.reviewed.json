@@ -27,8 +27,8 @@
     },
     {
       "method": "post", "path": "/measurements", "scope": "measurements:write", "group": "measurements",
-      "operation_sha256": "cc2a39462418298c6ab440e16f55bf1051a6622534d470bac8235ffb884729e4",
-      "notes": ["Supports Idempotency-Key (24 h cache); a concurrent duplicate gets 409.", "canonical_* fields are computed by the server and are output-only; sending one returns 422 server_derived_field. Refusals never echo the submitted values.", "source \"assistant\" is reserved for the AI assistant connector; sending it returns 422.", "document_id links the reading to the document it was read from. Another person's document returns 404; one that is missing or private is not linked, and the reading is still saved."],
+      "operation_sha256": "9a770fb321ff6b35664aa9ce8a15946fd6500b519079ffe468225e7792860f01",
+      "notes": ["Supports Idempotency-Key (24 h cache); a concurrent duplicate gets 409.", "canonical_* fields are computed by the server and are output-only; sending one returns 422 server_derived_field. Refusals never echo the submitted values.", "source \"assistant\" is reserved for the AI assistant connector; sending it returns 422.", "document_id links the reading to the document it was read from. Another person's document returns 404; one that is missing or private is not linked, and the reading is still saved.", "total_day is for the apps' batch uploads. Here it is checked against measured_at and otherwise ignored."],
       "curl": "curl -X POST -H \"Authorization: Bearer dmk_...\" -H \"content-type: application/json\" -H \"Idempotency-Key: fictional-scale-reading\" -d '{\"member_id\":\"<id>\",\"metric_type\":\"weight\",\"unit\":\"kg\",\"value\":72.5}' https://dossiermd.example.com/api/v1/measurements"
     },
     {

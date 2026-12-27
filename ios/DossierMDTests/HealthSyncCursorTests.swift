@@ -301,19 +301,23 @@ final class HealthSyncCursorTests: XCTestCase {
         XCTAssertNotEqual(tokens.lastSync(), started)
     }
 
-    /// One stamp per day, local noon, and none before noon: a second stamp leaves a second row that
-    /// the day's total adds up. Twin: Android `HealthSyncCursorTest`.
-    func testADaysTotalIsStampedAtLocalNoonOnceNoonHasPassed() throws {
+    /// A day's total goes up all day: stamped at the sync until local noon, then at noon, and named
+    /// by its day, which is what keeps it to one row. Twin: Android `HealthSyncCursorTest`.
+    func testADaysTotalIsStampedAtLocalNoonOrAtAnEarlierSync() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/Kyiv"))
         func at(_ iso: String) throws -> Date { try XCTUnwrap(ISO8601DateFormatter().date(from: iso)) }
         let day = try at("2026-06-03T21:00:00Z"), noon = try at("2026-06-04T09:00:00Z")
-        XCTAssertNil(dayTotalStamp(day, until: noon.addingTimeInterval(-1), calendar: calendar))
+        XCTAssertEqual(dayTotalStamp(day, until: noon.addingTimeInterval(-1), calendar: calendar), noon.addingTimeInterval(-1))
         XCTAssertEqual(dayTotalStamp(day, until: noon, calendar: calendar), noon)
         XCTAssertEqual(dayTotalStamp(day, until: noon.addingTimeInterval(8 * 3_600), calendar: calendar), noon)
         // The day the clocks change still counts to 12:00 on the wall.
         XCTAssertEqual(dayTotalStamp(try at("2026-03-28T22:00:00Z"), until: noon, calendar: calendar),
                        try at("2026-03-29T09:00:00Z"))
+        let drafts = DossierMDRepository.buildHealthDrafts(
+            samples: [HcSample(metricType: "steps", value: 800, unit: "steps", measuredAt: noon, totalDay: "2026-06-04"), Self.reading],
+            memberId: "mem-1", overwrite: true)
+        XCTAssertEqual(drafts.map(\.total_day), ["2026-06-04", nil])
     }
 
     /// The family's keys changed and this phone still holds the old ones: held, like having none.

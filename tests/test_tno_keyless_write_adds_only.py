@@ -11,6 +11,8 @@ stored is skipped (its row untouched, a changed value waits for a keyed sync), a
 
 from __future__ import annotations
 
+import datetime
+
 import pytest
 
 from app.security.envelope import ENVELOPE_V2_1, ENVELOPE_V3, envelope_version
@@ -247,3 +249,22 @@ async def test_a_fuller_day_total_replaces_the_partial_one_once_the_keys_are_the
     after = await _rows(fid)
     assert len(after) == 1
     assert after[0].id != partial[0].id
+
+
+@pytest.mark.asyncio
+async def test_a_keyless_day_total_is_stored_once_whatever_time_it_was_sent(client):
+    """The total's time moves until noon; its day does not. A sync without keys leaves the stored
+    one as it is and never adds a second."""
+    uid, fid, mid, _tv, _dk_std, _dkp, _vkp, _vpkp = await _seed_tno_family(
+        email="keyless-day-total@example.com"
+    )
+    auth = {"Authorization": f"Bearer {await issue_access(uid)}", **MARKER}
+    batch = f"/families/{fid}/measurements/batch"
+    noon = datetime.datetime.fromisoformat(AT)
+    morning = (noon - datetime.timedelta(hours=4)).isoformat()
+    day = {"total_day": noon.date().isoformat()}
+    for row in (_steps(mid, 800.0) | day | {"measured_at": morning}, _steps(mid, 9000.0) | day):
+        r = await client.post(batch, headers=auth, json={"measurements": [row]})
+        assert r.status_code == 201, r.text
+    [stored] = await _rows(fid)
+    assert stored.measured_at.isoformat()[:19] == morning[:19]

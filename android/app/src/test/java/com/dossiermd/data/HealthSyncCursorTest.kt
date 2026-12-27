@@ -709,19 +709,22 @@ class HealthSyncCursorTest {
         )
     }
 
-    /** Today's total has one stamp, noon. Before noon it is not sent: stamped at the sync instead,
-     *  each morning sync left one more row for the day, and the day's total added them up. */
-    @Test fun todaysTotalWaitsForNoonAndKeepsOneStamp() = runBlocking {
-        assertEquals(listOf(1, 2, 3).map { localTime(it, 12) }, stepTotals(8, 4, 8).map { it.first })
+    /** Today's total goes up all day. The stamp moves until noon, and the day it names does not, so
+     *  the server keeps one row where each morning sync used to leave one more. */
+    @Test fun todaysTotalGoesUpFromMidnightUnderItsOwnDay() = runBlocking {
+        assertEquals(localTime(4, 8) to 800.0, stepTotals(8, 4, 8).last())
         assertEquals(localTime(4, 12) to 1300.0, stepTotals(13, 4, 13).last())
         assertEquals(localTime(4, 12) to 2000.0, stepTotals(20, 4, 20).last())
+        val samples = mutableListOf<com.dossiermd.health.HcSample>()
+        repo.health.readSamples(localTime(3, 9), localTime(4, 9), grantedPermissions) { samples += it }
+        assertEquals(listOf(3, 4).map { LocalDate.of(2026, 6, it) }, samples.filter { it.metricType == "steps" }.map { it.totalDay })
     }
 
-    @Test fun aDaysTotalIsStampedAtLocalNoonOnceNoonHasPassed() {
+    @Test fun aDaysTotalIsStampedAtLocalNoonOrAtAnEarlierSync() {
         val kyiv = ZoneId.of("Europe/Kyiv")
         val day = LocalDate.of(2026, 6, 4)
         val noon = Instant.parse("2026-06-04T09:00:00Z")
-        assertNull(dayTotalStamp(day, kyiv, noon.minusSeconds(1)))
+        assertEquals(noon.minusSeconds(1), dayTotalStamp(day, kyiv, noon.minusSeconds(1)))
         assertEquals(noon, dayTotalStamp(day, kyiv, noon))
         // The day the clocks change (01:00 UTC) still counts to 12:00 on the wall.
         assertEquals(Instant.parse("2026-03-29T09:00:00Z"), dayTotalStamp(LocalDate.of(2026, 3, 29), kyiv, noon))
@@ -745,6 +748,7 @@ class HealthSyncCursorTest {
         val steps = batches.zip(batchMarkers).filter { (batch, _) -> batch.measurements.any { it.metric_type == "steps" } }
         assertTrue(steps.all { (batch, marker) -> marker.isEmpty() && batch.measurements.all { it.overwrite } })
         assertTrue(filedMeasurements.count { it.metric_type == "steps" } >= 3)
+        assertTrue(filedMeasurements.filter { it.metric_type == "steps" }.all { it.total_day != null })
         assertTrue(repo.tokens.lastSync() != cursor)
     }
 

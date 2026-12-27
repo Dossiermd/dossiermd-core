@@ -168,6 +168,9 @@ struct HcSample {
     var originApp: String? = nil
     /// Keep CGM identity through mapping; friendly source labels are not origin identifiers.
     var isCgm: Bool = false
+    /// The local day (yyyy-MM-dd) a running total counts, sent as `total_day`: the server replaces
+    /// that day's earlier total with this one, whatever time either was stamped with.
+    var totalDay: String? = nil
 }
 
 /// `Measurement.source_app` is `String(120)` server-side, and an over-long value is far worse than
@@ -3370,7 +3373,8 @@ final class DossierMDRepository: @unchecked Sendable {
                 // provenance. Nil for aggregated daily totals (no single origin).
                 source_app: sample.originApp.map { String($0.prefix(SOURCE_APP_MAX)) },
                 custom_metric: sample.customMetric,
-                overwrite: overwrite || sample.metricType == "blood_glucose"
+                overwrite: overwrite || sample.metricType == "blood_glucose",
+                total_day: sample.totalDay
             )
         }
         var seen: Set<MeasurementCreate> = []

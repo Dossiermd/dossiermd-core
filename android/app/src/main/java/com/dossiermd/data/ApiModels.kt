@@ -1005,6 +1005,8 @@ data class MeasurementCreate(
     // Replace a same-(member,metric,time) reading instead of duplicating (re-import).
     val overwrite: Boolean = false,
     val notes: String? = null,
+    // The local day a running total counts (batch uploads): `overwrite` replaces that day's total.
+    val total_day: String? = null,
 )
 
 // TWIN: iOS Data/ApiModelsMeasurements.swift. A replay never supplies reading values.

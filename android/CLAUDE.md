@@ -680,8 +680,8 @@ Code: `security/VaultCustody.kt`, `security/TnoCrypto.kt`, the sign-in block of
   holds no keys right now (a worker on an app-locked phone), and the rows are held
   (`HealthSyncResult.heldForKeys`) and keep the cursor. `syncScreenTime` has no cursor and the
   phone's history is short, so when the keyed write is refused it sends finished days keyless and leaves today's out.
-- **A phone's total for a day** covers the whole local day and is stamped once, at local noon
-  (`dayTotalStamp`, twin iOS), so a fuller one replaces it. Before noon today's is not sent.
+- **A phone's total for a day** covers the whole local day and names it (`total_day`), so a fuller
+  one replaces it. It is stamped at local noon, before noon at the sync's time (`dayTotalStamp`, twin iOS).
 - **A wrong password is found on the device.** The server answers every OPAQUE start alike; the
   check of its answer fails here (`finishOpaqueSignIn` → `InvalidSignInException`) and the form
   shows `INVALID_SIGNIN`, the copy DossierMD's own 401 gets, never the check's wording.

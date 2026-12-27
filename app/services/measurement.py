@@ -30,7 +30,7 @@ from sqlalchemy import Select, and_, case, delete, func, literal, or_, select, t
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased, undefer
+from sqlalchemy.orm import InstrumentedAttribute, aliased, undefer
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.audit.log import AuditDetails, record_audit
@@ -791,6 +791,7 @@ class MeasurementDraft:
     # A caller-chosen row id (the connector pull's deterministic id, so its keyed and keyless
     # paths address the same row); a random one otherwise.
     row_id: uuid.UUID | None = None
+    total_day: datetime.date | None = None
 
 
 async def create_measurements_bulk(
@@ -869,6 +870,7 @@ async def create_measurements_bulk(
                 source=d.source,
                 source_id=d.source_id,
                 source_app=d.source_app,
+                total_day=d.total_day,
                 origin_id=d.origin_id,
                 written_by_user_id=_writer_user_id(principal, d.origin_id),
                 value_ciphertext=b"",
@@ -1339,6 +1341,15 @@ def _one_spelling(rows: list[Measurement], sent: str, resolved: str) -> list[Mea
     return [m for m in variants if stored_custom_name(m) == name]
 
 
+def _same_time_or_total(
+    measured_at: datetime.datetime, total_day: datetime.date | None
+) -> ColumnElement[bool]:
+    """The stored reading an ``overwrite`` replaces: the one at its instant, or for a day's
+    running total the one of its day, whenever that was sent."""
+    same_time = Measurement.measured_at == measured_at
+    return same_time if total_day is None else or_(same_time, Measurement.total_day == total_day)
+
+
 async def find_overwrite_measurements(
     session: AsyncSession,
     *,
@@ -1352,6 +1363,7 @@ async def find_overwrite_measurements(
     filter_source: bool = False,
     typed_name: str | None = None,
     principal: Principal | None = None,
+    total_day: datetime.date | None = None,
 ) -> list[Measurement]:
     """Locate existing raw ``Measurement`` rows matching an ``overwrite=True`` write,
     resolving blinded ``tno_v3`` and ``h1:v3blind`` ``custom_metric`` rows safely.
@@ -1380,7 +1392,7 @@ async def find_overwrite_measurements(
         Measurement.family_id == family_id,
         Measurement.member_id == member_id,
         Measurement.metric_type == metric_type,
-        Measurement.measured_at == measured_at,
+        _same_time_or_total(measured_at, total_day),
     )
     if filter_source and writer_source is not None:
         stmt = stmt.where(
@@ -1540,7 +1552,8 @@ async def find_keyless_duplicate(
 ) -> uuid.UUID | None:
     """Tier-0 match for a keyless ``overwrite`` draft, which degrades to add-only with dedup.
 
-    Matches what the keyed overwrite would replace — same person, metric, instant, writer source
+    Matches what the keyed overwrite would replace — same person, metric, instant (or day, for a
+    day's running total), writer source
     family and ``source_app`` — on columns readable without keys, and only a reading the calling
     login itself wrote (``written_by_user_id``, stamped by the server from the authenticated
     principal), or the mirrored copy of one. ``source`` and ``source_app`` come from the request
@@ -1564,7 +1577,7 @@ async def find_keyless_duplicate(
         Measurement.member_id == draft.member_id,
         Measurement.metric_type == draft.metric_type,
         Measurement.custom_metric.is_(None),
-        Measurement.measured_at == draft.measured_at,
+        _same_time_or_total(draft.measured_at, draft.total_day),
     )
     # Same login only — the binding a caller cannot forge — then the same writer source family
     # and app. A missing source_app matches a missing one (SQL equality never matches NULL,
@@ -2041,21 +2054,37 @@ def listed_once(*, own_only: bool = False) -> ColumnElement[bool]:
     readers compare ``writer_key``, and counts from plain columns include both.
 
     ``own_only`` leaves out only the copies that the unit's own reading hides."""
-    other = aliased(Measurement)
-    other_original = aliased(Measurement)
-    original = aliased(Measurement)
     writer = (ObservationSource.device, ObservationSource.health_app)
     return or_(
         Measurement.origin_id.is_(None),
         Measurement.source.not_in(writer),
-        ~select(1)
+        and_(
+            ~_listed_elsewhere(Measurement.measured_at, writer, own_only=own_only),
+            # Two phones' totals for one day are the same reading too, whenever each was sent.
+            or_(
+                Measurement.total_day.is_(None),
+                ~_listed_elsewhere(Measurement.total_day, writer, own_only=own_only),
+            ),
+        ),
+    )
+
+
+def _listed_elsewhere(
+    same: InstrumentedAttribute[Any], writer: tuple[ObservationSource, ...], *, own_only: bool
+) -> ColumnElement[bool]:
+    """``listed_once``: a reading this unit lists in place of the copy, equal in column ``same``."""
+    other = aliased(Measurement)
+    other_original = aliased(Measurement)
+    original = aliased(Measurement)
+    return (
+        select(1)
         .select_from(other)
         .outerjoin(other_original, other_original.id == other.origin_id)
         .where(
             other.family_id == Measurement.family_id,
             other.member_id == Measurement.member_id,
             other.metric_type == Measurement.metric_type,
-            other.measured_at == Measurement.measured_at,
+            getattr(other, same.key) == same,
             other.source.in_(writer),
             other.source_app.is_not_distinct_from(Measurement.source_app),
             other.custom_metric.is_not_distinct_from(Measurement.custom_metric),
@@ -2073,7 +2102,7 @@ def listed_once(*, own_only: bool = False) -> ColumnElement[bool]:
             ),
         )
         .correlate(Measurement)
-        .exists(),
+        .exists()
     )
 
 
@@ -2994,9 +3023,13 @@ async def recompute_rollups(
 
 
 async def mirror_rollup_keys(
-    session: AsyncSession, primary_ids: Iterable[uuid.UUID] | Select[uuid.UUID]
+    session: AsyncSession,
+    primary_ids: Iterable[uuid.UUID] | Select[uuid.UUID],
+    *,
+    own: bool = False,
 ) -> dict[uuid.UUID, set[RollupKey]]:
-    """The rollup buckets, by family, that hold the mirrors of these primaries. Capture them
+    """The rollup buckets, by family, that hold the mirrors of these primaries (``own``: the
+    primaries themselves). Capture them
     BEFORE deleting the primaries: the mirrors go with them (``origin_id`` ON DELETE CASCADE).
     Reads columns, because a row object can carry its hydrated series name instead of the
     stored blind index."""
@@ -3007,7 +3040,7 @@ async def mirror_rollup_keys(
             Measurement.metric_type,
             Measurement.custom_metric,
             Measurement.measured_at,
-        ).where(Measurement.origin_id.in_(primary_ids))
+        ).where((Measurement.id if own else Measurement.origin_id).in_(primary_ids))
     )
     keys: dict[uuid.UUID, set[RollupKey]] = {}
     for family_id, member_id, metric_type, custom_metric, at in rows:

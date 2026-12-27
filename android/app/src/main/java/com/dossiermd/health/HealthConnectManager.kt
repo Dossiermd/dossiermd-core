@@ -76,14 +76,17 @@ data class HcSample(
     val originApp: String? = null,
     // Keep CGM identity through mapping; friendly source labels are not origin identifiers.
     val isCgm: Boolean = false,
+    // The local day a running total counts, sent as `total_day`: the server replaces that day's
+    // earlier total with this one, whatever time either was stamped with.
+    val totalDay: LocalDate? = null,
 )
 
-/** When a phone's total for [day] is stored: local noon, the same instant on every sync, so a
- *  fuller total replaces the earlier one and the day keeps one row. Null while noon is still
- *  ahead at [until]: the server refuses a future reading, and any other stamp would leave a second
- *  row that the day's total adds up. Twin: iOS `dayTotalStamp` (Health/HealthKitManager.swift). */
-internal fun dayTotalStamp(day: LocalDate, zone: ZoneId, until: Instant): Instant? =
-    day.atTime(12, 0).atZone(zone).toInstant().takeUnless { it.isAfter(until) }
+/** When a phone's total for [day] is stored: local noon, or the sync's own time [until] while noon
+ *  is still ahead, because the server refuses a future reading. The stamp may move between two
+ *  syncs; [HcSample.totalDay] is what keeps the day to one row.
+ *  Twin: iOS `dayTotalStamp` (Health/HealthKitManager.swift). */
+internal fun dayTotalStamp(day: LocalDate, zone: ZoneId, until: Instant): Instant =
+    minOf(day.atTime(12, 0).atZone(zone).toInstant(), until)
 
 /** Samsung Health's package. Its data reaches us THROUGH Health Connect (Samsung Health is a
  *  Health Connect writer), so the "Samsung Health integration" is that supported bridge —
@@ -709,8 +712,8 @@ class HealthConnectManager(private val context: Context) {
                 ).forEach { bucket ->
                     val v = extract(bucket.result) ?: return@forEach
                     if (v <= 0.0) return@forEach
-                    val at = dayTotalStamp(bucket.startTime.toLocalDate(), zone, until) ?: return@forEach
-                    out += HcSample(name, v, null, unit, at, custom)
+                    val day = bucket.startTime.toLocalDate()
+                    out += HcSample(name, v, null, unit, dayTotalStamp(day, zone, until), custom, totalDay = day)
                 }
             } catch (e: CancellationException) {
                 throw e

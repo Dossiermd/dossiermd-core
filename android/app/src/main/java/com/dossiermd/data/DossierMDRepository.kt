@@ -159,8 +159,8 @@ internal fun needsVaultKeysToReplace(row: MeasurementCreate): Boolean =
     row.overwrite && row.metric_type in setOf("other", "steps", "screen_time")
 
 /** One `screen_time` reading per day, the day stamped at LOCAL midnight: stable across syncs (so
- *  `overwrite` dedups per day) and never in the future (the batch endpoint skips future-stamped
- *  readings). */
+ *  `overwrite` dedups per day, `total_day` after a move to another time zone too) and never in the
+ *  future (the batch endpoint skips future-stamped readings). */
 internal fun screenTimeDrafts(
     days: List<Pair<java.time.LocalDate, Int>>,
     memberId: String,
@@ -174,6 +174,7 @@ internal fun screenTimeDrafts(
         measured_at = DateTimeFormatter.ISO_INSTANT.format(day.atStartOfDay(zone).toInstant()),
         source = "device",
         overwrite = true,
+        total_day = day.toString(),
     )
 }
 
@@ -3389,6 +3390,7 @@ class DossierMDRepository(
                     // The originating app under Health Connect (Fitbit / Samsung Health / …), for
                     // per-reading provenance. Null for aggregated daily totals (no single origin).
                     source_app = it.originApp?.take(120),
+                    total_day = it.totalDay?.toString(),
                     // `incremental` alone was wrong for a RESUMED first sync. The first pull is
                     // the largest (a full year, 50+ chunks of 2,000) and the most likely to be cut
                     // short; the single cursor advance happens after the whole loop, so a 502 at

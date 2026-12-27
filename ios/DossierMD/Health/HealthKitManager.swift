@@ -90,13 +90,12 @@ func isCgmGlucoseOrigin(_ pkg: String) -> Bool {
         pkg == "de.michelinside.glucodatahandler" || pkg == "com.eveningoutpost.dexdrip"
 }
 
-/// When a phone's total for `day` is stored: local noon, the same instant on every sync, so a fuller
-/// total replaces the earlier one and the day keeps one row. Nil while noon is still ahead at
-/// `until`: the server refuses a future reading, and any other stamp would leave a second row that
-/// the day's total adds up. Twin: Android `dayTotalStamp` (health/HealthConnectManager.kt).
-func dayTotalStamp(_ day: Date, until: Date, calendar: Calendar = .current) -> Date? {
-    guard let noon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: day), noon <= until else { return nil }
-    return noon
+/// When a phone's total for `day` is stored: local noon, or the sync's own time `until` while noon is
+/// still ahead, because the server refuses a future reading. The stamp may move between two syncs;
+/// `HcSample.totalDay` is what keeps the day to one row.
+/// Twin: Android `dayTotalStamp` (health/HealthConnectManager.kt).
+func dayTotalStamp(_ day: Date, until: Date, calendar: Calendar = .current) -> Date {
+    min(calendar.date(bySettingHour: 12, minute: 0, second: 0, of: day) ?? until, until)
 }
 
 /// On-device HealthKit access — the [HealthSyncing] implementation the repository drives. Reads the
@@ -240,8 +239,8 @@ final class HealthKitManager: HealthSyncing {
 
     private func emitDaily(_ pairs: [(Date, Double)], name: String, custom: String?, unit: String, until: Date, into out: inout [HcSample]) {
         for (day, v) in pairs where v > 0 {
-            guard let at = dayTotalStamp(day, until: until) else { continue }
-            out.append(HcSample(metricType: name, value: v, unit: unit, measuredAt: at, customMetric: custom))
+            out.append(HcSample(metricType: name, value: v, unit: unit, measuredAt: dayTotalStamp(day, until: until),
+                                customMetric: custom, totalDay: isoDate(day)))
         }
     }
 

@@ -469,13 +469,16 @@ async def _refresh_replaced_mirrors(
     old: dict[uuid.UUID, set[RollupKey]],
     created: list[uuid.UUID],
     current: CurrentUser,
+    *,
+    own: bool = False,
 ) -> None:
     """An overwrite deleted the ``old`` mirrors and wrote new ones, which refreshed their own
     buckets. Refresh the rest: a mirror edited since, or left behind by an edit of its original,
     sat in another day. Its family is locked already, because an overwrite is refused unless the
-    caller may write each mirror (``require_replaceable_mirrors``)."""
+    caller may write each mirror (``require_replaceable_mirrors``). ``own``: the same for the
+    readings themselves, when a day's total moved."""
     if old:
-        new = await mirror_rollup_keys(session, created)
+        new = await mirror_rollup_keys(session, created, own=own)
         await refresh_mirror_rollups(
             session,
             {fid: keys - new.get(fid, set()) for fid, keys in old.items()},
@@ -791,7 +794,15 @@ async def batch_log_measurements(
     # In-batch overwrite guard: corrections replace only the same writer (source family + origin),
     # matching the persisted delete. Equal facts from distinct uncovered writers both remain.
     draft_by_key: dict[
-        tuple[uuid.UUID, MetricType, str | None, int, ObservationSource, str | None], int
+        tuple[
+            uuid.UUID,
+            MetricType,
+            str | None,
+            int | datetime.date,
+            ObservationSource,
+            str | None,
+        ],
+        int,
     ] = {}
     # Typed series names: each member's spellings on file (plus the new ones in this batch), and
     # the names sent before they took one of them, by overwrite and by series and instant.
@@ -877,6 +888,7 @@ async def batch_log_measurements(
             source_id=effective_source_id,
             source_app=item.source_app,
             custom_metric=custom_metric,
+            total_day=item.total_day,
         )
         if item.overwrite:
             raw_overwrites.append(draft)
@@ -886,7 +898,7 @@ async def batch_log_measurements(
             item.member_id,
             item.metric_type,
             draft.custom_metric,
-            _utc_us(measured_at),
+            item.total_day or _utc_us(measured_at),
             measurement_writer_source(draft.source),
             draft.source_app,
         )
@@ -958,6 +970,7 @@ async def batch_log_measurements(
             filter_source=True,
             typed_name=typed_name,
             principal=current.principal,
+            total_day=draft.total_day,
         )
         if typed_name and replacing:
             draft.custom_metric = stored_custom_name(replacing[0])
@@ -979,6 +992,12 @@ async def batch_log_measurements(
     replaced = {m.id: m for rows in matches.values() for m in rows if m.id not in held_ids}
     old_mirrors = await mirror_rollup_keys(session, replaced) if replaced else {}
     replaced_copies = await copied_instants(session, replaced) if replaced else set()
+    # Only a day's total can replace a reading of another instant, so of another UTC day.
+    old_buckets = (
+        await mirror_rollup_keys(session, replaced, own=True)
+        if replaced and any(d.total_day for d in raw_overwrites)
+        else {}
+    )
     async with overwrite_chunk_readings(
         session,
         family_id=family_id,
@@ -1015,6 +1034,7 @@ async def batch_log_measurements(
         replaced=replaced_copies,
     )
     await _refresh_replaced_mirrors(session, old_mirrors, [m.id for m in rows], current)
+    await _refresh_replaced_mirrors(session, old_buckets, [m.id for m in rows], current, own=True)
     if skipped:
         log.warning("batch: imported %d reading(s), skipped %d invalid", len(out), skipped)
     await _bump_source(session, family_id, effective_source_id, len(out))
