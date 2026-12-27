@@ -73,6 +73,7 @@ import {
   accountDisplayUnit,
 } from "@/lib/schedule";
 import { ageInYears } from "@/lib/age";
+import { isKnownMinor } from "@/lib/analytics";
 import type { Measurement, MeasurementAnnotation, Member, MetricType } from "@/lib/types";
 import { effectiveTimeZone, formatDate, formatDateTime, today, zonedHhmm, zonedIso } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
@@ -919,6 +920,7 @@ export function MeasurementsPage() {
                 cumulative={cumulative}
                 sex={member?.sex === "male" || member?.sex === "female" ? member.sex : null}
                 ageYears={memberAge(member)}
+                adultBmiBands={!member || !isKnownMinor(member, today())}
                 growthHref={growthHref}
               />
               {/* Only beside figures: an unavailable summary has no categories to qualify. */}

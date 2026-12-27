@@ -15,13 +15,11 @@ private struct GlucoseBand {
     let pct: Double
 }
 
-/// The unit every threshold, tile and band in this file is expressed in. Rows are converted into
-/// it on the way in (see `normaliseGlucoseRows`) so the literals below stay literals — do NOT
-/// read `MeasurementOut.value` here without going through that conversion. Mirrors the backend
-/// canonical unit for `blood_glucose`. Twin of Android/web `GLUCOSE_DISPLAY_UNIT`.
+/// The canonical glucose unit: what a card reads in when the account names no other. Twin of
+/// Android/web `GLUCOSE_DISPLAY_UNIT`.
 let GLUCOSE_DISPLAY_UNIT = "mmol/L"
 
-/// Convert glucose rows into `GLUCOSE_DISPLAY_UNIT` so the mmol/L literals here are safe.
+/// Convert glucose rows into `unit`, the account's, so its own cut-points (`glucoseEdges`) apply.
 ///
 /// `blood_glucose` is selectable in mmol/L or mg/dL and mg/dL is the DEFAULT for an imperial
 /// account, while the server canonicalises only the unit's SPELLING and stores the value exactly
@@ -31,9 +29,20 @@ let GLUCOSE_DISPLAY_UNIT = "mmol/L"
 /// Per-row conversion is exact because each row carries its own unit, so a window mixing units
 /// is summarised correctly rather than refused. A nil unit means the backend canonical, which is
 /// already mmol/L. Unsupported rows are excluded rather than relabelled.
+///
+/// A reading entered exactly on a cut-point can come back beside it (70 mg/dL as 69.99999999999999),
+/// so an exact canonical match is given the cut-point itself. TWIN: Python `_points_in_unit`.
 /// Twin of Android `normaliseGlucoseRows`.
-func normaliseGlucoseRows(_ rows: [MeasurementOut]) -> [MeasurementOut] {
-    rows.compactMap { measurementForDisplay($0,GLUCOSE_DISPLAY_UNIT) }
+func normaliseGlucoseRows(_ rows: [MeasurementOut], _ unit: String = GLUCOSE_DISPLAY_UNIT) -> [MeasurementOut] {
+    var edges: [Double: Double] = [:]
+    for edge in glucoseEdges(unit) {
+        if let canonical = metricValueOrNull("blood_glucose", edge, unit, GLUCOSE_DISPLAY_UNIT) { edges[canonical] = edge }
+    }
+    return rows.compactMap { row in
+        guard var m = measurementForDisplay(row, unit) else { return nil }
+        if let canonical = row.canonical_value, let edge = edges[canonical] { m.value = edge }
+        return m
+    }
 }
 
 // Literal consensus conventions; never convert these edges with the value-conversion factor.
@@ -43,39 +52,48 @@ struct GlucoseConsensusBand: Equatable {
     let lo_inclusive: Bool; let hi_inclusive: Bool
 }
 
+private let mmolEdges: [Double] = [3, 3.9, 10, 13.9]
+private let mgdlEdges: [Double] = [54, 70, 180, 250]
+
+/// The cut-points of an account's glucose unit, which is one of these two.
+func glucoseEdges(_ unit: String) -> [Double] { unit == "mg/dL" ? mgdlEdges : mmolEdges }
+
 func glucoseConsensusBands(_ unit: String) -> [GlucoseConsensusBand]? {
     guard let canonicalUnit = normaliseMeasurementUnit("blood_glucose", unit) else { return nil }
-    let edges: [Double]
-    switch canonicalUnit {
-    case "mmol/L": edges = [3, 3.9, 10, 13.9]
-    case "mg/dL": edges = [54, 70, 180, 250]
-    default: return nil
-    }
+    let edges = glucoseEdges(canonicalUnit)
     return ["very_low", "low", "target", "high", "very_high"].enumerated().map { i, key in
         GlucoseConsensusBand(key: key, unit: canonicalUnit, lo: i == 0 ? nil : edges[i - 1],
             hi: i == 4 ? nil : edges[i], lo_inclusive: i == 1 || i == 2, hi_inclusive: i == 2 || i == 3)
     }
 }
 
-// TWIN: Android glucoseBandIndex; measurement_summary_policy_v1.json mmol/L consensus flags.
-func glucoseBandIndex(_ v: Double) -> Int {
-    if v < 3.0 { return 0 }
-    if v < 3.9 { return 1 }
-    if v <= 10.0 { return 2 }
-    if v <= 13.9 { return 3 }
+/// The five bands' names with their ranges in `unit`, lowest first. TWIN: Android `glucoseBandLabels`.
+func glucoseBandLabels(_ unit: String) -> [String] {
+    unit == "mg/dL"
+        ? ["Very low (<54)", "Low (54–69)", "Target (70–180)", "High (181–250)", "Very high (>250)"]
+        : ["Very low (<3.0)", "Low (3.0–3.8)", "Target (3.9–10.0)", "High (10.1–13.9)", "Very high (>13.9)"]
+}
+
+// TWIN: Android glucoseBandIndex; measurement_summary_policy_v1.json consensus flags.
+func glucoseBandIndex(_ v: Double, _ unit: String = GLUCOSE_DISPLAY_UNIT) -> Int {
+    let edges = glucoseEdges(unit)
+    if v < edges[0] { return 0 }
+    if v < edges[1] { return 1 }
+    if v <= edges[2] { return 2 }
+    if v <= edges[3] { return 3 }
     return 4
 }
 
-func glucoseBandCounts(_ values: [Double]) -> [Int] {
+func glucoseBandCounts(_ values: [Double], _ unit: String = GLUCOSE_DISPLAY_UNIT) -> [Int] {
     var counts = [Int](repeating: 0, count: 5)
-    for value in values { counts[glucoseBandIndex(value)] += 1 }
+    for value in values { counts[glucoseBandIndex(value, unit)] += 1 }
     return counts
 }
 
 /// Time-weighted time-in-range, ported from the web `timeWeightedTir`.
 /// Returns per-band fraction of total weighted time, or nil when there
 /// isn't enough data to compute (caller falls back to count-based).
-func timeWeightedTir(_ filtered: [MeasurementOut]) -> [Double]? {
+func timeWeightedTir(_ filtered: [MeasurementOut], _ unit: String = GLUCOSE_DISPLAY_UNIT) -> [Double]? {
     let pts: [(Int64, Double)] = filtered
         .compactMap { m in parseOffsetMillis(m.measured_at).map { ($0, m.value) } }
         .enumerated()
@@ -85,7 +103,7 @@ func timeWeightedTir(_ filtered: [MeasurementOut]) -> [Double]? {
     if pts.count < 2 { return nil }
 
     // Internal band boundaries (band 0 lower = -inf, band 4 upper = +inf).
-    let boundaries: [Double] = [3.0, 3.9, 10.0, 13.9]
+    let boundaries = glucoseEdges(unit)
     let maxGapMs: Int64 = 30 * 60 * 1000
     var weightedMs = [Double](repeating: 0, count: 5)
 
@@ -96,7 +114,7 @@ func timeWeightedTir(_ filtered: [MeasurementOut]) -> [Double]? {
         if dt <= 0 { continue }
 
         if vA == vB {
-            weightedMs[glucoseBandIndex(vA)] += Double(dt)
+            weightedMs[glucoseBandIndex(vA, unit)] += Double(dt)
         } else {
             let lo = min(vA, vB)
             let hi = max(vA, vB)
@@ -125,9 +143,12 @@ private func fmt(_ value: Double, _ decimals: Int = 1) -> String {
 /// window**: time-weighted TIR integrates BETWEEN consecutive readings, so it cannot be derived
 /// from any aggregate — never pass this rollup buckets (their means would read as a fake, far
 /// tighter distribution). Callers bound the fetch (see MeasurementsScreen) and pass
-/// `windowNote` so the card says which window it covers.
+/// `windowNote` so the card says which window it covers. Every figure, band and the daily pattern
+/// read in `unit`.
 struct GlucoseAnalyticsCard: View {
     let points: [MeasurementOut]
+    /// The account's glucose unit (`accountGlucoseUnit`).
+    let unit: String
     var controlledWindow: TimeRangeSel? = nil
     var windowNote: String? = nil
     /// The caller reads each window itself, so the choice stays on screen without readings.
@@ -145,10 +166,10 @@ struct GlucoseAnalyticsCard: View {
 
     var body: some View {
         if !points.isEmpty || onWindow != nil {
-            // Every threshold, tile label and AGP band below is a literal in mmol/L, so the rows
-            // are normalised into that unit once here — see normaliseGlucoseRows for why this is
+            // Every threshold, tile label and AGP band below is a literal in the account's unit, so
+            // the rows are normalised into it once here — see normaliseGlucoseRows for why this is
             // essential rather than tidiness.
-            let filtered = normaliseGlucoseRows(windowPoints)
+            let filtered = normaliseGlucoseRows(windowPoints, unit)
 
             SectionCard("Glucose analytics") {
                 if let controlledWindow {
@@ -181,23 +202,21 @@ struct GlucoseAnalyticsCard: View {
         // Per-band weights (stacked-bar) and percentages: time-weighted when we
         // have enough data, otherwise fall back to count-based.
         let (weights, pcts): ([Double], [Double]) = {
-            if let timeWeighted = timeWeightedTir(filtered) {
+            if let timeWeighted = timeWeightedTir(filtered, unit) {
                 return (timeWeighted, timeWeighted.map { $0 * 100.0 })
             }
-            let counts = glucoseBandCounts(values)
+            let counts = glucoseBandCounts(values, unit)
             return (
                 counts.map { Double($0) },
                 counts.map { total > 0 ? Double($0) * 100.0 / Double(total) : 0.0 }
             )
         }()
 
-        let bands = [
-            GlucoseBand(label: "Very low (<3.0)", color: cVeryLow, weight: weights[0], pct: pcts[0]),
-            GlucoseBand(label: "Low (3.0–3.8)", color: cLow, weight: weights[1], pct: pcts[1]),
-            GlucoseBand(label: "Target (3.9–10.0)", color: cTarget, weight: weights[2], pct: pcts[2]),
-            GlucoseBand(label: "High (10.1–13.9)", color: cHigh, weight: weights[3], pct: pcts[3]),
-            GlucoseBand(label: "Very high (>13.9)", color: cVeryHigh, weight: weights[4], pct: pcts[4]),
-        ]
+        let labels = glucoseBandLabels(unit)
+        let colors = [cVeryLow, cLow, cTarget, cHigh, cVeryHigh]
+        let bands = labels.indices.map { i in
+            GlucoseBand(label: labels[i], color: colors[i], weight: weights[i], pct: pcts[i])
+        }
         let weightSum = bands.map { $0.weight }.reduce(0, +)
 
         VStack(alignment: .leading, spacing: 0) {
@@ -244,6 +263,12 @@ struct GlucoseAnalyticsCard: View {
             statsSection(values: values, total: total)
                 .padding(.top, 14)
 
+            // The day overlay, from the same complete raw readings as the time in range above.
+            // TWIN: Android GlucoseAnalytics.kt.
+            AgpChart(profile: agpProfile(filtered, zone: displayZone()), unit: unit,
+                     low: glucoseEdges(unit)[1], high: glucoseEdges(unit)[2])
+                .padding(.top, 14)
+
             MedicalDisclaimer(
                 "Time-in-range and GMI/eA1c are computed from your readings — informational only, " +
                     "not medical advice or a diagnosis."
@@ -261,12 +286,12 @@ struct GlucoseAnalyticsCard: View {
             : 0.0
         let sd = variance.squareRoot()
         let cv = mean != 0.0 ? sd / mean * 100.0 : 0.0
-        let meanMgdl = mean * 18.0182
+        let meanMgdl = unit == "mg/dL" ? mean : mean * 18.0182
         let gmi = 3.31 + 0.02392 * meanMgdl
 
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                GlucoseStatTile(label: "Average", value: "\(fmt(mean)) \(GLUCOSE_DISPLAY_UNIT)")
+                GlucoseStatTile(label: "Average", value: "\(fmt(mean)) \(unit)")
                 GlucoseStatTile(label: "Min", value: fmt(minV))
                 GlucoseStatTile(label: "Max", value: fmt(maxV))
             }
@@ -299,16 +324,20 @@ private struct GlucoseStatTile: View {
 }
 
 /// Kotlin `OffsetDateTime.parse(...).toInstant().toEpochMilli()` parity — ISO offset
-/// datetime (with or without fractional seconds) → epoch ms, nil on failure.
-private func parseOffsetMillis(_ iso: String) -> Int64? {
-    let withFrac = ISO8601DateFormatter()
-    withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    if let d = withFrac.date(from: iso) { return Int64((d.timeIntervalSince1970 * 1000).rounded()) }
-    let plain = ISO8601DateFormatter()
-    plain.formatOptions = [.withInternetDateTime]
-    if let d = plain.date(from: iso) { return Int64((d.timeIntervalSince1970 * 1000).rounded()) }
+/// datetime (with or without fractional seconds) → epoch ms, nil on failure. The formatters are
+/// kept: a sensor window holds tens of thousands of readings, each parsed for two figures.
+func parseOffsetMillis(_ iso: String) -> Int64? {
+    if let d = offsetFractional.date(from: iso) { return Int64((d.timeIntervalSince1970 * 1000).rounded()) }
+    if let d = offsetPlain.date(from: iso) { return Int64((d.timeIntervalSince1970 * 1000).rounded()) }
     return nil
 }
+
+private let offsetPlain = ISO8601DateFormatter()
+private let offsetFractional: ISO8601DateFormatter = {
+    let f = ISO8601DateFormatter()
+    f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return f
+}()
 
 /// Compose `Color(0xAARRGGBB)` literal parity.
 private func composeColor(_ argb: UInt32) -> Color {

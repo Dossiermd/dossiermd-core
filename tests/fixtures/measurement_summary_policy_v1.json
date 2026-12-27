@@ -729,6 +729,21 @@
       {"at": "2026-10-25T01:30:00+01:00", "tz": "Europe/London", "slots": 48, "slot": 3},
       {"at": "2026-10-25T01:30:00+00:00", "tz": "Europe/London", "slots": 48, "slot": 3}
     ],
-    "clinical": {"case": "complete", "tz": "Europe/London", "slots": [18, 19, 20], "n": [2, 2, 1], "p50": [4.45, 8.5, 12]}
+    "clinical": {"case": "complete", "tz": "Europe/London", "slots": [18, 19, 20], "n": [2, 2, 1], "p50": [4.45, 8.5, 12]},
+    "coverage_note": "agpPattern on every client: a run is [first slot, last slot, n, days_observed]; drawn is how many slots are shown, null when the pattern is not.",
+    "coverage": [
+      {"name": "every slot, well covered", "slots": 48, "runs": [[0, 47, 14, 14]], "drawn": 48},
+      {"name": "exactly half the day", "slots": 48, "runs": [[12, 35, 3, 3]], "drawn": 24},
+      {"name": "one slot short of half", "slots": 48, "runs": [[12, 34, 3, 3]], "drawn": null},
+      {"name": "too few readings", "slots": 48, "runs": [[0, 47, 2, 2]], "drawn": null},
+      {"name": "many readings on too few days", "slots": 48, "runs": [[0, 47, 12, 2]], "drawn": null},
+      {"name": "days not reported", "slots": 48, "runs": [[0, 47, 12, null]], "drawn": null},
+      {"name": "two isolated readings", "slots": 48, "runs": [[13, 13, 1, 1], [41, 41, 1, 1]], "drawn": null},
+      {"name": "half the day, never three in a row", "slots": 48, "runs": [[0, 1, 5, 5], [3, 4, 5, 5], [6, 7, 5, 5], [9, 10, 5, 5], [12, 13, 5, 5], [15, 16, 5, 5], [18, 19, 5, 5], [21, 22, 5, 5], [24, 25, 5, 5], [27, 28, 5, 5], [30, 31, 5, 5], [33, 34, 5, 5]], "drawn": null},
+      {"name": "the same with one run of three", "slots": 48, "runs": [[0, 1, 5, 5], [3, 4, 5, 5], [6, 7, 5, 5], [9, 10, 5, 5], [12, 13, 5, 5], [15, 16, 5, 5], [18, 19, 5, 5], [21, 22, 5, 5], [24, 25, 5, 5], [27, 28, 5, 5], [30, 32, 5, 5], [34, 35, 5, 5]], "drawn": 25},
+      {"name": "a thin slot breaks the pattern without ending it", "slots": 48, "runs": [[0, 9, 5, 5], [10, 10, 2, 2], [11, 30, 5, 5]], "drawn": 30},
+      {"name": "hour slots", "slots": 24, "runs": [[6, 17, 3, 3]], "drawn": 12},
+      {"name": "nothing recorded", "slots": 48, "runs": [], "drawn": null}
+    ]
   }
 }

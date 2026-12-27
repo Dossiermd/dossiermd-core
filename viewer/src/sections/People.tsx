@@ -26,9 +26,10 @@ import { useBoot, useDataset, useViewerContext } from "~/data/hooks";
 import { buildTreeResponse } from "~/data/tree";
 
 /** One line of who a person is — shared by this page, the Overview cards and the person
- *  page's header. The deceased get their lifespan ("1938–2020"), never a running age. */
-export function memberSummary(member: MemberRow): string {
-  const born = member.birth_year ? `born ${member.birth_year}` : null;
+ *  page's header, which passes the full `birth` line. The deceased get their lifespan
+ *  ("1938–2020"), never a running age. */
+export function memberSummary(member: MemberRow, birth?: string): string {
+  const born = birth ?? (member.birth_year ? `born ${member.birth_year}` : null);
   return [
     member.is_self ? "You" : member.relationship_label,
     member.sex ? titleCase(member.sex) : null,

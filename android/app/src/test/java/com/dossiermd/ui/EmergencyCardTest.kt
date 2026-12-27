@@ -1,160 +1,120 @@
 package com.dossiermd.ui
 
+import com.dossiermd.data.CareProviderOut
+import com.dossiermd.data.CollectedHistory
+import com.dossiermd.data.MemberDto
 import com.dossiermd.data.RecordOut
 import com.dossiermd.data.SupplementOut
+import com.dossiermd.data.offline.ALL_RECORDS_PAGE
 import com.dossiermd.ui.design.ReadFact
+import com.google.gson.Gson
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import com.google.gson.reflect.TypeToken
+import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 /**
- * The Emergency (ICE) card is the one surface in this app designed to be read by someone who
- * cannot ask the patient. A persona's 8-year-old, on two inhalers and an adrenaline
- * auto-injector, had it say "Current medications: None recorded" -- on screen and in the text a
- * parent hands a paramedic.
- *
- * Two rules, and they pull in opposite directions, which is why they are both pinned here:
- *   1. "We could not read this" and "there is none of this" must never render the same way.
- *   2. A section that WAS read is still shown. Gating the whole card on one read trades a false
- *      assertion for a withheld fact, and on this card the withheld fact can be the auto-injector.
+ * The emergency card is the one surface designed to be read by someone who cannot ask the patient.
+ * The fixture is shared with web `emergencyCard.test.ts` and iOS `EmergencyCardVectorsTests.swift`.
  */
 class EmergencyCardTest {
+    private val vectors = JsonParser.parseString(
+        generateSequence(File("").absoluteFile) { it.parentFile }
+            .map { File(it, "tests/fixtures/emergency_card_vectors.json") }.first { it.exists() }.readText(),
+    ).asJsonObject
 
-    private fun record(type: String, title: String, body: String? = null, ended: String? = null) =
-        RecordOut(
-            id = "r-$title",
-            member_id = "m1",
-            record_type = type,
-            title = title,
-            body = body,
-            ended_on = ended,
-        )
+    private inline fun <reified T> rows(key: String): List<T> =
+        Gson().fromJson(vectors[key], TypeToken.getParameterized(List::class.java, T::class.java).type)
+    private fun cases(key: String) = vectors.getAsJsonArray(key).map { it.asJsonObject }
+    private fun JsonObject.text(key: String): String? = get(key)?.takeUnless(JsonElement::isJsonNull)?.asString
+    private fun JsonObject.strings(key: String): List<String>? = getAsJsonArray(key)?.map { it.asString }
 
-    private fun med(name: String, active: Boolean = true, complete: Boolean = false) =
-        SupplementOut(
-            id = "s-$name",
-            member_id = "m1",
-            name = name,
-            active = active,
-            course_complete = complete,
-            frequency = "daily",
-        )
-
-    /** The body of one section of the shared payload, so an assertion cannot drift onto another. */
-    private fun section(text: String, title: String) =
-        text.substringAfter("$title:\n")
-            .lineSequence()
-            .takeWhile { it.startsWith("  ") }
-            .joinToString("\n")
-
-    @Test fun `a failed medications read is never reported as no medications`() {
-        val summary = emergencySummary(
-            records = Result.success(listOf(record("allergy", "Peanuts"))),
-            medications = Result.failure(IOException("offline")),
-        )
-        assertTrue(
-            "a failed read may not become a Known list",
-            summary.medications is ReadFact.Unavailable,
-        )
+    private fun <T> fact(state: String?, value: T): ReadFact<T> = when (state) {
+        "pending" -> ReadFact.Pending
+        "unavailable", "incomplete" -> ReadFact.Unavailable(IOException("offline"))
+        else -> ReadFact.Known(value)
     }
 
-    @Test fun `a read that DID land is still shown when its sibling failed`() {
-        // The whole point of per-section state: the allergy that was read is the one that matters.
-        val summary = emergencySummary(
-            records = Result.success(listOf(record("allergy", "Peanuts"))),
-            medications = Result.failure(IOException("offline")),
-        )
-        assertEquals(listOf("Peanuts"), (summary.allergies as ReadFact.Known).value)
-        assertTrue("a partial card is still worth sharing", summary.anyKnown)
-    }
-
-    @Test fun `a pending read is never reported as no medications`() {
-        val summary = emergencySummary(records = null, medications = null)
-        assertTrue(summary.allergies is ReadFact.Pending)
-        assertTrue(summary.conditions is ReadFact.Pending)
-        assertTrue(summary.medications is ReadFact.Pending)
-        assertFalse("nothing has landed, so there is nothing to share", summary.anyKnown)
-    }
-
-    @Test fun `a successful empty read is still allowed to say none recorded`() {
-        // The fix is a distinction, not a deletion.
-        val summary = emergencySummary(Result.success(emptyList()), Result.success(emptyList()))
-        assertEquals(
-            EmergencySummary(
-                ReadFact.Known(emptyList()),
-                ReadFact.Known(emptyList()),
-                ReadFact.Known(emptyList()),
-            ),
-            summary,
-        )
-    }
-
-    @Test fun `the shared text refuses to assert an absence it could not verify`() {
-        val text = emergencyShareText(
-            memberName = "Leo Whitaker",
-            birthYear = 2018,
-            bloodType = null,
-            summary = emergencySummary(
-                Result.success(emptyList()),
-                Result.failure(IOException("offline")),
-            ),
-        )
-        val meds = section(text, "Current medications")
-        assertFalse(
-            "the paramedic payload must not say 'none recorded' on a guess",
-            meds.lowercase().contains("none recorded"),
-        )
-        assertTrue(meds.contains(EMERGENCY_UNREADABLE))
-        // ...while the section that DID land still states its verified absence.
-        assertTrue(section(text, "Allergies").contains("none recorded in DossierMD"))
-        assertTrue("it must still identify the patient", text.contains("Leo Whitaker"))
-    }
-
-    @Test fun `the shared text carries the provenance caveat web has had all along`() {
-        val text = emergencyShareText(
-            "Leo Whitaker",
-            2018,
-            "O+",
-            emergencySummary(Result.success(emptyList()), Result.success(emptyList())),
-        )
-        assertTrue(text.contains("verify anything critical"))
-    }
-
-    @Test fun `active conditions reach the card, as they do on web`() {
-        val summary = emergencySummary(
-            Result.success(
-                listOf(
-                    record("condition", "Asthma"),
-                    record("condition", "Glue ear", ended = "2024-01-01"),
+    @Test fun `every shared case reads the same on every client`() {
+        for (case in cases("cases")) {
+            val name = case.text("name")
+            val card = buildEmergencyCard(
+                person = rows<MemberDto>("members").first { it.id == case.text("member") },
+                records = fact(case.text("records"), rows<RecordOut>("records")),
+                medications = fact(case.text("medications"), rows<SupplementOut>("medications")),
+                contacts = if (case.text("contacts") == "off") null else fact(
+                    case.text("contacts"),
+                    CollectedHistory(rows<CareProviderOut>("contacts"), case.text("contacts") != "partial", null),
                 ),
-            ),
-            Result.success(emptyList()),
-        )
-        assertEquals(listOf("Asthma"), (summary.conditions as ReadFact.Known).value)
+                format = EmergencyFormat({ "[$it]" }, { "[$it]" }, vectors.text("today")!!),
+                savedCopy = case["saved_copy"].takeUnless { it.isJsonNull }?.let { EmergencySavedCopy(it.asJsonObject.text("at")) },
+                recordsIncomplete = case.text("records") == "incomplete",
+            )
+            assertEquals(name, case.strings("text"), emergencyText(card).split("\n"))
+            assertEquals(name, case["shareable"].asBoolean, card.shareable)
+            assertEquals(name, case["includes_private"].asBoolean, card.includesPrivate)
+            assertFalse(name, emergencyText(card).contains("ICE-EXTRA-SECRET"))
+        }
     }
 
-    @Test fun `an allergy's treatment text is named, not dropped`() {
-        val summary = emergencySummary(
-            Result.success(
-                listOf(record("allergy", "Peanuts", body = "Carries adrenaline auto-injector.")),
-            ),
-            Result.success(emptyList()),
-        )
-        assertTrue(
-            (summary.allergies as ReadFact.Known).value.single()
-                .contains("adrenaline auto-injector"),
-        )
+    @Test fun `free text stays on one line and only plain numbers are linked`() {
+        for (case in cases("one_line")) assertEquals(case.text("out"), oneLine(case.text("in")))
+        for (case in cases("dial_links")) assertEquals(case.text("in"), case.text("out"), dialLink(case.text("in")!!))
+        for (case in cases("birth_lines")) {
+            assertEquals(case.text("out"), birthIdentityLine(case.text("birth_date"), case.text("birth_year")?.toInt()) { "[$it]" })
+        }
     }
 
-    @Test fun `a finished course is not a current medication`() {
-        val summary = emergencySummary(
-            Result.success(emptyList()),
-            Result.success(listOf(med("Amoxicillin", complete = true), med("Salbutamol"))),
-        )
-        val meds = (summary.medications as ReadFact.Known).value
-        assertEquals(1, meds.size)
-        assertTrue(meds.single().startsWith("Salbutamol"))
+    @Test fun `the dialog sends only what the emergency contact switch changed`() {
+        for (case in cases("contact_changes")) {
+            val roles = case["roles"].takeUnless { it.isJsonNull }?.asJsonArray?.map { it.asString }
+            val out = case.getAsJsonObject("out")
+            assertEquals(
+                case.text("name"),
+                EmergencyContactChange(out.strings("roles"), out.text("contact_relationship")),
+                emergencyContactChange(roles, roles != null, case["marked"].asBoolean, case.text("relationship")!!),
+            )
+        }
+    }
+
+    @Test fun `a deletion while the pages are read starts the read again`() = runBlocking {
+        val all = MutableList(5, ::record)
+        val read = collectAllRecords(3) { limit, offset ->
+            all.drop(offset).take(limit).also { if (offset == 0 && all.size == 5) all.removeAt(0) }
+        }
+        assertEquals(listOf("r1", "r2", "r3", "r4"), read.map { it.id })
+        var next = 0
+        assertThrows(IOException::class.java) {
+            runBlocking { collectAllRecords(3) { limit, _ -> List(limit) { record(next++) } } }
+        }
+        Unit
+    }
+
+    private fun record(id: Int) = RecordOut(id = "r$id", member_id = "m1", record_type = "allergy", title = "Peanuts")
+
+    @Test fun `every page of records is read, and a page that fails fails them all`() = runBlocking {
+        for ((count, reads) in listOf(0 to 1, 5 to 1, ALL_RECORDS_PAGE to 2, ALL_RECORDS_PAGE + 1 to 2, 2 * ALL_RECORDS_PAGE to 3)) {
+            val all = List(count, ::record)
+            var calls = 0
+            val read = collectAllRecords(ALL_RECORDS_PAGE) { limit, offset -> calls++; all.drop(offset).take(limit) }
+            assertEquals(count, read.size)
+            assertEquals(reads, calls)
+        }
+        assertThrows(IOException::class.java) {
+            runBlocking {
+                collectAllRecords(ALL_RECORDS_PAGE) { limit, offset ->
+                    if (offset > 0) throw IOException("page 2")
+                    List(limit, ::record)
+                }
+            }
+        }
+        Unit
     }
 }

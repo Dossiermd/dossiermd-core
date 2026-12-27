@@ -564,6 +564,7 @@ async def test_agp_profile_overlays_every_day_onto_one_clock(rclient):
         # A percentile envelope must be ordered, or the band renders inside out.
         assert p["p5"] <= p["p25"] <= p["p50"] <= p["p75"] <= p["p95"]
         assert p["from_minute"] < p["to_minute"]
+        assert 13 <= p["days_observed"] <= 15, "a fortnight reaches every hour about 14 times"
 
     # The seeded trace peaks after meals (08:00 / 13:00 / 19:30) and is flat overnight, so the
     # overlay must actually SHOW that — this is the whole point of the view.

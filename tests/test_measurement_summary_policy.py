@@ -611,6 +611,32 @@ def test_agp_retains_local_slots_and_omits_empty_slots(zone, times, slot):
     assert len(s.profile) == 1 and s.profile[0].slot == slot and s.profile[0].n == 5
 
 
+@pytest.mark.parametrize(
+    ("zone", "times", "slot", "days"),
+    [
+        # Both 01:30s of the night the clocks go back are one day; the next night is a second.
+        (
+            "Europe/London",
+            ["2026-10-25T00:30:00Z", "2026-10-25T01:30:00Z", "2026-10-26T01:30:00Z"],
+            3,
+            2,
+        ),
+        # 18:30 UTC is 00:15 the next day in Kathmandu.
+        ("Asia/Kathmandu", ["2026-10-15T18:30:00Z", "2026-10-16T18:30:00Z"], 0, 2),
+        # Either side of midnight UTC, and one Kathmandu morning.
+        ("Asia/Kathmandu", ["2026-10-15T23:50:00Z", "2026-10-16T00:05:00Z"], 11, 1),
+    ],
+)
+def test_agp_counts_the_local_days_behind_each_slot(zone, times, slot, days):
+    from zoneinfo import ZoneInfo
+
+    from app.services.measurement_summary import _agp_profile
+
+    points = [(dt.datetime.fromisoformat(t), 5.0) for t in times]
+    [got] = _agp_profile(points, 48, ZoneInfo(zone))
+    assert (got["slot"], got["n"], got["days_observed"]) == (slot, len(times), days)
+
+
 def test_reducer_refuses_incomplete_or_unknown_policy():
     from app.services.measurement_policy import UnsupportedMeasurementPolicy
     from app.services.measurement_summary import MeasurementSummaryIncomplete
@@ -1018,7 +1044,9 @@ def test_agp_vectors_match_the_server_profile():
         at = dt.datetime.fromisoformat(vector["at"].replace("Z", "+00:00"))
         [slot] = _agp_profile([(at, 5.0)], vector["slots"], ZoneInfo(vector["tz"]))
         assert slot["slot"] == vector["slot"]
+        assert slot["days_observed"] == 1
     profile = contract_cases()[agp["clinical"]["case"]].profile
     assert [p.slot for p in profile] == agp["clinical"]["slots"]
     assert [p.n for p in profile] == agp["clinical"]["n"]
+    assert [p.days_observed for p in profile] == [1, 1, 1]
     assert [p.p50 for p in profile] == pytest.approx(agp["clinical"]["p50"])
