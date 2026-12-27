@@ -346,8 +346,9 @@ def _bundle(body: dict) -> dict:
         "expires_at": (_now() + datetime.timedelta(seconds=max(ttl - 60, 60))).isoformat(),
         "scope": body.get("scope"),
         "token_type": body.get("token_type", "Bearer"),
-        # Polar account identity is needed for registration/access after refresh too.
-        "x_user_id": body.get("x_user_id"),
+        # The vendor account, where the vendor names it: Polar's (needed for registration/access
+        # after refresh too), Withings' or Fitbit's.
+        "x_user_id": body.get("x_user_id") or body.get("userid") or body.get("user_id"),
     }
 
 
@@ -602,7 +603,7 @@ async def refresh_tokens(
     # Some providers don't re-issue a refresh token; keep the existing one.
     if not bundle.get("refresh_token"):
         bundle["refresh_token"] = refresh_token
-    # Preserve Polar account identity when a refresh response omits it.
+    # Preserve the account identity when a refresh response omits it.
     if bundle.get("x_user_id") is None and x_user_id is not None:
         bundle["x_user_id"] = x_user_id
     return bundle
@@ -3274,6 +3275,7 @@ _kms_seal_wait = asyncio.sleep
 # ``/wrap`` takes exactly one 32-byte key), and the bundle sealed under that key here.
 # MAGIC | u16 len(wrapped) | wrapped | nonce(12) | AES-GCM(bundle), both bound to the row.
 _KMS_CRED_MAGIC = b"KMSC\x02"
+_KMS_WRAPPED_KEY_LEN = 12 + 32 + 16  # nonce, key, tag; the key service refuses any other size
 
 
 def kms_credential_aad(integration_id: Any) -> bytes:
@@ -3287,8 +3289,8 @@ def split_kms_credential(blob: bytes) -> tuple[bytes, bytes]:
     at = len(_KMS_CRED_MAGIC)
     size = int.from_bytes(blob[at : at + 2], "big")
     wrapped, sealed = blob[at + 2 : at + 2 + size], blob[at + 2 + size :]
-    if len(wrapped) != size or len(sealed) < 12 + 16:
-        raise ValueError("truncated KMS credential blob")
+    if len(wrapped) != size or size != _KMS_WRAPPED_KEY_LEN or len(sealed) < 12 + 16:
+        raise ValueError("damaged KMS credential blob")
     return wrapped, sealed
 
 
@@ -3298,6 +3300,11 @@ def is_kms_credential(blob: bytes) -> bool:
 
 def join_kms_credential(wrapped: bytes, sealed: bytes) -> bytes:
     return _KMS_CRED_MAGIC + len(wrapped).to_bytes(2, "big") + wrapped + sealed
+
+
+#: Names pulled samples in the dedup ledger. It belongs to the connection, not to a token, so a
+#: refreshed or reconnected grant keeps it: under a new one every known sample looks new.
+DEDUP_KEY = "_dedup_hmac_key"
 
 
 async def seal_bundle(
@@ -3313,10 +3320,10 @@ async def seal_bundle(
         select(FamilyKey.custody_mode).where(FamilyKey.family_id == integration.family_id)
     )
     if custody == CUSTODY_TNO_V3:
-        if bundle and "_dedup_hmac_key" not in bundle:
+        if bundle and DEDUP_KEY not in bundle:
             import os
 
-            bundle = {**bundle, "_dedup_hmac_key": b64u_encode(os.urandom(32))}
+            bundle = {**bundle, DEDUP_KEY: b64u_encode(os.urandom(32))}
         await session.flush()
         import os
 
@@ -3369,6 +3376,32 @@ async def _load_bundle(
                 context=integration.aad_context("credentials_ciphertext"),
             )
         )
+
+
+async def kept_dedup_key(
+    session: AsyncSession, integration: Integration, new: dict[str, Any], principal: Principal
+) -> dict[str, Any]:
+    """What a reconnect carries over from the stored bundle: its dedup key, if it has one and the
+    new grant isn't known to be for another vendor account (Oura and Dexcom don't name it). A
+    restored connection holds no such bundle, and one that no longer opens must not stop the
+    reconnect that replaces it. A key service that is busy, down or unreadable still does: going
+    on without the key would add every known sample again."""
+    from app.security.kms import is_integrity_failure
+
+    try:
+        split_kms_credential(integration.credentials_ciphertext)
+    except ValueError:
+        return {}
+    try:
+        bundle = await _load_bundle(session, integration, principal)
+    except Exception as exc:
+        if not is_integrity_failure(exc):
+            raise
+        return {}
+    accounts = {str(b["x_user_id"]) for b in (bundle, new) if b.get("x_user_id") is not None}
+    if len(accounts) > 1 or DEDUP_KEY not in bundle:
+        return {}
+    return {DEDUP_KEY: bundle[DEDUP_KEY]}
 
 
 async def _persist_one(
@@ -3559,6 +3592,7 @@ async def sync_oauth_integration(
     and this sync stops without overwriting it."""
     from app.services.connector_ingest import persist_pulled_samples
     from app.services.device_precedence import next_withheld
+    from app.services.integration_registry import get_integration
     from app.services.integrations import lock_sync_grant, read_sync_grant, recheck_sync_grant
 
     if integration.status in {"disabled", "discontinued"}:
@@ -3639,6 +3673,8 @@ async def sync_oauth_integration(
             # A refresh response that doesn't echo the grant keeps the recorded scopes, which
             # decide which scope-optional endpoints are requested (_scope_missing).
             new_bundle["scope"] = bundle["scope"]
+        if DEDUP_KEY in bundle:
+            new_bundle[DEDUP_KEY] = bundle[DEDUP_KEY]
         if provider == "polar":
             registered = bundle.get("polar_registered_user_id")
             if same_polar_user(new_bundle.get("x_user_id"), registered):
@@ -3932,6 +3968,8 @@ async def sync_oauth_integration(
             else {}
         ),
         unread=_kinds_of_endpoints(provider, result.unavailable),
+        kinds=definition.cloud_covers if (definition := get_integration(provider)) else (),
+        resumes_from=last - datetime.timedelta(days=_SYNC_OVERLAP_DAYS) if last else None,
         complete=not result.failures,
     )
     try:

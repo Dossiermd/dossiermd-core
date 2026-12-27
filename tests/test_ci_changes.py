@@ -91,7 +91,7 @@ def on(changed: list[str]) -> set[str]:
             ["tests/fixtures/account_format_v1.json"],
             {"android", "backend", "docs", "ios", "viewer", "web", "app"},
         ),
-        (["openapi.json"], {"android", "backend", "docs", "web", "app"}),
+        (["openapi.json"], {"android", "backend", "docs", "ios", "web", "app"}),
         (["uv.lock"], {"backend", "backend_locks", "sharing", "app"}),
         (["Dockerfile"], {"backend", "backend_locks", "docs", "app"}),
         (["package-lock.json"], {"backend", "sharing", "viewer", "web", "app"}),
@@ -248,7 +248,8 @@ CLIENT_TESTS = {
 }
 COMMENT = re.compile(r"^\s*(?://|/?\*).*$", re.MULTILINE)
 REPOSITORY_FILE = re.compile(
-    r"""["'](?:\.{1,2}/)*((?:android|ios|app|admin|viewer|shared|tests|web|scripts)/[\w./-]+\.\w+)["']"""
+    r"""["'](?:\.{1,2}/)*"""
+    r"""((?:android|ios|app|admin|viewer|shared|tests|web|scripts)/[\w./-]+\.\w+|openapi\.json)["']"""
 )
 
 
