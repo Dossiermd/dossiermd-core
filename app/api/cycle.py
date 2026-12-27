@@ -22,6 +22,7 @@ from app.deps import (
     require_family_access,
     require_family_member,
     require_flag,
+    require_locked_family_member,
 )
 from app.models.audit import ActorType, AuditAction
 from app.models.cycle import CycleLog
@@ -100,7 +101,7 @@ async def log_cycle(
     req: CycleLogCreate,
     request: Request,
     _flag: CurrentUser = Depends(require_flag("cycle", action=PolicyAction("write"))),
-    current: CurrentUser = Depends(require_family_member),
+    current: CurrentUser = Depends(require_locked_family_member),
     idempotency_key: str | None = Header(
         default=None,
         alias="Idempotency-Key",
@@ -223,7 +224,7 @@ async def log_intimacy(
     req: IntimacyLogCreate,
     request: Request,
     _flag: CurrentUser = Depends(require_flag("intimacy_log", action=PolicyAction("write"))),
-    current: CurrentUser = Depends(require_family_member),
+    current: CurrentUser = Depends(require_locked_family_member),
     idempotency_key: str | None = Header(
         default=None,
         alias="Idempotency-Key",

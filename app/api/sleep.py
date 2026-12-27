@@ -20,7 +20,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.log import record_audit
 from app.db import get_session
-from app.deps import CurrentUser, get_redis, require_family_access, require_family_member
+from app.deps import (
+    CurrentUser,
+    get_redis,
+    require_family_access,
+    require_family_member,
+    require_locked_family_member,
+)
 from app.models.audit import ActorType, AuditAction
 from app.models.measurement import ObservationSource
 from app.models.sleep import SleepEntry
@@ -116,7 +122,7 @@ async def log_sleep(
     family_id: uuid.UUID,
     req: SleepEntryCreate,
     request: Request,
-    current: CurrentUser = Depends(require_family_member),
+    current: CurrentUser = Depends(require_locked_family_member),
     idempotency_key: str | None = Header(
         default=None,
         alias="Idempotency-Key",
@@ -141,7 +147,6 @@ async def log_sleep(
     )
     if isinstance(reservation, JSONResponse):
         return reservation  # type: ignore[return-value]
-    await acquire_family_crypto_lock(session, family_id, blocking=True)
     await get_member(session, family_id, req.member_id)
     # Cloud precedence AFTER the reservation, deliberately: a replay of a key
     # whose original night was filed before the cloud connection answered with its receipt above,

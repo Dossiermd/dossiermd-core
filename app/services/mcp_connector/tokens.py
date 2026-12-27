@@ -28,7 +28,7 @@ from app.models.family import Membership
 from app.models.mcp_connector import McpGrant, McpToken
 from app.models.user import User
 from app.security.principal import Principal
-from app.services.api_key import hash_token
+from app.services.api_key import hash_token, keys_to_wrap
 from app.services.email import web_base_url
 from app.services.feature_flags import (
     PolicyAction,
@@ -240,30 +240,19 @@ async def mint_connector(
     await session.flush()
     expires_at = now + timedelta(days=CONNECTOR_LIFETIMES[expires_in])
     token, raw = add_token(session, grant, kind="connector", expires_at=expires_at)
-    from app.config import get_settings
-    from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3
     from app.security.capability_wrap import wrap_dk_for_mcp
-    from app.security.grant_context import peek_vault_bundle_for_family, vault_locked_exception
 
-    custody = await session.scalar(
-        select(FamilyKey.custody_mode).where(FamilyKey.family_id == family_id)
-    )
-    if custody == CUSTODY_TNO_V3:
-        bundle = peek_vault_bundle_for_family(family_id)
-        if bundle is None:
-            if get_settings().tno_mode == "enforce":
-                raise vault_locked_exception()
-        else:
-            try:
-                token.wrapped_dk_standard = wrap_dk_for_mcp(
-                    raw,
-                    family_id=family_id,
-                    dk_standard=bundle.dk_standard,
-                    priv_vault_seed=bundle.priv_vault_seed,
-                )
-            finally:
-                bundle.zeroize()
+    bundle = await keys_to_wrap(session, family_id)
+    if bundle is not None:
+        try:
+            token.wrapped_dk_standard = wrap_dk_for_mcp(
+                raw,
+                family_id=family_id,
+                dk_standard=bundle.dk_standard,
+                priv_vault_seed=bundle.priv_vault_seed,
+            )
+        finally:
+            bundle.zeroize()
     await session.flush()
     await record_audit(
         session,
