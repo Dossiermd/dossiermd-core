@@ -162,10 +162,11 @@ or address.
 | 0043 | [Condition hubs are resolved on the server](/adr/0043-server-resolved-condition-hubs) | 2026-10-11 |
 | 0045 | [Canonical values are stored beside originals, with a versioned unit registry](/adr/0045-canonical-measurement-values) (the stored value superseded by [ADR-0077](/adr/0077-canonical-values-are-derived-on-read)) | 2026-10-19 |
 | 0051 | [Reference ranges belong to the person](/adr/0051-reference-ranges-belong-to-the-person) | 2026-11-06 |
-| 0056 | [Medication on-hand is derived from a ledger, never kept as a running total](/adr/0056-ledger-derived-medication-supply) | 2026-11-17 |
+| 0056 | [Medication on-hand is derived from a ledger, never kept as a running total](/adr/0056-ledger-derived-medication-supply) (the daily alert job replaced by [ADR-0088](/adr/0088-refill-alerts-raised-on-a-read)) | 2026-11-17 |
 | 0076 | [A day's steps or calories come from one automatic source](/adr/0076-one-source-per-day-for-totals) | 2026-12-22 |
 | 0077 | [Canonical measurement values are derived on read, not stored](/adr/0077-canonical-values-are-derived-on-read) | 2026-12-22 |
 | 0086 | [The server has no LibreView connection](/adr/0086-no-server-side-libreview) | 2026-12-23 |
+| 0088 | [Refill alerts are raised when a member reads the regimen](/adr/0088-refill-alerts-raised-on-a-read) | 2026-12-27 |
 
 ### Backup, export and erasure
 
@@ -260,7 +261,7 @@ or address.
 | 0053 | [A security operations console for operators, off by default](/adr/0053-security-operations-console) | 2026-11-08 |
 | 0054 | [Family reads take the shared mode of the family crypto lock](/adr/0054-shared-crypto-read-locks) | 2026-11-13 |
 | 0055 | [MCP servers for AI assistants, in two separate realms, off by default](/adr/0055-mcp-servers-behind-flags) | 2026-11-14 |
-| 0056 | [Medication on-hand is derived from a ledger, never kept as a running total](/adr/0056-ledger-derived-medication-supply) | 2026-11-17 |
+| 0056 | [Medication on-hand is derived from a ledger, never kept as a running total](/adr/0056-ledger-derived-medication-supply) (the daily alert job replaced by [ADR-0088](/adr/0088-refill-alerts-raised-on-a-read)) | 2026-11-17 |
 | 0057 | [Use Docusaurus for the documentation site](/adr/0057-docusaurus-for-the-docs-site) | 2026-11-19 |
 | 0058 | [The docs site publishes a generated reference for the public API](/adr/0058-generated-api-reference-in-the-docs-site) | 2026-11-19 |
 | 0059 | [A custody mode with no standing family key on the server](/adr/0059-tno-zero-standing-key) | 2026-11-30 |
@@ -291,3 +292,4 @@ or address.
 | 0084 | [The operator app signs in with a key on the phone, paired from the console](/adr/0084-operator-app-phone-keys) | 2026-12-23 |
 | 0085 | [The quick start always runs the parser runner](/adr/0085-quick-start-runs-the-parser) | 2026-12-23 |
 | 0086 | [The server has no LibreView connection](/adr/0086-no-server-side-libreview) | 2026-12-23 |
+| 0088 | [Refill alerts are raised when a member reads the regimen](/adr/0088-refill-alerts-raised-on-a-read) | 2026-12-27 |

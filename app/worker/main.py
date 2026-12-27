@@ -113,7 +113,6 @@ from app.tasks import (
     DOCUMENT_PARSER_PRINCIPAL,
     PROPAGATION_PRINCIPAL,
     REMINDER_PRINCIPAL,
-    SUPPLY_PRINCIPAL,
 )
 from parser_runner.contract import ParserFailure
 
@@ -713,49 +712,6 @@ async def adherence_drop_scan(ctx: dict[str, Any]) -> int:
                 await session.commit()
         except Exception:  # noqa: BLE001 — one family's failure must not abort the sweep
             logging.getLogger("mm.worker").exception("adherence_drop_scan failed family=%s", fid)
-            continue
-        if created:
-            total += len(created)
-            await publish_change(ctx.get("redis"), fid, "notifications")
-    return total
-
-
-async def supply_alert_scan(ctx: dict[str, Any]) -> int:
-    """Cron (daily, 05:40): refill alerts — ``supply_low`` / ``supply_out`` for tracked regimen
-    items running low or out (``supply.find_supply_alerts``). Pre-filtered to families with an
-    active tracked item; each family runs in its own session, and a family whose scan fails
-    (KMS busy, anything else) is skipped until tomorrow without stopping the others. Logs carry
-    the family id and the exception's type only, never its text."""
-    from app.db import SessionLocal  # late-bind (pg-lane test harness rebinds this)
-    from app.models.supplement import Supplement
-    from app.services import supply
-
-    now = _now()
-    total = 0
-    async with SessionLocal() as session:
-        family_ids = list(
-            (
-                await session.execute(
-                    select(Supplement.family_id)
-                    .where(Supplement.active.is_(True), Supplement.tracks_supply.is_(True))
-                    .distinct()
-                )
-            ).scalars()
-        )
-    for fid in family_ids:
-        try:
-            async with SessionLocal() as session:
-                created = await supply.find_supply_alerts(session, fid, now, SUPPLY_PRINCIPAL)
-                await session.commit()
-        except KMSBusy:  # closed code only; tomorrow's scan retries the family
-            logging.getLogger("mm.worker").warning(
-                "supply_alert_scan deferred family=%s: kms_busy", fid
-            )
-            continue
-        except Exception as exc:  # noqa: BLE001 — one family's failure must not abort the sweep
-            logging.getLogger("mm.worker").warning(
-                "supply_alert_scan failed family=%s: %s", fid, type(exc).__name__
-            )
             continue
         if created:
             total += len(created)
@@ -2265,8 +2221,6 @@ class WorkerSettings:
         cron(instrument(daily_teen_handover), hour=5, minute=10),
         # Caregiver adherence-drop nudges: a supplement-intake scan, daily at 05:20.
         cron(instrument(adherence_drop_scan), hour=5, minute=20),
-        # Refill alerts (supply low/out): a tracked-regimen scan, daily at 05:40.
-        cron(instrument(supply_alert_scan), hour=5, minute=40),
         # Weekly caregiver-digest email (no-op except Mondays; opt-in per unit). 07:05.
         cron(instrument(caregiver_digest), hour=7, minute=5),
         # Weekly "what changed" digest email (no-op except Sundays; opt-in per unit). 18:00

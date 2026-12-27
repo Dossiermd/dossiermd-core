@@ -185,8 +185,9 @@ The cron list is long; these are the groups. Times are UTC.
   expire old audit rows, finished exports, idempotency keys, unfiled mail and abandoned meal
   photos, and `retention_sweep` (04:50), which applies the table of retention rules to the rest,
   such as email codes, unsaved import previews and revoked devices.
-- **Daily nudges:** teen record-handover reminders, caregiver adherence-drop alerts and refill
-  alerts, between 05:10 and 05:40.
+- **Daily nudges:** teen record-handover reminders and caregiver adherence-drop alerts, at 05:10
+  and 05:20. Refill alerts have no job: they are raised when a member opens the list of
+  medications or supplements ([ADR-0088](/adr/0088-refill-alerts-raised-on-a-read)).
 - **Digests and reports:** scheduled report emails at 06:30, the caregiver digest on Mondays and
   the weekly "what changed" digest on Sundays, each opt-in per family.
 
