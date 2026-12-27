@@ -583,13 +583,13 @@ class HubScreenTest {
         val records = (0 until 500).map { RecordOut("r$it", "mem-1", "condition", occurred_on = "2020-01-01", title = "Condition $it") }
         val target = RecordOut("old-record", "mem-1", "condition", occurred_on = "2020-01-01", title = "My condition")
         api.onQuery("$base/records", mapOf("offset" to "0"), gson.toJson(records))
-            .onQuery("$base/records", mapOf("offset" to "500"), gson.toJson(listOf(target)))
+            .onQuery("$base/records", mapOf("offset" to "499"), gson.toJson(listOf(records.last(), target)))
             .on("$base/members/mem-1/hubs", gson.toJson(listOf(HubSummaryOut("h1", "mem-1", record_id = target.id, title = "My hub", inherited_private = false))))
         val repo = api.repository()
         var opened: String? = null
         compose.renderScreen { ConditionHubRedirect(repo, session, target.id) { opened = it } }
         compose.waitUntil(20_000) { opened == "h1" }
-        Assert.assertTrue(api.requestUrls.any { it.contains("offset=500") })
+        Assert.assertTrue(api.requestUrls.any { it.contains("offset=499") })
         api.assertNoUnmatchedRequests()
     }
 
