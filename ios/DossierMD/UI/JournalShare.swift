@@ -22,6 +22,7 @@ enum JournalShareCopy {
     static let NOT_LOCKED = "Some entries aren't locked with your own key again yet."
     static let LOCK_HERE = "Finish making it private"
     static let FAILED = "Not every entry could be changed. Try again."
+    static let NO_KEY = "This device can't open your journal's words, so it can't share or lock them. Open the journal on a device that can."
 }
 
 /// Whether the person agreed on this device that the family may read this journal's words.
@@ -58,6 +59,14 @@ func journalWordsToChange(_ rows: [JournalEntryOut], _ userId: String, _ visibil
         guard row.unreadable == nil, row.updated_at != nil, !row.text.isBlank, !clinicalTextTooLarge(row.text) else { return false }
         let sealed = !(row.encrypted_text ?? "").isBlank
         return visibility == "family" ? sealed && row.author_user_id == userId : !sealed
+    }
+}
+
+/// Whether words are in the wrong form while this device has no key to change them with.
+func journalWordsNeedKey(_ rows: [JournalEntryOut], _ userId: String, _ visibility: String) -> Bool {
+    rows.contains { row in
+        let sealed = !(row.encrypted_text ?? "").isBlank
+        return visibility == "family" ? sealed && row.author_user_id == userId : !sealed && !row.text.isBlank
     }
 }
 
@@ -106,8 +115,8 @@ struct JournalWordsNotSealed: Error {}
 ///
 /// The author's words are sealed with their own key, so sharing also saves them again in a form the
 /// family can read, and making the journal private seals them again. The card finishes either one
-/// when the journal is next opened. Words that a caregiver wrote are not sealed, so the copy doesn't
-/// claim nobody else can read them.
+/// when the journal is next opened. That includes words a caregiver wrote before the person claimed
+/// the journal. Until then those stay unsealed, so the copy doesn't claim nobody else can read them.
 struct JournalVisibilityCard: View {
     let repo: DossierMDRepository
     let familyId: String
@@ -124,12 +133,18 @@ struct JournalVisibilityCard: View {
     @State private var error: String?
     /// What was tried without being asked: once per set of entries.
     @State private var tried = ""
+    /// What this card last switched to, until the people list says the same.
+    @State private var switchedTo: String?
 
     private var value: String { member.journal_visibility }
     private var shared: Bool { value == "family" }
     private var left: [JournalEntryOut] {
         guard let authorUserId, VaultCustody.hasJournalKey(authorUserId) else { return [] }
         return journalWordsToChange(entries, authorUserId, value)
+    }
+    private var needsKey: Bool {
+        guard let authorUserId, !VaultCustody.hasJournalKey(authorUserId), VaultCustody.isZeroKnowledgeSession() else { return false }
+        return journalWordsNeedKey(entries, authorUserId, value)
     }
     private var leftKey: String { left.map { "\($0.id)@\($0.updated_at ?? "")" }.joined(separator: ",") }
 
@@ -151,6 +166,7 @@ struct JournalVisibilityCard: View {
                 }
                 .buttonStyle(.brandProminent)
             }
+            if needsKey && error != JournalShareCopy.NO_KEY { Text(JournalShareCopy.NO_KEY).font(.subheadline) }
             if let error { Text(error).font(.subheadline).foregroundStyle(Color.brandDestructive) }
             Button(shared ? "Make it private again" : "Share with my family") {
                 if shared { run("private", switched: true) }
@@ -176,6 +192,8 @@ struct JournalVisibilityCard: View {
     /// Finish what an interruption, another device or a save made while shared left.
     private func finish() {
         guard let authorUserId, !busy, !OfflineState.shared.offline else { return }
+        if let switchedTo, switchedTo != value { return }
+        switchedTo = nil
         // This device agreed to one sharing, not to the next.
         if !shared { JournalShareAgreement.set(authorUserId, familyId, member.id, false) }
         let attempt = "\(value):\(leftKey)"
@@ -196,6 +214,7 @@ struct JournalVisibilityCard: View {
             if switched {
                 do {
                     _ = try await repo.api.setJournalVisibility(family, memberId: person, visibility: next)
+                    switchedTo = next
                 } catch {
                     self.error = friendlyWriteError(error, "Could not change who can see this.")
                     return

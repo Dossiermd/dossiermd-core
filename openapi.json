@@ -22002,7 +22002,6 @@
           "text": {
             "anyOf": [
               {
-                "maxLength": 10000,
                 "minLength": 1,
                 "type": "string",
                 "x-max-utf8-bytes": 16384

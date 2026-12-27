@@ -44,6 +44,13 @@ export function journalWordsToChange(rows: JournalEntry[], userId: string, visib
   });
 }
 
+/** Whether words are in the wrong form while this browser has no key to change them with. */
+export function journalWordsNeedKey(rows: JournalEntry[], userId: string, visibility: JournalVisibility): boolean {
+  return rows.some((row) =>
+    visibility === "family" ? Boolean(row.encrypted_text) && row.author_user_id === userId : !row.encrypted_text && Boolean(row.text.trim()),
+  );
+}
+
 /** Who can see the journal changed while its words were being saved: nothing was stored. */
 export function isJournalVisibilityChanged(err: unknown): boolean {
   return err instanceof ApiError && err.status === 409 && (err.detail as { code?: unknown } | null)?.code === "journal_visibility_changed";

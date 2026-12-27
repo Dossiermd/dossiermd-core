@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { JOURNAL_SHARE_COPY } from "@/lib/journal";
 import { journalShareAgreed, setJournalShareAgreed } from "@/lib/journalWords";
 import type { JournalEntry } from "@/lib/types";
-import { clearVaultCustody, decryptClientJournalText, encryptClientJournalText, storeJournalKey } from "@/lib/vaultCustody";
+import { clearVaultCustody, decryptClientJournalText, encryptClientJournalText, markOpaqueSession, storeJournalKey } from "@/lib/vaultCustody";
+import { toast } from "sonner";
 import { JournalVisibilityCard } from "./JournalVisibilityCard";
 
 const calls = vi.hoisted(() => ({ setJournalVisibility: vi.fn(), listJournalEntries: vi.fn(), saveJournalWords: vi.fn() }));
@@ -132,6 +133,29 @@ describe("JournalVisibilityCard", () => {
     await waitFor(() => expect(journalShareAgreed("u1", "f1", "p1")).toBe(false));
     await settle();
     expect(calls.saveJournalWords).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the agreement while the people list still says private after sharing", async () => {
+    const rows = [await sealed(1)];
+    calls.listJournalEntries.mockResolvedValue(rows);
+    show("private", rows);
+    fireEvent.click(screen.getByRole("button", { name: "Share with Doe family" }));
+    fireEvent.click(await screen.findByRole("button", { name: JOURNAL_SHARE_COPY.confirm }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    await settle();
+    expect(journalShareAgreed("u1", "f1", "p1")).toBe(true);
+  });
+
+  it("says so when this browser has no key to change the words with", async () => {
+    await clearVaultCustody();
+    markOpaqueSession("u1");
+    const update = show("family", [plain(1)]);
+    fireEvent.click(screen.getByRole("button", { name: "Make it private again" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(JOURNAL_SHARE_COPY.noKey));
+    expect(toast.success).not.toHaveBeenCalled();
+    update("private", [plain(1)]);
+    expect(await screen.findByText(JOURNAL_SHARE_COPY.noKey)).toBeTruthy();
+    expect(calls.saveJournalWords).not.toHaveBeenCalled();
   });
 
   it("leaves another author's words, and a caregiver's journal, alone", async () => {

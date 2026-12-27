@@ -5187,7 +5187,8 @@ class JournalWordsItem(BaseModel):
 
     id: uuid.UUID
     expected_updated_at: datetime.datetime
-    text: ClinicalText | None = Field(default=None, min_length=1, max_length=10_000)
+    # A sealed entry can hold up to 16 KiB, which the server could not see when it was saved.
+    text: ClinicalText | None = Field(default=None, min_length=1)
     encrypted_text: str | None = Field(default=None, min_length=1, max_length=24_000)
 
     @model_validator(mode="after")

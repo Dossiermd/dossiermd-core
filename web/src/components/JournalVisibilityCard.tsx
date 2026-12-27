@@ -11,11 +11,12 @@ import {
   changeJournalWords,
   isJournalVisibilityChanged,
   journalShareAgreed,
+  journalWordsNeedKey,
   journalWordsToChange,
   setJournalShareAgreed,
 } from "@/lib/journalWords";
 import type { JournalEntry } from "@/lib/types";
-import { hasJournalKey } from "@/lib/vaultCustody";
+import { hasJournalKey, mustSealOwnJournal } from "@/lib/vaultCustody";
 
 /**
  * Who can see this journal — shown to the AUTHOR (or an unclaimed person's caregiver) only.
@@ -26,8 +27,9 @@ import { hasJournalKey } from "@/lib/vaultCustody";
  *
  * The author's words are sealed with their own key, so sharing also saves them again in a form
  * the family can read, and making the journal private seals them again (lib/journalWords.ts).
- * The card finishes either one when the journal is next opened. Words that a caregiver wrote are
- * not sealed, so the copy doesn't claim nobody else can read them.
+ * The card finishes either one when the journal is next opened. That includes words a caregiver
+ * wrote before the person claimed the journal. Until then those stay unsealed, so the copy doesn't
+ * claim nobody else can read them.
  */
 export function JournalVisibilityCard({
   familyId,
@@ -50,16 +52,24 @@ export function JournalVisibilityCard({
   const shared = value === "family";
   const [asking, setAsking] = useState(false);
   const [progress, setProgress] = useState<[number, number] | null>(null);
-  const [hasKey, setHasKey] = useState(false);
+  const [key, setKey] = useState<"here" | "missing" | null>(null);
+  /** What this card last switched to, until the people list says the same. */
+  const switchedTo = useRef<JournalVisibility | null>(null);
   const agreed = authorUserId !== null && journalShareAgreed(authorUserId, familyId, memberId);
 
   // `switched`: the person changed who can see the journal. Without it, only the words are finished.
   const save = useMutation({
     mutationFn: async ({ next, switched }: { next: JournalVisibility; switched: boolean }) => {
-      if (switched) await api.setJournalVisibility(familyId, memberId, next);
+      if (switched) {
+        await api.setJournalVisibility(familyId, memberId, next);
+        switchedTo.current = next;
+      }
       if (!authorUserId) return;
       if (switched) setJournalShareAgreed(authorUserId, familyId, memberId, next === "family");
-      if (!(await hasJournalKey(authorUserId))) return;
+      if (!(await hasJournalKey(authorUserId))) {
+        if (switched && (await mustSealOwnJournal(authorUserId))) throw new Error(JOURNAL_SHARE_COPY.noKey);
+        return;
+      }
       try {
         await changeJournalWords({ userId: authorUserId, familyId, memberId }, next, (done, total) =>
           setProgress([done, total]),
@@ -75,7 +85,8 @@ export function JournalVisibilityCard({
     },
     onError: (e, { switched }) => {
       // A finish that nobody asked for stays quiet: the card still says what is left.
-      if (switched) toast.error(e instanceof ApiError || e.message === JOURNAL_SHARE_COPY.failed ? e.message : "Could not change who can see this.");
+      const own: string[] = [JOURNAL_SHARE_COPY.failed, JOURNAL_SHARE_COPY.noKey];
+      if (switched) toast.error(e instanceof ApiError || own.includes(e.message) ? e.message : "Could not change who can see this.");
     },
     onSettled: async () => {
       setProgress(null);
@@ -89,15 +100,20 @@ export function JournalVisibilityCard({
 
   useEffect(() => {
     let live = true;
-    if (authorUserId) void hasJournalKey(authorUserId).then((has) => live && setHasKey(has));
+    if (authorUserId)
+      void Promise.all([hasJournalKey(authorUserId), mustSealOwnJournal(authorUserId)]).then(
+        ([has, needed]) => live && setKey(has ? "here" : needed ? "missing" : null),
+      );
     return () => { live = false; };
   }, [authorUserId, entries]);
 
-  const left = authorUserId && hasKey ? journalWordsToChange(entries, authorUserId, value) : [];
+  const left = authorUserId && key === "here" ? journalWordsToChange(entries, authorUserId, value) : [];
   const leftKey = left.map((e) => `${e.id}@${e.updated_at}`).join();
   const tried = useRef("");
   useEffect(() => {
     if (!authorUserId || save.isPending) return;
+    if (switchedTo.current && switchedTo.current !== value) return;
+    switchedTo.current = null;
     // This device agreed to one sharing, not to the next.
     if (!shared) setJournalShareAgreed(authorUserId, familyId, memberId, false);
     const attempt = `${value}:${leftKey}`;
@@ -134,6 +150,8 @@ export function JournalVisibilityCard({
               {shared ? copy.shareHere : copy.lockHere}
             </Button>
           </div>
+        ) : authorUserId && key === "missing" && journalWordsNeedKey(entries, authorUserId, value) ? (
+          <p className="text-sm">{copy.noKey}</p>
         ) : null}
         <Button
           variant="outline"

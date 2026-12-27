@@ -49,6 +49,7 @@ internal object JournalShareCopy {
     const val NOT_LOCKED = "Some entries aren't locked with your own key again yet."
     const val LOCK_HERE = "Finish making it private"
     const val FAILED = "Not every entry could be changed. Try again."
+    const val NO_KEY = "This device can't open your journal's words, so it can't share or lock them. Open the journal on a device that can."
 }
 
 /** Whether the person agreed on this device that the family may read this journal's words.
@@ -82,6 +83,12 @@ internal fun journalWordsToChange(rows: List<JournalEntryOut>, userId: String, v
             if (visibility == "family") !row.encrypted_text.isNullOrBlank() && row.author_user_id == userId
             else row.encrypted_text.isNullOrBlank()
     }
+
+/** Whether words are in the wrong form while this device has no key to change them with. */
+internal fun journalWordsNeedKey(rows: List<JournalEntryOut>, userId: String, visibility: String): Boolean = rows.any { row ->
+    if (visibility == "family") !row.encrypted_text.isNullOrBlank() && row.author_user_id == userId
+    else row.encrypted_text.isNullOrBlank() && row.text.isNotBlank()
+}
 
 /** Save every own entry's words in the form [visibility] calls for. Oldest first, so what an
  *  interruption leaves is among the newest entries, where opening the journal finds it. */
@@ -137,8 +144,8 @@ internal class JournalShareState {
  *
  * The author's words are sealed with their own key, so sharing also saves them again in a form the
  * family can read, and making the journal private seals them again. The card finishes either one
- * when the journal is next opened. Words that a caregiver wrote are not sealed, so the copy doesn't
- * claim nobody else can read them.
+ * when the journal is next opened. That includes words a caregiver wrote before the person claimed
+ * the journal. Until then those stay unsealed, so the copy doesn't claim nobody else can read them.
  */
 @Composable
 internal fun JournalVisibilityCard(
@@ -179,7 +186,7 @@ internal fun JournalVisibilityCard(
                         onProgress = { done, total ->
                             state.progress = if (next == "family") JournalShareCopy.sharing(done, total) else JournalShareCopy.locking(done, total)
                         },
-                    )
+                    ) else if (switched && VaultCustody.isZeroKnowledgeAccount(context)) state.error = JournalShareCopy.NO_KEY
                 }
                 state.asking = false
                 onChanged()
@@ -199,7 +206,9 @@ internal fun JournalVisibilityCard(
         }
     }
 
-    val left = if (authorUserId != null && VaultCustody.hasJournalKey(authorUserId)) journalWordsToChange(entries, authorUserId, value) else emptyList()
+    val hasKey = authorUserId != null && VaultCustody.hasJournalKey(authorUserId)
+    val left = if (authorUserId != null && hasKey) journalWordsToChange(entries, authorUserId, value) else emptyList()
+    val needsKey = authorUserId != null && !hasKey && VaultCustody.isZeroKnowledgeAccount(context) && journalWordsNeedKey(entries, authorUserId, value)
     val leftKey = left.joinToString { "${it.id}@${it.updated_at}" }
     val agreed = authorUserId != null && JournalShareAgreement.given(context, authorUserId, familyId, member.id)
     LaunchedEffect(value, leftKey, state.busy) {
@@ -230,6 +239,7 @@ internal fun JournalVisibilityCard(
                     Text(if (shared) JournalShareCopy.SHARE_HERE else JournalShareCopy.LOCK_HERE)
                 }
             }
+            if (needsKey && state.error != JournalShareCopy.NO_KEY) Text(JournalShareCopy.NO_KEY, style = MaterialTheme.typography.bodyMedium)
             state.error?.takeIf { !state.asking }?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Spacer(Modifier.height(8.dp))
             OutlinedButton(

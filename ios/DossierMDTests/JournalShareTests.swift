@@ -64,6 +64,14 @@ import XCTest
         } catch is JournalWordsNotSealed {}
     }
 
+    func testWordsInTheWrongFormAreNoticedWithoutTheKey() throws {
+        XCTAssertTrue(journalWordsNeedKey([try row(1, sealed: false)], "user-1", "private"))
+        XCTAssertFalse(journalWordsNeedKey([try row(1, sealed: false)], "user-1", "family"))
+        XCTAssertTrue(journalWordsNeedKey([try row(1, sealed: true)], "user-1", "family"))
+        XCTAssertFalse(journalWordsNeedKey([try row(1, sealed: true, author: "user-2")], "user-1", "family"))
+        XCTAssertFalse(journalWordsNeedKey([try row(1, sealed: true)], "user-1", "private"))
+    }
+
     func testTheAgreementIsPerPersonAndEndsWithTheSession() {
         JournalShareAgreement.set("user-1", "f1", "m1", true)
         XCTAssertTrue(JournalShareAgreement.given("user-1", "f1", "m1"))
@@ -83,6 +91,7 @@ import XCTest
         XCTAssertEqual(JournalShareCopy.NOT_LOCKED, "Some entries aren't locked with your own key again yet.")
         XCTAssertEqual(JournalShareCopy.LOCK_HERE, "Finish making it private")
         XCTAssertEqual(JournalShareCopy.FAILED, "Not every entry could be changed. Try again.")
+        XCTAssertEqual(JournalShareCopy.NO_KEY, "This device can't open your journal's words, so it can't share or lock them. Open the journal on a device that can.")
         XCTAssertEqual(WORDS_NOT_SHARED_NOTE, "The words of this entry aren't shared yet. They appear once the author opens the journal on the device they shared it from.")
     }
 }

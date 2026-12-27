@@ -206,6 +206,17 @@ async def test_changed_unknown_and_finished_entries_are_left_as_they_were(world)
     assert row["text"] == WORDS
 
 
+async def test_an_entry_as_long_as_the_phones_allow_can_be_shared_and_sealed_again(world):
+    long = "a" * 16_384
+    await world.visibility("family")
+    assert (await world.words(world.entry, text=long + "a")).status_code == 422
+    done = await world.words(world.entry, text=long)
+    assert (done.status_code, done.json()) == (200, {"skipped_ids": []}), done.text
+    await world.visibility("private")
+    done = await world.words(world.entry, encrypted_text=sealed(long, author=world.uid))
+    assert (done.status_code, done.json()) == (200, {"skipped_ids": []}), done.text
+
+
 async def test_a_batch_is_bounded_and_names_one_form(world):
     await world.visibility("family")
     both = await world.words(world.entry, text=WORDS, encrypted_text=sealed(author=world.uid))

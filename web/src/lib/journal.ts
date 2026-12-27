@@ -352,6 +352,7 @@ export const JOURNAL_SHARE_COPY = {
   notLocked: "Some entries aren't locked with your own key again yet.",
   lockHere: "Finish making it private",
   failed: "Not every entry could be changed. Try again.",
+  noKey: "This device can't open your journal's words, so it can't share or lock them. Open the journal on a device that can.",
 } as const;
 
 export const unreadableNote = (entry: { unreadable?: "damaged" | "locked" | null } | null): string | null =>

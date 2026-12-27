@@ -144,6 +144,18 @@ class JournalShareTest {
         assertNull(sent.single().text)
     }
 
+    @Test fun withoutTheKeyTheCardSaysTheWordsDidNotChange() {
+        visibility = "family"
+        rows = listOf(plain(6))
+        VaultCustody.clearAll()
+        VaultCustody.markZeroKnowledgeAccount(context)
+        render()
+        tap("Make it private again")
+        compose.awaitText(JournalShareCopy.NO_KEY)
+        assertEquals("private", visibility)
+        assertTrue(sent.isEmpty())
+    }
+
     @Test fun aJournalMadePrivateMeanwhileEndsTheAgreement() {
         visibility = "family"
         JournalShareAgreement.set(context, "user-1", FAMILY_ID, "mem-1", true)
@@ -182,7 +194,7 @@ class JournalShareTest {
         val unit = "\${unit}"
         listOf(
             JournalShareCopy.title(unit), JournalShareCopy.body(unit), JournalShareCopy.CONFIRM, JournalShareCopy.NOT_SHARED,
-            JournalShareCopy.SHARE_HERE, JournalShareCopy.NOT_LOCKED, JournalShareCopy.LOCK_HERE, JournalShareCopy.FAILED, WORDS_NOT_SHARED_NOTE,
+            JournalShareCopy.SHARE_HERE, JournalShareCopy.NOT_LOCKED, JournalShareCopy.LOCK_HERE, JournalShareCopy.FAILED, JournalShareCopy.NO_KEY, WORDS_NOT_SHARED_NOTE,
         ).forEach { assertTrue(it, web.contains(it)) }
     }
 }
