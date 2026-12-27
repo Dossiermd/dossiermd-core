@@ -57,6 +57,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -147,7 +148,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
 
 /** ONE read, bounded by [deadlineMs] ([OfflinePolicy.READ_DEADLINE_MS] unless a caller needs
  * another) and settled into a [Result].
@@ -1487,9 +1488,10 @@ private fun DataPortabilityCard(
     var importPassphrase by rememberUntilLock { "" }
     val passTooShort = archivePassphraseTooShort(exportPassphrase)
     val canDownload = !busy && archiveReady?.saving != true && exportAck && (!protect || (exportPassphrase.isNotEmpty() && !passTooShort))
-    // The picked archive's bytes, kept so "Import anyway" can retry the SAME file with
-    // force=true once the duplicate-import prompt is confirmed.
-    var pendingBytes by remember { mutableStateOf<ByteArray?>(null) }
+    // A private copy of the picked archive, kept so "Import anyway" can retry the SAME file with
+    // force=true once the duplicate-import prompt is confirmed. It goes with the page.
+    var pendingImport by remember { mutableStateOf<java.io.File?>(null) }
+    DisposableEffect(Unit) { onDispose { pendingImport?.delete() } }
     var duplicateImportOpen by remember { mutableStateOf(false) }
     // An imported person looks like the caller's own self — offers "Is this you?".
     var claimMemberId by remember { mutableStateOf<String?>(null) }
@@ -1509,31 +1511,25 @@ private fun DataPortabilityCard(
         }
     }
 
-    suspend fun runImport(bytes: ByteArray, force: Boolean) {
+    suspend fun runImport(file: java.io.File, force: Boolean) {
         busy = true
         importMessage = "Importing…"
         val r = runCatching {
             // Off this phone without the words of sealed journals: the server must not see them.
-            val sent = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val file = java.io.File.createTempFile("import-", ".partial", LocalPhi.cacheDir(context, "exports"))
-                try {
-                    file.writeBytes(bytes)
-                    archiveForImport(file, importPassphrase)
-                    file.readBytes()
-                } finally {
-                    file.delete()
-                }
+            try {
+                withContext(kotlinx.coroutines.Dispatchers.IO) { archiveForImport(file, userId, importPassphrase) }
+            } catch (_: java.io.IOException) {
+                throw IllegalStateException("The archive could not be prepared, so nothing was imported. Free up some space on this phone and try again.")
             }
             val part = okhttp3.MultipartBody.Part.createFormData(
                 "file",
                 "archive.zip",
-                sent.toRequestBody("application/zip".toMediaTypeOrNull()),
+                file.asRequestBody("application/zip".toMediaTypeOrNull()),
             )
             repo.api.importArchive(familyId, part, force)
         }
         busy = false
         r.onSuccess { c ->
-            pendingBytes = null
             onImported()
             importMessage = "Imported ${c.counts["members"] ?: 0} people, ${c.counts["records"] ?: 0} " +
                 "records, ${c.counts["measurements"] ?: 0} measurements, " +
@@ -1562,6 +1558,8 @@ private fun DataPortabilityCard(
                 }
             }
         }
+        // It can hold readable health data: only the "Already imported" question still needs it.
+        if (!duplicateImportOpen) file.delete()
     }
 
     // Pick a .zip to import. application/zip + a wildcard so file managers that report
@@ -1579,29 +1577,35 @@ private fun DataPortabilityCard(
             // screen where a user is most afraid of having damaged their record.
             // Matches RouteImportState's shape, cancellation arm
             // included: without it, navigating away mid-read renders a false error.
-            val bytes = try {
+            pendingImport?.delete()
+            val file = java.io.File(LocalPhi.cacheDir(context, "exports"), "${LocalPhi.IMPORT_PREFIX}${java.util.UUID.randomUUID()}.partial")
+            pendingImport = file
+            try {
                 withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    requireNotNull(context.contentResolver.openInputStream(uri)).use { it.readBytes() }
+                    requireNotNull(context.contentResolver.openInputStream(uri)).use { picked ->
+                        file.outputStream().use(picked::copyTo)
+                    }
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                file.delete()
                 throw cancelled
             } catch (_: Exception) {
+                file.delete()
                 busy = false
-                importMessage = "Couldn't read that file. It may have moved or the app may have lost " +
-                    "permission to open it. Nothing was imported — pick it again."
+                importMessage = "Couldn't read that file. It may have moved, the app may have lost permission " +
+                    "to open it, or this phone may be out of space. Nothing was imported — pick it again."
                 return@launch
             }
-            pendingBytes = bytes
-            val size = bytes.size.toLong()
+            val size = file.length()
             if (shouldConfirmLargeTransfer(size, wifiOnly, isMetered(context))) {
                 // Reading the file off the device cost nothing — the upload is what spends data.
                 busy = false
                 importMessage = null
                 mobileConfirm = PendingTransfer(size, "upload") {
-                    scope.launch { runImport(bytes, force = false) }
+                    scope.launch { runImport(file, force = false) }
                 }
             } else {
-                runImport(bytes, force = false)
+                runImport(file, force = false)
             }
         }
     })
@@ -1796,10 +1800,13 @@ private fun DataPortabilityCard(
                 "again will create a second copy of everything it contains.",
             confirmLabel = "Import anyway",
             destructive = true,
-            onDismiss = { duplicateImportOpen = false },
+            onDismiss = {
+                duplicateImportOpen = false
+                pendingImport?.delete()
+            },
             onConfirm = {
                 duplicateImportOpen = false
-                pendingBytes?.let { bytes -> scope.launch { runImport(bytes, force = true) } }
+                pendingImport?.let { file -> scope.launch { runImport(file, force = true) } }
             },
         )
     }

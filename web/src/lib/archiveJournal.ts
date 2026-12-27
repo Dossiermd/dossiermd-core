@@ -1,4 +1,4 @@
-import { openProtectedArchive } from "./archivePassphrase";
+import { ArchiveRefused, openProtectedArchive } from "./archivePassphrase";
 import { decryptClientJournalText, mustSealOwnJournal } from "./vaultCustody";
 
 /**
@@ -168,14 +168,20 @@ export async function addJournalWords(
   }
 }
 
+/** For an archive that another program zipped again: its words would reach the server. */
+export const ARCHIVE_WORDS_STAY =
+  "DossierMD can’t take the words of your journal out of this file before the upload, so nothing was imported. Import the archive exactly as you downloaded it.";
+
 /** What an import sends: the plain archive without the words of sealed entries. The server keeps the
- *  sealed text and must not see the words, so a protected archive is opened here too. */
-export async function archiveForImport(file: Blob, passphrase: string): Promise<Blob> {
+ *  sealed text and must not see the words, so a protected archive is opened here too, and someone
+ *  whose journal is sealed can't send a ZIP this can't change. */
+export async function archiveForImport(file: Blob, userId: string, passphrase: string): Promise<Blob> {
   const zip = await openProtectedArchive(file, passphrase);
   try {
     return await rewriteJournal(zip, async (row) => (row.text && row.encrypted_text ? "" : null));
   } catch (error) {
     unchangeable(error);
+    if ((await zip.slice(0, 2).text()) === "PK" && (await mustSealOwnJournal(userId))) throw new ArchiveRefused(ARCHIVE_WORDS_STAY);
     return zip;
   }
 }

@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { unzipSync } from "fflate";
+import { unzipSync, zipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { addJournalWords, archiveForImport, journalWordsNote } from "@/lib/archiveJournal";
+import { ARCHIVE_WORDS_STAY, addJournalWords, archiveForImport, journalWordsNote } from "@/lib/archiveJournal";
 import { protectArchive } from "@/lib/archivePassphrase";
 import { storeJournalKey, clearVaultCustody } from "@/lib/vaultCustody";
 
@@ -52,14 +52,21 @@ describe("addJournalWords", () => {
   it.each(["", "correct horse"])("takes the words out again before an import, with passphrase %j", async (passphrase) => {
     const { blob: withWords } = await add(zip);
     const file = passphrase ? await protectArchive(withWords, passphrase) : withWords;
-    const sent = unzipSync(await bytes(await archiveForImport(file, passphrase)));
+    const sent = unzipSync(await bytes(await archiveForImport(file, fixture.user_id, passphrase)));
     const before = unzipSync(zip);
     expect(JSON.parse(text(sent[DATA]))).toEqual(JSON.parse(text(before[DATA])));
     expect(SHARDS.flatMap((name) => delivered(text(sent[name])))).toEqual(SHARDS.flatMap((name) => delivered(text(before[name]))));
   });
 
   it("sends a file with no such words as it is", async () => {
-    for (const file of [blob(zip), blob(Buffer.from("file"))]) expect(await archiveForImport(file, "")).toBe(file);
+    for (const file of [blob(zip), blob(Buffer.from("file"))]) expect(await archiveForImport(file, fixture.user_id, "")).toBe(file);
+  });
+
+  it("refuses a ZIP another program packed again, unless this person's journal is not sealed", async () => {
+    const again = blob(zipSync(unzipSync(zip)));
+    await expect(archiveForImport(again, fixture.user_id, "")).rejects.toThrow(ARCHIVE_WORDS_STAY);
+    clearVaultCustody();
+    expect(await archiveForImport(again, fixture.user_id, "")).toBe(again);
   });
 
   it("leaves the archive as it came without the journal key, and says how much stayed sealed", async () => {

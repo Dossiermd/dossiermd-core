@@ -228,8 +228,8 @@ eliminating standing per-family decryption keys from both PostgreSQL and the KMS
   device, and it makes a passphrase-protected archive there too. For an import the app opens a
   protected archive itself and takes the words out again before the upload, so neither the words
   nor the passphrase reaches the server. An app can only do that for the ZIP as DossierMD wrote
-  it: an archive that another tool packed again is sent as it is, and so is a file sent straight
-  to the API. The archive's offline viewer still comes from the server: a
+  it, so an app whose user's journal is sealed refuses an archive that another tool packed again.
+  A file sent straight to the API is not changed. The archive's offline viewer still comes from the server: a
   compromised server could send a viewer that leaks what the opened file holds.
 - **Honest compromise boundaries:**
   - *Database / S3 / backup theft:* A dump holds no conventional password hash and no

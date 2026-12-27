@@ -53,6 +53,7 @@ export async function protectArchive(
   passphrase: string,
   { random = (size: number) => crypto.getRandomValues(new Uint8Array(size)), derive = archiveKey } = {},
 ): Promise<Blob> {
+  needEncryption();
   const salt = random(16);
   const prefix = random(4);
   const key = await derive(passphrase, salt);
@@ -71,12 +72,21 @@ export async function protectArchive(
   return new Blob(parts, { type: "application/octet-stream" });
 }
 
+/** Why an archive can't be used here, in words for the person. */
+export class ArchiveRefused extends Error {}
+
+/** Browsers offer encryption on https pages only (and on localhost). */
+function needEncryption(): void {
+  if (!crypto.subtle) throw new ArchiveRefused("An archive with a passphrase needs a secure (https) connection to DossierMD.");
+}
+
 /** The ZIP inside a protected archive; any other file as it is. Refuses in the
  *  words the import itself answers with. */
 export async function openProtectedArchive(file: Blob, passphrase: string, derive = archiveKey): Promise<Blob> {
   const header = new Uint8Array(await file.slice(0, HEADER).arrayBuffer());
   if (!MAGIC.every((byte, at) => header[at] === byte)) return file;
   if (!passphrase) throw new Error("archive_passphrase_required");
+  needEncryption();
   const key = await derive(passphrase, header.slice(8, 24));
   try {
     const parts: Blob[] = [];
@@ -91,8 +101,10 @@ export async function openProtectedArchive(file: Blob, passphrase: string, deriv
       at = end;
     } while (at < file.size);
     return new Blob(parts, { type: "application/zip" });
-  } catch {
-    throw new Error("archive_passphrase_incorrect");
+  } catch (error) {
+    // A tag that doesn't match, or a frame cut short. Anything else is not the passphrase's fault.
+    if (error instanceof RangeError || (error as Error).name === "OperationError") throw new Error("archive_passphrase_incorrect");
+    throw error;
   } finally {
     key.fill(0);
   }

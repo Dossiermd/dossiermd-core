@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   archivePassphraseAccepted,
   archivePassphraseTooShort,
   canonicalPassphrase,
+  ArchiveRefused,
   openProtectedArchive,
   protectArchive,
 } from "@/lib/archivePassphrase";
@@ -74,6 +75,23 @@ describe("openProtectedArchive", () => {
     const whole = Buffer.from(wrapped, "base64");
     for (const changed of [whole.subarray(0, 28), whole.subarray(0, -1), Buffer.concat([whole, Buffer.from("x")])])
       await expect(openProtectedArchive(new Blob([new Uint8Array(changed)]), typed)).rejects.toThrow("archive_passphrase_incorrect");
+  });
+
+  it("doesn't blame the passphrase on a page without encryption", async () => {
+    const subtle = vi.spyOn(crypto, "subtle", "get").mockReturnValue(undefined as never);
+    await expect(openProtectedArchive(file(wrapped), typed)).rejects.toThrow(ArchiveRefused);
+    await expect(protectArchive(file(fixture.zip), typed)).rejects.toThrow(ArchiveRefused);
+    subtle.mockRestore();
+  });
+
+  it("doesn't blame the passphrase for a file that can't be read", async () => {
+    const unread = file(wrapped);
+    const slice = unread.slice.bind(unread);
+    vi.spyOn(unread, "slice").mockImplementation((from, to) => {
+      if (from) throw new DOMException("gone", "NotReadableError");
+      return slice(from, to);
+    });
+    await expect(openProtectedArchive(unread, typed)).rejects.toThrow("gone");
   });
 
   it.each(fixture.sizes)("opens every frame of $plain_bytes bytes", async ({ plain_bytes }) => {

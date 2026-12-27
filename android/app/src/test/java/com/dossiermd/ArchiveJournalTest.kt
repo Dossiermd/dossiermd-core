@@ -1,5 +1,6 @@
 package com.dossiermd
 
+import com.dossiermd.data.ARCHIVE_WORDS_STAY
 import com.dossiermd.data.addJournalWords
 import com.dossiermd.data.archiveForImport
 import com.dossiermd.data.journalWordsNote
@@ -13,6 +14,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -94,7 +96,7 @@ class ArchiveJournalTest {
             val file = file(zip)
             addJournalWords(file, familyId, userId)
             if (passphrase.isNotEmpty()) protectArchive(file, passphrase)
-            archiveForImport(file, passphrase)
+            archiveForImport(file, userId, passphrase)
             val sent = members(file)
             assertEquals(JsonParser.parseString(String(before.getValue(data))), JsonParser.parseString(String(sent.getValue(data))))
             for (name in shards) assertEquals(name, rows(before.getValue(name)), rows(sent.getValue(name)))
@@ -104,8 +106,24 @@ class ArchiveJournalTest {
     @Test
     fun aFileWithNoSuchWordsIsSentAsItIs() {
         for (bytes in listOf(zip, "file".toByteArray())) {
-            assertArrayEquals(bytes, file(bytes).also { archiveForImport(it, "") }.readBytes())
+            assertArrayEquals(bytes, file(bytes).also { archiveForImport(it, userId, "") }.readBytes())
         }
+    }
+
+    @Test
+    fun aZipAnotherProgramPackedAgainIsRefusedUnlessThisJournalIsNotSealed() {
+        val again = java.io.ByteArrayOutputStream().also { out ->
+            java.util.zip.ZipOutputStream(out).use { packed ->
+                for ((name, bytes) in members(file(zip))) {
+                    packed.putNextEntry(java.util.zip.ZipEntry(name))
+                    packed.write(bytes)
+                }
+            }
+        }.toByteArray()
+        val refused = assertThrows(IllegalStateException::class.java) { archiveForImport(file(again), userId, "") }
+        assertEquals(ARCHIVE_WORDS_STAY, refused.message)
+        VaultCustody.clearAll()
+        assertArrayEquals(again, file(again).also { archiveForImport(it, userId, "") }.readBytes())
     }
 
     @Test

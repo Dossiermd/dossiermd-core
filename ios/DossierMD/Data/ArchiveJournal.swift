@@ -132,6 +132,10 @@ private func ownSealed(_ row: JournalRow, _ userId: String) -> Bool {
         && (row["author_user_id"] as? String)?.lowercased() == userId.lowercased()
 }
 
+private func ownJournalSealed(_ userId: String) -> Bool {
+    VaultCustody.isZeroKnowledgeSession() || VaultCustody.hasJournalKey(userId)
+}
+
 /// Puts the person's own journal words in the archive. Other people's entries stay as they are.
 /// Returns what [journalWordsNote] takes.
 func addJournalWords(_ zip: inout Data, familyId: String, userId: String) throws -> Int? {
@@ -149,20 +153,27 @@ func addJournalWords(_ zip: inout Data, familyId: String, userId: String) throws
         return unopened
     } catch is UnsupportedZip {
         // Without sealed words of their own there is nothing missing to tell the person about.
-        return VaultCustody.isZeroKnowledgeSession() || VaultCustody.hasJournalKey(userId) ? nil : 0
+        return ownJournalSealed(userId) ? nil : 0
     }
 }
 
+/// For an archive that another program zipped again: its words would reach the server.
+let ARCHIVE_WORDS_STAY = "DossierMD can’t take the words of your journal out of this file before the upload, " +
+    "so nothing was imported. " +
+    "Import the archive exactly as you downloaded it."
+
 /// Makes a picked file what an import sends: the plain archive without the words of sealed entries.
 /// The server keeps the sealed text and must not see the words, so a protected archive is opened
-/// here too. An async function of no actor, so the work stays off the main thread.
-func archiveForImport(_ archive: inout Data, passphrase: String) async throws {
+/// here too, and someone whose journal is sealed can't send a ZIP this can't change. An async function of no actor, so the work stays off the main thread.
+func archiveForImport(_ archive: inout Data, userId: String, passphrase: String) async throws {
     try openProtectedArchive(&archive, passphrase: passphrase)
     do {
         try rewriteJournal(&archive) { row in
             (row["text"] as? String ?? "").isEmpty || (row["encrypted_text"] as? String ?? "").isEmpty ? nil : ""
         }
-    } catch is UnsupportedZip {}
+    } catch is UnsupportedZip {
+        if archive.starts(with: Data("PK".utf8)), ownJournalSealed(userId) { throw RepositoryError(ARCHIVE_WORDS_STAY) }
+    }
 }
 
 private func parsed<T>(_ json: Data, _: T.Type) throws -> T {

@@ -6,7 +6,7 @@ import type { UnitUsage, ExportJob } from "@/lib/types";
 import axe from "axe-core";
 import { afterEach, expect, it, vi } from "vitest";
 import { toast } from "sonner";
-import { api, ApiError, sessionIdentity, LOCAL_PHI_CLEARED_EVENT } from "@/lib/api";
+import { api, ApiError, sessionIdentity, LOCAL_PHI_CLEARED_EVENT, clearTokens } from "@/lib/api";
 import { clearVaultCustody, storeJournalKey } from "@/lib/vaultCustody";
 import { addJournalWords } from "@/lib/archiveJournal";
 import { protectArchive } from "@/lib/archivePassphrase";
@@ -399,4 +399,19 @@ it("imports a protected archive without its passphrase or the journal words in i
   expect(body).not.toContain("Walked by the lake.");
   expect(JSON.stringify(send.mock.calls)).not.toContain("archive-secret");
   clearVaultCustody();
+});
+it("doesn't send an import after the person who started it signed out", async () => {
+  const send = vi.spyOn(api, "importArchive");
+  mount();
+  let opened = () => {};
+  const file = new File(["PK"], "a.zip");
+  vi.spyOn(file, "slice").mockImplementation(() => ({ arrayBuffer: () => new Promise<ArrayBuffer>((done) => { opened = () => done(new ArrayBuffer(28)); }) }) as Blob);
+  await userEvent.upload(await screen.findByLabelText("Import archive file"), file);
+  await waitFor(() => expect(file.slice).toHaveBeenCalled());
+  vi.mocked(file.slice).mockRestore();
+  clearTokens();
+  opened();
+  await waitFor(() => expect((screen.getByRole("button", { name: /Choose a file/ }) as HTMLButtonElement).disabled).toBe(false));
+  expect(send).not.toHaveBeenCalled();
+  expect(toast.error).not.toHaveBeenCalled();
 });

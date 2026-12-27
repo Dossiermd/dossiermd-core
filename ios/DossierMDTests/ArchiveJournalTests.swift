@@ -105,7 +105,7 @@ final class ArchiveJournalTests: XCTestCase {
             _ = try await finishArchive(
                 &file, familyId: fixture.family_id, userId: fixture.user_id, passphrase: passphrase.isEmpty ? nil : passphrase
             )
-            try await archiveForImport(&file, passphrase: passphrase)
+            try await archiveForImport(&file, userId: fixture.user_id, passphrase: passphrase)
             for (old, new) in zip(before, try members(file)) {
                 XCTAssertEqual(old.name, new.name)
                 if new.name == data {
@@ -120,9 +120,24 @@ final class ArchiveJournalTests: XCTestCase {
     func testAFileWithNoSuchWordsIsSentAsItIs() async throws {
         for bytes in [fixture.zip, Data("file".utf8)] {
             var file = bytes
-            try await archiveForImport(&file, passphrase: "")
+            try await archiveForImport(&file, userId: fixture.user_id, passphrase: "")
             XCTAssertEqual(bytes, file)
         }
+    }
+
+    func testAZipAnotherProgramPackedAgainIsRefusedUnlessThisJournalIsNotSealed() async throws {
+        // A comment behind the end record is enough for a ZIP this can't change.
+        let again = fixture.zip + Data("again".utf8)
+        var file = again
+        do {
+            try await archiveForImport(&file, userId: fixture.user_id, passphrase: "")
+            XCTFail("sent with the words in it")
+        } catch let error as RepositoryError {
+            XCTAssertEqual(ARCHIVE_WORDS_STAY, error.message)
+        }
+        VaultCustody.clearAll()
+        try await archiveForImport(&file, userId: fixture.user_id, passphrase: "")
+        XCTAssertEqual(again, file)
     }
 
     func testWithoutTheJournalKeyTheArchiveStaysAsItCame() throws {

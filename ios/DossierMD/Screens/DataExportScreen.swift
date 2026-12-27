@@ -100,14 +100,14 @@ struct DataExportScreen: View {
 private enum PendingTransfer {
     case archiveDownload
     case backupDownload
-    case archiveImport(Data)
+    case archiveImport(Int64)
 
     /// nil = unknown, the honest case for an archive/backup built on the server (its size
     /// isn't known until it has been downloaded) — and `shouldConfirmLargeTransfer` asks.
     var sizeBytes: Int64? {
         switch self {
         case .archiveDownload, .backupDownload: return nil
-        case .archiveImport(let bytes): return Int64(bytes.count)
+        case .archiveImport(let size): return size
         }
     }
 
@@ -264,9 +264,9 @@ private struct DataPortabilityCard: View {
                         // spends data, so stop looking busy while the prompt is up.
                         busy = false
                         importMessage = nil
-                        pendingTransfer = .archiveImport(bytes)
+                        pendingTransfer = .archiveImport(Int64(bytes.count))
                     } else {
-                        await runImport(bytes, force: false)
+                        await runImport(force: false)
                     }
                 } catch {
                     busy = false
@@ -276,11 +276,9 @@ private struct DataPortabilityCard: View {
         }
         .alert("Already imported", isPresented: $duplicateImportOpen) {
             Button("Import anyway", role: .destructive) {
-                if let bytes = pendingBytes {
-                    Task { await runImport(bytes, force: true) }
-                }
+                Task { await runImport(force: true) }
             }
-            Button("Cancel", role: .cancel) {}
+            Button("Cancel", role: .cancel) { pendingBytes = nil }
         } message: {
             Text(
                 "This archive has been imported into this family before. Importing it again " +
@@ -391,7 +389,7 @@ private struct DataPortabilityCard: View {
         switch transfer {
         case .archiveDownload: startArchiveDownload()
         case .backupDownload: startBackupDownload()
-        case .archiveImport(let bytes): Task { await runImport(bytes, force: false) }
+        case .archiveImport: Task { await runImport(force: false) }
         }
     }
 
@@ -448,21 +446,25 @@ private struct DataPortabilityCard: View {
     }
 
     @MainActor
-    private func runImport(_ bytes: Data, force: Bool) async {
+    private func runImport(force: Bool) async {
+        // Taken out of the state, so that this is the only copy and changes in place.
+        guard var archive = pendingBytes else { return }
+        pendingBytes = nil
+        let login = repo.tokens.loginGeneration()
         busy = true
         importMessage = "Importing…"
         do {
             // Off this phone without the words of sealed journals: the server must not see them.
-            var sent = bytes
-            try await archiveForImport(&sent, passphrase: importPassphrase)
+            try await archiveForImport(&archive, userId: userId, passphrase: importPassphrase)
+            // Opening a large archive takes a while: it must not go out under the next person's sign-in.
+            guard repo.tokens.loginGeneration() == login else { throw RecentAuthCancelled() }
             let part = MultipartPart(
                 name: "file",
                 filename: "archive.zip",
                 contentType: "application/zip",
-                data: sent
+                data: archive
             )
             let c = try await repo.api.importArchive(familyId, part, force: force)
-            pendingBytes = nil
             onImported()
             let imported = "Imported \(c.counts["members"] ?? 0) people, \(c.counts["records"] ?? 0) records, " +
                 "\(c.counts["measurements"] ?? 0) measurements, \(c.counts["documents"] ?? 0) documents."
@@ -475,6 +477,7 @@ private struct DataPortabilityCard: View {
         } catch let e as ApiError where e.status == 409 && (e.detail?.hasPrefix("archive_already_imported") ?? false) {
             // The exact archive was already imported before — offer to re-import anyway rather
             // than just failing (the raw prefix is machine-checked, per Global Constraints).
+            pendingBytes = archive
             duplicateImportOpen = true
         } catch {
             let m = friendlyError(error)

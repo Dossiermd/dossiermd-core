@@ -103,6 +103,14 @@ object LocalPhi {
      *  with the attachment), so a lock can't delete every file. */
     const val OPENED_FILE_MS = 60 * 60 * 1000L
 
+    /** An archive opened for an import. No other app reads it, so one that a killed app left behind goes
+     *  at the next start, whatever its age. */
+    const val IMPORT_PREFIX = "import-"
+
+    fun clearImports(context: Context) {
+        cacheDir(context, "exports").listFiles { file -> file.name.startsWith(IMPORT_PREFIX) }?.forEach { it.delete() }
+    }
+
     /** Delete the cached decrypted files older than [OPENED_FILE_MS], at an app lock and when the app
      *  starts. A date over an hour ahead counts as old too: the clock was changed.
      *  iOS deletes its opened originals at once, because its share sheet closes with the lock. */

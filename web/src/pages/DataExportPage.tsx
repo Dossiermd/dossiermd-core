@@ -17,10 +17,10 @@ import { Spinner } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { SectionCard, SectionLabel } from "@/components/ui/section";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, sessionIdentity } from "@/lib/api";
 import { importLeftOut } from "@/lib/archiveImport";
 import { addJournalWords, archiveForImport, journalWordsNote } from "@/lib/archiveJournal";
-import { ARCHIVE_PASSPHRASE_REFUSED, archivePassphraseAccepted, archivePassphraseTooShort, protectArchive } from "@/lib/archivePassphrase";
+import { ARCHIVE_PASSPHRASE_REFUSED, ArchiveRefused, archivePassphraseAccepted, archivePassphraseTooShort, protectArchive } from "@/lib/archivePassphrase";
 import { RecentAuthBoundary, useRecentAuth } from "@/lib/useRecentAuth";
 import { RecentAuthCancelled, publishRecentDownload } from "@/lib/recentAuth";
 import { cn, downloadBlob } from "@/lib/utils";
@@ -161,8 +161,14 @@ function DataExportContent() {
   });
 
   const importMut = useMutation({
-    mutationFn: async ({ file, force }: { file: File; force?: boolean }) =>
-      api.importArchive(activeUnit!.id, await archiveForImport(file, importPassphrase), file.name.replace(/\.enc$/i, ""), force),
+    mutationFn: async ({ file, force }: { file: File; force?: boolean }) => {
+      if (!activeUnit || !user) throw new Error("no unit");
+      const session = sessionIdentity();
+      const archive = await archiveForImport(file, user.id, importPassphrase);
+      // Opening a large archive takes a while: it must not go out under the next person's sign-in.
+      if (sessionIdentity() !== session) throw new RecentAuthCancelled();
+      return api.importArchive(activeUnit.id, archive, file.name.replace(/\.enc$/i, ""), force);
+    },
     onSuccess: (r) => {
       qc.invalidateQueries();
       setImportPassphrase("");
@@ -174,6 +180,7 @@ function DataExportContent() {
       if (r.suggested_self_member_id) setClaimMemberId(r.suggested_self_member_id);
     },
     onError: (err) => {
+      if (err instanceof RecentAuthCancelled) return;
       // The exact archive was already imported before — offer to re-import anyway rather
       // than just failing (the raw prefix is machine-checked, never remapped in request()).
       if (
@@ -189,7 +196,7 @@ function DataExportContent() {
           ? "This archive is passphrase-protected — enter its passphrase, then import again."
           : err instanceof Error && err.message.includes("archive_passphrase_incorrect")
             ? "That passphrase didn’t match the archive."
-            : err instanceof ApiError
+            : err instanceof ApiError || err instanceof ArchiveRefused
               ? err.message
               : "Import failed.",
       );
