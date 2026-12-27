@@ -22,7 +22,8 @@ vi.mock("@/lib/featureFlags", () => ({
   useFeatureFlags: () => (key: string) => !identity.off.includes(key) && !identity.hidden.includes(key),
   useOperatorFlag: () => (key: string) => !identity.off.includes(key),
 }));
-vi.mock("@/components/QuickActions", () => ({ useQuickActions: () => () => {} }));
+const openAction = vi.hoisted(() => vi.fn((_action: string, _launcher: { current: HTMLElement | null }) => false));
+vi.mock("@/components/QuickActions", () => ({ useQuickActions: () => openAction }));
 
 const found: SearchResults = {
   hits: [{ id: "person-2", kind: "member", title: "Alice Smith" }],
@@ -62,6 +63,16 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+it("a quick action chosen before the people load can still return focus to Search", () => {
+  Object.assign(identity, { self: "", person: "" });
+  const { rerender } = openPaletteAndType("log a dose");
+  fireEvent.click(screen.getByText("Log a dose"));
+  Object.assign(identity, { self: "p1", person: "p1" });
+  rerender();
+  expect(openAction.mock.lastCall?.[0]).toBe("dose");
+  expect(openAction.mock.lastCall?.[1].current).toBe(screen.getByRole("button", { name: "Search or jump to" }));
 });
 
 describe("GlobalSearch when the search read fails", () => {

@@ -1,4 +1,5 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -182,6 +183,35 @@ describe("QuickActionsProvider", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
       openAction("dose");
       expect(await screen.findByRole("dialog", { name: "Log a dose" })).toBeTruthy();
+    });
+
+    it("is for the person the page's address names, picked as the people arrive", async () => {
+      const people = holdPeople();
+      function PageOfMia() {
+        const { data } = useQuery({ queryKey: ["members", "f1"], queryFn: () => state.listMembers() });
+        useEffect(() => { if (data) state.activeMemberId = "m1"; }, [data]);
+        return null;
+      }
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(<QueryClientProvider client={qc}><MemoryRouter>
+        <QuickActionsProvider><Opener /><PageOfMia /></QuickActionsProvider>
+      </MemoryRouter></QueryClientProvider>);
+      openAction("medication");
+      await loaded(people);
+      expect(state.navigate).toHaveBeenCalledExactlyOnceWith("/medications/m1?do=add-supplement");
+    });
+
+    it("says so when they can't be loaded, also over an open dialog", async () => {
+      const people = holdPeople();
+      await mount();
+      openAction("dose");
+      const other = document.createElement("div");
+      other.setAttribute("role", "dialog");
+      other.dataset.state = "open";
+      document.body.append(other);
+      await act(async () => people.reject(new Error("offline")));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledOnce());
+      other.remove();
     });
 
     it("never opens over a dialog opened since", async () => {

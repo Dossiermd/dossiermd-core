@@ -18,7 +18,7 @@ import {
   User,
   UtensilsCrossed,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useNavigate } from "react-router-dom";
 import { PollReadError } from "@/components/PollReadError";
 import { useQuickActions, type QuickAction } from "@/components/QuickActions";
@@ -93,6 +93,8 @@ export function GlobalSearch() {
   const { activeUnit } = useUnit();
   const { selfId, activeMemberId } = useActiveMember();
   const [boundary, setBoundary] = useState(0);
+  // Kept here: a quick action chosen before the people load outlives the palette it was chosen in.
+  const launcher = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const retire = () => setBoundary(value => value + 1);
     window.addEventListener(SESSION_ENDED_EVENT, retire);
@@ -103,10 +105,10 @@ export function GlobalSearch() {
     };
   }, []);
   // Twins: native SearchScreen. Search plaintext belongs only to this mounted owner/run.
-  return <SearchPalette key={JSON.stringify([user?.id, activeUnit?.id, selfId, activeMemberId, sessionEpoch(), boundary])} />;
+  return <SearchPalette key={JSON.stringify([user?.id, activeUnit?.id, selfId, activeMemberId, sessionEpoch(), boundary])} launcher={launcher} />;
 }
 
-function SearchPalette() {
+function SearchPalette({ launcher }: { launcher: RefObject<HTMLButtonElement | null> }) {
   const { activeUnit } = useUnit();
   const familyId = activeUnit?.id;
   const navigate = useNavigate();
@@ -118,7 +120,6 @@ function SearchPalette() {
   const openAction = useQuickActions();
 
   const { fallbackRef, requestHeadingFocus, deferHeadingFocus } = useRouteFocus();
-  const launcher = useRef<HTMLButtonElement>(null);
   const continuation = useRef<"action" | "navigation" | null>(null);
   const release = useRef<((discard?: boolean) => void) | null>(null);
   const [open, setOpen] = useState(false);

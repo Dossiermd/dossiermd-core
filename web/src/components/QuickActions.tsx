@@ -144,10 +144,14 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
   // A cycle day follows the sleep rule (a person held in this unit) and, unlike intimacy, the
   // header's person: it is how another adult's day, intimacy included, gets logged.
   const cyclePersonId = sleepPerson?.id;
+  // One render after the people arrive: a page whose address names a person picks them in an effect
+  // of that same render, and the choice must be for that person.
+  const [peopleReady, setPeopleReady] = useState(false);
+  useEffect(() => setPeopleReady(!!people), [people]);
   const openAction = useCallback(
     (action: QuickAction, target?: FocusRef) => {
       waiting.current = null;
-      if (activeUnit && !people && NEEDS_PERSON.includes(action)) {
+      if (activeUnit && !peopleReady && NEEDS_PERSON.includes(action)) {
         // Not a handoff yet: the menu gives focus back to its launcher, which the dialog then returns to.
         waiting.current = { action, target };
         if (peopleFailed) void readPeople();
@@ -175,17 +179,17 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
       setActive(action);
       return true;
     },
-    [activeUnit, navigate, subjectId, cyclePersonId, sleepPerson, flag, handoff, people, peopleFailed, readPeople],
+    [activeUnit, navigate, subjectId, cyclePersonId, sleepPerson, flag, handoff, peopleReady, peopleFailed, readPeople],
   );
   useEffect(() => {
     const choice = waiting.current;
-    if (!choice || (!people && !peopleFailed)) return;
+    if (!choice || (!peopleReady && !peopleFailed)) return;
     waiting.current = null;
+    if (!peopleReady) toast.error("Couldn't load your people. Check your connection and try again.");
     // Never over something opened since: it may hold unsaved words.
-    if (document.querySelector('[data-state="open"]:is([role="dialog"], [role="alertdialog"], [role="menu"])')) return;
-    if (people) openAction(choice.action, choice.target);
-    else toast.error("Couldn't load your people. Check your connection and try again.");
-  }, [people, peopleFailed, openAction]);
+    else if (!document.querySelector('[data-state="open"]:is([role="dialog"], [role="alertdialog"], [role="menu"])'))
+      openAction(choice.action, choice.target);
+  }, [peopleReady, peopleFailed, openAction]);
   // Typing or going to another page means the person has moved on: the choice is dropped.
   useEffect(() => {
     const drop = () => { waiting.current = null; };
