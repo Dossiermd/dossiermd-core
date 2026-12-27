@@ -3119,7 +3119,7 @@ export interface paths {
         put?: never;
         /**
          * Copy Shared Routine
-         * @description Copy a connected unit's shared routine into the caller's family (a fresh, owned copy).
+         * @description Copy a connected unit's shared routine into ``family_id`` (a fresh, owned copy).
          */
         post: operations["copy_shared_routine_connections__connection_id__copy_routine_post"];
         delete?: never;
@@ -3204,7 +3204,7 @@ export interface paths {
         /**
          * List Shared Routines
          * @description The *other* connected unit's routines that they've opted to share (Tier-0), so the
-         *     caller can copy one into their own family.
+         *     caller can copy one into ``family_id``.
          */
         get: operations["list_shared_routines_connections__connection_id__shared_routines_get"];
         put?: never;
@@ -38758,7 +38758,10 @@ export interface operations {
     };
     list_outgoing_requests_connections__connection_id__break_glass_get: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The family you act for: one side of the connection, where you have the role this needs. Any other family is a 404. */
+                family_id: string;
+            };
             header?: {
                 authorization?: string;
             };
@@ -38791,7 +38794,10 @@ export interface operations {
     };
     request_break_glass_connections__connection_id__break_glass_post: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The family you act for: one side of the connection, where you have the role this needs. Any other family is a 404. */
+                family_id: string;
+            };
             header?: {
                 authorization?: string;
             };
@@ -38828,7 +38834,10 @@ export interface operations {
     };
     list_available_grants_connections__connection_id__break_glass_grants_get: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The family you act for: one side of the connection, where you have the role this needs. Any other family is a 404. */
+                family_id: string;
+            };
             header?: {
                 authorization?: string;
             };
@@ -38861,7 +38870,10 @@ export interface operations {
     };
     reissue_break_glass_link_connections__connection_id__break_glass__request_id__reissue_post: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The family you act for: one side of the connection, where you have the role this needs. Any other family is a 404. */
+                family_id: string;
+            };
             header?: {
                 authorization?: string;
             };
@@ -38937,7 +38949,10 @@ export interface operations {
     };
     copy_shared_routine_connections__connection_id__copy_routine_post: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The family you act for: one side of the connection, where you have the role this needs. Any other family is a 404. */
+                family_id: string;
+            };
             header?: {
                 /** @description Optional opaque create key; the same key replays the original acknowledgement within the supported retry horizon. */
                 "Idempotency-Key"?: string | null;
@@ -39139,7 +39154,10 @@ export interface operations {
     };
     list_shared_routines_connections__connection_id__shared_routines_get: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The family you act for: one side of the connection, where you have the role this needs. Any other family is a 404. */
+                family_id: string;
+            };
             header?: {
                 authorization?: string;
             };

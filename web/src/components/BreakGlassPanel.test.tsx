@@ -1,6 +1,6 @@
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { demoMe, demoMembers, demoUnit } from "../../.storybook/withApp";
@@ -243,7 +243,7 @@ describe("a released link this screen still holds", () => {
     expect(href()).toBe(OLD);
     expect(toast.error).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Request again" }));
-    await waitFor(() => expect(request).toHaveBeenCalledWith("conn-1", { member_id: "mem_self" }));
+    await waitFor(() => expect(request).toHaveBeenCalledWith("fam_demo", "conn-1", { member_id: "mem_self" }));
   });
 
   it.each([
@@ -285,5 +285,34 @@ describe("a released link this screen still holds", () => {
     expect(await screen.findByText(/24h delay/)).toBeTruthy();
     expect(await screen.findByRole("link", { name: "Open report" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: BREAK_GLASS_NEW_LINK })).toBeNull();
+  });
+});
+
+// One login can belong to both connected families, so the page's own family decides the side.
+describe("opening the same connection from another family", () => {
+  it("asks for the open family and never shows the other family's link", async () => {
+    const released: Schemas["BreakGlassRequestOut"] = {
+      id: "req-1", created_at: "2026-09-24T08:00:00Z", grant_id: "grant-1", include_private: false, member_id: "mem_self",
+      member_name: "Jane Doe", status: "released", released_at: "2026-09-24T09:00:00Z", veto_deadline: "2026-09-24T09:00:00Z",
+      url: "https://example.test/report#token=one-time",
+    };
+    vi.spyOn(api, "listBreakGlassGrants").mockResolvedValue([]);
+    const available = vi.spyOn(api, "listAvailableBreakGlass").mockResolvedValue([grantAboutMe]);
+    const outgoing = vi.spyOn(api, "listBreakGlassOutgoing").mockImplementation(async (family) => family === "fam_demo" ? [released] : []);
+    const request = vi.spyOn(api, "requestBreakGlass").mockResolvedValue({ ...released, status: "pending", url: null });
+    function Switcher() {
+      const [family, setFamily] = useState("fam_demo");
+      return <><button type="button" onClick={() => setFamily("fam_other")}>Switch</button>
+        <BreakGlassPanel connection={connection} familyId={family} members={demoMembers} /></>;
+    }
+    mount(<Switcher />);
+    expect(await screen.findByText("Open report")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Switch" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Request" }));
+    expect(screen.queryByText("Open report")).toBeNull();
+    await waitFor(() => expect(request).toHaveBeenCalledWith("fam_other", "conn-1", { member_id: "mem_self" }));
+    expect(available.mock.calls[0]).toEqual(["fam_demo", "conn-1"]);
+    expect(outgoing.mock.calls[0]).toEqual(["fam_demo", "conn-1"]);
+    expect(available).toHaveBeenCalledWith("fam_other", "conn-1");
   });
 });

@@ -1,6 +1,9 @@
 package com.dossiermd.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertAll
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -28,6 +31,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.mockwebserver.MockResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -172,6 +176,8 @@ class BreakGlassNewLinkTest {
         compose.onNodeWithText(BREAK_GLASS_REQUEST_AGAIN).assertDoesNotExist()
         assertEquals(listOf("", "receipt"), receipts.toList())
         assertEquals("a new link is not a new releasing read", 1, api.requests.count { it == "GET $REQUESTS" })
+        val calls = api.requestUrls.filter { it.contains("connections/conn-1/") }
+        assertTrue("every call names the open family: $calls", calls.isNotEmpty() && calls.all { it.endsWith("?family_id=$FAMILY_ID") })
     }
 
     @Test fun aRefusalIsSaidUnderTheRowAndBothWaysOnStay() {
@@ -296,6 +302,25 @@ class BreakGlassNewLinkTest {
         compose.onNodeWithText("Open report").assertIsEnabled()
         // The two reads settle in either order.
         compose.awaitText("Couldn't check emergency access just now.")
+    }
+
+    /** One login can belong to both connected families, so the open family decides the side. */
+    @Test fun anotherFamilyNeverShowsTheFirstFamilysLink() {
+        api.on("families/fam-2/break-glass-grants", "[]")
+        api.onQuery(REQUESTS, mapOf("family_id" to FAMILY_ID), "[${request("req-1", "mem-9", "Maya Ellison", FRESH)}]")
+        api.onQuery(REQUESTS, mapOf("family_id" to "fam-2"), "[]")
+        api.onMethod(REQUESTS, "POST", request("req-3", "mem-9", "Maya Ellison", status = "pending"))
+        val repo = api.repository()
+        var session by mutableStateOf(testSession())
+        compose.renderScreen { Column { BreakGlassPanel(repo, session, CONNECTION) } }
+        compose.awaitText("Open report")
+
+        compose.runOnIdle { session = session.copy(activeFamilyId = "fam-2") }
+        compose.waitUntil(10_000) { compose.countOf("Request") == 2 }
+        compose.onNodeWithText("Open report").assertDoesNotExist()
+        compose.onAllNodesWithText("Request")[0].performClick()
+        compose.waitUntil(10_000) { api.requests.any { it == "POST $REQUESTS" } }
+        assertTrue(api.requestUrls.last { it.contains("connections/conn-1/") }.endsWith("?family_id=fam-2"))
     }
 
     private companion object {

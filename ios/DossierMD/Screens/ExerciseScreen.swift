@@ -489,7 +489,7 @@ struct ExerciseScreen: View {
         copyConnection = connection
         Task { @MainActor in
             let result = await runFormWrite(snapshot: frozen) { [repo] sending in
-                _ = try await repo.api.copyRoutine(connection, idempotencyKey: sending.key, bodyJson: sending.bodyJson)
+                _ = try await repo.api.copyRoutine(connection, familyId: sending.owner.familyId, idempotencyKey: sending.key, bodyJson: sending.bodyJson)
                 return .SYNCED
             }
             guard copySubmit.settle(frozen: frozen, attempt: attempt, result: result) else { return }
@@ -714,6 +714,7 @@ struct ExerciseScreen: View {
                 // Self-hides unless an accepted connection exists.
                 CopyFromFamilyCard(
                     repo: repo,
+                    fid: c.fid,
                     connections: c.connections,
                     refreshKey: refresh,
                     locked: copySubmit.editsLocked,
@@ -1069,6 +1070,7 @@ private struct RoutinesCard: View {
 /// Mirrors the web/Android CopyFromFamilyCard.
 private struct CopyFromFamilyCard: View {
     let repo: DossierMDRepository
+    let fid: String
     let connections: [ConnectionOut]
     let refreshKey: Int
     /// An unresolved copy locks every Copy button (TWIN: Android CopyFromFamilyCard `locked`).
@@ -1082,7 +1084,7 @@ private struct CopyFromFamilyCard: View {
         if !accepted.isEmpty {
             SectionCard("Copy from family") {
                 ForEach(accepted) { c in
-                    ConnectionSharedRoutines(repo: repo, connection: c, refreshKey: refreshKey, busy: busy, onCopy: onCopy)
+                    ConnectionSharedRoutines(repo: repo, fid: fid, connection: c, refreshKey: refreshKey, busy: busy, onCopy: onCopy)
                         .disabled(locked)
                 }
             }
@@ -1092,6 +1094,7 @@ private struct CopyFromFamilyCard: View {
 
 private struct ConnectionSharedRoutines: View {
     let repo: DossierMDRepository
+    let fid: String
     let connection: ConnectionOut
     let refreshKey: Int
     let busy: Bool
@@ -1119,8 +1122,8 @@ private struct ConnectionSharedRoutines: View {
                 }
             }
         }
-        .loadTask(id: "\(connection.id)|\(refreshKey)", into: $shared) { [repo] in
-            try await repo.api.sharedRoutines(connection.id)
+        .loadTask(id: "\(fid)|\(connection.id)|\(refreshKey)", into: $shared) { [repo] in
+            try await repo.api.sharedRoutines(connection.id, familyId: fid)
         }
     }
 }

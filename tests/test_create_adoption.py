@@ -252,7 +252,7 @@ async def test_routine_copy_replays_destination_and_rechecks_connection(client):
         headers=_auth(other_token),
     )
     assert source.status_code == 201, source.text
-    url = f"/connections/{connection_id}/copy-routine"
+    url = f"/connections/{connection_id}/copy-routine?family_id={family}"
     headers = _idem(token, "w2b-copy-routine-0001")
     body = {"routine_id": source.json()["id"]}
     first = await client.post(url, json=body, headers=headers)
@@ -289,7 +289,7 @@ async def test_routine_copy_replays_destination_and_rechecks_connection(client):
         await session.commit()
         third_id = third_connection.id
     wrong_destination = await client.post(
-        f"/connections/{third_id}/copy-routine", json=body, headers=headers
+        f"/connections/{third_id}/copy-routine?family_id={third_family}", json=body, headers=headers
     )
     assert wrong_destination.status_code == 409, wrong_destination.text
     async with db.SessionLocal() as session:
@@ -301,7 +301,7 @@ async def test_routine_copy_replays_destination_and_rechecks_connection(client):
         membership.role = Role.viewer
         await session.commit()
     denied_viewer = await client.post(url, json=body, headers=headers)
-    assert denied_viewer.status_code == 403, denied_viewer.text
+    assert denied_viewer.status_code == 404, denied_viewer.text
     async with db.SessionLocal() as session:
         membership = await session.scalar(
             select(Membership).where(

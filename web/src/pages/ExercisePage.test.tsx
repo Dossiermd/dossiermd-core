@@ -97,15 +97,17 @@ it("uses the canonical mounted date picker without changing ISO selection or nav
 it("names the routine copy in text while it is on the wire", async () => {
   // Text on the disabled button, not just a disabled state, so a screen reader announces the busy state.
   let land!: (value: unknown) => void;
-  vi.spyOn(api, "copyRoutine").mockReturnValue(new Promise((resolve) => { land = resolve; }) as never);
+  const copy = vi.spyOn(api, "copyRoutine").mockReturnValue(new Promise((resolve) => { land = resolve; }) as never);
   renderPage((client) => {
     client.setQueryData(["connections", "f1"], [{ id: "c1", status: "accepted", other_family_name: "Fictional relatives" }]);
-    client.setQueryData(["shared-routines", "c1"], [{ id: "r1", name: "Fictional push day", activity_type: "strength_training", exercises: [] }]);
+    client.setQueryData(["shared-routines", "f1", "c1"], [{ id: "r1", name: "Fictional push day", activity_type: "strength_training", exercises: [] }]);
   });
   fireEvent.click(await screen.findByRole("button", { name: "Copy" }));
   const busy = (await screen.findByRole("button", { name: "Copying…" })) as HTMLButtonElement;
   expect(busy.disabled).toBe(true);
   expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
+  // The family whose page this is, not one the server has to guess.
+  expect(copy).toHaveBeenCalledWith("f1", "c1", "r1", expect.anything());
   await act(async () => { land({ id: "copied", name: "Fictional push day", exercises: [] }); });
 });
 

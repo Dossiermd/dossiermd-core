@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -92,7 +93,9 @@ fun BreakGlassPanel(repo: DossierMDRepository, session: Session, connection: Con
         SectionLabel("Emergency access")
     }
     OwnerGrants(repo, session, connection)
-    GranteeRequests(repo, session, connection)
+    // Keyed by family too: one person can open the same connection from either side, and a released
+    // link held for one family must never show in the other. TWIN: web and iOS BreakGlassPanel.
+    key(session.activeFamilyId, connection.id) { GranteeRequests(repo, session, connection) }
 }
 
 /** Owner side: admins list this connection's standing grants, add + remove them. Anyone else sees
@@ -738,6 +741,7 @@ private fun PrivateChip() {
 @Composable
 private fun GranteeRequests(repo: DossierMDRepository, session: Session, connection: ConnectionOut) {
     val connectionId = connection.id
+    val fid = session.activeFamilyId
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var refresh by remember { mutableStateOf(0) }
@@ -762,12 +766,12 @@ private fun GranteeRequests(repo: DossierMDRepository, session: Session, connect
         identity = connectionId,
         refresh = refresh,
         retainOnRefreshFailure = true,
-    ) { repo.api.availableBreakGlass(connectionId) }
+    ) { repo.api.availableBreakGlass(connectionId, fid) }
     val outgoingState = scopedRead(
         identity = connectionId,
         refresh = refresh to poll,
         retainOnRefreshFailure = true,
-    ) { repo.api.breakGlassOutgoing(connectionId) }
+    ) { repo.api.breakGlassOutgoing(connectionId, fid) }
     val grants = availableState.data.orEmpty()
     // Released links and sealed blocks are sent once; kept in memory for this screen's life so a
     // later poll cannot drop a copy nobody has opened yet (TWIN: web `keptUrls`, iOS `keptReleases`).
@@ -815,7 +819,7 @@ private fun GranteeRequests(repo: DossierMDRepository, session: Session, connect
         scope.launch {
             try {
                 withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) {
-                    repo.api.requestBreakGlass(connectionId, BreakGlassRequestCreate(memberId))
+                    repo.api.requestBreakGlass(connectionId, fid, BreakGlassRequestCreate(memberId))
                 } ?: throw InterruptedIOException("break-glass request timed out")
             } catch (c: CancellationException) {
                 throw c
@@ -836,7 +840,7 @@ private fun GranteeRequests(repo: DossierMDRepository, session: Session, connect
         requestErrors.remove(req.id)
         scope.launch {
             try {
-                val fresh = sharing.runSharing { stepUp -> repo.api.reissueBreakGlass(connectionId, req.id, stepUp) }
+                val fresh = sharing.runSharing { stepUp -> repo.api.reissueBreakGlass(connectionId, req.id, fid, stepUp) }
                 keptReleases[req.id] = fresh
                 newLinks++
                 notReplaced = notReplaced - req.id
