@@ -21,7 +21,7 @@ from app.models.connection import UnitConnection
 from app.models.family import Family, FamilyMember
 from app.models.member_link import MemberLink
 from app.models.share import SharedRecord
-from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_locks
+from app.security.locks import acquire_family_crypto_lock
 from app.services.blobstore import BACKEND_DB
 from app.services.erasure.outbox import enqueue_side_effect
 from app.services.event_privacy import preserve_linked_event_privacy
@@ -542,9 +542,9 @@ async def sweep_person(
                 )
             )
         ).all()
-        await acquire_family_crypto_locks(
-            session, {family_id, *(link.other_family(family_id) for link in links)}
-        )
+        families = {family_id, *(link.other_family(family_id) for link in links)}
+        for locked in sorted(families, key=str):
+            await acquire_family_crypto_lock(session, locked, blocking=True)
     counts = await _sweep_person_tables(
         session, family_id, member_id, stays, request_id, counts, None
     )
