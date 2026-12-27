@@ -757,7 +757,7 @@ private struct GranteeRequests: View {
     @State private var available = PolledRead<[BreakGlassGrantOut]>()
     @State private var outgoing = PolledRead<[BreakGlassRequestOut]>()
     // One request or new link at a time on this connection: the member whose request is being
-    // sent, or the request whose link is being replaced. A failure's line is per member.
+    // sent, or the request whose link is being replaced. A failure's line is per request, or per member while there is none.
     @State private var requesting: String?
     @State private var replacing: String?
     // A held link the person asked to replace, waiting for their confirmation: it may still work
@@ -812,6 +812,8 @@ private struct GranteeRequests: View {
                         $0.member_id == g.member_id && ($0.status == "pending" || $0.status == "released")
                     }
                     let row = breakGlassRow(req, requestsKnown: outgoing.value != nil, canManage: manage)
+                    // A failure is said while the row stands for the same request.
+                    let errorKey = req?.id ?? g.member_id
                     // What Open report opens: this request's link, or an earlier one while this one has none.
                     let opens = row == .open ? req
                         : req != nil ? earlierRelease(reqs, memberId: g.member_id) : nil
@@ -831,7 +833,7 @@ private struct GranteeRequests: View {
                             if let opens {
                                 openButton(opens)
                             } else if row == .request {
-                                Button(requesting == g.member_id ? "Requesting…" : "Request") { request(g) }
+                                Button(requesting == g.member_id ? "Requesting…" : "Request") { request(g, errorKey: errorKey) }
                                     .buttonStyle(.bordered)
                                     .disabled(!canRequest)
                             }
@@ -854,13 +856,13 @@ private struct GranteeRequests: View {
                                 }
                                 .disabled(sending)
                                 if row == .linkLost || refused {
-                                    Button(BREAK_GLASS_REQUEST_AGAIN) { request(g) }
+                                    Button(BREAK_GLASS_REQUEST_AGAIN) { request(g, errorKey: errorKey) }
                                         .disabled(!canRequest)
                                 }
                             }
                             .buttonStyle(.bordered)
                         }
-                        if row == .open || row == .linkLost || row == .request, let error = requestErrors[g.member_id] {
+                        if row == .open || row == .linkLost || row == .request, let error = requestErrors[errorKey] {
                             Text(error)
                                 .font(.footnote)
                                 .foregroundStyle(Color.brandDestructive)
@@ -970,11 +972,10 @@ private struct GranteeRequests: View {
         guard requesting == nil, replacing == nil else { return }
         let connectionId = connection.id
         let requestId = r.id
-        let memberId = r.member_id
         let kept = keptReleases
         let login = repo.tokens.loginGeneration()
         replacing = requestId
-        requestErrors[memberId] = nil
+        requestErrors[requestId] = nil
         Task { @MainActor [repo] in
             defer { replacing = nil }
             do {
@@ -985,13 +986,13 @@ private struct GranteeRequests: View {
                 notReplaced.remove(requestId)
                 openErrors[requestId] = nil
                 if breakGlassRow(fresh, requestsKnown: true, canManage: true) == .linkLost {
-                    requestErrors[memberId] = BREAK_GLASS_NEW_LINK_FAILED
+                    requestErrors[requestId] = BREAK_GLASS_NEW_LINK_FAILED
                 }
             } catch {
                 // The one refusal does not say the held link is dead (a sealed copy still opens
                 // after its owner made new keys): the row keeps it and offers a new request.
                 let failure = breakGlassNewLinkFailure(error)
-                if held, failure == REPORT_UNAVAILABLE_MESSAGE { notReplaced.insert(requestId) } else { requestErrors[memberId] = failure }
+                if held, failure == REPORT_UNAVAILABLE_MESSAGE { notReplaced.insert(requestId) } else { requestErrors[requestId] = failure }
             }
         }
     }
@@ -1022,12 +1023,12 @@ private struct GranteeRequests: View {
     /// pending one, so a retry does not open a second. Bounded ([boundedFormWrite]): every Request
     /// on the connection is disabled while one is sending.
     @MainActor
-    private func request(_ g: BreakGlassGrantOut) {
+    private func request(_ g: BreakGlassGrantOut, errorKey: String) {
         guard requesting == nil, replacing == nil else { return }
         let memberId = g.member_id
         let connectionId = connection.id
         requesting = memberId
-        requestErrors[memberId] = nil
+        requestErrors[errorKey] = nil
         Task { [repo] in
             do {
                 try await boundedFormWrite {
@@ -1036,7 +1037,7 @@ private struct GranteeRequests: View {
                     )
                 }
             } catch {
-                requestErrors[memberId] = breakGlassRequestFailure(error)
+                requestErrors[errorKey] = breakGlassRequestFailure(error)
             }
             requesting = nil
             refresh += 1

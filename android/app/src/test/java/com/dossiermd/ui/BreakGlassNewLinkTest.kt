@@ -239,6 +239,18 @@ class BreakGlassNewLinkTest {
         compose.onNodeWithText(BREAK_GLASS_REQUEST_AGAIN).assertDoesNotExist()
     }
 
+    @Test fun aLostAnswerIsNotSaidUnderTheReportItReleased() {
+        api.on(REQUESTS, "[]")
+        api.onMethod(REQUESTS, "POST", "{}", statusCode = 500)
+        show()
+        compose.awaitText("24h delay")
+        // The answer is lost but the request was made, and is released at once (no veto window).
+        api.on(REQUESTS, "[${request("req-1", "mem-9", "Maya Ellison", FRESH)}]")
+        compose.onAllNodesWithText("Request")[0].performClick()
+        compose.awaitText("Open report")
+        compose.onNodeWithText(BREAK_GLASS_REQUEST_FAILED).assertDoesNotExist()
+    }
+
     @Test fun aNewerPendingRequestNeverHidesALinkStillHeld() {
         val waiting = request("req-3", "mem-9", "Maya Ellison", status = "pending")
         api.on(REQUESTS, "[$waiting,${request("req-1", "mem-9", "Maya Ellison", OLD)}]")

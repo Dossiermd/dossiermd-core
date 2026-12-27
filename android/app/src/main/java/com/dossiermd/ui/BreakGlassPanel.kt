@@ -746,7 +746,8 @@ private fun GranteeRequests(repo: DossierMDRepository, session: Session, connect
     // One request or new link at a time on this connection.
     var sending by remember { mutableStateOf(false) }
     val sharing = rememberSharingAuth(repo, session.activeFamilyId)
-    // Per person: a Request or a new link that failed, said under its row. Twin of iOS GranteeRequests.
+    // A Request or a new link that failed, said under its row while that row stands for the same
+    // request: by request id, or by person while there is none. Twin of iOS GranteeRequests.
     val requestErrors = remember(connectionId) { mutableStateMapOf<String, String>() }
     // A held link the person asked to replace, waiting for their confirmation: it may still work for
     // someone else. And the held links the server would not replace: only these offer a new request.
@@ -805,9 +806,9 @@ private fun GranteeRequests(repo: DossierMDRepository, session: Session, connect
         )
     }
 
-    fun request(memberId: String) {
+    fun request(memberId: String, errorKey: String) {
         sending = true
-        requestErrors.remove(memberId)
+        requestErrors.remove(errorKey)
         // A failure is said under the row — `runCatching` left the button looking
         // as if nothing had been tapped — and the list is re-read either way: an
         // answer that was lost may still have created the request.
@@ -819,7 +820,7 @@ private fun GranteeRequests(repo: DossierMDRepository, session: Session, connect
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Exception) {
-                requestErrors[memberId] = breakGlassRequestFailure(e)
+                requestErrors[errorKey] = breakGlassRequestFailure(e)
             } finally {
                 sending = false
             }
@@ -832,7 +833,7 @@ private fun GranteeRequests(repo: DossierMDRepository, session: Session, connect
     // list as every release that still stands and would drop the other people's links.
     fun newLink(req: BreakGlassRequestOut, held: Boolean) {
         sending = true
-        requestErrors.remove(req.member_id)
+        requestErrors.remove(req.id)
         scope.launch {
             try {
                 val fresh = sharing.runSharing { stepUp -> repo.api.reissueBreakGlass(connectionId, req.id, stepUp) }
@@ -841,7 +842,7 @@ private fun GranteeRequests(repo: DossierMDRepository, session: Session, connect
                 notReplaced = notReplaced - req.id
                 if (emergencyOpenError == req.id) emergencyOpenError = null
                 if (breakGlassRow(fresh, requestsKnown = true, canManage = true) == BreakGlassRow.LINK_LOST) {
-                    requestErrors[req.member_id] = BREAK_GLASS_NEW_LINK_FAILED
+                    requestErrors[req.id] = BREAK_GLASS_NEW_LINK_FAILED
                 }
             } catch (c: CancellationException) {
                 throw c
@@ -850,7 +851,7 @@ private fun GranteeRequests(repo: DossierMDRepository, session: Session, connect
                 // after its owner made new keys): the row keeps it and offers a new request.
                 val failure = breakGlassNewLinkFailure(e)
                 if (held && failure == REPORT_UNAVAILABLE_MESSAGE) notReplaced = notReplaced + req.id
-                else requestErrors[req.member_id] = failure
+                else requestErrors[req.id] = failure
             } finally {
                 sending = false
             }
@@ -875,6 +876,7 @@ private fun GranteeRequests(repo: DossierMDRepository, session: Session, connect
             it.member_id == g.member_id && (it.status == "pending" || it.status == "released")
         }
         val row = breakGlassRow(req, requestsKnown = outgoingState.data != null, canManage = manage)
+        val errorKey = req?.id ?: g.member_id
         // What Open report opens: this request's link, or an earlier one while this one has none.
         val opens = if (row == BreakGlassRow.OPEN) req
             else if (req != null) earlierRelease(reqs, g.member_id) else null
@@ -900,7 +902,7 @@ private fun GranteeRequests(repo: DossierMDRepository, session: Session, connect
             if (opens != null) {
                 TextButton(onClick = { openReport(opens) }) { Text("Open report") }
             } else if (row == BreakGlassRow.REQUEST) {
-                OutlinedButton(enabled = canRequest, onClick = { request(g.member_id) }) { Text("Request") }
+                OutlinedButton(enabled = canRequest, onClick = { request(g.member_id, errorKey) }) { Text("Request") }
             }
         }
         // An older release than the row's own, so it says how old: it may not be the latest record.
@@ -915,11 +917,11 @@ private fun GranteeRequests(repo: DossierMDRepository, session: Session, connect
                     Text(BREAK_GLASS_NEW_LINK)
                 }
                 if (!held || refused) {
-                    OutlinedButton(enabled = canRequest, onClick = { request(g.member_id) }) { Text(BREAK_GLASS_REQUEST_AGAIN) }
+                    OutlinedButton(enabled = canRequest, onClick = { request(g.member_id, errorKey) }) { Text(BREAK_GLASS_REQUEST_AGAIN) }
                 }
             }
         }
-        if (held || row == BreakGlassRow.LINK_LOST || row == BreakGlassRow.REQUEST) requestErrors[g.member_id]?.let { WriteError(it) }
+        if (held || row == BreakGlassRow.LINK_LOST || row == BreakGlassRow.REQUEST) requestErrors[errorKey]?.let { WriteError(it) }
         if (opens != null && emergencyOpenError == opens.id) WriteError(EMERGENCY_OPEN_FAILED)
     }
 

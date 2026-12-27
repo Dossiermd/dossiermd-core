@@ -91,8 +91,9 @@ final class BreakGlassNewLinkTests: XCTestCase {
     }
 
     /// The panel over a server that answers `requests` and hands every "Get a new link" to `newLink`.
+    /// With `afterLostRequest`, the answer to a Request is lost and later reads say that instead.
     private func withPanel(
-        role: String = "owner", requests: String, grants: AuthStubURLProtocol.Reply? = nil,
+        role: String = "owner", requests: String, afterLostRequest: String? = nil, grants: AuthStubURLProtocol.Reply? = nil,
         newLink: @escaping (URLRequest) -> AuthStubURLProtocol.Reply = { _ in json("{}", status: 500) },
         _ check: (DecimalFormHost<BreakGlassPanelHarness>) async throws -> Void
     ) async throws {
@@ -105,7 +106,12 @@ final class BreakGlassNewLinkTests: XCTestCase {
             let path = request.url!.path
             if path.hasSuffix("/reissue") { return newLink(request) }
             if path.hasSuffix(Self.requestsPath + "-grants") { return granted }
-            if path.hasSuffix(Self.requestsPath) { return Self.json(requests) }
+            if path.hasSuffix(Self.requestsPath) {
+                guard let afterLostRequest else { return Self.json(requests) }
+                if request.httpMethod == "POST" { return Self.json("{}", status: 500) }
+                let asked = AuthStubURLProtocol.requests.contains { $0.httpMethod == "POST" && $0.url!.path.hasSuffix(Self.requestsPath) }
+                return Self.json(asked ? afterLostRequest : requests)
+            }
             if path.hasSuffix("2fa/status") { return Self.json(#"{"enabled":false}"#) }
             if path.hasSuffix("auth/step-up") { return Self.json(#"{"step_up_token":"receipt","expires_at":"2099-01-01T00:00:00Z"}"#) }
             return Self.json("[]")
@@ -207,6 +213,16 @@ final class BreakGlassNewLinkTests: XCTestCase {
             try await host.waitFor { self.says(BREAK_GLASS_NEW_LINK_UNCONFIRMED, host) }
             XCTAssertEqual(count("Open report", host), 1)
             XCTAssertEqual(count(BREAK_GLASS_REQUEST_AGAIN, host), 0)
+        }
+    }
+
+    func testALostAnswerIsNotSaidUnderTheReportItReleased() async throws {
+        let maya = Self.json("[\(Self.grant("mem-9", "Maya Ellison"))]")
+        try await withPanel(requests: "[]", afterLostRequest: Self.held, grants: maya) { host in
+            try await host.waitFor { self.count("Request", host) == 1 }
+            try await host.activate("Request")
+            try await host.waitFor { self.count("Open report", host) == 1 }
+            XCTAssertFalse(says(BREAK_GLASS_REQUEST_FAILED, host))
         }
     }
 
