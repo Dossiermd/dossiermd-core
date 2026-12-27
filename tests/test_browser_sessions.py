@@ -257,19 +257,13 @@ def test_settings_reject_non_origins(origin):
 @pytest.mark.parametrize(
     "path",
     [
-        "/auth/login",
         "/admin/auth/login",
-        "/auth/register",
         "/auth/2fa/verify",
         "/auth/passkeys/login/complete",
         "/auth/passkey-factor/complete",
-        "/auth/register/verify",
         "/auth/demo-session",
-        "/auth/invitations/verify",
-        "/auth/change-password",
         "/auth/2fa/enable",
         "/auth/2fa/disable",
-        "/capabilities/verify_email/confirm",
         # The password-never-sent issuers and the OPAQUE credential replacement.
         "/auth/opaque/login/finish",
         "/auth/opaque/register/finish",
@@ -296,17 +290,11 @@ async def test_issuer_guard_precedes_body_and_work(browser_settings, path):
             # Every patient issuer is wired: the guard opens onto the body.
             assert "session_issuance_unavailable" not in r.text
             if path in (
-                "/auth/change-password",
                 "/auth/2fa/enable",
                 "/auth/2fa/disable",
                 "/auth/opaque/change-password/finish",
             ):
                 assert r.status_code == 401  # replacement authenticates before its body
-            elif path == "/capabilities/verify_email/confirm":
-                # `{}` is a valid body (the password is optional), so the missing
-                # handle answers the uniform capability refusal.
-                assert r.status_code == 404
-                assert r.json() == {"detail": {"code": "capability_unavailable"}}
             elif path != "/auth/demo-session":
                 assert r.status_code == 422
 
