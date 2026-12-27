@@ -131,21 +131,29 @@ class _Forgetful(set[uuid.UUID]):
         pass
 
 
+def as_own_request() -> None:
+    """Give the current task its own request, whose devices hold their keys. Two tasks that share
+    one can put back each other's bundle when they overlap; two real requests never share."""
+    from app.security.grant_context import GrantRequestContext, _grant_ctx
+
+    _grant_ctx.set(
+        GrantRequestContext(bundles=_HeldKeys(), installed=_HeldFamilies(), checked=_Forgetful())
+    )
+
+
 def hold_keys_in_tests() -> None:
     """Let a test that calls a service directly use the keys its devices hold, as the request
     of a signed-in device would. Requests, background jobs and operator commands start without
     them, as they do in production."""
     from app import cli
     from app.api import inbound_webhook
-    from app.security.grant_context import GrantRequestContext, _grant_ctx
+    from app.security.grant_context import _grant_ctx
     from app.services import ai_queue
     from app.services.inbound_mail import receive
     from app.services.inbound_mail.adapters import imap
     from app.worker import main as worker
 
-    _grant_ctx.set(
-        GrantRequestContext(bundles=_HeldKeys(), installed=_HeldFamilies(), checked=_Forgetful())
-    )
+    as_own_request()
 
     def without_keys(run: Any) -> Any:
         @functools.wraps(run)

@@ -1407,6 +1407,7 @@ async def run_write_rotation_race(
 
     from app.models import Base
     from app.models.family_key import FamilyKey
+    from tests.device_transport import as_own_request
     from tests.key_change_helpers import change_family_keys
 
     with ExitStack() as patched_aliases:
@@ -1514,6 +1515,7 @@ async def run_write_rotation_race(
 
                 async def run_writer():
                     nonlocal cells
+                    as_own_request()
                     if first != "writer":
                         await held.arrived.wait()
                     finish = outcome if first == "writer" else "commit"

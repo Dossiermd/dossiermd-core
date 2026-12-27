@@ -8,7 +8,7 @@ from contextvars import ContextVar
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select, text, update
 
 from app import db, deps
 from app.main import app
@@ -271,9 +271,12 @@ async def test_schedule_policy_serializes_with_creator_change(
     uid = uuid.UUID((await pg_client.get("/me", headers=_auth(token))).json()["id"])
     created = await _schedule(pg_client, token, fid, mid)
     sid = uuid.UUID(created["id"])
-    # The database keeps other tests' due schedules; an old date finds only this one.
-    now = datetime.datetime(2000, 1, 1, tzinfo=datetime.UTC)
+    now = datetime.datetime.now(datetime.UTC)
     async with db.SessionLocal() as session:
+        # The database keeps other tests' due schedules, which this run would send too.
+        await session.execute(
+            update(ReportSchedule).where(ReportSchedule.id != sid).values(active=False)
+        )
         (await session.get(ReportSchedule, sid)).next_run_at = now - datetime.timedelta(days=1)
         await session.commit()
     sent = []

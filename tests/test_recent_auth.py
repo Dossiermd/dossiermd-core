@@ -8,10 +8,12 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
 from app import db
 from app.api.auth import _enc_totp
+from app.main import app
 from app.models.audit import AuditAction, AuditLog
 from app.models.user import User
 from app.security import totp
@@ -84,6 +86,22 @@ async def test_step_up_is_not_a_login(client, egress_actor, receipt_store, clock
     assert datetime.fromisoformat(
         r.json()["expires_at"].replace("Z", "+00:00")
     ) == clock.now + timedelta(seconds=300)
+
+
+async def test_a_bare_password_is_refused_as_a_failed_proof(egress_actor, receipt_store):
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as plain:
+        r = await plain.post(
+            "/auth/step-up",
+            headers=egress_actor.headers,
+            json={
+                "family_id": egress_actor.family_id,
+                "purpose": "bulk_egress",
+                "current_password": egress_actor.password,
+            },
+        )
+    assert r.status_code == 400, r.text
+    assert r.json()["detail"]["code"] == "reauth_failed"
+    assert not receipt_store.receipts
 
 
 @pytest.mark.parametrize("field", ["current_password", "totp_code", "missing"])
