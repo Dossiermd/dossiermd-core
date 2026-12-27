@@ -288,16 +288,26 @@ async def test_an_item_can_be_stopped_before_it_starts(client, sent):
     assert not r.json()["active"]
     assert r.json()["ended_on"] < "2099-01-10"
 
-    # Restarted ahead of its planned start, its period runs from today: an end is judged on that.
+    # Restarted ahead of its planned start, it still begins then.
     r = await client.patch(url, json={"active": True}, headers=h)
     assert r.status_code == 200, r.text
-    r = await client.patch(url, json={"is_course": True, "ended_on": "2098-01-01"}, headers=h)
-    assert r.status_code == 200, r.text
-    r = await client.patch(url, json={"ended_on": "2026-01-01"}, headers=h)
+    assert r.json()["spans"][-1] == {"started_on": "2099-01-10", "ended_on": None}
+    r = await client.patch(url, json={"is_course": True, "ended_on": "2099-01-09"}, headers=h)
     assert (r.status_code, r.json()["detail"]) == (422, _END_REFUSED)
-    r = await client.patch(url, json={"active": False}, headers=h)
+    r = await client.patch(url, json={"is_course": True, "ended_on": "2099-01-16"}, headers=h)
     assert r.status_code == 200, r.text
-    assert r.json()["ended_on"] < "2098-01-01"
+
+
+@pytest.mark.asyncio
+async def test_repeating_a_stop_does_not_let_reversed_dates_in(client):
+    token, unit, me = await _ctx(client, "span-restop@example.com")
+    h = _auth(token)
+    sid = (await _add(client, h, unit, me, started_on="2026-03-10")).json()["id"]
+    url = f"/families/{unit}/supplements/{sid}"
+    stopped = (await client.patch(url, json={"active": False}, headers=h)).json()
+    r = await client.patch(url, json={"active": False, "ended_on": "2026-01-01"}, headers=h)
+    assert (r.status_code, r.json()["detail"]) == (422, _END_REFUSED)
+    assert (await _item(client, h, unit, sid))["spans"] == stopped["spans"]
 
 
 @pytest.mark.asyncio

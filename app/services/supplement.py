@@ -1526,7 +1526,9 @@ async def update_supplement(
         if reactivated:
             if current_span is not None and current_span.ended_on is None:
                 current_span.ended_on = max(item_day, current_span.started_on)
-            current_span = await open_span(session, supp, item_day, supp.ended_on)
+            # Restarted ahead of a planned start, it still begins on that day.
+            begins = max(item_day, supp.started_on or item_day)
+            current_span = await open_span(session, supp, begins, supp.ended_on)
             if supp.started_on is None and "started_on" not in fields:
                 supp.started_on = item_day
         elif current_span is not None:
@@ -1559,12 +1561,12 @@ async def update_supplement(
     if "ended_on" in fields and fields.get("active") is not False and current_span is not None:
         current_span.ended_on = supp.ended_on
     # Judged on the dates as they now stand: an edit may send only one of them, and a restarted
-    # item's period has its own start. A stop is never refused: one before the start says the item
+    # item's period has its own start. Stopping is never refused: before the start, it says the item
     # never began. Nor is an edit that leaves the dates of an already reversed row alone.
     begins = current_span.started_on if current_span is not None else supp.started_on
     if (
         {"started_on", "ended_on"} & fields.keys()
-        and fields.get("active") is not False
+        and not (was_active and fields.get("active") is False)
         and (reactivated or (supp.started_on, supp.ended_on) != (started_before, ended_before))
         and begins is not None
         and supp.ended_on is not None
