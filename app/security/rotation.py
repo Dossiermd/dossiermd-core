@@ -469,14 +469,14 @@ ENCRYPTED_MODELS: tuple[EncryptedModel, ...] = (
     ),
 )
 
-# NOTE (intentionally NOT in the generic registry, handled specially in rotate_family_dek):
+# NOTE (intentionally NOT in the generic registry, handled specially in rotate_tno_family_keys):
 #  * SharedRecord.payload_ciphertext is encrypted under a per-share CEK (not the family
 #    DEK); only the CEK's *wrapping* (cek_wrapped_owner / cek_wrapped_recipient) is under
 #    the DEK, so we re-wrap those (see _rewrap_shared_ceks) and leave the payload alone.
 #  * RecordChunk / DocumentChunk are derived RAG cache; we drop them (a reindex rebuilds
 #    them under the new DEK) rather than re-encrypt (see _drop_rag_chunks).
 #  * User.totp_secret is wrapped under the KMS MASTER key, not a family DEK — it belongs
-#    to master-key rotation (rewrap_all_totp_secrets), not DEK rotation.
+#    to master-key rotation (rewrap_all_totp_secrets), not a key change.
 
 
 # Every blind-index column: the ones named by their own row (above), then the ones that hold a
@@ -489,7 +489,7 @@ BLIND_COLUMNS: tuple[tuple[Any, str, str], ...] = (
 
 
 def encrypted_models() -> tuple[EncryptedModel, ...]:
-    """The registry of models re-encrypted on a per-family DEK rotation (maintenance
+    """The registry of models re-encrypted when a family's keys change (maintenance
     seam + what the regression test checks against the models' declared columns)."""
     return ENCRYPTED_MODELS
 

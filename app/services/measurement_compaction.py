@@ -23,7 +23,7 @@ Safety properties (each has a regression test):
   their own transactions, so group rollbacks (all of shadow mode) can never erase
   the decryption trail. "Write nothing" != "commit nothing".
 * **Crypto mutual exclusion** — every group transaction takes the per-family
-  advisory try-lock that ``rotate_family_dek`` also takes, plus a ``FamilyKey.
+  advisory try-lock that ``rotate_tno_family_keys`` also takes, plus a ``FamilyKey.
   key_version`` re-check (column select — an entity select would return the
   identity-mapped stale object), so a chunk can never commit under a retiring DEK.
 * **Idempotent by construction** — committed groups vanish from the candidate

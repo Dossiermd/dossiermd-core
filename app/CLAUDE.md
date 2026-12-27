@@ -113,19 +113,18 @@ KMS master key  --wraps-->  per-family DEK  --encrypts (AES-256-GCM)-->  Tier 1/
   fallback to the legacy `nonce||ct` framing), so old data reads unchanged and a future
   `version 2` scheme is a localized change — never a big-bang re-encrypt.
 - **`app/security/rotation.py`** — key-lifecycle ops. `rewrap_all` rotates the KMS
-  **master key** (re-wraps every family DEK + every `User.totp_secret` and pending `totp_pending_secret`; DEK/data untouched;
-  CLI `rewrap-master`). Stop ingress/workers first: family rewrap commits one family at a
-  time under its crypto lock; a retry verifies/skips envelopes already under the new key.
+  **master key** (re-wraps every secret the server holds: `User.totp_secret`, pending `totp_pending_secret`,
+  Email-in address tokens, connector credentials. Family keys are never under it;
+  CLI `rewrap-master`). Stop ingress/workers first; a retry verifies/skips envelopes already under the new key.
   Retain both old/new keys after interruption, rerun with the same keys, and switch the
   configured key only after completion (TOTP/Email-in tokens commit together last).
-  `rotate_family_dek` rotates ONE family's **DEK** by re-encrypting
-  every Tier-1/2 field under a fresh DEK via the declarative `ENCRYPTED_MODELS` registry
+  `rotate_tno_family_keys` changes ONE family's keys (the owner starts it in the app, under Security)
+  by re-encrypting every Tier-1/2 field under the new keys via the declarative `ENCRYPTED_MODELS` registry
   (a drift test asserts every `*_ciphertext` column is covered or explicitly special-cased —
-  keep it green when you add an encrypted column), mints a new recovery phrase, bumps
-  `key_version` (CLI `rotate-dek`). Replaced files go through `defer_blob_delete`. Recovery-phrase reissue is `boundary.reissue_recovery_phrase`.
+  keep it green when you add an encrypted column) and bumps `key_version`. Replaced files go through `defer_blob_delete`. Recovery-phrase reissue is `boundary.reissue_recovery_phrase`.
 - **`app/security/boundary.py`** — **the only sanctioned path to plaintext.**
-  `open_family_cipher(...)` is an async context manager that unwraps the family
-  DEK, writes a `key_unwrap` audit row, yields a `FamilyCipher` for a single
+  `open_family_cipher(...)` is an async context manager that takes the family keys
+  the request brought (or a job's ticket), writes a `key_unwrap` audit row, yields a `FamilyCipher` for a single
   unit of work, then drops the key. New code that needs to read/write encrypted
   data MUST go through this — never unwrap a DEK directly.
   Write scopes take the family advisory transaction lock (exclusive) before a refreshed key

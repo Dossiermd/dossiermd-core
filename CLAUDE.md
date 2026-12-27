@@ -297,11 +297,9 @@ mypy app                               # type check (strict)
 # Operator CLI (self-hoster layer of progressive disclosure)
 python -m app.cli gen-key                              # new KMS master key
 python -m app.cli rewrap-master --new-key <b64|hex|@file>  # rotate the KMS master key: re-wrap every
-#   family DEK + every user TOTP secret under the new key (DEK/data untouched). Run with the OLD
-#   DM_MASTER_KEY still set, then swap the env + restart AFTER it succeeds (the CLI prints this).
-python -m app.cli rotate-dek --family <id>             # rotate ONE family's DEK: re-encrypt all Tier-1/2
-#   fields under a fresh DEK (after a co-member leaves / suspected leak); mints a new recovery phrase +
-#   voids the old; drops RAG chunks → run `reindex --family <id> --full` after.
+#   secret the server holds (TOTP, Email-in addresses, connector credentials) under the new key. Family
+#   keys are never under it. Run with the OLD DM_MASTER_KEY still set, then swap the env + restart
+#   AFTER it succeeds (the CLI prints this).
 python -m app.cli reindex --family <id> [--full]       # rebuild a family's RAG vector store (--full re-embeds
 #   everything, e.g. after an embedding-model change; incremental otherwise)
 python -m app.cli export  --family <id> --format fhir  # readable export (json|fhir)

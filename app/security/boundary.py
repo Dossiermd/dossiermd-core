@@ -86,10 +86,10 @@ from app.security.xwing import XWING_PK_LEN, XWingKeyPair, xwing_keygen_derand
 logger = logging.getLogger("app.security.boundary")
 
 # The DEK "generation" stamped on a freshly provisioned FamilyKey. It is bumped
-# only when a family's DEK is actually replaced (see app.security.rotation
-# .rotate_family_dek) — a master-key rewrap re-wraps the SAME DEK and leaves this
-# untouched. Low-stakes bookkeeping: it lets an operator see which families have
-# been rotated. Keep in sync with any real crypto-scheme change to the DEK itself.
+# only when a family's keys are actually replaced (see app.security.rotation
+# .rotate_tno_family_keys). Low-stakes bookkeeping: it lets an operator see which
+# families have changed their keys. Keep in sync with any real crypto-scheme change to the DEK
+# itself.
 CURRENT_KEY_VERSION = 1
 _V3_PREFIX_BYTE = bytes([ENVELOPE_V3])
 _PUBLIC_BATCH_CACHE_KEY = "_public_batch_ciphers"

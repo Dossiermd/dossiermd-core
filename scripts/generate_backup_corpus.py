@@ -117,7 +117,8 @@ async def seed_records(session, fid, output):
             filename="synthetic.txt",
             content_type="text/plain",
             document_type=DocumentType.other,
-            # The exact plaintext length: file reads bound the stored blob by size_bytes plus the envelope.
+            # The exact plaintext length: file reads bound the stored blob by size_bytes plus the
+            # envelope.
             size_bytes=len(b"Synthetic private file\n"),
             scan_status=ScanStatus.clean,
             exclude_from_processing=True,

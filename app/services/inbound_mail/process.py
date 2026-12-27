@@ -375,7 +375,7 @@ async def _finish(
                 due_on=_today(),
             )
         )
-    # The same transaction-scoped lock used by receive/rotate-dek survives until commit.
+    # The same transaction-scoped lock used by receive and a key change survives until commit.
     await session.commit()
     await publish_change(redis, family_id, "inbox")
     await publish_change(redis, family_id, "notifications")

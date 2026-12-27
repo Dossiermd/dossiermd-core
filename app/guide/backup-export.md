@@ -44,7 +44,7 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   `ExportJob.aad_context()` by `store_artifact` and opened only by `open_artifact`
   (`load_artifact` returns the bytes as stored). File-store refs of sealed artifacts end
   `.zip.enc`; a `.zip` ref, or a `db` value starting with the ZIP magic, is a readable artifact
-  from an earlier release. `rotate_family_dek` retires them rather than re-encrypting
+  from an earlier release. `rotate_tno_family_keys` retires them rather than re-encrypting
   (`_retire_export_artifacts`: db bytes cleared, file refs left to the pruner, a running import
   left to its worker, its file queued for deletion). A failed import deletes its source; an unopenable source fails with
   `SOURCE_GONE_ERROR`; one artifact is at most `max_artifact_bytes()` (2 GiB, or just under

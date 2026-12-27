@@ -217,7 +217,8 @@ internal val REFUSAL_COPY = mapOf(
 )
 
 internal const val REISSUED_PHRASE_NOTE =
-    "Securing does not end a reissued recovery phrase. Run python -m app.cli rotate-dek --family <id> to void it."
+    "Securing does not end a reissued recovery phrase. " +
+        "An owner of the family should change its keys in the app, under Security."
 
 internal fun severityTone(severity: String) = when (severity) {
     "critical" -> Tone.CLAY

@@ -186,7 +186,7 @@ async def _rotate(family_id, purge=True):
     async with db.SessionLocal() as session:
         await change_family_keys(session, family_id, TEST)
         await session.commit()
-        if purge:  # what the rotate-dek command does right after its commit
+        if purge:  # what a key change does right after its commit
             await rotation.purge_rotation_blobs(session)
 
 

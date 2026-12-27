@@ -160,7 +160,7 @@ async def test_closing_the_account_disables_the_address_and_purges_open_mail(
 async def test_rotating_the_family_key_keeps_inbox_items_readable(
     client, monkeypatch, tmp_path, offloaded
 ):
-    """`rotate-dek` re-encrypts an Inbox item's raw email (DB column OR blob store) and
+    """Changing the family's keys re-encrypts an Inbox item's raw email (DB column OR blob store) and
     its summary under the new key, so the item still opens and files afterwards."""
     import uuid as _uuid
 

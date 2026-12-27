@@ -954,7 +954,7 @@ _SET_UP_AND_LEFT = {
     "export_jobs": "a job the account ran; its download needs a session",
     "family_key_changes": "a key change an owner asked for; signing the account out ends one that "
     "waits, and a finished one opens nothing to anyone",
-    "family_keys": "the recovery phrase holder; a reissued phrase is the rotate-dek case",
+    "family_keys": "the recovery phrase holder; a reissued phrase needs a change of the family's keys",
     "family_member_keys": "a family-key wrap this login signed for a member; it opens the key "
     "only to that member's own login, and whether they stay a member is the owner's call (the "
     "notice asks them to check Users & access); ending it would lock a real member out",

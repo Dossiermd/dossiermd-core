@@ -107,8 +107,8 @@ extract to an ordinary row), so per-reading affordances and GDPR erasure keep wo
 sources pack; noted rows, mirrors (`origin_id`), primaries with live mirrors, demo families, and
 groups < 24 readings never pack. The compactor (`app/services/measurement_compaction.py`)
 verifies every chunk in memory before commit, takes the per-family advisory crypto lock that
-`rotate_family_dek` also takes (`app/security/locks.py` — never interleave chunking with DEK
-rotation), and opens a fresh lease for each group, committing that group's `key_unwrap` audit
+`rotate_tno_family_keys` also takes (`app/security/locks.py` — never interleave chunking with a
+key change), and opens a fresh lease for each group, committing that group's `key_unwrap` audit
 through an independent Session BEFORE decrypting (shadow mode rolls every group back but keeps
 the audit trail). The cron leaves `tno_v3` families out: `pack_on_read` packs theirs inside a keyed
 `GET /measurements/daily` whose cache is complete, for about a second at most once a minute, for a
