@@ -13,12 +13,20 @@ import unicodedata
 
 from cryptography.exceptions import InvalidTag
 from fastapi import HTTPException
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.audit import ActorType
 from app.models.family import FamilyMember
+from app.models.family_key import FamilyKey
 from app.models.member_link import MemberLink
-from app.security.boundary import open_public_family_cipher
+from app.security.boundary import (
+    CUSTODY_TNO_V3,
+    open_family_cipher,
+    open_public_family_cipher,
+)
 from app.security.envelope import FamilyCipher
+from app.security.principal import Principal
 from app.services.members import readable_name
 
 logger = logging.getLogger(__name__)
@@ -46,8 +54,21 @@ async def seal_link_name(
         return True  # stored in clear: read from the person's own row
     column = "a_name_ciphertext" if member.family_id == link.a_family_id else "b_name_ciphertext"
     reader = link.other_family(member.family_id)
+    custody = await session.scalar(
+        select(FamilyKey.custody_mode).where(FamilyKey.family_id == reader)
+    )
+    opener = (
+        open_public_family_cipher(session, reader, outsider=True)
+        if custody == CUSTODY_TNO_V3
+        else open_family_cipher(
+            session,
+            reader,
+            Principal(ActorType.system, "member-link"),
+            reason="seal a linked person's name",
+        )
+    )
     try:
-        async with open_public_family_cipher(session, reader, outsider=True) as cipher:
+        async with opener as cipher:
             sealed = cipher.encrypt_str(shown_name(name), context=link.aad_context(column))
             setattr(link, column, sealed)
     except HTTPException as exc:

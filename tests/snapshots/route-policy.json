@@ -467,6 +467,7 @@
         "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.move_out_member > app.export.portable.apply_portable_import > app.services.sleep.create_sleep_entry > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.move_out_member > app.export.portable.apply_portable_import > app.services.supplement.set_reminders > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.move_out_member > app.export.portable.apply_portable_import > app.services.supplement.set_reminders > app.services.schedule.create_event > app.security.boundary.family_cipher_scope",
+        "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.move_out_member > app.services.connection_authority.request_bridge > app.services.link_names.seal_link_name > app.security.boundary.open_family_cipher",
         "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_join > app.services.invitations.apply_acceptance > app.services.profile_sync.backfill_user_measurements > app.security.boundary.open_family_cipher",
         "decrypt: app.api.auth.verify_invitation > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_join > app.services.invitations.apply_acceptance > app.services.profile_sync.backfill_user_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.auth.verify_invitation > app.services.moveout.prepare_move_out > app.export.portable.build_portable_archive > app.export.portable._collect > app.security.boundary.open_family_cipher",
@@ -1499,6 +1500,7 @@
         "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.move_out_member > app.export.portable.apply_portable_import > app.services.sleep.create_sleep_entry > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.move_out_member > app.export.portable.apply_portable_import > app.services.supplement.set_reminders > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.move_out_member > app.export.portable.apply_portable_import > app.services.supplement.set_reminders > app.services.schedule.create_event > app.security.boundary.family_cipher_scope",
+        "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_graduation > app.services.moveout.move_out_member > app.services.connection_authority.request_bridge > app.services.link_names.seal_link_name > app.security.boundary.open_family_cipher",
         "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_join > app.services.invitations.apply_acceptance > app.services.profile_sync.backfill_user_measurements > app.security.boundary.open_family_cipher",
         "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.api.auth._finish_proved_invitation > app.api.auth._complete_invite_join > app.services.invitations.apply_acceptance > app.services.profile_sync.backfill_user_measurements > app.services.profile_sync.mirror_measurements_bulk > app.services.measurement.create_measurements_bulk > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.opaque_auth.opaque_invitation_finish > app.services.moveout.prepare_move_out > app.export.portable.build_portable_archive > app.export.portable._collect > app.security.boundary.open_family_cipher",
@@ -2786,6 +2788,7 @@
         "decrypt: app.api.units.move_out > app.services.moveout.move_out_member > app.export.portable.apply_portable_import > app.services.sleep.create_sleep_entry > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.units.move_out > app.services.moveout.move_out_member > app.export.portable.apply_portable_import > app.services.supplement.set_reminders > app.security.boundary.family_cipher_scope",
         "decrypt: app.api.units.move_out > app.services.moveout.move_out_member > app.export.portable.apply_portable_import > app.services.supplement.set_reminders > app.services.schedule.create_event > app.security.boundary.family_cipher_scope",
+        "decrypt: app.api.units.move_out > app.services.moveout.move_out_member > app.services.connection_authority.request_bridge > app.services.link_names.seal_link_name > app.security.boundary.open_family_cipher",
         "decrypt: app.api.units.move_out > app.services.moveout.prepare_move_out > app.export.portable.build_portable_archive > app.export.portable._collect > app.security.boundary.open_family_cipher",
         "decrypt: app.api.units.move_out > app.services.moveout.prepare_move_out > app.export.portable.build_portable_archive > app.export.portable._collect > app.services.file_snapshot.decrypt_file_snapshot > app.security.boundary.open_family_cipher",
         "decrypt: app.api.units.move_out > app.services.moveout.prepare_move_out > app.export.portable.build_portable_archive > app.export.portable._collect > app.services.meal_photo.read_meal_photo > app.security.boundary.open_family_cipher",
@@ -3321,6 +3324,9 @@
       "operation": "POST /connections/{connection_id}/revoke"
     },
     {
+      "cost_evidence": [
+        "decrypt: app.api.links.propose_link > app.services.link_names.seal_link_name > app.security.boundary.open_family_cipher"
+      ],
       "dependencies": [
         "app.api.links.propose_link > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
@@ -3348,6 +3354,9 @@
       "operation": "POST /families/{family_id}/connections/{connection_id}/links"
     },
     {
+      "cost_evidence": [
+        "decrypt: app.api.links.confirm_link > app.services.link_names.seal_link_name > app.security.boundary.open_family_cipher"
+      ],
       "dependencies": [
         "app.api.links.confirm_link > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
@@ -3411,6 +3420,7 @@
         "app.api.links._links_out",
         "app.api.links._require_side",
         "app.deps.user_is_admin",
+        "app.security.locks.acquire_family_crypto_read_lock",
         "app.services.ratelimit.connection_admit"
       ],
       "endpoint": "app.api.links.list_links",

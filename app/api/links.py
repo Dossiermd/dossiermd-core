@@ -42,6 +42,7 @@ from app.schemas import (
     RoutineOut,
 )
 from app.security.envelope import FamilyCipher
+from app.security.locks import acquire_family_crypto_read_lock
 from app.security.tno_metadata import open_tno_grant_cipher
 from app.services.connection_authority import lock_connection_sides
 from app.services.exercise import create_routine
@@ -160,7 +161,13 @@ async def _links_out(
     names = await family_names(session, family_id, own_ids, work_done=work_done)
     others = {
         m.id: m
-        for m in await session.scalars(select(FamilyMember).where(FamilyMember.id.in_(other_ids)))
+        for m in await session.scalars(
+            select(FamilyMember).where(
+                FamilyMember.id.in_(other_ids),
+                # Their family asked for this person to be deleted.
+                FamilyMember.erasure_requested_at.is_(None),
+            )
+        )
     }
     cipher: FamilyCipher | None = None
     if any(m.display_name_ciphertext for m in others.values()):
@@ -173,8 +180,11 @@ async def _links_out(
 
     def out(link: MemberLink) -> MemberLinkOut:
         mine_is_a = link.a_family_id == family_id
-        # The other family's person in an unanswered offer is for those who may answer it.
-        shown = is_admin or link.status != LinkStatus.pending
+        # The other family's person in an unanswered offer is for those who may answer it, and in
+        # a removed link for nobody.
+        shown = link.status == LinkStatus.confirmed or (
+            is_admin and link.status == LinkStatus.pending
+        )
         other_id = link.b_member_id if mine_is_a else link.a_member_id
         other = others.get(other_id) if other_id and shown else None
         other_name = None
@@ -192,7 +202,11 @@ async def _links_out(
             a_family_id=link.a_family_id,
             a_member_id=link.a_member_id,
             a_member_name=names.get(link.a_member_id) if mine_is_a else other_name,
-            a_member_birth_year=None if mine_is_a or other is None else other.birth_year,
+            a_member_birth_year=(
+                other.birth_year
+                if other is not None and not mine_is_a and link.status == LinkStatus.pending
+                else None
+            ),
             b_family_id=link.b_family_id,
             b_member_id=link.b_member_id,
             b_member_name=other_name if mine_is_a else b_name,
@@ -446,6 +460,9 @@ async def list_links(
     await connection_admit(redis, purpose="links_read", user_id=current.user_id)
     await _require_side(session, connection_id, family_id)
     await _accepted_connection(session, connection_id)
+    # Held before the links are read: a device that folds one-way writes meanwhile would seal a
+    # name again and leave the copy read here without its key.
+    await acquire_family_crypto_read_lock(session, family_id)
     links = list(
         await session.scalars(select(MemberLink).where(MemberLink.connection_id == connection_id))
     )

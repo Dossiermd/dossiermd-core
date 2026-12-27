@@ -350,7 +350,57 @@ async def test_only_admins_see_who_an_unanswered_offer_is_about(client):
         headers=_auth(b_token),
     )
     assert confirmed.status_code == 200, confirmed.text
-    assert (await seen())[:2] == ("confirmed", "Brother")
+    assert await seen() == ("confirmed", "Brother", None)
+
+
+@pytest.mark.asyncio
+async def test_a_dismissed_offer_shows_nobody_who_it_was_about(client):
+    a_token, a_unit, _ = await _ctx(client, "gone-a@example.com")
+    b_token, b_unit, _ = await _ctx(client, "gone-b@example.com")
+    conn_id = await _connect(client, a_token, a_unit, b_token, b_unit)
+    person = await client.post(
+        f"/families/{a_unit}/members",
+        json={"display_name": "Brother", "birth_year": 1980},
+        headers=_auth(a_token),
+    )
+    link = await client.post(
+        f"/families/{a_unit}/connections/{conn_id}/links",
+        json={"member_id": person.json()["id"]},
+        headers=_auth(a_token),
+    )
+    listed = f"/families/{b_unit}/connections/{conn_id}/links"
+    [row] = (await client.get(listed, headers=_auth(b_token))).json()
+    assert (row["a_member_name"], row["a_member_birth_year"]) == ("Brother", 1980)
+    gone = await client.post(
+        f"/families/{b_unit}/links/{link.json()['id']}/remove", headers=_auth(b_token)
+    )
+    assert gone.status_code == 200, gone.text
+    for row in (gone.json(), *(await client.get(listed, headers=_auth(b_token))).json()):
+        assert row["status"] == "removed"
+        assert (row["a_member_name"], row["a_member_birth_year"]) == (None, None)
+
+
+@pytest.mark.asyncio
+async def test_a_sealed_name_reaches_a_family_whose_key_the_server_holds(client):
+    from tests.test_tno_outward_reports import _member as keyed_member
+
+    amy, amy_self = await keyed_member(client, "mixed-amy")
+    b_token, b_unit, b_self = await _ctx(client, "mixed-b@example.com")
+    asked = await amy.post(f"/units/{amy.fid}/connections", {"target_family_id": b_unit})
+    conn_id = asked.json()["id"]
+    await client.post(f"/connections/{conn_id}/accept", headers=_auth(b_token))
+    link = await amy.post(
+        f"/families/{amy.fid}/connections/{conn_id}/links", {"member_id": amy_self}
+    )
+    assert link.status_code == 201, link.text
+    confirmed = await client.post(
+        f"/families/{b_unit}/links/{link.json()['id']}/confirm",
+        json={"member_id": b_self},
+        headers=_auth(b_token),
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["a_member_name"] == link.json()["a_member_name"]
+    assert confirmed.json()["a_member_name"]
 
 
 @pytest.mark.asyncio

@@ -6,14 +6,16 @@ once to the family that has to read it (``app/services/link_names.py``).
 
 from __future__ import annotations
 
+import datetime
 import uuid
 
 import pytest
 from sqlalchemy import func, select
 
 from app import db
+from app.api import links as links_api
 from app.models.connection import UnitConnection
-from app.models.family import Membership, Role
+from app.models.family import FamilyMember, Membership, Role
 from app.models.family_key import VaultBatch
 from app.models.member_link import LinkStatus, MemberLink
 from app.security import boundary
@@ -318,3 +320,39 @@ async def test_names_are_stripped_of_marks_that_disguise_them():
     assert shown_name("\u2067\n") == ""
     # Joiners belong to names in several scripts.
     assert shown_name("نیک\u200cنام") == "نیک\u200cنام"
+
+
+async def test_a_name_sealed_again_meanwhile_is_still_shown(pair: Pair, monkeypatch):
+    """Another device of the family folds the one-way write while this one asks for the links."""
+    await pair.propose()
+    real = links_api.acquire_family_crypto_read_lock
+    pending = select(func.count(VaultBatch.id)).where(
+        VaultBatch.family_id == uuid.UUID(str(pair.bob.fid))
+    )
+
+    async def after_a_fold(session, family_id):
+        async with db.SessionLocal() as other:
+            assert await other.scalar(pending)
+        renamed = await pair.bob.client.patch(
+            f"/families/{pair.bob.fid}/members/{pair.bob_self}",
+            json={"display_name": "Robert"},
+            headers=pair.bob.headers("PATCH", f"/families/{pair.bob.fid}/members/{pair.bob_self}"),
+        )
+        assert renamed.status_code == 200, renamed.text
+        async with db.SessionLocal() as other:
+            assert not await other.scalar(pending)
+        return await real(session, family_id)
+
+    monkeypatch.setattr(links_api, "acquire_family_crypto_read_lock", after_a_fold)
+    [asked] = await pair.links(pair.bob)
+    assert asked["a_member_name"] == "Bob (brother)"
+
+
+async def test_a_person_being_deleted_is_not_named(pair: Pair):
+    await pair.propose()
+    async with db.SessionLocal() as session:
+        person = await session.get(FamilyMember, uuid.UUID(pair.brother))
+        person.erasure_requested_at = datetime.datetime.now(tz=datetime.UTC)
+        await session.commit()
+    [asked] = await pair.links(pair.bob)
+    assert (asked["a_member_name"], asked["a_member_birth_year"]) == (None, None)
