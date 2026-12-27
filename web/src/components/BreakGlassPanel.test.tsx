@@ -264,6 +264,7 @@ describe("a released link this screen still holds", () => {
     stub({ ...held, id: "req-2", status: "pending", released_at: null, url: null, veto_deadline: "2099-01-01T00:00:00Z" }, held);
     mount(panel());
     expect(await screen.findByText(/Pending until/)).toBeTruthy();
+    expect(await screen.findByText(/24h delay/)).toBeTruthy();
     expect(href()).toBe(OLD);
     expect(screen.queryByRole("button", { name: BREAK_GLASS_NEW_LINK })).toBeNull();
   });
@@ -271,6 +272,7 @@ describe("a released link this screen still holds", () => {
   it("offers no replacement to someone who cannot manage the unit", async () => {
     stub(held);
     mount(panel(), "viewer");
+    expect(await screen.findByText(/24h delay/)).toBeTruthy();
     expect(await screen.findByRole("link", { name: "Open report" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: BREAK_GLASS_NEW_LINK })).toBeNull();
   });

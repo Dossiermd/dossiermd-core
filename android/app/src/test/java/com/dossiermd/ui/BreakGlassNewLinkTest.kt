@@ -28,7 +28,6 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.mockwebserver.MockResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -193,6 +192,8 @@ class BreakGlassNewLinkTest {
 
     /** Opens the confirmation from the row and answers it with [answer]. */
     private fun replaceHeldLink(answer: String) {
+        // Open report can show by name before the grants land; this button hangs off the grant's row.
+        compose.awaitText(BREAK_GLASS_NEW_LINK)
         compose.onNodeWithText(BREAK_GLASS_NEW_LINK).assertIsEnabled().performClick()
         compose.awaitText(BREAK_GLASS_REPLACE_TITLE)
         compose.onNode(hasText(answer) and hasAnyAncestor(isDialog())).performClick()
@@ -243,6 +244,7 @@ class BreakGlassNewLinkTest {
         api.on(REQUESTS, "[$waiting,${request("req-1", "mem-9", "Maya Ellison", OLD)}]")
         show()
         compose.awaitText("Pending until")
+        compose.awaitText("24h delay")
         compose.onNodeWithText("Open report").assertIsEnabled()
         compose.onNodeWithText(BREAK_GLASS_NEW_LINK).assertDoesNotExist()
     }
@@ -250,6 +252,7 @@ class BreakGlassNewLinkTest {
     @Test fun someoneWhoCannotManageIsNotOfferedAReplacement() {
         api.on(REQUESTS, "[${request("req-1", "mem-9", "Maya Ellison", OLD)}]")
         show(role = "viewer")
+        compose.awaitText("24h delay")
         compose.awaitText("Open report")
         compose.onNodeWithText(BREAK_GLASS_NEW_LINK).assertDoesNotExist()
     }
@@ -270,7 +273,8 @@ class BreakGlassNewLinkTest {
         show()
         compose.awaitText("Maya Ellison")
         compose.onNodeWithText("Open report").assertIsEnabled()
-        assertTrue(compose.countOf("Couldn't check emergency access just now.") > 0)
+        // The two reads settle in either order.
+        compose.awaitText("Couldn't check emergency access just now.")
     }
 
     private companion object {
