@@ -403,47 +403,68 @@ async def test_a_sealed_name_reaches_a_family_whose_key_the_server_holds(client)
     assert confirmed.json()["a_member_name"]
 
 
+@pytest.mark.foundation_redis
 @pytest.mark.asyncio
-async def test_link_routes_have_their_own_budgets(client, monkeypatch):
-    from fastapi import HTTPException
+async def test_link_routes_have_their_own_budgets(client, real_auth_redis):
+    from uuid import UUID
 
-    from app.api import links
+    from sqlalchemy import select
 
+    from app import db
+    from app.deps import get_redis
+    from app.main import app
+    from app.models.family import Membership
+    from app.services.ratelimit import CONNECTION_POLICIES, auth_key
+
+    app.dependency_overrides[get_redis] = lambda: real_auth_redis
     a_token, a_unit, a_self = await _ctx(client, "limit-a@example.com")
     b_token, b_unit, b_self = await _ctx(client, "limit-b@example.com")
     conn_id = await _connect(client, a_token, a_unit, b_token, b_unit)
     path = f"/families/{a_unit}/connections/{conn_id}/links"
+    async with db.SessionLocal() as session:
+        users = {
+            unit: await session.scalar(
+                select(Membership.user_id).where(Membership.family_id == UUID(unit))
+            )
+            for unit in (a_unit, b_unit)
+        }
+
+    def counter(purpose: str, unit: str) -> tuple[str, int]:
+        [(id, source, cap, _)] = CONNECTION_POLICIES[purpose]
+        owner = users[unit] if source == "user" else unit
+        return "auth:v1:connection:" + auth_key(id, str(owner)), cap
+
     link_id = (await client.post(path, json={"member_id": a_self}, headers=_auth(a_token))).json()[
         "id"
     ]
-    admitted = []
-
-    async def spent(_redis, *, purpose, **_who):
-        admitted.append(purpose)
-        raise HTTPException(429, "Wait before trying again.")
-
     confirm = f"/families/{b_unit}/links/{link_id}/confirm"
     remove = f"/families/{a_unit}/links/{link_id}/remove"
-    with monkeypatch.context() as patch:
-        patch.setattr(links, "connection_admit", spent)
-        # Someone outside the family never reaches, or spends, its budget.
-        for method, url, body in (
-            ("POST", path, {"member_id": a_self}),
-            ("GET", path, None),
-            ("POST", remove, None),
-        ):
-            foreign = await client.request(method, url, json=body, headers=_auth(b_token))
-            assert foreign.status_code in (403, 404)
-        assert admitted == []
 
-        for token, method, url, body in (
-            (a_token, "POST", path, {"member_id": a_self}),
-            (a_token, "GET", path, None),
-            (b_token, "POST", confirm, {"member_id": b_self}),
-            (a_token, "POST", remove, None),
-        ):
-            refused = await client.request(method, url, json=body, headers=_auth(token))
-            assert refused.status_code == 429
-        assert admitted == ["link_offer", "links_read", "link_answer", "link_answer"]
+    # Someone outside the family never spends its budget, nor reaches their own.
+    offered, _ = counter("link_offer", a_unit)
+    before = await real_auth_redis.get(offered)
+    for method, url, body in (
+        ("POST", path, {"member_id": a_self}),
+        ("GET", path, None),
+        ("POST", remove, None),
+    ):
+        foreign = await client.request(method, url, json=body, headers=_auth(b_token))
+        assert foreign.status_code in (403, 404)
+    assert await real_auth_redis.get(offered) == before
+    for purpose in ("links_read", "link_answer"):
+        assert await real_auth_redis.get(counter(purpose, b_unit)[0]) is None
+
+    for purpose, unit, token, method, url, body in (
+        ("link_offer", a_unit, a_token, "POST", path, {"member_id": a_self}),
+        ("links_read", a_unit, a_token, "GET", path, None),
+        ("link_answer", b_unit, b_token, "POST", confirm, {"member_id": b_self}),
+        ("link_answer", a_unit, a_token, "POST", remove, None),
+    ):
+        key, cap = counter(purpose, unit)
+        await real_auth_redis.set(key, cap, ex=60)
+        refused = await client.request(method, url, json=body, headers=_auth(token))
+        assert refused.status_code == 429, refused.text
+        assert int(await real_auth_redis.get(key)) == cap
+        await real_auth_redis.delete(key)
     [link] = (await client.get(path, headers=_auth(a_token))).json()
     assert link["status"] == "pending"
