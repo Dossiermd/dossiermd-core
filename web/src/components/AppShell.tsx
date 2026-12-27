@@ -538,7 +538,7 @@ function QuickAdd() {
         {actions
           .filter((a) => !a.flag || flag(a.flag))
           .map((a) => (
-            <DropdownMenuItem key={a.key} disabled={loading(a.key)} className="data-[disabled]:cursor-default data-[disabled]:opacity-50" onSelect={() => { handingOff.current = openAction(a.key, launcher); }}>
+            <DropdownMenuItem key={a.key} disabled={loading(a.key)} className={loading(a.key) ? "opacity-50" : undefined} onSelect={() => { handingOff.current = openAction(a.key, launcher); }}>
               <a.icon /> {a.label}
             </DropdownMenuItem>
           ))}
