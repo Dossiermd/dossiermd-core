@@ -262,7 +262,7 @@ async def create_log(
     req: PregnancyLogCreate,
     request: Request,
     _flag: CurrentUser = Depends(require_flag("pregnancy", action=PolicyAction("write"))),
-    current: CurrentUser = Depends(require_family_member),
+    current: CurrentUser = Depends(require_locked_family_member),
     idempotency_key: str | None = Header(
         default=None,
         alias="Idempotency-Key",
