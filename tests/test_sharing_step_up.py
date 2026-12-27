@@ -50,6 +50,7 @@ from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fix
     review_token,
     reviewed_template,
 )
+from tests.schedule_helpers import set_schedule_password
 from tests.test_breakglass import _connect
 
 # Report mints and template reviews bind the validated session.
@@ -1108,8 +1109,7 @@ async def test_a_new_recipient_or_password_never_clears_the_creators_review(
     )
     assert moved.status_code == 200, moved.text
     assert moved.json()["last_status"] == REVIEW_REQUIRED_STATUS
-    password = await client.post(f"{path}/password", headers=co_headers)
-    assert password.status_code == 200, password.text
+    await set_schedule_password(client, co_headers, world.fid, scheduled["id"])
     async with db.SessionLocal() as session:
         row = await session.get(ReportSchedule, uuid.UUID(scheduled["id"]))
         assert (row.active, row.last_status) == (False, REVIEW_REQUIRED_STATUS)

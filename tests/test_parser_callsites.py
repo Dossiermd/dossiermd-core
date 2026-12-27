@@ -629,17 +629,32 @@ async def test_postcommit_parser_admission(
 
         headers = await proof_headers(client, headers, family)
 
+    async def stage_parse(session):
+        document = await session.get(Document, document_id)
+        document.parse_status = ParseStatus.pending
+        document.text_ciphertext = None
+        await InlineDispatcher().parse_document(session, document)
+
     original = app.dependency_overrides[get_session]
 
     async def producer_session():
         async for session in original():
-            document = await session.get(Document, document_id)
-            document.parse_status = ParseStatus.pending
-            document.text_ciphertext = None
-            await InlineDispatcher().parse_document(session, document)
+            await stage_parse(session)
             yield session
 
-    if action == "report-link":
+    if action == "export":
+        # The job is made only once the request's keys are checked, so the producer stages its
+        # parse intent beside it.
+        from app.api import data as data_api
+
+        create_job = data_api.create_export_job
+
+        async def producing_job(session, **kwargs):
+            await stage_parse(session)
+            return await create_job(session, **kwargs)
+
+        monkeypatch.setattr(data_api, "create_export_job", producing_job)
+    elif action == "report-link":
         from tests.report_review_cases import review_token
 
         receipt = await review_token(client, family, member, {"sections": ["profile"]}, headers)
@@ -657,12 +672,14 @@ async def test_postcommit_parser_admission(
 
         async def producing_mint(session, **kwargs):
             result = await mint(session, **kwargs)
-            document = await session.get(Document, document_id)
-            document.parse_status = ParseStatus.pending
-            document.text_ciphertext = None
-            await InlineDispatcher().parse_document(session, document)
+            await stage_parse(session)
             return result
 
+        async def server_held(*_args):
+            return False
+
+        # A family that holds its own keys is told to share a sealed copy instead.
+        monkeypatch.setattr(members_api, "is_tno_v3_family", server_held)
         monkeypatch.setattr(members_api, "create_report_link", producing_mint)
     else:
         app.dependency_overrides[get_session] = producer_session

@@ -637,8 +637,8 @@ async def test_a_key_change_reads_large_columns_one_row_at_a_time(client, monkey
             event.remove(engine, "before_cursor_execute", record)
         await s.commit()
     assert len(reads) == 5 and all("WHERE documents.id = ?" in sql for sql in reads)
-    # Five readings and five documents hold one encrypted field each.
-    assert reasons[-1].startswith("tno family keys rotated: 10 fields re-encrypted")
+    # Five readings and five documents hold one encrypted field each, and the person their name.
+    assert reasons[-1].startswith("tno family keys rotated: 11 fields re-encrypted")
 
     for n, reading in enumerate(readings):
         assert await _read_measurement_value(fid, reading) == 60.0 + n

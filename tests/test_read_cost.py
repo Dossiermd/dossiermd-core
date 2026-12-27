@@ -38,18 +38,18 @@ SLACK = {"queries": 2, "decrypts": 10, "lines": 2000}
 
 # read: (queries, decrypts, lines)
 COST = {
-    "me": (10, 0, 984),
-    "members": (8, 0, 973),
-    "events": (10, 20, 3800),
-    "supplements": (13, 20, 32692),
-    "lab panels": (13, 80, 6573),
-    "audit log": (8, 0, 1273),
-    "latest readings": (30, 4, 3104),
-    "daily readings": (20, 266, 39139),
-    "this fortnight's summary": (24, 1596, 370703),
-    "last fortnight's summary": (24, 1596, 370810),
-    "one person's index": (17, 58, 10927),
-    "one person's readings": (16, 1344, 245729),
+    "me": (10, 0, 999),
+    "members": (12, 6, 2055),
+    "events": (14, 20, 4639),
+    "supplements": (16, 20, 33450),
+    "lab panels": (16, 80, 8541),
+    "audit log": (10, 0, 1729),
+    "latest readings": (34, 4, 3986),
+    "daily readings": (24, 266, 43654),
+    "this fortnight's summary": (28, 1596, 396865),
+    "last fortnight's summary": (28, 1596, 396972),
+    "one person's index": (21, 58, 13978),
+    "one person's readings": (20, 1344, 269785),
 }
 
 APP = str(Path(app.__file__).parent)

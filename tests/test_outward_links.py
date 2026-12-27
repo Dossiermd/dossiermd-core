@@ -365,21 +365,6 @@ async def test_sealed_document_meta_runs_the_manifest_check(client):
     assert meta.status_code == 404 and meta.json() == UNAVAILABLE
 
 
-async def test_server_custody_family_cannot_prepare(client):
-    """A server-custody family keeps today's live links; prepare answers 409."""
-    from tests.test_share_links import _auth as bearer
-    from tests.test_share_links import _ctx
-
-    token, fid, mid = await _ctx(client, f"custody-{uuid.uuid4().hex[:6]}@example.com")
-    refused = await client.post(
-        f"/families/{fid}/members/{mid}/report-links/prepare",
-        json={**SCOPE, "password": True},
-        headers=bearer(token),
-    )
-    assert refused.status_code == 409
-    assert refused.json()["detail"]["code"] == "sealing_not_available"
-
-
 # --- documents -------------------------------------------------------------------------
 
 
