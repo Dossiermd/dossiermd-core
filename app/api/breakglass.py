@@ -224,12 +224,10 @@ async def _grant_out(
     CALLER created the grant (the one login that may send its emergency keys), never who did."""
     from app.models.outward import EmergencySnapshot
     from app.security.outward_seal import b64u
-    from app.security.tno_metadata import is_tno_v3_family
 
     conn = await session.get(UnitConnection, grant.connection_id)
     other = conn.other_family(grant.family_id) if conn else None
-    sealed_family = await is_tno_v3_family(session, grant.family_id)
-    snapshot = await session.get(EmergencySnapshot, grant.id) if sealed_family else None
+    snapshot = await session.get(EmergencySnapshot, grant.id)
     return BreakGlassGrantOut(
         id=grant.id,
         member_id=grant.member_id,
@@ -244,8 +242,7 @@ async def _grant_out(
         created_at=grant.created_at,
         live_release=await _live_release(session, grant) if owner_side else None,
         key_epoch=grant.key_epoch,
-        rekey_required=sealed_family
-        and grant.active
+        rekey_required=grant.active
         and (
             not is_sealed_grant(grant)
             or grant.epoch_released
@@ -273,21 +270,11 @@ async def _require_emergency_keys(
     needed: bool,
     new: bool = False,
 ) -> None:
-    """A device-held family's grant carries device-made emergency keys; a
-    server-custody family's never does. ``needed``: the edit invalidates the current keys
+    """A grant carries device-made emergency keys. ``needed``: the edit invalidates the current keys
     (reactivation, a changed delay or private scope) or there are none yet. A NEW grant
     takes none: the keys bind the grant's id, so the device sets them once it exists (until
     then the grant reads ``rekey_required`` and a release carries no copy)."""
-    from app.security.tno_metadata import is_tno_v3_family
-
-    sealed_family = await is_tno_v3_family(session, grant.family_id)
-    if keys is not None and not sealed_family:
-        raise outward_error(
-            status.HTTP_409_CONFLICT,
-            "sealing_not_available",
-            "This family's emergency access uses live links.",
-        )
-    if not sealed_family or not grant.active:
+    if not grant.active:
         return
     if new:
         if keys is not None:
@@ -408,8 +395,7 @@ CONTACT_KEY_UNAVAILABLE = {
         404: {"description": "Not found: no accepted connection of this family."},
         409: {
             "description": (
-                "sealing_not_available (a server-custody family) or contact_key_unavailable "
-                "(the other family holds no verified vault key)."
+                "contact_key_unavailable (the other family holds no verified vault key)."
             )
         },
     },

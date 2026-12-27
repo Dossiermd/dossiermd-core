@@ -62,7 +62,6 @@ from app.export.portable import (
     prepare_portable_import,
 )
 from app.models.export_job import ExportJob
-from app.models.family_key import FamilyKey
 from app.schemas import ArchiveImportResult, ExportJobOut, ExportRequest
 from app.schemas.foreground import (
     FOREGROUND_ARCHIVE_RESPONSES,
@@ -863,10 +862,9 @@ async def _ready_artifact_response(
     if job.storage_backend == "db":
         await session.refresh(job, ["artifact_bytes"])
     try:
-        data = await open_artifact(session, job, await load_artifact(job), current.principal)
+        data = open_artifact(job, await load_artifact(job))
     except (InvalidTag, LookupError, BlobNotFound):
         # Altered or missing in storage, or the family's key is gone: nothing is released.
-        # (The cipher reports the failed authentication itself.)
         raise HTTPException(
             status.HTTP_409_CONFLICT, "export is unavailable", headers=FILE_SECURITY_HEADERS
         ) from None

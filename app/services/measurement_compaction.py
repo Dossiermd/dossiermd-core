@@ -60,7 +60,7 @@ from app.db import RestoreGuardedSession
 from app.models.audit import AuditAction
 from app.models.family_key import FamilyKey
 from app.models.measurement import Measurement, MeasurementChunk, MetricType, ObservationSource
-from app.security.boundary import CUSTODY_TNO_V3, may_write_on_read, open_family_cipher
+from app.security.boundary import may_write_on_read, open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.services.instance_settings import get_demo_state
@@ -185,12 +185,7 @@ async def families_with_compaction_work(
     watermark, settle = _cutoffs(now)
     stmt = _candidate_filter(
         select(Measurement.family_id)
-        .where(
-            ~exists().where(
-                FamilyKey.family_id == Measurement.family_id,
-                FamilyKey.custody_mode == CUSTODY_TNO_V3,
-            )
-        )
+        .where(~exists().where(FamilyKey.family_id == Measurement.family_id))
         .distinct(),
         watermark,
         settle,

@@ -1,31 +1,22 @@
-"""Key-lifecycle operations: KMS master-key rewrap-all, and per-family DEK rotation.
+"""Key-lifecycle operations: the key service's master-key change, and a family's key change.
 
-Three distinct, deliberately-separated jobs (see ``SECURITY.md`` — the ``key_version``
-column anticipated exactly this):
+Two distinct, deliberately-separated jobs:
 
-* **Master-key rewrap** (:func:`rewrap_all`) — rotate the *KMS master key* that wraps
-  every family's DEK. It unwraps each wrapped blob with the OLD master key and
-  re-wraps it with the NEW one. The DEK itself never changes, so **no Tier-1 field is
-  touched** — only the small wrapped-key blobs (family DEKs, stored TOTP secrets and
-  Email-in address tokens). This is the cheap, safe rotation you do when the
-  master key is compromised or on a schedule.
+* **Master-key change** (:func:`rewrap_all`): re-wrap the credentials the *key service's master
+  key* protects (stored TOTP secrets, Email-in address tokens and the keys of connector
+  credentials) under a new one. The key service never holds a family's keys, so **no health
+  data is touched**. This is the cheap, safe rotation you do when the master key is compromised
+  or on a schedule.
 
-* **Per-family DEK rotation** (:func:`rotate_family_dek`) — generate a BRAND-NEW DEK for
-  one family and re-encrypt **every Tier-1/2 field** of that family under it (records,
-  measurements, documents, labs, events, supplements, sleep, doses, assessments,
-  nutrition, workouts, photos, routes, rollups, …). This is the heavy rotation you do
-  after a co-member departs or a DEK leak is suspected. It is all-or-nothing: everything
-  happens in the caller's single transaction, so a failure rolls the whole thing back and
-  the family stays fully readable under its old DEK.
+* **Family key change** (:func:`rotate_tno_family_keys`): new keys for one family, after someone
+  leaves or a leak is suspected. An owner's device makes them, and the server re-encrypts
+  **every Tier-1/2 field** of the family while that request holds both sets. All-or-nothing:
+  everything happens in the caller's single transaction, so a failure rolls the whole thing back
+  and the family stays fully readable under its old keys.
 
-* **Family key change** (:func:`rotate_tno_family_keys`) — the same for a family whose keys
-  are held on its members' devices: an owner's device makes the new keys, and the server
-  re-encrypts while it holds both sets.
-
-The re-encryptions go through the audited crypto boundary for the read side. The AAD of
-every encrypted field is bound to that row's own id (``record:<id>`` etc.), which is
-stable across a rotation — so re-encryption is purely decrypt-old / encrypt-new with the
-same context.
+The AAD of every encrypted field is bound to that row's own id (``record:<id>`` etc.), which is
+stable across a rotation, so re-encryption is purely decrypt-old / encrypt-new with the same
+context.
 """
 
 from __future__ import annotations
@@ -100,12 +91,10 @@ from app.models.user import User
 from app.security import recovery
 from app.security.boundary import (
     CURRENT_KEY_VERSION,
-    CUSTODY_TNO_V3,
     _fold_vault_batches_with_cipher,
     compute_pub_vault_mac,
     invalidate_family_ciphers,
     open_family_cipher,
-    prepared_recovery_wrap,
 )
 from app.security.envelope import (
     ENVELOPE_V2_1,
@@ -115,20 +104,17 @@ from app.security.envelope import (
     FamilyCipher,
     PrivateSlotUnavailableError,
     _CipherLease,
-    generate_dek,
     wrap_key_to_xwing,
 )
 from app.security.field_aad import field_aad
 from app.security.key_commitment import commit_private, commit_standard
-from app.security.kms import KMS, KMSBusy, get_kms, is_integrity_failure
+from app.security.kms import KMS, is_integrity_failure
 from app.security.kms_preparation import OperatorPacer
 from app.security.locks import (
     _LEASES,
     acquire_family_crypto_lock,
-    acquire_family_crypto_locks,
     transaction_scopes,
 )
-from app.security.opaque import wrap_recovery_v4
 from app.security.principal import Principal
 from app.security.tno_metadata import BLIND_PREFIX, blind_if_strict, is_blinded
 from app.security.vault_grant import VaultKeyBundle
@@ -147,11 +133,6 @@ _REENCRYPT_BATCH = 200
 # bundle under a recovery phrase (version, salt, nonce, tag).
 _MEMBER_WRAP_LEN = XWING_CT_LEN + 12 + 128 + 16
 _RECOVERY_WRAP_LEN = 1 + 16 + 12 + 128 + 16
-
-
-def _family_aad(family_id: uuid.UUID) -> bytes:
-    # MUST match app.security.boundary._aad / the KMS wrap AAD used at provisioning.
-    return f"family:{family_id}".encode()
 
 
 # --- The encrypted-model registry (per-family DEK rotation) -----------------
@@ -819,158 +800,6 @@ async def _drop_rag_chunks(session: AsyncSession, family_id: uuid.UUID, existing
     return dropped
 
 
-async def rotate_family_dek(
-    session: AsyncSession,
-    family_id: uuid.UUID,
-    principal: Principal,
-    *,
-    prepared: recovery.PreparedRecoveryWrap | None = None,
-) -> str:
-    """Rotate one family's DEK: mint a new DEK, re-encrypt EVERY Tier-1/2 field under it,
-    re-wrap the new DEK under the KMS master key and a freshly issued recovery phrase, and
-    bump ``key_version``. Returns the NEW recovery phrase — the old phrase wrapped the old
-    DEK and no longer unwraps anything (that is the point of a leak-response rotation), so
-    surface the returned phrase to the operator exactly once.
-
-    All work happens in the caller's transaction — commit for all-or-nothing; a failure
-    rolls back and the family stays fully readable under its old DEK. After a rotation the
-    RAG store is dropped for this family; run ``dossiermd reindex --family <id>`` to
-    rebuild it under the new key.
-
-    **Blob-backend (DM_BLOB_BACKEND=fs) note:** fs-offloaded documents/photos/routes are
-    re-encrypted to NEW blob-store refs (the old bytes are left untouched until commit).
-    The superseded OLD files — ciphertext under the now-retired DEK — are queued for deletion
-    in this transaction. The worker deletes them after the commit; a caller that wants them
-    gone at once calls :func:`purge_rotation_blobs` then. After a
-    rollback the old files are still in place, and the worker deletes the new ones.
-    """
-    # Blocking acquisition uses the configured bounded DB lock timeout.
-    try:
-        was_in_tx = session.in_transaction()
-        with session.no_autoflush:
-            preflight_mode = await session.scalar(
-                select(FamilyKey.custody_mode).where(FamilyKey.family_id == family_id)
-            )
-        if not was_in_tx:
-            await session.rollback()
-        if preflight_mode == CUSTODY_TNO_V3:
-            raise RuntimeError(
-                "server-side DEK rotation is not supported for Zero-Standing-Key (tno_v3) families"
-            )
-    except BaseException:
-        # A refusal or failure before the scope below must still erase the caller's prepared
-        # recovery material (phrase and derived key), exactly as that scope does on every exit.
-        if prepared is not None:
-            prepared.close()
-        raise
-    async with prepared_recovery_wrap(session, family_id, prepared) as prepared:
-        try:
-            await acquire_family_crypto_lock(session, family_id, blocking=True)
-        except DBAPIError as exc:
-            if getattr(exc.orig, "sqlstate", None) != "55P03":
-                raise
-            raise RuntimeError(
-                f"family {family_id} is busy (measurement compaction or another rotation "
-                "in progress); retry shortly"
-            ) from None
-        key_row = (
-            await session.execute(
-                select(FamilyKey)
-                .where(FamilyKey.family_id == family_id)
-                .execution_options(populate_existing=True)
-            )
-        ).scalar_one_or_none()
-        if key_row is None:
-            raise LookupError(f"no encryption key provisioned for family {family_id}")
-        if key_row.custody_mode == CUSTODY_TNO_V3:
-            raise RuntimeError(
-                "server-side DEK rotation is not supported for Zero-Standing-Key (tno_v3) families"
-            )
-
-        existing = await _existing_tables(session)
-        new_dek = generate_dek()
-        # The new master wrap comes FIRST, before any row or blob is touched, so a
-        # key-service refusal (or outage) can only happen while nothing is staged: the
-        # caller rolls back and, as an operator, retries after the wait.
-        new_wrapped_dek = await get_kms().wrap_async(new_dek, aad=_family_aad(family_id))
-        new_cipher = FamilyCipher(
-            family_id=str(family_id),
-            _dek=bytearray(new_dek),
-            key_version=key_row.key_version + 1,
-            _lease=_CipherLease(
-                session.sync_session,
-                session.sync_session.get_transaction(),
-                transaction_scopes(session.sync_session),
-                key_row.id,
-                True,
-            ),
-        )
-        session.info.setdefault(_LEASES, []).append(new_cipher)
-
-        try:
-            fields_reencrypted = 0
-            async with open_family_cipher(
-                session,
-                family_id,
-                principal,
-                reason="rotate family DEK (re-encrypt all fields)",
-            ) as old_cipher:
-                for spec in ENCRYPTED_MODELS:
-                    if spec.model.__tablename__ not in existing:
-                        continue  # unmigrated table
-                    fields_reencrypted += await _reencrypt_model(
-                        session,
-                        spec,
-                        family_id,
-                        old_cipher,
-                        new_cipher,
-                    )
-                fields_reencrypted += await _rewrap_shared_ceks(
-                    session, family_id, old_cipher, new_cipher
-                )
-                chunks_dropped = await _drop_rag_chunks(session, family_id, existing)
-                if "export_jobs" in existing:
-                    await _retire_export_artifacts(session, family_id)
-
-            old_version = key_row.key_version or 0
-            new_version = old_version + 1
-            phrase = prepared.phrase
-            salt, recovery_wrapped = recovery.wrap_dek_prepared(new_dek, prepared)
-            if key_row.recovery_holder_user_id is not None:
-                from app.services.units import clear_recovery_holder
-
-                # The operator receives this phrase, not the login shown the superseded one.
-                await clear_recovery_holder(
-                    session, family_id, key_row.recovery_holder_user_id, notify_holder=True
-                )
-            key_row.wrapped_dek = new_wrapped_dek
-            key_row.recovery_salt = salt
-            key_row.recovery_wrapped_dek = recovery_wrapped
-            key_row.key_version = new_version
-            # A boundary reopen refreshes without autoflush; publish the replacement
-            # inside this locked transaction before it can reload the old envelope.
-            await session.flush()
-            invalidate_family_ciphers(session, family_id)
-            await record_audit(
-                session,
-                actor_type=principal.actor_type,
-                actor_id=principal.actor_id,
-                action=AuditAction.key_rewrap_recovery,
-                family_id=family_id,
-                reason=(
-                    f"family DEK rotated: {fields_reencrypted} fields re-encrypted, "
-                    f"{chunks_dropped} RAG chunks dropped, "
-                    f"key_version {old_version}->{new_version}, "
-                    "recovery phrase reissued"
-                ),
-            )
-            return phrase
-        finally:
-            new_cipher.close()
-            leases = session.info.get(_LEASES, [])
-            leases[:] = [cipher for cipher in leases if cipher is not new_cipher]
-
-
 async def purge_rotation_blobs(session: AsyncSession) -> int:
     """After the rotation's commit: delete the files it replaced now instead of leaving them to
     the worker, which retries whatever fails or is interrupted here. Returns how many queued
@@ -996,18 +825,19 @@ async def purge_rotation_blobs(session: AsyncSession) -> int:
 
 
 async def build_tno_family_key(
-    family_id: uuid.UUID,
+    prepared: recovery.PreparedRecoveryWrap,
     *,
     owner_user_id: uuid.UUID,
     owner_pub_kem: bytes | None,
-    recovery_phrase: str | None = None,
-) -> tuple[FamilyKey, FamilyMemberKey | None, VaultKeyBundle, str]:
-    """Construct a fresh ``tno_v3`` ``FamilyKey``, optional owner ``FamilyMemberKey``,
-    in-memory ``VaultKeyBundle``, and recovery phrase for server-orchestrated family
-    creation paths (unit creation, move-out, erasure survivor reprovisioning).
+) -> tuple[FamilyKey, FamilyMemberKey | None, VaultKeyBundle]:
+    """Construct a fresh ``FamilyKey``, optional owner ``FamilyMemberKey`` and in-memory
+    ``VaultKeyBundle`` for the family ``prepared`` was made for, sealed under its recovery
+    phrase: the server-orchestrated creation paths (unit creation, move-out, erasure survivor
+    reprovisioning). The phrase's slow derivation already ran, before any family lock.
 
     Caller MUST zeroize the returned ``VaultKeyBundle`` once any immediate writes finish.
     """
+    family_id = prepared.family_id
     dk_std = os.urandom(32)
     dk_priv = os.urandom(32)
     pv_seed = os.urandom(32)
@@ -1020,18 +850,11 @@ async def build_tno_family_key(
     pvp_mac = await compute_pub_vault_mac(
         family_id, key_epoch=1, slot=SLOT_PRIVATE, pub_vault=pvp_kp.public_key
     )
-    phrase = recovery_phrase or recovery.generate_recovery_code()
     raw_128 = dk_std + pv_seed + dk_priv + pvp_seed
-    # Argon2id: admitted through the process KDF lane and run off the event loop, like every
-    # other recovery-phrase derivation (it used to run inline, blocking every request).
-    from app.services.cost_admission import run_kdf
-
-    rec_salt, rec_wrapped = await run_kdf(lambda: wrap_recovery_v4(family_id, phrase, raw_128))
+    rec_salt, rec_wrapped = prepared.seal(raw_128)
     key = FamilyKey(
         family_id=family_id,
-        wrapped_dek=b"",
         key_version=CURRENT_KEY_VERSION,
-        custody_mode=CUSTODY_TNO_V3,
         key_epoch=1,
         pub_vault=pv_kp.public_key,
         pub_vault_sig=pv_mac,
@@ -1066,7 +889,7 @@ async def build_tno_family_key(
         priv_vault_seed=bytearray(pv_seed),
         priv_vault_private_seed=bytearray(pvp_seed),
     )
-    return key, member_key, bundle, phrase
+    return key, member_key, bundle
 
 
 def _coerce_uuid(value: uuid.UUID | str | None) -> uuid.UUID | None:
@@ -1387,8 +1210,6 @@ async def rotate_tno_family_keys(
     ).scalar_one_or_none()
     if key_row is None:
         raise LookupError(f"no encryption key provisioned for family {family_id}")
-    if key_row.custody_mode != CUSTODY_TNO_V3:
-        raise RuntimeError("rotate_tno_family_keys is only valid for tno_v3 families")
     new_pub_vault, new_pub_vault_private = await check_tno_key_change(
         session,
         key_row,
@@ -1541,7 +1362,7 @@ async def flag_active_tno_window_for_rotation(
     until: datetime,
     actor_id: str = "operator",
 ) -> list[uuid.UUID]:
-    """Incident-response helper: find every ``tno_v3`` family with ``key_unwrap`` audit
+    """Incident-response helper: find every family with ``key_unwrap`` audit
     activity in ``[since, until]``, invalidate its active PAT/MCP wraps, Break-Glass
     bundles, and 72h recovery-hsm escrow, and record a ``rotation_required`` audit row (the
     operator never holds ``dk_standard``).
@@ -1560,7 +1381,6 @@ async def flag_active_tno_window_for_rotation(
                 AuditLog.family_id.isnot(None),
                 AuditLog.created_at >= since,
                 AuditLog.created_at <= until,
-                FamilyKey.custody_mode == CUSTODY_TNO_V3,
             )
         )
     ).scalars()
@@ -1596,7 +1416,6 @@ async def flag_active_tno_window_for_rotation(
                     active=False,
                     wrapped_share_a=None,
                     wrapped_share_b=None,
-                    wrapped_vault_bundle=None,
                 )
             )
         await session.execute(
@@ -1618,78 +1437,6 @@ async def flag_active_tno_window_for_rotation(
 
 
 # --- KMS master-key rewrap-all ----------------------------------------------
-
-
-async def _rewrap_family(
-    session: AsyncSession, family_id: uuid.UUID, old_kms: KMS, new_kms: KMS
-) -> bool:
-    """Stage one fresh, locked envelope; the transaction owner commits or rolls back."""
-    import httpx
-
-    await acquire_family_crypto_locks(session, (family_id,))
-    row = await session.scalar(
-        select(FamilyKey)
-        .where(FamilyKey.family_id == family_id)
-        .execution_options(populate_existing=True)
-    )
-    if row is None:
-        raise RuntimeError("family set changed during master-key rewrap; retry")
-    if row.custody_mode == CUSTODY_TNO_V3:
-        return False
-    aad = _family_aad(family_id)
-    already_rewrapped = False
-    try:
-        await new_kms.unwrap_async(row.wrapped_dek, aad=aad)
-        already_rewrapped = True
-    except InvalidTag:
-        pass
-    except httpx.HTTPStatusError as exc:
-        if exc.response.status_code != 400:
-            raise
-    if not already_rewrapped:
-        dek = await old_kms.unwrap_async(row.wrapped_dek, aad=aad)
-        row.wrapped_dek = await new_kms.wrap_async(dek, aad=aad)
-    return not already_rewrapped
-
-
-async def rewrap_all_families(
-    session: AsyncSession, old_kms: KMS, new_kms: KMS, *, pacer: OperatorPacer | None = None
-) -> int:
-    """Re-wrap every family's DEK from ``old_kms`` to ``new_kms``.
-
-    Unwraps ``FamilyKey.wrapped_dek`` with the old master key and re-wraps it with the new
-    one — the DEK is unchanged, so NO Tier-1 field is touched (only the small wrapped-DEK
-    blob). The recovery wrap (phrase-derived, not master-wrapped) is left untouched.
-    Owns one transaction per family. Run with ingress/workers stopped and retain both
-    keys until completion: an interruption leaves each committed family under the new
-    key, and every remaining family under the old key. Re-running verifies and skips
-    families already wrapped under the new key. The recovery wrap is unchanged.
-
-    With a ``pacer`` a key-service refusal rolls the CURRENT family back (releasing
-    its lock — nothing is held while waiting), waits, and retries only that family;
-    committed families are never redone. Without one the refusal propagates."""
-    family_ids = list((await session.scalars(select(FamilyKey.family_id))).all())
-    await session.commit()
-    count = 0
-    for family_id in sorted(family_ids):
-        while True:
-            try:
-                changed = await _rewrap_family(session, family_id, old_kms, new_kms)
-                await session.commit()
-                count += changed
-                break
-            except KMSBusy as busy:
-                await session.rollback()
-                if pacer is None:
-                    raise
-                await pacer.wait(busy)
-            except BaseException:
-                await session.rollback()
-                raise
-    if set(await session.scalars(select(FamilyKey.family_id))) != set(family_ids):
-        raise RuntimeError("family set changed during master-key rewrap; retry")
-    await session.commit()
-    return count
 
 
 _CREDENTIAL_SET_CHANGED = "credential set changed during master-key rewrap; retry"
@@ -1977,15 +1724,14 @@ async def rewrap_all(
     pacer: OperatorPacer | None = None,
     accept_skipped: bool = True,
 ) -> dict[str, int]:
-    """Rotate the KMS master key: re-wrap EVERYTHING the master key protects — family DEKs
-    AND stored TOTP secrets AND Email-in address tokens AND the keys of TNO v3 connector
-    credentials — from ``old_kms`` to ``new_kms``. Keys DERIVED from the KHS seed are not
+    """Rotate the KMS master key: re-wrap EVERYTHING the master key protects (stored TOTP
+    secrets, Email-in address tokens and the keys of connector credentials) from ``old_kms``
+    to ``new_kms``. Keys DERIVED from the KHS seed are not
     here: ``rewrap-master`` refuses unless ``DM_KHS_SEED`` pins them.
-    TOTP secrets, address tokens and connector keys are prepared first, outside any
-    transaction (a paced wait never holds a lock), so a key service that fails on one, or a
-    credential that opens under neither key without ``accept_skipped``, stops the change
-    before anything is saved. Family DEKs then commit individually and resume on retry. The
-    prepared values are applied in the one remaining transaction with zero KMS calls; the
+    Everything is prepared first, outside any transaction (a paced wait never holds a lock), so
+    a key service that fails on one, or a credential that opens under neither key without
+    ``accept_skipped``, stops the change before anything is saved. The prepared values are
+    applied in one transaction with zero KMS calls; the
     caller commits it, then swaps ``DM_MASTER_KEY`` and restarts. Keep ingress and workers
     stopped and retain both keys until completion. Returns per-kind counts: ``skipped`` opens
     under neither key and is left as it is; what an earlier run moved is not counted."""
@@ -2001,12 +1747,10 @@ async def rewrap_all(
     }
     if any(skipped.values()) and not accept_skipped:
         raise SkippedCredentials({kind: count for kind, count in skipped.items() if count})
-    families = await rewrap_all_families(session, old_kms, new_kms, pacer=pacer)
     await _apply_totp(session, totp)
     await _apply_inbound(session, inbound)
     await _apply_integrations(session, integ_snapshot, integ_values)
     return {
-        "families": families,
         "totp_rewrapped": len(totp.new_values),
         "totp_skipped": totp.skipped,
         "inbound_rewrapped": len(inbound.new_values),
@@ -2023,10 +1767,8 @@ __all__ = [
     "encrypted_models",
     "flag_active_tno_window_for_rotation",
     "rewrap_all",
-    "rewrap_all_families",
     "rewrap_all_totp_secrets",
     "rewrap_all_inbound_tokens",
-    "rotate_family_dek",
     "rotate_tno_family_keys",
     "purge_rotation_blobs",
 ]

@@ -83,7 +83,6 @@ from app.security.boundary import open_family_cipher
 from app.security.tno_metadata import (
     REDACTED_FILENAME,
     hydrate_document_names,
-    is_tno_v3_family,
     open_tno_grant_cipher,
     persist_and_mask_document_names,
 )
@@ -107,11 +106,7 @@ from app.services.documents import (
     delete_document as delete_source_document,
 )
 from app.services.email import (
-    EMAIL_WAIT_S,
-    OUTWARD_SHARE_SUBJECT,
     capability_link,
-    outward_share_intro,
-    send_link_email,
 )
 from app.services.extract import CandidateResult
 from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
@@ -132,12 +127,10 @@ from app.services.private_egress import (
     creation_private,
     lock_source_egress_families,
     require_processing_sources,
-    require_public_sources,
     retire_source_egress,
     source_inherits_private,
     source_predicate,
 )
-from app.services.recent_auth import require_sharing_auth
 from app.services.records import get_record_resource
 from app.services.scan_gate import (
     effective_scan_status,
@@ -147,10 +140,7 @@ from app.services.scan_gate import (
 from app.services.scan_state import initial_scan_status
 from app.services.share_link import (
     collection_slices,
-    create_link,
     iter_spooled,
-    preflight_then_prepare,
-    require_capability_release,
     zip_documents,
 )
 from app.services.upload_authority import (
@@ -1097,58 +1087,53 @@ async def update_document(
     target_display = data["display_name"] if "display_name" in data else orig_display
     if privacy_toggled:
         new_priv = bool(document.exclude_from_processing)
-        if (
-            document.wrapped_file_dek
-            or document.filename_ciphertext
-            or await is_tno_v3_family(session, family_id)
-        ):
-            with session.no_autoflush:
-                await session.refresh(
-                    document,
-                    [
-                        "text_ciphertext",
-                        "extraction_metadata_ciphertext",
-                        "llm_candidates_ciphertext",
-                    ],
+        with session.no_autoflush:
+            await session.refresh(
+                document,
+                [
+                    "text_ciphertext",
+                    "extraction_metadata_ciphertext",
+                    "llm_candidates_ciphertext",
+                ],
+            )
+        tc = await open_tno_grant_cipher(session, family_id)
+        try:
+            if document.wrapped_file_dek:
+                document.wrapped_file_dek = tc.rewrap_file_dek(
+                    document.wrapped_file_dek, doc_id=document.id, private=new_priv
                 )
-            tc = await open_tno_grant_cipher(session, family_id)
-            try:
-                if document.wrapped_file_dek:
-                    document.wrapped_file_dek = tc.rewrap_file_dek(
-                        document.wrapped_file_dek, doc_id=document.id, private=new_priv
-                    )
-                await persist_and_mask_document_names(
-                    session, tc, document, filename=orig_fname, display_name=target_display
+            await persist_and_mask_document_names(
+                session, tc, document, filename=orig_fname, display_name=target_display
+            )
+            if document.text_ciphertext is not None:
+                pt_text = tc.decrypt(
+                    document.text_ciphertext, context=document.aad_context("text_ciphertext")
                 )
-                if document.text_ciphertext is not None:
-                    pt_text = tc.decrypt(
-                        document.text_ciphertext, context=document.aad_context("text_ciphertext")
-                    )
-                    document.text_ciphertext = tc.encrypt(
-                        pt_text, context=document.aad_context("text_ciphertext"), private=new_priv
-                    )
-                if document.extraction_metadata_ciphertext is not None:
-                    pt_meta = tc.decrypt(
-                        document.extraction_metadata_ciphertext,
-                        context=document.aad_context("extraction_metadata_ciphertext"),
-                    )
-                    document.extraction_metadata_ciphertext = tc.encrypt(
-                        pt_meta,
-                        context=document.aad_context("extraction_metadata_ciphertext"),
-                        private=new_priv,
-                    )
-                if document.llm_candidates_ciphertext is not None:
-                    pt_llm = tc.decrypt(
-                        document.llm_candidates_ciphertext,
-                        context=document.aad_context("llm_candidates_ciphertext"),
-                    )
-                    document.llm_candidates_ciphertext = tc.encrypt(
-                        pt_llm,
-                        context=document.aad_context("llm_candidates_ciphertext"),
-                        private=new_priv,
-                    )
-            finally:
-                tc.close()
+                document.text_ciphertext = tc.encrypt(
+                    pt_text, context=document.aad_context("text_ciphertext"), private=new_priv
+                )
+            if document.extraction_metadata_ciphertext is not None:
+                pt_meta = tc.decrypt(
+                    document.extraction_metadata_ciphertext,
+                    context=document.aad_context("extraction_metadata_ciphertext"),
+                )
+                document.extraction_metadata_ciphertext = tc.encrypt(
+                    pt_meta,
+                    context=document.aad_context("extraction_metadata_ciphertext"),
+                    private=new_priv,
+                )
+            if document.llm_candidates_ciphertext is not None:
+                pt_llm = tc.decrypt(
+                    document.llm_candidates_ciphertext,
+                    context=document.aad_context("llm_candidates_ciphertext"),
+                )
+                document.llm_candidates_ciphertext = tc.encrypt(
+                    pt_llm,
+                    context=document.aad_context("llm_candidates_ciphertext"),
+                    private=new_priv,
+                )
+        finally:
+            tc.close()
         if new_priv:
             await session.flush()
             await retire_source_egress(
@@ -1649,84 +1634,19 @@ async def create_share_link(
     """Create a temporary public link to view this document (e.g. for a physician).
     Anyone with the link can view it until it expires; revoke anytime."""
 
-    async def authorize() -> Document:
-        await lock_source_egress_families(session, family_id=family_id, sources=())
-        await refresh_current_user(session, current)
-        try:
-            await require_target_policy(
-                session,
-                PolicyActor(current.user.id),
-                family_id,
-                "documents",
-                PolicyAction("mint", "document"),
-            )
-        except HTTPException:
-            await note_foreign_refusal(session, current.user_id, family_id)
-            raise
-        if await is_tno_v3_family(session, family_id):
-            # ADR-0061: a device-held family shares a sealed copy (…/share-links/prepare).
-            raise sealed_mint_required()
-        document = await _get_document(session, family_id, document_id)
-        require_servable(document.scan_status, file_available=document.file_available)
-        await require_public_sources(
+    try:
+        await require_target_policy(
             session,
-            family_id=family_id,
-            sources=(SourceRef("documents", document.id, document.member_id),),
-            member_ids=frozenset({document.member_id}),
+            PolicyActor(current.user.id),
+            family_id,
+            "documents",
+            PolicyAction("mint", "document"),
         )
-        return document
-
-    # Every check, then (protected) the admitted hash with no lock, then every check
-    # again under fresh locks before the mint.
-    document, password, password_hash = await preflight_then_prepare(
-        session,
-        family_id,
-        protect=req.password_protect,
-        authorize=authorize,
-        prove=lambda: require_sharing_auth(request, current, session, redis, family_id),
-    )
-    link, raw_token = await create_link(
-        session,
-        document=document,
-        expires_in_days=req.expires_in_days,
-        created_by_user_id=current.user.id,
-        principal=current.principal,
-        password_hash=password_hash,
-    )
-    await session.commit()
-    await require_capability_release(session, link)
-    out = _link_out(link, raw_token)
-    out.password = password
-    if req.recipient_email:
-        from app.services.private_egress import capability_egress_guard
-
-        guard = capability_egress_guard(
-            kind="document",
-            link_id=link.id,
-            family_id=family_id,
-            creator_id=current.user.id,
-        )
-        # The release preflight owns locks; end it before admission/spawning a fresh send.
-        await session.commit()
-        # Bounded: an awaited send held this response for as long as SMTP took, past
-        # every client deadline, and the retry minted a second live link to the document. The
-        # send carries on in the background; `emailed` stays true only if the relay took it.
-        out.emailed = await send_link_email(
-            to=req.recipient_email,
-            subject=OUTWARD_SHARE_SUBJECT,
-            intro=outward_share_intro(
-                current.user.display_name, link.expires_at, password=bool(password)
-            ),
-            url=out.url or "",
-            user_id=current.user_id,
-            family_id=family_id,
-            dedupe_id=str(link.id),
-            password_protected=bool(password),
-            wait_s=EMAIL_WAIT_S,
-            egress_guard=guard,
-            raise_on_policy_denial=True,
-        )
-    return out
+    except HTTPException:
+        await note_foreign_refusal(session, current.user_id, family_id)
+        raise
+    # ADR-0061: a share is a copy sealed on the device (…/share-links/prepare).
+    raise sealed_mint_required()
 
 
 @router.get("/documents/{document_id}/share-links", response_model=list[ShareLinkOut])
@@ -1970,84 +1890,19 @@ async def create_collection_share_link(
 ) -> ShareLinkOut:
     """Temporary public link to view a whole collection (served as a .zip)."""
 
-    async def authorize() -> DocumentCollection:
-        await lock_source_egress_families(session, family_id=family_id, sources=())
-        await refresh_current_user(session, current)
-        try:
-            await require_target_policy(
-                session,
-                PolicyActor(current.user.id),
-                family_id,
-                "documents",
-                PolicyAction("mint", "document"),
-            )
-        except HTTPException:
-            await note_foreign_refusal(session, current.user_id, family_id)
-            raise
-        if await is_tno_v3_family(session, family_id):
-            # ADR-0061: a device-held family shares a sealed copy (…/share-links/prepare).
-            raise sealed_mint_required()
-        collection = await _get_collection(session, family_id, collection_id)
-        require_collection_servable(
-            scan
-            for _, _, scan in await collection_slices(session, collection_id, family_id=family_id)
-        )
-        await require_public_sources(
+    try:
+        await require_target_policy(
             session,
-            family_id=family_id,
-            sources=(SourceRef("document_collections", collection.id, collection.member_id),),
-            member_ids=frozenset({collection.member_id}),
+            PolicyActor(current.user.id),
+            family_id,
+            "documents",
+            PolicyAction("mint", "document"),
         )
-        return collection
-
-    # See create_share_link.
-    collection, password, password_hash = await preflight_then_prepare(
-        session,
-        family_id,
-        protect=req.password_protect,
-        authorize=authorize,
-        prove=lambda: require_sharing_auth(request, current, session, redis, family_id),
-    )
-    link, raw_token = await create_link(
-        session,
-        collection=collection,
-        expires_in_days=req.expires_in_days,
-        created_by_user_id=current.user.id,
-        principal=current.principal,
-        password_hash=password_hash,
-    )
-    await session.commit()
-    await require_capability_release(session, link)
-    out = _link_out(link, raw_token)
-    out.password = password
-    if req.recipient_email:
-        from app.services.private_egress import capability_egress_guard
-
-        guard = capability_egress_guard(
-            kind="document",
-            link_id=link.id,
-            family_id=family_id,
-            creator_id=current.user.id,
-        )
-        # The release preflight owns locks; end it before admission/spawning a fresh send.
-        await session.commit()
-        # Bounded, as for a single document's link above.
-        out.emailed = await send_link_email(
-            to=req.recipient_email,
-            subject=OUTWARD_SHARE_SUBJECT,
-            intro=outward_share_intro(
-                current.user.display_name, link.expires_at, password=bool(password)
-            ),
-            url=out.url or "",
-            user_id=current.user_id,
-            family_id=family_id,
-            dedupe_id=str(link.id),
-            password_protected=bool(password),
-            wait_s=EMAIL_WAIT_S,
-            egress_guard=guard,
-            raise_on_policy_denial=True,
-        )
-    return out
+    except HTTPException:
+        await note_foreign_refusal(session, current.user_id, family_id)
+        raise
+    # ADR-0061: a share is a copy sealed on the device (…/share-links/prepare).
+    raise sealed_mint_required()
 
 
 @router.get("/collections/{collection_id}/share-links", response_model=list[ShareLinkOut])

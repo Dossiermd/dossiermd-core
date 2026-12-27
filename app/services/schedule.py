@@ -47,7 +47,7 @@ from app.security.boundary import family_cipher_scope, open_family_cipher
 from app.security.envelope import FamilyCipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
-from app.security.tno_metadata import blind_if_strict, is_blinded, is_tno_v3_family
+from app.security.tno_metadata import blind_if_strict, is_blinded
 from app.services import questionnaire_catalog as qcatalog
 from app.services.account_acceptance import is_underage
 from app.services.dose_schedule import due_at, local_today
@@ -687,8 +687,6 @@ async def reminder_series_name(
     edit may correct a spelling that only reminders have."""
     from app.services.measurement import custom_metric_names, stored_spelling
 
-    if not await is_tno_v3_family(session, family_id):
-        return name
     names = await custom_metric_names(
         session, family_id, member_id, principal, reminders=not editing
     )

@@ -445,11 +445,8 @@ async def move_out_member(
     # The destination remains private until this same transaction commits.
     if not user.pub_user_kem:
         raise MoveOutError(422, "zero-knowledge vault keys are required to create a unit")
-    tno_fk, tno_member_key, dest_bundle, tno_phrase = await build_tno_family_key(
-        prepared.wrapping.family_id,
-        owner_user_id=user.id,
-        owner_pub_kem=bytes(user.pub_user_kem),
-        recovery_phrase=prepared.wrapping.phrase,
+    tno_fk, tno_member_key, dest_bundle = await build_tno_family_key(
+        prepared.wrapping, owner_user_id=user.id, owner_pub_kem=bytes(user.pub_user_kem)
     )
     try:
         new_family, recovery_phrase = await create_unit(
@@ -460,8 +457,7 @@ async def move_out_member(
             name=user.display_name,
             is_personal=True,
             self_member_name=None,
-            prepared_key=(tno_fk, tno_phrase),
-            family_id=prepared.wrapping.family_id,
+            prepared_key=tno_fk,
             prepared=prepared.wrapping,
             # The authorized departure's destination (the caller validated the move-out under
             # the final locks); the person arrives by relocation.

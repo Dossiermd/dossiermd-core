@@ -157,9 +157,7 @@ async def _disconnect_integrations(ctx: InvalidationContext) -> int:
     batch on ``tno_v3``), opened through the audited boundary. Reconnecting supplies a new
     vendor grant."""
     from app.models.integration import Integration
-    from app.security.boundary import open_family_cipher, open_public_family_cipher
-    from app.security.principal import Principal
-    from app.security.tno_metadata import is_tno_v3_family
+    from app.security.boundary import open_public_family_cipher
 
     rows = list(
         await ctx.session.scalars(
@@ -170,35 +168,17 @@ async def _disconnect_integrations(ctx: InvalidationContext) -> int:
     for row in rows:
         by_family.setdefault(row.family_id, []).append(row)
     for family_id, members in by_family.items():
-        if await is_tno_v3_family(ctx.session, family_id):
-            async with open_public_family_cipher(ctx.session, family_id) as pub_cipher:
-                for row in members:
-                    row.status = "disabled"
-                    row.connected_by_user_id = None
-                    row.last_error = None
-                    row.last_attempt_at = None
-                    row.registration_confirmed_at = None
-                    row.credentials_ciphertext = pub_cipher.encrypt_str(
-                        "{}", context=row.aad_context("credentials_ciphertext")
-                    )
-                await ctx.session.flush()
-        else:
-            async with open_family_cipher(
-                ctx.session,
-                family_id,
-                Principal.worker("cli"),  # the operator CLI that runs regional-restore
-                reason="regional restore disconnect",
-            ) as cipher:
-                for row in members:
-                    row.status = "disabled"
-                    row.connected_by_user_id = None
-                    row.last_error = None
-                    row.last_attempt_at = None
-                    row.registration_confirmed_at = None
-                    row.credentials_ciphertext = cipher.encrypt_str(
-                        "{}", context=row.aad_context("credentials_ciphertext")
-                    )
-                await ctx.session.flush()
+        async with open_public_family_cipher(ctx.session, family_id) as pub_cipher:
+            for row in members:
+                row.status = "disabled"
+                row.connected_by_user_id = None
+                row.last_error = None
+                row.last_attempt_at = None
+                row.registration_confirmed_at = None
+                row.credentials_ciphertext = pub_cipher.encrypt_str(
+                    "{}", context=row.aad_context("credentials_ciphertext")
+                )
+            await ctx.session.flush()
     return len(rows)
 
 
@@ -476,7 +456,6 @@ TABLE_POLICIES: dict[str, Policy] = {
             {
                 "wrapped_share_a",
                 "wrapped_share_b",
-                "wrapped_vault_bundle",
                 "wrapped_emergency_key",
                 "sealed_approval",
             }
@@ -489,14 +468,12 @@ TABLE_POLICIES: dict[str, Policy] = {
                 t.c.active.is_(True),
                 t.c.wrapped_share_a.is_not(None),
                 t.c.wrapped_share_b.is_not(None),
-                t.c.wrapped_vault_bundle.is_not(None),
                 t.c.wrapped_emergency_key.is_not(None),
                 t.c.sealed_approval.is_not(None),
             ),
             active=False,
             wrapped_share_a=None,
             wrapped_share_b=None,
-            wrapped_vault_bundle=None,
             wrapped_emergency_key=None,
             sealed_approval=None,
         ),

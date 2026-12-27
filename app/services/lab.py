@@ -33,7 +33,6 @@ from app.security.tno_metadata import (
     blind_if_strict,
     candidate_index_tokens,
     is_blinded,
-    is_tno_v3_family,
     open_tno_grant_cipher,
 )
 from app.services import phenoage
@@ -735,12 +734,11 @@ async def analyte_series_page(
     ``exclude_private`` applies the result/panel source predicate in SQL, before the limit, so
     a private panel's result is never paged, counted or decrypted (egress readers)."""
     analyte_filter = [analyte]
-    if await is_tno_v3_family(session, family_id):
-        tc = await open_tno_grant_cipher(session, family_id)
-        try:
-            analyte_filter = candidate_index_tokens(tc, "analyte", analyte)
-        finally:
-            tc.close()
+    tc = await open_tno_grant_cipher(session, family_id)
+    try:
+        analyte_filter = candidate_index_tokens(tc, "analyte", analyte)
+    finally:
+        tc.close()
     where = [
         LabResult.family_id == family_id,
         LabResult.member_id == member_id,
@@ -831,13 +829,12 @@ async def phenoage_for_member(
         return None
 
     analytes = [m.analyte for m in phenoage.MARKERS]
-    if await is_tno_v3_family(session, family_id):
-        # A self-keyed family's column holds each analyte's blind index, not its key.
-        tc = await open_tno_grant_cipher(session, family_id)
-        try:
-            analytes = [t for a in analytes for t in candidate_index_tokens(tc, "analyte", a)]
-        finally:
-            tc.close()
+    # A self-keyed family's column holds each analyte's blind index, not its key.
+    tc = await open_tno_grant_cipher(session, family_id)
+    try:
+        analytes = [t for a in analytes for t in candidate_index_tokens(tc, "analyte", a)]
+    finally:
+        tc.close()
     cutoff = today - datetime.timedelta(days=phenoage.DEFAULT_WINDOW_DAYS)
     # Results must sit on a panel of the same family and person, and the whole
     # candidate set is admitted from ids + ciphertext lengths (≤ 10,000 rows / 8 MiB) before

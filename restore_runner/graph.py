@@ -68,12 +68,7 @@ def check_graph(manifest: dict[str, Any], names: set[str], descriptor: dict[str,
 
 
 def _check(manifest: dict[str, Any], names: set[str], descriptor: dict[str, Any]) -> None:
-    fmt = manifest.get("format")
-    v3 = fmt == "dossiermd.backup.v3"
-    if (
-        fmt not in {"dossiermd.backup.v2", "dossiermd.backup.v3"}
-        or manifest.get("encrypted") is not True
-    ):
+    if manifest.get("format") != "dossiermd.backup.v3" or manifest.get("encrypted") is not True:
         raise BackupValidationError()
     allowed = {"format", "encrypted", "family", "key", "created_at", "counts", "tables"}
     if (
@@ -90,50 +85,42 @@ def _check(manifest: dict[str, Any], names: set[str], descriptor: dict[str, Any]
         or "\x00" in manifest["family"]["name"]
     ):
         raise BackupValidationError()
-    if v3:
-        v3_keys = {
-            "custody_mode",
-            "key_epoch",
-            "pub_vault",
-            "pub_vault_sig",
-            "pub_vault_private",
-            "pub_vault_private_sig",
-            "recovery_salt",
-            "recovery_wrapped_dek",
-            "strict_tno",
-        }
-        key_obj = manifest["key"]
-        # The key commitments are absent from backups made before they existed.
-        if (
-            not v3_keys <= set(key_obj) <= v3_keys | {"kc_std", "kc_priv"}
-            or key_obj["custody_mode"] != "tno_v3"
-            or type(key_obj["key_epoch"]) is not int
-            or key_obj["key_epoch"] < 1
-            or type(key_obj["strict_tno"]) is not bool
+    v3_keys = {
+        "custody_mode",
+        "key_epoch",
+        "pub_vault",
+        "pub_vault_sig",
+        "pub_vault_private",
+        "pub_vault_private_sig",
+        "recovery_salt",
+        "recovery_wrapped_dek",
+        "strict_tno",
+    }
+    key_obj = manifest["key"]
+    # The key commitments are absent from backups made before they existed.
+    if (
+        not v3_keys <= set(key_obj) <= v3_keys | {"kc_std", "kc_priv"}
+        or key_obj["custody_mode"] != "tno_v3"
+        or type(key_obj["key_epoch"]) is not int
+        or key_obj["key_epoch"] < 1
+        or type(key_obj["strict_tno"]) is not bool
+    ):
+        raise BackupValidationError()
+    for bkey in (
+        "pub_vault",
+        "pub_vault_sig",
+        "pub_vault_private",
+        "pub_vault_private_sig",
+        "recovery_salt",
+        "recovery_wrapped_dek",
+    ):
+        if key_obj[bkey] is not None:
+            base64.b64decode(key_obj[bkey], validate=True)
+    for kc in ("kc_std", "kc_priv"):
+        raw = key_obj.get(kc)
+        if raw is not None and (
+            not isinstance(raw, str) or len(base64.b64decode(raw, validate=True)) != 32
         ):
-            raise BackupValidationError()
-        for bkey in (
-            "pub_vault",
-            "pub_vault_sig",
-            "pub_vault_private",
-            "pub_vault_private_sig",
-            "recovery_salt",
-            "recovery_wrapped_dek",
-        ):
-            if key_obj[bkey] is not None:
-                base64.b64decode(key_obj[bkey], validate=True)
-        for kc in ("kc_std", "kc_priv"):
-            raw = key_obj.get(kc)
-            if raw is not None and (
-                not isinstance(raw, str) or len(base64.b64decode(raw, validate=True)) != 32
-            ):
-                raise BackupValidationError()
-    else:
-        if set(manifest["key"]) != {"recovery_salt", "recovery_wrapped_dek"}:
-            raise BackupValidationError()
-        salt = base64.b64decode(manifest["key"]["recovery_salt"], validate=True)
-        wrapped = base64.b64decode(manifest["key"]["recovery_wrapped_dek"], validate=True)
-        if len(salt) != 16 or not (len(wrapped) == 60 or len(wrapped) == 61 and wrapped[0] == 1):
             raise BackupValidationError()
     if "created_at" in manifest:
         datetime.datetime.fromisoformat(manifest["created_at"])

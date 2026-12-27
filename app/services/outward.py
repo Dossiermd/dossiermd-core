@@ -83,19 +83,6 @@ def outward_error(status_code: int, code: str, message: str) -> HTTPException:
 # --- who may prepare ------------------------------------------------------------------------
 
 
-async def require_sealing_family(session: AsyncSession, family_id: uuid.UUID) -> None:
-    """Sealed copies exist for device-held (``tno_v3``) families only; a server-custody
-    family keeps its live links unchanged."""
-    from app.security.tno_metadata import is_tno_v3_family
-
-    if not await is_tno_v3_family(session, family_id):
-        raise outward_error(
-            status.HTTP_409_CONFLICT,
-            "sealing_not_available",
-            "This family's reports are shared as live links.",
-        )
-
-
 def refuse_hub_copy() -> NoReturn:
     """A hub's tiles resolve sources the copy's manifest does not yet record, so a sealed hub copy
     could never go stale. Refused until the manifest covers them (tracked as an issue)."""
@@ -912,8 +899,6 @@ async def pending_work(
     from app.services.feature_flags import PolicyAction, PolicyActor, evaluate_target_policy
 
     out = OutwardPendingOut()
-    if not await seal_ready(session, family_id):
-        return out
     allowed = (
         await evaluate_target_policy(
             session, PolicyActor(user_id), family_id, "reports", PolicyAction("mint", "report")
@@ -966,12 +951,6 @@ async def pending_work(
         if reason is not None:
             out.emergency.append(OutwardPendingEmergency(grant_id=grant.id, reason=reason))
     return out
-
-
-async def seal_ready(session: AsyncSession, family_id: uuid.UUID) -> bool:
-    from app.security.tno_metadata import is_tno_v3_family
-
-    return bool(await is_tno_v3_family(session, family_id))
 
 
 def _leased(blob: OutwardBlob | None, now: datetime.datetime) -> bool:

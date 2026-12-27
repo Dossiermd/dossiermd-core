@@ -15,7 +15,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.log import record_audit
 from app.models.audit import AuditAction
-from app.models.family_key import FamilyKey
 from app.models.inbound_mail import OPEN_STATUSES, InboundMessage, InboundStatus
 from app.models.schedule import Notification
 from app.models.user import User

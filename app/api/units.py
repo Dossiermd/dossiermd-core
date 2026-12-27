@@ -86,8 +86,6 @@ from app.schemas import (
     PasskeyReauthRequest,
     RecoveryReissueOut,
     RecoveryReissueRequest,
-    RecoveryVerifyRequest,
-    RecoveryVerifyResponse,
     RecoveryWrapOut,
     TaxonomySystem,
     UnitCreate,
@@ -111,10 +109,8 @@ from app.security.grant_context import (
 )
 from app.security.locks import acquire_family_crypto_lock
 from app.security.opaque import b64u_decode, b64u_encode
-from app.security.rotation import build_tno_family_key
 from app.security.tno_metadata import (
     hydrate_member_display_names,
-    is_tno_v3_family,
     open_tno_grant_cipher,
     persist_and_mask_member_name,
 )
@@ -124,7 +120,6 @@ from app.services import invitation_proof as ip
 from app.services.account_acceptance import UNDERAGE_INVITE_MESSAGE, require_adult_account
 from app.services.api_key import lock_credential_user
 from app.services.archive_import import archive_import_enabled_for
-from app.services.cost_admission import family_kdf_engine
 from app.services.device_hold import require_settled_device
 from app.services.email import (
     EMAIL_WAIT_S,
@@ -176,7 +171,6 @@ from app.services.ratelimit import (
     auth_store_transaction,
     claim_mutation_limit,
     invitation_attempt_limit,
-    rate_limit,
 )
 from app.services.recent_auth import require_sharing_auth
 from app.services.retry_errors import AUTH_RESPONSES, SECURITY_HOLD_RESPONSES
@@ -378,24 +372,18 @@ async def create_new_unit(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "client-held vault keys are required to create a unit",
         )
-    target_family_id = uuid.uuid4()
-    tno_fk, tno_member_key, tno_bundle, tno_phrase = await build_tno_family_key(
-        target_family_id,
-        owner_user_id=current.user.id,
-        owner_pub_kem=bytes(current.user.pub_user_kem),
-    )
-    tno_bundle.zeroize()
-    family, recovery_code = await create_unit(
-        session,
-        owner=current.user,
-        name=req.name,
-        is_personal=False,
-        self_member_name=current.user.display_name,
-        prepared_key=(tno_fk, tno_phrase),
-        family_id=target_family_id,
-    )
-    session.add(tno_member_key)
-    await session.flush()
+    engine = recovery_preparation_engine(session)
+    await session.rollback()  # holds no connection while the recovery phrase's key is derived
+    with await recovery.prepare_recovery_wrap(uuid.uuid4(), family_engine=engine) as prepared:
+        await refresh_current_user(session, current)
+        family, recovery_code = await create_unit(
+            session,
+            owner=current.user,
+            name=req.name,
+            is_personal=False,
+            self_member_name=current.user.display_name,
+            prepared=prepared,
+        )
     # The factor proof is spent under the caller's credential lock, after the new family's
     # lock create_unit took (families before the users row), as reissue and leave do.
     current.user = await lock_credential_user(
@@ -485,12 +473,10 @@ async def get_unit_recovery_wrap(
     session: AsyncSession = Depends(get_session),
     redis: Any = Depends(get_redis),
 ) -> RecoveryWrapOut:
-    """The recovery-phrase wrap of a zero-standing-key family, so "Check your recovery phrase"
+    """The recovery-phrase wrap of this family, so "Check your recovery phrase"
     runs on the device and the phrase never reaches the server. The wrap is an Argon2id-sealed
     copy of the family keys: without the phrase it opens nothing. The family's published vault
-    key comes with it, so a phrase that opens a stale wrap is not reported as correct. A legacy
-    family answers null: its phrase is a BIP39 mnemonic the server checks
-    (``POST …/recovery-phrase/verify``), because the server already holds that family's key."""
+    key comes with it, so a phrase that opens a stale wrap is not reported as correct."""
     reservation = await admit_authenticated(redis, current, request, "security_read")
     try:
         row = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == family_id))
@@ -498,68 +484,12 @@ async def get_unit_recovery_wrap(
             raise HTTPException(
                 status.HTTP_404_NOT_FOUND, "no recovery key provisioned for this unit"
             )
-        if not _checked_on_device(row):
-            return RecoveryWrapOut(recovery_wrapped=None)
         return RecoveryWrapOut(
             recovery_wrapped=b64u_encode(row.recovery_wrapped_dek),
             pub_vault=b64u_encode(row.pub_vault) if row.pub_vault else None,
         )
     finally:
         await auth_finish(redis, reservation, outcome="passed")
-
-
-def _checked_on_device(row: FamilyKey) -> bool:
-    wrapped = row.recovery_wrapped_dek
-    return row.custody_mode == CUSTODY_TNO_V3 or (
-        wrapped is not None and wrapped.startswith(b"\x04")
-    )
-
-
-@router.post("/units/{family_id}/recovery-phrase/verify", response_model=RecoveryVerifyResponse)
-async def verify_unit_recovery_phrase(
-    family_id: uuid.UUID,
-    req: RecoveryVerifyRequest,
-    current: CurrentUser = Depends(require_family_member),
-    session: AsyncSession = Depends(get_session),
-    redis=Depends(get_redis),
-) -> RecoveryVerifyResponse:
-    """Check that a saved recovery phrase actually unwraps a LEGACY unit's key — read-only, it
-    changes nothing. A zero-standing-key family's phrase is checked on the device against
-    ``GET …/recovery-phrase/wrap`` instead, so this refuses one (409 ``check_on_device``)
-    without touching the phrase. Rate-limited so it can't be used to grind guesses (moot at
-    256 bits of entropy, but defence in depth)."""
-    await rate_limit(redis, f"recovery-verify:user:{current.user.id}", limit=10, window_seconds=300)
-    row = (
-        await session.execute(select(FamilyKey).where(FamilyKey.family_id == family_id))
-    ).scalar_one_or_none()
-    if row is None or row.recovery_wrapped_dek is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "no recovery key provisioned for this unit")
-    if _checked_on_device(row):
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            {
-                "code": "check_on_device",
-                "message": "This family's recovery phrase is checked on your device.",
-            },
-        )
-    # A legacy phrase is a BIP39 mnemonic with a checksum to check.
-    if not recovery.is_valid_recovery_code(req.phrase):
-        return RecoveryVerifyResponse(valid=False, well_formed=False)
-    if row.recovery_salt is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "no recovery key provisioned for this unit")
-    try:
-        await recovery.unwrap_dek_async(
-            row.recovery_wrapped_dek,
-            req.phrase,
-            row.recovery_salt,
-            family_id,
-            family_engine=family_kdf_engine(session),
-        )
-    except HTTPException:
-        raise
-    except Exception:  # noqa: BLE001 - a wrong phrase raises InvalidTag; report it as invalid
-        return RecoveryVerifyResponse(valid=False, well_formed=True)
-    return RecoveryVerifyResponse(valid=True, well_formed=True)
 
 
 @router.get("/families/{family_id}/usage", response_model=UsageOut)
@@ -743,21 +673,14 @@ async def invite_member(
         # A new person spends the inviter's daily allowance; a replay never does.
         await admit_person_creation(session, actor_user_id=current.user.id, incoming=1)
         raw_member_name = req.name.strip()
-        if await is_tno_v3_family(session, family_id):
-            new_member = FamilyMember(family_id=family_id, display_name="")
-            session.add(new_member)
-            await session.flush()  # assign id
-            member_cipher = await open_tno_grant_cipher(session, family_id)
-            try:
-                await persist_and_mask_member_name(
-                    session, member_cipher, new_member, raw_member_name
-                )
-            finally:
-                member_cipher.close()
-        else:
-            new_member = FamilyMember(family_id=family_id, display_name=raw_member_name)
-            session.add(new_member)
-            await session.flush()  # assign id
+        new_member = FamilyMember(family_id=family_id, display_name="")
+        session.add(new_member)
+        await session.flush()  # assign id
+        member_cipher = await open_tno_grant_cipher(session, family_id)
+        try:
+            await persist_and_mask_member_name(session, member_cipher, new_member, raw_member_name)
+        finally:
+            member_cipher.close()
         member_id = new_member.id
 
     raw_token = secrets.token_urlsafe(32)  # 256-bit capability token — returned once, below
@@ -912,18 +835,17 @@ async def invite_member_to_graduate(
     session.add(invitation)
     await session.flush()
     gk_suffix = ""
-    if await is_tno_v3_family(session, family_id):
-        resolved_bundle = resolve_vault_bundle_for_family(family_id)
-        scoped_bundle = scope_graduation_bundle(resolved_bundle)
-        try:
-            gk = secrets.token_urlsafe(32)
-            invitation.wrapped_graduation_bundle = seal_graduation_bundle(
-                gk, invitation_id=invitation.id, bundle=scoped_bundle
-            )
-            gk_suffix = f"&gk={gk}"
-        finally:
-            scoped_bundle.zeroize()
-            resolved_bundle.zeroize()
+    resolved_bundle = resolve_vault_bundle_for_family(family_id)
+    scoped_bundle = scope_graduation_bundle(resolved_bundle)
+    try:
+        gk = secrets.token_urlsafe(32)
+        invitation.wrapped_graduation_bundle = seal_graduation_bundle(
+            gk, invitation_id=invitation.id, bundle=scoped_bundle
+        )
+        gk_suffix = f"&gk={gk}"
+    finally:
+        scoped_bundle.zeroize()
+        resolved_bundle.zeroize()
     await record_audit(
         session,
         actor_type=ActorType.user,

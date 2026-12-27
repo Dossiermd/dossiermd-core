@@ -36,15 +36,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.audit.log import record_audit
 from app.config import get_settings
 from app.models.audit import AuditAction
-from app.models.family_key import FamilyKey
 from app.models.inbound_mail import OPEN_STATUSES, InboundMessage, InboundStatus, InboundVia
-from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
 from app.services.blob_codec import compress_blob
 from app.services.inbound_mail.addresses import owner_accepts, parse_recipient, resolve_token
 from app.services.inbound_mail.constants import (
     EXPIRY_DAYS,
-    INBOUND_PRINCIPAL,
     KIND_INBOUND_MAIL,
     MESSAGES_PER_ADDRESS_PER_DAY,
     PENDING_CAP_PER_ADDRESS,
@@ -182,18 +179,7 @@ async def _store(
     session.add(msg)
     try:
         await session.flush()  # the unique constraint arbitrates concurrent deliveries
-        principal = INBOUND_PRINCIPAL
-        # A session may have cached the previous key before waiting for rotation.
-        # Refresh under the lock before the boundary reads the live DEK.
-        fk = (
-            await session.execute(
-                select(FamilyKey)
-                .where(FamilyKey.family_id == target.family_id)
-                .execution_options(populate_existing=True)
-            )
-        ).scalar_one_or_none()
         from app.security.boundary import open_public_family_cipher
-
         from app.security.worker_ticket import ensure_sealing_key, seal_worker_staging_blob
 
         # Before anything is stored: with no worker epoch key the staged copy could be

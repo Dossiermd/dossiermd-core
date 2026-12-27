@@ -852,7 +852,6 @@ async def ensure_vault_bundle_checked(
     from sqlalchemy import select
 
     from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3
     from app.security.key_commitment import KeysUnrecognisedError, check_bundle
 
     ctx = _grant_ctx.get()
@@ -900,7 +899,7 @@ async def ensure_vault_bundle_checked(
             else:
                 ctx.unsignalled.add(family_id)
             raise refusal from None
-        if gaps and row.custody_mode == CUSTODY_TNO_V3:
+        if gaps:
             ctx.unrecorded.add(family_id)
         else:
             ctx.unrecorded.discard(family_id)

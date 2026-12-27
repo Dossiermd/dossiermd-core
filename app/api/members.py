@@ -43,7 +43,6 @@ from app.deps import (
     get_redis,
     get_redis_degraded,
     note_foreign_refusal,
-    refresh_current_user,
     require_family_access,
     require_family_admin,
     require_family_member,
@@ -85,7 +84,6 @@ from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.tno_metadata import (
     hydrate_member_display_names,
-    is_tno_v3_family,
     open_tno_grant_cipher,
     persist_and_mask_member_name,
 )
@@ -93,11 +91,7 @@ from app.services import auth_links
 from app.services import records as records_service
 from app.services.api_key import lock_credential_user
 from app.services.email import (
-    EMAIL_WAIT_S,
-    OUTWARD_SHARE_SUBJECT,
     capability_link,
-    outward_share_intro,
-    send_link_email,
 )
 from app.services.erasure.cut import cut_person
 from app.services.family_tree import (
@@ -130,22 +124,15 @@ from app.services.quota import (
     get_family,
     lock_family,
 )
-from app.services.recent_auth import require_sharing_auth
 from app.services.report_sections import (
-    DOCTOR_SELECTION_POLICY,
-    ReviewedReport,
     link_review_required,
 )
 from app.services.report_share import (
-    REPORT_UNAVAILABLE,
-    ReportUnavailableError,
-    create_report_link,
     link_sections,
     list_report_links,
 )
 from app.services.retry_errors import AUTH_RESPONSES
 from app.services.schedule import silence_member_reminders
-from app.services.share_link import preflight_then_prepare, require_capability_release
 from app.services.tree import (
     DEFAULT_MAX_DEGREE,
     FULL_SIBLINGS_CLASH,
@@ -317,13 +304,11 @@ async def create_member(
         # upgrade that deadlocks two concurrent adds. Re-entrant: that later call is a no-op.
         await lock_family(session, family_id)
     member_id = uuid.uuid4()
-    tno_v3 = await is_tno_v3_family(session, family_id)
-    clean_name = req.display_name.strip() if tno_v3 else req.display_name
-    display_name_ct: bytes | None = None
+    clean_name = req.display_name.strip()
     member = FamilyMember(
         id=member_id,
         family_id=family_id,
-        display_name="" if tno_v3 else req.display_name,
+        display_name="",
         relationship_label=req.relationship_label,
         sex=req.sex,
         birth_year=req.birth_year,
@@ -333,24 +318,18 @@ async def create_member(
         deceased_on_approximate=req.deceased_on_approximate,
         blood_type=req.blood_type,
     )
-    if tno_v3:
-        tc = await open_tno_grant_cipher(session, family_id)
-        try:
-            if tc.strict_versioned:
-                display_name_ct = tc.encrypt_str(
-                    clean_name, context=member.aad_context("display_name_ciphertext")
-                )
-                member.display_name_ciphertext = display_name_ct
-            else:
-                member.display_name = clean_name
-        finally:
-            tc.close()
+    tc = await open_tno_grant_cipher(session, family_id)
+    try:
+        member.display_name_ciphertext = tc.encrypt_str(
+            clean_name, context=member.aad_context("display_name_ciphertext")
+        )
+    finally:
+        tc.close()
     session.add(member)
     await session.flush()
-    if display_name_ct is not None:
-        from sqlalchemy.orm.attributes import set_committed_value
+    from sqlalchemy.orm.attributes import set_committed_value
 
-        set_committed_value(member, "display_name", clean_name)
+    set_committed_value(member, "display_name", clean_name)
     if reservation is not None:
         reservation.resource_id = member.id
     await record_audit(
@@ -526,21 +505,8 @@ async def create_member_report_link(
     session: AsyncSession = Depends(get_session),
     redis: Any = Depends(get_redis),
 ) -> ReportShareLinkOut:
-    """Mint a temporary link a physician can open (no account) to view selected
-    parts of this person's profile. Pick the sections; revoke anytime. Only with
-    a current review receipt (POST …/report-preview) for exactly this scope."""
-    from app.services.cost_admission import admit_report_work
-    from app.services.private_egress import lock_source_egress_families
-    from app.services.report_review import (
-        request_format_preferences,
-        require_review,
-        resolve_report_scope,
-        review_identity,
-        review_now,
-    )
-
-    # The cheap mint-authority look precedes the family's report-work budget, so a stranger or a
-    # viewer cannot spend it (and is refused as such); the locked recheck below decides.
+    """The older way to share a report. A share is a copy sealed on the device now, so this
+    refuses and names the way (…/report-links/prepare)."""
     try:
         await require_target_policy(
             session,
@@ -552,122 +518,8 @@ async def create_member_report_link(
     except HTTPException:
         await note_foreign_refusal(session, current.user_id, family_id)
         raise
-    if await is_tno_v3_family(session, family_id):
-        # ADR-0061: a device-held family shares a sealed copy (…/report-links/prepare).
-        raise sealed_mint_required()
-    review_identity(current)  # an identity-less caller cannot hold a review: 409, no work
-    format_preferences = request_format_preferences(
-        current,
-        request.headers.get("X-Display-Locale"),
-        request.headers.get("X-Display-Timezone"),
-    )
-    # End the pre-check's read transaction first: it must not sit idle across the Redis await,
-    # nor carry its snapshot into the locked recheck, which reads afresh.
-    await session.rollback()
-    await admit_report_work(redis, family_id)
-
-    async def authorize() -> tuple[Any, ReviewedReport]:
-        await lock_source_egress_families(session, family_id=family_id, sources=())
-        await refresh_current_user(session, current)
-        try:
-            await require_target_policy(
-                session,
-                PolicyActor(current.user.id),
-                family_id,
-                "reports",
-                PolicyAction("mint", "report"),
-            )
-        except HTTPException:
-            await note_foreign_refusal(session, current.user_id, family_id)
-            raise
-        if req.hub_ref is not None:
-            await require_target_policy(
-                session,
-                PolicyActor(current.user.id),
-                family_id,
-                "condition_hubs",
-                PolicyAction("mint", "hub"),
-            )
-        # Pending erasure, hub/source privacy and section refusals precede the review, the
-        # sharing proof and any password work; the review then reassembles under these locks.
-        scope = await resolve_report_scope(
-            session, current=current, family_id=family_id, member_id=member_id, request=req
-        )
-        member = await _get_member(session, family_id, member_id)
-        reviewed = await require_review(
-            session,
-            current=current,
-            family_id=family_id,
-            member_id=member_id,
-            scope=scope,
-            review_token=req.review_token,
-            format_preferences=format_preferences,
-            now=review_now(),  # each pass, so the post-KDF recheck judges expiry afresh
-        )
-        return member, reviewed
-
-    # Every check and the review, then for a protected link the admitted hash with no
-    # domain lock held, then every check and the review AGAIN under fresh locks.
-    (member, reviewed), password, password_hash = await preflight_then_prepare(
-        session,
-        family_id,
-        protect=req.password_protect,
-        authorize=authorize,
-        prove=lambda: require_sharing_auth(request, current, session, redis, family_id),
-    )
-    try:
-        link, raw_token = await create_report_link(
-            session,
-            family_id=family_id,
-            member_id=member_id,
-            sections=list(reviewed.scope.effective_sections),
-            expires_in_days=reviewed.scope.expires_in_days,
-            created_by_user_id=current.user.id,
-            principal=current.principal,
-            password_hash=password_hash,
-            condition_ids=sorted(reviewed.scope.condition_ids, key=str),
-            window_days=reviewed.scope.window_days,
-            hub_ref=reviewed.scope.hub_ref,
-            selection_policy_version=DOCTOR_SELECTION_POLICY,
-            label=req.label,
-            format_preferences=reviewed.format_preferences.model_dump(mode="json"),
-        )
-    except ReportUnavailableError:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, REPORT_UNAVAILABLE) from None
-    await commit_and_run_followups(session)
-    await require_capability_release(session, link)
-    out = _report_link_out(link, raw_token)
-    out.password = password
-    if req.recipient_email:
-        from app.services.private_egress import capability_egress_guard
-
-        guard = capability_egress_guard(
-            kind="report",
-            link_id=link.id,
-            family_id=family_id,
-            creator_id=current.user.id,
-        )
-        # The release preflight owns locks; end it before admission/spawning a fresh send.
-        await session.commit()
-        # Bounded: an awaited send held this response for as long as SMTP took, past
-        # every client deadline, and the retry minted a second live link to the record. The
-        # send carries on in the background; `emailed` stays true only if the relay took it.
-        out.emailed = await send_link_email(
-            to=req.recipient_email,
-            subject=OUTWARD_SHARE_SUBJECT,
-            intro=outward_share_intro(
-                current.user.display_name, link.expires_at, password=bool(password)
-            ),
-            url=out.url or "",
-            user_id=current.user_id,
-            family_id=family_id,
-            dedupe_id=str(link.id),
-            password_protected=bool(password),
-            wait_s=EMAIL_WAIT_S,
-            egress_guard=guard,
-            raise_on_policy_denial=True,
-        )
-    return out
+    # ADR-0061
+    raise sealed_mint_required()
 
 
 @router.get("/members/{member_id}/report-links", response_model=list[ReportShareLinkOut])
@@ -743,14 +595,11 @@ async def update_member(
     for field, value in data.items():
         setattr(member, field, value)
     if new_display_name is not None:
-        if await is_tno_v3_family(session, family_id):
-            tc = await open_tno_grant_cipher(session, family_id)
-            try:
-                await persist_and_mask_member_name(session, tc, member, str(new_display_name))
-            finally:
-                tc.close()
-        else:
-            member.display_name = str(new_display_name)
+        tc = await open_tno_grant_cipher(session, family_id)
+        try:
+            await persist_and_mask_member_name(session, tc, member, str(new_display_name))
+        finally:
+            tc.close()
     # Validate the MERGED dates (what the row will hold), and only when a date field was
     # sent: a legacy row with an impossible date stays renameable. A raise rolls back.
     if LIFE_DATE_FIELDS & data.keys():

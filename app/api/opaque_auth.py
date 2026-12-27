@@ -1749,18 +1749,12 @@ async def configure_strict_tno(
                 )
             ).all()
             for bg in bg_grants:
-                if (
-                    bg.active
-                    or bg.wrapped_share_a is not None
-                    or bg.wrapped_share_b is not None
-                    or bg.wrapped_vault_bundle is not None
-                ):
+                if bg.active or bg.wrapped_share_a is not None or bg.wrapped_share_b is not None:
                     await breakglass_svc.retire_grant_requests(
                         session, bg.id, reason="strict_tno_on"
                     )
                     bg.wrapped_share_a = None
                     bg.wrapped_share_b = None
-                    bg.wrapped_vault_bundle = None
                     bg.active = False
         elif req.recovery_hsm_wrapped is not None:
             escrow_blob = _decode_b64_exact(

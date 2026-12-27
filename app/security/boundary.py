@@ -70,7 +70,6 @@ from app.security.grant_context import (
     vault_private_key_required_exception,
 )
 from app.security.key_commitment import COMMITMENT_LEN, commit_private, commit_standard
-from app.security.kms import get_kms, is_integrity_failure
 from app.security.locks import (
     _HELD,
     _LEASES,

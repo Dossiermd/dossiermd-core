@@ -245,7 +245,6 @@ async def _restore(args: argparse.Namespace) -> None:
     from app.backup.archive import _restore_validated
     from app.backup.limits import BackupValidationError
     from app.backup.runner import RestoreProfile, prepare_backup_restore
-    from app.security.recovery import is_valid_recovery_code
     from app.services.erasure.restore import (
         RestoreGateBusyError,
         SQLiteRecoveryRefusedError,
@@ -263,20 +262,6 @@ async def _restore(args: argparse.Namespace) -> None:
                     # the working session, held through the row+marker commit, every replay
                     # commit and the final verification.
                     prepared = await stack.enter_async_context(await prepare_backup_restore(fh))
-                    # A legacy (BIP39) phrase carries a checksum: check it before any
-                    # key work, so a mistyped word gets a clear message. A tno_v3 family's
-                    # phrase comes from the apps' own word list and has none; its unwrap
-                    # decides.
-                    if prepared.backup.tno_key_metadata is None and not is_valid_recovery_code(
-                        args.recovery_code
-                    ):
-                        print(
-                            "error: that doesn't look like a valid recovery phrase — check "
-                            "for a mistyped, missing, or out-of-order word (BIP39 checksum "
-                            "failed).",
-                            file=sys.stderr,
-                        )
-                        raise SystemExit(2)
                     await stack.enter_async_context(recovery_scope())
                     # Inside the scope: outside it a pending replay refuses every session.
                     await _extension_guard()
@@ -506,18 +491,12 @@ _REGIONAL_BEFORE_WRITE = frozenset(
 
 async def _verify_restored_key(
     family_id: uuid.UUID,
-    custody_mode: str,
     key_epoch: int,
     vaults: list[tuple[int, bytes | None, bytes | None]],
 ) -> None:
-    from app.security.boundary import CUSTODY_TNO_V3, verify_pub_vault_mac
+    from app.security.boundary import verify_pub_vault_mac
     from app.security.envelope import SLOT_STANDARD
 
-    if custody_mode != CUSTODY_TNO_V3:
-        async with SessionLocal() as session:
-            await export_family(session, family_id, _OPERATOR, fmt="json")
-            await session.commit()
-        return
     for slot, pub_vault, stored_sig in vaults:
         if pub_vault is not None:
             await verify_pub_vault_mac(
@@ -532,10 +511,9 @@ async def _verify_restored_key(
 
 
 async def _verify_restored_families() -> tuple[int, int, list[str]]:
-    """Every live family's DEK unwraps under the current master key and its readable export
-    builds (``export_family`` opens the audited boundary), or on ``tno_v3`` its ``pub_vault``
-    authenticity tags verify under the current seal key. Returns (verified, being erased,
-    failures as ``"<family id> (<error class>)"``) — ids and classes only. A busy key service
+    """Every live family's ``pub_vault`` authenticity tags verify under the current seal key.
+    Returns (verified, being erased, failures as ``"<family id> (<error class>)"``) — ids and
+    classes only. A busy key service
     is waited out, and past the pacer's deadline its families are listed as failed: the restore
     is already complete and can't simply be run again."""
     from app.models.family_key import FamilyKey
@@ -549,7 +527,6 @@ async def _verify_restored_families() -> tuple[int, int, list[str]]:
                     Family.id,
                     Family.erasure_requested_at,
                     FamilyKey.id,
-                    FamilyKey.custody_mode,
                     FamilyKey.key_epoch,
                     FamilyKey.pub_vault,
                     FamilyKey.pub_vault_sig,
@@ -567,7 +544,6 @@ async def _verify_restored_families() -> tuple[int, int, list[str]]:
         family_id,
         erasing,
         key_id,
-        custody_mode,
         key_epoch,
         pub_vault,
         pub_vault_sig,
@@ -585,7 +561,6 @@ async def _verify_restored_families() -> tuple[int, int, list[str]]:
                 partial(
                     _verify_restored_key,
                     family_id,
-                    custody_mode,
                     int(key_epoch or 1),
                     [
                         (SLOT_STANDARD, pub_vault, pub_vault_sig),
@@ -1108,27 +1083,23 @@ async def _erase(args: argparse.Namespace) -> None:
 async def _operator_tno_bundle(
     session: AsyncSession, family_id: uuid.UUID, recovery_code: str | None, *, what: str
 ) -> Any:
-    """The family's keys for an operator read of a ``tno_v3`` family, from its recovery phrase.
+    """The family's keys for an operator read, from its recovery phrase.
 
-    The server holds no key for such a family, so an operator export or archive needs the
-    phrase; without it the command stops with a plain message (exit 2) before any read. None
-    for every other family (and a demo-only one), which opens through the server-held key.
+    The server holds no family's key, so an operator export or archive needs the phrase;
+    without it the command stops with a plain message (exit 2) before any read. None for a
+    demo-only family, whose keys are public.
     """
     from app.backup.archive import _unwrap_v3_recovery_sync
     from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3, _is_demo_only_family
+    from app.security.boundary import _is_demo_only_family
 
     key_row = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == family_id))
-    if (
-        key_row is None
-        or key_row.custody_mode != CUSTODY_TNO_V3
-        or await _is_demo_only_family(session, family_id)
-    ):
+    if key_row is None or await _is_demo_only_family(session, family_id):
         return None
     if not recovery_code:
         print(
-            f"error: --recovery-code is required to build {what} for a "
-            "Zero-Standing-Key (tno_v3) family.",
+            f"error: --recovery-code is required to build {what}: the server does not keep "
+            "the family's key.",
             file=sys.stderr,
         )
         raise SystemExit(2)
@@ -1188,20 +1159,18 @@ async def _archive(args: argparse.Namespace) -> None:
 
 async def _import_archive(args: argparse.Namespace) -> None:
     from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3, _is_demo_only_family
+    from app.security.boundary import _is_demo_only_family
     from app.tasks import InlineDispatcher, commit_and_run_followups
 
     family_id = uuid.UUID(args.family)
     async with SessionLocal() as session:
-        # The server keeps no key for a tno_v3 family, so it cannot write into one. Say
-        # so plainly instead of failing deep in the import as a key-service error.
-        custody = await session.scalar(
-            select(FamilyKey.custody_mode).where(FamilyKey.family_id == family_id)
-        )
-        if custody == CUSTODY_TNO_V3 and not await _is_demo_only_family(session, family_id):
+        # The server keeps no family's key, so it cannot write into one. Say so plainly instead
+        # of failing deep in the import.
+        keyed = await session.scalar(select(FamilyKey.id).where(FamilyKey.family_id == family_id))
+        if keyed is not None and not await _is_demo_only_family(session, family_id):
             print(
-                "error: this family keeps no server key (Zero-Standing-Key, tno_v3), so "
-                "the CLI cannot import into it. Import the archive from Your data in the "
+                "error: the server does not keep this family's key, so the CLI cannot import "
+                "into it. Import the archive from Your data in the "
                 "web app instead.",
                 file=sys.stderr,
             )
@@ -1565,7 +1534,7 @@ async def _ingest_mail(args: argparse.Namespace) -> None:
 
 
 REWRAP_MASTER_REFUSED = (
-    "this installation holds zero-standing-key families or OPAQUE sign-ins, and DM_KHS_SEED is "
+    "this installation holds families or sign-ins, and DM_KHS_SEED is "
     "not set where the master key lives. Their sign-in keys, the server's signing key and the "
     "public vault key check derive from that seed, which defaults to DM_MASTER_KEY, so a new "
     "master key would lock every account out. Set DM_KHS_SEED to the CURRENT DM_MASTER_KEY "
@@ -1587,26 +1556,22 @@ async def _khs_seed_pinned(kms: Any) -> bool:
 
 async def _holds_master_derived_keys(session: Any) -> bool:
     """True when swapping the master key would break keys derived from it (not wrapped by
-    it): any zero-standing-key family, or any login with an OPAQUE record."""
+    it): any family, or any login with an OPAQUE record."""
     from sqlalchemy import select
 
     from app.models.family_key import FamilyKey
     from app.models.user import User
-    from app.security.boundary import CUSTODY_TNO_V3
 
-    family = await session.scalar(
-        select(FamilyKey.family_id).where(FamilyKey.custody_mode == CUSTODY_TNO_V3).limit(1)
-    )
+    family = await session.scalar(select(FamilyKey.family_id).limit(1))
     opaque = await session.scalar(select(User.id).where(User.opaque_record.is_not(None)).limit(1))
     return family is not None or opaque is not None
 
 
 async def _rewrap_master(args: argparse.Namespace) -> None:
-    """Rotate the KMS master key: re-wrap every family DEK (and stored TOTP secret) from
-    the CURRENT master key to a new one. The DEK itself is unchanged, so no Tier-1 data is
-    re-encrypted — this only touches the small wrapped-key blobs. Families commit separately;
-    on failure retain BOTH keys and rerun with the same old configuration and --new-key.
-    Completed families are verified and skipped. TOTP/address tokens commit together last.
+    """Rotate the KMS master key: re-wrap the stored credentials it protects (TOTP secrets,
+    Email-in address tokens, connector keys) from the CURRENT master key to a new one. No health
+    data is touched: the key service holds no family's key. Everything commits together; on
+    failure rerun with the same old configuration and --new-key.
 
     Stop ingress and workers first. Run while DM_MASTER_KEY is still the OLD key, then
     swap to the NEW key and restart only after the entire command succeeds."""
@@ -1660,64 +1625,12 @@ async def _rewrap_master(args: argparse.Namespace) -> None:
                 file=sys.stderr,
             )
             raise SystemExit(1) from None
-        await session.commit()  # Remaining TOTP/address-token transaction.
+        await session.commit()
     print(json.dumps(counts, indent=2))
     print(
         "Done. Now set DM_MASTER_KEY to the new key and restart the app/worker.",
         file=sys.stderr,
     )
-
-
-@_drain_security_emails
-async def _rotate_dek(args: argparse.Namespace) -> None:
-    """Rotate ONE family's DEK: mint a new DEK and re-encrypt every Tier-1/2 field under
-    it. Heavy but all-or-nothing. Prints the NEW recovery phrase (the old one is now
-    void). The family's RAG store is dropped — run `dossiermd reindex --family <id>`
-    afterwards to rebuild it under the new key."""
-    from app.security.kms import KMSBusy
-    from app.security.kms_preparation import OperatorPacer
-    from app.security.locks import backup_capture_lock
-    from app.security.rotation import purge_rotation_blobs, rotate_family_dek
-
-    pacer = OperatorPacer()
-    # A running regional backup capture holds this lock: rotating now would delete the files
-    # its snapshot lists. Held through the post-commit purge as well.
-    async with backup_capture_lock(SessionLocal.kw["bind"]) as held:
-        if not held:
-            raise SystemExit("A regional backup capture is running; retry rotate-dek after it.")
-        while True:
-            refused: KMSBusy | None = None
-            async with SessionLocal() as session:
-                try:
-                    phrase = await rotate_family_dek(session, uuid.UUID(args.family), _OPERATOR)
-                    await session.commit()
-                except KMSBusy as busy:
-                    # Its KMS calls precede every write, so nothing was staged; the session
-                    # (and its family lock) is gone before the wait below.
-                    await session.rollback()
-                    refused = busy
-                else:
-                    try:
-                        # Shown before the clean-up, which can be slow or be killed: the old
-                        # phrase is already void, and the new one is shown only here.
-                        print(
-                            json.dumps(
-                                {"family": args.family, "new_recovery_phrase": phrase}, indent=2
-                            ),
-                            flush=True,
-                        )
-                        print(
-                            "Deleting files under the old key.",
-                            file=sys.stderr,
-                        )
-                    finally:
-                        # The rotation queued the files under the old key; delete them now, also
-                        # when the terminal is closed. The worker retries what is left.
-                        await purge_rotation_blobs(session)
-            if refused is None:
-                break
-            await pacer.wait(refused)
-    print(_RECOVERY_REISSUE_NOTICE, file=sys.stderr)
 
 
 def _parse_utc_timestamp(raw: str) -> datetime:
@@ -2042,16 +1955,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="finish although some credentials open under neither key; they are left as they are",
     )
 
-    p_rotate = sub.add_parser(
-        "rotate-dek",
-        help="rotate ONE family's DEK: re-encrypt all its Tier-1/2 data under a fresh DEK "
-        "(after a co-member departs / suspected leak). Prints a new recovery phrase.",
-    )
-    p_rotate.add_argument("--family", required=True)
-
     p_tno_window = sub.add_parser(
         "revoke-active-tno-window",
-        help="incident response: for every tno_v3 family with key_unwrap activity in "
+        help="incident response: for every family with key_unwrap activity in "
         "[--since, --until], revoke its API/AI-assistant tokens, emergency-access key shares "
         "and 72-hour recovery escrow, and write an audit row. Rotates NO key",
     )
@@ -2222,8 +2128,6 @@ def _dispatch(args: argparse.Namespace) -> None:
         asyncio.run(_backfill_rollups(args))
     elif args.command == "rewrap-master":
         asyncio.run(_rewrap_master(args))
-    elif args.command == "rotate-dek":
-        asyncio.run(_rotate_dek(args))
     elif args.command == "revoke-active-tno-window":
         asyncio.run(_revoke_active_tno_window(args))
     elif args.command == "ingest-mail":

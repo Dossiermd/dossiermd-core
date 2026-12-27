@@ -25,14 +25,12 @@ from typing import Any
 
 from cryptography.exceptions import InvalidTag
 from fastapi import HTTPException
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.models.audit import ActorType
 from app.models.document import Document
 from app.models.family import FamilyMember
-from app.models.family_key import FamilyKey
 from app.security.envelope import (
     FamilyCipher,
     LockedPrivateEpochError,
@@ -84,13 +82,6 @@ def candidate_index_tokens(cipher: FamilyCipher, domain: str, value: str) -> lis
     if value not in out:
         out.append(value)
     return out
-
-
-async def is_tno_v3_family(session: AsyncSession, family_id: uuid.UUID) -> bool:
-    mode = await session.scalar(
-        select(FamilyKey.custody_mode).where(FamilyKey.family_id == family_id)
-    )
-    return mode == "tno_v3"
 
 
 async def open_tno_grant_cipher(
@@ -411,8 +402,6 @@ async def index_lookup_values(
     """The stored values of a blinded column that mean ``value``: its blind index (and the
     value itself) on a v3 vault, else the value. A query on a blinded column with the plain
     value finds nothing."""
-    if not await is_tno_v3_family(session, family_id):
-        return [value]
     cipher = await open_tno_grant_cipher(session, family_id)
     try:
         return candidate_index_tokens(cipher, domain, value)
@@ -424,9 +413,9 @@ async def seal_custom_metric(
     session: AsyncSession, family_id: uuid.UUID, row: Any, name: str | None
 ) -> None:
     """:func:`seal_custom_metric_with_cipher` for a route that holds no cipher."""
-    if name is None or not await is_tno_v3_family(session, family_id):
+    if name is None:
         row.custom_metric_ciphertext = None
-        row.custom_metric = name
+        row.custom_metric = None
         return
     cipher = await open_tno_grant_cipher(session, family_id)
     try:
