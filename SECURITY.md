@@ -134,7 +134,8 @@ eliminating standing per-family decryption keys from both PostgreSQL and the KMS
   it out; a whole-database installation backup holds it, as it holds every row. A cancelled,
   replaced, expired or accepted link gets no more, and `revoke-active-tno-window` ends pending
   links. Limit: whoever holds a pending link and also obtains the database rows, or a dump of
-  them, can open that person's later entries.
+  them, can open everything `DK_Standard` opens for the whole family, and that person's later
+  entries too.
 - **A device that holds no `DK_Private`** says so with a flag inside the sealed grant. Lists then
   leave private entries out and the answer carries `X-Vault-Private-Omitted: 1`, while an export is
   refused rather than written with entries missing. The flag only narrows what an answer holds.
