@@ -71,6 +71,26 @@ class BodyCompositionRenderTest {
         org.junit.Assert.assertEquals(1, opened)
     }
 
+    // 60 cm waist and hip at 120 cm: on adult bands "Increased risk", "High risk" and "Healthy".
+    private val shape = listOf(reading("height", 120.0), reading("waist", 60.0), reading("hip", 60.0))
+
+    @Test fun aKnownChildsShapeFiguresHaveNoAdultCategoryAndOneNote() {
+        compose.renderScreen { BodyCompositionCard(shape, "female", ageYears = 4) }
+        listOf("Waist-to-height", "Waist-to-hip", "Body roundness", "0.5").forEach { compose.onNodeWithText(it).assertExists() }
+        listOf("Healthy", "Increased risk", "Abdominal obesity", "High risk", "Very lean", "Elevated").forEach {
+            compose.onNodeWithText(it).assertDoesNotExist()
+        }
+        compose.onAllNodesWithText(SHAPE_CHILD_NOTE).assertCountEquals(1)
+        compose.onNodeWithText(BMI_CHILD_NOTE).assertDoesNotExist()
+    }
+
+    @Test fun anUnknownAgeKeepsTheAdultShapeCategories() {
+        render(shape)
+        compose.onNodeWithText("Increased risk").assertExists()
+        compose.onNodeWithText("High risk").assertExists()
+        compose.onNodeWithText(SHAPE_CHILD_NOTE).assertDoesNotExist()
+    }
+
     @Test fun anAdultKeepsTheAdultCategory() {
         val rows = listOf(reading("weight", 30.0), reading("height", 120.0))
         compose.renderScreen { BodyCompositionCard(rows, "female", ageYears = 18) }

@@ -1975,6 +1975,22 @@ final class TwinLogicTests: XCTestCase {
         XCTAssertEqual(["Latest BMI=16", "Category=Underweight"], tiles(nil))
     }
 
+    // The body-shape cut-points are adults' too. Same vectors as web analytics.test.ts /
+    // Android TwinLogicTest `body_shape_categories_are_adult_only`.
+    func testBodyShapeCategoriesAreAdultOnly() {
+        XCTAssertEqual("Adult waist and body-shape categories don't apply under 18.", SHAPE_CHILD_NOTE)
+        for age in [0, 4, 17] {
+            XCTAssertNil(whtrCategory(0.55, age))
+            XCTAssertNil(whrCategory(0.95, "female", age))
+            XCTAssertNil(briCategory(3.0, age))
+        }
+        for age in [18, 40, nil] as [Int?] {
+            XCTAssertEqual("Increased risk", whtrCategory(0.55, age))
+            XCTAssertEqual("High risk", whrCategory(0.95, "female", age))
+            XCTAssertEqual("Very lean", briCategory(3.0, age))
+        }
+    }
+
     // A deceased child is measured at death, like web `ageInYears` (lib/age.ts), so the BMI gate
     // keeps the note — never today's age and an adult category. Same vectors as web
     // analytics.test.ts / Android TwinLogicTest `member_age_stops_at_death_for_the_bmi_gate`.

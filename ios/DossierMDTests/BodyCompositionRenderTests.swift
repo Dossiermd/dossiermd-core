@@ -84,4 +84,18 @@ import UIKit
         XCTAssertTrue(adult.contains("Healthy weight"))
         XCTAssertFalse(adult.contains(BMI_CHILD_NOTE))
     }
+
+    // 60 cm waist and hip at 120 cm: on adult bands "Increased risk", "High risk" and "Healthy".
+    func testAKnownChildsShapeFiguresHaveNoAdultCategoryAndOneNote() throws {
+        let rows = try [reading("height", 120), reading("waist", 60), reading("hip", 60)]
+        let child = labels(rows, ageYears: 4).joined(separator: "\n")
+        XCTAssertTrue(child.contains("Waist-to-height"))
+        XCTAssertEqual(2, child.components(separatedBy: SHAPE_CHILD_NOTE).count)
+        for word in ["Healthy", "Increased risk", "Abdominal obesity", "High risk", "Very lean", "Elevated"] {
+            XCTAssertFalse(child.contains(word), word)
+        }
+        let unknown = labels(rows).joined(separator: "\n")
+        XCTAssertTrue(unknown.contains("Increased risk"))
+        XCTAssertFalse(unknown.contains(SHAPE_CHILD_NOTE))
+    }
 }

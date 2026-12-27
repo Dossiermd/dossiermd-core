@@ -392,6 +392,7 @@ struct PersonScreen: View {
             bloodType: m?.blood_type,
             birthYear: m?.birth_year,
             birthDate: m?.birth_date,
+            minor: mayBeMinor(m),
             isDeceased: m?.is_deceased == true,
             deceasedOn: m?.deceased_on,
             relRefresh: relRefresh

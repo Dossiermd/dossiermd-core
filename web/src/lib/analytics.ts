@@ -564,7 +564,7 @@ export function bpRangeCaption(
   return `Systolic ${n(low)}–${n(high)}${dia}${unit ? ` ${unit}` : ""}. A reading counts as above or below if either value is.`;
 }
 
-/** The age from which the adult BMI cut-points apply. TWIN: Android `ui/Analytics.kt` ↔ iOS
+/** The age from which the adult BMI and body-shape cut-points apply. TWIN: Android `ui/Analytics.kt` ↔ iOS
  *  `UI/Analytics.swift` `ADULT_BMI_MIN_AGE`. */
 export const ADULT_BMI_MIN_AGE = 18;
 /** Shown in place of the BMI category for a known child — byte-identical on Android/iOS
@@ -585,12 +585,21 @@ export function bmiCategory(
   return { label: "Obese", tone: "text-destructive" };
 }
 
-// Category bands for the BMI-alternative shape indices. Twin: Android `ui/Analytics.kt`
+/** Shown once under the body-shape figures of a known child, which carry no category —
+ *  byte-identical on Android/iOS (`SHAPE_CHILD_NOTE`). */
+export const SHAPE_CHILD_NOTE = "Adult waist and body-shape categories don't apply under 18.";
+
+// Category bands for the BMI-alternative shape indices: adult cut-points, so null for a KNOWN
+// child, like `bmiCategory`. Twin: Android `ui/Analytics.kt` ↔ iOS `UI/Analytics.swift`
 // whtrCategory/whrCategory/briCategory — keep thresholds in sync.
 
 /** Waist-to-height ratio band — the widely-used "keep your waist under half your
  *  height" guidance (Ashwell). Sex-independent. */
-export function whtrCategory(whtr: number): { label: string; tone: string } {
+export function whtrCategory(
+  whtr: number,
+  ageYears?: number | null,
+): { label: string; tone: string } | null {
+  if (ageYears != null && ageYears < ADULT_BMI_MIN_AGE) return null;
   if (whtr < 0.4) return { label: "Lean", tone: "text-ochre" };
   if (whtr < 0.5) return { label: "Healthy", tone: "text-success" };
   if (whtr < 0.6) return { label: "Increased risk", tone: "text-ochre" };
@@ -601,7 +610,9 @@ export function whtrCategory(whtr: number): { label: string; tone: string } {
 export function whrCategory(
   whr: number,
   sex: string | null | undefined,
-): { label: string; tone: string } {
+  ageYears?: number | null,
+): { label: string; tone: string } | null {
+  if (ageYears != null && ageYears < ADULT_BMI_MIN_AGE) return null;
   const cutoff = sex === "female" ? 0.85 : 0.9;
   if (whr < cutoff) return { label: "Healthy", tone: "text-success" };
   if (whr < cutoff + 0.1) return { label: "Abdominal obesity", tone: "text-ochre" };
@@ -609,7 +620,11 @@ export function whrCategory(
 }
 
 /** Body Roundness Index band — coarse visceral-adiposity quintiles (Thomas et al.). */
-export function briCategory(bri: number): { label: string; tone: string } {
+export function briCategory(
+  bri: number,
+  ageYears?: number | null,
+): { label: string; tone: string } | null {
+  if (ageYears != null && ageYears < ADULT_BMI_MIN_AGE) return null;
   if (bri < 3.41) return { label: "Very lean", tone: "text-ochre" };
   if (bri < 5.46) return { label: "Healthy", tone: "text-success" };
   if (bri < 6.91) return { label: "Elevated", tone: "text-ochre" };

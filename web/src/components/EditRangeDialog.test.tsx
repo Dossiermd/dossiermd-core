@@ -342,6 +342,13 @@ describe("EditRangeDialog built-in fallback", () => {
     expect((screen.getByLabelText(/High/) as HTMLInputElement).value).toBe("140.54196");
   });
 
+  it("never offers a known child the built-in adult band", () => {
+    renderEditor({ member: { ...member, birth_date: null, birth_year: new Date().getFullYear() - 6 } as Member });
+    expect(screen.queryByText(/^Suggested:/)).toBeNull();
+    expect((screen.getByLabelText(/Low/) as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText(/High/) as HTMLInputElement).value).toBe("");
+  });
+
   it("does not show the built-in band note once the person already has bounds", () => {
     renderEditor({ unit: "mg/dL", override: mine({ high: 200 }) });
     expect(screen.queryByText(/^Suggested:/)).toBeNull();

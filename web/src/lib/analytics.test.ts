@@ -686,35 +686,49 @@ describe("bmiCategory", () => {
 
 describe("whtrCategory", () => {
   it("classifies each band", () => {
-    expect(whtrCategory(0.39).label).toBe("Lean");
-    expect(whtrCategory(0.4).label).toBe("Healthy");
-    expect(whtrCategory(0.5).label).toBe("Increased risk");
-    expect(whtrCategory(0.6).label).toBe("High risk");
+    expect(whtrCategory(0.39)?.label).toBe("Lean");
+    expect(whtrCategory(0.4)?.label).toBe("Healthy");
+    expect(whtrCategory(0.5)?.label).toBe("Increased risk");
+    expect(whtrCategory(0.6)?.label).toBe("High risk");
   });
 });
 
 describe("whrCategory", () => {
   it("uses female cutoff", () => {
-    expect(whrCategory(0.84, "female").label).toBe("Healthy");
-    expect(whrCategory(0.85, "female").label).toBe("Abdominal obesity");
-    expect(whrCategory(0.94, "female").label).toBe("Abdominal obesity");
-    expect(whrCategory(0.95, "female").label).toBe("High risk");
+    expect(whrCategory(0.84, "female")?.label).toBe("Healthy");
+    expect(whrCategory(0.85, "female")?.label).toBe("Abdominal obesity");
+    expect(whrCategory(0.94, "female")?.label).toBe("Abdominal obesity");
+    expect(whrCategory(0.95, "female")?.label).toBe("High risk");
   });
 
   it("uses male/default cutoff for non-female and null sex", () => {
-    expect(whrCategory(0.89, "male").label).toBe("Healthy");
-    expect(whrCategory(0.9, "male").label).toBe("Abdominal obesity");
-    expect(whrCategory(1.01, null).label).toBe("High risk");
-    expect(whrCategory(0.89, undefined).label).toBe("Healthy");
+    expect(whrCategory(0.89, "male")?.label).toBe("Healthy");
+    expect(whrCategory(0.9, "male")?.label).toBe("Abdominal obesity");
+    expect(whrCategory(1.01, null)?.label).toBe("High risk");
+    expect(whrCategory(0.89, undefined)?.label).toBe("Healthy");
+  });
+});
+
+// Same vectors as Android/iOS TwinLogicTest "body shape categories are adult only".
+describe("body-shape categories", () => {
+  it.each([0, 4, 17])("gives a known child of %i none", (age) => {
+    expect(whtrCategory(0.55, age)).toBeNull();
+    expect(whrCategory(0.95, "female", age)).toBeNull();
+    expect(briCategory(3, age)).toBeNull();
+  });
+  it.each([18, 40, null])("keeps the adult category at age %s", (age) => {
+    expect(whtrCategory(0.55, age)?.label).toBe("Increased risk");
+    expect(whrCategory(0.95, "female", age)?.label).toBe("High risk");
+    expect(briCategory(3, age)?.label).toBe("Very lean");
   });
 });
 
 describe("briCategory", () => {
   it("classifies each band", () => {
-    expect(briCategory(3).label).toBe("Very lean");
-    expect(briCategory(3.41).label).toBe("Healthy");
-    expect(briCategory(5.46).label).toBe("Elevated");
-    expect(briCategory(6.91).label).toBe("High");
+    expect(briCategory(3)?.label).toBe("Very lean");
+    expect(briCategory(3.41)?.label).toBe("Healthy");
+    expect(briCategory(5.46)?.label).toBe("Elevated");
+    expect(briCategory(6.91)?.label).toBe("High");
   });
 });
 

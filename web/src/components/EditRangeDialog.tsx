@@ -15,6 +15,8 @@ import {
 import { Spinner } from "@/components/ui/feedback";
 import { DecimalInput } from "@/components/DecimalInput";
 import { FormError } from "@/components/ui/form-error";
+import { ageInYears } from "@/lib/age";
+import { ADULT_BMI_MIN_AGE } from "@/lib/analytics";
 import { api, ApiError } from "@/lib/api";
 import { rangeBandError, rangeFieldError } from "@/lib/measurementBounds";
 import { hasPersonalBounds, RangeCopy, shouldPrefillFromSuggestion, suggestedUpsert, suggestionBandText, suggestionNote, suggestionSource } from "@/lib/ranges";
@@ -28,7 +30,7 @@ import {
   type ResolvedBand,
 } from "@/lib/schedule";
 import { metricValueOrNull } from "@/lib/units";
-import { DECIMAL_HINT, formatDecimalInput, parseNumber } from "@/lib/utils";
+import { DECIMAL_HINT, formatDecimalInput, parseNumber, today } from "@/lib/utils";
 import type { Member, MetricRange, MetricType } from "@/lib/types";
 
 /**
@@ -56,7 +58,8 @@ export function EditRangeDialog({
   unit?: string | null;
   override?: MetricRange;
   /** The summary's `suggested_range` (canonical unit). `undefined` = none was delivered
-   *  (offline / older server): the fields then fall back to the built-in band. */
+   *  (offline / older server): the fields then fall back to the built-in band, which is an
+   *  adult's, so a known child's stay empty. */
   suggested?: ResolvedBand | null;
   trigger?: ReactNode;
 }) {
@@ -66,12 +69,14 @@ export function EditRangeDialog({
   const [confirmRemove, setConfirmRemove] = useState(false);
   // The suggestion in the shown unit; only AVAILABLE edges are drawable.
   const sug = suggested ? drawableBand(effectiveRange(suggested, metric, unit)) : null;
-  // Only when NO suggestion was delivered do the fields fall back to the built-in band.
-  const def = suggested === undefined ? metricNormalRange(metric, unit) : null;
+  // Only when NO suggestion was delivered do the fields fall back to the built-in (adult) band.
+  const minor = (ageInYears(member, today())?.years ?? ADULT_BMI_MIN_AGE) < ADULT_BMI_MIN_AGE;
+  const builtIn = suggested === undefined && !minor;
+  const def = builtIn ? metricNormalRange(metric, unit) : null;
   // A paired metric (blood pressure) needs a band per series, or the systolic one gets
   // shaded across the diastolic line too.
   const paired = metricIsPaired(metric);
-  const def2 = suggested === undefined ? metricNormalRange2(metric, unit) : null;
+  const def2 = builtIn ? metricNormalRange2(metric, unit) : null;
   const [low, setLow] = useState("");
   const [high, setHigh] = useState("");
   const [target, setTarget] = useState("");

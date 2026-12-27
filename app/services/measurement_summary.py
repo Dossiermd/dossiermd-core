@@ -1086,21 +1086,20 @@ async def summarise_with_cipher(
             as_of=generated_at.astimezone(ZoneInfo(window.tz)),
             charge=charge,
         )
-    # Only blood pressure is staged on adult cut-points here.
-    bp_people = {k.member_id for k in grouped if k.metric_type == MetricType.blood_pressure}
+    # Adult cut-points and the general adult reference are not for someone under 18.
     minors = (
         {
             person.id
             for person in (
                 await session.execute(
                     select(FamilyMember).where(
-                        FamilyMember.family_id == family_id, FamilyMember.id.in_(bp_people)
+                        FamilyMember.family_id == family_id, FamilyMember.id.in_(members)
                     )
                 )
             ).scalars()
             if is_known_minor(person, window.tz, generated_at)
         }
-        if bp_people
+        if members
         else set()
     )
     range_rows = (
@@ -1133,6 +1132,7 @@ async def summarise_with_cipher(
                     overrides.get((key.member_id, key.metric_type, key.custom_metric)),
                     contexts[key.member_id],
                     custom_metric=key.custom_metric,
+                    minor=key.member_id in minors,
                 ),
                 window=window,
                 generated_at=generated_at,

@@ -1154,7 +1154,7 @@ private fun bpCategory(sys: Int, dia: Int): String = when {
     else -> "Normal"
 }
 
-/** The age from which the adult BMI cut-points apply. TWIN: web `ADULT_BMI_MIN_AGE`
+/** The age from which the adult BMI and body-shape cut-points apply. TWIN: web `ADULT_BMI_MIN_AGE`
  *  (`web/src/lib/analytics.ts`) ↔ iOS `UI/Analytics.swift`. */
 internal const val ADULT_BMI_MIN_AGE = 18
 
@@ -1189,17 +1189,24 @@ internal fun BmiChildNote(onOpenGrowth: (() -> Unit)?) {
     }
 }
 
-// Category bands for the BMI-alternative shape indices. Twin: web `web/src/lib/analytics.ts`
+/** Shown once under the body-shape figures of a known child, which carry no category —
+ *  byte-identical to web/iOS. */
+internal const val SHAPE_CHILD_NOTE = "Adult waist and body-shape categories don't apply under 18."
+
+// Category bands for the BMI-alternative shape indices: adult cut-points, so null for a KNOWN
+// child, like `bmiCategory`. Twin: web `web/src/lib/analytics.ts` ↔ iOS `UI/Analytics.swift`
 // whtrCategory/whrCategory/briCategory — keep thresholds in sync.
 
-private fun whtrCategory(whtr: Double): String = when {
+internal fun whtrCategory(whtr: Double, ageYears: Int? = null): String? = when {
+    ageYears != null && ageYears < ADULT_BMI_MIN_AGE -> null
     whtr < 0.4 -> "Lean"
     whtr < 0.5 -> "Healthy"
     whtr < 0.6 -> "Increased risk"
     else -> "High risk"
 }
 
-private fun whrCategory(whr: Double, sex: String?): String {
+internal fun whrCategory(whr: Double, sex: String?, ageYears: Int? = null): String? {
+    if (ageYears != null && ageYears < ADULT_BMI_MIN_AGE) return null
     val cutoff = if (sex == "female") 0.85 else 0.9
     return when {
         whr < cutoff -> "Healthy"
@@ -1208,7 +1215,8 @@ private fun whrCategory(whr: Double, sex: String?): String {
     }
 }
 
-private fun briCategory(bri: Double): String = when {
+internal fun briCategory(bri: Double, ageYears: Int? = null): String? = when {
+    ageYears != null && ageYears < ADULT_BMI_MIN_AGE -> null
     bri < 3.41 -> "Very lean"
     bri < 5.46 -> "Healthy"
     bri < 6.91 -> "Elevated"
@@ -1234,7 +1242,7 @@ private fun categoryColor(cat: String) = when (cat) {
 fun BodyCompositionCard(
     readings: List<MeasurementOut>,
     sex: String?,
-    // Same age source as the analytics panel (`memberAgeYears`): adult BMI bands only.
+    // Same age source as the analytics panel (`memberAgeYears`): adult bands only.
     ageYears: Int? = null,
     onOpenGrowth: (() -> Unit)? = null,
 ) {
@@ -1253,13 +1261,13 @@ fun BodyCompositionCard(
     val whr = if (waistCm != null && hipCm != null) computeWhr(waistCm, hipCm) else null
     val bri = if (waistCm != null && heightCm != null) computeBri(waistCm, heightCm) else null
 
-    // `cat` null = a known child's BMI: the Growth note stands in its place.
+    // `cat` null = a known child: BMI gets the Growth note, the shape figures one line below.
     data class Tile(val label: String, val value: Double, val cat: String?)
     val tiles = buildList {
         if (bmi != null) add(Tile("BMI", bmi, bmiCategory(bmi, ageYears)))
-        if (whtr != null) add(Tile("Waist-to-height", whtr, whtrCategory(whtr)))
-        if (whr != null) add(Tile("Waist-to-hip", whr, whrCategory(whr, sex)))
-        if (bri != null) add(Tile("Body roundness", bri, briCategory(bri)))
+        if (whtr != null) add(Tile("Waist-to-height", whtr, whtrCategory(whtr, ageYears)))
+        if (whr != null) add(Tile("Waist-to-hip", whr, whrCategory(whr, sex, ageYears)))
+        if (bri != null) add(Tile("Body roundness", bri, briCategory(bri, ageYears)))
     }
     if (tiles.isEmpty()) {
         if (exclusionNote != null) SectionCard("Body composition") { MutedText("Body composition unavailable"); MutedText(exclusionNote) }
@@ -1284,7 +1292,7 @@ fun BodyCompositionCard(
                     )
                     MutedText(t.label)
                     if (t.cat == null) {
-                        BmiChildNote(onOpenGrowth)
+                        if (t.label == "BMI") BmiChildNote(onOpenGrowth)
                     } else {
                         Text(
                             t.cat,
@@ -1296,6 +1304,7 @@ fun BodyCompositionCard(
                 }
             }
         }
+        if (tiles.any { it.label != "BMI" && it.cat == null }) MutedText(SHAPE_CHILD_NOTE)
         if (whtr == null || whr == null) {
             MutedText("Log waist" + (if (whr == null) " and hip" else "") + " circumference for waist-based indices.")
         }

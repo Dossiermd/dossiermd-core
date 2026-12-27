@@ -273,6 +273,10 @@ import com.dossiermd.ui.diastolicSeries
 import com.dossiermd.ui.metricInsightTiles
 import com.dossiermd.ui.ADULT_BMI_MIN_AGE
 import com.dossiermd.ui.BMI_CHILD_NOTE
+import com.dossiermd.ui.SHAPE_CHILD_NOTE
+import com.dossiermd.ui.briCategory
+import com.dossiermd.ui.whrCategory
+import com.dossiermd.ui.whtrCategory
 import com.dossiermd.ui.bmiCategory
 import com.dossiermd.ui.partOfDayAverages
 import com.dossiermd.ui.rangeDistribution
@@ -1304,6 +1308,23 @@ class TwinLogicTest {
         assertEquals(mapOf("Latest BMI" to "16"), tiles(4))
         assertEquals("Underweight", tiles(40)["Category"])
         assertEquals("Underweight", tiles(null)["Category"])
+    }
+
+    // The body-shape cut-points are adults' too. Same vectors as web analytics.test.ts /
+    // iOS TwinLogicTests `testBodyShapeCategoriesAreAdultOnly`.
+    @Test
+    fun body_shape_categories_are_adult_only() {
+        assertEquals("Adult waist and body-shape categories don't apply under 18.", SHAPE_CHILD_NOTE)
+        for (age in listOf(0, 4, 17)) {
+            assertNull(whtrCategory(0.55, age))
+            assertNull(whrCategory(0.95, "female", age))
+            assertNull(briCategory(3.0, age))
+        }
+        for (age in listOf(18, 40, null)) {
+            assertEquals("Increased risk", whtrCategory(0.55, age))
+            assertEquals("High risk", whrCategory(0.95, "female", age))
+            assertEquals("Very lean", briCategory(3.0, age))
+        }
     }
 
     // A deceased child is measured at death, like web `ageInYears` (lib/age.ts), so the BMI gate
