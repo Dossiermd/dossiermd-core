@@ -2619,6 +2619,14 @@ describe("TNO minimal X-Vault-Grant retry and voice journal sealing", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("sends a dictated clip with the keys of its family, so the server can check the names it was given", async () => {
+    const { epoch, epochKp } = await setupUnlockedFamily();
+    fetchMock.mockResolvedValueOnce(resp(200, { text: "took metformin" }));
+    await expect(api.transcribeAudio(familyId, new Blob(["audio"]), "Metformin")).resolves.toEqual({ text: "took metformin" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await extractGrantFlags(fetchMock.mock.calls[0][1] as RequestInit, epoch, epochKp, "POST", "/voice/transcribe")).toBe(0x00);
+  });
+
   it("answers each 428 once, carrying what was already sent, so a request that needs both gets both", async () => {
     const { epoch, epochKp } = await setupUnlockedFamily();
     fetchMock

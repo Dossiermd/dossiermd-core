@@ -136,8 +136,8 @@ private struct SharingAccessContent: View {
     @State private var overview: LoadState<SharesOverview> = .loading
     @State private var pending: ShareOverviewItem?
     let tokenGeneration: Int?
-    @State private var disconnectFor: ConnectionOut?
-    @State private var cancelRequestFor: ConnectionOut?
+    // The connection as it was when its dialog opened: what the person confirms is what is sent.
+    @State private var ending: ConnectionOut?
     @State private var disconnectBusy = false
     @State private var disconnectError: String?
     @State private var notKept: String?
@@ -165,7 +165,7 @@ private struct SharingAccessContent: View {
                 "Everything you share outside this family — public links, connected families, " +
                 "scheduled reports, and shared records. Pause future sends or revoke access here."
             )
-            if let disconnectError { Text(disconnectError).foregroundStyle(Color.brandDestructive) }
+            if ending == nil, let disconnectError { Text(disconnectError).foregroundStyle(Color.brandDestructive) }
             if let notKept { Text(notKept) }
             if let revokeError { Text(revokeError).foregroundStyle(Color.brandDestructive) }
             ActionWriteErrors(writes: actions)
@@ -195,7 +195,7 @@ private struct SharingAccessContent: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 if canRevokeAccess(item, canEdit: canEdit(session), canManage: manageable) {
                                     Button(item.kind == "report_schedule" ? "Pause" : "Revoke") {
-                                        if item.kind == "connection" { connectionAction(item.id) }
+                                        if item.kind == "connection" { askToEnd(item.id) }
                                         else { pending = item }
                                     }
                                         .buttonStyle(.bordered)
@@ -261,23 +261,13 @@ private struct SharingAccessContent: View {
             // NavigationStack retains this view. Retire activity even when publication is
             // forbidden; a cancelled task must not clear a newer operation after Back.
             disconnectBusy = false
-            disconnectFor = nil; cancelRequestFor = nil; disconnectError = nil
+            ending = nil; disconnectError = nil
         }
-        .sheet(item: $disconnectFor) { connection in
+        .sheet(item: $ending) { connection in
             DisconnectDialog(connection: connection,
-                onDismiss: { if !disconnectBusy { disconnectFor = nil } },
-                onConfirm: { mode, revokeShares in disconnect(connection, mode: mode, revokeShares: revokeShares) },
+                onDismiss: { if !disconnectBusy { ending = nil } },
+                onConfirm: { mode, revokeShares in end(connection, mode: mode, revokeShares: revokeShares) },
                 busy: disconnectBusy, error: disconnectError)
-        }
-        .alert("Cancel this connection request?", isPresented: Binding(
-            get: { cancelRequestFor != nil },
-            set: { if !$0 && !disconnectBusy { cancelRequestFor = nil } }
-        ), presenting: cancelRequestFor) { connection in
-            Button("Cancel request", role: .destructive) { connectionAction(connection.id, cancelPending: true) }
-                .disabled(disconnectBusy || offlineState.offline)
-            Button("Keep request", role: .cancel) { cancelRequestFor = nil }.disabled(disconnectBusy)
-        } message: { connection in
-            Text("The request to \(connection.other_family_name) will be cancelled.")
         }
         .alert(
             pending?.kind == "report_schedule" ? "Pause scheduled reports?" : "Revoke access?",
@@ -326,72 +316,65 @@ private struct SharingAccessContent: View {
     }
 
     // Twins: Android SharingProtectedContent ↔ web SharingAccessCard / DisconnectDialog.
-    // Only a fresh pending row can be cancelled;
-    // an acceptance racing confirmation opens the canonical choice sheet without writing.
-    private func connectionAction(_ id: String, cancelPending: Bool = false) {
-        guard currentOwner, !disconnectBusy, !offlineState.offline else { return }
-        disconnectBusy = true; disconnectError = nil
-        // The chosen alert is over: left set, it would hold back the choice sheet below.
-        if cancelPending { cancelRequestFor = nil }
-        operation = Task { @MainActor in
-            defer { if !Task.isCancelled { disconnectBusy = false; operation = nil } }
-            var writeStarted = false
-            do {
-                let connections = try await boundedFormWrite { try await repo.api.connections(session.activeFamilyId) }
-                guard currentOwner, !Task.isCancelled else { return }
-                // The prompt has closed, so say that nothing was sent.
-                guard !offlineState.offline else { disconnectError = OFFLINE_WRITE_MESSAGE; return }
-                guard let connection = connections.first(where: { $0.id == id }),
-                      ["accepted", "pending"].contains(connection.status) else {
-                    cancelRequestFor = nil; refresh += 1
-                    disconnectError = "This connection is no longer active."
-                    return
-                }
-                if connection.status == "accepted" {
-                    cancelRequestFor = nil; disconnectFor = connection
-                } else if cancelPending {
-                    writeStarted = true
-                    _ = try await boundedFormWrite { try await repo.api.revokeConnection(connection.id) }
-                    guard currentOwner, !Task.isCancelled else { return }
-                    cancelRequestFor = nil; refresh += 1
-                } else { cancelRequestFor = connection }
-            } catch { connectionFailure(error, fallback: "Couldn't load this connection. Try again.", writeStarted: writeStarted) }
-        }
-    }
-
-    private func disconnect(_ connection: ConnectionOut, mode: String, revokeShares: Bool) {
+    // An overview row has neither status nor direction, so read the connection before asking.
+    // That read is only for the question; the server checks the status again at the confirm.
+    private func askToEnd(_ id: String) {
         guard currentOwner, !disconnectBusy, !offlineState.offline else { return }
         disconnectBusy = true; disconnectError = nil; notKept = nil
         operation = Task { @MainActor in
             defer { if !Task.isCancelled { disconnectBusy = false; operation = nil } }
             do {
-                let ended = try await boundedFormWrite {
-                    try await repo.api.revokeConnection(connection.id, mode: mode, revokeShares: revokeShares)
-                }
+                let connections = try await boundedFormWrite { try await repo.api.connections(session.activeFamilyId) }
                 guard currentOwner, !Task.isCancelled else { return }
-                notKept = linksNotKeptMessage(ended.relationships_not_kept ?? 0)
-                if let notKept { announce(notKept) }
-                disconnectFor = nil; refresh += 1
-            } catch { connectionFailure(error, fallback: "Couldn't disconnect. Try again.") }
+                guard !offlineState.offline else { disconnectError = OFFLINE_WRITE_MESSAGE; return }
+                guard let connection = connections.first(where: { $0.id == id }),
+                      ["accepted", "pending"].contains(connection.status) else {
+                    disconnectError = "This connection is no longer active."; refresh += 1
+                    return
+                }
+                ending = connection
+            } catch {
+                guard currentOwner, !Task.isCancelled, !retireRefusedSession(error) else { return }
+                disconnectError = "Couldn't load this connection. Try again."
+            }
         }
     }
 
-    private func connectionFailure(_ error: Error, fallback: String, writeStarted: Bool = true) {
-        guard currentOwner, !Task.isCancelled else { return }
-        if OfflinePolicy.isSessionRejected(error) {
-            disconnectFor = nil; cancelRequestFor = nil; pending = nil
-            disconnectBusy = false; authorizationRejected = true
-            overview = .failed(formWriteFailureMessage(error, "Couldn't load your shares."))
-        } else if writeStarted && formWriteOutcomeUnknown(error) {
-            // Twins: Android SharingProtectedContent ↔ web DisconnectDialog.onError.
-            // A lost answer can hide a committed revoke. Retire the old confirmation and
-            // read current access before offering another explicit action; never replay it.
-            // Cleanup remains owned while offline; loadTask re-reads access on recovery.
-            disconnectFor = nil; cancelRequestFor = nil; refresh += 1
-            disconnectError = UNCONFIRMED_WRITE_MESSAGE
-            return
+    private func end(_ connection: ConnectionOut, mode: String, revokeShares: Bool) {
+        guard currentOwner, !disconnectBusy else { return }
+        guard !offlineState.offline else { disconnectError = OFFLINE_WRITE_MESSAGE; return }
+        disconnectBusy = true; disconnectError = nil; notKept = nil
+        operation = Task { @MainActor in
+            defer { if !Task.isCancelled { disconnectBusy = false; operation = nil } }
+            do {
+                let lost = try await boundedFormWrite {
+                    try await endConnection(repo.api, familyId: session.activeFamilyId, connection, mode: mode, revokeShares: revokeShares)
+                }
+                guard currentOwner, !Task.isCancelled else { return }
+                notKept = linksNotKeptMessage(lost)
+                if let notKept { announce(notKept) }
+                ending = nil; refresh += 1
+            } catch {
+                guard currentOwner, !Task.isCancelled, !retireRefusedSession(error) else { return }
+                // Twins: Android SharingProtectedContent ↔ web DisconnectDialog.onError.
+                // A lost answer can hide a committed revoke. Retire the old confirmation and
+                // read current access before offering another explicit action; never replay it.
+                // Cleanup remains owned while offline; loadTask re-reads access on recovery.
+                let unknown = connectionOutcomeUnknown(error)
+                disconnectError = unknown ? UNCONFIRMED_WRITE_MESSAGE : formWriteFailureMessage(error, "Couldn't save this change. Try again.")
+                if unknown || connectionChanged(error) { ending = nil; refresh += 1 }
+            }
         }
-        disconnectError = writeStarted ? formWriteFailureMessage(error, fallback) : fallback
+    }
+
+    /// True when the server refused the login itself: nothing here can be shown or changed any more.
+    private func retireRefusedSession(_ error: Error) -> Bool {
+        guard OfflinePolicy.isSessionRejected(error) else { return false }
+        ending = nil; pending = nil
+        disconnectBusy = false; authorizationRejected = true
+        overview = .failed(formWriteFailureMessage(error, "Couldn't load your shares."))
+        disconnectError = formWriteFailureMessage(error, "Couldn't load this connection. Try again.")
+        return true
     }
 
     private func activeSubtitle(_ item: ShareOverviewItem) -> String {

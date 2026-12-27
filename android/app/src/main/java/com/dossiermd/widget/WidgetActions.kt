@@ -38,8 +38,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  *     replay when the phone is offline. A widget tap in a lift must not
  *     be silently lost.
  *  2. **A locked app writes nothing.** With biometric/PIN armed and no session there is no token,
- *     and — more importantly — the person tapping may not be the owner. We no-op; the tap still
- *     opens the app, which will ask for the unlock.
+ *     and — more importantly — the person tapping may not be the owner. The home screen still shows
+ *     the last values then, but its buttons open the app, which asks for the unlock; a tap on a
+ *     button drawn just before the lock fell due does nothing.
  *  3. **Only ever ADD.** No widget action deletes, edits or overrides anything. An accidental
  *     pocket-tap should cost the user one extra glass of water in the log, never a lost reading.
  *  4. **Every tap that tried to write is answered.** The widget has no screen, so the answer is

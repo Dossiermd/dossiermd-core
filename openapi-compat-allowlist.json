@@ -341,6 +341,11 @@
       "change": "request-field-removed POST /capabilities/verify_email/confirm body.password",
       "reason": "The password was read only for a sign-up link from before OPAQUE, which no server sends any more. An app that still sends the field is answered as before.",
       "added": "2026-12-24"
+    },
+    {
+      "change": "request-parameter-required POST /connections/{connection_id}/revoke query:family_id",
+      "reason": "Without it the server had to guess which family a person who administers both was acting for, and could take back the wrong family's records. Refusing (422, nothing changed) is safer than guessing. The v0.2.0 phone apps cannot end a connection until they are updated; the web app ships with its server.",
+      "added": "2026-12-27"
     }
   ]
 }

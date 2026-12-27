@@ -142,8 +142,9 @@ and how it is protected is covered in
 
 **Widgets.** Home-screen widgets (Jetpack Glance) draw from a snapshot that the app writes when
 it refreshes; drawing a widget makes no network call and decrypts nothing. One pure function,
-`widgetMode`, decides how much a widget may show: nothing while the app lock is armed and due,
-counts only on the lock screen if the user has turned detail off, full content otherwise. The
+`widgetMode`, decides how much a widget may show: on the lock screen, nothing while the app lock is armed and
+due, and counts only if the user has turned detail off; full content otherwise. A home-screen
+widget keeps showing its last values while DossierMD itself is locked. The
 quick actions on a widget (log a glass of water, tick off a dose) run in the app process through
 the normal repository, and only while there is a live session and the app lock is not due.
 

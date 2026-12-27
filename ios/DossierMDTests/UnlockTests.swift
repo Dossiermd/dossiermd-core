@@ -1060,7 +1060,7 @@ final class UnlockTests: XCTestCase {
         XCTAssertEqual(clears.count, 1, "Instant lock must clear through one owner")
         XCTAssertTrue(clears.isEmpty, "lock must remove delivered and pending reminders")
         XCTAssertNil(fixture.tokens.refreshToken())
-        XCTAssertEqual(WidgetSnapshotStore.read().mode(at: widgetEpochMs(Date())), .LOCKED)
+        XCTAssertEqual(WidgetSnapshotStore.read().mode(at: widgetEpochMs(Date()), onLockScreen: true), .LOCKED)
     }
 
     /// Twin: Android MainViewModelOfflineUnlockTest.anUnlockFinishingInBackgroundKeepsTheWidgetLockDeadline.
@@ -1075,7 +1075,7 @@ final class UnlockTests: XCTestCase {
         let snapshot = WidgetSnapshotStore.read()
         let due = try XCTUnwrap(snapshot.lockDueAtMs)
         XCTAssertLessThanOrEqual(due, widgetEpochMs(Date()))
-        XCTAssertEqual(snapshot.mode(at: widgetEpochMs(Date())), .LOCKED)
+        XCTAssertEqual(snapshot.mode(at: widgetEpochMs(Date()), onLockScreen: true), .LOCKED)
     }
 
     /// TokenStore retirement owns the clear; finishing the logged-out UI must not clear again.

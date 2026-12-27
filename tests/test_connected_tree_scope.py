@@ -468,7 +468,8 @@ async def test_connected_tree_reports_truncation(client):
 async def _keep(client, s, connection_id: str) -> list[str]:
     """Ann disconnects and keeps the people; returns her household's names afterwards."""
     revoked = await client.post(
-        f"/connections/{connection_id}/revoke?mode=preserve", headers=_auth(s.a_token)
+        f"/connections/{connection_id}/revoke?family_id={s.a_unit}&mode=preserve",
+        headers=_auth(s.a_token),
     )
     assert revoked.status_code == 200, revoked.text
     members = await client.get(f"/families/{s.a_unit}/members", headers=_auth(s.a_token))

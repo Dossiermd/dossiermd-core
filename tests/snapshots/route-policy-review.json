@@ -34503,18 +34503,18 @@
             "arguments": [],
             "call_chain": [
               "app.api.connections.revoke_connection",
-              "app.deps.user_is_admin"
+              "app.api.connections._require_admin"
             ],
-            "callable": "app.deps.user_is_admin",
+            "callable": "app.api.connections._require_admin",
             "kind": "service-call",
             "phase": "handler",
-            "regression_node": "tests/test_connections.py::test_revoke_by_either_side"
+            "regression_node": "tests/test_disconnect_consequences.py::test_acting_for_a_family_you_cannot_act_for_is_a_plain_404"
           }
         ],
-        "reason": "Requires owner/admin on at least one stored connection side. Optional preserve mode copies connected-tree people/edges without atomic seat/churn admission; optional revoke_shares retires outgoing wraps; sever_emergency_access revokes releases. All are metadata operations, not medical decrypt. The storage-quota work owns preservation quota/churn; generic closed admission is also absent. Sorted stored family locks precede refreshed connection/current side-admin authority and preserve/sever. Links/emergency access end transactionally; optional outgoing wraps are revoked. Delayed consent cannot reactivate.",
+        "reason": "The caller names the family it acts for: _require_admin checks that family, and the stored connection must have it as a side, before any lock; anything else is one plain 404. The role is checked again under the locks. Optional preserve mode copies connected-tree people/edges without atomic seat/churn admission; optional revoke_shares retires outgoing wraps; sever_emergency_access revokes releases. All are metadata operations, not medical decrypt. The storage-quota work owns preservation quota/churn; generic closed admission is also absent. Sorted stored family locks precede refreshed connection/current acting-family admin authority and preserve/sever. Links/emergency access end transactionally; optional outgoing wraps are revoked. Delayed consent cannot reactivate.",
         "role": "owner|admin",
         "scope": null,
-        "subject_rule": "Inline user_is_admin on either stored connection side; perspective is a side the caller administers."
+        "subject_rule": "_require_admin on the required family_id query parameter, which must be a side of the stored connection. That family keeps the people, takes back its shares and gets the audit entry."
       },
       "capability": null,
       "cost": [

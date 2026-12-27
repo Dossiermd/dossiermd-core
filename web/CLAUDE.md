@@ -79,7 +79,7 @@ ship backend slices: `npm run build` typechecks (strict) before bundling.
   external access. An accepted connection row opens the same `DisconnectDialog` as the
   Connections page (keep/remove their people and the revoke-records switch, chosen separately);
   a request that was never accepted (status read from the Connections list) gets the dialog's
-  plain "Cancel this connection request?" confirm, which sends remove.
+  plain confirm: cancel one this family sent, decline one it received.
 - **Home** (`pages/HomePage.tsx`, route `/`) is the one overview page; it replaced Me, What
   changed (`/digest`) and the Dashboard, and both old routes redirect to `/`. A dark band (the
   app's own `.dark` tokens scoped to that subtree) leads with the one-line answer
