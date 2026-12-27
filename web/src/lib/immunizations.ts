@@ -49,8 +49,8 @@ export interface Vaccine {
   /** True for vaccines given on a repeating basis (e.g. flu) rather than a fixed series. */
   recurring?: boolean;
   /**
-   * Age in months past which the ROUTINE schedule no longer applies; undefined = open-ended. The
-   * last open day is the one on which the person turns `maxMonths + 1` months old.
+   * Last whole month of age in the ROUTINE schedule, which stays open to the day the next month is
+   * reached (`Y(7) - 1` = to the 7th birthday); undefined = open-ended.
    * Without it, `ageMonths >= dose.months + grace` stays true forever and a 47-year-old is
    * told he is overdue for rotavirus. Catch-up dose counts are deliberately out of
    * scope — this catalog is a tracking convenience, not medical advice.
@@ -75,7 +75,7 @@ export const VACCINES: Vaccine[] = [
     code: "hepb",
     name: "Hepatitis B",
     category: "childhood",
-    maxMonths: Y(19), // routine childhood series, catch-up through 18
+    maxMonths: Y(19) - 1, // routine childhood series, catch-up through 18
     doses: [
       { dose: 1, months: 0, label: "Birth" },
       { dose: 2, months: 1, label: "1–2 months", after: { weeks: 4 } },
@@ -98,7 +98,7 @@ export const VACCINES: Vaccine[] = [
     code: "dtap",
     name: "DTaP (diphtheria, tetanus, pertussis)",
     category: "childhood",
-    maxMonths: Y(7), // DTaP is for under-7s; Tdap covers older
+    maxMonths: Y(7) - 1, // DTaP is for under-7s; Tdap covers older
     doses: [
       { dose: 1, months: 2, label: "2 months" },
       { dose: 2, months: 4, label: "4 months", after: { weeks: 4 } },
@@ -111,7 +111,7 @@ export const VACCINES: Vaccine[] = [
     code: "hib",
     name: "Hib (Haemophilus influenzae b)",
     category: "childhood",
-    maxMonths: 60, // routine series ends at 59 months
+    maxMonths: 59, // routine series ends at 59 months
     doses: [
       { dose: 1, months: 2, label: "2 months" },
       { dose: 2, months: 4, label: "4 months", after: { weeks: 4 }, late: { after: { weeks: 8 }, previousFromMonths: 12 } },
@@ -122,7 +122,7 @@ export const VACCINES: Vaccine[] = [
     code: "pcv",
     name: "Pneumococcal (PCV)",
     category: "childhood",
-    maxMonths: 60, // routine PCV series ends at 59 months
+    maxMonths: 59, // routine PCV series ends at 59 months
     doses: [
       { dose: 1, months: 2, label: "2 months" },
       { dose: 2, months: 4, label: "4 months", after: { weeks: 4 }, late: { after: { weeks: 8 }, previousFromMonths: 12 } },
@@ -134,7 +134,7 @@ export const VACCINES: Vaccine[] = [
     code: "ipv",
     name: "Polio (IPV)",
     category: "childhood",
-    maxMonths: Y(19), // routine childhood series, catch-up through 18
+    maxMonths: Y(19) - 1, // routine childhood series, catch-up through 18
     doses: [
       { dose: 1, months: 2, label: "2 months" },
       { dose: 2, months: 4, label: "4 months", after: { weeks: 4 } },
@@ -157,14 +157,14 @@ export const VACCINES: Vaccine[] = [
     category: "childhood",
     doses: [
       { dose: 1, months: 12, label: "12–15 months" },
-      { dose: 2, months: Y(4), label: "4–6 years", after: { months: 3 } },
+      { dose: 2, months: Y(4), label: "4–6 years", after: { months: 3 }, late: { after: { weeks: 4 }, previousFromMonths: Y(13) } },
     ],
   },
   {
     code: "hepa",
     name: "Hepatitis A",
     category: "childhood",
-    maxMonths: Y(19), // routine childhood series, catch-up through 18
+    maxMonths: Y(19) - 1, // routine childhood series, catch-up through 18
     doses: [
       { dose: 1, months: 12, label: "12–23 months" },
       { dose: 2, months: 18, label: "+6 months later", after: { months: 6 } },
@@ -187,17 +187,17 @@ export const VACCINES: Vaccine[] = [
     code: "hpv",
     name: "HPV",
     category: "adolescent",
-    maxMonths: Y(27), // routine catch-up through 26
+    maxMonths: Y(27) - 1, // routine catch-up through 26
     doses: [
       { dose: 1, months: Y(11), label: "11–12 years" },
-      { dose: 2, months: Y(11) + 6, label: "+6–12 months", after: { months: 6 } },
+      { dose: 2, months: Y(11) + 6, label: "+6–12 months, or 1–2 from age 15", after: { months: 6 }, late: { after: { weeks: 4 }, previousFromMonths: Y(15) } },
     ],
   },
   {
     code: "menacwy",
     name: "Meningococcal (MenACWY)",
     category: "adolescent",
-    maxMonths: Y(24), // routine series ends at 23
+    maxMonths: Y(24) - 1, // routine series ends at 23
     doses: [
       { dose: 1, months: Y(11), label: "11–12 years" },
       { dose: 2, months: Y(16), label: "16 years", after: { weeks: 8 } },
@@ -322,6 +322,8 @@ export function scheduleStatus(
   todayIso: string,
 ): ScheduleDose[] {
   const ageMonths = ageInMonths(birthDate, todayIso);
+  // A dose given today can carry tomorrow's date in a time zone further east.
+  const tomorrow = todayIso && addToIso(todayIso, 0, 1);
   const givenByCode = new Map<string, Immunization[]>();
   for (const r of records) {
     const arr = givenByCode.get(r.vaccine_code) ?? [];
@@ -359,17 +361,19 @@ export function scheduleStatus(
       let rec = vaccine.recurring ? given[given.length - 1] : byNumber.get(dose.dose);
       if (!rec && nextUnnumbered < unnumbered.length) rec = unnumbered[nextUnnumbered++];
       const spacedOn = previousOn && spacedFrom(dose, previousOn, birthDate, todayIso);
-      // Closed too when the wait would only end after the routine window has.
-      const agedOut = !!lastOpenDay && later(spacedOn ?? todayIso, todayIso) > lastOpenDay;
       const byInterval = countsFromDoseBefore(dose);
       const byAge = !byInterval || !spacedOn;
       let status: DoseStatus;
       // A dose that was actually given is a fact, and it outranks any catalog window.
       if (rec) status = vaccine.recurring && !rec.given_on ? "date_unknown" : "given";
       else if (ageMonths == null) status = "unknown";
-      else if (agedOut || (startClosed && (dose.dose === 1 || !given.length))) status = "not_applicable";
-      else if ((byAge && ageMonths < dose.months) || (spacedOn && todayIso < spacedOn)) status = "upcoming";
+      else if ((lastOpenDay && todayIso > lastOpenDay) || (startClosed && (dose.dose === 1 || !given.length)))
+        status = "not_applicable";
+      else if (byAge && ageMonths < dose.months) status = "upcoming";
       else if (ageMonths >= ADULT_AGE_MONTHS) status = "no_record";
+      // Closed too when the wait would only end after the routine window has.
+      else if (lastOpenDay && spacedOn && spacedOn > lastOpenDay) status = "not_applicable";
+      else if (spacedOn && todayIso < spacedOn) status = "upcoming";
       else if (byInterval && !spacedOn) status = previousGiven ? "due" : "upcoming";
       else if (
         (byAge && ageMonths < dose.months + OVERDUE_GRACE_MONTHS) ||
@@ -378,12 +382,10 @@ export function scheduleStatus(
         status = "due";
       else status = "overdue";
       out.push({ vaccine, dose, status, givenOn: rec?.given_on ?? null, spacedOn });
-      if (rec?.given_on && rec.given_on <= todayIso) {
+      if (rec?.given_on && rec.given_on <= tomorrow) {
         lastGivenOn = later(rec.given_on, lastGivenOn ?? "");
         previousOn = lastGivenOn;
-      } else if (rec) previousOn = spacedOn;
-      // An adult's "No record" is not a dose to have first, so nothing waits for it.
-      else previousOn = spacedOn && status !== "no_record" ? later(spacedOn, todayIso) : null;
+      } else previousOn = spacedOn && !rec ? later(spacedOn, todayIso) : spacedOn;
       previousGiven = !!rec;
     });
   }

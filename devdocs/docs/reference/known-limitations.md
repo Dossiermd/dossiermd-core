@@ -195,7 +195,8 @@ item says what does not work or is simplified and, where there is one, the worka
 - The vaccine schedule covers the routine childhood schedule only. Of the catch-up schedule it
   models the shortest wait between two doses, so a late first dose moves the later ones, and the
   last day a rotavirus series can start. It does not model changed dose counts, so it can still ask
-  for a dose that a late start makes unnecessary. A dose past its routine age reads "Not in the
+  for a dose that a late start makes unnecessary, and it leaves out the third HPV dose needed after a
+  start at 15 or older. A dose past its routine age reads "Not in the
   routine schedule". Without a full date of birth, rows read "Age not recorded".
 - Genetic variants are private by default and are left out of reports, hereditary analysis, the
   assistant, sharing and search. They travel only in the owner's portable archive. There is no

@@ -99,8 +99,8 @@ data class Vaccine(
     val name: String,
     val category: String, // "childhood" | "adolescent" | "adult"
     val recurring: Boolean = false,
-    /** Age in months past which the ROUTINE schedule no longer applies. null = open-ended. The last
-     *  open day is the one on which the person turns `maxMonths + 1` months old.
+    /** Last whole month of age in the ROUTINE schedule, which stays open to the day the next month
+     *  is reached (`yrs(7) - 1` = to the 7th birthday). null = open-ended.
      *  Without this, `ageMonths >= dose.months + 1` stays true forever and a 47-year-old is told
      *  he is overdue for rotavirus. Catch-up dose counts are deliberately out of scope —
      *  this catalog is a tracking convenience, not medical advice.
@@ -118,7 +118,7 @@ data class Vaccine(
 val VACCINES: List<Vaccine> = listOf(
     Vaccine(
         "hepb", "Hepatitis B", "childhood",
-        maxMonths = yrs(19), // routine childhood series, catch-up through 18
+        maxMonths = yrs(19) - 1, // routine childhood series, catch-up through 18
         doses = listOf(
             VaccineDose(1, 0, "Birth"),
             VaccineDose(2, 1, "1–2 months", after = DoseWait(weeks = 4)),
@@ -137,7 +137,7 @@ val VACCINES: List<Vaccine> = listOf(
     ),
     Vaccine(
         "dtap", "DTaP (diphtheria, tetanus, pertussis)", "childhood",
-        maxMonths = yrs(7), // DTaP is for under-7s; Tdap covers older
+        maxMonths = yrs(7) - 1, // DTaP is for under-7s; Tdap covers older
         doses = listOf(
             VaccineDose(1, 2, "2 months"),
             VaccineDose(2, 4, "4 months", after = DoseWait(weeks = 4)),
@@ -148,7 +148,7 @@ val VACCINES: List<Vaccine> = listOf(
     ),
     Vaccine(
         "hib", "Hib (Haemophilus influenzae b)", "childhood",
-        maxMonths = 60, // routine series ends at 59 months
+        maxMonths = 59, // routine series ends at 59 months
         doses = listOf(
             VaccineDose(1, 2, "2 months"),
             VaccineDose(2, 4, "4 months", after = DoseWait(weeks = 4), late = LateWait(DoseWait(weeks = 8), previousFromMonths = 12)),
@@ -157,7 +157,7 @@ val VACCINES: List<Vaccine> = listOf(
     ),
     Vaccine(
         "pcv", "Pneumococcal (PCV)", "childhood",
-        maxMonths = 60, // routine PCV series ends at 59 months
+        maxMonths = 59, // routine PCV series ends at 59 months
         doses = listOf(
             VaccineDose(1, 2, "2 months"),
             VaccineDose(2, 4, "4 months", after = DoseWait(weeks = 4), late = LateWait(DoseWait(weeks = 8), previousFromMonths = 12)),
@@ -167,7 +167,7 @@ val VACCINES: List<Vaccine> = listOf(
     ),
     Vaccine(
         "ipv", "Polio (IPV)", "childhood",
-        maxMonths = yrs(19), // routine childhood series, catch-up through 18
+        maxMonths = yrs(19) - 1, // routine childhood series, catch-up through 18
         doses = listOf(
             VaccineDose(1, 2, "2 months"),
             VaccineDose(2, 4, "4 months", after = DoseWait(weeks = 4)),
@@ -186,12 +186,12 @@ val VACCINES: List<Vaccine> = listOf(
         "varicella", "Varicella (chickenpox)", "childhood",
         doses = listOf(
             VaccineDose(1, 12, "12–15 months"),
-            VaccineDose(2, yrs(4), "4–6 years", after = DoseWait(months = 3)),
+            VaccineDose(2, yrs(4), "4–6 years", after = DoseWait(months = 3), late = LateWait(DoseWait(weeks = 4), previousFromMonths = yrs(13))),
         ),
     ),
     Vaccine(
         "hepa", "Hepatitis A", "childhood",
-        maxMonths = yrs(19), // routine childhood series, catch-up through 18
+        maxMonths = yrs(19) - 1, // routine childhood series, catch-up through 18
         doses = listOf(
             VaccineDose(1, 12, "12–23 months"),
             VaccineDose(2, 18, "+6 months later", after = DoseWait(months = 6)),
@@ -207,15 +207,15 @@ val VACCINES: List<Vaccine> = listOf(
     ),
     Vaccine(
         "hpv", "HPV", "adolescent",
-        maxMonths = yrs(27), // routine catch-up through 26
+        maxMonths = yrs(27) - 1, // routine catch-up through 26
         doses = listOf(
             VaccineDose(1, yrs(11), "11–12 years"),
-            VaccineDose(2, yrs(11) + 6, "+6–12 months", after = DoseWait(months = 6)),
+            VaccineDose(2, yrs(11) + 6, "+6–12 months, or 1–2 from age 15", after = DoseWait(months = 6), late = LateWait(DoseWait(weeks = 4), previousFromMonths = yrs(15))),
         ),
     ),
     Vaccine(
         "menacwy", "Meningococcal (MenACWY)", "adolescent",
-        maxMonths = yrs(24), // routine series ends at 23
+        maxMonths = yrs(24) - 1, // routine series ends at 23
         doses = listOf(
             VaccineDose(1, yrs(11), "11–12 years"),
             VaccineDose(2, yrs(16), "16 years", after = DoseWait(weeks = 8)),
@@ -307,6 +307,8 @@ private fun spacedFrom(
  *  is filtered. */
 fun scheduleStatus(records: List<ImmunizationOut>, birthDate: String?, today: java.time.LocalDate): List<ScheduleDose> {
     val ageMonths = ageInMonths(birthDate, today)
+    // A dose given today can carry tomorrow's date in a time zone further east.
+    val tomorrow = today.plusDays(1)
     val born = birthDate?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
     val givenByCode = records.groupBy { it.vaccine_code }
     val out = mutableListOf<ScheduleDose>()
@@ -340,8 +342,6 @@ fun scheduleStatus(records: List<ImmunizationOut>, birthDate: String?, today: ja
             val rec = (if (vaccine.recurring) given.lastOrNull() else byNumber[dose.dose])
                 ?: unnumbered.getOrNull(nextUnnumbered)?.also { nextUnnumbered++ }
             val spacedOn = previousOn?.let { spacedFrom(dose, it, born, today) }
-            // Closed too when the wait would only end after the routine window has.
-            val agedOut = lastOpenDay != null && maxOf(spacedOn ?: today, today) > lastOpenDay
             val byInterval = countsFromDoseBefore(dose)
             val byAge = !byInterval || spacedOn == null
             val status = when {
@@ -349,9 +349,13 @@ fun scheduleStatus(records: List<ImmunizationOut>, birthDate: String?, today: ja
                 rec != null ->
                     if (vaccine.recurring && rec.given_on.isNullOrEmpty()) DoseStatus.DATE_UNKNOWN else DoseStatus.GIVEN
                 ageMonths == null -> DoseStatus.UNKNOWN
-                agedOut || (startClosed && (dose.dose == 1 || given.isEmpty())) -> DoseStatus.NOT_APPLICABLE
-                (byAge && ageMonths < dose.months) || (spacedOn != null && today.isBefore(spacedOn)) -> DoseStatus.UPCOMING
+                (lastOpenDay != null && today > lastOpenDay) ||
+                    (startClosed && (dose.dose == 1 || given.isEmpty())) -> DoseStatus.NOT_APPLICABLE
+                byAge && ageMonths < dose.months -> DoseStatus.UPCOMING
                 ageMonths >= ADULT_AGE_MONTHS -> DoseStatus.NO_RECORD
+                // Closed too when the wait would only end after the routine window has.
+                lastOpenDay != null && spacedOn != null && spacedOn > lastOpenDay -> DoseStatus.NOT_APPLICABLE
+                spacedOn != null && today < spacedOn -> DoseStatus.UPCOMING
                 byInterval && spacedOn == null -> if (previousGiven) DoseStatus.DUE else DoseStatus.UPCOMING
                 (byAge && ageMonths < dose.months + OVERDUE_GRACE_MONTHS) ||
                     (spacedOn != null && today.isBefore(spacedOn.plusMonths(OVERDUE_GRACE_MONTHS.toLong()))) -> DoseStatus.DUE
@@ -359,14 +363,11 @@ fun scheduleStatus(records: List<ImmunizationOut>, birthDate: String?, today: ja
             }
             out.add(ScheduleDose(vaccine, dose, status, rec?.given_on, spacedOn))
             val givenOn = rec?.given_on?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
-            if (givenOn != null && givenOn <= today) {
+            if (givenOn != null && givenOn <= tomorrow) {
                 lastGivenOn = maxOf(givenOn, lastGivenOn ?: givenOn)
                 previousOn = lastGivenOn
-            } else if (rec != null) {
-                previousOn = spacedOn
             } else {
-                // An adult's "No record" is not a dose to have first, so nothing waits for it.
-                previousOn = spacedOn?.takeIf { status != DoseStatus.NO_RECORD }?.let { maxOf(it, today) }
+                previousOn = if (rec == null) spacedOn?.let { maxOf(it, today) } else spacedOn
             }
             previousGiven = rec != null
         }
