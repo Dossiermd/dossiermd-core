@@ -86,6 +86,7 @@ from app.services.schedule import (  # _encrypt_into: the one event-encryption h
 from app.services.supplement import (
     CurrentPeriodConflict,
     RegimenClassInvalid,
+    RegimenDatesReversed,
     RegimenDoseInvalid,
     RegimenDuplicateReviewRequired,
     ScheduleLabelTimeConflict,
@@ -665,6 +666,8 @@ async def file_item(
                 ) from None
             except RegimenDoseInvalid as exc:
                 raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, exc.detail) from None
+            except RegimenDatesReversed as exc:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from None
             except ScheduleLabelTimeConflict as exc:
                 raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, exc.detail) from None
             except ValidationError as exc:

@@ -13,6 +13,9 @@ or an **ongoing** regimen (no end). `SupplementOut` derives `course_complete` (p
 `days_remaining` (days left; 0 = today; null for ongoing). Clients show an Ongoing/Course toggle +
 "length (days)" input (computing `ended_on` = start + length − 1 inclusive), label "Course · Nd left/
 complete", and drop completed courses out of the active stack (`active && !course_complete`).
+An end before the start is a 422 (`RegimenDatesReversed`) when an item is added, edited or filed from the
+Inbox. An edit is checked on the merged dates and only when it changes them, so a row stored reversed
+before the check stays editable; stopping an item that hasn't started ends it on its start day.
 `is_course` rides the portable archive. Twin UI: web `AddSupplementDialog` (`RegimenState.isCourse/
 courseDays`) ↔ Android `SupplementsScreen` (`courseEnd`/`courseDaysBetween`).
 
@@ -145,7 +148,7 @@ window per row on it, the bell and the refill-alert scan judge a course's end on
 on it, and every "log now" path — `POST …/supplements/{id}/log`, the public API's
 `POST /api/v1/supplements/{id}/log` and voice apply — stamps it when no `taken_on` is sent (the
 date of `taken_at` in `tz` when one is sent). Both log routes and the patient MCP share `intake_day`, which
-also files a zoneless legacy schedule's `taken_at` under its account-day date and clamps to today — the
+also files a zoneless legacy schedule's `taken_at` (which always carries a zone itself: one without is a 422) under its account-day date and clamps to today — the
 offline-replay rule in "login security & offline vault" — so a "Taken" tapped at 21:05 in Los Angeles counts
 for the day its 21:00 reminder belongs to, not the server's UTC tomorrow, and the reminder clears. A
 client that sends `taken_on` (the quick dose form and "Earlier…") works it out the same way with the
@@ -246,7 +249,7 @@ schedule through `archived_schedule`, never `effective_schedule`: an unknown `tz
 exact reminder (same name and dose, same moments) that person already gets (`_existing_nudges`, read from the reminder events: same id, or name and exact birth
 date) is stored with `remind` off; a move-out copy keeps its reminders. The counts
 `schedule_zones_dropped` / `schedules_unreadable` / `duplicate_reminders_off` reach the person
-through `importLeftOut`. The offline
+through `importLeftOut` (a background import's row: `importSummary`). The offline
 viewer renders `describeSchedule` and computes adherence with `expectedDoses`. The encrypted
 `backup` carries the rows as they are (`BACKUP_TABLES`: supplements, intakes, spans, and the
 reminder `calendar_events` with their `timezone`); the older JSON `export`/`/import` carries
