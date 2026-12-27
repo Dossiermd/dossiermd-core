@@ -365,7 +365,7 @@ private fun TodayScreenContent(
             },
         )
         if (!offline) RecoveryPhrasePromptCard(session) { onOpen("security") }
-        if (!offline) HealthConnectPrompt(vm, session, healthAccess) { onOpen(Dest.Health.route) }
+        HealthConnectPrompt(vm, session, offline, healthAccess) { onOpen(Dest.Health.route) }
         if (!offline) MfaPromptCard(session.me, onSetUp = { onOpen(Dest.SignInProtection.route) },
             onNotNow = { vm.markOnboarding(MFA_PROMPT_ONBOARDING_KEY, "skipped") })
         if (offline) OfflineHomeContent(queuedProjection, roster.orEmpty())

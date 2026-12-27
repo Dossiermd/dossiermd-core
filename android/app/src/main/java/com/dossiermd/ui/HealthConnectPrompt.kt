@@ -19,11 +19,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,6 +42,7 @@ import com.dossiermd.data.Session
 import com.dossiermd.health.HealthConnectAccess
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
+import kotlinx.coroutines.launch
 
 /** Byte-identical with web `ONBOARDING_KEYS`: "skipped" once a person says "Not now". */
 const val HEALTH_PROMPT_ONBOARDING_KEY = "health_prompt"
@@ -70,9 +71,9 @@ internal fun rememberHealthConnectStart(
     onAnswer: (shared: Boolean) -> Unit = {},
 ): HealthConnectStart {
     var nothingShared by rememberSaveable { mutableStateOf(false) }
-    val launcher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { granted ->
+    val launcher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract(), afterUnlock { granted ->
         vm.syncHealthIfShared(session, owner, onAuthorizationError, granted) { nothingShared = !it; onAnswer(it) }
-    }
+    })
     // Allowed in Health Connect itself after a first "no": the person asked for this sync, so it does not wait for
     // the automatic one, which the background settings can turn off.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -81,11 +82,14 @@ internal fun rememberHealthConnectStart(
         }
     }
     // The access check takes a moment. A screen left meanwhile has no launcher, and using it then ends the app.
-    val onScreen = remember { booleanArrayOf(true) }
-    DisposableEffect(Unit) { onScreen[0] = true; onDispose { onScreen[0] = false } }
+    // This scope ends with the screen.
+    val scope = rememberCoroutineScope()
     return HealthConnectStart(nothingShared) {
         vm.startSync(session, owner, onAuthorizationError) {
-            if (onScreen[0]) opener.launch { launcher.launch(vm.repo.health.permissions) }
+            scope.launch {
+                HiddenShell.awaitShown()
+                opener.launch { launcher.launch(vm.repo.health.permissions) }
+            }
         }
     }
 }
@@ -99,22 +103,24 @@ internal fun healthConnectStoreIntent() =
 
 /**
  * Today's invitation to connect Health Connect, until this phone shares something or the person says "Not now".
- * It then stays to say what the first sync brought in.
+ * It then stays to say what the first sync brought in, or why it failed. [offline] hides only the invitation.
  */
 @Composable
 internal fun HealthConnectPrompt(
     vm: MainViewModel,
     session: Session,
+    offline: Boolean,
     accessReader: suspend () -> HealthConnectAccess,
     onOpenDetails: () -> Unit,
 ) {
-    key(session.me.id, session.activeFamilyId, session.selfMemberId) { HealthConnectPromptContent(vm, session, accessReader, onOpenDetails) }
+    key(session.me.id, session.activeFamilyId, session.selfMemberId) { HealthConnectPromptContent(vm, session, offline, accessReader, onOpenDetails) }
 }
 
 @Composable
 private fun HealthConnectPromptContent(
     vm: MainViewModel,
     session: Session,
+    offline: Boolean,
     accessReader: suspend () -> HealthConnectAccess,
     onOpenDetails: () -> Unit,
 ) {
@@ -133,7 +139,7 @@ private fun HealthConnectPromptContent(
     val sharing = access?.types.orEmpty().any { it.second }
     val connected = answer == true
     // A phone that cannot run Health Connect, one that is connected already, and one not checked yet show nothing.
-    if (answer == null && (access == null || sharing || !(access.available || access.needsUpdate))) return
+    if (answer == null && (offline || access == null || sharing || !(access.available || access.needsUpdate))) return
 
     val notNow = { closed = true; vm.markOnboarding(HEALTH_PROMPT_ONBOARDING_KEY, "skipped") }
     HealthPromptCard(

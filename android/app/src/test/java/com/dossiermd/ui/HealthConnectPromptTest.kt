@@ -44,6 +44,7 @@ class HealthConnectPromptTest {
     private var allows = emptySet<String>()
     private val asked = java.util.concurrent.CopyOnWriteArrayList<Any?>()
     @Volatile private var access = access()
+    private var offline by mutableStateOf(false)
     private val phone = object : ActivityResultRegistryOwner {
         override val activityResultRegistry = object : ActivityResultRegistry() {
             override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
@@ -73,7 +74,7 @@ class HealthConnectPromptTest {
         vm = testViewModel(api.repository())
         compose.renderScreen(theme = theme, fontScale = fontScale) {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides phone) {
-                HealthConnectPrompt(vm, session, { access }) { opened += "details" }
+                HealthConnectPrompt(vm, session, offline, { access }) { opened += "details" }
             }
         }
         compose.settleFakeApi()
@@ -194,6 +195,69 @@ class HealthConnectPromptTest {
         compose.runOnUiThread { screen.lifecycle.currentState = Lifecycle.State.STARTED; screen.lifecycle.currentState = Lifecycle.State.RESUMED }
         compose.waitUntilShowing(10_000) { !connect.nothingShared && api.requests.any { "health-sources" in it } }
         assertEquals(listOf(false, true), answers)
+    }
+
+    /** Coming back from the permission screen also starts the automatic sync, which is silent by itself. */
+    @Test fun aFailedFirstSyncIsSaidWhenTheAutomaticOneRanFirst() {
+        val reached = java.util.concurrent.CountDownLatch(1)
+        val goOn = java.util.concurrent.CountDownLatch(1)
+        api.onMethodResponse("families/$FAMILY_ID/health-sources", "GET") {
+            reached.countDown(); goOn.await(20, java.util.concurrent.TimeUnit.SECONDS)
+            okhttp3.mockwebserver.MockResponse().setResponseCode(503).setBody("{}")
+        }
+        vm = testViewModel(api.repository()); phoneShares { setOf(steps) }
+        kotlinx.coroutines.runBlocking {
+            vm.repo.tokens.clearHealthSourceId(); vm.repo.tokens.setBgWifiOnly(false); vm.repo.tokens.setBgJobHealth(true)
+        }
+        compose.renderScreen { }
+        try {
+            compose.runOnIdle { vm.autoSyncHealth(session()) }
+            compose.waitUntil(10_000) { org.robolectric.shadows.ShadowLooper.idleMainLooper(); reached.count == 0L }
+            assertTrue(vm.syncing)
+            compose.runOnUiThread { vm.syncHealthIfShared(session(), null, {}, emptySet()) {} }
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        } finally { goOn.countDown() }
+        compose.waitUntil(10_000) { org.robolectric.shadows.ShadowLooper.idleMainLooper(); !vm.syncing }
+        assertNotNull(vm.syncMessage)
+    }
+
+    @Test fun theOfferWaitsForAConnectionButTheResultStays() {
+        offline = true; show()
+        compose.onNodeWithTag("health-prompt").assertDoesNotExist()
+        compose.runOnIdle { offline = false }
+        compose.awaitText(HEALTH_PROMPT_TITLE)
+        phoneShares { setOf(steps) }
+        compose.onNodeWithText("Set up Health Connect").performClick()
+        compose.awaitText("Health Connect is connected")
+        compose.runOnIdle { offline = true }
+        compose.waitForIdle()
+        compose.onNodeWithText("Health Connect is connected").assertIsDisplayed()
+    }
+
+    @Test fun anAnswerThatComesBackBehindTheAppLockWaitsForTheUnlock() {
+        var hidden by mutableStateOf(false)
+        val answers = mutableListOf<Boolean>()
+        lateinit var connect: HealthConnectStart
+        val waiting = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+                    HiddenShell.cover(); hidden = true
+                    dispatchResult(requestCode, setOf(steps))
+                }
+            }
+        }
+        vm = testViewModel(api.repository()); phoneShares { setOf(steps) }
+        compose.renderScreen {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides waiting) {
+                LockableShell(hidden) { connect = rememberHealthConnectStart(vm, session(), ExternalActivityAction()) { answers += it } }
+            }
+        }
+        compose.runOnIdle { connect.start() }
+        compose.waitUntilShowing(10_000) { hidden }
+        repeat(10) { compose.waitForIdle(); Thread.sleep(50) }
+        assertTrue(answers.isEmpty())
+        compose.runOnIdle { hidden = false }
+        compose.waitUntilShowing(10_000) { answers == listOf(true) }
     }
 
     @Test fun leavingTheScreenBeforeTheRequestDoesNotEndTheApp() {
