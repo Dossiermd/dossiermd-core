@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Link, MemoryRouter, useLocation } from "react-router-dom";
 import type { Member } from "@/lib/types";
@@ -105,6 +106,7 @@ afterEach(() => {
   state.listMembers.mockReset();
   state.listSupplements.mockReset();
   state.createSleep.mockReset();
+  vi.mocked(toast.error).mockReset();
 });
 
 describe("QuickActionsProvider", () => {
@@ -122,6 +124,77 @@ describe("QuickActionsProvider", () => {
     expect(state.navigate).toHaveBeenCalledWith("/cycle/m2?do=log-day");
     fireEvent.click(screen.getByRole("link", { name: "Leave launch owner" }));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Next page" })));
+  });
+
+  describe("a choice made before the people have loaded", () => {
+    function holdPeople() {
+      let settle!: { resolve: (people: Member[]) => void; reject: (error: Error) => void };
+      state.listMembers.mockReturnValueOnce(new Promise<Member[]>((resolve, reject) => { settle = { resolve, reject }; }));
+      return settle;
+    }
+    // TanStack Query tells its readers in a later task, so let that run too.
+    const loaded = (people: ReturnType<typeof holdPeople>) =>
+      act(async () => { people.resolve([mia, sam]); await new Promise((done) => setTimeout(done, 20)); });
+
+    it.each([
+      ["measurement", "Record a measurement"],
+      ["dose", "Log a dose"],
+      ["sleep", "How did you sleep?"],
+      ["intimacy", "Log intimacy"],
+    ] as const)("opens %s once they have", async (action, name) => {
+      const people = holdPeople();
+      await mount();
+      openAction(action);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      await loaded(people);
+      expect(await screen.findByRole("dialog", { name })).toBeTruthy();
+    });
+
+    it.each([
+      ["medication", "/medications/m2?do=add-supplement"],
+      ["cycle", "/cycle/m2?do=log-day"],
+    ] as const)("goes to the %s page once they have", async (action, path) => {
+      const people = holdPeople();
+      await mount();
+      openAction(action);
+      expect(state.navigate).not.toHaveBeenCalled();
+      await loaded(people);
+      expect(state.navigate).toHaveBeenCalledExactlyOnceWith(path);
+    });
+
+    it("opens only the last choice", async () => {
+      const people = holdPeople();
+      await mount();
+      openAction("medication");
+      openAction("dose");
+      await loaded(people);
+      expect(await screen.findByRole("dialog", { name: "Log a dose" })).toBeTruthy();
+      expect(state.navigate).not.toHaveBeenCalled();
+    });
+
+    it("says so when they can't be loaded, and reads them again on the next choice", async () => {
+      const people = holdPeople();
+      await mount();
+      openAction("dose");
+      await act(async () => people.reject(new Error("offline")));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+        "Couldn't load your people. Check your connection and try again."));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      openAction("dose");
+      expect(await screen.findByRole("dialog", { name: "Log a dose" })).toBeTruthy();
+    });
+
+    it("forgets the choice when the page changes first", async () => {
+      const people = holdPeople();
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(<QueryClientProvider client={qc}><MemoryRouter>
+        <QuickActionsProvider><Opener /><Link to="/next">Next page</Link></QuickActionsProvider>
+      </MemoryRouter></QueryClientProvider>);
+      openAction("dose");
+      fireEvent.click(screen.getByRole("link", { name: "Next page" }));
+      await loaded(people);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
   });
 
   it("records a reading for the header's active person", async () => {

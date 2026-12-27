@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import { AddEventDialog } from "@/components/AddEventDialog";
 import { AddMeasurementDialog } from "@/components/AddMeasurementDialog";
 import { AddMemberDialog } from "@/components/AddMemberDialog";
@@ -27,6 +28,9 @@ export type QuickAction =
   | "sleep"
   | "cycle"
   | "intimacy";
+
+/** Actions about one person, which cannot start until the family's people have loaded. */
+const NEEDS_PERSON: QuickAction[] = ["measurement", "dose", "medication", "sleep", "cycle", "intimacy"];
 
 const QuickActionsContext = createContext<((action: QuickAction, returnFocusRef?: FocusRef) => boolean) | null>(null);
 const QuickActionHandoffContext = createContext<((path: string, target: FocusRef) => void) | undefined>(undefined);
@@ -74,6 +78,8 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
     // A routed editor's own Trigger was never used to start this flow.
     return isFocusTargetAvailable(target) ? target : fallbackRef.current;
   } }), [fallbackRef]);
+  // A choice made before the family's people have loaded: opened by the effect below once they have.
+  const waiting = useRef<{ action: QuickAction; target?: FocusRef } | null>(null);
   const clearLaunch = useCallback((discard = false) => {
     launch.current = undefined;
     destination.current = null;
@@ -110,9 +116,9 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
     return () => cancelAnimationFrame(frame);
   }, [pathname, locationKey, clearLaunch, requestHeadingFocus]);
   useEffect(() => {
-    const clear = () => { clearLaunch(); setActive(null); };
+    const clear = () => { waiting.current = null; clearLaunch(); setActive(null); };
     window.addEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
-    return () => { window.removeEventListener(LOCAL_PHI_CLEARED_EVENT, clear); clearLaunch(); };
+    return () => { window.removeEventListener(LOCAL_PHI_CLEARED_EVENT, clear); waiting.current = null; clearLaunch(); };
   }, [user?.id, activeUnit?.id, canEdit, clearLaunch]);
   const members = useQuery({
     queryKey: ["members", activeUnit?.id],
@@ -134,11 +140,19 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
     local.find((m) => m.id === activeMemberId) ?? local.find((m) => m.id === self?.id) ?? local[0];
 
   const subjectId = subject?.id;
+  const { data: people, isError: peopleFailed, refetch: readPeople } = members;
   // A cycle day follows the sleep rule (a person held in this unit) and, unlike intimacy, the
   // header's person: it is how another adult's day, intimacy included, gets logged.
   const cyclePersonId = sleepPerson?.id;
   const openAction = useCallback(
     (action: QuickAction, target?: FocusRef) => {
+      waiting.current = null;
+      if (activeUnit && !people && NEEDS_PERSON.includes(action)) {
+        // Not a handoff yet: the menu gives focus back to its launcher, which the dialog then returns to.
+        waiting.current = { action, target };
+        if (peopleFailed) void readPeople();
+        return false;
+      }
       // Unavailable destinations cannot own a handoff: there would be no dialog to finish it.
       if (!activeUnit ||
         (["measurement", "dose", "intimacy", "medication"].includes(action) && !subjectId) ||
@@ -161,8 +175,17 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
       setActive(action);
       return true;
     },
-    [activeUnit, navigate, subjectId, cyclePersonId, sleepPerson, flag, handoff],
+    [activeUnit, navigate, subjectId, cyclePersonId, sleepPerson, flag, handoff, people, peopleFailed, readPeople],
   );
+  useEffect(() => {
+    const choice = waiting.current;
+    if (!choice || (!people && !peopleFailed)) return;
+    waiting.current = null;
+    if (people) openAction(choice.action, choice.target);
+    else toast.error("Couldn't load your people. Check your connection and try again.");
+  }, [people, peopleFailed, openAction]);
+  // Going to another page drops the choice, like a launch that is left.
+  useEffect(() => () => { waiting.current = null; }, [pathname]);
 
   // Every quick action is a create flow, so a read-only viewer gets a no-op opener and
   // no mounted dialogs — the header QuickAdd and ⌘K action rows go quiet with it.
