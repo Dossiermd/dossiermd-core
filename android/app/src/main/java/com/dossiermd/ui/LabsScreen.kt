@@ -56,8 +56,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import com.dossiermd.ui.design.StatusTag
+import com.dossiermd.ui.theme.Tone
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -393,11 +395,17 @@ fun LabPanelRow(
 ) {
     val labelOf = analyteLabeler(catalog)
     val abnormal = panel.results.count { isAbnormalFlag(it.flag) }
+    val largeText = LocalDensity.current.fontScale >= 1.5f
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(panel.panel_name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-            if (panel.fasting) MutedText("  · Fasting")
-            if (onEdit != null || onDelete != null) Spacer(Modifier.weight(1f))
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(panel.panel_name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                if (panel.fasting) MutedText("Fasting")
+            }
             if (onEdit != null) {
                 IconButton(onClick = onEdit) {
                     Icon(Icons.Outlined.Edit, contentDescription = "Edit panel")
@@ -418,20 +426,52 @@ fun LabPanelRow(
             ).joinToString(" · "),
         )
         panel.results.forEach { res ->
-            Row(
-                Modifier.fillMaxWidth().padding(top = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(labelOf(res.analyte), style = MaterialTheme.typography.bodyMedium)
-                // Render what the SERVER resolved. The clients do not re-derive a stored flag:
-                // the server holds the user-override channel (the report's own flag), so a
-                // second definition here could only ever disagree with it.
-                Text(
-                    labValue(res),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = flagColor(res.flag),
-                    fontWeight = if (res.flag == "normal") FontWeight.Normal else FontWeight.SemiBold,
-                )
+            // Render what the SERVER resolved. The clients do not re-derive a stored flag:
+            // the server holds the user-override channel (the report's own flag), so a
+            // second definition here could only ever disagree with it.
+            val valueText = labValueText(res)
+            val flagLabel = labFlagLabel(res.flag)
+            val flagTone = labFlagTone(res.flag)
+            if (largeText) {
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(labelOf(res.analyte), style = MaterialTheme.typography.bodyMedium)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            valueText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (res.flag == "normal") FontWeight.Normal else FontWeight.SemiBold,
+                        )
+                        if (flagLabel != null && flagTone != null) {
+                            StatusTag(flagLabel, flagTone)
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        labelOf(res.analyte),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        valueText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (res.flag == "normal") FontWeight.Normal else FontWeight.SemiBold,
+                    )
+                    if (flagLabel != null && flagTone != null) {
+                        StatusTag(flagLabel, flagTone)
+                    }
+                }
             }
         }
         UnderstandRecordAction(onUnderstand)
@@ -452,24 +492,24 @@ private fun analyteLabeler(catalog: LabCatalog?): (String) -> String {
     return { key -> byKey[key] ?: humanizeAnalyte(key) }
 }
 
-private fun labValue(res: LabResultOut): String {
+private fun labValueText(res: LabResultOut): String {
     val v = labResultNumber(res)
     val unit = res.unit?.let { " $it" } ?: ""
-    val flag = when (res.flag) {
-        "low" -> " ↓"
-        "high" -> " ↑"
-        "critical", "critical_low", "critical_high" -> " ‼"
-        "abnormal" -> " !"
-        else -> ""
-    }
-    return "$v$unit$flag"
+    return "$v$unit"
 }
 
-@Composable
-private fun flagColor(flag: String): Color = when (flag) {
-    "critical", "critical_low", "critical_high", "high", "low", "abnormal" ->
-        MaterialTheme.colorScheme.error
-    else -> MaterialTheme.colorScheme.onSurface
+private fun labFlagLabel(flag: String): String? = when (flag) {
+    "low" -> "Low"
+    "high" -> "High"
+    "critical", "critical_low", "critical_high" -> "Critical"
+    "abnormal" -> "Abnormal"
+    else -> null
+}
+
+private fun labFlagTone(flag: String): Tone? = when (flag) {
+    "critical", "critical_low", "critical_high" -> Tone.CLAY
+    "high", "low", "abnormal" -> Tone.OCHRE
+    else -> null
 }
 
 // -- Unit conversion (trend charts) ---------------------------------------------------------

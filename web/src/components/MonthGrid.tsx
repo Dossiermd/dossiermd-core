@@ -94,6 +94,19 @@ export function MonthGrid({
     return () => document.removeEventListener("pointerdown", onDown);
   }, [pickerOpen]);
 
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const closePicker = (restoreFocus: boolean) => {
+    setPickerOpen(false);
+    if (restoreFocus) requestAnimationFrame(() => triggerRef.current?.focus());
+  };
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const active =
+      pickerRef.current?.querySelector<HTMLButtonElement>('[role="dialog"] [aria-current="date"]')
+      ?? pickerRef.current?.querySelector<HTMLButtonElement>('[role="dialog"] button');
+    active?.focus();
+  }, [pickerOpen]);
+
   return (
     <div className="rounded-lg border bg-card">
       {/* Wraps on a narrow screen: the controls drop to a right-aligned second row instead
@@ -103,11 +116,20 @@ export function MonthGrid({
           ref={pickerRef}
           className="relative"
           onKeyDown={(e) => {
-            if (e.key === "Escape") setPickerOpen(false);
+            if (e.key === "Escape" && pickerOpen) {
+              e.stopPropagation();
+              closePicker(true);
+            }
+          }}
+          onBlur={(e) => {
+            if (pickerOpen && pickerRef.current && !pickerRef.current.contains(e.relatedTarget as Node | null)) {
+              setPickerOpen(false);
+            }
           }}
         >
           <h2 className="text-sm font-semibold">
             <button
+              ref={triggerRef}
               type="button"
               aria-haspopup="dialog"
               aria-expanded={pickerOpen}
@@ -115,10 +137,10 @@ export function MonthGrid({
                 setPickerYear(month.y);
                 setPickerOpen((o) => !o);
               }}
-              className="-mx-1.5 -my-1 flex items-center gap-2 whitespace-nowrap rounded-md px-1.5 py-1 transition-colors hover:bg-accent/50"
+              className="-mx-1.5 -my-1 flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-md px-1.5 py-1 transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <CalendarDays className="size-4 text-muted-foreground" /> {monthLabel}
-              <ChevronDown className="size-3.5 text-muted-foreground" />
+              <CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" /> {monthLabel}
+              <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden="true" />
               <span className="sr-only">— jump to a month</span>
             </button>
           </h2>
@@ -132,21 +154,19 @@ export function MonthGrid({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="size-7"
                   aria-label="Previous year"
                   onClick={() => setPickerYear((y) => y - 1)}
                 >
-                  <ChevronLeft />
+                  <ChevronLeft aria-hidden="true" />
                 </Button>
                 <span className="text-sm font-semibold tabular-nums">{pickerYear}</span>
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="size-7"
                   aria-label="Next year"
                   onClick={() => setPickerYear((y) => y + 1)}
                 >
-                  <ChevronRight />
+                  <ChevronRight aria-hidden="true" />
                 </Button>
               </div>
               <div className="grid grid-cols-3 gap-1">
@@ -164,10 +184,10 @@ export function MonthGrid({
                       aria-current={isShown ? "date" : undefined}
                       onClick={() => {
                         onMonthChange({ y: pickerYear, m: i });
-                        setPickerOpen(false);
+                        closePicker(true);
                       }}
                       className={cn(
-                        "rounded-md px-2 py-1.5 text-sm transition-colors",
+                        "min-h-[40px] rounded-md px-2 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         isShown
                           ? "bg-primary font-semibold text-primary-foreground"
                           : "hover:bg-accent/50",

@@ -1238,7 +1238,8 @@ fun MeasurementSparklines(
                         tile.label,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     if (onToggleFavorite != null) {
@@ -1265,7 +1266,6 @@ fun MeasurementSparklines(
                     tile.headline,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
                 )
                 Spacer(Modifier.height(4.dp))
                 val vals = tile.vals.takeLast(24)
@@ -1280,8 +1280,9 @@ fun MeasurementSparklines(
                         singleReadingTileLine(tile.count, tile.latestAt),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        modifier = Modifier.height(28.dp).wrapContentHeight(Alignment.CenterVertically),
+                        maxLines = if (largeText) 2 else 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.heightIn(min = 28.dp).wrapContentHeight(Alignment.CenterVertically),
                     )
                 } else {
                     Canvas(Modifier.fillMaxWidth().height(28.dp)) {

@@ -255,7 +255,7 @@ function SupplyHistory({
                         title={label}
                         disabled={remove.isPending}
                         onClick={() => remove.mutate(e.id)}
-                        className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded-full p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
+                        className="-my-2 -mr-2 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
                       >
                         <X className="size-3.5" aria-hidden />
                       </button>

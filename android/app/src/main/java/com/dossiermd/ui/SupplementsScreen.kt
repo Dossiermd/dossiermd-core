@@ -2267,16 +2267,25 @@ private fun AdherenceRing(supplement: SupplementOut) {
         return
     }
     val frac = adherence.toFloat().coerceIn(0f, 1f)
-    Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+    val pct = (frac * 100).toInt()
+    val ringSize = (52f * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceIn(1f, 1.8f)).dp
+    Box(
+        Modifier
+            .size(ringSize)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "30-day adherence $pct%"
+            },
+        contentAlignment = Alignment.Center,
+    ) {
         CircularProgressIndicator(
             progress = { frac },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().semantics { contentDescription = "" },
             strokeWidth = 4.dp,
             color = MaterialTheme.colorScheme.primary,
             trackColor = MaterialTheme.colorScheme.surfaceVariant,
         )
         Text(
-            "${(frac * 100).toInt()}%",
+            "$pct%",
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
         )
@@ -2389,19 +2398,25 @@ private fun DoseChip(label: String, time: String, enabled: Boolean = true, onRem
 @Composable
 fun SourceUrlLink(url: String) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    Text(
-        "Source",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.clickable {
-            val normalized = if (url.startsWith("http://") || url.startsWith("https://")) url else "https://$url"
-            runCatching {
-                context.startActivity(
-                    android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(normalized)),
-                )
-            }
-        },
-    )
+    Box(
+        contentAlignment = Alignment.CenterStart,
+        modifier = Modifier
+            .sizeIn(minWidth = Space.hitTarget, minHeight = Space.hitTarget)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                val normalized = if (url.startsWith("http://") || url.startsWith("https://")) url else "https://$url"
+                runCatching {
+                    context.startActivity(
+                        android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(normalized)),
+                    )
+                }
+            },
+    ) {
+        Text(
+            "Source",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
 }
 
 // --- dose schedule (shared by the dialogs) ---------------------------------

@@ -664,14 +664,17 @@ export function AddLabPanelDialog({
                       </div>
                       <div className="col-span-2 flex items-center justify-end gap-1">
                         <span className={`text-xs font-medium ${flagColor}`}>{FLAG_LABEL[flag]}</span>
-                        <button
+                        <Button
                           type="button"
+                          variant="ghost"
+                          size="icon"
                           onClick={() => removeRow(i)}
                           aria-label="Remove analyte"
-                          className="text-muted-foreground hover:text-foreground"
+                          title={`Remove ${r.label || "analyte"}`}
+                          className="-mr-2 text-muted-foreground hover:text-foreground"
                         >
-                          <X className="size-3.5" />
-                        </button>
+                          <X className="size-4" aria-hidden="true" />
+                        </Button>
                       </div>
                     </div>
                   );

@@ -276,7 +276,7 @@ function MeasurementsTableContent() {
     }
   }
   const sortIcon = (k: SortKey) =>
-    sort === k ? (dir === "asc" ? <ArrowUp className="inline size-3" /> : <ArrowDown className="inline size-3" />) : null;
+    sort === k ? (dir === "asc" ? <ArrowUp className="inline size-3" aria-hidden="true" /> : <ArrowDown className="inline size-3" aria-hidden="true" />) : null;
 
   if (!activeUnit) return <Spinner />;
 
@@ -338,7 +338,7 @@ function MeasurementsTableContent() {
             </option>
           ))}
         </Select>
-        <Input placeholder="Search notes…" value={q} onChange={(e) => setQ(e.target.value)} className="w-48" />
+        <Input aria-label="Search notes" placeholder="Search notes…" value={q} onChange={(e) => setQ(e.target.value)} className="w-48" />
         {/* The outlier review — offered only when there IS something to review, so a person
             with clean data is never nudged toward a near-miss list. */}
         {outlierCount > 0 && (
@@ -401,18 +401,47 @@ function MeasurementsTableContent() {
         <Table>
           <THead>
             <tr>
-              <TH className="cursor-pointer" onClick={() => toggleSort("measured_at")}>
-                Date &amp; time {sortIcon("measured_at")}
+              <TH
+                scope="col"
+                className="cursor-pointer"
+                aria-sort={sort === "measured_at" ? (dir === "asc" ? "ascending" : "descending") : "none"}
+                onClick={() => toggleSort("measured_at")}
+              >
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleSort("measured_at");
+                  }}
+                  className="-mx-1 inline-flex min-h-[44px] items-center gap-1 rounded px-1 font-medium text-inherit hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Date &amp; time {sortIcon("measured_at")}
+                </button>
               </TH>
-              <TH>Metric</TH>
-              <TH align="right" className="cursor-pointer" onClick={() => toggleSort("value")}>
-                Value {sortIcon("value")}
+              <TH scope="col">Metric</TH>
+              <TH
+                scope="col"
+                align="right"
+                className="cursor-pointer"
+                aria-sort={sort === "value" ? (dir === "asc" ? "ascending" : "descending") : "none"}
+                onClick={() => toggleSort("value")}
+              >
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleSort("value");
+                  }}
+                  className="-mx-1 inline-flex min-h-[44px] items-center gap-1 rounded px-1 font-medium text-inherit hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Value {sortIcon("value")}
+                </button>
               </TH>
-              <TH>Unit</TH>
-              <TH>Source</TH>
-              <TH>Status</TH>
-              <TH>Notes</TH>
-              <TH />
+              <TH scope="col">Unit</TH>
+              <TH scope="col">Source</TH>
+              <TH scope="col">Status</TH>
+              <TH scope="col">Notes</TH>
+              <TH scope="col"><span className="sr-only">Actions</span></TH>
             </tr>
           </THead>
           <TBody>
@@ -440,7 +469,7 @@ function MeasurementsTableContent() {
                           STATUS_TEXT[s.tone],
                         )}
                       >
-                        <Dot tone={s.tone} /> {s.label}
+                        <Dot tone={s.tone} aria-hidden="true" /> {s.label}
                       </span>
                     ) : (
                       <span className="text-muted-foreground">—</span>
@@ -449,11 +478,23 @@ function MeasurementsTableContent() {
                 </TD>
                 <TD className="max-w-40 truncate text-muted-foreground">{m.notes ?? ""}</TD>
                 <TD align="right" className="whitespace-nowrap">
-                  <Button variant="ghost" size="icon" aria-label="Edit" onClick={() => setEditing(m)}>
-                    <Pencil className="size-4" />
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Edit"
+                    title={`Edit ${m.custom_metric || metricLabel(m.metric_type)} reading from ${formatDateTime(m.measured_at)}`}
+                    onClick={() => setEditing(m)}
+                  >
+                    <Pencil className="size-4" aria-hidden="true" />
                   </Button>
-                  <Button variant="ghost" size="icon" aria-label="Delete" onClick={() => setToDelete(m)}>
-                    <Trash2 className="size-4" />
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Delete"
+                    title={`Delete ${m.custom_metric || metricLabel(m.metric_type)} reading from ${formatDateTime(m.measured_at)}`}
+                    onClick={() => setToDelete(m)}
+                  >
+                    <Trash2 className="size-4" aria-hidden="true" />
                   </Button>
                 </TD>
               </TR>
