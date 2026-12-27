@@ -53,10 +53,16 @@ const PENDING_IN_ARCHIVE =
 const NOT_INCLUDED = "This file wasn't included in the archive.";
 
 function NotInArchive({ doc }: { doc: DocumentRow }) {
-  if (doc.file_path && isFileServable(doc.scan_status)) return <div className="space-y-2">
-    <p>{UNSUPPORTED_PREVIEW_COPY}</p>
-    <p>Import this archive and export it again to create safe file links.</p>
-  </div>;
+  if (doc.file_path && isFileServable(doc.scan_status)) {
+    return (
+      <div className="space-y-2 rounded-lg border border-dashed border-border bg-muted/40 px-4 py-6">
+        <p className="text-sm font-medium text-foreground">{UNSUPPORTED_PREVIEW_COPY}</p>
+        <p className="text-sm text-muted-foreground">
+          Import this archive and export it again to create safe file links.
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="space-y-2 rounded-lg border border-dashed border-border bg-muted/40 px-4 py-6">
       <ScanBadge doc={doc} />
@@ -86,7 +92,7 @@ export function DownloadLink({
     <a
       href={href}
       download={safeFileName(doc.id, safety)}
-      className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
     >
       <Download className="size-4" aria-hidden />
       {label ?? `Save ${doc.display_name ?? doc.filename}`}

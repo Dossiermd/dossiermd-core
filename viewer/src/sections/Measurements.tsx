@@ -115,8 +115,14 @@ export function MeasurementsIndex() {
         title="Measurements"
         subtitle={`Every series recorded for ${who}, as it stood when this archive was exported.`}
       />
-      {policy.status === "unsupported" && <p>Unsupported measurement registry — calculations unavailable.</p>}
-      {policy.status === "recomputed" && <p className="text-sm text-muted-foreground">Legacy measurements recomputed using unit registry 1.</p>}
+      {policy.status === "unsupported" && (
+        <p role="alert" className="mb-4 rounded-lg border border-ochre/40 bg-ochre-tint px-3 py-2 text-sm text-foreground">
+          Unsupported measurement registry — calculations unavailable.
+        </p>
+      )}
+      {policy.status === "recomputed" && (
+        <p className="mb-4 text-sm text-muted-foreground">Legacy measurements recomputed using unit registry 1.</p>
+      )}
       {series.length === 0 ? (
         <EmptyState
           icon={<Activity />}
@@ -494,7 +500,16 @@ function RawBody(props: BodyProps & { promoted: boolean; edges?: MeasurementDail
       description={failed ? "A part of this archive could not be read. The selected readings are unavailable." : "Reading the selected dates from this archive."} />;
   }
   return <>
-    {!complete && <p>{status === "error" ? `Measurements unavailable: ${error}` : "Loading complete measurement window…"}</p>}
+    {!complete && (
+      <p
+        role={status === "error" ? "alert" : "status"}
+        className={status === "error"
+          ? "mb-3 rounded-lg border border-ochre/40 bg-ochre-tint px-3 py-2 text-sm text-foreground"
+          : "mb-3 text-sm text-muted-foreground"}
+      >
+        {status === "error" ? `Measurements unavailable: ${error}` : "Loading complete measurement window…"}
+      </p>
+    )}
     <Plot {...props} points={view.points} grain={view.grain} />
     {complete && <OriginalReadings readings={readings.filter(m => Date.parse(m.measured_at) >= props.win.startMs && Date.parse(m.measured_at) < props.win.endMs)} />}
   </>;
@@ -530,7 +545,18 @@ function BucketBody(props: BodyProps & { edges?: MeasurementDaily[] }) {
 function RawOriginalReadings(props: BodyProps) {
   const range = { start: new Date(props.win.startMs).toISOString(), end: new Date(props.win.endMs).toISOString() };
   const { rows, status } = useDataset("measurements", range);
-  if (!rangeDelivered("measurements", range)) return <p>{status === "error" ? "Original readings unavailable." : "Loading original readings…"}</p>;
+  if (!rangeDelivered("measurements", range)) {
+    return (
+      <p
+        role={status === "error" ? "alert" : "status"}
+        className={status === "error"
+          ? "mt-3 rounded-lg border border-ochre/40 bg-ochre-tint px-3 py-2 text-sm text-foreground"
+          : "mt-3 text-sm text-muted-foreground"}
+      >
+        {status === "error" ? "Original readings unavailable." : "Loading original readings…"}
+      </p>
+    );
+  }
   return <OriginalReadings readings={rows.filter(m => (props.memberId == null || m.member_id === props.memberId) &&
     measurementSeriesKey(m) === props.id.key && Date.parse(m.measured_at) >= props.win.startMs && Date.parse(m.measured_at) < props.win.endMs &&
     (props.id.metric !== "other" || (m.unit ?? "").trim() === props.unit))} />;

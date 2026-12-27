@@ -361,13 +361,20 @@
   }
   body {
     background: #fff;
+    color: hsl(var(--foreground));
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
   .print\:hidden {
     display: none !important;
   }
-  section,
+  h1,
+  h2,
+  h3 {
+    break-after: avoid;
+  }
   .rounded-md,
-  .rounded-lg {
+  tr {
     break-inside: avoid;
   }
 }

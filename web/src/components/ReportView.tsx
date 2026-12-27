@@ -192,8 +192,16 @@ export function ReportView({
             and count. The count is always sent (0 by default), so only a positive one prints. */}
         {(measurementGroups.length > 0 || (has("measurements") && ((r.measurement_excluded_unconvertible ?? 0) > 0 || r.measurement_window))) && (
           <Section title={`Measurements & vitals${windowSuffix(r.window_days)}`}>
-            {r.measurement_counts && <p>{r.measurement_counts.included} included of {r.measurement_counts.total} readings.</p>}
-            {(r.measurement_excluded_unconvertible ?? 0) > 0 && <p>{r.measurement_excluded_unconvertible} excluded from calculations — Unit needs review.</p>}
+            {r.measurement_counts && (
+              <p className="mb-1 text-xs text-muted-foreground">
+                {r.measurement_counts.included} included of {r.measurement_counts.total} readings.
+              </p>
+            )}
+            {(r.measurement_excluded_unconvertible ?? 0) > 0 && (
+              <p className="mb-1 text-xs font-medium text-ochre">
+                {r.measurement_excluded_unconvertible} excluded from calculations — Unit needs review.
+              </p>
+            )}
             {r.measurement_window && (
               <p className="mb-3 text-xs text-muted-foreground">
                 {measurementPeriod(r.measurement_window)}
@@ -522,7 +530,7 @@ function Section({
 }) {
   return (
     <Card className={cn("print:border-muted print:shadow-none", tone === "alert" && "border-destructive/40")}>
-      <CardHeader>
+      <CardHeader className="print:break-after-avoid">
         <CardTitle className={tone === "alert" ? "text-destructive" : undefined}>{title}</CardTitle>
       </CardHeader>
       <CardContent>{children}</CardContent>
@@ -622,7 +630,11 @@ function ReportMeasurementBlock({ readings, summaries, sex, ageYears, adultBmiBa
       yLabel={`${label}${unit ? ` (${unit})` : ""}`} cumulative={cumulative} />}
     <MetricAnalyticsPanel summaryState={state} displayUnit={null} metric={first.metric_type} unit={unit}
       cumulative={cumulative} sex={sex} ageYears={ageYears} adultBmiBands={adultBmiBands} forPrint={forPrint} sparseHint={false} />
-    {excluded > 0 && <p>{excluded} excluded from calculations in the displayed readings — Unit needs review.</p>}
+    {excluded > 0 && (
+      <p className="text-xs font-medium text-ochre">
+        {excluded} excluded from calculations in the displayed readings — Unit needs review.
+      </p>
+    )}
     {readings.map((m,i) => <VitalRow key={i} m={m} policy={state} />)}
   </div>;
 }
@@ -760,7 +772,7 @@ function VitalRow({ m, policy }: { m: ReportMeasurement; policy: SummaryState })
 function LabPanelBlock({ panel, numberLocale }: { panel: ReportLabPanel; numberLocale?: string }) {
   useFormatPreferences();
   return (
-    <div className="rounded-md border bg-card p-3">
+    <div className="rounded-md border bg-card p-3 print:break-inside-auto">
       <div className="flex items-baseline justify-between gap-3">
         <p className="text-sm font-medium">{panel.panel_name || titleCase(panel.panel_type)}</p>
         <span className="text-xs text-muted-foreground">
@@ -769,27 +781,29 @@ function LabPanelBlock({ panel, numberLocale }: { panel: ReportLabPanel; numberL
         </span>
       </div>
       {panel.results.length > 0 && (
-        <table className="mt-2 w-full text-sm">
-          <tbody>
-            {panel.results.map((res, i) => (
-              <tr key={i} className="border-t">
-                <td className="py-1.5 pr-2">{res.analyte}</td>
-                <td className="py-1.5 pr-2 text-right font-medium tabular-nums">
-                  {resultValue(res, numberLocale)}
-                </td>
-                <td className="py-1.5 pr-2 text-right text-xs text-muted-foreground">
-                  {referenceText({ analyte: res.analyte, unit: res.unit, ref_low: res.ref_low, ref_high: res.ref_high, ref_text: null }, numberLocale)}
-                  {refSourceSuffix(res.ref_source)}
-                </td>
-                <td className="py-1.5 text-right">
-                  {res.flag !== "normal" && res.flag !== "indeterminate" && (
-                    <Badge variant={flagVariant(res.flag)}>{FLAG_LABEL[res.flag]}</Badge>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="mt-2 overflow-x-auto print:overflow-visible">
+          <table className="w-full text-sm">
+            <tbody>
+              {panel.results.map((res, i) => (
+                <tr key={i} className="border-t">
+                  <td className="py-1.5 pr-2">{res.analyte}</td>
+                  <td className="py-1.5 pr-2 text-right font-medium tabular-nums">
+                    {resultValue(res, numberLocale)}
+                  </td>
+                  <td className="py-1.5 pr-2 text-right text-xs text-muted-foreground">
+                    {referenceText({ analyte: res.analyte, unit: res.unit, ref_low: res.ref_low, ref_high: res.ref_high, ref_text: null }, numberLocale)}
+                    {refSourceSuffix(res.ref_source)}
+                  </td>
+                  <td className="py-1.5 text-right">
+                    {res.flag !== "normal" && res.flag !== "indeterminate" && (
+                      <Badge variant={flagVariant(res.flag)}>{FLAG_LABEL[res.flag]}</Badge>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );
@@ -806,7 +820,7 @@ function NutritionDayBlock({ day }: { day: ReportNutritionDay }) {
     .filter(Boolean)
     .join(" · ");
   return (
-    <div className="rounded-md border bg-card p-3">
+    <div className="rounded-md border bg-card p-3 print:break-inside-auto">
       <div className="flex items-baseline justify-between gap-3">
         <p className="text-sm font-medium">{formatDate(day.day)}</p>
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
@@ -818,26 +832,28 @@ function NutritionDayBlock({ day }: { day: ReportNutritionDay }) {
             : ""}
         </span>
       </div>
-      <table className="mt-2 w-full text-sm">
-        <tbody>
-          {day.entries.map((e, i) => (
-            <tr key={i} className="border-t">
-              <td className="w-24 py-1 pr-2 text-xs text-muted-foreground">{titleCase(e.meal)}</td>
-              <td className="py-1 pr-2">
-                {e.name}
-                {e.estimated && (
-                  <span className="ml-1.5 rounded border px-1 py-px text-[10px] text-muted-foreground">
-                    approx
-                  </span>
-                )}
-              </td>
-              <td className="py-1 text-right text-xs text-muted-foreground tabular-nums">
-                {e.calories != null ? `${Math.round(e.calories)} kcal` : ""}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <div className="mt-2 overflow-x-auto print:overflow-visible">
+        <table className="w-full text-sm">
+          <tbody>
+            {day.entries.map((e, i) => (
+              <tr key={i} className="border-t">
+                <td className="w-24 py-1 pr-2 text-xs text-muted-foreground">{titleCase(e.meal)}</td>
+                <td className="py-1 pr-2">
+                  {e.name}
+                  {e.estimated && (
+                    <span className="ml-1.5 rounded border px-1 py-px text-[10px] text-muted-foreground">
+                      approx
+                    </span>
+                  )}
+                </td>
+                <td className="py-1 text-right text-xs text-muted-foreground tabular-nums">
+                  {e.calories != null ? `${Math.round(e.calories)} kcal` : ""}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -908,26 +924,28 @@ function SleepBlock({ s }: { s: ReportSleepSummary }) {
       </div>
       <p className="text-xs text-muted-foreground">{eligible} eligible asleep nights · {timed} timed nights</p>
       {nights.length > 0 && (
-        <table className="w-full text-sm">
-          <tbody>
-            {nights.map((n, i) => (
-              <tr key={i} className="border-t">
-                <td className="py-1 pr-2">{formatDate(n.night_of)}</td>
-                <td className="py-1 pr-2 text-right tabular-nums">
-                  <ReportSleepDuration n={n} />
-                </td>
-                <td className="py-1 pr-2 text-right text-xs text-muted-foreground">
-                  {n.quality != null ? `quality ${n.quality}/5` : ""}
-                </td>
-                <td className="py-1 text-right text-xs text-muted-foreground">
-                  {n.awakenings != null && n.awakenings > 0
-                    ? `${n.awakenings} awakening${n.awakenings === 1 ? "" : "s"}`
-                    : ""}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="overflow-x-auto print:overflow-visible">
+          <table className="w-full text-sm">
+            <tbody>
+              {nights.map((n, i) => (
+                <tr key={i} className="border-t">
+                  <td className="py-1 pr-2">{formatDate(n.night_of)}</td>
+                  <td className="py-1 pr-2 text-right tabular-nums">
+                    <ReportSleepDuration n={n} />
+                  </td>
+                  <td className="py-1 pr-2 text-right text-xs text-muted-foreground">
+                    {n.quality != null ? `quality ${n.quality}/5` : ""}
+                  </td>
+                  <td className="py-1 text-right text-xs text-muted-foreground">
+                    {n.awakenings != null && n.awakenings > 0
+                      ? `${n.awakenings} awakening${n.awakenings === 1 ? "" : "s"}`
+                      : ""}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );
@@ -980,7 +998,7 @@ function TriggerPackBlock({ pack }: { pack: ReportTriggerPack }) {
   const insufficient = pack.findings.filter((f) => f.tier === "insufficient");
   const remaining = Math.max(0, pack.attacks_needed - pack.attacks_logged);
   return (
-    <div className="rounded-md border bg-card p-3">
+    <div className="rounded-md border bg-card p-3 print:break-inside-auto">
       <p className="text-sm font-medium">{pack.label}</p>
       {pack.status === "locked" ? (
         <p className="mt-1 text-sm text-muted-foreground">
@@ -992,57 +1010,61 @@ function TriggerPackBlock({ pack }: { pack: ReportTriggerPack }) {
           {pack.change_label && (
             <p className="mt-1 text-xs text-muted-foreground">Since {pack.change_label}:</p>
           )}
-          <table className="mt-2 w-full text-sm">
-            <tbody>
-              {pack.findings
-                .filter((f) => f.before != null && f.after != null)
-                .map((f, i) => (
-                  <tr key={i} className="border-t align-top">
-                    <td className="py-1.5 pr-2 font-medium">{f.label}</td>
-                    <td className="whitespace-nowrap py-1.5 pr-2 text-right tabular-nums text-muted-foreground">
-                      {f.before} → {f.after}
-                    </td>
-                    <td className="whitespace-nowrap py-1.5 text-right tabular-nums font-medium">
-                      {f.delta != null && (f.delta > 0 ? `+${f.delta}` : f.delta)}
-                    </td>
-                  </tr>
-                ))}
-            </tbody>
-          </table>
+          <div className="mt-2 overflow-x-auto print:overflow-visible">
+            <table className="w-full text-sm">
+              <tbody>
+                {pack.findings
+                  .filter((f) => f.before != null && f.after != null)
+                  .map((f, i) => (
+                    <tr key={i} className="border-t align-top">
+                      <td className="py-1.5 pr-2 font-medium">{f.label}</td>
+                      <td className="whitespace-nowrap py-1.5 pr-2 text-right tabular-nums text-muted-foreground">
+                        {f.before} → {f.after}
+                      </td>
+                      <td className="whitespace-nowrap py-1.5 text-right tabular-nums font-medium">
+                        {f.delta != null && (f.delta > 0 ? `+${f.delta}` : f.delta)}
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
         </>
       ) : notable.length > 0 ? (
-        <table className="mt-2 w-full text-sm">
-          <tbody>
-            {notable.map((f, i) => (
-              <tr key={i} className="border-t align-top">
-                <td className="py-1.5 pr-2">
-                  <span className="font-medium">{f.label}</span>
-                  <span className="block text-xs text-muted-foreground">{associationPhrase(f)}</span>
-                </td>
-                <td className="whitespace-nowrap py-1.5 pr-2 text-right text-xs tabular-nums text-muted-foreground">
-                  {f.odds_ratio != null && (
-                    <>
-                      {f.odds_ratio.toFixed(1)}×
-                      {f.ci_low != null && f.ci_high != null
-                        ? ` (${f.ci_low.toFixed(1)}–${f.ci_high.toFixed(1)})`
-                        : ""}
-                    </>
-                  )}
-                </td>
-                <td className="py-1.5 text-right">
-                  <span
-                    className={cn(
-                      "inline-block rounded-full px-2 py-0.5 text-xs font-medium",
-                      tierBadgeClass(f.tier),
+        <div className="mt-2 overflow-x-auto print:overflow-visible">
+          <table className="w-full text-sm">
+            <tbody>
+              {notable.map((f, i) => (
+                <tr key={i} className="border-t align-top">
+                  <td className="py-1.5 pr-2">
+                    <span className="font-medium">{f.label}</span>
+                    <span className="block text-xs text-muted-foreground">{associationPhrase(f)}</span>
+                  </td>
+                  <td className="whitespace-nowrap py-1.5 pr-2 text-right text-xs tabular-nums text-muted-foreground">
+                    {f.odds_ratio != null && (
+                      <>
+                        {f.odds_ratio.toFixed(1)}×
+                        {f.ci_low != null && f.ci_high != null
+                          ? ` (${f.ci_low.toFixed(1)}–${f.ci_high.toFixed(1)})`
+                          : ""}
+                      </>
                     )}
-                  >
-                    {TIER_LABEL[f.tier as keyof typeof TIER_LABEL] ?? f.tier}
-                  </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                  </td>
+                  <td className="py-1.5 text-right">
+                    <span
+                      className={cn(
+                        "inline-block rounded-full px-2 py-0.5 text-xs font-medium",
+                        tierBadgeClass(f.tier),
+                      )}
+                    >
+                      {TIER_LABEL[f.tier as keyof typeof TIER_LABEL] ?? f.tier}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : (
         <p className="mt-1 text-sm text-muted-foreground">
           No clear patterns emerged across {pack.window_days} days of data.
