@@ -270,7 +270,7 @@ export async function trustServerKeys(page: Page, next: Locator): Promise<void> 
 
 /**
  * Sign a fresh account in through the login page, accept the "Before you start" disclaimer
- * it meets on first load, and wait for app chrome or the unfinished welcome wizard.
+ * it meets on first load, and wait for app chrome or the unfinished first-run setup.
  */
 export async function signIn(
   page: Page,
@@ -289,7 +289,7 @@ export async function signIn(
   await expect(disclaimer).toBeHidden();
   // First-run setup is a page that stands in for the app, so its chrome is hidden meanwhile.
   await expect(onboarding
-    ? page.getByRole("heading", { name: "Welcome to DossierMD", exact: true })
+    ? page.getByRole("heading", { name: /^Welcome/ })
     : page.getByRole("button", { name: "Quick add" })).toBeVisible();
 }
 

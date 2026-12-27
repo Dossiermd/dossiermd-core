@@ -87,6 +87,7 @@ struct RouteView: View {
                 vm: vm,
                 session: session,
                 onOpenSecurity: { goTop(Dest.Security.route) },
+                onOpenProtection: { navigate(Dest.SignInProtection.route) },
                 onOpenPerson: { navigate("person/\($0)") },
                 onOpenMedications: { memberId in
                     goTop(memberScopedRoute(Dest.Medications.route, memberId: memberId))
@@ -124,7 +125,12 @@ struct RouteView: View {
                 },
                 onOpenDashboard: { goTop(Dest.Home.route) },
                 // A "Running low" row opens its item (TWIN: Android TodayScreen → regimenSearchRoute).
-                onOpenRegimen: { openRegimenItem($0.kind, $0.member_id, $0.id) }
+                onOpenRegimen: { openRegimenItem($0.kind, $0.member_id, $0.id) },
+                onFirstStep: { step in
+                    let target = firstStepRoute(step, selfId: session.selfMemberId)
+                    PendingAdd.shared.target = target.key
+                    navigate(target.route)
+                }
             )
         case "home":
             DashboardScreen(
@@ -133,8 +139,7 @@ struct RouteView: View {
                 onOpenHistory: { navigate("history") },
                 onOpenConnections: { navigate("connections") },
                 onOpenPeople: { navigate(Dest.People.route) },
-                onOpenNotifications: { navigate("reminders") },
-                onOpen: { navigate($0) }
+                onOpenNotifications: { navigate("reminders") }
             )
         case "health":
             VitalsScreen(vm: vm, session: session, onOpenReminders: { navigate("reminders") })
@@ -509,7 +514,6 @@ struct RouteView: View {
                 onOpenSupport: session.flag("support") ? { navigate(Dest.Support.route) } : nil,
                 onOpenInbox: { navigate("inbox") },
                 onNavigate: navigate,
-                onReplaySetup: { goTop(Dest.Home.route) },
                 initialPanel: query["panel"]
             ).id(vm.settingsOwnerKey(family: true))
         case "security":
@@ -517,8 +521,11 @@ struct RouteView: View {
                 vm: vm,
                 session: session,
                 onOpenData: { navigate(Dest.DataExport.route) },
-                onOpenHelp: { navigate(Dest.Help.route) }
+                onOpenHelp: { navigate(Dest.Help.route) },
+                onOpenProtection: { navigate(Dest.SignInProtection.route) }
             )
+        case "sign-in-protection":
+            SignInProtectionScreen(vm: vm, session: session)
         case "ai-assistants":
             AiAssistantsScreen(repo: vm.repo, session: session, onOpenHelp: { navigate(Dest.Help.route) })
         case "api-keys":

@@ -1,6 +1,5 @@
 import { JOURNAL_UNREADABLE_COPY } from "@/lib/journal";
 import {setUserMeasurementPrefs, setUserTimeZone, userMeasurementPrefs} from "@/lib/utils";
-import { RESUME_KEY } from "@/lib/onboardingResume";
 import { establishSession as saveTokens, browserReply, storedSession, testBrowserSession } from "@/lib/browserSession.apiTestSupport";
 import { access } from "@/lib/browserSession.fixtures";
 // Unit tests for the api layer's request() wiring — the one path EVERY call goes through, and
@@ -1639,12 +1638,6 @@ it("clears the remembered family and person selection at a session boundary", ()
   expect(localStorage.getItem("mm-active-unit")).toBeNull();
   expect(localStorage.getItem("mm-active-member:family-1")).toBeNull();
   expect(localStorage.getItem("mm-theme")).toBe("dark");
-});
-
-it("clears the onboarding resume marker at a session boundary", () => {
-  sessionStorage.setItem(RESUME_KEY, JSON.stringify({ userId: "u1", step: "device", saved: [], at: Date.now() }));
-  clearTokens();
-  expect(sessionStorage.getItem(RESUME_KEY)).toBeNull();
 });
 
 it("refuses a private download body that finishes after its owner signed out", async () => {

@@ -39,14 +39,12 @@ export const RECORD_TYPE_LABELS: Record<RecordType, string> = {
 };
 
 /**
- * The ONE record editor's fields — Add record, the record detail's Edit, and the setup wizard's
- * record step. Controlled: the caller owns `value` and the write (keys, drafts, retries). Twins:
+ * The ONE record editor's fields — Add record and the record detail's Edit. Controlled: the caller owns `value` and the write (keys, drafts, retries). Twins:
  * Android `RecordFormFields` (ui/WriteDialogs.kt) ↔ iOS `RecordFormFields` (Screens/WriteDialogs.swift),
  * with the model in lib/records.ts ↔ ui/Records.kt ↔ UI/Records.swift.
  *
  * `existing` makes it an editor of a saved record: the type is fixed and the saved code is kept,
- * replaced or cleared only by an explicit choice — a material rename asks first. `quick` keeps
- * only type, name and date (the wizard).
+ * replaced or cleared only by an explicit choice — a material rename asks first.
  */
 export function RecordForm({
   familyId,
@@ -57,7 +55,6 @@ export function RecordForm({
   allowedTypes,
   busy = false,
   error,
-  quick = false,
   idPrefix = "r",
   autoFocus = false,
   isHeld,
@@ -72,7 +69,6 @@ export function RecordForm({
   allowedTypes: RecordType[];
   busy?: boolean;
   error?: ReactNode;
-  quick?: boolean;
   idPrefix?: string;
   autoFocus?: boolean;
   /** True when the person already holds this catalogue suggestion ("Already added"). */
@@ -183,7 +179,7 @@ export function RecordForm({
       )}
       {afterTitle}
 
-      {!quick && isMed && (
+      {isMed && (
         <>
           <div className="grid grid-cols-3 gap-3">
             <Field label="Dose" htmlFor={id("dose")} hint="Optional.">
@@ -212,7 +208,7 @@ export function RecordForm({
         </>
       )}
 
-      {!quick && isReactive && (
+      {isReactive && (
         <>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Reaction" htmlFor={id("reaction")} hint="Optional.">
@@ -236,7 +232,7 @@ export function RecordForm({
         </>
       )}
 
-      {!quick && type === "procedure" && (
+      {type === "procedure" && (
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <Field label="Surgeon / clinician" htmlFor={id("surgeon")} hint="Optional.">
@@ -266,7 +262,7 @@ export function RecordForm({
         </div>
       )}
 
-      {!quick && type === "incident" && (
+      {type === "incident" && (
         <div className="space-y-3">
           <Field label="Injury" htmlFor={id("injury")} hint="Optional — what was hurt.">
             <Input id={id("injury")} value={detail("injury")} onChange={(e) => setDetail("injury", e.target.value)} placeholder="e.g. bruised hip" />
@@ -300,7 +296,7 @@ export function RecordForm({
                 onChange={(e) => set({ occurred_year: e.target.value })} />
             </Field>
           )}
-          {!quick && hasEnd && (
+          {hasEnd && (
             <Field label={type === "condition" ? "Resolved" : "Ended"} htmlFor={id("end")} hint="Blank = ongoing.">
               <Input id={id("end")} type="date" value={value.ended_on} onChange={(e) => set({ ended_on: e.target.value })} />
             </Field>
@@ -315,61 +311,57 @@ export function RecordForm({
         {dateError && <p id={id("date-error")} role="alert" className="text-sm text-destructive">{dateError}</p>}
       </div>
 
-      {!quick && (
-        <>
-          <Field label="Notes" htmlFor={id("body")} hint="Optional.">
-            <Textarea id={id("body")} value={value.body} onChange={(e) => set({ body: e.target.value })} />
+      <Field label="Notes" htmlFor={id("body")} hint="Optional.">
+        <Textarea id={id("body")} value={value.body} onChange={(e) => set({ body: e.target.value })} />
+      </Field>
+      <Disclosure label="Hereditary & privacy" defaultOpen={hereditaryOpen}>
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <label htmlFor={id("hered")} className="text-sm font-medium">{ONSET_COPY.hereditary}</label>
+            <p id={id("hered-hint")} className="text-xs text-muted-foreground">{ONSET_COPY.hereditaryHint}</p>
+          </div>
+          <Switch id={id("hered")} checked={value.hereditary} aria-describedby={id("hered-hint")}
+            onCheckedChange={(hereditary) => set({ hereditary })} />
+        </div>
+        {value.hereditary && (
+          <Field label="Inheritance pattern" htmlFor={id("pattern")}>
+            <Select id={id("pattern")} value={value.pattern}
+              onChange={(e) => set({ pattern: e.target.value as InheritancePattern })}>
+              <option value="unknown">Unknown</option>
+              <option value="autosomal_dominant">Autosomal dominant</option>
+              <option value="autosomal_recessive">Autosomal recessive</option>
+              <option value="x_linked">X-linked</option>
+              <option value="mitochondrial">Mitochondrial</option>
+              <option value="multifactorial">Multifactorial</option>
+            </Select>
           </Field>
-          <Disclosure label="Hereditary & privacy" defaultOpen={hereditaryOpen}>
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <label htmlFor={id("hered")} className="text-sm font-medium">{ONSET_COPY.hereditary}</label>
-                <p id={id("hered-hint")} className="text-xs text-muted-foreground">{ONSET_COPY.hereditaryHint}</p>
-              </div>
-              <Switch id={id("hered")} checked={value.hereditary} aria-describedby={id("hered-hint")}
-                onCheckedChange={(hereditary) => set({ hereditary })} />
-            </div>
-            {value.hereditary && (
-              <Field label="Inheritance pattern" htmlFor={id("pattern")}>
-                <Select id={id("pattern")} value={value.pattern}
-                  onChange={(e) => set({ pattern: e.target.value as InheritancePattern })}>
-                  <option value="unknown">Unknown</option>
-                  <option value="autosomal_dominant">Autosomal dominant</option>
-                  <option value="autosomal_recessive">Autosomal recessive</option>
-                  <option value="x_linked">X-linked</option>
-                  <option value="mitochondrial">Mitochondrial</option>
-                  <option value="multifactorial">Multifactorial</option>
-                </Select>
+        )}
+        {showsOnsetField(type, existing) && (
+          <div className="space-y-2">
+            <p className="text-sm font-medium" aria-hidden>{ONSET_COPY.field}</p>
+            <ChoiceChipGroup label={ONSET_COPY.field} options={onsetOptions} value={value.onset}
+              onChange={(onset) => set({ onset })} className="[&>button]:normal-case" />
+            {value.onset !== "unknown" && (
+              <Field label={ONSET_COPY.ageField} htmlFor={id("onset-age")}>
+                <Input id={id("onset-age")} inputMode="numeric" pattern="[0-9]*" maxLength={3} required
+                  value={value.onset_age} placeholder="e.g. 42"
+                  aria-describedby={onsetError ? id("onset-error") : undefined}
+                  onChange={(e) => set({ onset_age: e.target.value })} />
               </Field>
             )}
-            {showsOnsetField(type, existing) && (
-              <div className="space-y-2">
-                <p className="text-sm font-medium" aria-hidden>{ONSET_COPY.field}</p>
-                <ChoiceChipGroup label={ONSET_COPY.field} options={onsetOptions} value={value.onset}
-                  onChange={(onset) => set({ onset })} className="[&>button]:normal-case" />
-                {value.onset !== "unknown" && (
-                  <Field label={ONSET_COPY.ageField} htmlFor={id("onset-age")}>
-                    <Input id={id("onset-age")} inputMode="numeric" pattern="[0-9]*" maxLength={3} required
-                      value={value.onset_age} placeholder="e.g. 42"
-                      aria-describedby={onsetError ? id("onset-error") : undefined}
-                      onChange={(e) => set({ onset_age: e.target.value })} />
-                  </Field>
-                )}
-                {onsetError && <p id={id("onset-error")} role="alert" className="text-sm text-destructive">{onsetError}</p>}
-              </div>
-            )}
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <label htmlFor={id("priv")} className="text-sm font-medium">Keep private</label>
-                <p className="text-xs text-muted-foreground">
-                  {value.priv === undefined ? "Uses the family privacy default." : "Never analysed by tools and never auto-shared."}
-                </p>
-              </div>
-              <Switch id={id("priv")} checked={value.priv === true} onCheckedChange={(priv) => set({ priv })} />
-            </div>
-          </Disclosure>
-        </>
-      )}
+            {onsetError && <p id={id("onset-error")} role="alert" className="text-sm text-destructive">{onsetError}</p>}
+          </div>
+        )}
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <label htmlFor={id("priv")} className="text-sm font-medium">Keep private</label>
+            <p className="text-xs text-muted-foreground">
+              {value.priv === undefined ? "Uses the family privacy default." : "Never analysed by tools and never auto-shared."}
+            </p>
+          </div>
+          <Switch id={id("priv")} checked={value.priv === true} onCheckedChange={(priv) => set({ priv })} />
+        </div>
+      </Disclosure>
       {error}
     </fieldset>
   );

@@ -40,7 +40,7 @@ class SettingsSystemRowsTest {
         """{"members_used":4,"users_used":2,"nutrition_units":"metric","preferred_taxonomy":"icd10","hide_past_reminders":true,"caregiver_digest_enabled":false,"digest_email_enabled":false,"storage_used_bytes":0}"""
 
     @Before fun setup() {
-        WelcomeWizard.forceOpen = false
+        WelcomeWizard.close()
         api = FakeApi().on("$base/usage", usage)
             .on("me", """{"id":"user-1","email":"robert@example.com","display_name":"Robert Ellison","units":[]}""")
     }
@@ -49,7 +49,7 @@ class SettingsSystemRowsTest {
         try {
             api.stop()
         } finally {
-            WelcomeWizard.forceOpen = false
+            WelcomeWizard.close()
         }
     }
 
@@ -173,15 +173,14 @@ class SettingsSystemRowsTest {
         assertEquals(1, security)
     }
 
-    @Test fun replaySetupArmsTheWelcomeWizardAndSendsTheUserToHome() {
-        var replayed = 0
+    @Test fun replaySetupOpensTheWelcomeSetup() {
         val vm = compose.loggedInTestViewModel(api.repository(), testSession())
-        compose.renderScreen { SettingsScreen(vm, (vm.auth as AuthState.LoggedIn).session, onReplaySetup = { replayed++ }) }
+        val session = (vm.auth as AuthState.LoggedIn).session
+        compose.renderScreen { SettingsScreen(vm, session) }
         compose.openSettingsSection("features")
-        assertFalse(WelcomeWizard.forceOpen)
+        assertFalse(WelcomeWizard.isOpen(session.me))
         compose.onNodeWithText("Replay setup").performScrollTo().performClick()
-        assertTrue("The dashboard opens the wizard from this flag", WelcomeWizard.forceOpen)
-        assertEquals(1, replayed)
+        assertTrue(WelcomeWizard.isOpen(session.me))
     }
 
     @Test fun advancedDisclosureAnnouncesWhetherItIsOpen() {

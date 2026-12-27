@@ -147,11 +147,18 @@ import UIKit
     }
 }
 
-/// Set true by Settings → "Getting started · Replay setup" to re-open the
-/// app-level welcome wizard on the dashboard.
+/// Whether first-run setup covers the app. It belongs to one account, so it never carries over to the next.
 @MainActor final class WelcomeWizard: ObservableObject {
     static let shared = WelcomeWizard()
-    @Published var forceOpen = false
+    @Published private var openFor: String?
+    /// The account whose data showed that it was set up before setup recorded it.
+    @Published private var inUse: String?
+
+    func markInUse(_ me: Me) { inUse = me.id }
+    func isInUse(_ me: Me) -> Bool { inUse == me.id }
+    func open(_ me: Me) { openFor = me.id }
+    func close() { openFor = nil }
+    func isOpen(_ me: Me) -> Bool { openFor == me.id }
 }
 
 /// Bumped whenever a person is added/edited/removed so member-derived UI reloads

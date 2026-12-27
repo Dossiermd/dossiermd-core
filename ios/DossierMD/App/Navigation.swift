@@ -121,6 +121,8 @@ struct Dest: Hashable, Identifiable {
     static let Settings = Dest(route: "settings", label: "Settings", icon: "gearshape", placement: .pinned)
     static let PlanLimits = Dest(route: "plan", label: "Plan & limits", icon: "chart.pie", placement: .utility)
     static let Security = Dest(route: "security", label: "Security", icon: "lock", placement: .utility)
+    // NOT in navGroups: reached from Security and from Today's "Protect your health records" card.
+    static let SignInProtection = Dest(route: "sign-in-protection", label: PROTECT_TITLE, icon: "lock", placement: .utility)
     // Deliberately NOT in navGroups: the API-keys viewer is reached only from a subdued
     // pointer at the bottom of Settings (most people never need it).
     static let ApiKeys = Dest(route: "api-keys", label: "API keys", icon: "key", placement: .utility)

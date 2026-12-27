@@ -4,11 +4,6 @@
       "BirthDateField": ["v . replace ( \"/[^0-9]/g\" , \"\" )"]
     }
   },
-  "E01: Integer birth year, range-checked as a whole number; not a decimal amount.": {
-    "web/src/components/onboarding/RelativesStep.tsx": {
-      "RelativesStep.year": ["Number ( birthYear )"]
-    }
-  },
   "E01: Integer birth year, recurrence count/course days or share expiry; not a decimal amount.": {
     "android/app/src/main/java/com/dossiermd/ui/BreakGlassPanel.kt": {
       "GrantDialog": ["it . filter ( Char : : isDigit )", "it . filter ( Char : : isDigit )"]
@@ -24,7 +19,7 @@
       "RecordDoseCard": ["it . filter { c -> c . isDigit ( ) }"]
     },
     "android/app/src/main/java/com/dossiermd/ui/OnboardingScreens.kt": {
-      "OnboardProfileForm": ["it . filter ( Char : : isDigit )"]
+      "AboutYouPage": ["typed . filter ( Char : : isDigit )"]
     },
     "android/app/src/main/java/com/dossiermd/ui/TreatmentScreen.kt": {
       "NumberField": ["s . filter { it . isDigit ( ) }"]
@@ -36,10 +31,7 @@
       "RecordDoseCard.body": ["$0 . filter ( \\ . isNumber )"]
     },
     "ios/DossierMD/Screens/Onboarding.swift": {
-      "OnboardProfileForm.body.digits": ["value . filter ( \\ . isNumber )"]
-    },
-    "ios/DossierMD/Screens/Onboarding/RelativesStep.swift": {
-      "RelativesStep.body.digits": ["value . filter ( \\ . isNumber )"]
+      "SetupAboutYouPage.body.digits": ["typed . filter { $0 . isASCII && $0 . isNumber }"]
     },
     "ios/DossierMD/Screens/TreatmentScreen.swift": {
       "NumberField.body": ["$0 . filter ( \\ . isNumber )"]
@@ -51,22 +43,15 @@
       "DosePatternFields.number": ["raw . filter ( \\ . isNumber )"]
     }
   },
-  "E01: Integer birth year, same control as the profile step.": {
-    "web/src/components/onboarding/RelativesStep.tsx": {
-      "RelativesStep": ["< Input id = \"ob-rel-by\" type = \"number\" inputMode = \"numeric\" placeholder = \"1960\" value = { birthYear } aria - invalid = { ! ! shownYearProblem || undefined } onFocus = { ( ) => setYearFocused ( true ) } onBlur = { ( ) => setYearFocused ( false ) } onChange = { ( e ) => setBirthYear ( e . target . value ) } / >"]
-    }
-  },
   "E01: Integer birth year.": {
     "web/src/components/AddMemberDialog.tsx": {
       "AddMemberDialog.buildBody": ["Number ( birthYear )"]
     },
     "web/src/components/EditDetailsDialog.tsx": {
       "EditDetailsDialog.lifeDates": ["Number ( birthYear )"]
-    }
-  },
-  "E01: Integer birth year; not a decimal amount.": {
-    "android/app/src/main/java/com/dossiermd/ui/onboarding/RelativesStep.kt": {
-      "RelativesStep": ["it . filter ( Char : : isDigit )"]
+    },
+    "web/src/components/WelcomeSetup.tsx": {
+      "AboutYouPage.save": ["Number ( year )"]
     }
   },
   "E01: Integer birth/death year validation from profile or ISO calendar year.": {
@@ -113,12 +98,6 @@
   "E01: Integer print window/expiry from the URL, matched as 1-3 ASCII digits before conversion; not a decimal amount.": {
     "web/src/lib/reportPrint.ts": {
       "boundedInt.n": ["Number ( raw )"]
-    }
-  },
-  "E01: Integer profile birth year; reading form uses DecimalInput.": {
-    "web/src/components/GettingStartedWizard.tsx": {
-      "ProfileForm": ["< Input id = \"ob-by\" type = \"number\" inputMode = \"numeric\" placeholder = \"1990\" aria - invalid = { ! ! shownYearProblem || undefined } onFocus = { ( ) => setYearFocused ( true ) } onBlur = { ( ) => setYearFocused ( false ) } value = { birthYear } onChange = { ( e ) => setBirthYear ( e . target . value ) } / >"],
-      "ProfileForm.save": ["Number ( birthYear )"]
     }
   },
   "E01: Integer recurrence counts/intervals; hour step checked by Number.isInteger.": {
@@ -232,16 +211,6 @@
       "NutritionGoalDialog.integerError": ["Number ( raw )"],
       "NutritionGoalDialog.macroCals": ["Number ( carbs )", "Number ( fat )", "Number ( protein )"],
       "NutritionGoalDialog.submit": ["Number ( cal )", "Number ( carbs )", "Number ( fat )", "Number ( protein )"]
-    }
-  },
-  "E04: Integer onboarding target (steps, workouts per week, whole sleep hours) already parsed from digits only; not a decimal amount.": {
-    "android/app/src/main/java/com/dossiermd/ui/onboarding/TargetsStep.kt": {
-      "whole": ["n . toDouble ( )"]
-    }
-  },
-  "E04: Integer onboarding target (steps, workouts per week, whole sleep hours) guarded by isWhole; not a decimal amount.": {
-    "web/src/components/onboarding/TargetsStep.tsx": {
-      "n": ["Number ( raw )"]
     }
   },
   "E06: Document filename display removes a known file extension; the result remains text, never a decimal draft.": {
@@ -866,9 +835,6 @@
       "NutritionTrendsScreen.targetMl": ["goalRes ?. getOrNull ( ) ?. water_target_ml ?. toDouble ( )"],
       "WaterHistoryBars": ["( ml / max ) . toFloat ( )", "( ml / max ) . toFloat ( )"],
       "WaterHistoryBars.trackModifier.y": ["( targetMl / max ) . toFloat ( )"]
-    },
-    "android/app/src/main/java/com/dossiermd/ui/OnboardingScreens.kt": {
-      "GettingStartedCard": ["( stepIndex + 1 ) . toFloat ( )"]
     },
     "android/app/src/main/java/com/dossiermd/ui/PersonScreen.kt": {
       "MeasurementChart.bw": ["( plotW / spanDays . coerceAtLeast ( 1.0 ) * 0.7 ) . toFloat ( )"],

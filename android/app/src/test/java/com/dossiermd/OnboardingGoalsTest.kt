@@ -1,11 +1,12 @@
 package com.dossiermd
 
+import com.dossiermd.ui.FIRST_STEP_COPY
 import com.dossiermd.ui.GOAL_COPY
-import com.dossiermd.ui.GOAL_FOLLOW_UPS
 import com.dossiermd.ui.GOAL_IDS
-import com.dossiermd.ui.GoalContext
+import com.dossiermd.ui.GOAL_STEPS
+import com.dossiermd.ui.StepContext
 import com.dossiermd.ui.availableGoals
-import com.dossiermd.ui.followUpKeys
+import com.dossiermd.ui.firstStepKeys
 import com.dossiermd.ui.normalizeGoals
 import com.google.gson.Gson
 import com.google.gson.JsonArray
@@ -37,11 +38,9 @@ class OnboardingGoalsTest {
 
     private fun strings(a: JsonArray): List<String> = a.map { it.asString }
 
-    private fun ctx(o: JsonObject) = GoalContext(
+    private fun ctx(o: JsonObject) = StepContext(
         canManage = o["canManage"].asBoolean,
         soloMembers = o["soloMembers"].asBoolean,
-        soloUsers = o["soloUsers"].asBoolean,
-        emailInEnabled = o["emailInEnabled"].asBoolean,
         medicationsEnabled = o["medicationsEnabled"].asBoolean,
         labsEnabled = o["labsEnabled"].asBoolean,
         documentsEnabled = o["documentsEnabled"].asBoolean,
@@ -49,17 +48,19 @@ class OnboardingGoalsTest {
 
     private fun rows(key: String) = fixture[key].asJsonArray.map { it.asJsonObject }
 
-    @Test fun idsCopyAndFollowUpTableMatchTheFixture() {
+    @Test fun idsCopyAndStepTableMatchTheFixture() {
         assertEquals(strings(fixture["goal_ids"].asJsonArray), GOAL_IDS)
-        val copy = fixture["copy"].asJsonObject
-        assertEquals(copy.keySet(), GOAL_COPY.keys)
-        for ((id, c) in GOAL_COPY) {
-            assertEquals(id, copy[id].asJsonObject["title"].asString, c.title)
-            assertEquals(id, copy[id].asJsonObject["blurb"].asString, c.blurb)
+        for ((key, table) in listOf("copy" to GOAL_COPY, "step_copy" to FIRST_STEP_COPY)) {
+            val copy = fixture[key].asJsonObject
+            assertEquals(copy.keySet(), table.keys)
+            for ((id, c) in table) {
+                assertEquals(id, copy[id].asJsonObject["title"].asString, c.title)
+                assertEquals(id, copy[id].asJsonObject["blurb"].asString, c.blurb)
+            }
         }
-        val table = fixture["follow_ups"].asJsonObject
-        assertEquals(table.keySet(), GOAL_FOLLOW_UPS.keys)
-        for ((id, keys) in GOAL_FOLLOW_UPS) assertEquals(id, strings(table[id].asJsonArray), keys)
+        val steps = fixture["goal_steps"].asJsonObject
+        assertEquals(steps.keySet(), GOAL_STEPS.keys)
+        for ((id, keys) in GOAL_STEPS) assertEquals(id, strings(steps[id].asJsonArray), keys)
     }
 
     @Test fun normalizeGoalsVectors() {
@@ -71,16 +72,16 @@ class OnboardingGoalsTest {
 
     @Test fun availableGoalsVectors() {
         for (row in rows("available")) {
-            assertEquals(row["id"].asString, strings(row["expected"].asJsonArray), availableGoals(ctx(row["ctx"].asJsonObject)))
+            assertEquals(row["id"].asString, strings(row["expected"].asJsonArray), availableGoals(row["soloMembers"].asBoolean))
         }
     }
 
-    @Test fun followUpKeysVectors() {
-        for (row in rows("follow_up_keys")) {
+    @Test fun firstStepsVectors() {
+        for (row in rows("first_steps")) {
             assertEquals(
                 row["id"].asString,
                 strings(row["expected"].asJsonArray),
-                followUpKeys(strings(row["goals"].asJsonArray), ctx(row["ctx"].asJsonObject)),
+                firstStepKeys(strings(row["goals"].asJsonArray), ctx(row["ctx"].asJsonObject)),
             )
         }
     }

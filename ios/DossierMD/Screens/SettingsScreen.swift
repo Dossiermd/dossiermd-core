@@ -28,7 +28,6 @@ struct SettingsScreen: View {
     var onOpenSupport: (() -> Void)? = nil
     var onOpenInbox: (() -> Void)? = nil
     var onNavigate: (String) -> Void = { _ in }
-    var onReplaySetup: () -> Void = {}
     var initialPanel: String? = nil
 
     @State private var panel: String?
@@ -105,7 +104,7 @@ struct SettingsScreen: View {
         case "appearance": AppearanceCard(vm: vm)
         case "features":
             MenuFeaturesCard(vm: vm, session: session)
-            if canEdit(session) { Button("Replay setup") { WelcomeWizard.shared.forceOpen = true; onReplaySetup() } }
+            if canEdit(session) { Button("Replay setup") { vm.settingsDraftGuard.requestLeave { WelcomeWizard.shared.open(session.me) } } }
         case "notifications":
             CalendarCard(vm: vm, session: session, usage: usage, manageable: canManage(session), onUnitSaved: publishConfirmedUsage)
             // Owned management and Inbox history remain available when receiving is off.
