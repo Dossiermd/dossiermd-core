@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import fixture from "../../../tests/fixtures/private_omitted_v1.json";
+import "./api";
 import { BROWSER_BOUNDARY_EVENT } from "./browserSession";
 import {
   clearPrivateOmitted,

@@ -229,7 +229,7 @@ describe.each(cases)("$name", (entry) => {
           else if (entry.name.endsWith("pedigree")) selection = {is_hereditary: true, limit: 2000};
           else if (entry.name.endsWith("caregiver")) selection = {member_id: "member-a", record_type: "incident"};
           else if (entry.name.endsWith("setup")) selection = {limit: 1};
-          else if (["journal", "ICE page", "report", "history", "card", "timeline"].some(suffix => entry.name.endsWith(suffix))) selection = {member_id: "member-a"};
+          else if (["journal", "ICE", "ICE page", "report", "history", "card", "timeline"].some(suffix => entry.name.endsWith(suffix))) selection = {member_id: "member-a"};
           expect(args[1]).toEqual(selection);
         }
       }

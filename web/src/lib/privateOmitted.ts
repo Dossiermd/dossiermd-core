@@ -1,5 +1,4 @@
 import { useSyncExternalStore } from "react";
-import { BROWSER_BOUNDARY_EVENT } from "@/lib/browserSession";
 
 /**
  * Which reads came back without their private entries. A device that holds no private key (after a
@@ -93,7 +92,7 @@ export function hasPrivateOmitted(resources: readonly string[], memberId?: strin
 export function pageLeftPrivateOut(familyId: string, resource: string, offset: number): boolean {
   for (const [key, r] of reads) {
     if (r.resource !== resource || !isOf(familyId, key)) continue;
-    if (Number(new URLSearchParams(key.split("?")[1]).get("offset") ?? 0) === offset) return true;
+    if ((new URLSearchParams(key.split("?")[1]).get("offset") ?? "0") === String(offset)) return true;
   }
   return false;
 }
@@ -106,8 +105,4 @@ export function usePrivateOmitted(resources: readonly string[], memberId?: strin
     },
     () => hasPrivateOmitted(resources, memberId, familyId),
   );
-}
-
-if (typeof window !== "undefined") {
-  window.addEventListener(BROWSER_BOUNDARY_EVENT, () => clearPrivateOmitted());
 }
