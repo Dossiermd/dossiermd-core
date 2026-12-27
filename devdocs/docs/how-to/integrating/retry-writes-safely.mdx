@@ -35,8 +35,16 @@ How long the server remembers a key:
 - `POST /events` and `POST /documents` remember it for 7 days, in the database.
 
 If an event or a single uploaded document has been deleted since, the same key creates it again.
-A removed dose is not logged again: the answer is `409`, as it is when the key was already used
-for a dose of another item.
+A removed dose is not logged again: the answer is `409`.
+
+The answer is also `409` when the retry is not the same write as the first one:
+
+- It names another person or, for a dose, another item.
+- It uploads files with other names or sizes.
+
+A batch of measurements is not compared at all. When a file of a stored `.zip` has been deleted
+since, the retry gets `409` or `404` and stores nothing.
+
 Use a new key for each new write.
 
 The database only records keys of 8 to 64 characters made of letters, digits, `_` and `-`. A
@@ -51,9 +59,10 @@ UUID qualifies. Other keys are ignored there, so use a UUID.
    request again with the **same** key.
 4. If the answer is `429`, nothing was saved. Wait, then send it again with the same key.
 5. If the answer is `409` with `conflict`, the first attempt is still running. Wait a second,
-   then send it again with the same key. If the `409` still comes back after 30 seconds, the
-   key was already used for a different write, and nothing was saved: make a new key. For a dose,
-   it can also mean that someone removed the dose this key logged: check before you log it again.
+   then send it again with the same key. If the `409` still comes back after 30 seconds, this key
+   already saved something else, and this request saved nothing. Check what the first attempt
+   saved before you send the write with a new key: an upload may be stored already, and a dose may
+   have been logged and then removed.
 6. When you get a `2xx`, the write is saved exactly once. Forget the key.
 
 <Tabs groupId="language">
@@ -167,9 +176,9 @@ await saveReading({
 </Tabs>
 
 :::warning[Never reuse a key for a different write]
-The server matches a key, not the body. A new reading sent with an old key is not saved: the
-server answers with the id of the first reading as if it were a retry. Make a new key for every
-new write.
+The server does not compare the values you send. A new reading for the same person sent with an
+old key is not saved: the server answers with the id of the first reading as if it were a retry.
+Make a new key for every new write.
 :::
 
 A replay of a measurement write answers with the id only, not the whole reading. If you need the
@@ -299,10 +308,11 @@ Idempotency-Key: 3f9c2b1e-6a0d-4c8e-9f12-5b7d0e4a8c31
 
 </Message>
 
-<Note part="match" on="api" label="Matches the key, not the body" title="The server matches the key and ignores the body">
+<Note part="match" on="api" label="Matches the key, not the values" title="The server matches the key and does not compare the values">
 
-The server looks up the key only. It never compares the body, so it treats this request as a
-retry of the first one and saves nothing. The key of a measurement belongs to its token, and in
+The server looks up the key and checks that the reading is for the same person. It does not
+compare the values, so it treats this request as a retry of the first one and saves nothing. For
+another person, the answer would be `409 conflict`. The key of a measurement belongs to its token, and in
 the database to the login and the family.
 
 If the key was first used for a different kind of write, such as `POST /events`, the database
@@ -328,7 +338,8 @@ The answer looks like a successful replay and carries the **first** reading's id
 
 ## Give each dose its real time
 
-Send `taken_at` with a dose you may have to retry. The dose is filed under the day it was taken
+Send `taken_at` with a dose you may have to retry, with its UTC offset (`Z` or `+02:00`); a time
+without one gets `422`. The dose is filed under the day it was taken
 on the item's own schedule, never a coming day. Without it, a retry after midnight files the
 dose under the new day.
 

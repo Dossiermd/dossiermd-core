@@ -549,7 +549,7 @@ describe("sign-in flows survive the boundary", () => {
       await screen.findByText("Confirm your email to accept this invitation.");
     } else {
       await user.click(await screen.findByRole("button", { name: "Sign in" }));
-      await user.type(screen.getByLabelText(/password/i), "correct-horse-battery");
+      await user.type(screen.getByLabelText(/^password$/i), "correct-horse-battery");
     }
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.type(await screen.findByLabelText("6-digit code"), "123456");
@@ -610,7 +610,7 @@ describe("sign-in flows survive the boundary", () => {
     await mountInvite();
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Sign in" }));
-    await user.type(screen.getByLabelText(/password/i), "correct-horse-battery");
+    await user.type(screen.getByLabelText(/^password$/i), "correct-horse-battery");
     await user.click(screen.getByRole("button", { name: "Continue" }));
 
     await screen.findByText("Open the invite link from your email.");
@@ -630,7 +630,7 @@ describe("sign-in flows survive the boundary", () => {
     await mountInvite();
     const user = userEvent.setup();
 
-    await user.type(await screen.findByLabelText(/password/i), "correct-horse-battery");
+    await user.type(await screen.findByLabelText(/^password$/i), "correct-horse-battery");
     for (const statement of [accountPolicy.age_statement, accountPolicy.terms_statement, accountPolicy.health_consent_statement]) {
       await user.click(await screen.findByRole("checkbox", { name: statement }));
     }

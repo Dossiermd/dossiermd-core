@@ -1174,6 +1174,10 @@ async def create_relationship(
         current.user.id,
         form_endpoint("relationship", family_id),
         resource=MemberRelationship,
+        subject={
+            MemberRelationship.from_member_id: req.from_member_id,
+            MemberRelationship.to_member_id: req.to_member_id,
+        },
     )
     if isinstance(reservation, Replayed):
         replayed = await session.get(MemberRelationship, reservation.resource_id)

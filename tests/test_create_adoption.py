@@ -13,6 +13,7 @@ from app import db
 from app.models import Base
 from app.models.idempotency import IdempotencyKey
 from tests.test_idempotency import _auth, _ctx, _idem
+from tests.test_idempotency_subject import NOT_COMPARED
 
 
 @pytest_asyncio.fixture(autouse=True)
@@ -404,7 +405,10 @@ async def test_replay_checks_persisted_subject_not_only_incoming_subject(client,
         row.erasure_requested_at = datetime.datetime(2026, 10, 16, tzinfo=datetime.UTC)
         await session.commit()
     replay = await client.post(url, json=case.payload(member), headers=headers)
-    assert replay.status_code == 404, replay.text
+    # A kind that does not compare the person still never answers for one under erasure.
+    expected = 404 if case.kind in NOT_COMPARED else 409
+    assert replay.status_code == expected, replay.text
+    assert first.json()["id"] not in replay.text
 
 
 @pytest.mark.asyncio

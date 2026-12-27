@@ -958,7 +958,11 @@ async def create_report_schedule(
         session, PolicyActor(user_id), family_id, "reports", PolicyAction("mint", "report")
     )
     reservation = await reserve(
-        session, request, user_id, form_endpoint("report_schedule", family_id)
+        session,
+        request,
+        user_id,
+        form_endpoint("report_schedule", family_id),
+        subject={ReportSchedule.template_id: req.template_id},
     )
     if isinstance(reservation, Replayed):
         schedule = await _locked_schedule(session, family_id, reservation.resource_id)

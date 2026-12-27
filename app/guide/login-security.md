@@ -197,7 +197,8 @@
   retention, since every quick-log writes a receipt (the key rides the online call too); the phones
   stop resending a week earlier (`QUEUE_RETRY_MAX_AGE_MS`) and hold the entry for review;
   the 7-day prune cron is only for what is left over; replay answers
-  `{id, idempotent_replay}`). The vault is wiped on logout/duress/env-switch and
+  `{id, idempotent_replay}` BEFORE the person or item is checked, so an entry that landed leaves
+  the queue even when its person was deleted since). The vault is wiped on logout/duress/env-switch and
   holds no tokens/DEKs. If you add a quick-log write path, stamp capture-time timestamps
   into the body and route it through the repository wrappers so it queues offline; if you
   add a vaulted dataset, add it to `VaultSync` on BOTH mobile clients. The food diary's copy
@@ -216,6 +217,10 @@
   A create passes `resource=<model>`, so a key whose row was deleted since creates again
   instead of answering 404; the kinds that must keep replaying, each with its reason, are in
   `tests/test_idempotency_deleted_resource.py`.
+- **A replay answers only for its own person.** Both `reserve` and `reserve_idempotent` take
+  `subject={Model.member_id: req.member_id}` and answer 409 when the stored row names another
+  person or item; a kind that skips it says why in `tests/test_idempotency_subject.py`. An
+  invitation replay also compares email and role, an upload replay its files' names and sizes.
   `/api/v1` `POST /events` rides the same path (kind `event`). Details:
   ADR-0031.
 - **Session refresh** (`POST /auth/refresh`) checks revocation (account, device, session)

@@ -174,6 +174,18 @@ def prepared_upload_files(
     ]
 
 
+# The most files one upload can hold, whatever ``max_zip_files`` says (parser_client).
+MAX_UPLOAD_FILES = 200
+
+
+def upload_file_id(first_id: uuid.UUID, index: int) -> uuid.UUID:
+    """The id of an upload's file number ``index``, worked out from its first file's random id.
+
+    A retried upload's receipt holds only that first id, so this is how the retry finds exactly
+    the files its first attempt stored. An id opens nothing: every read checks the family."""
+    return uuid.uuid5(first_id, str(index)) if index else first_id
+
+
 async def store_documents(
     session: AsyncSession,
     *,
@@ -218,8 +230,9 @@ async def store_documents(
         from app.security.envelope import encrypt_with_file_dek, generate_dek
         from app.security.tno_metadata import REDACTED_FILENAME
 
-        for f in files:
-            doc_id = uuid.uuid4()
+        first_id = uuid.uuid4()
+        for index, f in enumerate(files):
+            doc_id = upload_file_id(first_id, index)
             document = Document(
                 id=doc_id,
                 family_id=family_id,

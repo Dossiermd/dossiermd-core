@@ -690,8 +690,9 @@ async def test_log_files_a_dose_under_the_same_day_as_the_app(client, monkeypatc
             v1_log = await client.post(f"/api/v1/supplements/{sid}/log", json=body, headers=pat)
             assert (app_log.status_code, v1_log.status_code) == (201, 201), v1_log.text
             assert app_log.json()["taken_on"] == v1_log.json()["taken_on"] == day, (tz, taken_at)
-        # Year 1 (some clients send it for "unset") and 9999 are refused, not a 500.
-        for taken_at in ("0001-01-01T00:00:00Z", "9999-12-31T23:59:59Z"):
+        # Year 1 (some clients send it for "unset") and 9999 are refused, not a 500; so is a
+        # time without a zone, which no client can place on a day.
+        for taken_at in ("0001-01-01T00:00:00Z", "9999-12-31T23:59:59Z", "2026-09-21T08:00:00"):
             v1_log = await client.post(
                 f"/api/v1/supplements/{sid}/log", json={"taken_at": taken_at}, headers=pat
             )
@@ -1176,6 +1177,36 @@ async def test_idempotency_key_prevents_double_insert(client, fake_redis):
         "/api/v1/measurements", params={"metric_type": "weight"}, headers=_auth(pat)
     )
     assert sum(1 for m in listed.json() if m["value"] == 80.0) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cached", [True, False])
+async def test_a_key_reused_for_another_person_is_refused(client, fake_redis, cached):
+    """Answering 201 would tell a script that the second person's reading was saved. Redis and,
+    once it has forgotten the key, the database answer the same."""
+    session_token, unit_id, member_id = await _ctx(client, f"idem-person-{cached}@example.com")
+    other = await client.post(
+        f"/families/{unit_id}/members",
+        json={"display_name": "Robin"},
+        headers=_auth(session_token),
+    )
+    assert other.status_code == 201, other.text
+    pat = await _mint(client, session_token, ["write"])
+    headers = {**_auth(pat), "Idempotency-Key": str(uuid.uuid4())}
+    body = {"member_id": member_id, "metric_type": "weight", "value": 80.0, "unit": "kg"}
+    first = await client.post("/api/v1/measurements", json=body, headers=headers)
+    assert first.status_code == 201, first.text
+    if not cached:
+        for key in [k for k in fake_redis._store if k.startswith("idem:")]:
+            del fake_redis._store[key]
+
+    refused = await client.post(
+        "/api/v1/measurements", json={**body, "member_id": other.json()["id"]}, headers=headers
+    )
+    assert refused.status_code == 409, refused.text
+    assert first.json()["id"] not in refused.text
+    replay = await client.post("/api/v1/measurements", json=body, headers=headers)
+    assert replay.json() == {"id": first.json()["id"], "idempotent_replay": True}
 
 
 @pytest.mark.asyncio

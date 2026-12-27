@@ -498,9 +498,8 @@ async def test_same_key_replay_precedes_new_duplicate_scan(creation_case, monkey
 @pytest.mark.parametrize("ended_course", [False, True])
 async def test_restart_reviews_before_any_period_or_reminder_change(creation_case, ended_course):
     case = creation_case
-    target = await case.create(
-        name="Target", is_course=ended_course, ended_on="2026-09-06" if ended_course else None
-    )
+    course = {"is_course": True, "started_on": "2026-09-01", "ended_on": "2026-09-06"}
+    target = await case.create(name="Target", **(course if ended_course else {}))
     edit = {"name": "Ramipril"}
     if not ended_course:
         edit["active"] = False
@@ -537,7 +536,7 @@ async def test_candidate_scope_and_course_end(creation_case):
             f"{case.url}/{stopped['id']}", json={"active": False}, headers=case.auth()
         )
     ).status_code == 200
-    await case.create(is_course=True, ended_on="2026-09-06")
+    await case.create(is_course=True, started_on="2026-09-01", ended_on="2026-09-06")
     await case.create(kind="supplement", supplement_class="other")
     other_person = await case.client.post(
         f"/families/{case.family_id}/members",
@@ -561,7 +560,7 @@ async def test_candidate_scope_and_course_end(creation_case):
             headers=case.auth(),
         )
     ).status_code == 201
-    included = await case.create(is_course=True, ended_on="2026-09-07", started_on="2026-09-09")
+    included = await case.create(is_course=True, started_on="2026-09-07", ended_on="2026-09-07")
     response = await case.client.post(case.url, json=case.body(dose=10), headers=case.auth())
     assert response.status_code == 409
     assert [r["id"] for r in response.json()["detail"]["candidates"]] == [included["id"]]

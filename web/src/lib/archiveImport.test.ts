@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { importLeftOut } from "./archiveImport";
+import { importLeftOut, importSummary } from "./archiveImport";
 
 // TWIN vectors: Android TwinLogicTest.kt ↔ iOS TwinLogicTests.swift.
 describe("importLeftOut", () => {
@@ -41,5 +41,29 @@ describe("importLeftOut", () => {
 
   it("says nothing when the server didn't count them", () => {
     expect(importLeftOut({ members: 3 })).toBeNull();
+  });
+});
+
+// TWIN vectors: Android TwinLogicTest.kt ↔ iOS TwinLogicTests.swift.
+describe("importSummary", () => {
+  it("counts what was added and says what was left out", () => {
+    expect(importSummary({ members: 1, records: 2 })).toBe("Imported 3 items");
+    expect(importSummary({ members: 1, duplicate_reminders_off: 1 })).toBe(
+      "Imported 1 item. Reminders are off for 1 copied medication or supplement, because this family already gets the same ones.",
+    );
+  });
+
+  it("never counts what was left out as an item", () => {
+    const counts = {
+      life_dates_skipped: 1,
+      relationships_skipped: 1,
+      schedule_zones_dropped: 1,
+      schedules_unreadable: 1,
+      duplicate_reminders_off: 1,
+      record_document_links_dropped: 1,
+      meal_photos_dropped_malware: 1,
+      record_explanations_skipped_no_file: 1,
+    };
+    expect(importSummary(counts)).toMatch(/^Imported 0 items\. Left out 1 impossible date and /);
   });
 });

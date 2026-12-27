@@ -144,7 +144,7 @@ describe("MetricAnalyticsPanel blood pressure", () => {
     // A verdict can still come from the child's own range.
     panel({ ...adult, bp_below_stage1: null, verdicts: [{ ...stage, code: "high_range" }] } as SeriesSummary,
       { metric: "blood_pressure", unit: "mmHg" });
-    expect(screen.getByText("132/78")).toBeTruthy();
+    expect(screen.getByText("132/78 mmHg")).toBeTruthy();
     expect(screen.queryByText("Category")).toBeNull();
     expect(screen.queryByText("Below 130/80")).toBeNull();
   });

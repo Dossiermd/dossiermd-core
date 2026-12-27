@@ -1023,7 +1023,7 @@ export function RecoveryPhraseCard() {
       </CardNote>
       {waitingElsewhere.map((id) => (
         <p key={id} role="status" className="text-sm font-medium">
-          A new recovery phrase for {units.find((u) => u.id === id)?.name ?? "another unit"} is
+          A new recovery phrase for {units.find((u) => u.id === id)?.name ?? "another family"} is
           ready — switch back to it to write it down.
         </p>
       ))}

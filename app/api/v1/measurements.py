@@ -104,7 +104,15 @@ async def _prepare_writer(request: Request, caller: ApiCaller, session: AsyncSes
     return refreshed
 
 
-async def _idempotent(redis, key_id: uuid.UUID, endpoint: str, idem_key: str | None, compute):
+async def _idempotent(
+    redis,
+    key_id: uuid.UUID,
+    endpoint: str,
+    idem_key: str | None,
+    compute,
+    *,
+    member_id: uuid.UUID | None = None,
+):
     """Dedup a retried write for 24h under (token, endpoint, Idempotency-Key), so a
     flaky device re-sync doesn't double-insert.
 
@@ -114,14 +122,22 @@ async def _idempotent(redis, key_id: uuid.UUID, endpoint: str, idem_key: str | N
     ``app/services/idempotency.py`` caches ids-only for the same reason). A replay therefore
     answers with a minimal ``{id | ids, idempotent_replay: true}`` marker, matching the DB
     layer's shape. ``endpoint`` namespaces the key so the single and batch writes can't
-    collide. No-op passthrough without a key or without Redis."""
+    collide. No-op passthrough without a key or without Redis.
+
+    ``member_id`` is the person a single write names. It is kept beside the id, and a key reused
+    for another person is a 409, as the DB layer answers."""
     if not idem_key or redis is None:
         return await compute()
     cache_key = f"idem:{key_id}:{endpoint}:{idem_key}"
     cached = await redis.get(cache_key)
     if cached is not None:
+        marker = json.loads(cached)
+        if marker.pop("member_id", None) != (str(member_id) if member_id else None):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, "Idempotency-Key reused for another person"
+            )
         # 201 to match both the endpoint's declared create status and the DB layer's replay.
-        return JSONResponse({**json.loads(cached), "idempotent_replay": True}, status_code=201)
+        return JSONResponse({**marker, "idempotent_replay": True}, status_code=201)
     # Take a short-lived in-flight lock so a genuinely concurrent retry with the SAME key
     # (a fast network re-send, not the serial offline queue) can't ALSO compute and
     # double-insert — the loser is told to retry, by which point the winner has cached the
@@ -146,6 +162,8 @@ async def _idempotent(redis, key_id: uuid.UUID, endpoint: str, idem_key: str | N
                 else {"id": str(result.id)}
             )
         )
+        if member_id:
+            marker["member_id"] = str(member_id)
         # The write is committed: a Redis that stops answering now must not turn it into an
         # error, which the client would retry and store twice.
         try:
@@ -271,6 +289,8 @@ async def create_measurement(
             session=session,
             redis=redis,
         )
+        if isinstance(result, JSONResponse):
+            return result  # the DB layer's replay of a key Redis no longer holds
         if isinstance(result, MeasurementCreateReplayOut):
             # Already stored: the same minimal body as an Idempotency-Key replay.
             return JSONResponse(result.model_dump(mode="json"), status_code=201)
@@ -285,6 +305,7 @@ async def create_measurement(
         # `request` rides through so the internal endpoint's DB idempotency layer
         # (durable, 7 days) backs this Redis cache (fast, 24h, flushable).
         write,
+        member_id=req.member_id,
     )
 
 

@@ -17,8 +17,8 @@ describe("onboardingStatus", () => {
     expect(onboardingStatus({ onboarding: { welcome: "in_progress" } }, "welcome")).toBeUndefined();
   });
 
-  it("exposes the eleven canonical onboarding keys", () => {
-    expect(ONBOARDING_KEYS).toHaveLength(11);
+  it("exposes the twelve canonical onboarding keys", () => {
+    expect(ONBOARDING_KEYS).toHaveLength(12);
     expect(ONBOARDING_KEYS).toEqual([
       "welcome",
       "nutrition",
@@ -31,6 +31,7 @@ describe("onboardingStatus", () => {
       "hubs",
       "mfa_prompt",
       "first_steps",
+      "health_prompt",
     ]);
   });
 });

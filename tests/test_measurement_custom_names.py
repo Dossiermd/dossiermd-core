@@ -325,6 +325,9 @@ async def test_history_packed_into_chunks_is_matched_too(client):
     found = await client.get(f"/families/{unit_id}/search?q=keton", headers=_auth(token))
     assert [h["title"] for h in found.json()["hits"]] == ["Ketones"]
 
+    found = await client.get(f"/families/{unit_id}/search?q=keton", headers=_auth(token))
+    assert [h["title"] for h in found.json()["hits"]] == ["Ketones"]
+
     reading = await _log_other(client, token, unit_id, self_id, "ketones")
     assert reading["custom_metric"] == "Ketones"
 
