@@ -57,7 +57,6 @@ describe("what is due, and when", () => {
 
   it("refuses a dose dated in the future and sends nothing", async () => {
     gate.writable = true;
-    gate.role = "owner";
     vi.mocked(api.createImmunization).mockReset().mockResolvedValue({ id: "i1" } as Awaited<ReturnType<typeof api.createImmunization>>);
     await open(person);
     const date = document.querySelector<HTMLInputElement>("#im-date")!;

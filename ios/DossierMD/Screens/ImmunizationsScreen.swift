@@ -181,7 +181,7 @@ let VACCINES: [Vaccine] = [
         maxMonths: yrs(27), // routine catch-up through 26
         doses: [
             VaccineDose(1, yrs(11), "11–12 years"),
-            VaccineDose(2, yrs(11) + 6, "+6–12 months, or 1–2 from age 15", after: DoseWait(months: 6), late: LateWait(after: DoseWait(weeks: 4), previousFromMonths: yrs(15))),
+            VaccineDose(2, yrs(11) + 6, "+6–12 months, or 1–2 and a third dose from age 15", after: DoseWait(months: 6), late: LateWait(after: DoseWait(weeks: 4), previousFromMonths: yrs(15))),
         ]
     ),
     Vaccine(

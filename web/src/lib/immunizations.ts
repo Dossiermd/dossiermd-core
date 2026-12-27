@@ -193,7 +193,7 @@ export const VACCINES: Vaccine[] = [
     maxMonths: Y(27), // routine catch-up through 26
     doses: [
       { dose: 1, months: Y(11), label: "11–12 years" },
-      { dose: 2, months: Y(11) + 6, label: "+6–12 months, or 1–2 from age 15", after: { months: 6 }, late: { after: { weeks: 4 }, previousFromMonths: Y(15) } },
+      { dose: 2, months: Y(11) + 6, label: "+6–12 months, or 1–2 and a third dose from age 15", after: { months: 6 }, late: { after: { weeks: 4 }, previousFromMonths: Y(15) } },
     ],
   },
   {
