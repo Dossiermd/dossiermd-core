@@ -46,7 +46,7 @@ import XCTest
         collect(root); return values
     }
     private func awaitLabel(_ text: String, in view: UIView, present: Bool = true) async {
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(30)
         while labels(in: view).contains(where: { $0.contains(text) }) != present && Date() < deadline {
             view.layoutIfNeeded(); await Task.yield()
         }

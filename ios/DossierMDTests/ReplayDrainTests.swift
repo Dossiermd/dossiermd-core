@@ -107,7 +107,7 @@ final class ReplayDrainTests: XCTestCase {
                 if drains == 1 { await gate.wait() }
             }
             OfflineReplay.schedule()
-            await fulfillment(of: [gate.entered], timeout: 5)
+            await fulfillment(of: [gate.entered], timeout: 30)
             for _ in 0..<3 { OfflineReplay.schedule(userRetry: userRetry) }
             // Each schedule hops to the main actor first: let all three get there.
             for _ in 0..<20 { await Task.yield() }
@@ -157,7 +157,7 @@ final class ReplayDrainTests: XCTestCase {
             try await queue.enqueue(row("refused-entry"))
             ReminderLifecycleURLProtocol.reply("/measurements", status: 404, body: #"{"detail":"not found"}"#)
             let drain = Task { await ReplayWorker.drain(f.repo) }
-            await fulfillment(of: [f.parked], timeout: 5)
+            await fulfillment(of: [f.parked], timeout: 30)
             let retirement = f.begin(exit)
             XCTAssertFalse(retirement.isFinished)
             f.release()
@@ -195,7 +195,7 @@ final class ReplayDrainTests: XCTestCase {
         ReminderLifecycleURLProtocol.reply("/measurements", status: 404, body: #"{"detail":"not found"}"#)
         ReminderLifecycleURLProtocol.park("/measurements", receipt)
         let drain = Task { await ReplayWorker.drain(f.repo) }
-        await fulfillment(of: [receipt.entered], timeout: 5)
+        await fulfillment(of: [receipt.entered], timeout: 30)
         await f.begin(.familySwitch).finish() // Queue/session stay current; notification ownership does not.
         receipt.release(())
         await drain.value

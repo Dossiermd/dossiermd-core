@@ -67,6 +67,6 @@ final class WidgetPolicyRetirementTests: XCTestCase {
             retired.fulfill()
         }
         MeasurementSummaryVault.invalidate(vault, "user-1", "fam-1")
-        wait(for: [retired], timeout: 2)
+        wait(for: [retired], timeout: 30)
     }
 }

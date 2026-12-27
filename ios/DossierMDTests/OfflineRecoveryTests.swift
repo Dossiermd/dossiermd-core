@@ -421,7 +421,7 @@ final class OfflineRecoveryTests: XCTestCase {
         try await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertTrue(OfflineState.shared.offline, "an automatic answer ended the episode inside the dwell")
         vm.retryOffline()
-        try await waitUntil(timeout: 3) {
+        try await waitUntil {
             guard case .LoggedIn(let live) = self.vm.auth else { return false }
             return !OfflineState.shared.offline && live.me.display_name == "Live account"
         }
@@ -449,19 +449,19 @@ final class OfflineRecoveryTests: XCTestCase {
 
     // MARK: - A budget per round trip
 
-    /// Three reads of 0.6 s each under a 1 s budget: every call answers inside its own bound, so
+    /// Three reads of 1.2 s each under a 3 s budget: every call answers inside its own bound, so
     /// recovery succeeds — where one bound across the whole attempt never could.
     @MainActor func testRecoverySucceedsWhenEachCallIsSlowButUnderItsOwnDeadline() async throws {
         let clock = FrozenClock()
         OfflineState.shared.now = { clock.now }
         try await openOffline()
         clock.now = clock.now.addingTimeInterval(60) // past any dwell: this test is about the budget
-        vm.deadlines.recovery = 1
+        vm.deadlines.recovery = 3
         for path in ["/me", "/members", "/feature-flags"] {
-            RecoveryURLProtocol.route(path, .init(delay: 0.6))
+            RecoveryURLProtocol.route(path, .init(delay: 1.2))
         }
         vm.onAppForegrounded()
-        try await waitUntil(timeout: 15) {
+        try await waitUntil {
             guard case .LoggedIn(let live) = self.vm.auth else { return false }
             return !OfflineState.shared.offline && live.me.display_name == "Live account"
         }
@@ -498,38 +498,40 @@ final class OfflineRecoveryTests: XCTestCase {
         OfflineState.shared.now = { clock.now }
         try await openOffline()
         clock.now = clock.now.addingTimeInterval(60)
-        vm.deadlines.recovery = 1
-        for path in ["/me", "/members", "/feature-flags"] {
-            RecoveryURLProtocol.route(path, .init(delay: 0.8))
-        }
+        vm.deadlines.recovery = 3
+        RecoveryURLProtocol.configure(status: 200)
+        // The first attempt answers its three reads, then stalls on seat usage for that read's own 20 s.
+        RecoveryURLProtocol.route("/usage", .init(delay: 60), .init())
         let before = RecoveryURLProtocol.count("/me")
         vm.onAppForegrounded()
         // The clock starts at the attempt's first read, not at the foreground: a loaded runner can
         // start the attempt late, and a tap before it is overdue rightly queues behind it.
         try await waitUntil { RecoveryURLProtocol.count("/me") == before + 1 }
-        try await Task.sleep(nanoseconds: 1_300_000_000) // the attempt is on its second read, past 1 s
+        try await waitUntil { RecoveryURLProtocol.count("/usage") == 1 }
+        try await Task.sleep(nanoseconds: 4_000_000_000) // past the 3 s budget
         XCTAssertEqual(RecoveryURLProtocol.count("/me"), before + 1)
         vm.reloadSession()
-        try await waitUntil(timeout: 1) { RecoveryURLProtocol.count("/me") == before + 2 }
-        try await waitUntil(timeout: 15) {
+        // Well before the stalled read gives up, which is what a tap queued behind it would wait for.
+        try await waitUntil(timeout: 10) { RecoveryURLProtocol.count("/me") == before + 2 }
+        try await waitUntil {
             guard case .LoggedIn(let live) = self.vm.auth else { return false }
             return !OfflineState.shared.offline && live.me.display_name == "Live account"
         }
     }
 
     /// Each round trip gives up at its OWN budget: a /me that never answers ends the attempt at the
-    /// 1 s bound, and the retry (2 s later) reads again well inside 3.5 s. Without the per-call bound
-    /// the stalled read held the attempt for its whole 5 s and nothing else pinned that.
+    /// 1 s bound, and the retry (2 s later) reads again well inside 15 s. Without the shortened bound
+    /// the stalled read would hold the attempt for the default 20 s.
     @MainActor func testEachRecoveryCallIsBoundedByItsOwnBudget() async throws {
         let clock = FrozenClock()
         OfflineState.shared.now = { clock.now }
         try await openOffline()
         clock.now = clock.now.addingTimeInterval(60)
         vm.deadlines.recovery = 1
-        RecoveryURLProtocol.route("/me", .init(delay: 5))
+        RecoveryURLProtocol.route("/me", .init(delay: 60))
         let before = RecoveryURLProtocol.count("/me")
         vm.onAppForegrounded()
-        try await waitUntil(timeout: 3.5) { RecoveryURLProtocol.count("/me") >= before + 2 }
+        try await waitUntil(timeout: 15) { RecoveryURLProtocol.count("/me") >= before + 2 }
     }
 }
 

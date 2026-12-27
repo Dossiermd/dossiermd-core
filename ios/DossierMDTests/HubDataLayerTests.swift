@@ -298,7 +298,7 @@ final class HubDataLayerTests: XCTestCase {
             return self.ok(self.dataJson("staleYear"))
         }
         let late = Task { try await api.hubData("f1", "m1", year) }
-        await fulfillment(of: [entered], timeout: 2)
+        await fulfillment(of: [entered], timeout: 30)
         HubURLProtocol.delay = 0
         HubURLProtocol.respond = { _ in (403, Data(#"{"detail":"denied"}"#.utf8)) }
         do { _ = try await api.hubData("f1", "m1", byHubId); XCTFail("Denial must surface") }

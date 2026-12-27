@@ -20,7 +20,9 @@ you fix it: a listed test that passes fails the lane. So does a test that never 
 queued classes after a crash or a timeout, so the lane runs those once more and names any that still
 have no result. One or two tests stopped only by the time limit also get a second run, because the
 simulator can stall; the summary names one that then passes, and a test named there twice is treated
-as a possible app hang. The UI tests are compiled, not run.
+as a possible app hang. The simulator can also stand still for seconds, so give a wait for something
+that must happen 30 seconds (it returns as soon as it holds), and prove a deadline with work that
+stalls far longer than the limit you check. The UI tests are compiled, not run.
 
 **Screens for optional server services.** The store app serves every server, so this code also
 holds plan status, referral, promotion, support and feedback screens. Each stays behind its gate:

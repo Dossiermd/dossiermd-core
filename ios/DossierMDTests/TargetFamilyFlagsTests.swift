@@ -48,7 +48,7 @@ final class TargetFamilyFlagsTests: XCTestCase {
                                   .init(body: #"{"public_api":false}"#))
         let old = Task { try await fixture.repository.loadSession(
             refreshVault: false, applyPreferences: false, preferredFamilyId: "family-1") }
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(30)
         while !gate.isPending && Date() < deadline { await Task.yield() }
         XCTAssertTrue(gate.isPending)
         let current = try await fixture.repository.loadSession(
