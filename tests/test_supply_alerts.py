@@ -576,10 +576,9 @@ async def test_a_private_item_a_viewer_and_the_demo_raise_nothing(client, monkey
 async def test_a_failed_check_never_fails_the_read(client, monkeypatch, caplog):
     token, unit_id, _, sid = await _tracked(client, "read-fails@example.com")
     await _set_stock(client, token, unit_id, sid, 0)
-    calls = []
+    real = supply_service.find_supply_alerts
 
     async def fail(session, family_id, now, principal):
-        calls.append(family_id)
         raise RuntimeError("PHI SQL parameters secret")
 
     monkeypatch.setattr(supply_service, "find_supply_alerts", fail)
@@ -588,8 +587,9 @@ async def test_a_failed_check_never_fails_the_read(client, monkeypatch, caplog):
     assert row["supply"]["status"] == "out"
     assert unit_id in caplog.text and "RuntimeError" in caplog.text
     assert "PHI SQL parameters secret" not in caplog.text
+    monkeypatch.setattr(supply_service, "find_supply_alerts", real)
     await _read(client, token, unit_id)
-    assert len(calls) == 1  # left alone for a while, not repeated by every read
+    assert await _kinds(unit_id) == [(sid, "supply_out")]
 
 
 async def test_an_item_only_the_readers_day_calls_low_is_checked_once_in_a_while(

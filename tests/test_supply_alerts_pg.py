@@ -13,7 +13,7 @@ import uuid
 import pytest
 
 from app import db
-from app.security.locks import acquire_family_crypto_read_lock
+from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_read_lock
 from app.services import supply
 from tests.test_supply_alerts import _kinds, _read, _set_stock
 from tests.test_supply_api import _tracked
@@ -45,12 +45,40 @@ async def test_two_reads_at_once_raise_one_alert(pg_client, monkeypatch):
         first = asyncio.create_task(_read(pg_client, token, unit_id))
         try:
             await asyncio.wait_for(checking.wait(), 20)
-            # A second server process remembers nothing of the first one's check.
-            supply._recheck_at.clear()
             [row] = await asyncio.wait_for(_read(pg_client, token, unit_id), 20)
             assert row["supply"]["status"] == "out"
             assert (checks, await _kinds(unit_id)) == (1, [])
         finally:
             finish.set()
             await first
+    assert await _kinds(unit_id) == [(sid, "supply_out")]
+
+    # The read that gave way does not hold back the alert of the next episode.
+    monkeypatch.setattr(supply, "find_supply_alerts", real)
+    await _set_stock(pg_client, token, unit_id, sid, 0)
+    assert await _kinds(unit_id) == []
+    await _read(pg_client, token, unit_id)
+    assert await _kinds(unit_id) == [(sid, "supply_out")]
+
+
+@pytest.mark.pg_race
+async def test_the_list_does_not_wait_out_a_writer_that_comes_after_it(pg_client, monkeypatch):
+    """The list lets go of the family's lock before the check, so a queued write can get in between."""
+    token, unit_id, _, sid = await _tracked(
+        pg_client, f"supply-busy-{uuid.uuid4().hex[:12]}@example.com"
+    )
+    await _set_stock(pg_client, token, unit_id, sid, 0)
+    real = supply.find_supply_alerts
+    async with db.SessionLocal() as writer:
+
+        async def after_the_writer(session, family_id, now, principal):
+            await acquire_family_crypto_lock(writer, family_id, blocking=True)
+            return await real(session, family_id, now, principal)
+
+        monkeypatch.setattr(supply, "find_supply_alerts", after_the_writer)
+        [row] = await asyncio.wait_for(_read(pg_client, token, unit_id), 5)
+        assert row["supply"]["status"] == "out"
+        assert await _kinds(unit_id) == []
+    monkeypatch.setattr(supply, "find_supply_alerts", real)
+    await _read(pg_client, token, unit_id)
     assert await _kinds(unit_id) == [(sid, "supply_out")]

@@ -1175,6 +1175,9 @@ async def _alerted(
 # again. Per process: item and status to the next check.
 _ALERT_RECHECK = datetime.timedelta(minutes=15)
 _recheck_at: dict[tuple[uuid.UUID, str], datetime.datetime] = {}
+# The list is already read when the check runs, so it gives way to a writer of the family rather
+# than hold the answer back. A later read checks again.
+_ALERT_LOCK_WAIT_MS = 500
 
 
 async def items_to_alert(
@@ -1212,23 +1215,28 @@ async def raise_supply_alerts(
     while a member reads the regimen, with the keys that request carries. The list is only the
     hint: it was read in the reader's time zone and in a transaction that has ended.
 
-    Call it in a fresh transaction. One request per family checks at a time, and another that
-    comes meanwhile leaves it to that one. That takes a lock of its own: the family's exclusive
-    lock would wait for, or give way to, every other read of the family."""
+    Call it in a fresh transaction; it raises when the family stays busy. One request per family
+    checks at a time, and another that comes meanwhile leaves it to that one. That takes a lock of
+    its own: the family's exclusive lock would wait for, or give way to, every other read of the
+    family."""
+    if session.get_bind().dialect.name == "postgresql":
+        await session.execute(text(f"SET LOCAL lock_timeout = {_ALERT_LOCK_WAIT_MS}"))
+        if not await session.scalar(
+            text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"dm_supply_alerts:{family_id}"},
+        ):
+            return []
+    created = await find_supply_alerts(session, family_id, now, principal)
+    await session.flush()
+    # Only an item the check found nothing wrong with waits. One that has its alert must not: a
+    # small refill deletes the alert, and the next read raises a new one.
+    alerted = await _alerted(session, family_id, due)
+    await session.commit()
     for key in [key for key, at in _recheck_at.items() if at <= now]:
         del _recheck_at[key]
-    # Set before the work, so a check that fails is not repeated by every read either.
-    _recheck_at.update({item: now + _ALERT_RECHECK for item in due.items()})
-    if session.get_bind().dialect.name == "postgresql" and not await session.scalar(
-        text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"),
-        {"key": f"dm_supply_alerts:{family_id}"},
-    ):
-        return []
-    created = await find_supply_alerts(session, family_id, now, principal)
-    await session.commit()
-    for alert in created:  # a refill starts a new episode, which may alert at once
-        for status in ("low", "out"):
-            _recheck_at.pop((cast(uuid.UUID, alert.source_record_id), status), None)
+    _recheck_at.update(
+        {item: now + _ALERT_RECHECK for item in due.items() if item[0] not in alerted}
+    )
     return created
 
 
