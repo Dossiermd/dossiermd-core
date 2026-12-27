@@ -306,13 +306,15 @@ type CopiedInstants = set[tuple[uuid.UUID, MetricType, int]]
 async def copied_instants(
     session: AsyncSession, primary_ids: Iterable[uuid.UUID]
 ) -> CopiedInstants:
-    """The family, metric and instant (UTC microseconds) of each copy of these primaries. An
-    overwrite takes them BEFORE it deletes the primaries (the copies go with them), so that
-    ``mirror_measurements_bulk`` gives every unit that had a copy the new one."""
+    """The family each copy of these primaries is in, with its primary's metric and instant (UTC
+    microseconds): the copy itself may have been moved there. An overwrite takes them BEFORE it
+    deletes the primaries (the copies go with them), so that ``mirror_measurements_bulk`` gives
+    every unit that had a copy the new one."""
+    primary = aliased(Measurement)
     rows = await session.execute(
-        select(Measurement.family_id, Measurement.metric_type, Measurement.measured_at).where(
-            Measurement.origin_id.in_(primary_ids)
-        )
+        select(Measurement.family_id, primary.metric_type, primary.measured_at)
+        .join(primary, Measurement.origin_id == primary.id)
+        .where(primary.id.in_(primary_ids))
     )
     return {(family_id, metric, _utc_us(at)) for family_id, metric, at in rows}
 
