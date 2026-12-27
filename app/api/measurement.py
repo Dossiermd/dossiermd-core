@@ -550,13 +550,19 @@ async def log_measurement(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> MeasurementOut | MeasurementCreateReplayOut:
-    from app.security.grant_context import accept_background_write
+    from app.security.grant_context import (
+        accept_background_write,
+        keyless_write_permitted,
+        vault_locked_exception,
+    )
 
     # A keyless write is taken only from a request that says so (the background-write marker).
     accept_background_write(family_id)
     # Keyless writes may only ADD: without this family's keys an overwrite degrades to
     # add-only with a Tier-0 dedup below and never deletes a stored reading.
     keyless = await lacks_keys_to_replace(session, family_id)
+    if req.overwrite and keyless and not keyless_write_permitted():
+        raise vault_locked_exception(family_id=family_id)
     await get_member(session, family_id, req.member_id)
     # Offline-replay dedup: a replayed Idempotency-Key
     # answers with the original create's id instead of double-logging. Reserved BEFORE the
@@ -726,7 +732,11 @@ async def batch_log_measurements(
     wins. Member ids are validated against this unit. The whole batch is stored
     through ONE boundary open + ONE flush + ONE aggregated audit row (see
     ``create_measurements_bulk``) — not per-row."""
-    from app.security.grant_context import accept_background_write
+    from app.security.grant_context import (
+        accept_background_write,
+        keyless_write_permitted,
+        vault_locked_exception,
+    )
 
     # A keyless write is taken only from a request that says so (the background-write marker).
     accept_background_write(family_id)
@@ -886,6 +896,10 @@ async def batch_log_measurements(
             draft_members.append(member)
             draft_overwrites.append(item.overwrite)
     if any(draft_overwrites) and await lacks_keys_to_replace(session, family_id):
+        # Without the marker the caller asked to replace, so it must learn that nothing was: a
+        # phone keeps the reading (a day's fuller total) for a sync that has the keys.
+        if not keyless_write_permitted():
+            raise vault_locked_exception(family_id=family_id)
         # Keyless writes may only ADD (phones send overwrite on every background sync as a
         # "do not duplicate" signal): an overwrite draft whose reading is already stored is
         # skipped, never replaced — a changed value waits for a keyed sync — and the rest are

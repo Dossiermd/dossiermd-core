@@ -51,7 +51,7 @@ internal fun sleepTile(entries: List<SleepEntryOut>, today: LocalDate, memberId:
 
 /**
  * The steps tile's figures come only from complete summaries — today's figure from
- * the exact TODAY scope's `daily_totals.total` (a complete empty response proves zero), the usual
+ * the exact TODAY scope's `daily_totals.total` (a dash with none: a phone sends it from noon), the usual
  * figure from the current fourteen-account-day scope's `daily_totals.mean` per LOGGED day. The
  * readings only decide whether the tile shows and name exclusions; never a sampled mean.
  */
@@ -65,7 +65,7 @@ internal fun stepsTile(
     val originals=readings.filter { it.metric_type == "steps" && inLast14(localDayOf(it.measured_at,zone).toString(),today) }
     if (originals.isEmpty()) return null
     if (byDay.isEmpty() || (originals.any { localDayOf(it.measured_at,zone) == today } && byDay[today] == null)) return DayTile(DayTileKind.STEPS,"Steps","—","steps",measurementExclusionNote(originals) ?: "Steps unavailable",null,Tone.TEAL,null,"measurements/$memberId?metric=steps")
-    val todays = (todaySummary as? SummaryState.Ready)?.summary?.let { s -> s.daily_totals?.total ?: if (s.n == 0) 0.0 else null }
+    val todays = (todaySummary as? SummaryState.Ready)?.summary?.daily_totals?.total
     val usual = (windowSummary as? SummaryState.Ready)?.summary?.daily_totals?.mean
     val note = if (usual != null) "Usually ${fmtFigure(Math.round(usual).toDouble())} a day · per logged day" else SUMMARY_UNAVAILABLE
     return DayTile(DayTileKind.STEPS, "Steps", todays?.let(::fmtFigure) ?: "—", "steps", note,

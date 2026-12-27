@@ -110,8 +110,8 @@ class TodayDataTest {
         assertEquals(fmtFigure(15.0), tile.value)
         assertEquals("steps", tile.unit)
         assertEquals("Usually ${fmtFigure(16.0)} a day · per logged day", tile.note)
-        // A successful complete EMPTY today proves zero; an unavailable one shows no figure.
-        assertEquals("0", stepsTile(poison, LocalDate.of(2026, 9, 29), london, "mem-1", window, ready(null, 0))!!.value)
+        // No total for today yet is not zero steps: a phone sends today's from noon.
+        assertEquals("—", stepsTile(poison, LocalDate.of(2026, 9, 29), london, "mem-1", window, ready(null, 0))!!.value)
         val unavailable = stepsTile(poison, LocalDate.of(2026, 9, 29), london, "mem-1")!!
         assertEquals("—", unavailable.value)
         assertEquals(SUMMARY_UNAVAILABLE, unavailable.note)

@@ -106,12 +106,14 @@ struct HealthSyncResult {
     var heldForKeys: Int = 0
 }
 
-/// Whether the server can file `row` only with the family's keys. A custom series
+/// Whether the server can file `row` only with the family's keys. Two kinds of `overwrite` row need
+/// them. A day's step total grows until the day is over, and without keys the server keeps the
+/// figure it has and leaves the fuller one out. A custom series
 /// (`metric_type = "other"`) is stored under a keyed index of its name, so an `overwrite` of one
 /// sent keyless is refused with 428 `vault_locked`, and with it the WHOLE batch. Every other row
 /// goes up keyless. TWIN: Android `needsVaultKeysToReplace`.
 func needsVaultKeysToReplace(_ row: MeasurementCreate) -> Bool {
-    row.overwrite && row.metric_type == "other"
+    row.overwrite && ["other", "steps"].contains(row.metric_type)
 }
 
 /// Outcome of a cycle import from the health store: [found] days read, [imported] of them saved. A

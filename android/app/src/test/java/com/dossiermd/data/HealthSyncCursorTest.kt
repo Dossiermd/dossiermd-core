@@ -2,6 +2,8 @@ package com.dossiermd.data
 
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.HealthConnectFeatures
+import androidx.health.connect.client.aggregate.AggregationResult
+import androidx.health.connect.client.aggregate.AggregationResultGroupedByPeriod
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.BloodGlucoseRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
@@ -15,9 +17,11 @@ import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
 import androidx.health.connect.client.response.ReadRecordsResponse
+import androidx.health.connect.client.time.TimeRangeFilter
 import androidx.health.connect.client.units.Mass
 import androidx.health.connect.client.units.BloodGlucose
 import com.dossiermd.health.HealthConnectManager
+import com.dossiermd.health.dayTotalStamp
 import com.dossiermd.health.healthConnectAppLabel
 import com.dossiermd.health.healthConnectOriginLabel
 import com.dossiermd.ui.FakeApi
@@ -28,6 +32,9 @@ import java.lang.reflect.Proxy
 import java.net.SocketTimeoutException
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
@@ -637,6 +644,122 @@ class HealthSyncCursorTest {
         return workouts
     }
 
+    private var stepsPerHour: Long = 0
+
+    /** Like the platform: one bucket per 24 hours counted from where the filter STARTS (not from
+     *  midnight), the last one cut off at its end. A steady [stepsPerHour] makes a whole day 24 times it. */
+    private fun dailyBuckets(request: AggregateGroupByPeriodRequest): List<AggregationResultGroupedByPeriod> {
+        fun read(name: String) = request.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(request)
+        if (stepsPerHour == 0L || StepsRecord.COUNT_TOTAL !in (read("metrics") as Set<*>)) return emptyList()
+        val filter = read("timeRangeFilter") as TimeRangeFilter
+        val end = filter.localEndTime!!
+        return generateSequence(filter.localStartTime!!) { it.plusDays(1) }.takeWhile { it < end }.map { start ->
+            val stop = minOf(start.plusDays(1), end)
+            val result = AggregationResult::class.java.getConstructor(Map::class.java, Map::class.java, Set::class.java)
+                .newInstance(
+                    mapOf(StepsRecord.COUNT_TOTAL.metricKey to Duration.between(start, stop).toHours() * stepsPerHour),
+                    emptyMap<String, Double>(), emptySet<DataOrigin>(),
+                )
+            AggregationResultGroupedByPeriod::class.java.declaredConstructors.first { it.parameterCount == 4 }
+                .newInstance(result, start, stop, false) as AggregationResultGroupedByPeriod
+        }.toList()
+    }
+
+    private suspend fun stepTotals(sinceHour: Int, untilDay: Int, untilHour: Int): List<Pair<Instant, Double>> {
+        grantedPermissions = setOf(HealthPermission.getReadPermission(StepsRecord::class))
+        stepsPerHour = 100
+        val samples = mutableListOf<com.dossiermd.health.HcSample>()
+        repo.health.readSamples(localTime(1, sinceHour), localTime(untilDay, untilHour), grantedPermissions) { samples += it }
+        return samples.filter { it.metricType == "steps" }.map { it.measuredAt to it.value }
+    }
+
+    private fun localTime(day: Int, hour: Int): Instant =
+        LocalDateTime.of(2026, 6, day, hour, 0).atZone(ZoneId.systemDefault()).toInstant()
+
+    /** A sync's window opens at the time of day it runs. The oldest day is still sent whole, or the
+     *  last sync that reads a day leaves it with only its evening. */
+    @Test fun everyDayTotalCoversTheWholeDayWhateverTimeTheSyncRuns() = runBlocking {
+        assertEquals(
+            listOf(1, 2, 3).map { localTime(it, 12) to 2400.0 } + (localTime(4, 12) to 1500.0),
+            stepTotals(sinceHour = 15, untilDay = 4, untilHour = 15),
+        )
+    }
+
+    /** Today's total has one stamp, noon. Before noon it is not sent: stamped at the sync instead,
+     *  each morning sync left one more row for the day, and the day's total added them up. */
+    @Test fun todaysTotalWaitsForNoonAndKeepsOneStamp() = runBlocking {
+        assertEquals(listOf(1, 2, 3).map { localTime(it, 12) }, stepTotals(8, 4, 8).map { it.first })
+        assertEquals(localTime(4, 12) to 1300.0, stepTotals(13, 4, 13).last())
+        assertEquals(localTime(4, 12) to 2000.0, stepTotals(20, 4, 20).last())
+    }
+
+    @Test fun aDaysTotalIsStampedAtLocalNoonOnceNoonHasPassed() {
+        val kyiv = ZoneId.of("Europe/Kyiv")
+        val day = LocalDate.of(2026, 6, 4)
+        val noon = Instant.parse("2026-06-04T09:00:00Z")
+        assertNull(dayTotalStamp(day, kyiv, noon.minusSeconds(1)))
+        assertEquals(noon, dayTotalStamp(day, kyiv, noon))
+        // The day the clocks change (01:00 UTC) still counts to 12:00 on the wall.
+        assertEquals(Instant.parse("2026-03-29T09:00:00Z"), dayTotalStamp(LocalDate.of(2026, 3, 29), kyiv, noon))
+    }
+
+    /** Without the family's keys the server keeps the partial total it has. The fuller one waits on
+     *  the phone and holds the cursor until a sync that has them. */
+    @Test fun aFullerStepTotalWaitsForTheKeysAndThenReplaces() = runBlocking {
+        grantedPermissions = setOf(HealthPermission.getReadPermission(StepsRecord::class))
+        stepsPerHour = 100
+        val cursor = Instant.now().minus(Duration.ofDays(1)).toString()
+        repo.tokens.setLastSync(cursor)
+        keyedBatchFailure = httpError(428)
+        val locked = repo.syncHealth(session)
+        assertTrue(locked.heldForKeys >= 3)
+        assertTrue("a step total went up without keys", filedMeasurements.none { it.metric_type == "steps" })
+        assertEquals(cursor, repo.tokens.lastSync())
+
+        keyedBatchFailure = null
+        repo.syncHealth(session)
+        val steps = batches.zip(batchMarkers).filter { (batch, _) -> batch.measurements.any { it.metric_type == "steps" } }
+        assertTrue(steps.all { (batch, marker) -> marker.isEmpty() && batch.measurements.all { it.overwrite } })
+        assertTrue(filedMeasurements.count { it.metric_type == "steps" } >= 3)
+        assertTrue(repo.tokens.lastSync() != cursor)
+    }
+
+    // --- screen time ------------------------------------------------------------------------------
+
+    private val screenDays = listOf(LocalDate.of(2026, 6, 2) to 200, LocalDate.of(2026, 6, 3) to 180, LocalDate.of(2026, 6, 4) to 30)
+    private val screenBatches = mutableListOf<Pair<String?, List<Double>>>()
+
+    private suspend fun uploadScreenTime(keyed: Throwable?): ScreenTimeSyncResult {
+        val raw = repo.rawApi
+        repo.rebindApi(object : ApiService by raw {
+            override suspend fun batch(familyId: String, body: MeasurementBatch, backgroundWrite: String?): List<MeasurementOut> {
+                screenBatches += backgroundWrite to body.measurements.map { it.value }
+                if (backgroundWrite == null) keyed?.let { throw it }
+                return emptyList()
+            }
+        })
+        return repo.uploadScreenTime("fam-1", screenDays, "mem-1", ZoneId.of("Europe/Berlin"), LocalDate.of(2026, 6, 4))
+    }
+
+    @Test fun screenTimeGoesUpWithTheKeysSoAFullerDayReplaces() = runBlocking {
+        assertEquals(ScreenTimeSyncResult(3, null), uploadScreenTime(keyed = null))
+        assertEquals(listOf(null to listOf(200.0, 180.0, 30.0)), screenBatches.toList())
+    }
+
+    /** Without keys nothing sent can be corrected later, so today's unfinished figure stays behind. */
+    @Test fun screenTimeWithoutKeysSendsOnlyFinishedDays() = runBlocking {
+        assertEquals(ScreenTimeSyncResult(2, null), uploadScreenTime(keyed = httpError(428)))
+        assertEquals(
+            listOf(null to listOf(200.0, 180.0, 30.0), Network.BACKGROUND_WRITE_VALUE to listOf(200.0, 180.0)),
+            screenBatches.toList(),
+        )
+    }
+
+    @Test fun anyOtherScreenTimeFailureIsReported() = runBlocking {
+        assertEquals("Sync failed", uploadScreenTime(keyed = httpError(503)).error)
+        assertEquals(1, screenBatches.size)
+    }
+
     private fun useHealthConnect() {
         val handler = InvocationHandler { _, method, args ->
             when (method.name) {
@@ -690,7 +813,7 @@ class HealthSyncCursorTest {
                 "aggregateGroupByPeriod" -> {
                     dailyAggregates += args!![0] as AggregateGroupByPeriodRequest
                     dailyAggregateFailure?.let { throw it }
-                    emptyList<Any>()
+                    dailyBuckets(args[0] as AggregateGroupByPeriodRequest)
                 }
                 "aggregate" -> {
                     workoutAggregateReads++

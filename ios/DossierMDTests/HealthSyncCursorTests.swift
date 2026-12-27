@@ -271,6 +271,51 @@ final class HealthSyncCursorTests: XCTestCase {
         XCTAssertNotEqual(tokens.lastSync(), started)
     }
 
+    /// A step total grows until the day is over. Without keys the server keeps the partial one it has,
+    /// so the fuller one waits on the phone and holds the cursor until a sync that has the keys.
+    func testAFullerStepTotalWaitsForTheKeysAndThenReplaces() async throws {
+        health.samples = [HcSample(metricType: "steps", value: 9000, unit: "steps",
+                                   measuredAt: Date().addingTimeInterval(-86_400)), Self.reading]
+        let started = "2026-09-01T00:00:00Z"
+        tokens.setLastSync(started)
+        let server: (Bool) -> (URLRequest) -> RepoStubURLProtocol.Reply = { hasKeys in
+            { request in
+                guard request.url?.path.hasSuffix("/measurements/batch") == true else { return Self.server()(request) }
+                if request.value(forHTTPHeaderField: ApiService.backgroundWriteHeader) != "1", !hasKeys {
+                    return .init(status: 428, contentType: "application/json",
+                                 body: #"{"detail":{"code":"vault_locked","family_id":"family-1"}}"#)
+                }
+                return .init(status: 201, contentType: "application/json", body: #"{"measurements":[]}"#)
+            }
+        }
+        RepoStubURLProtocol.respond(server(false))
+        let locked = try await repo.syncHealth(session())
+        XCTAssertEqual(sentBatches().map(\.marked), [true, false])
+        XCTAssertEqual(sentBatches().map(\.metrics), [["weight"], ["steps"]])
+        XCTAssertEqual(locked.heldForKeys, 1)
+        XCTAssertEqual(tokens.lastSync(), started)
+
+        RepoStubURLProtocol.respond(server(true))
+        let unlocked = try await repo.syncHealth(session())
+        XCTAssertEqual(unlocked.heldForKeys, 0)
+        XCTAssertNotEqual(tokens.lastSync(), started)
+    }
+
+    /// One stamp per day, local noon, and none before noon: a second stamp leaves a second row that
+    /// the day's total adds up. Twin: Android `HealthSyncCursorTest`.
+    func testADaysTotalIsStampedAtLocalNoonOnceNoonHasPassed() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/Kyiv"))
+        func at(_ iso: String) throws -> Date { try XCTUnwrap(ISO8601DateFormatter().date(from: iso)) }
+        let day = try at("2026-06-03T21:00:00Z"), noon = try at("2026-06-04T09:00:00Z")
+        XCTAssertNil(dayTotalStamp(day, until: noon.addingTimeInterval(-1), calendar: calendar))
+        XCTAssertEqual(dayTotalStamp(day, until: noon, calendar: calendar), noon)
+        XCTAssertEqual(dayTotalStamp(day, until: noon.addingTimeInterval(8 * 3_600), calendar: calendar), noon)
+        // The day the clocks change still counts to 12:00 on the wall.
+        XCTAssertEqual(dayTotalStamp(try at("2026-03-28T22:00:00Z"), until: noon, calendar: calendar),
+                       try at("2026-03-29T09:00:00Z"))
+    }
+
     /// The family's keys changed and this phone still holds the old ones: held, like having none.
     func testCustomSeriesWaitWhenTheFamilysKeysChanged() async throws {
         health.samples = [HcSample(metricType: "other", value: 1800, unit: "kcal",

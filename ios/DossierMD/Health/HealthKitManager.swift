@@ -90,6 +90,15 @@ func isCgmGlucoseOrigin(_ pkg: String) -> Bool {
         pkg == "de.michelinside.glucodatahandler" || pkg == "com.eveningoutpost.dexdrip"
 }
 
+/// When a phone's total for `day` is stored: local noon, the same instant on every sync, so a fuller
+/// total replaces the earlier one and the day keeps one row. Nil while noon is still ahead at
+/// `until`: the server refuses a future reading, and any other stamp would leave a second row that
+/// the day's total adds up. Twin: Android `dayTotalStamp` (health/HealthConnectManager.kt).
+func dayTotalStamp(_ day: Date, until: Date, calendar: Calendar = .current) -> Date? {
+    guard let noon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: day), noon <= until else { return nil }
+    return noon
+}
+
 /// On-device HealthKit access — the [HealthSyncing] implementation the repository drives. Reads the
 /// same metric set as the Android HealthConnectManager and normalises each to an [HcSample]; the
 /// repository turns those into encrypted measurements via the batch endpoint. Nothing leaves the
@@ -193,9 +202,8 @@ final class HealthKitManager: HealthSyncing {
     }
 
     /// De-duplicated daily totals for cumulative/interval metrics (steps, distance, calories,
-    /// floors, hydration). One [HcSample] per day, stamped at local noon (capped to [until] so
-    /// today's still-partial total isn't dropped by the backend future-timestamp guard). No single
-    /// origin app (merged across sources). Mirrors Android `aggregateDailyTotals`.
+    /// floors, hydration). One [HcSample] per day at `dayTotalStamp`. No single origin app (merged
+    /// across sources). Mirrors Android `aggregateDailyTotals`.
     private func dailyTotalSamples(_ since: Date, _ until: Date) async -> [HcSample] {
         var out: [HcSample] = []
         if let steps = HKQuantityType.quantityType(forIdentifier: .stepCount) {
@@ -231,11 +239,8 @@ final class HealthKitManager: HealthSyncing {
     }
 
     private func emitDaily(_ pairs: [(Date, Double)], name: String, custom: String?, unit: String, until: Date, into out: inout [HcSample]) {
-        let cal = Calendar.current
         for (day, v) in pairs where v > 0 {
-            let start = cal.startOfDay(for: day)
-            let noon = cal.date(byAdding: .hour, value: 12, to: start) ?? start
-            let at = noon > until ? until : noon
+            guard let at = dayTotalStamp(day, until: until) else { continue }
             out.append(HcSample(metricType: name, value: v, unit: unit, measuredAt: at, customMetric: custom))
         }
     }
@@ -422,17 +427,19 @@ final class HealthKitManager: HealthSyncing {
     }
 
     /// Per-day cumulative sum for a quantity type, anchored at local midnight (one bucket/day).
+    /// Always WHOLE days: a sync's window opens in the middle of a day, so the read starts at that
+    /// day's midnight, and takes in a sample that runs across it.
     private func dailyTotals(_ type: HKQuantityType, _ unit: HKUnit, _ since: Date, _ until: Date) async -> [(Date, Double)] {
         await withCheckedContinuation { cont in
-            let anchor = Calendar.current.startOfDay(for: since)
-            let pred = HKQuery.predicateForSamples(withStart: since, end: until, options: .strictStartDate)
+            let start = Calendar.current.startOfDay(for: since)
+            let pred = HKQuery.predicateForSamples(withStart: start, end: until, options: [])
             let query = HKStatisticsCollectionQuery(
                 quantityType: type, quantitySamplePredicate: pred,
-                options: .cumulativeSum, anchorDate: anchor, intervalComponents: DateComponents(day: 1)
+                options: .cumulativeSum, anchorDate: start, intervalComponents: DateComponents(day: 1)
             )
             query.initialResultsHandler = { _, results, _ in
                 var out: [(Date, Double)] = []
-                results?.enumerateStatistics(from: since, to: until) { stat, _ in
+                results?.enumerateStatistics(from: start, to: until) { stat, _ in
                     if let sum = stat.sumQuantity() {
                         out.append((stat.startDate, sum.doubleValue(for: unit)))
                     }

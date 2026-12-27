@@ -309,6 +309,10 @@ item says what does not work or is simplified and, where there is one, the worka
   day in those views. Switching a sparse chart to individual readings can move a daily total bar by
   one day for the same reason. See
   [rollups](../explanation/design/measurements.md#rollups-hour-and-day-buckets-for-wide-charts).
+- A phone sends its total for today (steps, distance, energy, floors, water) from noon, not before.
+  In a zero-standing-key family it needs the family's keys to replace an earlier total, so on an
+  iPhone, or on Android with an app lock on, new totals arrive when the app is opened. Android screen
+  time still arrives in the background, one day late.
 - One chart request covers at most 3660 days (about ten years). The "All" range is clamped to that.
 - In the API, a bare date in a measurement window is an inclusive UTC date. A date and time without
   a UTC offset is refused with 422 `measurement_window_invalid`.
