@@ -151,17 +151,21 @@ async def create_log(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> NewbornLogOut | JSONResponse:
+    # Offline-replay dedup: the receipt commits with the row.
+    reservation = await reserve_idempotent(
+        session,
+        request,
+        current.user.id,
+        queue_endpoint("newborn_log", family_id),
+        subject={NewbornLog.member_id: req.member_id},
+    )
+    if isinstance(reservation, JSONResponse):
+        return reservation
     await get_member(session, family_id, req.member_id)
     if req.kind not in KINDS:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "unknown log kind")
     if req.ended_at is not None and _aware(req.ended_at) < _aware(req.started_at):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "ended_at before started_at")
-    # Offline-replay dedup: the receipt commits with the row.
-    reservation = await reserve_idempotent(
-        session, request, current.user.id, queue_endpoint("newborn_log", family_id)
-    )
-    if isinstance(reservation, JSONResponse):
-        return reservation
     log = await create_newborn_log(
         session,
         family_id=family_id,
