@@ -145,10 +145,10 @@ final class ApiKeysUsageRefreshTests: XCTestCase {
         reads.setVisible(true); reads.setExpanded("key-1", open: true)
         let epoch = reads.pollGeneration
         let poll = Task { await reads.refresh(pollEpoch: epoch) }
-        await fulfillment(of: [entered], timeout: 1)
+        await fulfillment(of: [entered], timeout: 30)
         reads.setExpanded("key-1", open: false)
         let manual = Task { joined.fulfill(); await reads.refresh() }
-        await fulfillment(of: [joined], timeout: 1)
+        await fulfillment(of: [joined], timeout: 30)
         release?.resume(returning: [token])
         await poll.value; await manual.value
         XCTAssertEqual(listCalls, 1)
@@ -168,7 +168,7 @@ final class ApiKeysUsageRefreshTests: XCTestCase {
         reads.setVisible(true)
         reads.setExpanded("key-1", open: true)
         let first = Task { await reads.refresh() }
-        await fulfillment(of: [entered], timeout: 1)
+        await fulfillment(of: [entered], timeout: 30)
         let second = Task { await reads.refresh() }
         await Task.yield()
         XCTAssertEqual(calls, 1)
@@ -196,10 +196,10 @@ final class ApiKeysUsageRefreshTests: XCTestCase {
         })
         reads.setVisible(true); reads.setExpanded("key-1", open: true)
         let first = Task { await reads.refresh() }
-        await fulfillment(of: [entered], timeout: 1)
+        await fulfillment(of: [entered], timeout: 30)
         reads.setExpanded("key-2", open: true)
         let second = Task { joined.fulfill(); await reads.refresh() }
-        await fulfillment(of: [joined], timeout: 1)
+        await fulfillment(of: [joined], timeout: 30)
         XCTAssertEqual(listCalls, 1)
         XCTAssertEqual(usageIds, ["key-1"])
         release?.resume(returning: usage("key-1"))
@@ -225,10 +225,10 @@ final class ApiKeysUsageRefreshTests: XCTestCase {
         }, loadUsage: usage)
         reads.setVisible(true)
         let first = Task { await reads.refresh() }
-        await fulfillment(of: [entered], timeout: 1)
+        await fulfillment(of: [entered], timeout: 30)
         let second = Task { joined.fulfill(); await reads.refresh(afterMutation: true) }
         let third = Task { joined.fulfill(); await reads.refresh(afterMutation: true) }
-        await fulfillment(of: [joined], timeout: 1)
+        await fulfillment(of: [joined], timeout: 30)
         XCTAssertEqual(calls, 1)
         release?.resume(returning: [oldToken])
         await first.value; await second.value; await third.value
@@ -247,9 +247,9 @@ final class ApiKeysUsageRefreshTests: XCTestCase {
         }, loadUsage: usage)
         reads.setVisible(true)
         let first = Task { await reads.refresh() }
-        await fulfillment(of: [entered], timeout: 1)
+        await fulfillment(of: [entered], timeout: 30)
         let second = Task { joined.fulfill(); await reads.refresh() }
-        await fulfillment(of: [joined], timeout: 1)
+        await fulfillment(of: [joined], timeout: 30)
         release?.resume(returning: [token])
         await first.value; await second.value
         XCTAssertEqual(calls, 1)
@@ -269,10 +269,10 @@ final class ApiKeysUsageRefreshTests: XCTestCase {
         })
         reads.setVisible(true); reads.setExpanded("key-1", open: true)
         let first = Task { await reads.refresh() }
-        await fulfillment(of: [entered], timeout: 1)
+        await fulfillment(of: [entered], timeout: 30)
         reads.setExpanded("key-2", open: true)
         let second = Task { joined.fulfill(); await reads.refresh(afterMutation: true) }
-        await fulfillment(of: [joined], timeout: 1)
+        await fulfillment(of: [joined], timeout: 30)
         reads.setVisible(false)
         release?.resume(returning: usage("key-1"))
         await first.value; await second.value

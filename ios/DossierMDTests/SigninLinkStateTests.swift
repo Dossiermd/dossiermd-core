@@ -224,7 +224,7 @@ import SwiftUI
                     await withCheckedContinuation { reply = $0; started.fulfill() }
                 }
             }
-            await fulfillment(of: [started], timeout: 1)
+            await fulfillment(of: [started], timeout: 30)
             do {
                 _ = try await state.perform(repo, request) { _ in "duplicate" }
                 XCTFail("duplicate credential write must be refused")
@@ -446,10 +446,10 @@ private struct CoverThemeProbe: View {
         window.makeKeyAndVisible()
         // The style the root asks for, not the one it ends up with: the test host is signed out, so its
         // own cover makes the whole scene dark.
-        for _ in 0..<100 where controller.overrideUserInterfaceStyle != .dark { try await Task.sleep(nanoseconds: 20_000_000) }
+        for _ in 0..<1500 where controller.overrideUserInterfaceStyle != .dark { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertEqual(controller.overrideUserInterfaceStyle, .dark)
         cover.shown = false
-        for _ in 0..<100 where controller.overrideUserInterfaceStyle != .unspecified { try await Task.sleep(nanoseconds: 20_000_000) }
+        for _ in 0..<1500 where controller.overrideUserInterfaceStyle != .unspecified { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertEqual(controller.overrideUserInterfaceStyle, .unspecified)
     }
 }

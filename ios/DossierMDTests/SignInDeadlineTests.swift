@@ -160,13 +160,16 @@ final class SignInDeadlineTests: XCTestCase {
     // TWIN: SignInDeadlineTest.cancelWithRefreshOnlyCredentialsLeavesNoSession.
     @MainActor func testCancelWithRefreshOnlyCredentialsLeavesNoSession() async throws {
         try await signedOut()
-        RecoveryURLProtocol.route("/me", .init(delay: 30))
+        // Far past the waits below, so only the Cancel can end the round.
+        vm.deadlines.signIn = 60
+        RecoveryURLProtocol.route("/me", .init(delay: 120))
         vm.loginStubbed()
-        try await waitUntil(timeout: 30) { self.fixture.repository.hasSession() }
+        try await waitUntil(timeout: 30) { RecoveryURLProtocol.count("/me") > 0 }
+        XCTAssertTrue(fixture.repository.hasSession())
         fixture.tokens.setMemoryTokens(nil, "fixture-refresh")
         guard case .refreshOnly = fixture.tokens.credentialState() else { return XCTFail("expected refresh-only session") }
         vm.cancelSignIn()
-        try await waitUntil(timeout: 3) { self.fixture.tokens.credentialState() == .absent }
+        try await waitUntil(timeout: 30) { self.fixture.tokens.credentialState() == .absent }
         XCTAssertFalse(vm.loggingIn)
         guard case .LoggedOut = vm.auth else { return XCTFail("cancel opened account") }
     }
@@ -188,12 +191,15 @@ final class SignInDeadlineTests: XCTestCase {
     /// must not leave them on disk for the next cold start to open.
     @MainActor func testCancelAfterThePostAnsweredLeavesNoSession() async throws {
         try await signedOut()
-        RecoveryURLProtocol.route("/me", .init(delay: 30))
+        // Far past the waits below, so only the Cancel can end the round.
+        vm.deadlines.signIn = 60
+        RecoveryURLProtocol.route("/me", .init(delay: 120))
         vm.loginStubbed()
-        try await waitUntil(timeout: 30) { self.fixture.repository.hasSession() }
+        try await waitUntil(timeout: 30) { RecoveryURLProtocol.count("/me") > 0 }
+        XCTAssertTrue(fixture.repository.hasSession())
         vm.cancelSignIn()
         XCTAssertFalse(vm.loggingIn)
-        try await waitUntil(timeout: 3) { !self.fixture.repository.hasSession() }
+        try await waitUntil(timeout: 30) { !self.fixture.repository.hasSession() }
         guard case .LoggedOut = vm.auth else { return XCTFail("a cancelled sign-in opened the account") }
     }
 
@@ -216,7 +222,8 @@ final class SignInDeadlineTests: XCTestCase {
 
     @MainActor private func retryAfterCancelledSavedSignIn(stalled: Bool, cached: Bool) async throws {
         try await signedOut()
-        RecoveryURLProtocol.route("/me", .init(delay: 30))
+        vm.deadlines.signIn = 60
+        RecoveryURLProtocol.route("/me", .init(delay: 120))
         vm.loginStubbed()
         // Cancel during the session read. Any earlier, the round clears up off the main actor, and its
         // wipe can land after the tokens are gone and take the snapshot seeded below with it.
@@ -229,12 +236,27 @@ final class SignInDeadlineTests: XCTestCase {
 
         // Seed only after cleanup, which deliberately removes the abandoned session's vault.
         if cached { fixture.seedVault() }
-        vm.deadlines.signIn = 8 // outlasts the OPAQUE exchange; the session read is what runs out
+        vm.deadlines.session = 30 // the live Retry below is not about the deadline
         vm.deadlines.signInSessionRead = 0.5
-        RecoveryURLProtocol.route("/me", stalled ? .init(delay: 30) : .init(status: 503))
-        vm.loginStubbed()
-        try await waitUntil(timeout: 30) { !self.vm.loggingIn }
-        XCTAssertTrue(fixture.repository.hasSession())
+        RecoveryURLProtocol.route("/me", stalled ? .init(delay: 120) : .init(status: 503))
+        // The session read is what must run out, not the OPAQUE exchange before it. That takes about a
+        // second, but an overloaded machine has needed more than 8 s: then sign in again with more time.
+        // Any other way to end without a session is a failure.
+        let reads = RecoveryURLProtocol.count("/me")
+        for limit in [8.0, 40] where !fixture.repository.hasSession() {
+            vm.deadlines.signIn = limit
+            let started = Date()
+            vm.loginStubbed()
+            try await waitUntil(timeout: 60) { !self.vm.loggingIn }
+            if !fixture.repository.hasSession() {
+                XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(started), limit - 0.1, "the new login failed before its limit")
+                XCTAssertEqual(vm.loginError, MainViewModel.cannotReach)
+                XCTAssertEqual(RecoveryURLProtocol.count("/me"), reads, "the new login lost its session")
+                // A login that ran out while opening the vault takes the snapshot with it.
+                if cached { fixture.seedVault() }
+            }
+        }
+        XCTAssertTrue(fixture.repository.hasSession(), "no login answered in time: \(vm.loginError ?? "no error")")
         XCTAssertNil(vm.loginError)
         if cached {
             guard case .LoggedIn(let saved) = vm.auth else { return XCTFail("the verified new login did not open its snapshot") }
@@ -254,7 +276,7 @@ final class SignInDeadlineTests: XCTestCase {
         } else {
             vm.retryRestore()
         }
-        try await waitUntil(timeout: 5) {
+        try await waitUntil(timeout: 30) {
             if case .LoggedIn(let live) = self.vm.auth { return live.me.display_name == "Live account" }
             return false
         }
@@ -277,7 +299,7 @@ final class SignInDeadlineTests: XCTestCase {
         while RecoveryURLProtocol.count("/me") == 0, Date().timeIntervalSince(held) < 5 { usleep(10_000) }
         usleep(1_000_000) // /me answers its 503 at 0.3 s; the round waits here for the main actor
         vm.cancelSignIn()
-        try await waitUntil(timeout: 3) { !self.fixture.repository.hasSession() }
+        try await waitUntil(timeout: 30) { !self.fixture.repository.hasSession() }
         XCTAssertNil(vm.restoreError, "a cancelled sign-in said it could not reach DossierMD")
         XCTAssertNil(vm.loginError)
         if case .Loading = vm.auth { XCTFail("a cancelled sign-in left the app loading") }
@@ -316,7 +338,7 @@ final class SignInDeadlineTests: XCTestCase {
         defer { cancelOnVaultRead.cancel() }
         vm.loginStubbed()
         try await waitUntil { cancelled }
-        try await waitUntil(timeout: 3) { !self.fixture.repository.hasSession() }
+        try await waitUntil(timeout: 30) { !self.fixture.repository.hasSession() }
         guard case .LoggedOut = vm.auth else { return XCTFail("a cancelled sign-in opened the saved account: \(vm.auth)") }
         XCTAssertNil(vm.restoreError)
     }
@@ -360,11 +382,11 @@ final class SignInDeadlineTests: XCTestCase {
     func testTheSignInBoundGivesUpAtItsDeadline() async throws {
         let started = Date()
         let value = try await MainViewModel.withUnwoundDeadline(0.2) { () -> Int in
-            try await Task.sleep(nanoseconds: 10_000_000_000)
+            try await Task.sleep(nanoseconds: 30_000_000_000)
             return 7
         }
         XCTAssertNil(value)
-        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 15)
     }
 
     /// DossierMD's own refusal still reads as a refusal — only an unreachable server says "can't

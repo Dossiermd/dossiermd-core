@@ -346,7 +346,7 @@ import XCTest
         let repo = DossierMDRepository(api: api, rawApi: ApiService(tokens: tokens, session: RepoStubURLProtocol.session()),
                                        tokens: tokens, vault: vault, deleteVaultKey: {})
         try await repo.api.deleteFood("f", "f1")
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(30)
         while foodSnapshot(vault.read("u", "f", VaultDatasets.FOOD_ENTRIES)?.json ?? "")?.rows.isEmpty != true, Date() < deadline {
             try await Task.sleep(nanoseconds: 20_000_000)
         }

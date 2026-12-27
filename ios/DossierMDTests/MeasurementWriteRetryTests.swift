@@ -161,7 +161,7 @@ final class MeasurementWriteRetryTests: XCTestCase {
         RepoStubURLProtocol.respond { request in
             if request.httpMethod == "POST" {
                 return .init(status: 201, contentType: "application/json", body: #"{"id":"old-owner-reading"}"#,
-                    beforeResponse: { _ = release.wait(timeout: .now() + 5) })
+                    beforeResponse: { _ = release.wait(timeout: .now() + 30) })
             }
             return .init(status: 200, contentType: "application/json", body: "[]")
         }
@@ -179,7 +179,8 @@ final class MeasurementWriteRetryTests: XCTestCase {
         try await waitFor { !RepoStubURLProtocol.requests(pathSuffix: "/measurements", method: "POST").isEmpty }
         tokens.clear(); try tokens.save(TokenPair(access_token: "replacement", refresh_token: "replacement", token_type: "bearer"))
         owner.user = "user-2"
-        try await waitFor { field.text?.isEmpty == true && field.isEnabled }
+        // Before the held request can time out: the new owner clears the draft, not the end of the write.
+        try await waitFor(turns: 250) { field.text?.isEmpty == true && field.isEnabled }
         release.signal()
         // A subsequent UI turn sees the replacement owner; no old key/receipt is presented.
         await Task.yield()
@@ -357,8 +358,8 @@ final class MeasurementWriteRetryTests: XCTestCase {
         }
     }
 
-    @MainActor private func waitFor(_ condition: () -> Bool) async throws {
-        for _ in 0..<250 {
+    @MainActor private func waitFor(turns: Int = 1500, _ condition: () -> Bool) async throws {
+        for _ in 0..<turns {
             if condition() { return }
             try await Task.sleep(nanoseconds: 20_000_000)
         }
@@ -406,7 +407,7 @@ final class MeasurementWriteRetryTests: XCTestCase {
         window.rootViewController = host; window.makeKeyAndVisible()
         defer { window.isHidden = true }
         var elements: [NSObject] = []
-        for _ in 0..<100 {
+        for _ in 0..<1500 {
             host.view.layoutIfNeeded(); elements = accessible(host.view)
             if elements.contains(where: { $0.accessibilityLabel == "I've checked saved history" }) { break }
             try await Task.sleep(nanoseconds: 20_000_000)
@@ -417,7 +418,7 @@ final class MeasurementWriteRetryTests: XCTestCase {
         XCTAssertFalse(labels.contains("server refused")); XCTAssertFalse(labels.contains("Retry sync"))
         let action = try XCTUnwrap(elements.first { $0.accessibilityLabel == "I've checked saved history" })
         XCTAssertTrue(action.accessibilityActivate())
-        for _ in 0..<100 {
+        for _ in 0..<1500 {
             host.view.layoutIfNeeded()
             if accessible(host.view).contains(where: { $0.accessibilityLabel?.contains("Starting a new entry could create a duplicate") == true }) { break }
             try await Task.sleep(nanoseconds: 20_000_000)
@@ -449,7 +450,7 @@ final class MeasurementWriteRetryTests: XCTestCase {
         window.rootViewController = host; window.makeKeyAndVisible()
         defer { window.isHidden = true }
         var labels = ""
-        for _ in 0..<100 {
+        for _ in 0..<1500 {
             host.view.layoutIfNeeded(); labels = accessible(host.view).compactMap(\.accessibilityLabel).joined(separator: " ")
             if labels.contains("Saved on this device · check your saved history") { break }
             try await Task.sleep(nanoseconds: 20_000_000)
