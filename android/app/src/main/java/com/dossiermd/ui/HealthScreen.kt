@@ -9,8 +9,6 @@ import com.dossiermd.ui.design.WriteError
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
@@ -40,7 +38,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.health.connect.client.PermissionController
 import com.dossiermd.data.Session
 import com.dossiermd.health.SAMSUNG_HEALTH_PACKAGE
 import com.dossiermd.health.samsungHealthContributing
@@ -167,9 +164,7 @@ private fun HealthConnectContent(
             if (showSleep) readLatestHealthNight(repo.api, fid, requireNotNull(self), windowEnd) else null
         }
     }
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = PermissionController.createRequestPermissionResultContract(),
-    ) { vm.syncHealth(session, integrationsOwner, onAuthorizationError); refresh++ }
+    val connect = rememberHealthConnectStart(vm, session, activityAction, integrationsOwner, onAuthorizationError) { refresh++ }
     val status = access?.getOrNull()
     val src = source?.getOrNull()
     val editable = canEdit(session)
@@ -204,17 +199,13 @@ private fun HealthConnectContent(
         else if (status == null) TextButton(onClick = { refresh++ }) { Text("Retry access") }
         else if (status.available) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
-                onClick = {
-                    vm.startSync(session, integrationsOwner, onAuthorizationError) {
-                        permissionLauncher.launch(repo.health.permissions)
-                    }
-                },
+                onClick = connect.start,
                 enabled = !vm.syncing && self != null, modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(12.dp),
             ) { Text(if (vm.syncing) "Syncing…" else "Sync now") }
             OutlinedButton(shape = RoundedCornerShape(12.dp), onClick = { activityAction.launch { context.startActivity(Intent(repo.health.settingsAction)) }; refresh++ }) { Text("Permissions") }
         } else Button(onClick = {
-            activityAction.launch { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.apps.healthdata"))) }
+            activityAction.launch { context.startActivity(healthConnectStoreIntent()) }
         }, modifier = Modifier.fillMaxWidth()) { Text(if (status.needsUpdate) "Update Health Connect" else "Get Health Connect") }
     }
     val content: @Composable () -> Unit = {
@@ -227,7 +218,7 @@ private fun HealthConnectContent(
                 TextButton(onClick = { refresh++ }) { Text("Retry source history") }
             }
             if (self == null) MutedText("Link your login to your own profile before syncing this phone.")
-            vm.syncMessage?.let { MutedText(it) }
+            (if (connect.nothingShared) HEALTH_CONNECT_NOTHING_SHARED else vm.syncMessage)?.let { MutedText(it) }
         }
         if (status != null) {
             SectionLabel("What we read")
@@ -356,9 +347,7 @@ fun SamsungHealthCard(
     val sources = repo.health.lastSources
     val contributing = samsungHealthContributing(sources)
 
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = PermissionController.createRequestPermissionResultContract(),
-    ) { vm.syncHealth(session, integrationsOwner, onAuthorizationError) }
+    val connect = rememberHealthConnectStart(vm, session, activityAction, integrationsOwner, onAuthorizationError)
 
     SectionCard("Samsung Health") {
         activityAction.error?.let { WriteError(it) }
@@ -373,11 +362,7 @@ fun SamsungHealthCard(
 
         val syncButton: @Composable () -> Unit = {
             Button(
-                onClick = {
-                    vm.startSync(session, integrationsOwner, onAuthorizationError) {
-                        permissionLauncher.launch(repo.health.permissions)
-                    }
-                },
+                onClick = connect.start,
                 enabled = !vm.syncing && session.selfMemberId != null,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -429,13 +414,7 @@ fun SamsungHealthCard(
                 Button(
                     onClick = {
                         activityAction.launch {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW).setData(
-                                    android.net.Uri.parse(
-                                        "market://details?id=com.google.android.apps.healthdata",
-                                    ),
-                                ),
-                            )
+                            context.startActivity(healthConnectStoreIntent())
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -464,7 +443,7 @@ fun SamsungHealthCard(
                 syncButton()
             }
         }
-        syncMsg?.let {
+        (if (connect.nothingShared) HEALTH_CONNECT_NOTHING_SHARED else syncMsg)?.let {
             Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
         }
     }

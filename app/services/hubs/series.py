@@ -55,6 +55,7 @@ from app.services.measurement import (
     _minmax_decimate,
     _rollup_payload_usable,
     chunks_available,
+    listed_once,
     measurement_computation,
     read_series,
     rollup_coverage,
@@ -200,6 +201,7 @@ async def count_raw(
             Measurement.metric_type == metric,
             Measurement.measured_at >= start,
             Measurement.measured_at <= end,
+            listed_once(),
         )
     )
     if custom is not None:

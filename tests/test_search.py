@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import pytest
+from sqlalchemy import update
 
+from app import db
+from app.models.document import Document
 from tests.account_acceptance import valid_acceptance
 
 
@@ -169,6 +172,8 @@ def test_regimen_search_unnamed_item_uses_its_stored_kind(monkeypatch, kind, lab
         events=[],
         lab_panels=[],
         docs=[],
+        doc_texts={},
+        series=([], []),
         settings=get_settings(),
     )
     hit = search_index.FamilySearchIndex(entries, built=0.0, truncated=truncated).search(
@@ -234,6 +239,127 @@ async def test_search_excludes_tier2_records(client):
         await client.get(f"/families/{unit_id}/search?q=secretcondition", headers=_auth(token))
     ).json()
     assert all(h["title"] != "SecretCondition" for h in res["hits"])
+
+
+async def _hits(client, token: str, family: str, query: str) -> list[tuple[str, str, str]]:
+    found = await client.get(
+        f"/families/{family}/search", params={"q": query}, headers=_auth(token)
+    )
+    assert found.status_code == 200, found.text
+    return [(h["kind"], h["title"], h["subtitle"]) for h in found.json()["hits"]]
+
+
+async def test_search_finds_a_file_by_either_name(client):
+    """A family with its own keys stores a file under a stand-in name, so only the sealed one can
+    match. A scan image has no text to index, and it must be found too."""
+    token, family, member = await _ctx(client, "file-names@example.com")
+    for name, private in (("knee_4471.txt", "false"), ("hidden_4471.txt", "true")):
+        added = await client.post(
+            f"/families/{family}/documents",
+            files={"file": (name, b"Haemoglobin 135 g/L", "text/plain")},
+            data={
+                "member_id": member,
+                "document_type": "other",
+                "exclude_from_processing": private,
+            },
+            headers=_auth(token),
+        )
+        assert added.status_code == 201, added.text
+        renamed = await client.patch(
+            f"/families/{family}/documents/{added.json()[0]['id']}",
+            json={"display_name": "Knee X-ray"},
+            headers=_auth(token),
+        )
+        assert renamed.status_code == 200, renamed.text
+    async with db.SessionLocal() as session:
+        await session.execute(update(Document).values(text_ciphertext=None))
+        await session.commit()
+
+    named = [("document", "Knee X-ray", "Document · file-names")]
+    assert await _hits(client, token, family, "knee x") == named
+    assert await _hits(client, token, family, "4471") == named
+    assert await _hits(client, token, family, "redacted") == []
+
+
+async def test_a_file_that_matches_by_name_and_text_is_one_hit(client):
+    from tests.test_documents import _upload_bytes
+
+    token, family, member = await _ctx(client, "file-text@example.com")
+    added = await _upload_bytes(
+        client, token, family, member, "ferritin.txt", b"Ferritin 80 ug/L", "text/plain"
+    )
+    assert added.status_code == 201, added.text
+    by_name = [("document", "ferritin.txt", "Document · file-text")]
+    assert await _hits(client, token, family, "ferritin") == by_name
+    by_text = [("document", "ferritin.txt", "Document · matched text · file-text")]
+    assert await _hits(client, token, family, "80 ug") == by_text
+
+
+def test_files_keep_their_place_beside_many_other_matches():
+    from app.services.search_index import FamilySearchIndex, SearchEntry
+
+    events = [
+        SearchEntry("event", f"e{n}", None, f"Blood test {n}", "Event", f"blood test {n}")
+        for n in range(6)
+    ]
+    file = SearchEntry("document", "d1", None, "blood test.pdf", "Document", "blood test.pdf")
+    found = FamilySearchIndex([*events, file], built=0.0, truncated=False).search("blood", 5)
+    assert [e.id for e in found] == ["e0", "e1", "e2", "e3", "e4", "d1"]
+
+
+@pytest.mark.parametrize("in_a_scan", [False, True])
+async def test_only_files_of_their_own_left_out_are_reported(client, monkeypatch, in_a_scan):
+    from app.config import get_settings
+    from app.services import search_index
+
+    token, family, member = await _ctx(client, f"cut-{in_a_scan}@example.com")
+    path, data, field = (
+        ("collections", {"member_id": member, "name": "Knee MRI"}, "files")
+        if in_a_scan
+        else ("documents", {"member_id": member, "document_type": "other"}, "file")
+    )
+    files = [(field, (f"s{n}.dcm", b"DICM" + b"\x00" * 16, "application/dicom")) for n in (1, 2)]
+    for batch in [files] if in_a_scan else [[file] for file in files]:
+        added = await client.post(
+            f"/families/{family}/{path}", data=data, files=batch, headers=_auth(token)
+        )
+        assert added.status_code == 201, added.text
+    monkeypatch.setattr(get_settings(), "search_cache_per_type_limit", 2)
+    search_index.clear_all()
+    result = await client.get(f"/families/{family}/search?q=nothing", headers=_auth(token))
+    assert result.json()["truncated"] is not in_a_scan
+
+
+async def test_search_finds_a_custom_series_by_name(client):
+    token, family, member = await _ctx(client, "series@example.com")
+    readings = []
+    for name, value in (("Grip strength", 41), ("Grip strength", 42), ("Peak flow", 480)):
+        added = await client.post(
+            f"/families/{family}/measurements",
+            json={
+                "member_id": member,
+                "metric_type": "other",
+                "custom_metric": name,
+                "value": value,
+                "unit": "kg",
+                "measured_at": f"2026-03-{value % 28 + 1:02d}T09:00:00Z",
+            },
+            headers=_auth(token),
+        )
+        assert added.status_code == 201, added.text
+        readings.append(added.json()["id"])
+
+        # A search in between keeps an index: the next one must still find the new series.
+        found = [("measurement", name, "Custom metric · series")]
+        assert await _hits(client, token, family, name[:4].lower()) == found
+
+    # The names come from the cached index, the readings from the database.
+    for reading in readings[:2]:
+        gone = await client.delete(
+            f"/families/{family}/measurements/{reading}", headers=_auth(token)
+        )
+        assert gone.status_code == 204, gone.text
+    assert await _hits(client, token, family, "grip") == []
 
 
 # --- transient in-process index (encrypted search, first phase) ----------------------

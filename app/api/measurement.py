@@ -135,7 +135,7 @@ from app.security.tno_metadata import (
     seal_custom_metric,
     show_custom_metric,
 )
-from app.services import measurement_units
+from app.services import measurement_units, search_index
 from app.services.cost_admission import admit_latest_measurements, admit_measurement_index
 from app.services.device_precedence import (
     CloudCoverage,
@@ -686,6 +686,8 @@ async def log_measurement(
     if reservation is not None:
         reservation.resource_id = measurement.id
     await session.commit()
+    if typed_name:  # maybe a new series, which the next search must find
+        search_index.invalidate(family_id)
     await publish_change(redis, family_id, "measurements")
     # Logging a reading can satisfy a measurement reminder for the day (decoupled
     # model — doneness is computed from readings), so refresh the bell.

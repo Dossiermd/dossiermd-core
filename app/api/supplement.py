@@ -61,6 +61,7 @@ from app.services.members import get_member
 from app.services.supplement import (
     CurrentPeriodConflict,
     RegimenClassInvalid,
+    RegimenDatesReversed,
     RegimenDoseInvalid,
     RegimenDuplicateReviewRequired,
     RegimenIntentChanged,
@@ -233,6 +234,8 @@ async def add_supplement(
         ) from None
     except RegimenDoseInvalid as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, exc.detail) from None
+    except RegimenDatesReversed as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from None
     except ScheduleLabelTimeConflict as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, exc.detail) from None
     except ValidationError as exc:
@@ -324,6 +327,8 @@ async def edit_supplement(
         ) from None
     except RegimenDoseInvalid as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, exc.detail) from None
+    except RegimenDatesReversed as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from None
     except ScheduleLabelTimeConflict as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, exc.detail) from None
     except ValidationError as exc:
