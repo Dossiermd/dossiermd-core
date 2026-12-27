@@ -49,9 +49,9 @@ final class ReadRetryTripwireTests: XCTestCase {
         let text = try source("MeasurementsScreen.swift")
         XCTAssertTrue(text.contains("if measurements.error != nil || probe.error != nil || (wantGrain != .raw && dailyRollup.error != nil)"))
         XCTAssertTrue(text.contains("else if measurements.isLoading"))
-        XCTAssertTrue(text.contains("if rawSummary.error != nil"))
-        XCTAssertTrue(text.contains("if analyticsRaw.error != nil"))
-        XCTAssertTrue(text.contains("else if !series.isEmpty && rawSummary.error == nil"))
+        // The statistics come from one summary: it can be read again, and a failed one shows no figure
+        // (AnalyticsPanelTests).
+        XCTAssertTrue(text.contains("let retrySummary = { retryRead { refresh += 1 } }"))
         XCTAssertTrue(text.contains("if let api = error as? ApiError, [401, 403, 409, 422].contains(api.status) { throw error }"))
         XCTAssertFalse(text.contains("let raw = try? await vm.repo.api.measurements("))
         XCTAssertTrue(text.contains("message: \"Could not load measurement history.\""))

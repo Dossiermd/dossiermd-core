@@ -112,8 +112,6 @@ targets:
       - path: DossierMDTests
       - path: ../tests/fixtures/measurement_summary_contract_v1.json
         buildPhase: resources
-      - path: ../tests/fixtures/agp_profile_v1.json
-        buildPhase: resources
       - path: ../tests/fixtures/measurement_summary_policy_v1.json
         buildPhase: resources
       - path: ../tests/fixtures/measurement_summary_snapshot_v1.json

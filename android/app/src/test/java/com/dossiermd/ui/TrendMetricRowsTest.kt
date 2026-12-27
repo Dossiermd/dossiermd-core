@@ -5,6 +5,7 @@ import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.MetricRangeOut
 import java.time.LocalDate
 import java.time.ZoneId
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -191,6 +192,51 @@ class TrendMetricRowsTest {
         assertTrue(row.statusText.contains("1 excluded from calculations"))
         val older=last.copy(day="2026-09-28")
         assertEquals("120/75",trendMetricRowsFromBuckets(listOf(older,last.copy(excluded_unconvertible=0,n_total=1)),emptyList(),today).single().value)
+    }
+
+    /** A trends load for an account in [zone]: weight every UTC day, one edge reading, and its own summaries. */
+    private fun trendsLoad(zone: String, api: FakeApi): List<TrendMetricRow> {
+        val saved = DateFormatPrefs.timeZone
+        try {
+            DateFormatPrefs.timeZone = zone
+            api.on("families/$FAMILY_ID/measurements/daily", """{"coverage":{"complete":true,"rebuilding":false},"days":[
+                    {"member_id":"mem-1","metric_type":"weight","day":"2026-09-27","grain":"day","count":1,"mean":85.0,"min":85.0,"max":85.0,"first":85.0,"last":85.0,"total":85.0,"unit":"kg"},
+                    {"member_id":"mem-1","metric_type":"steps","day":"2026-09-27","grain":"day","count":1,"mean":4000.0,"min":4000.0,"max":4000.0,"first":4000.0,"last":4000.0,"total":4000.0,"unit":"steps"}
+                ]}""")
+                .on("families/$FAMILY_ID/metric-ranges", "[]")
+                .onSummaryRead(FAMILY_ID) { url ->
+                    // An edge is one part of a day; the label summary is the whole 90 days.
+                    val edge = java.time.Duration.between(java.time.Instant.parse(url.queryParameter("start")), java.time.Instant.parse(url.queryParameter("end"))).toDays() < 2
+                    com.dossiermd.data.SeriesSummaryOut(metric_type = "weight", unit = "kg", complete = true, policy_version = 1, canonical_version = 1,
+                        n = if (edge) 1 else 3, n_total = if (edge) 1 else 3, mean = 84.0, min = 84.0, max = 84.0, first = 84.0, last = 84.0,
+                        latest = com.dossiermd.data.LatestReadingOut("r1", "2026-09-28T22:30:00Z", 84.6))
+                }
+            return kotlinx.coroutines.runBlocking { loadTrendMetricRows(api.repository(), FAMILY_ID, "mem-1", today) }
+        } finally {
+            DateFormatPrefs.timeZone = saved
+            api.stop()
+        }
+    }
+
+    private fun edgeReads(api: FakeApi) = api.requestUrls.map { it.toHttpUrl() }.filter { it.encodedPath.endsWith("/measurements/summary") }
+        .map { it.queryParameter("start")!! to it.queryParameter("end")!! }.filter { (s, e) -> java.time.Duration.between(java.time.Instant.parse(s), java.time.Instant.parse(e)).toDays() < 2 }
+
+    @Test fun everyZoneReadsWholeDaysAndAtMostTwoEdgesNeverTheReadings() {
+        // London in summer (UTC+1), Kathmandu (UTC+5:45) and UTC: no account re-reads 90 days of readings.
+        for ((zone, start) in listOf("Europe/London" to "2026-07-01T23:00:00Z", "Asia/Kathmandu" to "2026-07-01T18:15:00Z", "UTC" to null)) {
+            val api = FakeApi()
+            val rows = trendsLoad(zone, api)
+            assertEquals(zone, 0, api.requests.count { it.endsWith("/measurements") })
+            assertEquals(zone, 1, api.requests.count { it.endsWith("/measurements/daily") })
+            val edges = edgeReads(api)
+            assertTrue("$zone $edges", if (start == null) edges.isEmpty() else edges.size in 1..2 && edges.any { it.first == start })
+            // The newest reading and its own account day are the summary's.
+            val weight = rows.first { it.key == "weight" }
+            assertEquals(zone, "84.6", weight.value)
+            assertEquals(zone, if (zone == "UTC") "Latest yesterday" else if (zone == "Asia/Kathmandu") "Latest today" else "Latest yesterday", weight.statusText)
+            // A UTC bucket is not a day of steps for an account outside UTC: without its summary there is no total to show.
+            assertEquals(zone, if (zone == "UTC") fmtFigure(4000.0) else "Unavailable", rows.first { it.key == "steps" }.value)
+        }
     }
 
 }

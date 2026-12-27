@@ -1,5 +1,7 @@
 package com.dossiermd.ui
 
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -20,6 +22,12 @@ internal fun rememberSummaryState(repo: DossierMDRepository?, familyId: String?,
     if (repo == null || familyId == null || scope == null) return SummaryState.Unavailable()
     val read by load(listOf(repo, familyId, scope, "summary-scope", refresh)) { repo.measurementSummaryState(familyId, scope) }
     return stateForScope(read, scope)
+}
+
+/** The one way back from a summary that could not be read. TWIN: iOS `SummaryRetryButton`. */
+@Composable
+internal fun SummaryRetryButton(onRetry: () -> Unit) {
+    TextButton(onClick = onRetry) { Text("Try again") }
 }
 
 /**

@@ -620,11 +620,6 @@
       "rollupUtcDay": ["Double ( ms )"]
     }
   },
-  "E10: Typed epoch seconds of a window end, no editable string input.": {
-    "ios/DossierMD/UI/TimeRange.swift": {
-      "measurementExclusiveEnd.base": ["Double ( seconds )"]
-    }
-  },
   "E10: Typed epoch-millisecond instant arithmetic in the back-entry time twin; no editable string input.": {
     "ios/DossierMD/UI/MeasurementBackEntry.swift": {
       "projectEntry.seconds": ["Double ( instantMs )"]
@@ -675,12 +670,10 @@
       "agpRunPoints": ["run [ 0 ] . fromMinute . toFloat ( )", "run [ 0 ] . toMinute . toFloat ( )"]
     },
     "android/app/src/main/java/com/dossiermd/ui/Analytics.kt": {
-      "HistogramView.h": ["count . toFloat ( )"],
+      "HistogramView.h": ["bin . count . toFloat ( )"],
       "PatternBars.h": ["( b . mean / max ) . toFloat ( )"],
-      "RangeBar": ["dist . above . toFloat ( )", "dist . below . toFloat ( )", "dist . within . toFloat ( )"],
-      "n": ["v . toLong ( ) . toDouble ( )"],
-      "pctOf": ["count . toDouble ( )"],
-      "rosendaalTTR.t": ["( pts [ i ] . first - pts [ i - 1 ] . first ) . toDouble ( )"]
+      "RangeBar": ["above . toFloat ( )", "below . toFloat ( )", "within . toFloat ( )"],
+      "n": ["v . toLong ( ) . toDouble ( )"]
     },
     "android/app/src/main/java/com/dossiermd/ui/AssessmentsScreen.kt": {
       "InstrumentChart": ["def . max_score . toDouble ( )", "it . max . toDouble ( )", "it . min . toDouble ( )"],
@@ -754,8 +747,7 @@
       "transcodeMealPhoto.scaled.ratio": ["MEAL_PHOTO_MAX_EDGE . toFloat ( )"]
     },
     "android/app/src/main/java/com/dossiermd/ui/GlucoseAnalytics.kt": {
-      "GlucoseAnalyticsCard": ["counts [ it ] . toFloat ( )", "timeWeighted [ it ] . toFloat ( )"],
-      "timeWeightedTir": ["dt . toDouble ( )", "dt . toDouble ( )"]
+      "GlucoseFigures": ["band . percent . toFloat ( )"]
     },
     "android/app/src/main/java/com/dossiermd/ui/GrowthScreen.kt": {
       "GrowthCanvas.xOf": ["( ( m - xMin ) / ( ( xMax - xMin ) . takeIf { it != 0.0 } ?: 1.0 ) ) . toFloat ( )"],
@@ -970,10 +962,6 @@
       "bbtText": ["Double ( Int64 . max )"],
       "cycleMean": ["Double ( xs . count )"]
     },
-    "ios/DossierMD/Screens/DashboardScreen.swift": {
-      "bpTrendText.newer": ["Double ( sys . count - mid )"],
-      "bpTrendText.older": ["Double ( mid )"]
-    },
     "ios/DossierMD/Screens/DataQualityScreen.swift": {
       "staleness": ["Double ( days )"]
     },
@@ -1145,20 +1133,10 @@
     "ios/DossierMD/UI/Analytics.swift": {
       "average": ["Double ( xs . count )"],
       "composeColor": ["Double ( ( argb > > 16 ) & 0 xFF )", "Double ( ( argb > > 24 ) & 0 xFF )", "Double ( ( argb > > 8 ) & 0 xFF )", "Double ( argb & 0 xFF )"],
-      "dayOfWeekAverages": ["Double ( counts [ i ] )", "Double ( d . n )"],
-      "histogramBins": ["Double ( $0 )", "Double ( $0 + 1 )"],
-      "histogramBins.width": ["Double ( buckets )"],
-      "localDayString.c": ["Double ( ms )"],
-      "localDowMon0.wd": ["Double ( ms )"],
-      "localHour": ["Double ( ms )"],
       "n": ["Double ( Int64 ( v ) )"],
-      "partOfDayAverages": ["Double ( counts [ i ] )"],
-      "pctOf": ["Double ( count )", "Double ( n )"],
+      "partOfDayFromSummary": ["Double ( counts [ i ] )", "Double ( h . n )"],
       "quantile.pos": ["Double ( sortedAsc . count - 1 )"],
-      "quantile.rest": ["Double ( base )"],
-      "rosendaalTTR.maxGap": ["Double ( Int64 ( maxGapDays ) * 86 _400_000 )"],
-      "rosendaalTTR.t": ["Double ( pts [ i ] . 0 - pts [ i - 1 ] . 0 )"],
-      "stdev": ["Double ( values . count - 1 )"]
+      "quantile.rest": ["Double ( base )"]
     },
     "ios/DossierMD/UI/AuthMessages.swift": {
       "authHTTPDate": ["Double ( days * 86400 + hour * 3600 + minute * 60 + second )"],
@@ -1184,11 +1162,7 @@
       "nextDue.on": ["Double ( first + i )"]
     },
     "ios/DossierMD/UI/GlucoseAnalytics.swift": {
-      "GlucoseAnalyticsCard.analytics": ["Double ( $0 )", "Double ( $0 )", "Double ( total )"],
-      "GlucoseAnalyticsCard.statsSection.mean": ["Double ( values . count )"],
-      "GlucoseAnalyticsCard.statsSection.variance": ["Double ( values . count )"],
-      "composeColor": ["Double ( ( argb > > 16 ) & 0 xFF )", "Double ( ( argb > > 24 ) & 0 xFF )", "Double ( ( argb > > 8 ) & 0 xFF )", "Double ( argb & 0 xFF )"],
-      "timeWeightedTir": ["Double ( dt )", "Double ( dt )"]
+      "composeColor": ["Double ( ( argb > > 16 ) & 0 xFF )", "Double ( ( argb > > 24 ) & 0 xFF )", "Double ( ( argb > > 8 ) & 0 xFF )", "Double ( argb & 0 xFF )"]
     },
     "ios/DossierMD/UI/HubCharts.swift": {
       "OverlayChart.draw": ["Double ( t )"],
@@ -1253,9 +1227,6 @@
     },
     "ios/DossierMD/UI/RegimenOverlay.swift": {
       "isoDay": ["Double ( ms )"]
-    },
-    "ios/DossierMD/UI/Rollup.swift": {
-      "bucketWeightedMean": ["Double ( count )"]
     },
     "ios/DossierMD/UI/Theme.swift": {
       "a": ["Double ( ( hex > > 24 ) & 0 xFF )"],

@@ -1967,9 +1967,7 @@ class ApiService: @unchecked Sendable {
     }
 
     /// Exact per-series statistics over a window — NEVER decimated (it reads every reading in
-    /// start..end), so its `n` is the true count behind a max_points-sampled raw chart.
-    /// The client reads only `n` (see SeriesSummaryOut). OfflineFallbackApi inherits this
-    /// un-vaulted, so offline it simply throws. Twin: Android ApiService.measurementsSummary.
+    /// start..end), so every figure the app shows is read from it. Twin: Android ApiService.measurementsSummary.
     func measurementsSummary(
         _ familyId: String,
         memberId: String? = nil,

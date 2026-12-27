@@ -1054,8 +1054,7 @@ interface ApiService {
     ): MeasurementDailyResponse
 
     // Exact per-series statistics over a window — NEVER decimated (it reads every reading in
-    // start..end), so its `n` is the true count behind a max_points-sampled raw chart.
-    // The client reads only `n` (see SeriesSummaryOut). Twin: iOS ApiService.measurementsSummary.
+    // start..end), so every statistic a screen shows comes from it. Twin: iOS ApiService.measurementsSummary.
     @GET("families/{familyId}/measurements/summary")
     suspend fun measurementsSummary(
         @Path("familyId") familyId: String,

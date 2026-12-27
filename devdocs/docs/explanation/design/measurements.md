@@ -200,7 +200,7 @@ the server's hub resolver.
 | `RAW_MAX_DAYS` | 14 | Up to this span, plot raw readings. |
 | `HOUR_MAX_DAYS` | 90 | Up to this span, plot hour buckets. Wider spans use day buckets. |
 | `BUCKET_MAX_DAYS` | 3660 | The server's widest bucket request; an "All" window is clamped to it. |
-| `RAW_ANALYTICS_DAYS` | 30 | Reading-level analytics on a bucketed chart use this raw window. |
+| `RAW_ANALYTICS_DAYS` | 30 | The raw window the web chart reads when buckets cannot be drawn. |
 | `RAW_TIR_DAYS` | 90 | The widest raw window time-in-range will read. |
 | `RAW_ESCAPE_DAYS` | 366 | The widest raw window the "Show anyway" escape will read. |
 | `SPARSE_READINGS` | 5 | Below this, a series is sparse. |
@@ -226,8 +226,8 @@ standard deviation. Others it cannot answer at all, at any window:
   belongs to which systolic.
 
 A client that computed one of these from buckets and labelled it a reading-level figure would be
-reporting a different statistic under the same name. So the analytics panels hide what they
-cannot compute from buckets, and relabel what they can.
+reporting a different statistic under the same name. So the analytics panels take every
+reading-level figure from the server's summary, described below, and show none without it.
 
 The same rule applies to sampled data. `GET /families/{id}/measurements` takes `max_points`, which
 thins a long series for plotting. It keeps both the lowest and the highest whole reading in each
