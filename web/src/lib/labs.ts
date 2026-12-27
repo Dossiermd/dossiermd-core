@@ -223,11 +223,6 @@ export function suggestedRangeIn(
   return low == null && high == null ? null : { low, high };
 }
 
-/** Onboarding's one-result step says which suggested range saving will accept. */
-export function onboardingRangeNote(band: string, unit: string | null): string {
-  return `Suggested range ${band}${unit ? ` ${unit}` : ""}. Saving accepts it; you can change it later in Labs.`;
-}
-
 // ── Unit conversion ──────────────────────────────────────────────────────────────────────────
 //
 // TWIN: Python app/services/lab_units.py ↔ web/src/lib/labs.ts ↔ Android ui/LabsScreen.kt

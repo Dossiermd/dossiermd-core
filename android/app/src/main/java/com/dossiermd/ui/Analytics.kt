@@ -1,5 +1,7 @@
 package com.dossiermd.ui
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -301,14 +303,13 @@ fun bpFigures(series: List<MeasurementOut>): BpFigures? {
     )
 }
 
-/** The paired Latest / Average / Range tiles ("120/80 mmHg", "124/81 mmHg", "118/72–132/88 mmHg");
- *  empty when [bpFigures] is null. Web formats the same strings inline. */
+/** The paired Latest / Range tiles ("120/80 mmHg", "118/72–132/88 mmHg"); the average is the
+ *  "Average BP" insight above them. Empty when [bpFigures] is null. Web formats the same strings inline. */
 internal fun bpKeyFigureTiles(series: List<MeasurementOut>, unit: String?): List<Pair<String, String>> {
     val f = bpFigures(series) ?: return emptyList()
     val u = unit?.let { " $it" } ?: ""
     return listOf(
         "Latest" to "${n(f.latestSys)}/${f.latestDia?.let { n(it) } ?: "—"}$u",
-        "Average" to "${f.meanSys}/${f.meanDia}$u",
         "Range" to "${n(f.minSys)}/${n(f.minDia)}–${n(f.maxSys)}/${n(f.maxDia)}$u",
     )
 }
@@ -478,6 +479,8 @@ fun ExpandSection(
     open: Boolean? = null,
     onOpenChange: ((Boolean) -> Unit)? = null,
     defaultOpen: Boolean = false,
+    /** Inside a card of left-aligned text the header lines up with it instead of centring. */
+    alignStart: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     var internal by androidx.compose.runtime.saveable.rememberSaveable(label) { mutableStateOf(defaultOpen) }
@@ -488,8 +491,9 @@ fun ExpandSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
+            contentPadding = if (alignStart) PaddingValues(0.dp) else ButtonDefaults.TextButtonContentPadding,
         ) {
-            Text((if (expanded) "▾  " else "▸  ") + label)
+            Text((if (expanded) "▾  " else "▸  ") + label, modifier = if (alignStart) Modifier.weight(1f) else Modifier)
         }
         if (expanded) content()
     }
@@ -1045,7 +1049,7 @@ internal fun metricInsightTiles(
             // "normal" beside a Category tile that says Elevated. Hidden when sparse or unknowable.
             val below = bpBelowStage1Pct(series)
             listOfNotNull(
-                "Average BP" to (if (f != null) "${f.meanSys}/${f.meanDia}" else "$avgSys/—"),
+                "Average BP" to "$avgSys/${f?.meanDia ?: "—"}$u",
                 ("Category" to bpCategory(avgSys, f?.meanDia ?: 0))
                     .takeIf { !minor && bpMeanSufficient(series.size, series.count { it.value2 != null }) },
                 below?.let { "Below 130/80" to "$it%" }?.takeUnless { sparse || minor },

@@ -245,14 +245,12 @@ export function MetricAnalyticsPanel({
 
         {bp ? (
           <>
-            <div className={s.mean != null ? "grid grid-cols-2 gap-3" : "grid grid-cols-3 gap-3"}>
+            {/* The average leads the insights above ("Average BP"), so it isn't repeated here. */}
+            <div className="grid grid-cols-2 gap-3">
               <Stat
                 label="Latest"
                 value={latest ? `${num(latest.value)}/${latest.value2 != null ? num(latest.value2) : "—"}${u}` : "—"}
               />
-              {s.mean == null && (
-                <Stat label="Average" value={`—/${v2?.mean != null ? Math.round(v2.mean) : "—"}${u}`} />
-              )}
               <Stat
                 label="Range"
                 value={`${num(s.min)}/${num(v2?.min)}–${num(s.max)}/${num(v2?.max)}${u}`}

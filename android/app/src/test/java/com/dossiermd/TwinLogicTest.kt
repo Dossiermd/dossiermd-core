@@ -154,7 +154,6 @@ import com.dossiermd.ui.RANGE_UNREAD_NOTE
 import com.dossiermd.ui.REPORT_FLAG_NOT_MARKED
 import com.dossiermd.ui.REPORT_FLAG_OPTIONS
 import com.dossiermd.ui.SUGGESTED_SUFFIX
-import com.dossiermd.ui.onboardingRangeNote
 import com.dossiermd.ui.refSourceSuffix
 import com.dossiermd.ui.rowFlag
 import com.dossiermd.ui.flagLabel
@@ -4276,10 +4275,6 @@ WORKOUT_SECONDS_VECTORS_V1_END */
             }
         }
 
-        val notes = fixture["onboarding_range_note"].asJsonArray.map { it.asJsonObject }
-        assertEquals(2, notes.size)
-        for (row in notes) assertEquals(row["expected"].asString, onboardingRangeNote(row["band"].asString, str(row, "unit")))
-
         val ranges = fixture["seed_range"].asJsonArray.map { it.asJsonObject }
         assertEquals(5, ranges.size)
         for (row in ranges) {
@@ -5284,7 +5279,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     @Test
     fun bpKeyFigureTiles_read_like_the_web_key_figures() {
         assertEquals(
-            listOf("Latest" to "120/80 mmHg", "Average" to "124/81 mmHg", "Range" to "118/72–132/88 mmHg"),
+            listOf("Latest" to "120/80 mmHg", "Range" to "118/72–132/88 mmHg"),
             bpKeyFigureTiles(bpV1, "mmHg"),
         )
         assertEquals("Latest" to "125/— mmHg", bpKeyFigureTiles(bpV4, "mmHg").first())
@@ -5481,23 +5476,23 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         val tiles = metricInsightTiles("blood_pressure", five, analyzeSeries(five, false)!!, "mmHg", 90.0, 120.0, false)
         // A mean of 119.5 is 120 — "Elevated" — not a truncated 119 "Normal".
         assertEquals(
-            listOf("Average BP" to "120/79", "Category" to "Elevated", "Below 130/80" to "100%"),
+            listOf("Average BP" to "120/79 mmHg", "Category" to "Elevated", "Below 130/80" to "100%"),
             tiles,
         )
         // Fewer than five of each component: no mean category (bpMeanSufficient).
         val two = bpSeries(119.0 to 79.0, 120.0 to 79.0)
         // The stages are adults' cut-points: a known child gets the average alone.
         assertEquals(
-            listOf("Average BP" to "120/79"),
+            listOf("Average BP" to "120/79 mmHg"),
             metricInsightTiles("blood_pressure", five, analyzeSeries(five, false)!!, "mmHg", 90.0, 120.0, false, 6, true),
         )
         assertEquals(
-            listOf("Average BP" to "120/79", "Below 130/80" to "100%"),
+            listOf("Average BP" to "120/79 mmHg", "Below 130/80" to "100%"),
             metricInsightTiles("blood_pressure", two, analyzeSeries(two, false)!!, "mmHg", 90.0, 120.0, false),
         )
         val sysOnly = metricInsightTiles("blood_pressure", bpV5, analyzeSeries(bpV5, false)!!, "mmHg", 90.0, 120.0, false)
         // No diastolic at all: an average, no invented "/0", no share of nothing and no category.
-        assertEquals(listOf("Average BP" to "122/—"), sysOnly)
+        assertEquals(listOf("Average BP" to "122/— mmHg"), sysOnly)
     }
 
     @Test

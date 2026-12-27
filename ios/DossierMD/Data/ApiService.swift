@@ -1136,6 +1136,23 @@ class ApiService: @unchecked Sendable {
         try await request("POST", "auth/2fa/verify", body: body)
     }
 
+    // Passkeys: list, add (begin, then the platform prompt, then complete) and remove.
+    func listPasskeys() async throws -> [PasskeyOut] {
+        try await request("GET", "auth/passkeys")
+    }
+
+    func passkeyRegisterBegin(_ body: PasskeyRegisterBeginRequest) async throws -> [String: JSONValue] {
+        try await request("POST", "auth/passkeys/register/begin", body: body)
+    }
+
+    func passkeyRegisterComplete(_ body: PasskeyRegisterCompleteRequest) async throws -> PasskeyOut {
+        try await request("POST", "auth/passkeys/register/complete", body: body)
+    }
+
+    func deletePasskey(_ id: String, _ body: PasskeyRegisterBeginRequest) async throws {
+        try await requestVoid("DELETE", "auth/passkeys/\(p(id))", body: body)
+    }
+
     // The passkey check a correct password asked for, on an account with no authenticator app.
     func passkeyFactorBegin(_ body: PasskeyFactorBeginRequest) async throws -> PasskeyFactorOptionsOut {
         try await request("POST", "auth/passkey-factor/begin", body: body)
@@ -2078,15 +2095,8 @@ class ApiService: @unchecked Sendable {
         try await request("POST", "families/\(p(familyId))/members", bodyJson: bodyJson, headers: idempotency(idempotencyKey))
     }
 
-    func updateMember(_ familyId: String, _ memberId: String, _ body: FamilyMemberCreate) async throws -> MemberDto {
+    func updateMemberAbout(_ familyId: String, _ memberId: String, _ body: MemberAboutUpdate) async throws -> MemberDto {
         try await request("PATCH", "families/\(p(familyId))/members/\(p(memberId))", body: body)
-    }
-
-    // TWIN: Android updateMemberProfile(RequestBody). The onboarding sleep-target step PATCHes ONLY
-    // `sleep_target_min`: FamilyMemberCreate also holds fields with non-null defaults (is_deceased,
-    // …) that a partial update must never send.
-    func updateMemberSleepTarget(_ familyId: String, _ memberId: String, bodyJson: String) async throws -> MemberDto {
-        try await request("PATCH", "families/\(p(familyId))/members/\(p(memberId))", bodyJson: bodyJson)
     }
 
     // Only the name: a Settings rename renames the self person in each family (UI/SelfRename.swift).

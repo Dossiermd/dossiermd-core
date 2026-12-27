@@ -80,7 +80,6 @@ export const ACTIVITY_LABELS: Record<string, string> = {
 export const ACTIVITY_TYPES = Object.keys(ACTIVITY_LABELS);
 
 export function activityLabel(t: string): string {
-  if (t === "strength") return "Strength";
   return ACTIVITY_LABELS[t] ?? t.replace(/_/g, " ");
 }
 

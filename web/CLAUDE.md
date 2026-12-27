@@ -90,7 +90,7 @@ ship backend slices: `npm run build` typechecks (strict) before bundling.
   and "Now & ahead" (`ComingUpCard`, `MeasurementSparklines variant="panel"`); every card under the
   band is the one `components/home/HomeCard` shell (serif title, count, caption). It degrades on purpose: a
   one-person record gets lanes by kind of record, fewer than 3 markers become one sentence, a
-  new account gets `GettingStartedPanel`, and a failed read never lets any part of the page say
+  new account gets the first-steps list (`components/home/FirstStepsCard`), and a failed read never lets any part of the page say
   "nothing needs you". **Web-only**: Android/iOS keep their old screens (tracked as an issue).
 - **Help center** (`web/src/pages/HelpCenter.tsx` + `web/src/help/`) — a scalable,
   searchable docs system that replaced the single-page `DocsPage`. **One component,

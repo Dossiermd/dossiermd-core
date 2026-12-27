@@ -306,6 +306,13 @@ class PasskeyFactorCompleteRequest(val challenge: String, val handle: String, va
     override fun toString() = "PasskeyFactorCompleteRequest([redacted])"
 }
 
+// Passkey management. TWIN: iOS Data/ApiModelsCore.swift.
+data class PasskeyOut(val id: String, val name: String, val created_at: String, val last_used_at: String? = null)
+
+class PasskeyRegisterCompleteRequest(val credential: com.google.gson.JsonObject, val name: String) {
+    override fun toString() = "PasskeyRegisterCompleteRequest([redacted])"
+}
+
 data class TwoFASetupResponse(val secret: String, val uri: String)
 data class TwoFACodeRequest(val code: String, val preauth_nonce: String? = null, val attempt_grant: String? = null, val current_password: String? = null, val change_id: String? = null)
 data class TwoFAEnableRequest(val code: String, val current_password: String, val preauth_nonce: String? = null, val attempt_grant: String? = null, val change_id: String? = null)

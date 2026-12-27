@@ -2717,12 +2717,6 @@ final class DossierMDRepository: @unchecked Sendable {
         _ = try await api.updateProfile(ProfileUpdate(onboarding: [key: value]))
     }
 
-    /// Store the wizard's ticked goals. PATCH /me REPLACES the whole list; [] clears it.
-    /// TWIN: Android `saveOnboardingGoals`.
-    func saveOnboardingGoals(_ goals: [String]) async throws {
-        _ = try await api.updateProfile(ProfileUpdate(goals: goals))
-    }
-
     /// Dry run: parse + stage a health-export file and return what committing it WOULD do.
     /// Nothing is written until `commitMeasurementImport`. `filename` is the file's REAL name
     /// (it becomes the import-history row's label), not a placeholder.

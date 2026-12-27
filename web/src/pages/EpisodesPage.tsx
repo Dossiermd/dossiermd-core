@@ -45,7 +45,7 @@ import { isCumulativeMetric, measurementSeriesKey, seriesLabel } from "@/lib/sch
 import { useMemberRoute } from "@/lib/memberRoute";
 import { measurementContains, measurementFetchBounds } from "@/lib/timeRange";
 import type { Measurement } from "@/lib/types";
-import { parseNumber, formatDecimalInput, addDaysIso, cn, effectiveTimeZone, formatDateTime, today, zonedHhmm } from "@/lib/utils";
+import { parseNumber, formatDecimalInput, addDaysIso, cn, effectiveTimeZone, formatDate, formatDateTime, today, zonedHhmm } from "@/lib/utils";
 import { useUnitRole } from "@/lib/roles";
 import { useUnit } from "@/providers/UnitProvider";
 
@@ -257,13 +257,6 @@ export function EpisodesPage() {
             <div className="flex items-end gap-2" aria-hidden>
               {monthly.map((m) => {
                 const max = Math.max(1, ...monthly.map((x) => x.count));
-                const monthKey = m.month.slice(5, 7);
-                const monthLabel =
-                  ({
-                    "01": "Jan", "02": "Feb", "03": "Mar", "04": "Apr",
-                    "05": "May", "06": "Jun", "07": "Jul", "08": "Aug",
-                    "09": "Sep", "10": "Oct", "11": "Nov", "12": "Dec",
-                  } as Record<string, string>)[monthKey] ?? monthKey;
                 return (
                   <div key={m.month} className="flex flex-1 flex-col items-center gap-1">
                     <span className="text-xs font-semibold tabular-nums">{m.count}</span>
@@ -271,14 +264,14 @@ export function EpisodesPage() {
                       className="w-full rounded-t bg-primary/70"
                       style={{ height: `${(m.count / max) * 64 + 2}px` }}
                     />
-                    <span className="text-[10px] text-muted-foreground">{monthLabel}</span>
+                    <span className="text-[10px] text-muted-foreground">{formatDate(`${m.month}-01`, { month: "short" })}</span>
                   </div>
                 );
               })}
             </div>
             <p className="sr-only">
               Episodes per month:{" "}
-              {monthly.map((m) => `${m.month}: ${m.count}`).join(", ")}
+              {monthly.map((m) => `${formatDate(`${m.month}-01`, { month: "short", year: "numeric" })}: ${m.count}`).join(", ")}
             </p>
             </>}
           </SectionCard>
@@ -312,7 +305,7 @@ export function EpisodesPage() {
                           variant="ghost"
                           size="icon"
                           className="shrink-0 text-muted-foreground hover:text-destructive"
-                          aria-label={`Delete ${episodeKindLabel(e.kind)}`}
+                          aria-label={`Delete ${episodeKindLabel(e.kind)}, ${formatDate(e.started_at)}`}
                           onClick={() => setConfirm(e)}
                         >
                           <Trash2 className="size-4" />

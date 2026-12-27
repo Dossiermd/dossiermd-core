@@ -143,7 +143,6 @@ import { createRetryExerciseCases } from "./createRetryExerciseCases";
 import { createRetryTrackingCases } from "./createRetryTrackingCases";
 import { createRetryClinicalCases } from "./createRetryClinicalCases";
 import { createRetryPeopleCases } from "./createRetryPeopleCases";
-import { createRetryOnboardingStepCases } from "./createRetryOnboardingStepCases";
 
 // Domain cases intentionally remain RED until their scheduled adoption jobs.
-export const createRetryCases: CreateRetryCase[] = [measurementCase(), daySheetCase(), memberCase(), ...createRetryPeopleCases, ...createRetryClinicalCases, ...createRetryTrackingCases, ...createRetryExerciseCases, ...createRetryAssessmentCases, ...createRetryAdditionalPeopleCases, ...createRetryFoodCases, ...createRetryRegimenCases, ...createRetryMeasurementPageCases, ...createRetryOnboardingStepCases];
+export const createRetryCases: CreateRetryCase[] = [measurementCase(), daySheetCase(), memberCase(), ...createRetryPeopleCases, ...createRetryClinicalCases, ...createRetryTrackingCases, ...createRetryExerciseCases, ...createRetryAssessmentCases, ...createRetryAdditionalPeopleCases, ...createRetryFoodCases, ...createRetryRegimenCases, ...createRetryMeasurementPageCases];

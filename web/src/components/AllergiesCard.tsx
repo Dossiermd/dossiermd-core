@@ -48,8 +48,8 @@ export function AllergiesCard({ familyId, member }: { familyId: string; member: 
         <CardTitle className="flex items-center gap-2">
           <AlertTriangle className="size-4 text-muted-foreground" /> Allergies &amp; intolerances
         </CardTitle>
-        <Link to={`/allergies?member=${member.id}`} className="shrink-0 text-xs font-medium text-primary hover:underline">
-          Allergies
+        <Link to={`/allergies?member=${member.id}`} className="shrink-0 py-2 text-sm font-medium text-primary hover:underline">
+          Manage allergies
         </Link>
       </CardHeader>
       <CardContent className="space-y-2">

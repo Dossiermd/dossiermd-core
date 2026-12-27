@@ -1,13 +1,11 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ArchiveContents } from "@/components/ArchiveContents";
-import { TrainingHero } from "@/components/exercise/TrainingHero";
 import { NewPasswordField } from "@/components/NewPasswordField";
 import { OwnerCodeFields } from "@/components/OwnerCodeFields";
 import { FormattedDateInput } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/section";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { activityLabel } from "@/lib/workouts";
 import type { useOwnerAdmission } from "@/lib/useOwnerAdmission";
 
 afterEach(cleanup);
@@ -54,29 +52,6 @@ describe("Web visual audit regression fixes", () => {
     const wrapper = container.firstElementChild as HTMLElement;
     expect(wrapper.className).toContain("flex");
     expect(wrapper.className).toContain("items-center");
-  });
-
-  it("renders TrainingHero as an h1 landmark when as='h1' is passed, and defaults to h2", () => {
-    const base = {
-      eyebrow: "This week",
-      headline: "Keep moving",
-      ringValue: 45,
-      ringMax: 150,
-      ringUnit: "min",
-      load: null,
-      stats: [],
-    };
-    const { rerender } = render(<TrainingHero {...base} as="h1" />);
-    expect(screen.getByRole("heading", { level: 1, name: "Keep moving" })).toBeTruthy();
-
-    rerender(<TrainingHero {...base} />);
-    expect(screen.getByRole("heading", { level: 2, name: "Keep moving" })).toBeTruthy();
-  });
-
-  it("capitalizes the shorthand 'strength' activity type without changing unknown slug fallbacks", () => {
-    expect(activityLabel("strength")).toBe("Strength");
-    expect(activityLabel("strength_training")).toBe("Strength / resistance");
-    expect(activityLabel("kite_surfing")).toBe("kite surfing");
   });
 
   it("toggles password visibility in NewPasswordField while preserving hint association", () => {

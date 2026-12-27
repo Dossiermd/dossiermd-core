@@ -5,7 +5,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.runtime.Composable
 import androidx.compose.material.icons.outlined.Close
 import com.dossiermd.data.*
-import com.dossiermd.ui.onboarding.relativesFailureMessage
 import com.google.gson.JsonParser
 import org.robolectric.RuntimeEnvironment
 import java.time.LocalDate
@@ -77,7 +76,6 @@ class CreateFormWriteRetryTest {
         repo = api.repository(client = okhttp3.OkHttpClient.Builder().retryOnConnectionFailure(false).build())
     }
     @After fun cleanup() {
-        WelcomeWizard.forceOpen = false
         PendingTrackStore.key = { javax.crypto.spec.SecretKeySpec(ByteArray(32) { 7 }, "AES") }
         compose.runSessionIo { WorkoutDraftStore.clear(RuntimeEnvironment.getApplication()); PendingTrackStore.clear(RuntimeEnvironment.getApplication()) }
         com.dossiermd.notify.RouteRecorder.discard()
@@ -256,17 +254,6 @@ class CreateFormWriteRetryTest {
             "TreeScreen" -> dismissed("Full name")
             // A saved relative moves the capture to its condition stage; a saved condition closes it.
             "FamilyHistoryCapture" -> if (call == "createMember") dismissed("Full name") else dismissed("Title")
-            // The follow-up steps mount directly (FollowUpHost): a medication/lab save calls onDone; a relative
-            // shows "Added …"; an invite shows its result with a Done button.
-            "MedicationStep", "LabStep" -> savedCallback()
-            "RelativesStep" -> shown("Added Fictional relative.")
-            "InviteStep" -> shown("Done")
-            "OnboardingScreens" -> dismissed(when (declaration) {
-                "OnboardMemberForm" -> "Their name"
-                "OnboardRecordForm" -> "What is it? (e.g. Asthma)"
-                "OnboardMeasurementForm" -> "Value (kg)"
-                else -> "File selected"
-            })
             "IntakeWizard" -> savedCallback()
             "CalendarScreen" -> if (call == "createEvent" && occurrence == "2") dismissed("Title") else dismissed("Edit")
             "ScreeningScreen" -> closedDialog()
@@ -477,7 +464,7 @@ class CreateFormWriteRetryTest {
     }
     private fun viewModel() { vm = compose.loggedInTestViewModel(repo, session) }
 
-    private fun cases() = listOf(measurementCase(), measurementDaySheetCase()) + clinicalCases() + trackingCases() + peopleCases() + onboardingStepCases() + exerciseCases()
+    private fun cases() = listOf(measurementCase(), measurementDaySheetCase()) + clinicalCases() + trackingCases() + peopleCases() + exerciseCases()
 
     // The composed launchers exercise the same source fixture and the real canonical editor.
     private fun composedHosts(): List<CreateRetryCase> {
@@ -488,7 +475,6 @@ class CreateFormWriteRetryTest {
             "android/host-medical-history-record" to source("MedicalHistoryScreen", "MedicalHistoryContent", "createRecord"),
             "android/host-calendar-event" to source("CalendarScreen", "EventAgendaContent", "createEvent", 2),
             "android/host-exercise-class-booking" to source("ClassBookingDialog", "submit", "createEvent"),
-            "android/host-onboarding-record" to source("OnboardingScreens", "OnboardRecordForm", "createRecord"),
         ).map { (id, sourceId) -> all.single { it.id == sourceId }.copy(id = id) }
     }
     private fun assertFrozenHost(id: String) {
@@ -529,7 +515,6 @@ class CreateFormWriteRetryTest {
     @Test fun historyRecordHostRetriesFrozenDraft() = assertFrozenHost("android/host-medical-history-record")
     @Test fun calendarEventHostRetriesFrozenDraft() = assertFrozenHost("android/host-calendar-event")
     @Test fun classBookingHostRetriesFrozenDraft() = assertFrozenHost("android/host-exercise-class-booking")
-    @Test fun onboardingRecordHostRetriesFrozenDraft() = assertFrozenHost("android/host-onboarding-record")
 
     /** A form's exit: its text button, or the close icon that carries the same label. */
     private fun closeForm(label: String) {
@@ -848,11 +833,6 @@ class CreateFormWriteRetryTest {
     @Test fun personRecordDraftSurvivesHideAndReopen() = recoverAfterReopen(
         source("PersonScreen", "PersonHealthSections", "createRecord", 2), "Add record")
 
-    @Test fun onboardingMemberDraftSurvivesHideAndReopen() = recoverAfterReopen(
-        source("OnboardingScreens", "OnboardMemberForm", "createMember"), "Reopen setup", "Finish later")
-    @Test fun onboardingRecordDraftSurvivesHideAndReopen() = recoverAfterReopen(
-        source("OnboardingScreens", "OnboardRecordForm", "createRecord"), "Reopen setup", "Finish later")
-
     @Test fun calendarEventDraftSurvivesHideAndReopen() = recoverAfterReopen(
         source("CalendarScreen", "EventAgendaContent", "createEvent", 2), "Add an event", "Close")
     @Test fun classBookingDraftSurvivesHideAndReopen() = recoverAfterReopen(
@@ -1089,14 +1069,6 @@ class CreateFormWriteRetryTest {
     @Test fun retry_NutritionScreen_NutritionContent_createMealPreset_1() = recover(source("NutritionScreen", "NutritionContent", "createMealPreset", 1))
     @Test fun retry_NutritionScreen_NutritionContent_logMealPreset_1() = recover(source("NutritionScreen", "NutritionContent", "logMealPreset", 1))
     @Test fun retry_NutritionScreen_NutritionContent_logMeasurement_1() = recover(source("NutritionScreen", "NutritionContent", "logMeasurement", 1))
-    @Test fun retry_onboarding_MedicationStep_MedicationStep_addSupplement_1() = recover(source("onboarding/MedicationStep", "MedicationStep", "addSupplement", 1))
-    @Test fun retry_onboarding_LabStep_LabStep_createLabPanel_1() = recover(source("onboarding/LabStep", "LabStep", "createLabPanel", 1))
-    @Test fun retry_onboarding_RelativesStep_RelativesStep_createMember_1() = recover(source("onboarding/RelativesStep", "RelativesStep", "createMember", 1))
-    @Test fun retry_onboarding_InviteStep_InviteStep_inviteMember_1() = recover(source("onboarding/InviteStep", "InviteStep", "inviteMember", 1))
-    @Test fun retry_OnboardingScreens_OnboardMeasurementForm_logMeasurement_1() = recover(source("OnboardingScreens", "OnboardMeasurementForm", "logMeasurement", 1))
-    @Test fun retry_OnboardingScreens_OnboardMemberForm_createMember_1() = recover(source("OnboardingScreens", "OnboardMemberForm", "createMember", 1))
-    @Test fun retry_OnboardingScreens_OnboardRecordForm_createRecord_1() = recover(source("OnboardingScreens", "OnboardRecordForm", "createRecord", 1))
-    @Test fun retry_OnboardingScreens_doUpload_uploadDocument_1() = recover(source("OnboardingScreens", "doUpload", "uploadDocument", 1))
     @Test fun retry_ParseDocumentScreen_saveReadings_logMeasurement_1() = recover(source("ParseDocumentScreen", "saveReadings", "logMeasurement", 1))
     @Test fun retry_PersistedAssessmentDialog_PersistedAssessmentDialog_createAssessment_1() = recover(source("PersistedAssessmentDialog", "PersistedAssessmentDialog", "createAssessment", 1))
     @Test fun retry_PersistedLabPanelDialog_PersistedLabPanelDialog_createLabPanel_1() = recover(source("PersistedLabPanelDialog", "PersistedLabPanelDialog", "createLabPanel", 1))
@@ -1510,56 +1482,6 @@ class CreateFormWriteRetryTest {
         tap(label)
     }
     private val onboardingSelf = MemberDto("mem-1", "Fictional person", is_self = true, user_id = "user-1", sex = "female", birth_year = 1985)
-    private fun onboardingSession() = session.copy(me = session.me.copy(disclaimer_acknowledged_at = moment, unit_system = "metric"))
-    // A finished step reads "Next" (onboardingSelf's profile is complete), an open one "Skip step".
-    private fun skipOnboardingTo(step: String) = repeat(listOf("profile", "member", "record", "measurement", "document").indexOf(step)) {
-        val advance = (hasText("Next", substring = false) or hasText("Skip step", substring = false)) and hasClickAction()
-        awaitNode(advance); clickChosen(advance, -1)
-    }
-    @Composable private fun OnboardingHost(step: String) {
-        androidx.compose.runtime.LaunchedEffect(Unit) { WelcomeWizard.forceOpen = true }
-        androidx.compose.material3.TextButton(onClick = { WelcomeWizard.forceOpen = true }) { androidx.compose.material3.Text("Reopen setup") }
-        GettingStartedCard(vm, onboardingSession(), forceOpen = WelcomeWizard.forceOpen,
-            members = if (step == "member") listOf(onboardingSelf) else listOf(onboardingSelf, MemberDto("mem-2", "Fictional relative")),
-            records = if (step in setOf("member", "record")) emptyList() else listOf(RecordOut("record-1", "mem-1", "condition", title = "Fictional condition")),
-            measurements = emptyList(), documents = emptyList())
-    }
-    /** The goal gate's follow-up steps, mounted as the wizard hosts them: the real step over a
-     *  FollowUpScope whose keyed write is the wizard's own (`rememberCreateFormWrite`, scope "onboard-<key>"). */
-    @Composable private fun FollowUpHost(
-        key: String, failureMessage: (Throwable, String) -> String = ::friendlyWriteError,
-        step: @Composable (com.dossiermd.ui.onboarding.FollowUpScope) -> Unit,
-    ) {
-        val fid = session.activeFamilyId
-        step(com.dossiermd.ui.onboarding.FollowUpScope(
-            fid, "mem-1", { completed++ }, {}, {}, vm = vm, session = session, repo = repo,
-            write = rememberCreateFormWrite(repo, fid, "onboard-$key", failureMessage = failureMessage),
-            grantableRoles = listOf("viewer", "member", "admin"),
-        ))
-    }
-    private fun onboardingStepCases() = listOf(
-        formCase(source("onboarding/MedicationStep", "MedicationStep", "addSupplement"), "clinical", "supplements", supplementJson,
-            fixture = { viewModel(); api.on("$base/supplement-catalog", "[]") },
-            host = { FollowUpHost("medication") { com.dossiermd.ui.onboarding.MedicationStep(it) } },
-            fill = { text("Medication", "Fictional medicine") }, save = { tap("Add medication") },
-            locked = { locked("Medication", "Fictional medicine") }),
-        formCase(source("onboarding/LabStep", "LabStep", "createLabPanel"), "clinical", "lab-panels", labPanelReply,
-            fixture = { viewModel(); api.on("$base/lab-catalog", """{"analytes":[],"panels":[]}""") },
-            host = { FollowUpHost("lab") { com.dossiermd.ui.onboarding.LabStep(it) } },
-            fill = { text("Test name", "Fictional marker"); text("Result", "6.8") }, save = { tap("Save result") },
-            locked = { locked("Test name", "Fictional marker"); locked("Result", "6.8") }),
-        formCase(source("onboarding/RelativesStep", "RelativesStep", "createMember"), "people", "members", createdMember,
-            fixture = { viewModel() },
-            host = { FollowUpHost("relatives", { e, fallback -> relativesFailureMessage(e, fallback, billing = false) }) { com.dossiermd.ui.onboarding.RelativesStep(it) } },
-            // Nothing is preselected; the relationship is a deliberate choice.
-            fill = { text("Their name", "Fictional relative"); tap("Mother") }, save = { tap("Save") },
-            locked = { locked("Their name", "Fictional relative") }),
-        formCase(source("onboarding/InviteStep", "InviteStep", "inviteMember"), "people", "units/$FAMILY_ID/invitations", invitation,
-            fixture = { viewModel() },
-            host = { FollowUpHost("invite") { com.dossiermd.ui.onboarding.InviteStep(it) } },
-            fill = { text("Email", "reader@example.test") }, save = { tap("Create invite") },
-            locked = { locked("Email", "reader@example.test") }),
-    )
     private fun peopleCases() = listOf(
         formCase(source("AllergiesScreen", "AllergiesPersonContent", "createRecord"), "people", "records",
             """{"id":"saved-1","member_id":"mem-1","record_type":"allergy","title":"Fictional pollen"}""",
@@ -1591,10 +1513,6 @@ class CreateFormWriteRetryTest {
         formCase(source("TreeScreen", "TreeContent", "createMember"), "people", "members", createdMember,
             fixture = { treeReads() }, host = { TreeScreen(vm, session, {}) }, fill = { fillRelative() }, save = { tap("Add Fictional") }, locked = { locked("Full name", "Fictional relative") },
             afterReplay = { assertWriteCount("relationships", 0) }),
-        formCase(source("OnboardingScreens", "OnboardMemberForm", "createMember"), "people", "members", createdMember,
-            fixture = { viewModel() },
-            host = { OnboardingHost("member") }, fill = { skipOnboardingTo("member"); text("Their name", "Fictional relative"); tap("Father") }, save = { tap("Save") }, locked = { locked("Their name", "Fictional relative") },
-            afterReplay = { assertWriteCount("relationships", 0) }),
         formCase(source("FamilyHistoryCapture", "FamilyHistoryCapture", "createMember"), "people", "members", createdMember,
             fixture = { treeReads() }, host = { FamilyHistoryScreen(repo, session) },
             fill = { openHistoryCapture(); chooseRelationship("Father"); text("Full name", "Fictional relative"); date("Date of birth", "01011980") },
@@ -1606,13 +1524,6 @@ class CreateFormWriteRetryTest {
             fill = { openHistoryCapture(); chooseRelationship("Father"); text("Full name", "Fictional relative"); date("Date of birth", "01011980"); tap("Save relative"); text("Title", "Fictional condition") },
             save = { tap("Save") }, locked = { locked("Title", "Fictional condition") },
             afterReplay = { assertWriteCount("members", 1) }),
-        formCase(source("OnboardingScreens", "OnboardRecordForm", "createRecord"), "people", "records",
-            """{"id":"saved-1","member_id":"mem-1","record_type":"condition","title":"Fictional condition"}""",
-            fixture = { viewModel() }, host = { OnboardingHost("record") },
-            fill = { skipOnboardingTo("record"); text("What is it? (e.g. Asthma)", "Fictional condition") }, save = { tap("Save") }, locked = { locked("What is it? (e.g. Asthma)", "Fictional condition") }),
-        formCase(source("OnboardingScreens", "OnboardMeasurementForm", "logMeasurement"), "tracking", "measurements", queueAck,
-            fixture = { viewModel() }, host = { OnboardingHost("measurement") }, fill = { skipOnboardingTo("measurement"); text("Value (kg)", "72.5") },
-            save = { tap("Save") }, locked = { locked("Value (kg)", "72.5") }),
         formCase(source("IntakeWizard", "IntakeWizardBody", "submitIntake"), "people", "members/mem-1/intake-submissions",
             """{"id":"saved-1","member_id":"mem-1","status":"applied","source":"local","created_at":"2026-10-16T12:00:00Z","summary":{}}""",
             fixture = { assessmentReads(); api.on("$base/intake-catalog", gson.toJson(IntakeCatalogOut(1, listOf(IntakeGroup("demographics", "About you", kind = "fields", questions = listOf(IntakeField("sex", "demographics", "text", "Sex"))))))) },
@@ -1837,7 +1748,6 @@ class CreateFormWriteRetryTest {
         // sheets send through (manifest: headless); the sheets' own cases cover that path.
         documentCase("Documents", "DocumentsContent", false),
         documentCase("Documents", "DocumentsContent", true),
-        documentCase("OnboardingScreens", "doUpload", false),
         mealPhotoCase("upload", "uploadMealPhoto", 1, false), mealPhotoCase("EstimateTab", "upload", 1, true), mealPhotoCase("EstimateTab", "upload", 2, false),
         formCase(source("FoodEstimate", "EstimateTab", "logFoodBatch"), "exercise_uploads", "food-entries/batch",
             """{"id":"mem-1","idempotent_replay":true}""", status = 200,
@@ -1849,7 +1759,6 @@ class CreateFormWriteRetryTest {
     )
     private fun documentCase(fileName: String, declaration: String, collection: Boolean): CreateRetryCase {
         lateinit var picker: Picker
-        val onboarding = fileName == "OnboardingScreens"
         return formCase(source(fileName, declaration, if (collection) "uploadCollection" else "uploadDocument"), "exercise_uploads",
             if (collection) "collections" else "documents",
             if (collection) """{"id":"saved-1","member_id":"mem-1","name":"Fictional scans","document_type":"imaging","document_count":1,"size_bytes":32,"documents":[]}"""
@@ -1857,14 +1766,11 @@ class CreateFormWriteRetryTest {
             fixture = {
                 picker = Picker(android.net.Uri.fromFile(file(".pdf", "%PDF-1.4\nFictional café report\n%%EOF".toByteArray())))
                 api.on("$base/documents", "[]").on("$base/collections", "[]"); viewModel()
-                // The wizard's last step finishing records onboarding.welcome = "done" (PATCH /me).
-                if (onboarding) api.onMethod("me", "PATCH", gson.toJson(session.me))
-            }, host = { Picked(picker) { if (onboarding) OnboardingHost("document") else DocumentsScreen(vm, session, onOpenCollection = {}) } },
+            }, host = { Picked(picker) { DocumentsScreen(vm, session, onOpenCollection = {}) } },
             fill = {
-                if (onboarding) { skipOnboardingTo("document"); tap("Choose a file") }
-                else { tap("Choose a file"); if (collection) { tap("Folder or scan series"); text("Study name (e.g. Brain MRI 2024)", "Fictional scans"); tap("Choose files or a .zip") } else tap("Choose file") }
-            }, save = { tap(if (onboarding) "Save" else if (collection) "Upload 1 file(s)" else "Upload") },
-            locked = { if (collection) locked("Study name (e.g. Brain MRI 2024)", "Fictional scans") else actionLocked(if (onboarding) "File selected" else "Choose another") })
+                tap("Choose a file"); if (collection) { tap("Folder or scan series"); text("Study name (e.g. Brain MRI 2024)", "Fictional scans"); tap("Choose files or a .zip") } else tap("Choose file")
+            }, save = { tap(if (collection) "Upload 1 file(s)" else "Upload") },
+            locked = { if (collection) locked("Study name (e.g. Brain MRI 2024)", "Fictional scans") else actionLocked("Choose another") })
     }
     private fun mealPhotoCase(declaration: String, call: String, occurrence: Int, camera: Boolean): CreateRetryCase {
         lateinit var picker: Picker

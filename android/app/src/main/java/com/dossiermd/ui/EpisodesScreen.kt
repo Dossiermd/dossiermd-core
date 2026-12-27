@@ -435,7 +435,7 @@ fun EpisodesScreen(
                                         RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp),
                                     ),
                             )
-                            MutedText(key.takeLast(2))
+                            MutedText(fmtMonthName(key.takeLast(2).toInt()))
                         }
                     }
                 }
