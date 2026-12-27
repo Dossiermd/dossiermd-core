@@ -816,7 +816,7 @@ private fun GranteeRequests(repo: DossierMDRepository, session: Session, connect
         requestErrors.remove(req.member_id)
         scope.launch {
             try {
-                val fresh = sharing.runSharing { stepUp -> repo.api.reissueBreakGlass(connectionId, fid, req.id, stepUp) }
+                val fresh = sharing.runSharing { stepUp -> repo.api.reissueBreakGlass(connectionId, req.id, fid, stepUp) }
                 keptReleases[req.id] = fresh
                 newLinks++
                 if (breakGlassRow(fresh, requestsKnown = true, canManage = true) == BreakGlassRow.LINK_LOST) {

@@ -1404,8 +1404,8 @@ interface ApiService {
     @POST("connections/{connectionId}/break-glass/{requestId}/reissue")
     suspend fun reissueBreakGlass(
         @Path("connectionId") connectionId: String,
-        @Query("family_id") familyId: String,
         @Path("requestId") requestId: String,
+        @Query("family_id") familyId: String,
         @Header("X-Step-Up-Token") stepUpToken: String? = null,
     ): BreakGlassRequestOut
 
