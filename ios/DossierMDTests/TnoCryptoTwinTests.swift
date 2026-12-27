@@ -1229,6 +1229,31 @@ final class TnoCryptoTwinTests: XCTestCase {
         let device = try XCTUnwrap(TnoStubURLProtocol.captured.first)
         XCTAssertNil(device.headers["X-Vault-Grant"])
         XCTAssertEqual(device.headers[ApiService.backgroundWriteHeader], "1")
+
+        // Overwrites of a custom series need the keys, so that batch is an ordinary write.
+        TnoStubURLProtocol.reset()
+        TnoStubURLProtocol.handler = { _ in (200, "application/json", Data("[]".utf8)) }
+        _ = try await api.batchDevice(fid, MeasurementBatch(source: "device", source_id: nil, measurements: []), keyless: false)
+        let keyed = try XCTUnwrap(TnoStubURLProtocol.captured.first)
+        XCTAssertNotNil(keyed.headers["X-Vault-Grant"])
+        XCTAssertNil(keyed.headers[ApiService.backgroundWriteHeader])
+
+        // The pending pass asks for private emergency copies only when it holds the private key.
+        // TWIN: Android OutwardSharesTest.the_pending_pass_refreshes_a_private_copy_only_with_the_private_key.
+        for (dkPrivate, asked) in [(Data(repeating: 0x22, count: 32) as Data?, "private_keys=true"), (nil, "private_keys=false")] {
+            try VaultCustody.storeBundles([
+                TnoCrypto.VaultKeyBundle(familyId: fid, keyEpoch: 1, dkStandard: Data(repeating: 0x11, count: 32), dkPrivate: dkPrivate, privVaultSeed: Data(repeating: 0x33, count: 32), privVaultPrivateSeed: nil),
+            ], epoch: ep, appLockEnabled: true, baseURL: baseUrl)
+            TnoStubURLProtocol.reset()
+            var query: String?
+            TnoStubURLProtocol.handler = { request in
+                query = request.url?.query
+                return (200, "application/json", Data(#"{"schedules":[],"emergency":[]}"#.utf8))
+            }
+            let done = try await OutwardShares.processPending(api, familyId: fid)
+            XCTAssertEqual(done, 0)
+            XCTAssertEqual(query, asked)
+        }
     }
 
     func testJournalV4AadBindsEntryId() throws {

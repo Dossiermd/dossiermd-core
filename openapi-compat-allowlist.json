@@ -291,6 +291,11 @@
       "change": "operation-removed POST /families/{family_id}/integrations/libreview",
       "reason": "It was off by default, and the server refused it for every family that holds its own keys. No released app calls it: the phone apps read LibreView on the phone, and the web app imports the CSV file.",
       "added": "2026-12-23"
+    },
+    {
+      "change": "request-parameter-required POST /connections/{connection_id}/revoke query:family_id",
+      "reason": "Without it the server had to guess which family a person who administers both was acting for, and could take back the wrong family's records. Refusing (422, nothing changed) is safer than guessing. The v0.2.0 phone apps cannot end a connection until they are updated; the web app ships with its server.",
+      "added": "2026-12-27"
     }
   ]
 }

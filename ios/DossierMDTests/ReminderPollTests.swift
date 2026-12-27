@@ -516,6 +516,38 @@ final class ReminderPollTests: XCTestCase {
         XCTAssertTrue(f.putBackAttempts.isEmpty)
     }
 
+    /// Without the family's keys the server answers 428: the dose is recorded and waits for them, so
+    /// its reminder does not come back. TWIN: Android
+    /// SupplementActionReceiverTest.aTakenTapWithoutTheFamilyKeysIsRecordedAndWaitsForThem.
+    @MainActor
+    func testTakenWithoutTheFamilyKeysIsRecordedAndWaits() async throws {
+        let f = fixture()
+        ReminderLifecycleURLProtocol.reply("/supplements/s/log", status: 428,
+                                           body: #"{"detail":{"code":"vault_locked","family_id":"family-1"}}"#)
+        let coldTokens = TokenStore(reminderDelivery: f.fake.delivery)
+        let api = ApiService(tokens: coldTokens, session: ReminderLifecycleURLProtocol.session())
+        let coldRepo = DossierMDRepository(api: api, rawApi: api, tokens: coldTokens, vault: f.vault)
+        let content = UNMutableNotificationContent()
+        content.userInfo = ["family_id": "family-1", "supplement_id": "s"]
+        let request = UNNotificationRequest(identifier: "taken-1", content: content, trigger: nil)
+        Reminders.repository = nil
+        await withCheckedContinuation { continuation in
+            NotificationDelegate().handleTakenTap(request, familyId: "family-1", supplementId: "s", repository: coldRepo) {
+                continuation.resume()
+            }
+        }
+        for _ in 0..<500 where f.intakeRequests.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(f.intakeRequests.count, 1)
+        let queue = try XCTUnwrap(coldRepo.offlineQueue())
+        await queue.sender.acquire()
+        let rows = await queue.snapshot()
+        await queue.sender.release()
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows.first?.willReplay, true)
+        XCTAssertNil(rows.first?.failureStatus)
+        XCTAssertTrue(f.putBackAttempts.isEmpty)
+    }
+
     @MainActor
     func testUnchangedColdStartTakenCanStillRecordOffline() async throws {
         let f = fixture()

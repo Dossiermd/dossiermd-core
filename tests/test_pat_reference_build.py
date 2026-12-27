@@ -429,6 +429,7 @@ def test_reviewed_batch_receipt_exposes_only_safe_rejection_metadata(project_ref
         "measurements",
         "skipped_cloud",
         "skipped_invalid",
+        "skipped_stored",
         "rejected",
     }
     assert set(schemas["MeasurementBatchRejectionOut"]["properties"]) == {"index", "detail"}

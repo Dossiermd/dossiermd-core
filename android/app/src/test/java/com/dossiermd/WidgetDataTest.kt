@@ -13,6 +13,7 @@ import com.dossiermd.widget.WidgetMode
 import com.dossiermd.widget.WidgetSnapshot
 import com.dossiermd.widget.canWriteFromWidget
 import com.dossiermd.widget.appLockDueAt
+import com.dossiermd.widget.hostIsKeyguard
 import com.dossiermd.widget.nextWidgetDeadline
 import com.dossiermd.widget.redactedCount
 import com.dossiermd.widget.wearDeadlines
@@ -40,13 +41,14 @@ class WidgetDataTest {
 
     // Twin: ios/DossierMDTests/WidgetDataTests.swift.
     @Test
-    fun `a background timeout locks widgets and refuses taps even with live tokens`() {
+    fun `a background timeout hides lock-screen widgets and refuses taps even with live tokens`() {
         val backgrounded = 1_000_000L
         for (minutes in listOf(0, 1, 5, 15)) {
             val due = appLockDueAt(backgrounded, minutes)
             assertEquals(backgrounded + minutes * 60_000L, due)
             for (now in listOf(due, due + 1)) {
                 assertEquals(WidgetMode.LOCKED, widgetMode(true, true, true, true, due, now))
+                assertEquals("the home screen keeps the last values", WidgetMode.FULL, widgetMode(true, true, false, true, due, now))
                 assertFalse(canWriteFromWidget(true, true, due, now))
             }
         }
@@ -70,11 +72,17 @@ class WidgetDataTest {
     // --- disclosure decision -----------------------------------------------------------
 
     @Test
-    fun `locked outranks everything`() {
-        // Lock armed and nobody has unlocked: not even a count, wherever the widget sits.
+    fun `a shut app lock hides everything on the lock screen and nothing on the home screen`() {
+        for (detail in listOf(true, false)) {
+            assertEquals(
+                WidgetMode.FULL,
+                widgetMode(lockArmed = true, hasSession = false, onKeyguard = false, lockScreenDetail = detail),
+            )
+        }
+        // Not even a count.
         assertEquals(
             WidgetMode.LOCKED,
-            widgetMode(lockArmed = true, hasSession = false, onKeyguard = false, lockScreenDetail = false),
+            widgetMode(lockArmed = true, hasSession = false, onKeyguard = true, lockScreenDetail = false),
         )
         assertEquals(
             WidgetMode.LOCKED,
@@ -126,6 +134,14 @@ class WidgetDataTest {
         )
     }
 
+    @Test
+    fun `an unknown host counts as the lock screen`() {
+        val home = android.appwidget.AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN
+        val keyguard = android.appwidget.AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD
+        assertFalse(hostIsKeyguard(home))
+        for (category in listOf(0, keyguard, home or keyguard)) assertTrue("$category", hostIsKeyguard(category))
+    }
+
     // --- the WRITE half of the same policy ----------------------
 
     @Test
@@ -142,12 +158,12 @@ class WidgetDataTest {
     }
 
     @Test
-    fun `the read policy and the write policy agree wherever both apply`() {
-        // The pair reads as one sentence, so pin it as one: whenever the widget is LOCKED it
-        // must not write, and whenever it renders anything at all a tap must land.
+    fun `a hidden lock-screen widget never writes and a visible one does`() {
+        // On the lock screen the two policies read as one sentence, so pin them as one: whenever
+        // the widget is LOCKED it must not write, and whenever it renders anything a tap must land.
         for (lockArmed in listOf(true, false)) {
             for (hasSession in listOf(true, false)) {
-                val mode = widgetMode(lockArmed, hasSession, onKeyguard = false, lockScreenDetail = true)
+                val mode = widgetMode(lockArmed, hasSession, onKeyguard = true, lockScreenDetail = true)
                 val writes = canWriteFromWidget(lockArmed, hasSession)
                 if (mode == WidgetMode.LOCKED) {
                     assertFalse("LOCKED must not write (armed=$lockArmed session=$hasSession)", writes)

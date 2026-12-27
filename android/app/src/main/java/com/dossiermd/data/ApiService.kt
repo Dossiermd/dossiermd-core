@@ -1307,8 +1307,12 @@ interface ApiService {
     @POST("connections/{connectionId}/revoke")
     suspend fun revokeConnection(
         @Path("connectionId") connectionId: String,
+        // The family whose screen this is, and the status it showed. Neither has a default: without
+        // them this could act for the wrong family, or end a connection that just changed.
+        @Query("family_id") familyId: String,
+        @Query("expected_status") expectedStatus: String,
         // 'preserve' copies the other unit's people into your tree as managed members
-        // before disconnecting; 'remove' severs cleanly. revoke_shares (remove only)
+        // before disconnecting; 'remove' severs cleanly. revoke_shares (either mode)
         // also drops the recipient's access to anything you shared with them.
         @Query("mode") mode: String = "remove",
         @Query("revoke_shares") revokeShares: Boolean = false,

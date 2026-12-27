@@ -790,6 +790,7 @@ async def batch_log_measurements(
     sent_spellings: dict[tuple[uuid.UUID, str, int], set[str]] = {}
     skipped = 0
     skipped_cloud = 0
+    skipped_stored = 0
     coverage_by_member: dict[uuid.UUID, dict[str, CloudCoverage]] = {}
     rejected: list[MeasurementBatchRejectionOut] = []
     for index, raw in enumerate(req.measurements):
@@ -903,10 +904,9 @@ async def batch_log_measurements(
             )
             is None
         ]
-        if len(kept) < len(drafts):
-            log.info(
-                "batch: keyless overwrite skipped %d stored reading(s)", len(drafts) - len(kept)
-            )
+        skipped_stored = len(drafts) - len(kept)
+        if skipped_stored:
+            log.info("batch: keyless overwrite skipped %d stored reading(s)", skipped_stored)
         drafts = [drafts[i] for i in kept]
         draft_members = [draft_members[i] for i in kept]
         draft_overwrites = [False] * len(drafts)
@@ -1016,6 +1016,7 @@ async def batch_log_measurements(
             measurements=out,
             skipped_cloud=skipped_cloud,
             skipped_invalid=skipped,
+            skipped_stored=skipped_stored,
             rejected=rejected,
         )
     return out

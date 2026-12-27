@@ -57,15 +57,29 @@ struct SnapshotProvider: TimelineProvider {
 /// Twin: Kotlin `NOT_SYNCED_TODAY` (android/…/widget/DossierMDWidget.kt).
 let NOT_SYNCED_TODAY = "Not synced today."
 
-/// One gate for home-screen, lock-screen, StandBy and watch accessory families.
+/// One gate for every family. On the lock screen, StandBy and the watch everything hides while the
+/// app lock is shut (`widgetOnLockScreen`); the home screen keeps its last values. `privacySensitive` stays
+/// on both, so iOS still redacts them on a locked phone when the owner has chosen that.
 private struct WidgetPrivacyGate<Content: View>: View {
     @Environment(\.widgetFamily) private var family
+    @Environment(\.showsWidgetContainerBackground) private var showsBackground
+    @Environment(\.widgetRenderingMode) private var renderingMode
     let snapshot: WidgetSnapshot
     let now: Date
     @ViewBuilder var content: () -> Content
 
+    private var onLockScreen: Bool {
+        let accessory: Bool
+        switch family {
+        case .accessoryCircular, .accessoryRectangular, .accessoryInline: accessory = true
+        default: accessory = false
+        }
+        return widgetOnLockScreen(accessory: accessory, showsBackground: showsBackground,
+                                  accented: renderingMode == .accented)
+    }
+
     var body: some View {
-        if snapshot.mode(at: widgetEpochMs(now)) == .LOCKED {
+        if snapshot.mode(at: widgetEpochMs(now), onLockScreen: onLockScreen) == .LOCKED {
             if family == .accessoryCircular {
                 Image(systemName: "lock.fill").accessibilityLabel("DossierMD locked")
             } else {
@@ -256,6 +270,10 @@ struct VitalsView: View {
         // shown at all — a wrong number on a wrist is worse than an empty slot. Twin: Kotlin
         // `buildWearPayload`'s latestReading rule.
         let current = latestReadingFresh(snapshot, nowMs: widgetEpochMs(now), zone: .current)
+        // On the home screen the head figure is then drawn muted beside when it was taken. Twin:
+        // Kotlin `VitalsBody`.
+        let note = staleReadingNote(snapshot, nowMs: widgetEpochMs(now), zone: .current)
+        let headInk = note == nil ? Color.brandForeground : Color.brandMutedFg
         switch family {
         case .accessoryInline:
             return AnyView(Text("\(first.label.capitalized) \(current ? first.value : "—")"))
@@ -279,10 +297,12 @@ struct VitalsView: View {
                     Caption(text: first.label)
                     Spacer(minLength: 0)
                     HStack(alignment: .lastTextBaseline, spacing: 4) {
-                        Figure(text: first.value, size: 30)
+                        Figure(text: first.value, size: 30, color: headInk)
                         Text(first.unit).font(.system(size: 13)).foregroundStyle(Color.brandMutedFg)
                     }
-                    if !first.delta.isEmpty {
+                    if let note {
+                        Text(note).font(.system(size: 11, weight: .bold)).foregroundStyle(Color.brandMutedFg)
+                    } else if !first.delta.isEmpty {
                         Text("\(first.delta)  \(first.status.lowercased())")
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(toneColor(key: first.deltaTone))
@@ -295,13 +315,13 @@ struct VitalsView: View {
             return AnyView(
                 VStack(alignment: .leading, spacing: 0) {
                     Caption(text: "Vitals · trend")
-                    ForEach(Array(snapshot.vitals.prefix(4).enumerated()), id: \.offset) { _, v in
+                    ForEach(Array(snapshot.vitals.prefix(4).enumerated()), id: \.offset) { i, v in
                         Divider().overlay(Color.brandBorder)
                         HStack(spacing: 10) {
                             VStack(alignment: .leading, spacing: 1) {
                                 Caption(text: v.label)
                                 HStack(alignment: .lastTextBaseline, spacing: 3) {
-                                    Figure(text: v.value, size: 20)
+                                    Figure(text: v.value, size: 20, color: i == 0 ? headInk : .brandForeground)
                                     Text(v.unit).font(.system(size: 10)).foregroundStyle(Color.brandMutedFg)
                                 }
                             }
@@ -311,7 +331,8 @@ struct VitalsView: View {
                                 Text(v.delta.isEmpty ? "—" : v.delta)
                                     .font(.system(size: 12, weight: .bold))
                                     .foregroundStyle(toneColor(key: v.deltaTone))
-                                Text(v.status).font(.system(size: 9)).foregroundStyle(Color.brandMutedFg)
+                                Text(i == 0 ? note ?? v.status : v.status)
+                                    .font(.system(size: 9)).foregroundStyle(Color.brandMutedFg)
                             }
                             .frame(width: 56, alignment: .trailing)
                         }
@@ -326,13 +347,14 @@ struct VitalsView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Caption(text: "Vitals")
                     HStack(alignment: .top, spacing: 10) {
-                        ForEach(Array(snapshot.vitals.prefix(4).enumerated()), id: \.offset) { _, v in
+                        ForEach(Array(snapshot.vitals.prefix(4).enumerated()), id: \.offset) { i, v in
+                            let stale = i == 0 ? note : nil
                             VStack(alignment: .leading, spacing: 2) {
                                 Caption(text: v.label)
-                                Figure(text: v.value, size: 19)
-                                Text(v.delta.isEmpty ? "—" : v.delta)
+                                Figure(text: v.value, size: 19, color: i == 0 ? headInk : .brandForeground)
+                                Text(stale ?? (v.delta.isEmpty ? "—" : v.delta))
                                     .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(toneColor(key: v.deltaTone))
+                                    .foregroundStyle(stale == nil ? toneColor(key: v.deltaTone) : Color.brandMutedFg)
                                 Sparkline(vital: v, height: 24)
                             }
                         }
@@ -474,7 +496,7 @@ struct WaterView: View {
                             .font(.system(size: 12))
                             .foregroundStyle(Color.brandMutedFg)
                         Spacer(minLength: 0)
-                        if let w = snapshot.water { WaterQuickAdd(water: w) }
+                        if let w = snapshot.water { WaterQuickAdd(water: w, lockShut: snapshot.isLockShut(at: widgetEpochMs(now))) }
                     }
                 )
             }
@@ -521,7 +543,7 @@ struct WaterView: View {
                     .accessibilityElement()
                     .accessibilityLabel("Hydration \(w.display)" + (w.unit.isEmpty ? "" : " of \(w.unit)"))
                     Spacer(minLength: 0)
-                    WaterQuickAdd(water: w)
+                    WaterQuickAdd(water: w, lockShut: snapshot.isLockShut(at: widgetEpochMs(now)))
                 }
             )
         }
@@ -532,14 +554,23 @@ struct WaterView: View {
 /// Kotlin `WaterQuickAdd`.
 struct WaterQuickAdd: View {
     let water: WaterSnap
+    /// The app lock is shut: a tap opens the app, which asks for the unlock, instead of logging.
+    let lockShut: Bool
     var body: some View {
-        Button(intent: LogWaterIntent(amountMl: water.quickAddMl)) {
-            Text(water.quickAddLabel)
-                .font(.system(size: 12, weight: .bold))
-                .frame(maxWidth: .infinity)
+        if lockShut {
+            label.padding(.vertical, 7).foregroundStyle(.white)
+                .background(Color.brandPrimary, in: Capsule())
+        } else {
+            Button(intent: LogWaterIntent(amountMl: water.quickAddMl)) { label }
+                .buttonStyle(.borderedProminent)
+                .tint(Color.brandPrimary)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(Color.brandPrimary)
+    }
+
+    private var label: some View {
+        Text(water.quickAddLabel)
+            .font(.system(size: 12, weight: .bold))
+            .frame(maxWidth: .infinity)
     }
 }
 
@@ -559,10 +590,36 @@ struct MedsWidget: Widget {
     }
 }
 
+/// One dose on the checklist.
+private struct MedRow: View {
+    let med: MedSnap
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: med.taken ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 12))
+                .foregroundStyle(med.taken ? toneColor(.PLUM) : Color.brandMutedFg)
+            if !med.time.isEmpty {
+                Text(med.time)
+                    .font(.system(size: 11))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.brandMutedFg)
+            }
+            Text(med.name)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Color.brandForeground)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+    }
+}
+
 struct MedsView: View {
     @Environment(\.widgetFamily) private var family
     let snapshot: WidgetSnapshot
     let now: Date
+
+    private var lockShut: Bool { snapshot.isLockShut(at: widgetEpochMs(now)) }
 
     var body: some View {
         // Past its day the checklist is another day's: its ✓ rows would say a dose is taken, and its
@@ -621,29 +678,16 @@ struct MedsView: View {
                         Spacer(minLength: 0)
                     } else {
                         ForEach(Array(snapshot.meds.prefix(4).enumerated()), id: \.offset) { _, m in
-                            Button(intent: LogDoseIntent(supplementId: m.id)) {
-                                HStack(spacing: 7) {
-                                    Image(systemName: m.taken ? "checkmark.circle.fill" : "circle")
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(m.taken ? toneColor(.PLUM) : Color.brandMutedFg)
-                                    if !m.time.isEmpty {
-                                        Text(m.time)
-                                            .font(.system(size: 11))
-                                            .monospacedDigit()
-                                            .foregroundStyle(Color.brandMutedFg)
-                                    }
-                                    Text(m.name)
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundStyle(Color.brandForeground)
-                                        .lineLimit(1)
-                                    Spacer(minLength: 0)
-                                }
+                            // While the app lock is shut a tap opens the app instead of logging.
+                            if m.taken || lockShut {
+                                MedRow(med: m)
+                                    .accessibilityElement(children: .ignore)
+                                    .accessibilityLabel(m.taken ? "\(m.name), taken" : "\(m.name), not taken")
+                            } else {
+                                Button(intent: LogDoseIntent(supplementId: m.id)) { MedRow(med: m) }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Mark \(m.name) taken")
                             }
-                            .buttonStyle(.plain)
-                            .disabled(m.taken)
-                            .accessibilityLabel(
-                                m.taken ? "\(m.name), taken" : "Mark \(m.name) taken"
-                            )
                         }
                         Spacer(minLength: 0)
                     }
