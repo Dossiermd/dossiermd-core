@@ -99,6 +99,9 @@ struct PersonHealthSections: View {
     var birthYear: Int? = nil
     var birthDate: String? = nil
     var minor: Bool? = false
+    /// False while the person's row is loading or could not be read: the emergency card waits for it,
+    /// or it would say that no birth date or blood type is recorded.
+    var profileRead: Bool = true
     var isDeceased: Bool = false
     var deceasedOn: String? = nil
     // The outer screen's relationship-reload counter — adding/removing a relationship changes
@@ -234,7 +237,7 @@ struct PersonHealthSections: View {
                 }
             }
             ExpandSection("Allergies & intolerances", defaultOpen: true) { allergiesCard }
-            emergencyCard
+            if profileRead { emergencyCard }
             // Geriatric snapshot — suggest-only surfacing for adults 65+ (never for the deceased).
             if !isDeceased && (memberAgeYears(birthDate, birthYear, isDeceased, deceasedOn) ?? 0) >= 65 {
                 CaregiverSection(

@@ -393,6 +393,7 @@ struct PersonScreen: View {
             birthYear: m?.birth_year,
             birthDate: m?.birth_date,
             minor: minorIfRead(m),
+            profileRead: m != nil,
             isDeceased: m?.is_deceased == true,
             deceasedOn: m?.deceased_on,
             relRefresh: relRefresh

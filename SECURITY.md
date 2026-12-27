@@ -1815,7 +1815,9 @@ GitHub issues, which are the source of truth.
   stored zone falls back to UTC, marked `assumed_utc`, never an error.
 - **Tier-2 (`exclude_from_processing`) is enforced on every egress** — RAG, propagation,
   manual sharing, AND the physician report builder (`report_share.py` / `hereditary.py`)
-  all exclude it. Treat any new export/egress path the same way.
+  all exclude it. Treat any new export/egress path the same way. Two outward exceptions exist: a
+  break-glass release whose grant includes private records and documents, and the emergency card,
+  which a family member prints or shares from the app and which says when it holds private entries.
 - Operator-supplied **import URLs are SSRF-guarded** (`app/services/net_guard.py`,
   redirects disabled, private/loopback/metadata addresses blocked) and local-file paths
   are CLI-only.

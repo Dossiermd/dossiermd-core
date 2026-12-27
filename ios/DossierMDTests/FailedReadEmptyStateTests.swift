@@ -198,12 +198,23 @@ import XCTest
 
     // MARK: Person
 
-    private func person(birthYear: Int? = nil) throws -> DecimalFormHost<AnyView> {
+    private func person(birthYear: Int? = nil, profileRead: Bool = true) throws -> DecimalFormHost<AnyView> {
         let session = try session()
         return DecimalFormHost(AnyView(PersonHealthSections(repo: fixture.repository, session: session,
             currentSession: { session }, memberId: "member-1", memberName: "Robert Ellison", editable: true, actions: ActionWrites(),
             onOpenCollection: { _ in }, onOpenSleep: {}, onOpenCycle: {}, onOpenNutrition: {}, onOpenExercise: {},
-            onOpenMeasurements: {}, onOpenLabs: {}, labsEnabled: false, birthYear: birthYear)))
+            onOpenMeasurements: {}, onOpenLabs: {}, labsEnabled: false, birthYear: birthYear, profileRead: profileRead)))
+    }
+
+    func testTheEmergencyCardWaitsForThePersonsProfile() async throws {
+        let unread = try person(profileRead: false)
+        defer { unread.close() }
+        try await unread.waitFor { self.has(unread, "Allergies & intolerances") }
+        XCTAssertFalse(has(unread, "Share as text"))
+
+        let read = try person()
+        defer { read.close() }
+        try await read.waitFor { self.has(read, "Share as text") }
     }
 
     func testPersonSummariesNeverReportAFailedReadAsNothingLogged() async throws {
