@@ -212,6 +212,7 @@ REFERENCES = {
     "app.services.measurement:write_measurement_value",
     "app.services.measurement_compaction:_compact_group",
     "app.services.measurement_compaction:_sibling_chunks",
+    "app.services.measurement_export:_packed_copies",
     "app.services.measurement_export:_write_chunks",
     "app.services.measurement_index:_chunks_for",
     "app.services.newborn:create_newborn_log",
