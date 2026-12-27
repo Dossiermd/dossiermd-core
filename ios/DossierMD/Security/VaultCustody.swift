@@ -831,7 +831,8 @@ enum VaultCustody {
         )
     }
 
-    /// Builds an `X-Vault-Grant` header strictly for the family addressed by `rawPath`.
+    /// Builds an `X-Vault-Grant` header strictly for `familyId`, or without one for the family
+    /// addressed by `rawPath`.
     /// Requires a verified server-key pin for `baseURL` (populated hosted pin or user-confirmed TOFU pin).
     ///
     /// Default grants carry ONLY `dk_standard` (`flags = 0x00`). Private keys (`0x01`) and
@@ -843,9 +844,10 @@ enum VaultCustody {
         bearerToken: String,
         baseURL: URL = Network.baseURL,
         includePrivate: Bool = false,
-        includeBlindSeeds: Bool = false
+        includeBlindSeeds: Bool = false,
+        familyId: String? = nil
     ) -> String? {
-        let fid = familyIdFromPath(rawPath)
+        let fid = familyId?.lowercased() ?? familyIdFromPath(rawPath)
         guard let fid, let bundle = lock.withLock({ bundles[fid] }) else { return nil }
         if includePrivate, bundle.dkPrivate == nil { return nil }
         if includeBlindSeeds, bundle.privVaultSeed == nil { return nil }

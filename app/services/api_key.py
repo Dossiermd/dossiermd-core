@@ -14,6 +14,7 @@ import hashlib
 import secrets
 import time
 import uuid
+from typing import TYPE_CHECKING
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -30,6 +31,9 @@ from app.services.admission_observer import record
 from app.services.api_scopes import downscope_to_read
 from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
 from app.services.secops import SignalKind, emit
+
+if TYPE_CHECKING:
+    from app.security.vault_grant import VaultKeyBundle
 
 TOKEN_PREFIX = "dmk_"  # noqa: S105 - a public token prefix label, not a secret
 TOKEN_WRITE_ONLY_PREFIX = "dmk_wo_"  # noqa: S105 - write-only blind-ingest prefix
@@ -95,6 +99,54 @@ async def lock_credential_user(
     return locked
 
 
+async def keys_to_wrap(session: AsyncSession, family_id: uuid.UUID) -> VaultKeyBundle | None:
+    """The keys a new API key or AI assistant connection keeps: the standard key, and the seed
+    that opens readings stored while nobody was signed in. 428 when the request carries neither
+    or not the current ones; None for a family whose keys the server holds. The caller zeroizes.
+
+    Call it again under the family lock before wrapping: a key change that committed while the
+    request waited revoked every token, and would miss one that still gets the old keys."""
+    from app.models.family_key import FamilyKey
+    from app.security.boundary import CUSTODY_TNO_V3
+    from app.security.grant_context import (
+        resolve_vault_bundle_for_family,
+        vault_key_epoch_mismatch_exception,
+        vault_pending_batches_exception,
+    )
+
+    key = (
+        await session.execute(
+            select(FamilyKey.custody_mode, FamilyKey.key_epoch).where(
+                FamilyKey.family_id == family_id
+            )
+        )
+    ).one_or_none()
+    if key is None or key.custody_mode != CUSTODY_TNO_V3:
+        return None
+    bundle = resolve_vault_bundle_for_family(family_id)
+    refusal = None
+    if bundle.key_epoch != key.key_epoch:
+        refusal = vault_key_epoch_mismatch_exception(
+            family_id=family_id,
+            expected_key_epoch=key.key_epoch,
+            actual_key_epoch=bundle.key_epoch,
+        )
+    elif bundle.priv_vault_seed is None:
+        refusal = vault_pending_batches_exception(family_id=family_id)
+    if refusal is not None:
+        bundle.zeroize()
+        raise refusal
+    return bundle
+
+
+async def require_keys_to_wrap(session: AsyncSession, family_id: uuid.UUID) -> None:
+    """:func:`keys_to_wrap` before a password proof or an assistant's request is spent, so the
+    app can send the same request again with the keys the refusal asks for."""
+    bundle = await keys_to_wrap(session, family_id)
+    if bundle is not None:
+        bundle.zeroize()
+
+
 async def mint_token(
     session: AsyncSession,
     *,
@@ -113,10 +165,7 @@ async def mint_token(
     a viewer-role owner or the read-only toggle downscopes
     to read regardless of what was requested. Returns ``(row, raw_token)`` — the raw
     token is shown to the caller exactly once."""
-    from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_TNO_V3
     from app.security.capability_wrap import wrap_dk_for_pat
-    from app.security.grant_context import peek_vault_bundle_for_family, vault_locked_exception
     from app.services.inbound_mail.retention import lock_user_inbound_families
 
     await lock_user_inbound_families(session, user_id, additional_family_ids={family_id})
@@ -150,24 +199,17 @@ async def mint_token(
     raw, digest, last_four = generate_token(write_only=write_only)
     wrapped_dk: bytes | None = None
     if not write_only:
-        custody = await session.scalar(
-            select(FamilyKey.custody_mode).where(FamilyKey.family_id == family_id)
-        )
-        if custody == CUSTODY_TNO_V3:
-            bundle = peek_vault_bundle_for_family(family_id)
-            if bundle is None:
-                if settings.tno_mode == "enforce":
-                    raise vault_locked_exception()
-            else:
-                try:
-                    wrapped_dk = wrap_dk_for_pat(
-                        raw,
-                        family_id=family_id,
-                        dk_standard=bundle.dk_standard,
-                        priv_vault_seed=bundle.priv_vault_seed,
-                    )
-                finally:
-                    bundle.zeroize()
+        bundle = await keys_to_wrap(session, family_id)
+        if bundle is not None:
+            try:
+                wrapped_dk = wrap_dk_for_pat(
+                    raw,
+                    family_id=family_id,
+                    dk_standard=bundle.dk_standard,
+                    priv_vault_seed=bundle.priv_vault_seed,
+                )
+            finally:
+                bundle.zeroize()
     row = PersonalAccessToken(
         user_id=user_id,
         family_id=family_id,

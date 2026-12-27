@@ -399,7 +399,9 @@ async def reserve_idempotent(
     the id", nothing more.
 
     Call it straight after the authorization checks and before every check on the body: a
-    refusal after it rolls the reservation back."""
+    refusal after it rolls the reservation back. The caller must already hold the family lock
+    (``require_locked_family_member``): the receipt locks the login's row, which a family cut
+    also locks while it holds the family lock."""
     reservation = await reserve(
         session, request, user_id, endpoint, status_code=status_code, subject=subject
     )
