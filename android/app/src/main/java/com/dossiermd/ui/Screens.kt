@@ -114,8 +114,13 @@ import com.dossiermd.data.Session
 import com.dossiermd.data.ShareOverviewItem
 import com.dossiermd.data.TokenStore
 import com.dossiermd.data.UnitUpdate
+import com.dossiermd.data.ARCHIVE_PASSPHRASE_REFUSED
+import com.dossiermd.data.addJournalWords
+import com.dossiermd.data.archivePassphraseAccepted
 import com.dossiermd.data.archivePassphraseHeader
 import com.dossiermd.data.archivePassphraseTooShort
+import com.dossiermd.data.journalWordsNote
+import com.dossiermd.data.protectArchive
 import com.dossiermd.data.isMetered
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.data.parseBackgroundLevel
@@ -1350,6 +1355,7 @@ fun DataExportScreen(vm: MainViewModel, session: Session, onFamilyErased: () -> 
         DataPortabilityCard(
             vm.repo,
             session.activeFamilyId,
+            session.me.id,
             editable = canEdit(session),
             archiveImportEnabled = session.usage?.archive_import_enabled == true,
             onImported = {},
@@ -1361,7 +1367,7 @@ fun DataExportScreen(vm: MainViewModel, session: Session, onFamilyErased: () -> 
         )
         // Very large families: prepare the archive/backup on the worker, download when ready.
         SectionCard("Large families") {
-            BackgroundExports(vm.repo, session.activeFamilyId, canEdit(session), onClaimed = onClaimed, recentAuth = recentAuth)
+            BackgroundExports(vm.repo, session.activeFamilyId, session.me.id, canEdit(session), onClaimed = onClaimed, recentAuth = recentAuth)
         }
         SectionCard {
             ExpandSection(DataPortabilityCopy.advancedTitle, alignStart = true) {
@@ -1446,6 +1452,7 @@ internal fun importSummary(counts: Map<String, Int>): String {
 private fun DataPortabilityCard(
     repo: DossierMDRepository,
     familyId: String,
+    userId: String,
     editable: Boolean,
     archiveImportEnabled: Boolean,
     onImported: () -> Unit,
@@ -1635,6 +1642,10 @@ private fun DataPortabilityCard(
             enabled = canDownload,
             onClick = {
                 val capturedPassphrase = if (protect) exportPassphrase else null
+                if (capturedPassphrase != null && !archivePassphraseAccepted(capturedPassphrase)) {
+                    archiveMessage = ARCHIVE_PASSPHRASE_REFUSED
+                    return@Button
+                }
                 val exportFileId = java.util.UUID.randomUUID().toString()
                 confirmOrRun(null, "download") {
                     busy = true
@@ -1644,10 +1655,17 @@ private fun DataPortabilityCard(
                             auth.run(RecentAuthAction.Archive(familyId, capturedPassphrase), archiveFocus) { token, captured, valid ->
                                 val action = captured as RecentAuthAction.Archive
                                 val format = if (action.passphrase != null) GeneratedFileFormat.ENC else GeneratedFileFormat.ZIP
-                                val file = downloadZip(context, exportFileId, format, repo.tokens, valid) {
-                                    repo.api.downloadArchive(action.familyId, action.passphrase?.let(::archivePassphraseHeader), token, action.memberIds)
+                                var note: String? = null
+                                // Both on this phone: the server never sees the words of a sealed journal, or the passphrase.
+                                val finish = { download: java.io.File ->
+                                    note = journalWordsNote(addJournalWords(download, action.familyId, userId))
+                                    action.passphrase?.let { protectArchive(download, it) }
+                                    Unit
                                 }
-                                ReadyExport(file, format, DataPortabilityCopy.archiveReady(action.passphrase != null))
+                                val file = downloadZip(context, exportFileId, format, repo.tokens, valid, finish) {
+                                    repo.api.downloadArchive(action.familyId, token, action.memberIds)
+                                }
+                                ReadyExport(file, format, listOfNotNull(DataPortabilityCopy.archiveReady(action.passphrase != null), note).joinToString(" "))
                             }
                         }
                         busy = false
@@ -1827,14 +1845,15 @@ private fun ExportConsent(protected: Boolean, checked: Boolean, onChange: (Boole
     }
 }
 
-/** Fetch a ZIP (portable archive or encrypted backup) into the cache. [ReadyExportActions] saves or
- *  shares the returned file. */
+/** Fetch a ZIP (portable archive or encrypted backup) into the cache. [finish] may change the file
+ *  before it can be used. [ReadyExportActions] saves or shares the returned file. */
 internal suspend fun downloadZip(
     context: android.content.Context,
     fileId: String,
     format: GeneratedFileFormat,
     tokens: com.dossiermd.data.TokenStore,
     ownerValid: () -> Boolean,
+    finish: (java.io.File) -> Unit = {},
     fetch: suspend () -> retrofit2.Response<okhttp3.ResponseBody>,
 ): java.io.File {
     val generation = LocalPhi.generation
@@ -1861,6 +1880,8 @@ internal suspend fun downloadZip(
                 val partial = java.io.File.createTempFile("download-", ".partial", dir)
                 temp = partial
                 body.byteStream().use { input -> partial.outputStream().use { output -> input.copyTo(output) } }
+                if (!ownerValid()) throw RecentAuthCancelled()
+                finish(partial)
                 partial to java.io.File(dir, safeFileName(fileId, generatedFileSafety(format)))
             }
         }

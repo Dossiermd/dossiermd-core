@@ -38,6 +38,7 @@ struct DataExportScreen: View {
             DataPortabilityCard(
                 repo: vm.repo,
                 familyId: session.activeFamilyId,
+                userId: session.me.id,
                 editable: canEdit(session),
                 archiveImportEnabled: session.usage?.archive_import_enabled == true,
                 onOpenSupport: session.flag("support") ? onOpenSupport : nil,
@@ -49,7 +50,7 @@ struct DataExportScreen: View {
             // Very large families: prepare the archive/backup on the worker, download when ready.
             SectionCard("Large families") {
                 BackgroundExports(
-                    repo: vm.repo, familyId: session.activeFamilyId, editable: canEdit(session),
+                    repo: vm.repo, familyId: session.activeFamilyId, userId: session.me.id, editable: canEdit(session),
                     onClaimed: onClaimed, recentAuth: recentAuth
                 )
             }
@@ -130,6 +131,7 @@ private enum PendingTransfer {
 private struct DataPortabilityCard: View {
     let repo: DossierMDRepository
     let familyId: String
+    let userId: String
     let editable: Bool
     let archiveImportEnabled: Bool
     let onOpenSupport: (() -> Void)?
@@ -395,21 +397,30 @@ private struct DataPortabilityCard: View {
 
     @MainActor
     private func startArchiveDownload() {
-        busy = true
-        archiveMessage = "Building archive…"
         // Read once: the failure copy must describe the archive that was asked for, even if the
         // field is edited while it builds.
         let passphrase = protect ? exportPassphrase : nil
+        if let passphrase, !archivePassphraseAccepted(passphrase) {
+            archiveMessage = ARCHIVE_PASSPHRASE_REFUSED
+            return
+        }
+        busy = true
+        archiveMessage = "Building archive…"
         let exportFileId = UUID().uuidString
         Task {
             do {
-                try await recentAuth.run(.archive(familyId,passphrase,[]),repo:repo,returnFocus:{returnFocus="archive";keyboardReturnFocus="archive"}) { token,captured,valid in
+                let note = try await recentAuth.run(.archive(familyId,passphrase,[]),repo:repo,returnFocus:{returnFocus="archive";keyboardReturnFocus="archive"}) { token,captured,valid in
                     guard case .archive(let family,let passphrase,let members)=captured else{throw RecentAuthCancelled()}
+                    var note: String?
                     try await downloadZip(fileId: exportFileId, format: passphrase == nil ? .zip : .enc,tokens:repo.tokens,ownerValid:valid) {
-                        try await repo.api.downloadArchive(family,passphrase:passphrase,stepUpToken:token,memberIds:members)
+                        let zip = try await repo.api.downloadArchive(family,stepUpToken:token,memberIds:members)
+                        let finished = try await finishArchive(zip, familyId: family, userId: userId, passphrase: passphrase)
+                        note = finished.note
+                        return finished.file
                     }
+                    return note
                 }
-                archiveMessage = DataPortabilityCopy.archiveReady(isProtected: passphrase != nil) + SHARE_SHEET_CLOSED_HINT
+                archiveMessage = DataPortabilityCopy.archiveReady(isProtected: passphrase != nil) + (note.map { " " + $0 } ?? "") + SHARE_SHEET_CLOSED_HINT
             } catch {
                 archiveMessage = syncBuildFailureMessage(error, "archive", canPrepare: editable, passphraseSet: passphrase != nil)
             }
@@ -546,6 +557,16 @@ func mobileDataConfirmMessage(sizeBytes: Int64?, verb: String) -> String {
         return "This \(verb) may be large and you've set sync to Wi-Fi only."
     }
     return "This \(verb) is \(formatBytes(sizeBytes)) and you've set sync to Wi-Fi only."
+}
+
+/// A downloaded archive with the person's own journal words in it, and protected when there is a
+/// passphrase. Both on this phone, off the main thread: the server never sees either.
+func finishArchive(_ zip: Data, familyId: String, userId: String, passphrase: String?) async throws -> (file: Data, note: String?) {
+    try await Task.detached(priority: .userInitiated) { () -> (file: Data, note: String?) in
+        let archive = try addJournalWords(zip, familyId: familyId, userId: userId)
+        let file = try passphrase.map { try protectArchive(archive.zip, passphrase: $0) } ?? archive.zip
+        return (file, journalWordsNote(archive.unopened))
+    }.value
 }
 
 /// Fetch a ZIP (portable archive, encrypted backup, or a ready export job), write it to a

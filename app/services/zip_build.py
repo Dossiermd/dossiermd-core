@@ -232,9 +232,13 @@ class AsyncZipWriter:
             )
         return self._zip
 
-    async def _member(self, path: str, chunks: Iterable[bytes], force_zip64: bool) -> None:
+    async def _member(
+        self, path: str, chunks: Iterable[bytes], force_zip64: bool, *, stored: bool = False
+    ) -> None:
         archive = await self._archive()
-        member = await self._slot.run(lambda: archive.open(path, "w", force_zip64=force_zip64))
+        info = zipfile.ZipInfo(path)
+        info.compress_type = zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED
+        member = await self._slot.run(lambda: archive.open(info, "w", force_zip64=force_zip64))
         # zipfile records the member when it closes, even on error: the name is taken now.
         self._names.add(path)
         try:
@@ -245,9 +249,17 @@ class AsyncZipWriter:
         finally:
             await self._slot.run(member.close)
 
-    async def write_path(self, path: str, data: bytes | str, *, force_zip64: bool = False) -> str:
+    async def write_path(
+        self, path: str, data: bytes | str, *, force_zip64: bool = False, stored: bool = False
+    ) -> str:
+        """``stored`` writes the member uncompressed."""
         self._names.check_path(path)
-        await self._member(path, [data.encode() if isinstance(data, str) else data], force_zip64)
+        await self._member(
+            path,
+            [data.encode() if isinstance(data, str) else data],
+            force_zip64,
+            stored=stored,
+        )
         return path
 
     async def write_flat(self, name: str, data: bytes | str) -> str:

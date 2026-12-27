@@ -86,6 +86,7 @@ func prepareExportFailure(_ kind: String, _ error: Error) -> String {
 struct BackgroundExports: View {
     let repo: DossierMDRepository
     let familyId: String
+    let userId: String
     let editable: Bool
     let onClaimed: () -> Void
     @ObservedObject var recentAuth: RecentAuthState
@@ -99,6 +100,8 @@ struct BackgroundExports: View {
     @State private var preparing = false
     // A failed Prepare or Delete. Both used to be `try?`: the tap looked like it had worked.
     @State private var writeError: String?
+    // Which journal words are not in the archive that was downloaded last.
+    @State private var journalNote: String?
     // An import job's suggested "is this you?" person, once one is picked — opens ClaimSelfDialog.
     @State private var claimMemberId: String?
     // "Sync only on Wi-Fi" (Data & background settings) — a finished job knows its real size,
@@ -132,6 +135,7 @@ struct BackgroundExports: View {
                     .font(.footnote)
                     .foregroundStyle(Color.brandDestructive)
             }
+            if let journalNote { MutedText(journalNote) }
             if let readError = exportsReadError(jobsState) {
                 PollReadError(message: readError, checking: jobsState.loading) {
                     if !jobsState.loading { refresh += 1 }
@@ -244,11 +248,18 @@ struct BackgroundExports: View {
         Task {
             defer { downloading.remove(job.id) }
             do {
-                try await recentAuth.run(.job(familyId,job.id),repo:repo,returnFocus:{returnFocus=job.id;keyboardReturnFocus=job.id}) { token,captured,valid in
+                journalNote = nil
+                journalNote = try await recentAuth.run(.job(familyId,job.id),repo:repo,returnFocus:{returnFocus=job.id;keyboardReturnFocus=job.id}) { token,captured,valid in
                     guard case .job(let family,let jobId)=captured else{throw RecentAuthCancelled()}
+                    var note: String?
                     try await downloadZip(fileId: fileId, format: .zip,tokens:repo.tokens,ownerValid:valid){
-                        try await repo.api.downloadExportJob(family,jobId,stepUpToken:token)
+                        let zip = try await repo.api.downloadExportJob(family,jobId,stepUpToken:token)
+                        guard job.kind == "archive" else { return zip }
+                        let finished = try await finishArchive(zip, familyId: family, userId: userId, passphrase: nil)
+                        note = finished.note
+                        return finished.file
                     }
+                    return note
                 }
             }catch{writeError=error is RecentAuthCancelled ? RECENT_AUTH_ACTION_CANCELLED : exportDownloadFailure(error)}
         }

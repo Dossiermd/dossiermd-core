@@ -106,6 +106,8 @@ Built by `build_portable_archive` in [`app/export/portable.py`](gh:app/export/po
 
 The archive is decrypted. It goes through the audited crypto boundary and includes Tier 2 records, because it is the family taking its own data. Its contents follow what the requester may read: health-history questionnaire answers need the member role or higher, and when they are left out the manifest's `dataset_omissions` says so (`{"intake_submissions": "not_authorized"}`). Private journals follow the requester's journal permissions. The CLI builds the archive as the operator.
 
+In a zero-standing-key family, a journal entry that its author's device sealed has an empty `text` and the sealed `encrypted_text`, because the server cannot read it. After a download, the web, Android and iOS apps open the signed-in person's own entries and write the words into `data/journal_entries.json` and the viewer's `journal_entries` shards on the device. The server stores those files uncompressed, so an app can replace them without repacking the rest of the ZIP. Entries of other people, and archives made with the CLI or the API, keep the sealed form. An import keeps `encrypted_text` and ignores the added words.
+
 ### Layout
 
 ```text
@@ -199,7 +201,7 @@ Integrations do not come back, because their credentials are not exported. The C
 
 ## Passphrase-wrapped archive
 
-When a person downloads an archive from the app and supplies a passphrase (header `X-Archive-Passphrase`, as percent-encoded UTF-8), the ZIP is wrapped before it is sent, and the file name gets an `.enc` suffix. The wrapper is independent of the family key and the master key: the passphrase alone opens it, and a forgotten passphrase cannot be recovered. The [unlock page](../how-to/self-hosting/open-a-protected-archive.md) turns the file back into the ZIP without a server. The CLI does not write or read this wrapper.
+When a person downloads an archive from the app and supplies a passphrase, the app wraps the ZIP on the device, and the file name gets an `.enc` suffix. The passphrase is not sent. A direct API request can instead send it in the `X-Archive-Passphrase` header, as percent-encoded UTF-8, and the server then wraps the ZIP in the same format. The wrapper is independent of the family key and the master key: the passphrase alone opens it, and a forgotten passphrase cannot be recovered. The [unlock page](../how-to/self-hosting/open-a-protected-archive.md) turns the file back into the ZIP without a server. The CLI does not write or read this wrapper.
 
 The container, from [`app/export/archive_crypto.py`](gh:app/export/archive_crypto.py):
 

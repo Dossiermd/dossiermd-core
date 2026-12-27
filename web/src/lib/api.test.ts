@@ -1665,16 +1665,15 @@ describe("bulk proof header isolation", () => {
     expect(sessionIdentity()).toBe(before);
     expect(fetchMock.mock.calls[0][0]).toBe(`${BASE}/auth/step-up`);
   });
-  it("carries receipts only on protected headers, with independent passphrase and CSV filters", async () => {
+  it("carries receipts only on protected headers, with independent CSV filters", async () => {
     fetchMock.mockImplementation(async()=>({...resp(200,{}),blob:async()=>new Blob(["file"])}));
     const token="receipt-sentinel";
-    await api.downloadArchive("family","archive-pass",{stepUpToken:token});
+    await api.downloadArchive("family",{stepUpToken:token});
     await api.downloadBackup("family",{stepUpToken:token});
     await api.requestExport("family","archive",{stepUpToken:token});
     await api.downloadExportJob("family","job",{stepUpToken:token});
     await api.exportMeasurementsCsv("family",{metric_type:"other",custom_metric:"mood",source:"manual"},{stepUpToken:token});
     for(const [url,init] of fetchMock.mock.calls){expect(String(url)).not.toContain(token);expect(String(init.body)).not.toContain(token);expect(new Headers(init.headers).get("X-Step-Up-Token")).toBe(token);}
-    expect(new Headers(fetchMock.mock.calls[0][1].headers).get("X-Archive-Passphrase")).toBe("archive-pass");
     expect(String(fetchMock.mock.calls[4][0])).toContain("custom_metric=mood");
     fetchMock.mockClear();await api.listExports("family");expect(new Headers(fetchMock.mock.calls[0][1].headers).has("X-Step-Up-Token")).toBe(false);
   });

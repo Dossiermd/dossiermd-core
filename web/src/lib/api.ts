@@ -4042,14 +4042,11 @@ export const api = {
   // --- data portability ---
   downloadArchive: async (
     familyId: string,
-    passphrase?: string,
     options?: { stepUpToken?: string; memberIds?: readonly string[] },
   ): Promise<{ blob: Blob; filename: string }> => {
-    // Passphrase rides a header, never the URL query — a self-custody secret must not be
-    // co-logged with the request line by a reverse proxy / access log.
     const res = await request<Response>(`/families/${seg(familyId)}/archive${options?.memberIds?.length ? `?${new URLSearchParams(options.memberIds.map(id => ["member_id", id]))}` : ""}`, {
       raw: true,
-      headers: { ...(passphrase ? { "X-Archive-Passphrase": archivePassphraseHeader(passphrase) } : {}), ...(options?.stepUpToken ? { "X-Step-Up-Token": options.stepUpToken } : {}) },
+      headers: options?.stepUpToken ? { "X-Step-Up-Token": options.stepUpToken } : undefined,
     });
     const disp = res.headers.get("content-disposition") ?? "";
     const match = /filename="?([^"]+)"?/.exec(disp);

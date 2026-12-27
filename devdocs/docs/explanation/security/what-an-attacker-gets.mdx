@@ -164,7 +164,7 @@ A recovery phrase opens no stored data by itself. Under `DM_TNO_MODE=enforce` th
 
 <Scenario id="archivePass" label="Archive passphrase" group="secrets">
 
-An archive passphrase is the passphrase someone chose for one portable archive. The server uses it once and never stores it.
+An archive passphrase is the passphrase someone chose for one portable archive. For a download, the app uses it on the device and does not send it. For an import, the server uses it once and never stores it.
 
 <Yield rows="t0 t1 t2 files index secrets conn pw" verdict="none">
 

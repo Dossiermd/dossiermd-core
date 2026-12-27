@@ -47,7 +47,7 @@ class RecentAuthDialogTest {
     }
     private fun open(large:Boolean=false,repo:DossierMDRepository=api.repository()){
         // BackgroundExports is a section of the real scrolling Your data screen.
-        compose.renderScreen(fontScale=if(large)2f else 1f,widthDp=320){ScreenColumn("Your data"){BackgroundExports(repo,FAMILY_ID,true,{})}}
+        compose.renderScreen(fontScale=if(large)2f else 1f,widthDp=320){ScreenColumn("Your data"){BackgroundExports(repo,FAMILY_ID,"user-1",true,{})}}
         compose.awaitUiWithFrames{runCatching{compose.onNodeWithText("Prepare archive").assertIsEnabled()}.isSuccess}
         compose.onNodeWithText("Prepare archive").scrollIntoViewWithFrames(compose).performScrollTo().performClick()
         awaitProofReady()
@@ -211,7 +211,7 @@ class RecentAuthDialogTest {
 
     @Test fun background_job_cancel_keeps_job_and_sends_no_download(){
         api.on("families/$FAMILY_ID/exports","""[{"id":"job","kind":"archive","status":"ready","created_at":"2026-01-01T00:00:00Z","filename":"archive.zip"}]""")
-        val repo=api.repository();compose.renderScreen{ScreenColumn("Your data"){BackgroundExports(repo,FAMILY_ID,true,{})}}
+        val repo=api.repository();compose.renderScreen{ScreenColumn("Your data"){BackgroundExports(repo,FAMILY_ID,"user-1",true,{})}}
         compose.awaitUiWithFrames{runCatching{compose.onNodeWithContentDescription("Download export").assertExists()}.isSuccess}
         compose.onNodeWithContentDescription("Download export").scrollIntoViewWithFrames(compose).performScrollTo().performClick();awaitProofReady()
         compose.onNodeWithContentDescription("Cancel").scrollIntoViewWithFrames(compose).performScrollTo().performClick()
@@ -306,7 +306,7 @@ class RecentAuthDialogTest {
             override suspend fun twofaStatus():TwoFAStatus{entered.complete(Unit);return status.await()}
         })
         try{
-            compose.renderScreen(widthDp=320){ScreenColumn("Your data"){BackgroundExports(repo,FAMILY_ID,true,{})}}
+            compose.renderScreen(widthDp=320){ScreenColumn("Your data"){BackgroundExports(repo,FAMILY_ID,"user-1",true,{})}}
             compose.awaitUiWithFrames{runCatching{compose.onNodeWithText("Prepare archive").assertIsEnabled()}.isSuccess}
             compose.onNodeWithText("Prepare archive").scrollIntoViewWithFrames(compose).performScrollTo().performClick()
             compose.awaitUiWithFrames{entered.isCompleted && compose.countOf(RECENT_AUTH_TITLE)>0}
@@ -334,7 +334,9 @@ class RecentAuthDialogTest {
     }
     private fun allPlanControls(index: Int) {
         val context = org.robolectric.RuntimeEnvironment.getApplication()
-        val session = testSession(role = "owner", usage = portabilityUsageStates()[index])
+        val journal = com.google.gson.JsonParser.parseString(java.io.File("../../tests/fixtures/archive_journal_v1.json").readText()).asJsonObject
+        val journalZip = java.util.Base64.getDecoder().decode(journal["zip"].asString)
+        val session = testSession(role = "owner", usage = portabilityUsageStates()[index]).let { it.copy(me = it.me.copy(id = journal["user_id"].asString)) }
         // Tokenless restore clears export files; finish it before mounting a signed-in screen.
         val vm = compose.loggedInTestViewModel(api.repository(), session)
         val files = LocalPhi.cacheDir(context, "exports")
@@ -348,13 +350,15 @@ class RecentAuthDialogTest {
         for (path in listOf("archive", "backup", "exports/${readyId["archive"]}/download", "exports/${readyId["backup"]}/download")) {
             api.onMethodResponse("families/$FAMILY_ID/$path", "GET") { request ->
                 assertEquals("receipt-sentinel", request.getHeader("X-Step-Up-Token"))
-                okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/zip").setBody("fixture-file")
+                assertEquals("the passphrase stays on the phone", null, request.getHeader("X-Archive-Passphrase"))
+                okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/zip").setBody(okio.Buffer().write(journalZip))
             }
         }
         api.onMethodResponse("families/$FAMILY_ID/exports", "POST") { request ->
             assertEquals("receipt-sentinel", request.getHeader("X-Step-Up-Token"))
             okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/json").setBody("""{"id":"prepared","kind":"archive","status":"pending","created_at":"2026-10-20T12:00:00Z"}""")
         }
+        com.dossiermd.security.VaultCustody.storeJournalKey(session.me.id, java.util.Base64.getDecoder().decode(journal["vk_journal"].asString))
         compose.renderScreen {
             key(current.value) { DataExportScreen(vm, session) }
         }
@@ -407,10 +411,16 @@ class RecentAuthDialogTest {
                     compose.awaitUiWithFrames {
                         val added = files.listFiles().orEmpty().toSet().minus(beforeFiles)
                         // downloadZip writes a .partial on IO before fenced publication on Main.
-                        added.size == 1 && added.single().extension != "partial"
+                        added.size == 1 && ".partial" !in added.single().name
                     }
                     val published = files.listFiles().orEmpty().toSet().minus(beforeFiles).single()
-                    assertEquals("$control must publish the downloaded bytes", "fixture-file", published.readText())
+                    val saved = published.readText(Charsets.ISO_8859_1)
+                    when (control) {
+                        // The person's own journal words are added here, before any protection.
+                        "archive" -> assertTrue("$control must be protected", saved.startsWith("DMARC1") && "Walked by the lake." !in saved)
+                        "job-archive" -> assertTrue("$control must hold the journal words", saved.startsWith("PK") && "Walked by the lake." in saved)
+                        else -> assertTrue("$control must publish the downloaded bytes", journalZip.contentEquals(published.readBytes()))
+                    }
                 }
                 assertEquals(beforeCalls + 1, api.requests.count { it == operation })
                 if (control.startsWith("prepare")) {
@@ -420,7 +430,7 @@ class RecentAuthDialogTest {
             }
         } catch (failure: Throwable) {
             throw AssertionError("Plan $index, $activeControl, $phase", failure)
-        } finally { files.listFiles().orEmpty().filter { it !in initialFiles }.forEach { it.delete() } }
+        } finally { files.listFiles().orEmpty().filter { it !in initialFiles }.forEach { it.delete() }; com.dossiermd.security.VaultCustody.clearAll() }
         assertTrue(api.requests.none { it.contains("/billing") })
     }
 

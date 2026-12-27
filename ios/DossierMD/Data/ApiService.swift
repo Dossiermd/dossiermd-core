@@ -2519,19 +2519,15 @@ class ApiService: @unchecked Sendable {
     // --- data portability (portable archive ZIP) ---
 
     /// The complete, browsable, re-importable archive: structured data + raw files +
-    /// photos + an offline index.html viewer. The optional passphrase wraps the archive
-    /// in an Argon2id + AES-256-GCM container — a header, not a query (a secret must not
-    /// be logged with the request line).
+    /// photos + an offline index.html viewer. A passphrase is not sent: `protectArchive`
+    /// makes the protected file on this phone.
     ///
     /// Both downloads wait `longRequestDeadline` for bytes: the server builds the whole ZIP
     /// before it sends the first one, so the session's 10 s inactivity timer gave up on any
     /// sizeable unit, and each such attempt still counted against the export budget.
-    func downloadArchive(_ familyId: String, passphrase: String? = nil, stepUpToken:String?=nil, memberIds:[String]=[]) async throws -> Data {
-        var headers: [String: String] = [:]
-        if let passphrase { headers["X-Archive-Passphrase"] = archivePassphraseHeader(passphrase) }
-        headers.merge(stepUpHeaders(stepUpToken)){_,new in new}
-        return try await requestData("GET", "families/\(p(familyId))/archive", query:memberIds.map{("member_id",Optional($0))}, headers: headers,
-                                     timeout: OfflinePolicy.longRequestDeadline)
+    func downloadArchive(_ familyId: String, stepUpToken:String?=nil, memberIds:[String]=[]) async throws -> Data {
+        try await requestData("GET", "families/\(p(familyId))/archive", query:memberIds.map{("member_id",Optional($0))}, headers: stepUpHeaders(stepUpToken),
+                              timeout: OfflinePolicy.longRequestDeadline)
     }
 
     /// The still-ENCRYPTED, restorable backup ZIP (dossiermd.backup.v2) — restore needs the

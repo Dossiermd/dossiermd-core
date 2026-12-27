@@ -927,6 +927,9 @@ item says what does not work or is simplified and, where there is one, the worka
   downloaded without one is readable by anyone who has the file. A forgotten passphrase cannot be
   recovered. A passphrase-protected `.enc` archive must be turned back into its ZIP on a computer
   first, with the [unlock page](../how-to/self-hosting/open-a-protected-archive.md).
+- In a zero-standing-key family, the words of a sealed journal entry are in an archive only when
+  their author downloads it in a DossierMD app. The app cannot add them to an archive of 4 GB or
+  more, or of 65,535 files or more; it says so and saves the archive without them.
 - An archive holds one family's own data. Connections to other families, shared records, sharing
   policies and login details (devices, sessions) are left out. Import adds to a family, and never
   restores the "this is me" marker.

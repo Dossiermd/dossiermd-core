@@ -10,12 +10,14 @@ import { WriteGate } from "@/components/WriteGate";
 import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
 import { importSummary } from "@/lib/archiveImport";
+import { addJournalWords, journalWordsNote } from "@/lib/archiveJournal";
 import { exportJobErrorMessage } from "@/lib/foregroundAdmission";
 import { RecentAuthBoundary, useRecentAuth } from "@/lib/useRecentAuth";
 import { RecentAuthCancelled, publishRecentDownload } from "@/lib/recentAuth";
 import { useUnitRole } from "@/lib/roles";
 import type { ExportJob } from "@/lib/types";
 import { formatDateTime } from "@/lib/utils";
+import { useAuth } from "@/providers/AuthProvider";
 
 // Copy twin: Android ui/Roles.kt ↔ iOS UI/Roles.swift.
 export const EXPORT_DELETE_RETRY_MESSAGE = "We couldn't delete this export yet; please try again shortly.";
@@ -30,6 +32,7 @@ export function BackgroundExports({ familyId }: { familyId: string }) {
 }
 function BackgroundExportsContent({ familyId }: { familyId: string }) {
   const recentAuth = useRecentAuth();
+  const { user } = useAuth();
   useFormatPreferences();
   const qc = useQueryClient();
   // An import job's suggested "is this you?" person, once one is picked — opens ClaimSelfDialog.
@@ -82,7 +85,13 @@ function BackgroundExportsContent({ familyId }: { familyId: string }) {
     try {
       await recentAuth.run({kind: "job", familyId, jobId: job.id}, async (stepUpToken, action, valid) => {
         if (action.kind !== "job") return;
-        publishRecentDownload(await api.downloadExportJob(action.familyId, action.jobId, {stepUpToken}), valid, action.jobId, "zip");
+        const download = await api.downloadExportJob(action.familyId, action.jobId, {stepUpToken});
+        const { blob, unopened } = job.kind === "archive" && user
+          ? await addJournalWords(download.blob, action.familyId, user.id)
+          : { blob: download.blob, unopened: 0 };
+        publishRecentDownload({ ...download, blob }, valid, action.jobId, "zip");
+        const note = journalWordsNote(unopened);
+        if (note) toast.warning(note);
       });
     } catch (e) {
       if (e instanceof RecentAuthCancelled) return;

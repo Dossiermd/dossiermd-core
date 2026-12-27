@@ -7,18 +7,20 @@ import axe from "axe-core";
 import { afterEach, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { api, ApiError, sessionIdentity, LOCAL_PHI_CLEARED_EVENT } from "@/lib/api";
+import { clearVaultCustody, storeJournalKey } from "@/lib/vaultCustody";
 import { DataExportPage } from "./DataExportPage";
+import journalArchive from "../../../tests/fixtures/archive_journal_v1.json";
 import unlockPage from "../../../shared/dossiermd-unlock.html?raw";
 import { passwordHashAccount } from "@/test/accountMode";
 import { beforeEach as beforeEachAccountMode } from "vitest";
 // These suites describe a password-hash account: the form sends its password as before.
 beforeEachAccountMode(() => { passwordHashAccount(); });
-vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }));
 const owner = vi.hoisted(() => ({ id: "family", role: "member" }));
 vi.mock("@/providers/UnitProvider", () => ({ useUnit: () => ({ activeUnit: owner }) }));
 vi.mock("@/providers/AuthProvider", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/providers/AuthProvider")>(),
-  useAuth: () => ({ user: { units: [{ id: "family", role: "member" }] } }),
+  useAuth: () => ({ user: { id: "11111111-1111-4111-8111-111111111111", units: [{ id: "family", role: "member" }] } }),
 }));
 vi.mock("@/lib/featureFlags", () => ({ useOperatorFlag: () => () => true }));
 vi.mock("@/components/EraseFamilyDialog", () => ({ EraseFamilyCard: () => null }));
@@ -212,12 +214,12 @@ for (const [index, usage] of portabilityStates.entries()) {
     fireEvent.click(trigger); await confirmProof();
     const target = control === "archive" ? archive : control === "backup" ? backup : control.startsWith("prepare") ? prepare : job;
     await waitFor(() => expect(target).toHaveBeenCalledOnce());
-    if (control === "archive") expect(archive).toHaveBeenCalledWith("family", "captured-secret", { stepUpToken: "receipt-sentinel", memberIds: undefined });
+    if (control === "archive") expect(archive).toHaveBeenCalledWith("family", { stepUpToken: "receipt-sentinel", memberIds: undefined });
     else if (control === "backup") expect(backup).toHaveBeenCalledWith("family", { stepUpToken: "receipt-sentinel" });
     else if (control.startsWith("prepare")) expect(prepare).toHaveBeenCalledWith("family", kind, { stepUpToken: "receipt-sentinel" });
     else expect(job).toHaveBeenCalledWith("family", `ready-${kind}`, { stepUpToken: "receipt-sentinel" });
     if (control.startsWith("prepare")) expect(publish).not.toHaveBeenCalled();
-    else await waitFor(() => expect(publish).toHaveBeenCalledOnce());
+    else await waitFor(() => expect(publish).toHaveBeenCalledOnce(), { timeout: 10_000 });
   });
 }
 it.each(["archive", "backup"] as const)("expired proof downloads the same ready %s job without a second preparation", async kind => {
@@ -321,7 +323,7 @@ it.each([
   await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
   await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith(message));
   expect(toast.success).not.toHaveBeenCalled();
-  expect(download).toHaveBeenCalledWith("family", undefined, { stepUpToken: "receipt", memberIds: undefined });
+  expect(download).toHaveBeenCalledWith("family", { stepUpToken: "receipt", memberIds: undefined });
   expect(screen.getByRole("button", { name: "Download my archive" }).hasAttribute("disabled")).toBe(false);
 });
 it("saves the unlock page on its own, as built", async () => {
@@ -335,22 +337,41 @@ it("saves the unlock page on its own, as built", async () => {
   expect(await (publish.mock.calls[0][0] as Blob).text()).toBe(unlockPage);
   expect((publish.mock.calls[0][0] as Blob).type).toBe("application/octet-stream");
 });
-it.each([["archive-secret", { description: "It needs the unlock page to open, so save that page too." }], ["", undefined]])(
-  "a download with passphrase %j says whether it needs the unlock page", async (passphrase, reminder) => {
-    vi.spyOn(api, "stepUp").mockResolvedValue({ step_up_token: "receipt", expires_at: "2099-01-01T00:00:00Z" });
-    vi.spyOn(api, "downloadArchive").mockResolvedValue({ blob: new Blob(["file"]), filename: "a.zip" });
-    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:file");
-    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
-    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-    mount();
-    await userEvent.click(screen.getByRole("checkbox"));
-    if (passphrase) {
-      await userEvent.click(screen.getByText("Add a passphrase"));
-      await userEvent.type(screen.getByLabelText("Passphrase", { selector: "input#arc-pass" }), passphrase);
-    }
-    await userEvent.click(screen.getByRole("button", { name: /download my archive/i }));
-    await userEvent.type(await screen.findByLabelText("Current password"), "secret");
-    await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Archive downloaded", reminder));
-  },
-);
+it.each(["archive-secret", ""])("a download with passphrase %j holds the person's own journal words, added here", async (passphrase) => {
+  await storeJournalKey(journalArchive.user_id, Uint8Array.from(atob(journalArchive.vk_journal), (c) => c.charCodeAt(0)), { persistReload: false });
+  owner.id = journalArchive.family_id;
+  const archive = Uint8Array.from(atob(journalArchive.zip), (c) => c.charCodeAt(0));
+  vi.spyOn(api, "stepUp").mockResolvedValue({ step_up_token: "receipt", expires_at: "2099-01-01T00:00:00Z" });
+  const download = vi.spyOn(api, "downloadArchive").mockResolvedValue({ blob: new Blob([archive]), filename: "a.zip" });
+  const publish = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:file");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  mount();
+  await userEvent.click(screen.getByRole("checkbox"));
+  if (passphrase) {
+    await userEvent.click(screen.getByText("Add a passphrase"));
+    await userEvent.type(screen.getByLabelText("Passphrase", { selector: "input#arc-pass" }), passphrase);
+  }
+  await userEvent.click(screen.getByRole("button", { name: /download my archive/i }));
+  await userEvent.type(await screen.findByLabelText("Current password"), "secret");
+  await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  const sealed = "The words of 1 journal entry could not be opened on this device, so they are not in this file.";
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Archive downloaded", {
+    description: passphrase ? `${sealed} It needs the unlock page to open, so save that page too.` : sealed,
+  }), { timeout: 10_000 });
+  expect(JSON.stringify(download.mock.calls)).not.toContain("archive-secret");
+  const saved = await (publish.mock.calls[0][0] as Blob).text();
+  expect(saved.startsWith(passphrase ? "DMARC1" : "PK")).toBe(true);
+  expect(saved.includes("Walked by the lake.")).toBe(!passphrase);
+  await clearVaultCustody();
+});
+it("refuses a passphrase the archive format can't take before downloading anything", async () => {
+  const download = vi.spyOn(api, "downloadArchive");
+  mount();
+  await userEvent.click(screen.getByRole("checkbox"));
+  await userEvent.click(screen.getByText("Add a passphrase"));
+  fireEvent.change(screen.getByLabelText("Passphrase", { selector: "input#arc-pass" }), { target: { value: "x".repeat(257) } });
+  await userEvent.click(screen.getByRole("button", { name: /download my archive/i }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Use a passphrase of 8 to 256 characters, with no tabs, line breaks or unknown characters."));
+  expect(download).not.toHaveBeenCalled();
+});
