@@ -145,6 +145,8 @@ export function JournalPage() {
   // The server stays authoritative — this is presentation, not enforcement.
   const mayRead = canReadJournal(activeMemberObj, user?.id, canEdit);
   const mayShare = canSetJournalVisibility(activeMemberObj, user?.id, canEdit);
+  // Someone else's journal that they share: the server takes no writes from us.
+  const readsOnly = Boolean(activeMemberObj?.user_id && activeMemberObj.user_id !== user?.id);
 
   // The person's records — used both to offer conditions to link and to resolve a linked
   // record id back to its (decrypted) title for display/filtering.
@@ -396,7 +398,7 @@ export function JournalPage() {
         <div className="flex flex-col gap-4">
           {/* A failed read must never produce a WRITE: a blank editor would upsert over the
               real stored entry for this day. Withhold it until we know what's there. */}
-          {entries.isError && !entries.data && !editorPending ? (
+          {readsOnly ? null : entries.isError && !entries.data && !editorPending ? (
             <SectionCard label="Today's entry">
               <p className="text-sm text-muted-foreground">
                 Editing is paused until today&rsquo;s entry loads, so a blank page can&rsquo;t
@@ -547,7 +549,7 @@ export function JournalPage() {
                                   {e.text}
                                 </span>
                               ) : e.encrypted_text ? (
-                                <span className="italic text-muted-foreground">
+                                <span className="whitespace-normal italic text-muted-foreground">
                                   {sealedProseNote(e, user?.id)}
                                 </span>
                               ) : null}
@@ -582,7 +584,7 @@ export function JournalPage() {
                               )}
                             </>
                           }
-                          trailing={
+                          trailing={readsOnly ? undefined : (
                             <span className="flex shrink-0 items-center gap-1">
                               <WriteGate>
                                 <Button variant="ghost" size="sm" onClick={() => selectDate(e.entry_date)}>
@@ -600,7 +602,7 @@ export function JournalPage() {
                                 )}
                               </WriteGate>
                             </span>
-                          }
+                          )}
                         />
                       );
                     })}
@@ -630,7 +632,7 @@ export function JournalPage() {
           <SectionCard label="Consistency">
             {logged.size === 0 ? (
               <p className="text-sm text-muted-foreground">
-                Write today's entry to start your streak.
+                {readsOnly ? "Nothing written yet." : "Write today's entry to start your streak."}
               </p>
             ) : (
               <p className="text-sm">
@@ -642,7 +644,7 @@ export function JournalPage() {
               logged={logged}
               moodByDate={moodByDate}
               todayIso={todayIso}
-              onPick={selectDate}
+              onPick={readsOnly ? undefined : selectDate}
             />
           </SectionCard>
           {loadedEntries.length > 0 && (
@@ -1594,7 +1596,7 @@ const MONTH_ABBR = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep
 
 /** The last ~13 weeks as a GitHub-style week-column heatmap, coloured by that day's MOOD
  *  (Daylio idiom): rough→great ramp, a neutral swatch for a logged day with no rating.
- *  Clicking a day loads it into the editor. */
+ *  Clicking a day loads it into the editor, when there is one. */
 function MoodCalendar({
   logged,
   moodByDate,
@@ -1604,7 +1606,7 @@ function MoodCalendar({
   logged: Set<string>;
   moodByDate: Map<string, number | null>;
   todayIso: string;
-  onPick: (iso: string) => void;
+  onPick?: (iso: string) => void;
 }) {
   useFormatPreferences();
   const days: string[] = [];
@@ -1642,9 +1644,10 @@ function MoodCalendar({
                   <button
                     key={iso}
                     type="button"
-                    title={`${formatDate(iso)}${isLogged ? " — journalled" : " — tap to write"}`}
+                    title={`${formatDate(iso)}${isLogged ? " — journalled" : onPick ? " — tap to write" : ""}`}
                     aria-label={`${formatDate(iso)}${isLogged ? ", journalled" : ", not journalled"}`}
-                    onClick={() => onPick(iso)}
+                    disabled={!onPick}
+                    onClick={() => onPick?.(iso)}
                     style={color ? { backgroundColor: color } : undefined}
                     className={cn(
                       "size-3 rounded-[3px] transition-colors",
@@ -1673,7 +1676,7 @@ function MoodCalendar({
         <span className="inline-flex items-center gap-1">
           <span className="size-3 rounded-[3px] bg-muted" /> none
         </span>
-        <span>· {count} day{count === 1 ? "" : "s"} · tap a day to write or edit</span>
+        <span>· {count} day{count === 1 ? "" : "s"}{onPick && " · tap a day to write or edit"}</span>
       </div>
     </div>
   );

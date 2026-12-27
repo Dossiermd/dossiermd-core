@@ -437,6 +437,21 @@ it("an unknown short span never becomes a short-sleep mood factor",async()=>{
  expect(screen.queryByText("A short night's sleep")).toBeNull();
 });
 
+describe("JournalPage of someone who shares their journal", () => {
+  it("shows the words without any way to write, because the server refuses it", async () => {
+    state.listJournalEntries.mockResolvedValue([{ ...entry(today(), "A good day"), author_user_id: null }]);
+    state.listMembers.mockResolvedValue([
+      { id: "person-1", display_name: "Robin", is_self: false, user_id: "user-2", journal_visibility: "family" },
+    ]);
+    renderPage();
+    expect(await screen.findByText("A good day")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByLabelText("Journal entry")).toBeNull());
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Delete entry/ })).toBeNull();
+    expect(screen.queryByText(/tap a day/)).toBeNull();
+  });
+});
+
 describe("JournalPage unconditional 0x04 sealing", () => {
   afterEach(async () => {
     await clearVaultCustody();
