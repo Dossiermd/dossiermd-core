@@ -271,6 +271,55 @@ final class HealthSyncCursorTests: XCTestCase {
         XCTAssertNotEqual(tokens.lastSync(), started)
     }
 
+    /// A step total grows until the day is over. Without keys the server keeps the partial one it has,
+    /// so the fuller one waits on the phone and holds the cursor until a sync that has the keys.
+    func testAFullerStepTotalWaitsForTheKeysAndThenReplaces() async throws {
+        health.samples = [HcSample(metricType: "steps", value: 9000, unit: "steps",
+                                   measuredAt: Date().addingTimeInterval(-86_400)), Self.reading]
+        let started = "2026-09-01T00:00:00Z"
+        tokens.setLastSync(started)
+        let server: (Bool) -> (URLRequest) -> RepoStubURLProtocol.Reply = { hasKeys in
+            { request in
+                guard request.url?.path.hasSuffix("/measurements/batch") == true else { return Self.server()(request) }
+                if request.value(forHTTPHeaderField: ApiService.backgroundWriteHeader) != "1", !hasKeys {
+                    return .init(status: 428, contentType: "application/json",
+                                 body: #"{"detail":{"code":"vault_locked","family_id":"family-1"}}"#)
+                }
+                return .init(status: 201, contentType: "application/json", body: #"{"measurements":[]}"#)
+            }
+        }
+        RepoStubURLProtocol.respond(server(false))
+        let locked = try await repo.syncHealth(session())
+        XCTAssertEqual(sentBatches().map(\.marked), [true, false])
+        XCTAssertEqual(sentBatches().map(\.metrics), [["weight"], ["steps"]])
+        XCTAssertEqual(locked.heldForKeys, 1)
+        XCTAssertEqual(tokens.lastSync(), started)
+
+        RepoStubURLProtocol.respond(server(true))
+        let unlocked = try await repo.syncHealth(session())
+        XCTAssertEqual(unlocked.heldForKeys, 0)
+        XCTAssertNotEqual(tokens.lastSync(), started)
+    }
+
+    /// A day's total goes up all day: stamped at the sync until local noon, then at noon, and named
+    /// by its day, which is what keeps it to one row. Twin: Android `HealthSyncCursorTest`.
+    func testADaysTotalIsStampedAtLocalNoonOrAtAnEarlierSync() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/Kyiv"))
+        func at(_ iso: String) throws -> Date { try XCTUnwrap(ISO8601DateFormatter().date(from: iso)) }
+        let day = try at("2026-06-03T21:00:00Z"), noon = try at("2026-06-04T09:00:00Z")
+        XCTAssertEqual(dayTotalStamp(day, until: noon.addingTimeInterval(-1), calendar: calendar), noon.addingTimeInterval(-1))
+        XCTAssertEqual(dayTotalStamp(day, until: noon, calendar: calendar), noon)
+        XCTAssertEqual(dayTotalStamp(day, until: noon.addingTimeInterval(8 * 3_600), calendar: calendar), noon)
+        // The day the clocks change still counts to 12:00 on the wall.
+        XCTAssertEqual(dayTotalStamp(try at("2026-03-28T22:00:00Z"), until: noon, calendar: calendar),
+                       try at("2026-03-29T09:00:00Z"))
+        let drafts = DossierMDRepository.buildHealthDrafts(
+            samples: [HcSample(metricType: "steps", value: 800, unit: "steps", measuredAt: noon, totalDay: "2026-06-04"), Self.reading],
+            memberId: "mem-1", overwrite: true)
+        XCTAssertEqual(drafts.map(\.total_day), ["2026-06-04", nil])
+    }
+
     /// The family's keys changed and this phone still holds the old ones: held, like having none.
     func testCustomSeriesWaitWhenTheFamilysKeysChanged() async throws {
         health.samples = [HcSample(metricType: "other", value: 1800, unit: "kcal",
@@ -288,22 +337,27 @@ final class HealthSyncCursorTests: XCTestCase {
         XCTAssertEqual(tokens.lastSync(), "2026-09-01T00:00:00Z")
     }
 
-    /// In a background run no write carries keys, so the custom series wait there too.
-    func testABackgroundSyncHoldsCustomSeriesAndSendsTheRest() async throws {
-        health.samples = [HcSample(metricType: "other", value: 1800, unit: "kcal",
+    /// In a background run no write carries keys, so the custom series and step totals wait there
+    /// too. Their batch goes without the marker: with it the server would leave a fuller total out
+    /// and answer 201.
+    func testABackgroundSyncHoldsCustomSeriesAndDayTotalsAndSendsTheRest() async throws {
+        health.samples = [HcSample(metricType: "steps", value: 9000, unit: "steps", measuredAt: Date().addingTimeInterval(-86_400)),
+                          HcSample(metricType: "other", value: 1800, unit: "kcal",
                                    measuredAt: Date().addingTimeInterval(-86_400), customMetric: "dietary_energy"), Self.reading]
         tokens.setLastSync("2026-09-01T00:00:00Z")
         var batches = 0
         RepoStubURLProtocol.respond { request in
             guard request.url?.path.hasSuffix("/measurements/batch") == true else { return Self.server()(request) }
             batches += 1
+            XCTAssertNil(request.value(forHTTPHeaderField: "X-Vault-Grant"))
             return batches == 2
                 ? .init(status: 428, contentType: "application/json", body: #"{"detail":{"code":"vault_locked","family_id":"family-1"}}"#)
                 : .init(status: 201, contentType: "application/json", body: #"{"measurements":[]}"#)
         }
         let result = try await ApiService.$backgroundWrite.withValue(true) { try await repo.syncHealth(session()) }
-        XCTAssertEqual(result.heldForKeys, 1)
-        XCTAssertEqual(sentBatches().map(\.metrics), [["weight"], ["other"]])
+        XCTAssertEqual(result.heldForKeys, 2)
+        XCTAssertEqual(sentBatches().map(\.metrics), [["weight"], ["steps", "other"]])
+        XCTAssertEqual(sentBatches().map(\.marked), [true, false])
         XCTAssertEqual(tokens.lastSync(), "2026-09-01T00:00:00Z")
     }
 
