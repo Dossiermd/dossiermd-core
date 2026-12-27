@@ -755,23 +755,9 @@ class RecoveryReissueOut(BaseModel):
     recovery_phrase: str
 
 
-class RecoveryVerifyRequest(BaseModel):
-    """Check a saved recovery phrase without changing anything — turns the phrase from a
-    write-once ceremony into something the user can periodically confirm still works."""
-
-    phrase: str
-
-
-class RecoveryVerifyResponse(BaseModel):
-    valid: bool
-    # Distinguishes a typo/mangled phrase (checksum fails) from a well-formed-but-wrong one.
-    well_formed: bool
-
-
 class RecoveryWrapOut(BaseModel):
-    """A zero-standing-key family's recovery wrap (base64url), for checking a phrase on the
-    device, with the family's published vault key (base64url) the opened bundle must match;
-    both null for a legacy family, whose phrase the server checks."""
+    """A family's recovery wrap (base64url), for checking a phrase on the device, with the
+    family's published vault key (base64url) the opened bundle must match."""
 
     recovery_wrapped: str | None
     pub_vault: str | None = None

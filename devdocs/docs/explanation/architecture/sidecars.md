@@ -95,7 +95,7 @@ processes for their whole lifetime. Those are the same processes that read uploa
 hold the database connection. A remote-code-execution bug there would expose the root of every
 family's encryption. With the key service, the same bug yields a service token instead. The
 attacker can ask for unwraps, which the key service rate-limits and logs, but cannot take the
-key away. Under `enforce` there is no family key to ask for: the attacker is left with the keys
+key away. There is no family key to ask for: the attacker is left with the keys
 that members' requests bring while they are in place
 ([threat model](../security/threat-model.md#attacker-running-code-in-the-api)).
 
@@ -104,10 +104,11 @@ controls the API's own logs but not this process:
 
 - The API and worker present different tokens (`DM_KMS_SERVICE_TOKEN` and
   `DM_KMS_WORKER_TOKEN`), so the service knows which one is asking.
-- For legacy families, it counts how many distinct families the API unwraps in a time window. A real user's request
-  touches one family; bulk theft touches many. Crossing `DM_KMS_API_SPREAD_ALERT` logs a
-  `kms.alert` line, and the optional `DM_KMS_API_SPREAD_LIMIT` (off by default) refuses new
-  families for the rest of the window. The spread alarm watches the API's token; the
+- Nothing in the product asks for a family's key, because the server holds none. The service
+  refuses every such request and logs a `kms.alert` line for it.
+- It counts how many distinct authenticator-app secrets and Email in addresses the API unwraps in
+  a time window. A real user's request touches one; bulk theft touches many. Crossing
+  `DM_KMS_API_SPREAD_ALERT` logs a `kms.alert` line. This alarm watches the API's token; the
   [threat model](../security/threat-model.md#attacker-running-code-in-the-api) explains the
   worker's position.
 - Each family has a fair share of unwrap capacity, so one busy family cannot starve the rest. A

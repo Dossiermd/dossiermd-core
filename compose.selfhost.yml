@@ -71,9 +71,7 @@ x-app-env: &app-env
   DM_KMS_WORKER_TOKEN: ""
   DM_KMS_RATE_LIMIT_PER_MIN: ""
   DM_KMS_API_SPREAD_ALERT: ""
-  DM_KMS_API_SPREAD_LIMIT: ""
   DM_KMS_SPREAD_WINDOW_SECONDS: ""
-  DM_KMS_CANARY_FAMILIES: ""
   DM_RECOVERY_HSM_URL: http://recovery-hsm:8003
   DM_RECOVERY_HSM_TOKEN: ${DM_RECOVERY_HSM_TOKEN:-}
   DM_RECOVERY_HSM_SEED: ""
@@ -142,9 +140,7 @@ services:
       DM_ENVIRONMENT: production
       DM_KMS_RATE_LIMIT_PER_MIN: ${DM_KMS_RATE_LIMIT_PER_MIN:-6000}
       DM_KMS_API_SPREAD_ALERT: ${DM_KMS_API_SPREAD_ALERT:-100}
-      DM_KMS_API_SPREAD_LIMIT: ${DM_KMS_API_SPREAD_LIMIT:-0}
       DM_KMS_SPREAD_WINDOW_SECONDS: ${DM_KMS_SPREAD_WINDOW_SECONDS:-600}
-      DM_KMS_CANARY_FAMILIES: ${DM_KMS_CANARY_FAMILIES:-}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health')"]
       interval: 15s

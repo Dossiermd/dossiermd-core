@@ -336,7 +336,7 @@ async def provision_tno_family_key(
     kc_std: bytes | None = None,
     kc_priv: bytes | None = None,
 ) -> FamilyKey:
-    """Provision a Zero-Standing-Key (``tno_v3``) family vault with ``wrapped_dek = b""``.
+    """Provision a family's vault. The server gets public keys and wraps, never a key.
 
     ``kc_std`` / ``kc_priv`` are the epoch-1 key commitments, computed by the device that made the
     keys. A family stored without them can read but never write."""

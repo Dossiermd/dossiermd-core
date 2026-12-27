@@ -139,12 +139,10 @@ Read by the `kms` container ([`kms/main.py`](gh:kms/main.py)). It refuses to sta
 | `DM_KMS_PROBE_TOKEN` | secret | none | The readiness-probe token, at least 32 ASCII characters, different from the other two. Required. |
 | `DM_ENVIRONMENT` | string | empty | In `production` or `staging`, the published development tokens are refused. |
 | `DM_KMS_RATE_LIMIT_PER_MIN` | int | `6000` | Global ceiling on calls per rolling minute, 601 to 6000. Of that, 540 are reserved for non-patient work (authenticator-app secrets, Email in addresses and the security sensors), 60 for the readiness probe, and one family may use at most 600. A refused call is a retryable `503 kms_busy`. |
-| `DM_KMS_API_SPREAD_ALERT` | int | `100` | Logs a `kms.alert` when the API unwraps keys for more than this many distinct families in one window. `0` turns it off. |
-| `DM_KMS_API_SPREAD_LIMIT` | int | `0` | Refuses unwraps for new families beyond this many in one window. `0` turns it off. Needs `DM_KMS_WORKER_TOKEN`, so the worker's nightly jobs are not throttled. It is one counter for all users; set it well above your busiest window. |
-| `DM_KMS_SPREAD_WINDOW_SECONDS` | int | `600` | The window for the two spread settings. |
-| `DM_KMS_CANARY_FAMILIES` | comma-separated | empty | Decoy family ids. Any unwrap of one logs `kms.alert canary`. Keep the list secret. |
+| `DM_KMS_API_SPREAD_ALERT` | int | `100` | Logs a `kms.alert` when the API unwraps more than this many distinct authenticator-app secrets, or Email in addresses, in one window. `0` turns it off. |
+| `DM_KMS_SPREAD_WINDOW_SECONDS` | int | `600` | The window for the spread alert. |
 
-Compose blanks the master key, the worker token and the spread, rate and canary settings on the API and worker, so those processes never hold them.
+Compose blanks the master key, the worker token and the spread and rate settings on the API and worker, so those processes never hold them.
 
 ### 72-hour recovery service
 

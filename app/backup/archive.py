@@ -9,11 +9,10 @@ Key properties:
 * **The archive carries only ciphertext.** Record content is copied out exactly
   as stored (already AES-GCM encrypted under the family DEK). The archive builder
   never opens the crypto boundary, so producing a backup reveals no plaintext.
-* **The DEK travels recovery-wrapped, not KMS-wrapped.** We include the
-  recovery-code wrapping of the DEK. On restore, the target instance re-derives
-  the DEK from the recovery code and re-wraps it under ITS own KMS master key
-  (see ``rewrap_from_recovery``). This is what makes a backup restorable on a
-  fresh box / new SaaS tenant.
+* **The family's keys travel wrapped under the recovery phrase, and no other way.**
+  The server never holds them, so the target instance opens the wrap with the
+  phrase for the length of the restore and stores the same wrap again. This is
+  what makes a backup restorable on a fresh box / new SaaS tenant.
 * **Record ids are preserved on restore.** Field encryption binds ciphertext to
   ``record:<id>`` via GCM AAD, so the original id must survive the round trip or
   decryption would fail.
@@ -129,7 +128,6 @@ from app.services.erasure.guard import assert_not_erased
 from app.services.measurement import listed_once, mark_rollups_stale
 from app.services.zip_build import AsyncZipWriter, ZipBuildSlot, build_entrance
 
-ARCHIVE_FORMAT_V2 = "dossiermd.backup.v2"
 ARCHIVE_FORMAT_V3 = "dossiermd.backup.v3"
 
 # In-RAM cap before the spooled zip spills to disk.
@@ -1005,21 +1003,20 @@ async def apply_validated_backup(
                 await session.execute(
                     model.__table__.update().where(model.id == row_id).values({field: value})
                 )
-            if backup.tno_key_metadata is not None:
-                from app.security.boundary import _preload_vault_batches
-                from app.security.grant_context import resolve_vault_bundle_for_family
+            from app.security.boundary import _preload_vault_batches
+            from app.security.grant_context import resolve_vault_bundle_for_family
 
-                v3_bundle = resolve_vault_bundle_for_family(family_id)
-                try:
-                    await _preload_vault_batches(
-                        session,
-                        family_id,
-                        restore_cipher,
-                        priv_vault_seed=v3_bundle.priv_vault_seed,
-                        priv_vault_private_seed=v3_bundle.priv_vault_private_seed,
-                    )
-                finally:
-                    v3_bundle.zeroize()
+            bundle = resolve_vault_bundle_for_family(family_id)
+            try:
+                await _preload_vault_batches(
+                    session,
+                    family_id,
+                    restore_cipher,
+                    priv_vault_seed=bundle.priv_vault_seed,
+                    priv_vault_private_seed=bundle.priv_vault_private_seed,
+                )
+            finally:
+                bundle.zeroize()
             from app.services.measurement import write_measurement_value
 
             for model in (Measurement, MeasurementChunk):

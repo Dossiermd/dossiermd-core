@@ -88,8 +88,9 @@ KMS master key  --wraps-->  per-family DEK  --encrypts (AES-256-GCM)-->  Tier 1/
   Remote backends override `wrap_async`/`unwrap_async` so a network round trip never blocks the
   event loop — **use the async variants at every call site**. See **`devdocs/docs/how-to/self-hosting/run-the-kms-sidecar.md`** and ADR-0032. Docker Compose also runs `service` (the key only in the `kms`
   container). The `kms/` process is where bulk-theft tripwires live, because an api
-  compromise can't touch it: separate api/worker tokens (`DM_KMS_WORKER_TOKEN`), a
-  distinct-family alert and api-only cap per window, and canary units (`DM_KMS_CANARY_FAMILIES`) — all logged as `kms.alert`, and counted for
+  compromise can't touch it: separate api/worker tokens (`DM_KMS_WORKER_TOKEN`), an
+  alert on any request for a family's key (always refused) and one on a sweep of 2FA or Email-in
+  secrets — logged as `kms.alert`, and counted for
   `GET /tripwires`, which the worker's token reads. Fair
   admission lives there too (`kms/budgets.py`: 600/family in 5,400 patient, 540 identity, 60
   probe; closed canonical AADs; inbound calls carry `owner_id`): a refusal raises

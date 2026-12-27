@@ -159,9 +159,7 @@ services:
       # The GLOBAL ceiling, 601..6000 (kms/budgets.py): 600/family, 540 identity, 60 probe.
       DM_KMS_RATE_LIMIT_PER_MIN: ${DM_KMS_RATE_LIMIT_PER_MIN:-6000}
       DM_KMS_API_SPREAD_ALERT: ${DM_KMS_API_SPREAD_ALERT:-100}
-      DM_KMS_API_SPREAD_LIMIT: ${DM_KMS_API_SPREAD_LIMIT:-0}
       DM_KMS_SPREAD_WINDOW_SECONDS: ${DM_KMS_SPREAD_WINDOW_SECONDS:-600}
-      DM_KMS_CANARY_FAMILIES: ${DM_KMS_CANARY_FAMILIES:-}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health')"]
       interval: 15s
@@ -278,7 +276,7 @@ services:
       <<: *auth-env
       # Key custody: the master key lives ONLY in the kms container. These
       # override whatever .env says, because .env also feeds the kms container its key and
-      # the api must not hold it, or the canary list: an RCE here would read them from
+      # the api must not hold it: an RCE here would read it from
       # /proc/self/environ. A vault or local deployment overrides these in
       # docker-compose.override.yml.
       DM_KMS_BACKEND: service
@@ -296,9 +294,7 @@ services:
       DM_KMS_WORKER_TOKEN: ""
       DM_KMS_RATE_LIMIT_PER_MIN: ""
       DM_KMS_API_SPREAD_ALERT: ""
-      DM_KMS_API_SPREAD_LIMIT: ""
       DM_KMS_SPREAD_WINDOW_SECONDS: ""
-      DM_KMS_CANARY_FAMILIES: ""
       DM_DATABASE_URL: postgresql+asyncpg://dossiermd:${DM_POSTGRES_PASSWORD:?run python3 scripts/make_env.py}@db:5432/dossiermd
       DM_REDIS_URL: redis://redis:6379/0
       DM_AI_SERVICE_URL: http://ai:8001
@@ -366,9 +362,7 @@ services:
       DM_KMS_WORKER_TOKEN: ""
       DM_KMS_RATE_LIMIT_PER_MIN: ""
       DM_KMS_API_SPREAD_ALERT: ""
-      DM_KMS_API_SPREAD_LIMIT: ""
       DM_KMS_SPREAD_WINDOW_SECONDS: ""
-      DM_KMS_CANARY_FAMILIES: ""
       DM_DATABASE_URL: postgresql+asyncpg://dossiermd:${DM_POSTGRES_PASSWORD:?run python3 scripts/make_env.py}@db:5432/dossiermd
       DM_REDIS_URL: redis://redis:6379/0
       DM_AI_SERVICE_URL: http://ai:8001

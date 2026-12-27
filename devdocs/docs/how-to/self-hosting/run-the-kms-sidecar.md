@@ -109,9 +109,8 @@ optional dependency. Sign-in then fails, as does every request that needs the ke
 
 ## Run maintenance from the worker
 
-The key service caps how many different legacy families the API may open in one window, if you
-set `DM_KMS_API_SPREAD_LIMIT`. A command that opens every legacy family, such as `rewrap-master`,
-can hit that cap from the API container. Run such commands from the worker:
+The key service answers some questions only to the worker's token. `rewrap-master` asks one of
+them before it starts, so run maintenance commands from the worker:
 
 ```bash
 docker compose exec worker python -m app.cli <command>
@@ -119,18 +118,17 @@ docker compose exec worker python -m app.cli <command>
 
 ## Alerts the key service raises
 
-The key service logs `kms.alert` lines that an attacker in the API cannot switch off:
+The key service logs `kms.alert` lines that an attacker in the API cannot switch off. It refuses
+every request for a family's key and logs an alert for each one. That needs no setting: nothing in
+the product makes such a request. A second alert watches for a sweep of the secrets the server
+does hold:
 
 | Setting (on `kms` only) | Effect |
 | --- | --- |
-| `DM_KMS_API_SPREAD_ALERT` | Log an alert when the API opens more than this many different families in one window. |
-| `DM_KMS_API_SPREAD_LIMIT` | Refuse new families for the rest of the window beyond this many. Off by default. Set it well above your busiest window. |
+| `DM_KMS_API_SPREAD_ALERT` | Log an alert when the API opens more than this many different authenticator-app secrets, or Email in addresses, in one window. |
 | `DM_KMS_SPREAD_WINDOW_SECONDS` | The window length. |
-| `DM_KMS_CANARY_FAMILIES` | Family ids whose every unwrap logs an alert. |
 
 The defaults are in the [configuration reference](../../reference/configuration.md#key-service-sidecar).
-
-The spread settings and the canaries watch unwraps of family keys. The key service refuses those requests before it counts them, so these four settings report nothing.
 
 Compose blanks these settings on the API and the worker, so only the
 key service can read them.

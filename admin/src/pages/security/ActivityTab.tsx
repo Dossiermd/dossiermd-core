@@ -64,7 +64,7 @@ const KINDS = [
   "sensor.collector_degraded",
   "sensor.identity_blind",
   "feed.tor_seen",
-  "kms.canary_unwrap",
+  "kms.family_key_request",
   "kms.key_sweep",
   "exec.unexpected",
   "runtime.unexpected",

@@ -349,9 +349,7 @@
         "DM_AI_SERVICE_TOKEN": "TestOnly_ConfigLab_AiServiceToken_NotARealSecret_000000000000000",
         "DM_KMS_RATE_LIMIT_PER_MIN": "6000",
         "DM_KMS_API_SPREAD_ALERT": "100",
-        "DM_KMS_API_SPREAD_LIMIT": "0",
         "DM_KMS_SPREAD_WINDOW_SECONDS": "600",
-        "DM_KMS_CANARY_FAMILIES": "",
         "DM_PARSER_SANDBOX": "true",
         "DM_PARSER_SANDBOX_TIMEOUT_SECONDS": "120",
         "DM_PARSER_RUNNER_TOKEN": "H2QX93eXA86Q02QBad5V1PF8AdK6V3hMSsl2h5jN7wkhJdmOsF2bg2tyOtkTp7hz",
@@ -504,9 +502,7 @@
         "DM_AI_SERVICE_TOKEN": "TestOnly_ConfigLab_AiServiceToken_NotARealSecret_000000000000000",
         "DM_KMS_RATE_LIMIT_PER_MIN": "6000",
         "DM_KMS_API_SPREAD_ALERT": "100",
-        "DM_KMS_API_SPREAD_LIMIT": "0",
         "DM_KMS_SPREAD_WINDOW_SECONDS": "600",
-        "DM_KMS_CANARY_FAMILIES": "",
         "DM_PARSER_SANDBOX": "true",
         "DM_PARSER_SANDBOX_TIMEOUT_SECONDS": "120",
         "DM_PARSER_RUNNER_TOKEN": "H2QX93eXA86Q02QBad5V1PF8AdK6V3hMSsl2h5jN7wkhJdmOsF2bg2tyOtkTp7hz",
@@ -660,9 +656,7 @@
         "DM_AI_SERVICE_TOKEN": "TestOnly_ConfigLab_AiServiceToken_NotARealSecret_000000000000000",
         "DM_KMS_RATE_LIMIT_PER_MIN": "6000",
         "DM_KMS_API_SPREAD_ALERT": "100",
-        "DM_KMS_API_SPREAD_LIMIT": "0",
         "DM_KMS_SPREAD_WINDOW_SECONDS": "600",
-        "DM_KMS_CANARY_FAMILIES": "",
         "DM_PARSER_SANDBOX": "true",
         "DM_PARSER_SANDBOX_TIMEOUT_SECONDS": "120",
         "DM_PARSER_RUNNER_TOKEN": "H2QX93eXA86Q02QBad5V1PF8AdK6V3hMSsl2h5jN7wkhJdmOsF2bg2tyOtkTp7hz",
@@ -814,9 +808,7 @@
         "DM_AI_SERVICE_TOKEN": "TestOnly_ConfigLab_AiServiceToken_NotARealSecret_000000000000000",
         "DM_KMS_RATE_LIMIT_PER_MIN": "6000",
         "DM_KMS_API_SPREAD_ALERT": "100",
-        "DM_KMS_API_SPREAD_LIMIT": "0",
         "DM_KMS_SPREAD_WINDOW_SECONDS": "600",
-        "DM_KMS_CANARY_FAMILIES": "",
         "DM_PARSER_SANDBOX": "true",
         "DM_PARSER_SANDBOX_TIMEOUT_SECONDS": "120",
         "DM_PARSER_RUNNER_TOKEN": "H2QX93eXA86Q02QBad5V1PF8AdK6V3hMSsl2h5jN7wkhJdmOsF2bg2tyOtkTp7hz",
@@ -1589,18 +1581,6 @@
       },
       "fail": [
         "DM_KMS_API_SPREAD_ALERT"
-      ]
-    },
-    {
-      "id": "kms-canary-bad",
-      "title": "A canary list that is not family ids",
-      "base": "server-production",
-      "run": "compose",
-      "set": {
-        "DM_KMS_CANARY_FAMILIES": "abc"
-      },
-      "fail": [
-        "DM_KMS_CANARY_FAMILIES"
       ]
     },
     {

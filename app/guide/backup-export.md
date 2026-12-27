@@ -107,23 +107,21 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
 - **`app/backup/archive.py`** — *encrypted, restorable* archive (ciphertext only,
   bound to this version's crypto scheme). The builder copies ciphertext as-is and
   **never opens the crypto boundary** (no plaintext exposure). Restore preserves
-  family/member/record ids (field AAD is bound to `record:<id>|<column>`) and re-keys via
-  `rewrap_from_recovery`. Use this for same-version disaster recovery; use the
+  family/member/record ids (field AAD is bound to `record:<id>|<column>`) and opens the family's
+  keys with the recovery phrase for the length of the restore. Use this for same-version disaster recovery; use the
   portable archive for cross-version migration and human-readable export.
-  **Format is now `dossiermd.backup.v2`** — a **streamed ZIP** (`manifest.json` +
-  raw `documents/<id>.bin` ciphertext members, built one document at a time so it
-  never buffers the corpus in RAM), not the old base64-in-one-JSON. Restore
-  **sniffs v1 JSON vs v2 ZIP** (PK magic) and reads either. v2 **covers ~all
-  family-scoped domains** (measurements/labs/events/supplements/workouts/sleep/
-  doses/assessments/nutrition/relationships/genetics/photos/collections/…), where
-  v1 covered only members/records/documents; a coverage test fails when a new
+  **The format is `dossiermd.backup.v3`**, the only one restore reads: a **streamed ZIP**
+  (`manifest.json` + raw `documents/<id>.bin` ciphertext members, built one document at a time
+  so it never buffers the corpus in RAM). It **covers ~all family-scoped domains**
+  (measurements/labs/events/supplements/workouts/sleep/doses/assessments/nutrition/
+  relationships/genetics/photos/collections/…); a coverage test fails when a new
   family-scoped model is neither backed up nor explicitly excluded, so DR can't
-  silently fall behind feature growth again. `FamilyMember` rides without
+  silently fall behind feature growth. `FamilyMember` rides without
   `user_id` and `journal_author_user_id` (login links aren't part of a family
   backup), so a restored journal is tied to no login and reads as a never-claimed
   person's — every journal ROW still rides.
   Restore permission is explicit in `app/backup/validation.py`: every covered
-  model, column and FK has a pinned policy and drift gate. Normalize v1/v2 into
+  model, column and FK has a pinned policy and drift gate. Normalize the manifest into
   detached typed rows before KDF/unwrap; reject supplied login authority,
   foreign ownership/FKs, duplicate/destination IDs and unknown fields. Only the
   documented origin/source/global-catalog reference fixups survive. Both wrappers

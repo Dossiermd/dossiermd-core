@@ -73,13 +73,8 @@ _TTL = datetime.timedelta(hours=24)
 _IMPORTED_RESOURCES = ("members", "tree", "records", "measurements", "documents", "usage")
 
 
-#: A file-store ref with this suffix holds a sealed artifact. A ref ending ``.zip`` was written
-#: by a release before artifacts were sealed and holds the readable ZIP. The ref lives in the
-#: database, so someone who can only write the file store cannot swap one for the other.
+#: What a file-store ref to a sealed artifact ends with. A backup is stored as built, as ``.zip``.
 _SEALED_SUFFIX = ".zip.enc"
-#: Every artifact a release before sealing stored was a ZIP. A sealed value starts with the
-#: envelope's version byte, never with this.
-_ZIP_MAGIC = b"PK\x03\x04"
 #: The fixed code (never exception text) on an import whose stored source can no
 #: longer be opened: retired by a change of the family's key, altered in storage, or the key
 #: is gone. The clients ask for the archive to be uploaded again.

@@ -42,6 +42,7 @@ from app.services.blob_codec import compress_blob
 from app.services.inbound_mail.addresses import owner_accepts, parse_recipient, resolve_token
 from app.services.inbound_mail.constants import (
     EXPIRY_DAYS,
+    INBOUND_PRINCIPAL,
     KIND_INBOUND_MAIL,
     MESSAGES_PER_ADDRESS_PER_DAY,
     PENDING_CAP_PER_ADDRESS,
@@ -210,8 +211,8 @@ async def _store(
         )
         await record_audit(
             session,
-            actor_type=principal.actor_type,
-            actor_id=principal.actor_id,
+            actor_type=INBOUND_PRINCIPAL.actor_type,
+            actor_id=INBOUND_PRINCIPAL.actor_id,
             action=AuditAction.inbound_received,
             family_id=target.family_id,
             resource=str(msg.id),

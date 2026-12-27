@@ -39,11 +39,8 @@ key in `.env` until the command has succeeded.
 - Make a database dump, as in [Back up and restore](back-up-and-restore.md#make-a-database-dump).
 - Choose a quiet time. The API and the worker are stopped during the rotation.
 - Your installation runs the key service, which is the Compose default. The commands below use
-  the `worker` service, because the key service's limit on how many families one window may open
-  (`DM_KMS_API_SPREAD_LIMIT`) applies only to the API's token. If the key service answers that it
-  is busy, the command waits and tries again.
-- The command opens every family's key. If you set canary families or turned on security
-  operations, expect their alerts during the run.
+  the `worker` service, because the key service answers the command's first question only to the
+  worker's token. If the key service answers that it is busy, the command waits and tries again.
 
 ## 1. Pin the sign-in key seed
 

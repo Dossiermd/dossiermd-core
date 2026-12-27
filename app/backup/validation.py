@@ -401,7 +401,7 @@ class ValidatedBackup:
     recovery_wrapped_dek: bytes
     tables: tuple[ValidatedTable, ...]
     document_paths: Mapping[uuid.UUID, str]
-    tno_key_metadata: Mapping[str, Any] | None = None
+    tno_key_metadata: Mapping[str, Any]
 
 
 def _binary(value: Any) -> bytes:

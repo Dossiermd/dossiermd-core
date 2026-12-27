@@ -632,12 +632,11 @@ compromise yields neither the root key nor every family quickly or quietly
 - **The master key is not in the api.** Every Docker Compose install runs
   `DM_KMS_BACKEND=service`: the `kms` component holds the key and the api holds a token that
   lets it ask for unwraps. Parsing runs in a secret-free sandbox child.
-- **Bulk unwrapping is capped and loud.** The api and worker present different kms tokens. The
-  kms counts the distinct families the api unwraps per window and alerts past a threshold; an
-  opt-in limit refuses new ones past another (off by default, because one shared counter can be
-  tripped by enough real or mass-registered users). It also alerts on any unwrap of a canary unit nobody uses.
-  These run in the kms process, which the attacker does not control. Sweeps are counted in
-  each namespace, so totp and Email-in keys alarm as family keys do.
+- **Family keys are refused and loud, bulk unwrapping is loud.** The kms refuses every request
+  for a family's key and raises an alert for it, whoever asks. The api and worker present
+  different kms tokens, and the kms counts the distinct 2FA secrets and Email-in addresses the
+  api unwraps per window, each on its own, and alerts past a threshold. These run in the kms
+  process, which the attacker does not control.
 - **Fair, bounded admission.** The kms charges every authenticated call, under
   one lock, to rolling-minute pools derived from its credential and canonical AAD: 600 per
   family inside a 5,400 patient pool, 540 identity operations (60 per TOTP user, per inbound

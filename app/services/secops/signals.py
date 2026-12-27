@@ -41,7 +41,7 @@ class SignalKind(str, enum.Enum):
     SENSOR_IDENTITY_BLIND = "sensor.identity_blind"
     FEED_TOR_SEEN = "feed.tor_seen"
     SENSOR_FLUSHER_ALIVE = "sensor.flusher_alive"
-    KMS_CANARY_UNWRAP = "kms.canary_unwrap"
+    KMS_FAMILY_KEY_REQUEST = "kms.family_key_request"
     KMS_KEY_SWEEP = "kms.key_sweep"
     EXEC_UNEXPECTED = "exec.unexpected"
     RUNTIME_UNEXPECTED = "runtime.unexpected"
@@ -156,7 +156,7 @@ SIGNALS: Mapping[SignalKind, SignalSpec] = MappingProxyType(
                 stores_network=False,
             ),
             SignalSpec(
-                _K.KMS_CANARY_UNWRAP,
+                _K.KMS_FAMILY_KEY_REQUEST,
                 "platform",
                 "high",
                 90,
@@ -168,10 +168,7 @@ SIGNALS: Mapping[SignalKind, SignalSpec] = MappingProxyType(
                 "platform",
                 "high",
                 90,
-                {
-                    "namespace": frozenset({"family", "totp", "inbound_address", "other"}),
-                    "limit_hit": "flag",
-                },
+                {"namespace": frozenset({"totp", "inbound_address", "other"})},
                 stores_network=False,
             ),
             SignalSpec(
