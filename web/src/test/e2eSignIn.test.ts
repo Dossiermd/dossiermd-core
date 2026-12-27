@@ -85,7 +85,7 @@ function pageAfterConsent(onboarding: boolean, { serverKeyPrompt = false } = {})
       // The setup page stands in for the app, whose chrome is hidden meanwhile.
       document.body.innerHTML = onboarding
         ? `<div aria-hidden="true"><button>Quick add</button></div>
-           <main><h1>Welcome to DossierMD</h1><button>Get started</button></main>`
+           <main><h1>Welcome, Sam</h1><button>Continue</button></main>`
         : `<button>Quick add</button>`;
     };
   }
@@ -101,7 +101,7 @@ afterEach(() => { document.body.innerHTML = ""; });
 it("finishes sign-in at the setup page while Quick add is inaccessible", async () => {
   await exports.signIn(pageAfterConsent(true), user, { onboarding: true });
   expect(queryByRole(document.body, "button", { name: "Quick add" })).toBeNull();
-  expect(queryByRole(document.body, "button", { name: "Get started" })).not.toBeNull();
+  expect(queryByRole(document.body, "button", { name: "Continue" })).not.toBeNull();
 });
 
 it("keeps the default completed-onboarding journey waiting for app chrome", async () => {
@@ -115,6 +115,6 @@ it("trusts the server keys when the first sign-in asks, then accepts the disclai
   expect(queryByRole(document.body, "button", { name: "Quick add" })).not.toBeNull();
 });
 
-it("does not accept app chrome when the caller needs the welcome wizard", async () => {
+it("does not accept app chrome when the caller needs first-run setup", async () => {
   await expect(exports.signIn(pageAfterConsent(false), user, { onboarding: true })).rejects.toThrow();
 });

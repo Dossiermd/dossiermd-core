@@ -22,7 +22,7 @@ You need:
 
 1. In the web, Android or iOS app, open **Your data**.
 
-2. Select **Save the unlock page**.
+2. Select **Save the unlock page**. In the phone apps, open **Opening a protected archive** first.
 
 3. Keep `dossiermd-unlock.html` in the same place as the `.enc` file.
 

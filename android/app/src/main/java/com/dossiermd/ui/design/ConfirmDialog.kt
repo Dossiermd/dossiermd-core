@@ -74,7 +74,10 @@ fun ConfirmDialog(
     typeToConfirm: String? = null,
     confirmEnabled: Boolean = true,
     extraContent: (@Composable () -> Unit)? = null,
+    /** [extraContent] holds text fields: they need the same fixed width as the type-to-confirm box. */
+    hasFields: Boolean = false,
 ) {
+    val form = hasFields || typeToConfirm != null
     FocusPresentation { focusModifier ->
         val errorInView = remember { BringIntoViewRequester() }
         var typed by remember { mutableStateOf("") }
@@ -91,13 +94,13 @@ fun ConfirmDialog(
             modifier = focusModifier
                 .semantics { contentDescription = "$title. $body" }
                 .then(
-                    if (typeToConfirm != null) {
+                    if (form) {
                         Modifier.width(formDialogWidth(LocalConfiguration.current.screenWidthDp.dp))
                     } else {
                         Modifier
                     },
                 ),
-            properties = if (typeToConfirm != null) formDialogProperties(DialogProperties()) else DialogProperties(),
+            properties = if (form) formDialogProperties(DialogProperties()) else DialogProperties(),
             shape = DialogShape,
             title = { Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.routeFocusFallback()) },
             text = {

@@ -128,10 +128,10 @@ describe("high-contrast theme", () => {
       expect(paintedContrast(button, theme)).toBeGreaterThanOrEqual(4.5);
     });
 
-    it.each(accents)(`uses readable text on the selected ${mode.dark ? "dark" : "light"} high-contrast nav row for %s`, (accent) => {
+    it.each(accents.flatMap((accent) => [["nav-row", accent], ["nav-tab", accent]] as const))(`uses readable text on the selected ${mode.dark ? "dark" : "light"} high-contrast %s for %s`, (kind, accent) => {
       const theme = tokens(mode.dark, true, accent);
       const row = document.createElement("a");
-      row.className = "nav-row text-primary";
+      row.className = `${kind} text-primary`;
       row.setAttribute("aria-current", "page");
       document.body.append(row);
       const selected = declarations(row);

@@ -52,8 +52,8 @@ it("personallyHiddenRouteKeepsRecoveryPanel", async () => {
     const hidden = fixture.hideable_keys.filter(key => !["documents", "medications"].includes(key));
     const h = await renderNavigationFixture({hidden}, "solo");
     expect(h.primaryMenuLabels()).toEqual([
-      "Home", "My profile", "Measurements", "Medications", "Medical history", "Documents",
-      "Calendar", "Your data", "Settings", "Help center", "More features",
+      "Home", "My profile", "Calendar", "Measurements", "Medications", "Medical history", "Documents",
+      "Your data", "Settings", "Help center", "More features",
     ]);
     await h.followJourney(["More features"]);
     expect(h.location()).toBe("/settings#features");

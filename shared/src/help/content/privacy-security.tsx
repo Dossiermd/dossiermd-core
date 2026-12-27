@@ -26,6 +26,9 @@ export const articles: HelpArticle[] = [
           <li>
             <strong>Your recovery phrase.</strong> It unlocks a second copy of the keys, and it restores an encrypted backup.
           </li>
+          <li>
+            <strong>The technical names.</strong> Your password is checked with OPAQUE, and keys are sealed with X-Wing, which is designed to hold up against quantum computers.
+          </li>
         </ul>
         <h2>What this means for you</h2>
         <p>

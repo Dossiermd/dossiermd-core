@@ -52,7 +52,7 @@ In the code the flag is `exclude_from_processing`, a plaintext boolean column. I
 | Calendar events | [`CalendarEvent`](gh:app/models/schedule.py) | off; an event linked to a private item counts as private |
 | Genetic variants | [`GeneticVariant`](gh:app/models/genetics.py) | **on** |
 
-A family can set `default_private`, which makes "Keep private" the starting value for new items ([`Family.default_private`](gh:app/models/family.py)). The server applies it to new records, medications and pregnancies; the apps pre-fill it for cycle days, document uploads and the onboarding lab step. This exists for reproductive and sexual health medication, where the safe default for some households is private. A person can still change it per item.
+A family can set `default_private`, which makes "Keep private" the starting value for new items ([`Family.default_private`](gh:app/models/family.py)). The server applies it to new records, medications and pregnancies; the apps pre-fill it for cycle days and document uploads. This exists for reproductive and sexual health medication, where the safe default for some households is private. A person can still change it per item.
 
 Genetic variants are private by default and are not wired into any outward path at all: no report section, no share, no search, no assistant. They travel only in the family's own copies: the backup, the portable archive and a move-out copy.
 

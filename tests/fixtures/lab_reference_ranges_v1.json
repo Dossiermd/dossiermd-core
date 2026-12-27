@@ -470,18 +470,6 @@
       }
     }
   ],
-  "onboarding_range_note": [
-    {
-      "band": "3.5–5.1",
-      "unit": "mmol/L",
-      "expected": "Suggested range 3.5–5.1 mmol/L. Saving accepts it; you can change it later in Labs."
-    },
-    {
-      "band": "0.4–4",
-      "unit": null,
-      "expected": "Suggested range 0.4–4. Saving accepts it; you can change it later in Labs."
-    }
-  ],
   "offers_range_choice": [
     {
       "name": "delivered with no range",

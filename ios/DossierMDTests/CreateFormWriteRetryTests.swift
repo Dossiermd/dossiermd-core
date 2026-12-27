@@ -604,7 +604,6 @@ final class CreateFormWriteRetryTests: XCTestCase {
 
     @MainActor func testClinicalOwnerResetRestoresInsuranceAndLabDefaults() async throws {
         for endpoint in ["/insurance-claims", "/medical-expenses", "/lab-panels"] {
-            // The Labs screen's own editor (the onboarding lab step posts to the same endpoint).
             let spec = try XCTUnwrap(CreateRetryFixtures.specs.first {
                 endpoint == "/lab-panels" ? $0.ids.contains("ios:ios/DossierMD/Screens/LabsScreen.swift:LabsScreen:createLabPanel:1") : $0.endpoint == endpoint
             })
@@ -815,19 +814,6 @@ final class CreateFormWriteRetryTests: XCTestCase {
         try await recoverAfterReopen(id: "ios:ios/DossierMD/Screens/MedicalHistoryScreen.swift:MedicalHistoryScreen:createRecord:1", launcher: "Add a record")
     }
 
-    @MainActor func testOnboardingMemberDraftSurvivesHideAndReopen() async throws {
-        try await recoverAfterReopen(id: "ios:ios/DossierMD/Screens/Onboarding.swift:save:createMember:1", launcher: "Reopen setup", close: "Finish later")
-    }
-    @MainActor func testOnboardingRecordDraftSurvivesHideAndReopen() async throws {
-        try await recoverAfterReopen(id: "ios:ios/DossierMD/Screens/Onboarding.swift:OnboardRecordForm:createRecord:1", launcher: "Reopen setup", close: "Finish later")
-    }
-    @MainActor func testOnboardingMedicationDraftSurvivesHideAndReopen() async throws {
-        let spec = CreateRetryFixtures.onboardingRecordMedication
-        try await runCase(reopen: "Reopen setup", close: "Finish later") { window, repo in
-            CreateRetryFixtures.make(spec, id: spec.ids[0], window: window, repo: repo)
-        }
-    }
-
     @MainActor func testCalendarDraftSurvivesHideAndReopen() async throws {
         try await recoverAfterReopen(id: "ios:ios/DossierMD/Screens/CalendarScreen.swift:EventAgenda:createEvent:2", launcher: "Add event")
     }
@@ -962,44 +948,6 @@ final class CreateFormWriteRetryTests: XCTestCase {
         }) { window, repo in CreateRetryFixtures.make(spec, id: id, window: window, repo: repo) }
     }
 
-    /// The relationship rides in the member body, so a corrected relationship is refrozen into
-    /// the SAME keyed member POST and no edge request is ever sent.
-    @MainActor func testOnboardingCorrectionRefreezesRelationshipWithMemberBody() async throws {
-        let id = "ios:ios/DossierMD/Screens/Onboarding.swift:save:createMember:1"
-        let spec = try XCTUnwrap(CreateRetryFixtures.specs.first { $0.ids.contains(id) })
-        try await runCase(journey: { window, _, _ in
-            let reads = CreateRetryFixtures.baseReads.merging(spec.reads) { _, custom in custom }
-            var calls = 0
-            RepoStubURLProtocol.respond { request in
-                let path = request.url?.path ?? ""
-                if request.httpMethod == "POST", path.hasSuffix("/members") {
-                    calls += 1
-                    return .init(status: calls == 1 ? 422 : 201, contentType: "application/json",
-                        body: calls == 1 ? #"{"detail":"Correct the relationship"}"# : spec.response)
-                }
-                if request.httpMethod == "GET", let body = reads[path] ?? reads[path.replacingOccurrences(of: "/api/v1", with: "")] {
-                    return .init(status: 200, contentType: "application/json", body: body)
-                }
-                XCTFail("Unexpected request: \(request.httpMethod ?? "?") \(path)")
-                return .init(status: 404, contentType: "application/json", body: "{}")
-            }
-            try await self.activate("Save", in: window)
-            try await self.refusedForCorrection("Correct the relationship", in: window)
-            try await self.activate("Son", in: window)
-            try await self.activate("Save", in: window)
-            try await self.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/members", method: "POST").count == 2 }
-            let writes = RepoStubURLProtocol.requests(pathSuffix: "/members", method: "POST")
-            XCTAssertEqual(writes.first?.request.value(forHTTPHeaderField: "Idempotency-Key"), writes.last?.request.value(forHTTPHeaderField: "Idempotency-Key"))
-            let person = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(writes.last?.body)) as? [String: Any])
-            XCTAssertEqual(person["sex"] as? String, "male")
-            let edge = try XCTUnwrap(person["relationship"] as? [String: Any])
-            XCTAssertEqual(edge["other_member_id"] as? String, "m")
-            XCTAssertEqual(edge["relation_type"] as? String, "parent")
-            XCTAssertEqual(edge["new_is_parent"] as? Bool, false)
-            XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/relationships", method: "POST").count, 0)
-        }) { window, repo in CreateRetryFixtures.make(spec, id: id, window: window, repo: repo) }
-    }
-
     @MainActor func testRetakeCannotFollowTheActivePersonToAnotherMember() async throws {
         let id = "ios:ios/DossierMD/Screens/AssessmentsScreen.swift:AssessmentsScreen:createEvent:1"
         var spec = try XCTUnwrap(CreateRetryFixtures.specs.first { $0.ids.contains(id) })
@@ -1121,7 +1069,6 @@ final class CreateFormWriteRetryTests: XCTestCase {
         WorkoutDraftStore.clear()
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 2000))
         defer {
-            WelcomeWizard.shared.forceOpen = false
             window.isHidden = true; window.rootViewController = nil; UIPasteboard.general.items = clipboard
             if let managedAcknowledgement { UserDefaults.standard.set(managedAcknowledgement, forKey: "managed_person_ack") }
             else { UserDefaults.standard.removeObject(forKey: "managed_person_ack") }

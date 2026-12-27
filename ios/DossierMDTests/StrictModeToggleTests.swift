@@ -65,7 +65,7 @@ final class StrictModeToggleTests: XCTestCase {
             XCTAssertEqual(error.message, STRICT_RECOVERY_LOCKED)
             XCTAssertEqual(
                 STRICT_RECOVERY_LOCKED,
-                "Your encryption keys aren't unlocked on this device. Sign in again, then re-enable 72-hour recovery."
+                "Your encryption keys aren't unlocked on this device. Sign in again, then turn on 72-hour recovery."
             )
         } catch {
             XCTFail("unexpected error \(error)")
@@ -237,7 +237,7 @@ final class StrictModeToggleTests: XCTestCase {
 
     /// Parity with Android `aWrongPasswordIsRefusedOnTheDeviceAndTheChangeIsNeverSent` and web: a
     /// proof that does not verify shows "Incorrect current password." (iOS used to show the
-    /// generic "Could not update strict mode."), and the change is never sent.
+    /// generic refusal), and the change is never sent.
     func testAWrongPasswordIsRefusedOnTheDeviceAndTheChangeIsNeverSent() async {
         var sent: [StrictTnoIn] = []
         do {
@@ -318,12 +318,34 @@ final class StrictModeToggleTests: XCTestCase {
             XCTAssertEqual(strictModeFailureMessage(error), STRICT_RECOVERY_UNAVAILABLE)
             XCTAssertNotEqual(strictModeFailureMessage(error), STRICT_RECOVERY_LOCKED)
         }
-        XCTAssertEqual(STRICT_RECOVERY_UNAVAILABLE, "72-hour recovery escrow is not available on this server.")
+        XCTAssertEqual(STRICT_RECOVERY_UNAVAILABLE, "72-hour recovery is not available on this server.")
         XCTAssertFalse(started, "no server start may be sent")
     }
 
+    /// TWIN: Android `leavingStrictModeOnAServerWithoutRecoverySealsNothing`.
+    func testLeavingStrictModeOnAServerWithoutRecoverySealsNothing() async throws {
+        var sent: [StrictTnoIn] = []
+        _ = try await changeStrictMode(
+            familyId: familyId, nextStrict: false, email: "pat@example.com", password: "right-password",
+            secretKey: nil,
+            unlockKeys: { XCTFail("no keys are needed"); return false },
+            sealRecoveryCopy: { XCTFail("no copy is sealed"); return nil },
+            challenge: { body in
+                sent.append(body)
+                return StrictTnoOut(family_id: body.family_id, strict_tno: true, recovery_escrow_active: false, has_secret_key: false)
+            },
+            apply: { body in
+                sent.append(body)
+                return StrictTnoOut(family_id: body.family_id, strict_tno: false, recovery_escrow_active: false, has_secret_key: false)
+            },
+            noServerRecovery: true
+        )
+        XCTAssertEqual(sent.last?.strict_tno, false)
+        XCTAssertNil(sent.last?.recovery_hsm_wrapped)
+    }
+
     func testFailuresNeverShowRawText() {
-        XCTAssertEqual(strictModeFailureMessage(URLError(.notConnectedToInternet)), "Could not update strict mode.")
+        XCTAssertEqual(strictModeFailureMessage(URLError(.notConnectedToInternet)), "Could not save this change. Try again.")
         XCTAssertEqual(strictModeFailureMessage(TnoCryptoError.invalidInput("raw detail")), STRICT_UPDATE_FAILED)
         XCTAssertEqual(strictModeFailureMessage(StrictModeRecoveryError(message: STRICT_RECOVERY_LOCKED)), STRICT_RECOVERY_LOCKED)
     }

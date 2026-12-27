@@ -2,8 +2,7 @@ import SwiftUI
 
 // Port of android ui/Screens.kt — DashboardScreen (the family dashboard) + the shared
 // one-line helpers `humanizeAction` (also used by AuditScreen) and `memberSubtitle`
-// (also used by PersonScreen). The getting-started welcome wizard the dashboard hosts
-// lives in Screens/Onboarding.swift (GettingStartedCard).
+// (also used by PersonScreen).
 
 // --- Dashboard ------------------------------------------------------------
 
@@ -14,24 +13,13 @@ struct DashboardScreen: View {
     let onOpenConnections: () -> Void
     let onOpenPeople: () -> Void
     var onOpenNotifications: () -> Void = {}
-    /// Open an in-app route (the getting-started recap's Open buttons).
-    var onOpen: (String) -> Void = { _ in }
 
-    @ObservedObject private var welcomeWizard = WelcomeWizard.shared
     @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
 
-    // The records/documents fetches exist ONLY to drive the getting-started wizard (shown once,
-    // for a fresh account). Its dismissal is the SYNCED `onboarding.welcome` field, so
-    // finishing/skipping on one device suppresses it everywhere; "Replay setup" (Settings)
-    // forces it open regardless. When retired, we stop fetching those lists on every
-    // dashboard open.
     @State private var members: LoadState<[MemberDto]> = .loading
     @State private var notifications: LoadState<[NotificationOut]> = .loading
     @State private var activity: LoadState<[AuditEntryOut]> = .loading
-    @State private var records: LoadState<[RecordOut]> = .loading
-    @State private var documents: LoadState<[DocumentOut]> = .loading
-    @State private var medications: LoadState<[SupplementOut]> = .loading
     @State private var measurements: LoadState<[MeasurementOut]> = .loading
     @State private var bpDaily: LoadState<MeasurementDailyResponse> = .loading
     @State private var events: LoadState<[EventOut]> = .loading
@@ -40,8 +28,6 @@ struct DashboardScreen: View {
         let repo = vm.repo
         let fid = session.activeFamilyId
         let selfId = session.selfMemberId
-        let forceWelcome = welcomeWizard.forceOpen
-        let gsActive = session.onboarding["welcome"] == nil || forceWelcome
         let measurementWindow = measurementFetchBounds(TimeRangeSel(preset: "90d"))
         let bucketBounds = measurementBucketBounds(measurementWindow)
         let measurementKey = "\(fid)|\(selfId ?? "")|\(measurementWindow.start)|\(measurementWindow.end)|\(measurementWindow.tz)"
@@ -75,21 +61,7 @@ struct DashboardScreen: View {
         let bpTrend = bpTrendText(useBpRollup ? bpDays.compactMap { $0.mean } : selfBp.compactMap { measurementForComputation($0)?.value })
 
         ScreenColumn("Hi, \(session.me.display_name)", eyebrow: "Family dashboard") {
-            Group {
-                UrgentReadings(repo: repo, familyId: fid, country: session.me.country).id(fid)
-                GettingStartedCard(
-                    vm: vm,
-                    session: session,
-                    forceOpen: forceWelcome,
-                    members: members.value,
-                    records: records.value,
-                    measurements: measurements.value,
-                    // Switched off, the read never runs: that is "none". Not knowing yet is a wait.
-                    documents: session.flag("documents") || session.flagResolution != .resolved ? documents.value : [],
-                    medications: session.flag("medications") ? medications.value : [],
-                    onOpen: onOpen
-                )
-            }
+            UrgentReadings(repo: repo, familyId: fid, country: session.me.country).id(fid)
             HStack(alignment: .top, spacing: 12) {
                 // Solo declutter: a 1-person unit's "Family members" count is a dead end — the
                 // tile reads "My profile" instead (the People route lands there anyway). Twin:
@@ -187,21 +159,6 @@ struct DashboardScreen: View {
         }
         .loadTask(id: "\(fid)|\(refresh)", into: $activity) {
             try await repo.api.auditLog(fid, limit: 8, view: "recent_changes").items
-        }
-        // Existence probes for the checklist — a single row is all its `isEmpty` needs, and
-        // only while the card is still live (documents has no limit param, so gating is the
-        // bound).
-        .loadTask(id: "\(fid)|\(gsActive)", session: session, flags: [], into: $records) {
-            if gsActive { return try await repo.api.records(fid, limit: 1) }
-            return []
-        }
-        .loadTask(id: "\(fid)|\(gsActive)", session: session, flags: ["documents"], into: $documents) {
-            if gsActive { return try await repo.api.documents(fid, ungrouped: true) }
-            return []
-        }
-        .loadTask(id: "\(fid)|\(gsActive)", session: session, flags: ["medications"], into: $medications) {
-            if gsActive { return try await repo.api.supplements(fid, includeInactive: true, kind: "medication") }
-            return []
         }
         // Scope the dashboard's measurements to the signed-in person (the BP tile is "you") and
         // let the server's default 90-day window bound it — was a family-wide, all-time scan.

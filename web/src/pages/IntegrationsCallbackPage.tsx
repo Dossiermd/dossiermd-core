@@ -7,8 +7,6 @@ import { LoadingScreen } from "@/components/ui/feedback";
 import { SectionCard } from "@/components/ui/section";
 import { api, ApiError } from "@/lib/api";
 import { integrationCallbackMessage } from "@/lib/integrations";
-import { takeResume } from "@/lib/onboardingResume";
-import { useAuth } from "@/providers/AuthProvider";
 
 /** OAuth redirect target for the wearable connectors (Withings/Oura/Fitbit/Dexcom).
  *  The provider sends the browser back here with `?code=&state=`; we read the pending
@@ -17,7 +15,6 @@ import { useAuth } from "@/providers/AuthProvider";
 export function IntegrationsCallbackPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
   const ran = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -56,13 +53,10 @@ export function IntegrationsCallbackPage() {
         } else {
           toast.success(integrationCallbackMessage(it));
         }
-        // A connect started from the setup wizard goes back to it (the marker stays for the
-        // wizard to consume); any other connect lands on the Integrations page as before.
-        const fromWizard = user?.id ? takeResume(user.id)?.step === "device" : false;
-        navigate(fromWizard ? "/" : "/integrations", { replace: true });
+        navigate("/integrations", { replace: true });
       })
       .catch((e) => setError(e instanceof ApiError ? e.message : "Could not finish connecting."));
-  }, [params, navigate, user?.id]);
+  }, [params, navigate]);
 
   if (error) {
     return (

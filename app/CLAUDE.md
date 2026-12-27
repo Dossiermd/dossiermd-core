@@ -60,7 +60,7 @@ alone does not show. A change that touches two subjects needs both. A note elsew
 | Architecture: security operations | [`secops.md`](guide/secops.md) | detections, cases, the audit seal |
 | Architecture: hosted-only features (billing, support, the signup market gate) | [`hosted-only.md`](guide/hosted-only.md) | what the core leaves to an extension |
 | Architecture: voice assistant (hands-free logging) | [`voice.md`](guide/voice.md) | `voice_intent.py`, the confirm card, capture |
-| Architecture: onboarding (first-run wizard + per-page setup) | [`onboarding.md`](guide/onboarding.md) | `User.onboarding`, goals, setup cards |
+| Architecture: onboarding (first-run setup + per-page setup) | [`onboarding.md`](guide/onboarding.md) | `User.onboarding`, goals, first steps, setup cards |
 | Architecture: health-history intake questionnaire | [`intake.md`](guide/intake.md) | intake links and submissions |
 | Architecture: email in (forwarded mail → Inbox) | [`email-in.md`](guide/email-in.md) | `app/services/inbound_mail/`, the Inbox, filing |
 | Architecture: record explanations | [`record-explanations.md`](guide/record-explanations.md) | `app/services/record_explanations/` |
