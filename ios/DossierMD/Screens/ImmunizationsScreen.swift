@@ -353,7 +353,8 @@ func scheduleStatus(_ records: [ImmunizationOut], _ birthDate: String?, _ today:
                 afterBooked: afterBooked
             ))
             let givenOn = rec?.given_on.flatMap(LocalDate.parse)
-            if let givenOn, givenOn <= tomorrow {
+            // A date before birth is a typing mistake, so nothing is counted from it.
+            if let givenOn, givenOn >= (born ?? givenOn), givenOn <= tomorrow {
                 lastGivenOn = max(givenOn, lastGivenOn ?? givenOn)
                 previousOn = lastGivenOn
             } else {

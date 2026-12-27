@@ -370,7 +370,8 @@ fun scheduleStatus(records: List<ImmunizationOut>, birthDate: String?, today: ja
             }
             out.add(ScheduleDose(vaccine, dose, status, rec?.given_on, spacedOn, afterBooked))
             val givenOn = rec?.given_on?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
-            if (givenOn != null && givenOn <= tomorrow) {
+            // A date before birth is a typing mistake, so nothing is counted from it.
+            if (givenOn != null && (born == null || givenOn >= born) && givenOn <= tomorrow) {
                 lastGivenOn = maxOf(givenOn, lastGivenOn ?: givenOn)
                 previousOn = lastGivenOn
             } else {
