@@ -378,9 +378,9 @@ internal fun earlierRelease(reqs: List<BreakGlassRequestOut>, memberId: String):
 // TWIN: iOS Screens/BreakGlassPanel.swift (same names, copy), web BreakGlassPanel.tsx.
 internal const val BREAK_GLASS_READY_FOR_ADMIN = "Ready — an owner or admin can open it."
 internal const val BREAK_GLASS_ASK_ADMIN = "An owner or admin can request this."
-/** The one 404 for a caller who may no longer act on this connection: it says nothing about the link. */
+/** The one 404 for a caller whose role no longer allows this: it says nothing about the link. */
 internal const val BREAK_GLASS_NO_ACCESS =
-    "This connection has ended or your role has changed. Ask an owner or admin of your family."
+    "Your role in this family has changed. Ask an owner or admin."
 internal const val BREAK_GLASS_NEW_LINK = "Get a new link"
 internal const val BREAK_GLASS_REQUEST_AGAIN = "Request again"
 internal const val BREAK_GLASS_REQUEST_FAILED = "Couldn't send the request — try again."

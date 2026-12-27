@@ -250,7 +250,7 @@ describe("a released link this screen still holds", () => {
     ["no answer", new NetworkError(), BREAK_GLASS_NEW_LINK_UNCONFIRMED],
     ["a server failure", new ApiError(500, "Internal error"), BREAK_GLASS_NEW_LINK_UNCONFIRMED],
     ["a refusal that names a wait", new ApiError(503, "Try again in 5 seconds.", undefined, true, undefined, 5), "Try again in 5 seconds."],
-    ["a lost role or an ended connection", new ApiError(404, "connection not found"), BREAK_GLASS_NO_ACCESS],
+    ["a lost role", new ApiError(404, "connection not found"), BREAK_GLASS_NO_ACCESS],
     ["a rate limit", new ApiError(429, "rate limited"), "rate limited"],
   ])("stays after %s, which is not a refusal", async (_, error, message) => {
     stub(held);
