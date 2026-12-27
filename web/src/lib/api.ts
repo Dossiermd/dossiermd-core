@@ -4241,6 +4241,8 @@ export const api = {
   rejectConnection: (connectionId: string) =>
     request<Connection>(`/connections/${seg(connectionId)}/reject`, { method: "POST" }),
   revokeConnection: (
+    /** The family whose page this is: its tree keeps the people and its shares are taken back. */
+    familyId: string,
     connectionId: string,
     /** The status on screen. If it changed meanwhile the server answers 409 and does nothing. */
     expected_status: "pending" | "accepted",
@@ -4248,7 +4250,7 @@ export const api = {
     revoke_shares = false,
   ) =>
     request<Schemas["ConnectionRevokeOut"]>(
-      `/connections/${seg(connectionId)}/revoke?expected_status=${expected_status}&mode=${mode}&revoke_shares=${revoke_shares}`,
+      `/connections/${seg(connectionId)}/revoke?family_id=${seg(familyId)}&expected_status=${expected_status}&mode=${mode}&revoke_shares=${revoke_shares}`,
       { method: "POST" },
     ),
 

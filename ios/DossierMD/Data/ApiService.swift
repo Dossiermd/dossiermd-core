@@ -2179,12 +2179,15 @@ class ApiService: @unchecked Sendable {
         try await request("POST", "connections/\(p(connectionId))/reject")
     }
 
-    /// 'preserve' copies the other unit's people into your tree as managed members
-    /// before disconnecting; 'remove' severs cleanly. revoke_shares (remove only)
-    /// also drops the recipient's access to anything you shared with them.
-    func revokeConnection(_ connectionId: String, mode: String = "remove", revokeShares: Bool = false) async throws -> ConnectionRevokeOut {
+    /// Ends the connection for [familyId]. [expectedStatus] is the status the person saw: anything else by
+    /// then is a 409 `connection_changed` and nothing ends. 'preserve' copies the other family's people
+    /// into your tree as managed members first; 'remove' severs cleanly. revoke_shares, in either mode,
+    /// also ends their access to the records you shared with them.
+    func revokeConnection(_ connectionId: String, familyId: String, expectedStatus: String,
+                          mode: String = "remove", revokeShares: Bool = false) async throws -> ConnectionRevokeOut {
         try await request("POST", "connections/\(p(connectionId))/revoke",
-                          query: [("mode", mode), ("revoke_shares", q(revokeShares))])
+                          query: [("family_id", familyId), ("expected_status", expectedStatus),
+                                  ("mode", mode), ("revoke_shares", q(revokeShares))])
     }
 
     // Member-linking across an accepted connection.

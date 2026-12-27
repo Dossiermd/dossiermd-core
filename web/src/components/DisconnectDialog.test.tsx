@@ -135,7 +135,7 @@ describe("DisconnectDialog", () => {
     await user.click(revokeSwitch());
     await user.click(screen.getByRole("button", { name: "Keep & disconnect" }));
     await waitFor(() =>
-      expect(api.revokeConnection).toHaveBeenCalledWith("c1", "accepted", "preserve", true),
+      expect(api.revokeConnection).toHaveBeenCalledWith("f1", "c1", "accepted", "preserve", true),
     );
   });
 
@@ -146,7 +146,7 @@ describe("DisconnectDialog", () => {
     await user.click(screen.getByRole("button", { name: /Remove from my tree/ }));
     expect(revokeSwitch().getAttribute("aria-checked")).toBe("true");
     await user.click(screen.getByRole("button", { name: "Disconnect" }));
-    await waitFor(() => expect(api.revokeConnection).toHaveBeenCalledWith("c1", "accepted", "remove", true));
+    await waitFor(() => expect(api.revokeConnection).toHaveBeenCalledWith("f1", "c1", "accepted", "remove", true));
 
     cleanup();
     vi.mocked(api.revokeConnection).mockClear();
@@ -158,7 +158,7 @@ describe("DisconnectDialog", () => {
     await user.click(screen.getByRole("button", { name: /Remove from my tree/ }));
     expect(revokeSwitch().getAttribute("aria-checked")).toBe("false");
     await user.click(screen.getByRole("button", { name: "Disconnect" }));
-    await waitFor(() => expect(api.revokeConnection).toHaveBeenCalledWith("c1", "accepted", "remove", false));
+    await waitFor(() => expect(api.revokeConnection).toHaveBeenCalledWith("f1", "c1", "accepted", "remove", false));
   });
 
   it("states what happens to incoming records and emergency access in both modes", async () => {
@@ -254,7 +254,7 @@ describe("DisconnectDialog", () => {
       for (const key of keys) expect(qc.getQueryState(key)?.isInvalidated, String(key)).toBe(true);
     });
     expect(onClose).toHaveBeenCalled();
-    expect(api.revokeConnection).toHaveBeenCalledWith("c1", "accepted", "preserve", false);
+    expect(api.revokeConnection).toHaveBeenCalledWith("f1", "c1", "accepted", "preserve", false);
   });
 
   /**
@@ -277,7 +277,7 @@ describe("DisconnectDialog", () => {
     expect(screen.queryByRole("switch")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Cancel request" }));
-    await waitFor(() => expect(api.revokeConnection).toHaveBeenCalledWith("c1", "pending"));
+    await waitFor(() => expect(api.revokeConnection).toHaveBeenCalledWith("f1", "c1", "pending"));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Request cancelled"));
     expect(vi.mocked(toast.success).mock.calls.flat().join(" ")).not.toMatch(/kept|Disconnected/);
     expect(onClose).toHaveBeenCalled();
@@ -379,7 +379,7 @@ describe("DisconnectDialog", () => {
     mount([], { ...connection, status: "accepted" });
     expect(screen.getByRole("dialog", { name: "Disconnect from Smith family?" })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Keep & disconnect" }));
-    await waitFor(() => expect(api.revokeConnection).toHaveBeenCalledWith("c1", "accepted", "preserve", false));
+    await waitFor(() => expect(api.revokeConnection).toHaveBeenCalledWith("f1", "c1", "accepted", "preserve", false));
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
         "Disconnected — Smith family's people kept in your tree",
