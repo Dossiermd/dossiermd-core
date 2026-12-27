@@ -727,7 +727,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               {serverKeyPromptCopy(serverKeyPrompt?.entry.req.reason, serverKeyPrompt?.entry.req.origin ?? "").body}
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4">
+          <div className="flex flex-col gap-4">
             {/* Stays mounted so it is announced; a fresh node per request re-announces it. */}
             <p role="status" className="text-sm font-medium empty:hidden" data-testid="server-key-next">
               {serverKeyPrompt?.followsAnswer && (

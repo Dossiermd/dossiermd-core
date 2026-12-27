@@ -4,7 +4,7 @@ import { useFormWrite } from "@/lib/useFormWrite";
 import { DecimalInput } from "@/components/DecimalInput";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Zap } from "lucide-react";
+import { Trash2, Zap } from "lucide-react";
 import { useMemo, useState, useId } from "react";
 import { toast } from "sonner";
 import { MeasurementChart } from "@/components/MeasurementChart";
@@ -45,7 +45,7 @@ import { isCumulativeMetric, measurementSeriesKey, seriesLabel } from "@/lib/sch
 import { useMemberRoute } from "@/lib/memberRoute";
 import { measurementContains, measurementFetchBounds } from "@/lib/timeRange";
 import type { Measurement } from "@/lib/types";
-import { parseNumber, formatDecimalInput, addDaysIso, cn, effectiveTimeZone, formatDateTime, today, zonedHhmm } from "@/lib/utils";
+import { parseNumber, formatDecimalInput, addDaysIso, cn, effectiveTimeZone, formatDate, formatDateTime, today, zonedHhmm } from "@/lib/utils";
 import { useUnitRole } from "@/lib/roles";
 import { useUnit } from "@/providers/UnitProvider";
 
@@ -264,14 +264,14 @@ export function EpisodesPage() {
                       className="w-full rounded-t bg-primary/70"
                       style={{ height: `${(m.count / max) * 64 + 2}px` }}
                     />
-                    <span className="text-[10px] text-muted-foreground">{m.month.slice(5)}</span>
+                    <span className="text-[10px] text-muted-foreground">{formatDate(`${m.month}-01`, { month: "short" })}</span>
                   </div>
                 );
               })}
             </div>
             <p className="sr-only">
               Episodes per month:{" "}
-              {monthly.map((m) => `${m.month}: ${m.count}`).join(", ")}
+              {monthly.map((m) => `${formatDate(`${m.month}-01`, { month: "short", year: "numeric" })}: ${m.count}`).join(", ")}
             </p>
             </>}
           </SectionCard>
@@ -299,15 +299,22 @@ export function EpisodesPage() {
                     ]
                       .filter(Boolean)
                       .join(" · ")}
-                    onClick={canEdit ? () => setConfirm(e) : undefined}
+                    trailing={
+                      canEdit ? (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="shrink-0 text-muted-foreground hover:text-destructive"
+                          aria-label={`Delete ${episodeKindLabel(e.kind)}, ${formatDate(e.started_at)}`}
+                          onClick={() => setConfirm(e)}
+                        >
+                          <Trash2 className="size-4" />
+                        </Button>
+                      ) : undefined
+                    }
                   />
                 ))}
               </DividedList>
-              {canEdit && (
-                <p className="mt-2 text-[11px] text-muted-foreground">
-                  Tap an episode to delete it.
-                </p>
-              )}
             </SectionCard>
           )}
           <HistoryContinuation queryKey={episodesKey} history={episodes.data} read={readEpisodes} />

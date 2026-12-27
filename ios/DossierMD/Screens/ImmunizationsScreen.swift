@@ -511,8 +511,8 @@ struct ImmunizationsScreen: View {
                     // "Recorded" counts RECORDS, not credited schedule rows — this tile and the
                     // recorded-doses list below it must not disagree on one screen.
                     SummaryTile(label: "Recorded", value: "\(summary.recorded)", tone: nil)
-                    SummaryTile(label: "Due now", value: "\(summary.due)", tone: Color(hex: 0xFFB45309))
-                    SummaryTile(label: "Overdue", value: "\(summary.overdue)", tone: Color(hex: 0xFFE11D48))
+                    SummaryTile(label: "Due now", value: "\(summary.due)", tone: summary.due > 0 ? Color(hex: 0xFFB45309) : nil)
+                    SummaryTile(label: "Overdue", value: "\(summary.overdue)", tone: summary.overdue > 0 ? Color(hex: 0xFFE11D48) : nil)
                 }
 
                 let overdue = schedule.filter { $0.status == .OVERDUE }

@@ -126,12 +126,12 @@ class FamilyHistoryTwinTest {
         assertFalse(entry.toHereditaryRow().rowSubtitle().contains(shared))
         val row = entry.toTimelineRow("You")
         assertEquals(null, row.date)
-        assertTrue(row.rowSubtitle(), row.rowSubtitle().contains("Relationship unknown · shared by another unit · Date unknown · shared $shared"))
+        assertTrue(row.rowSubtitle(), row.rowSubtitle().contains("Relationship unknown · shared by another family · Date unknown · shared $shared"))
     }
 
     @Test fun aConditionSharedAboutTheSubjectNamesThem() {
         val row = FamilyHistoryEntry("s", source_member_name = "Me elsewhere", degree = 0, record_type = "condition",
             title = "Gout", occurred_on = "2019-03-12").toTimelineRow("You")
-        assertEquals("You · shared by another unit · ${fmtDate("2019-03-12")} · Onset age unknown", row.rowSubtitle())
+        assertEquals("You · shared by another family · ${fmtDate("2019-03-12")} · Onset age unknown", row.rowSubtitle())
     }
 }
