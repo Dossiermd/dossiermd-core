@@ -119,6 +119,9 @@ class BreakGlassNewLinkTest {
     @Test fun onlyALostAnswerIsUnconfirmed() {
         assertEquals(BREAK_GLASS_OFF_MESSAGE, breakGlassNewLinkFailure(http(404, """{"detail":"feature not available"}""")))
         assertEquals("This report is unavailable.", breakGlassNewLinkFailure(http(404, """{"detail":"This report is unavailable."}""")))
+        val noAccess = http(404, """{"detail":"connection not found"}""")
+        assertEquals(BREAK_GLASS_NO_ACCESS, breakGlassNewLinkFailure(noAccess))
+        assertEquals(BREAK_GLASS_NO_ACCESS, breakGlassRequestFailure(noAccess))
         assertEquals("requires owner/admin role on your unit",
             breakGlassNewLinkFailure(http(403, """{"detail":"requires owner/admin role on your unit"}""")))
         assertEquals("Too many attempts. Try again in 2 minutes.",
@@ -241,6 +244,17 @@ class BreakGlassNewLinkTest {
         compose.awaitText("Open report")
         replaceHeldLink(BREAK_GLASS_NEW_LINK)
         compose.awaitText(BREAK_GLASS_NEW_LINK_UNCONFIRMED)
+        compose.onNodeWithText("Open report").assertIsEnabled()
+        compose.onNodeWithText(BREAK_GLASS_REQUEST_AGAIN).assertDoesNotExist()
+    }
+
+    @Test fun aLostRoleIsNotARefusalOfTheLink() {
+        api.on(REQUESTS, "[${request("req-1", "mem-9", "Maya Ellison", OLD)}]")
+        api.onMethod(NEW_LINK, "POST", """{"detail":"connection not found"}""", statusCode = 404)
+        show()
+        compose.awaitText("Open report")
+        replaceHeldLink(BREAK_GLASS_NEW_LINK)
+        compose.awaitText(BREAK_GLASS_NO_ACCESS)
         compose.onNodeWithText("Open report").assertIsEnabled()
         compose.onNodeWithText(BREAK_GLASS_REQUEST_AGAIN).assertDoesNotExist()
     }

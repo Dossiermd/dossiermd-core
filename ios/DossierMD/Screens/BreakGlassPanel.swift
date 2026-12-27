@@ -658,6 +658,9 @@ func earlierRelease(_ reqs: [BreakGlassRequestOut], memberId: String) -> BreakGl
 // TWIN: Android ui/BreakGlassPanel.kt (same names, copy), web BreakGlassPanel.tsx.
 let BREAK_GLASS_READY_FOR_ADMIN = "Ready — an owner or admin can open it."
 let BREAK_GLASS_ASK_ADMIN = "An owner or admin can request this."
+/// The one 404 for a caller who may no longer act on this connection: it says nothing about the link.
+let BREAK_GLASS_NO_ACCESS =
+    "This connection has ended or your role has changed. Ask an owner or admin of your family."
 let BREAK_GLASS_NEW_LINK = "Get a new link"
 let BREAK_GLASS_REQUEST_AGAIN = "Request again"
 let BREAK_GLASS_REQUEST_FAILED = "Couldn't send the request — try again."
@@ -691,6 +694,7 @@ func breakGlassRequestFailure(_ error: Error) -> String {
 
 private func breakGlassFailure(_ error: Error, failed: String, unconfirmed: String) -> String {
     if breakGlassOff(error) { return BREAK_GLASS_OFF_MESSAGE }
+    if let api = error as? ApiError, api.status == 404, api.detail == "connection not found" { return BREAK_GLASS_NO_ACCESS }
     if let refused = reportRefusal(error) { return refused.message }
     if let wait = authErrorMessage(error) { return wait }
     if passwordWriteOutcomeUnknown(error) { return unconfirmed }

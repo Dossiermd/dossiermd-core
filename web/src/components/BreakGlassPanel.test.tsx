@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { demoMe, demoMembers, demoUnit } from "../../.storybook/withApp";
 import {
-  BREAK_GLASS_NEW_LINK, BREAK_GLASS_NEW_LINK_UNCONFIRMED, BREAK_GLASS_NOT_REPLACED, BREAK_GLASS_REPLACE_CANCEL,
+  BREAK_GLASS_NEW_LINK, BREAK_GLASS_NEW_LINK_UNCONFIRMED, BREAK_GLASS_NO_ACCESS, BREAK_GLASS_NOT_REPLACED, BREAK_GLASS_REPLACE_CANCEL,
   BREAK_GLASS_REPLACE_TITLE, BreakGlassPanel,
 } from "@/components/BreakGlassPanel";
 import { api, ApiError, NetworkError } from "@/lib/api";
@@ -250,6 +250,7 @@ describe("a released link this screen still holds", () => {
     ["no answer", new NetworkError(), BREAK_GLASS_NEW_LINK_UNCONFIRMED],
     ["a server failure", new ApiError(500, "Internal error"), BREAK_GLASS_NEW_LINK_UNCONFIRMED],
     ["a refusal that names a wait", new ApiError(503, "Try again in 5 seconds.", undefined, true, undefined, 5), "Try again in 5 seconds."],
+    ["a lost role or an ended connection", new ApiError(404, "connection not found"), BREAK_GLASS_NO_ACCESS],
     ["a rate limit", new ApiError(429, "rate limited"), "rate limited"],
   ])("stays after %s, which is not a refusal", async (_, error, message) => {
     stub(held);

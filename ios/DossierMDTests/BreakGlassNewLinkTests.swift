@@ -64,6 +64,9 @@ final class BreakGlassNewLinkTests: XCTestCase {
         }
         XCTAssertEqual(breakGlassNewLinkFailure(http(404, #"{"detail":"feature not available"}"#)), BREAK_GLASS_OFF_MESSAGE)
         XCTAssertEqual(breakGlassNewLinkFailure(http(404, #"{"detail":"This report is unavailable."}"#)), "This report is unavailable.")
+        let noAccess = http(404, #"{"detail":"connection not found"}"#)
+        XCTAssertEqual(breakGlassNewLinkFailure(noAccess), BREAK_GLASS_NO_ACCESS)
+        XCTAssertEqual(breakGlassRequestFailure(noAccess), BREAK_GLASS_NO_ACCESS)
         XCTAssertEqual(breakGlassNewLinkFailure(http(403, #"{"detail":"requires owner/admin role on your unit"}"#)), "requires owner/admin role on your unit")
         XCTAssertEqual(breakGlassNewLinkFailure(http(429, #"{"detail":"rate limited"}"#, retryAfter: 120)), "Too many attempts. Try again in 2 minutes.")
         XCTAssertEqual(breakGlassNewLinkFailure(LocalWriteRefusal(message: RECENT_AUTH_SHARING_CANCELLED)), RECENT_AUTH_SHARING_CANCELLED)
@@ -217,6 +220,17 @@ final class BreakGlassNewLinkTests: XCTestCase {
         try await withPanel(requests: Self.held) { host in
             try await replaceHeldLink(BREAK_GLASS_NEW_LINK, host)
             try await host.waitFor { self.says(BREAK_GLASS_NEW_LINK_UNCONFIRMED, host) }
+            XCTAssertEqual(count("Open report", host), 1)
+            XCTAssertEqual(count(BREAK_GLASS_REQUEST_AGAIN, host), 0)
+        }
+    }
+
+    func testALostRoleIsNotARefusalOfTheLink() async throws {
+        try await withPanel(requests: Self.held, newLink: { _ in
+            Self.json(#"{"detail":"connection not found"}"#, status: 404)
+        }) { host in
+            try await replaceHeldLink(BREAK_GLASS_NEW_LINK, host)
+            try await host.waitFor { self.says(BREAK_GLASS_NO_ACCESS, host) }
             XCTAssertEqual(count("Open report", host), 1)
             XCTAssertEqual(count(BREAK_GLASS_REQUEST_AGAIN, host), 0)
         }

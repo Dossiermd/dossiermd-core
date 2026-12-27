@@ -71,6 +71,11 @@ export function isBreakGlassOff(err: unknown): boolean {
     && (err.detail === "feature not available" || err.message === "feature not available" || err.message === POLICY_DENIED_MESSAGE);
 }
 // TWIN: Android ui/BreakGlassPanel.kt ↔ iOS Screens/BreakGlassPanel.swift (same names, copy).
+/** The one 404 for a caller who may no longer act on this connection: it says nothing about the link. */
+export const BREAK_GLASS_NO_ACCESS =
+  "This connection has ended or your role has changed. Ask an owner or admin of your family.";
+const isNoAccess = (err: unknown) =>
+  err instanceof ApiError && err.status === 404 && err.message === "connection not found";
 export const BREAK_GLASS_NEW_LINK = "Get a new link";
 export const BREAK_GLASS_NEW_LINK_UNCONFIRMED = "We couldn't confirm the new link. Press Get a new link again.";
 export const BREAK_GLASS_REPLACE_TITLE = "Get a new link?";
@@ -865,7 +870,8 @@ function GranteeRequests({ connection, familyId }: { connection: Connection; fam
       );
       toast.success("Emergency access requested — the family has been notified.");
     },
-    onError: (err) => toast.error(isBreakGlassOff(err) ? BREAK_GLASS_OFF : err instanceof ApiError ? err.message : "Could not request."),
+    onError: (err) => toast.error(isBreakGlassOff(err) ? BREAK_GLASS_OFF : isNoAccess(err) ? BREAK_GLASS_NO_ACCESS
+      : err instanceof ApiError ? err.message : "Could not request."),
   });
   // A held link the person asked to replace, waiting for their confirmation: it may still work
   // for someone else. And the held links the server would not replace: only these offer a new
@@ -892,6 +898,10 @@ function GranteeRequests({ connection, familyId }: { connection: Connection; fam
     onError: (err, { requestId, held }) => {
       if (isBreakGlassOff(err)) {
         toast.error(BREAK_GLASS_OFF);
+        return;
+      }
+      if (isNoAccess(err)) {
+        toast.error(BREAK_GLASS_NO_ACCESS);
         return;
       }
       const refused = reportRefusalOf(err);
