@@ -229,6 +229,17 @@ function SealedDocument({ cap, meta, fileId }: { cap: Capability; meta: ShareLin
       </Shell>
     );
   }
+  const pager = count > 1 && (
+    <div className="mb-3 flex items-center justify-between gap-2 text-sm">
+      <Button variant="outline" size="sm" disabled={index === 0} onClick={() => setIndex((i) => i - 1)}>
+        Previous file
+      </Button>
+      <span aria-live="polite">File {index + 1} of {count}</span>
+      <Button variant="outline" size="sm" disabled={index >= count - 1} onClick={() => setIndex((i) => i + 1)}>
+        Next file
+      </Button>
+    </div>
+  );
   if (file.isLoading || file.isFetching) return <LoadingScreen />;
   if (file.isError || !file.data) {
     const busy = foregroundRetryFromError(file.error);
@@ -240,6 +251,8 @@ function SealedDocument({ cap, meta, fileId }: { cap: Capability; meta: ShareLin
       );
     }
     const gone = isCapabilityUnavailable(file.error) || (file.error instanceof ApiError && file.error.status === 404);
+    // One file of a collection can stop on its own, so the others stay in reach.
+    if (gone && pager) return <Shell expiresAt={meta.expires_at}>{pager}<FileUnavailable /></Shell>;
     return <Shell>{gone ? <Unavailable /> : <Errored />}</Shell>;
   }
   const { view, asOf } = file.data;
@@ -249,17 +262,7 @@ function SealedDocument({ cap, meta, fileId }: { cap: Capability; meta: ShareLin
         <p className="font-medium text-ink-1">{asOfLine(formatDateTime(asOf))}</p>
         <p>{snapshotNote(formatDate(asOf))}</p>
       </div>
-      {count > 1 && (
-        <div className="mb-3 flex items-center justify-between gap-2 text-sm">
-          <Button variant="outline" size="sm" disabled={index === 0} onClick={() => setIndex((i) => i - 1)}>
-            Previous file
-          </Button>
-          <span aria-live="polite">File {index + 1} of {count}</span>
-          <Button variant="outline" size="sm" disabled={index >= count - 1} onClick={() => setIndex((i) => i + 1)}>
-            Next file
-          </Button>
-        </div>
-      )}
+      {pager}
       <FileViewer view={view} meta={view.meta} onRedownload={() => downloadBlobUrl(view.url, view.name)} />
     </Shell>
   );
@@ -438,6 +441,19 @@ function Unavailable() {
       </CardHeader>
       <CardContent className="text-sm text-muted-foreground">
         This share link has expired or been revoked. Ask the sender for a fresh link.
+      </CardContent>
+    </Card>
+  );
+}
+
+function FileUnavailable() {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>File unavailable</CardTitle>
+      </CardHeader>
+      <CardContent className="text-sm text-muted-foreground">
+        This file can't be opened. Try the other files, or ask the sender for a fresh link.
       </CardContent>
     </Card>
   );
