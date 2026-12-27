@@ -28,6 +28,9 @@ export interface VaccineDose {
    * one. Pinned by the shared fixture's `intervals`.
    */
   after?: DoseWait;
+  /** Age in months before which the wait never ends: a hepatitis A dose given for travel before the
+   *  first birthday does not count, so dose 2 is never due before 18 months. */
+  minMonths?: number;
   late?: {
     after: DoseWait;
     /** For a dose that would fall at this age or later. */
@@ -170,7 +173,7 @@ export const VACCINES: Vaccine[] = [
     maxMonths: Y(19), // routine childhood series, catch-up through 18
     doses: [
       { dose: 1, months: 12, label: "12–23 months" },
-      { dose: 2, months: 18, label: "+6 months later", after: { months: 6 } },
+      { dose: 2, months: 18, label: "+6 months later", after: { months: 6 }, minMonths: 18 },
     ],
   },
   {
@@ -297,7 +300,8 @@ export const ADULT_AGE_MONTHS = Y(18);
 /** The first day `dose` may follow a dose given on `previousOn`. TWIN: Android/iOS. */
 function spacedFrom(dose: VaccineDose, previousOn: string, birthDate: string | null | undefined, todayIso: string): string {
   const plus = (w: DoseWait = {}) => addToIso(previousOn, w.months ?? 0, 7 * (w.weeks ?? 0));
-  const on = plus(dose.after);
+  const earliest = dose.minMonths != null && birthDate ? addToIso(birthDate, dose.minMonths) : "";
+  const on = later(plus(dose.after), earliest);
   if (!dose.late || !birthDate) return on;
   const { fromMonths, after, previousFromMonths } = dose.late;
   const lateFrom = fromMonths == null ? null : addToIso(birthDate, fromMonths);

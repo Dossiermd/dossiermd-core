@@ -92,6 +92,9 @@ data class VaccineDose(
      *  Pinned by the shared fixture's `intervals`. */
     val after: DoseWait? = null,
     val late: LateWait? = null,
+    /** Age in months before which the wait never ends: a hepatitis A dose given for travel before
+     *  the first birthday does not count, so dose 2 is never due before 18 months. */
+    val minMonths: Int? = null,
 )
 
 data class Vaccine(
@@ -197,7 +200,7 @@ val VACCINES: List<Vaccine> = listOf(
         maxMonths = yrs(19), // routine childhood series, catch-up through 18
         doses = listOf(
             VaccineDose(1, 12, "12–23 months"),
-            VaccineDose(2, 18, "+6 months later", after = DoseWait(months = 6)),
+            VaccineDose(2, 18, "+6 months later", after = DoseWait(months = 6), minMonths = 18),
         ),
     ),
     Vaccine(
@@ -292,7 +295,8 @@ private fun spacedFrom(
     dose: VaccineDose, previousOn: java.time.LocalDate, born: java.time.LocalDate?, today: java.time.LocalDate,
 ): java.time.LocalDate {
     fun plus(w: DoseWait?) = previousOn.plusMonths((w?.months ?: 0).toLong()).plusWeeks((w?.weeks ?: 0).toLong())
-    val on = plus(dose.after)
+    val earliest = dose.minMonths?.let { born?.plusMonths(it.toLong()) }
+    val on = plus(dose.after).let { if (earliest != null) maxOf(it, earliest) else it }
     val late = dose.late
     if (late == null || born == null) return on
     val lateFrom = late.fromMonths?.let { born.plusMonths(it.toLong()) }

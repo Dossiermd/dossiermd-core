@@ -81,6 +81,7 @@ describe("shared vectors", () => {
   it("shares the wait after the dose before", () => {
     const waits = VACCINES.flatMap((v) => v.doses.filter((d) => d.after != null).map((d) => ({
       code: v.code, dose: d.dose, ...d.after,
+      ...(d.minMonths != null && { min_months: d.minMonths }),
       ...(d.late && {
         late: {
           ...d.late.after,

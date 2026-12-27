@@ -38,13 +38,20 @@ struct VaccineDose: Hashable {
     /// several cases of the table, the longest stands, so a date is never before the official one. Pinned by the shared fixture's `intervals`.
     let after: DoseWait?
     let late: LateWait?
+    /// Age in months before which the wait never ends: a hepatitis A dose given for travel before
+    /// the first birthday does not count, so dose 2 is never due before 18 months.
+    let minMonths: Int?
 
-    init(_ dose: Int, _ months: Int, _ label: String, after: DoseWait? = nil, late: LateWait? = nil) {
+    init(
+        _ dose: Int, _ months: Int, _ label: String,
+        after: DoseWait? = nil, late: LateWait? = nil, minMonths: Int? = nil
+    ) {
         self.dose = dose
         self.months = months
         self.label = label
         self.after = after
         self.late = late
+        self.minMonths = minMonths
     }
 }
 
@@ -165,7 +172,7 @@ let VACCINES: [Vaccine] = [
         maxMonths: yrs(19), // routine childhood series, catch-up through 18
         doses: [
             VaccineDose(1, 12, "12–23 months"),
-            VaccineDose(2, 18, "+6 months later", after: DoseWait(months: 6)),
+            VaccineDose(2, 18, "+6 months later", after: DoseWait(months: 6), minMonths: 18),
         ]
     ),
     Vaccine(
@@ -254,7 +261,8 @@ let ADULT_AGE_MONTHS = 18 * 12
 /// The first day `dose` may follow a dose given on `previousOn`. TWIN: web/Android.
 private func spacedFrom(_ dose: VaccineDose, _ previousOn: LocalDate, _ born: LocalDate?, _ today: LocalDate) -> LocalDate {
     func plus(_ w: DoseWait) -> LocalDate { previousOn.plusMonths(w.months).plusWeeks(w.weeks) }
-    let on = plus(dose.after ?? DoseWait())
+    var on = plus(dose.after ?? DoseWait())
+    if let minMonths = dose.minMonths, let born { on = max(on, born.plusMonths(minMonths)) }
     guard let late = dose.late, let born else { return on }
     let lateFrom = late.fromMonths.map { born.plusMonths($0) }
     if let from = late.previousFromMonths, previousOn >= born.plusMonths(from) {
