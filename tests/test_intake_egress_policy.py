@@ -324,8 +324,12 @@ async def test_local_intake_replay_requires_same_live_person(
             headers=headers,
             json=body,
         )
-    assert replay.status_code == 404
-    assert replay.json()["detail"] in ("submission not found", "family member not found")
+    if other_member:
+        assert replay.status_code == 409
+        assert replay.json()["detail"] == "Idempotency-Key reused for another person"
+    else:
+        assert replay.status_code == 404
+        assert replay.json()["detail"] in ("submission not found", "family member not found")
     assert boundary_opens == []
     assert opened.count == opened.answer_calls == 0
     assert body["answers"]["notes"] not in replay.text

@@ -6,13 +6,13 @@ import { EMAIL_ALTERNATIVE } from "@/lib/authMessages";
 import type { useOwnerAdmission } from "@/lib/useOwnerAdmission";
 
 /** One admission-code control for sign-in and credential dialogs; never a factor input. */
-export function OwnerCodeFields({ owner, disabled = false, factorInput = false }: { owner: ReturnType<typeof useOwnerAdmission>; disabled?: boolean; factorInput?: boolean }) {
+export function OwnerCodeFields({ owner, disabled = false, factorInput = false, centered = false }: { owner: ReturnType<typeof useOwnerAdmission>; disabled?: boolean; factorInput?: boolean; centered?: boolean }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState("");
   useEffect(() => { setCode(""); setOpen(false); }, [owner.scope]);
   return <div className="space-y-2">
-    <div className="flex flex-wrap gap-x-5">
+    <div className={centered ? "flex flex-wrap justify-center gap-x-5" : "flex flex-wrap gap-x-5"}>
       <Button type="button" variant="link" className="px-0" disabled={disabled || owner.busy || !owner.retry.canRetry("mail")} onClick={() => void owner.request()}>Email me a sign-in link</Button>
       <Button type="button" variant="link" className="px-0" disabled={disabled || owner.busy} onClick={() => setOpen(true)}>Enter sign-in code</Button>
     </div>

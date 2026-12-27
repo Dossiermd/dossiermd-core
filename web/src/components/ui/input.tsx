@@ -29,7 +29,7 @@ export const FormattedDateInput = forwardRef<
   const isDate = type === "date";
   const description = v ? (isDate ? formatDate(v, undefined, context) : formatClock(v, context)) : "";
   return (
-    <div className={cn("relative min-h-[44px] min-w-[44px]", className)}>
+    <div className={cn("relative flex min-h-[44px] min-w-[44px] items-center", className)}>
       <div
         aria-hidden
         className={cn("pointer-events-none flex items-center", faceClassName, !v && "text-muted-foreground")}

@@ -245,12 +245,12 @@ export function MetricAnalyticsPanel({
 
         {bp ? (
           <>
-            <div className="grid grid-cols-3 gap-3">
+            {/* The average leads the insights above ("Average BP"), so it isn't repeated here. */}
+            <div className="grid grid-cols-2 gap-3">
               <Stat
                 label="Latest"
                 value={latest ? `${num(latest.value)}/${latest.value2 != null ? num(latest.value2) : "—"}${u}` : "—"}
               />
-              <Stat label="Average" value={`${s.mean != null ? Math.round(s.mean) : "—"}/${v2?.mean != null ? Math.round(v2.mean) : "—"}${u}`} />
               <Stat
                 label="Range"
                 value={`${num(s.min)}/${num(v2?.min)}–${num(s.max)}/${num(v2?.max)}${u}`}
@@ -613,7 +613,7 @@ function Insights({
     const below = !sparse ? s.bp_below_stage1?.percentage ?? null : null;
     return (
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <Stat label="Average BP" value={`${sys}/${dia ?? "—"}`} />
+        <Stat label="Average BP" value={`${sys}/${dia ?? "—"}${u}`} />
         {meanReady && cat && <Stat label="Category" value={cat.label} tone={cat.tone} />}
         {below != null && (
           <Stat

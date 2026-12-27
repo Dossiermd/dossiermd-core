@@ -1362,6 +1362,7 @@ async def test_covered_overwrite_cannot_delete_a_manual_reading(client):
         "measurements": [],
         "skipped_cloud": 1,
         "skipped_invalid": 0,
+        "skipped_stored": 0,
         "rejected": [],
     }
     listed = await client.get(
@@ -1462,6 +1463,7 @@ async def test_preconnection_device_rows_are_not_retroactively_deleted(client):
         "measurements": [],
         "skipped_cloud": 1,
         "skipped_invalid": 0,
+        "skipped_stored": 0,
         "rejected": [],
     }
     history = await client.get(

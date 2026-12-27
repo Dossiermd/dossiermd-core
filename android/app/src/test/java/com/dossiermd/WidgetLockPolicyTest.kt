@@ -19,7 +19,7 @@ class WidgetLockPolicyTest {
     @Test fun bothClocksMustPermitDisclosure() {
         val inside = LockClock(1_059_999, 69_999, "boot-1")
         assertFalse(deadline.isDue(inside))
-        assertEquals(WidgetMode.FULL, widgetMode(true, true, false, true, lockDeadline = deadline, clock = inside))
+        assertEquals(WidgetMode.FULL, widgetMode(true, true, true, true, lockDeadline = deadline, clock = inside))
         assertTrue(canWriteFromWidget(true, true, lockDeadline = deadline, clock = inside))
         for (clock in listOf(
             inside.copy(wallMs = 999_999), // wall clock rolled back
@@ -29,7 +29,8 @@ class WidgetLockPolicyTest {
             inside.copy(bootId = null),
         )) {
             assertTrue(deadline.isDue(clock))
-            assertEquals(WidgetMode.LOCKED, widgetMode(true, true, false, true, lockDeadline = deadline, clock = clock))
+            assertEquals(WidgetMode.LOCKED, widgetMode(true, true, true, true, lockDeadline = deadline, clock = clock))
+            assertEquals(WidgetMode.FULL, widgetMode(true, true, false, true, lockDeadline = deadline, clock = clock))
             assertFalse(canWriteFromWidget(true, true, lockDeadline = deadline, clock = clock))
         }
         assertTrue(appLockDeadline(background.copy(bootId = null), 1).isDue(inside))
@@ -53,7 +54,7 @@ class WidgetLockPolicyTest {
     @Test fun monotonicGoingBackwardsMustFailClosed() {
         val clock = LockClock(1_010_000, 9_999, "boot-1")
         assertTrue(deadline.isDue(clock))
-        assertEquals(WidgetMode.LOCKED, widgetMode(true, true, false, true, lockDeadline = deadline, clock = clock))
+        assertEquals(WidgetMode.LOCKED, widgetMode(true, true, true, true, lockDeadline = deadline, clock = clock))
         assertFalse(canWriteFromWidget(true, true, lockDeadline = deadline, clock = clock))
     }
 

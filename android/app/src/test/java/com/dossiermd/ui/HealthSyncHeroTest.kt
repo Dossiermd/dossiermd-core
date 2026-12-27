@@ -99,6 +99,30 @@ class HealthSyncHeroTest {
         assertFalse(healthSyncHasFigure(result(0, 0, 0)))
     }
 
+    // Twin vectors: HealthSyncFigureTests.swift testStoredAndHeldReadingsAreNamed.
+    @Test fun storedAndHeldReadingsAreNamedNotCountedAsMissing() {
+        fun result(count: Int, stored: Int, held: Int, cloud: Int = 0) = com.dossiermd.data.HealthSyncResult(
+            count, true, skippedCloud = cloud, skippedStored = stored, heldForKeys = held)
+        assertEquals("42 readings (1398 already in your record, left as they are)", healthSyncFigure(result(42, 1398, 0)))
+        assertEquals("42 readings (6 waiting until your encryption keys are unlocked)", healthSyncFigure(result(42, 0, 6)))
+        assertEquals(
+            "0 readings (3 skipped — a cloud connection supplies them; 2 already in your record, left as they are; " +
+                "1 waiting until your encryption keys are unlocked)",
+            healthSyncFigure(result(0, 2, 1, cloud = 3)),
+        )
+        // Every sync reads a few days again, so readings already in the record are no figure alone.
+        assertFalse(healthSyncHasFigure(result(0, 5, 0)))
+        assertTrue(healthSyncHasFigure(result(0, 0, 1)))
+        // Nor "Up to date": the value on the phone may have changed.
+        assertEquals("No new readings. 5 were already in your record and were left as they are.",
+            healthSyncNothingNew(com.dossiermd.data.HealthSyncResult(0, false, skippedStored = 5)))
+        assertEquals("No new readings. 1 was already in your record and was left as it is.",
+            healthSyncNothingNew(com.dossiermd.data.HealthSyncResult(0, true, skippedStored = 1)))
+        assertEquals("Up to date — no new readings since your last sync.",
+            healthSyncNothingNew(com.dossiermd.data.HealthSyncResult(0, true)))
+        assertEquals(null, healthSyncNothingNew(com.dossiermd.data.HealthSyncResult(0, false)))
+    }
+
     // A night is stored only as a sleep entry, so the receipt names it. Twin vectors:
     // HealthSyncFigureTests.swift testTheFigureNamesNewNights.
     @Test fun newNightsAreNamedBesideTheReadingsOrAlone() {

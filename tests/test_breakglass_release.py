@@ -556,7 +556,10 @@ async def test_reissue_is_refused_once_access_has_ended(client, ended):
             )
             assert r.status_code == 200, r.text
         elif ended == "disconnected":
-            r = await client.post(f"/connections/{conn_id}/revoke", headers=_auth(owner_tok))
+            r = await client.post(
+                f"/connections/{conn_id}/revoke?family_id={s['owner_fid']}",
+                headers=_auth(owner_tok),
+            )
             assert r.status_code == 200, r.text
         elif ended.startswith("forced_"):
             await _force_ended_state(ended, s)
@@ -810,7 +813,10 @@ async def _request_row(client, token: str, path: str, req_id: str) -> dict:
 async def test_history_shows_what_was_released(client, disconnect):
     s = await _released(client, f"history-{disconnect}", sections=["records"], include_private=True)
     if disconnect:
-        r = await client.post(f"/connections/{s['conn_id']}/revoke", headers=_auth(s["owner_tok"]))
+        r = await client.post(
+            f"/connections/{s['conn_id']}/revoke?family_id={s['owner_fid']}",
+            headers=_auth(s["owner_tok"]),
+        )
         assert r.status_code == 200, r.text
     else:  # widening keeps the link, and must not rewrite what the history says was released
         await _edit_grant(client, s, "patch", sections=["profile", "records", "labs"])
@@ -883,7 +889,9 @@ async def test_a_dead_connection_s_grant_changes_publish_nothing_to_the_ex_famil
     )
     grant_id = await _grant(client, owner_tok, owner_fid, owner_self, conn_id, delay_hours=24)
     req_id = await _request(client, grantee_tok, conn_id, owner_self)
-    r = await client.post(f"/connections/{conn_id}/revoke", headers=_auth(owner_tok))
+    r = await client.post(
+        f"/connections/{conn_id}/revoke?family_id={owner_fid}", headers=_auth(owner_tok)
+    )
     assert r.status_code == 200, r.text
     base = f"/families/{owner_fid}/break-glass-grants/{grant_id}"
 
