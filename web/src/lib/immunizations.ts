@@ -23,12 +23,17 @@ export interface VaccineDose {
   label: string;
   /**
    * Shortest wait after the dose before; `late` replaces it from an age. CLINICAL REFERENCE DATA
-   * from the CDC catch-up table (ages 18 or younger, July 2025). Where the table depends on
-   * something the app doesn't know, the longer wait stands, so a date is never before the official
-   * one. Pinned by the shared fixture's `intervals`.
+   * from the CDC catch-up table (ages 18 or younger, July 2025). Where one wait covers several
+   * cases of the table, the longest stands, so a date is never before the official one. Pinned by
+   * the shared fixture's `intervals`.
    */
   after?: DoseWait;
-  late?: { fromMonths: number; after: Wait };
+  late?: {
+    fromMonths: number;
+    after: DoseWait;
+    /** Also for a dose before given from this age, and then not before `fromMonths` either. */
+    previousFromMonths?: number;
+  };
 }
 
 export interface DoseWait {
@@ -43,7 +48,8 @@ export interface Vaccine {
   /** True for vaccines given on a repeating basis (e.g. flu) rather than a fixed series. */
   recurring?: boolean;
   /**
-   * Age in months past which the ROUTINE schedule no longer applies; undefined = open-ended.
+   * Age in months past which the ROUTINE schedule no longer applies; undefined = open-ended. The
+   * last open day is the one on which the person turns `maxMonths + 1` months old.
    * Without it, `ageMonths >= dose.months + grace` stays true forever and a 47-year-old is
    * told he is overdue for rotavirus. Catch-up dose counts are deliberately out of
    * scope — this catalog is a tracking convenience, not medical advice.
@@ -118,8 +124,8 @@ export const VACCINES: Vaccine[] = [
     maxMonths: 60, // routine PCV series ends at 59 months
     doses: [
       { dose: 1, months: 2, label: "2 months" },
-      { dose: 2, months: 4, label: "4 months", after: { weeks: 4 } },
-      { dose: 3, months: 6, label: "6 months", after: { weeks: 4 }, late: { fromMonths: 12, after: { weeks: 8 } } },
+      { dose: 2, months: 4, label: "4 months", after: { weeks: 4 }, late: { fromMonths: 12, after: { weeks: 8 } } },
+      { dose: 3, months: 6, label: "6 months", after: { weeks: 4 }, late: { fromMonths: 12, after: { weeks: 8 }, previousFromMonths: 7 } },
       { dose: 4, months: 12, label: "12–15 months", after: { weeks: 8 } },
     ],
   },
@@ -239,6 +245,8 @@ function addMonthsIso(iso: string, months: number): string {
   return to.toISOString().slice(0, 10);
 }
 
+const later = (a: string, b: string) => (a > b ? a : b);
+
 export type DoseStatus =
   | "given"
   /** A repeating vaccine (flu, COVID, Td) whose only record has no date: given at some point, but
@@ -266,7 +274,8 @@ export interface ScheduleDose {
   status: DoseStatus;
   givenOn: string | null;
   /** The first day the wait after the dose before allows, counted from the latest earlier dose with
-   *  a date (through any missing dose between). Null with no such dose. */
+   *  a date. A missing dose between could be given today at the earliest, then adds its own wait.
+   *  Null with no dated dose to count from. */
   spacedOn: string | null;
 }
 
@@ -277,6 +286,19 @@ const countsFromDoseBefore = (dose: VaccineDose) => dose.label.startsWith("+");
 
 /** From this age a dose that isn't on record reads "No record", never due or overdue. */
 export const ADULT_AGE_MONTHS = Y(18);
+
+/** The first day `dose` may follow a dose given on `previousOn`. TWIN: Android/iOS. */
+function spacedFrom(dose: VaccineDose, previousOn: string, birthDate: string | null | undefined, todayIso: string): string {
+  const plus = (w: DoseWait = {}) => addDaysIso(addMonthsIso(previousOn, w.months ?? 0), 7 * (w.weeks ?? 0));
+  const on = plus(dose.after);
+  if (!dose.late || !birthDate) return on;
+  const { fromMonths, after, previousFromMonths } = dose.late;
+  const lateFrom = addMonthsIso(birthDate, fromMonths);
+  if (previousFromMonths != null && previousOn >= addMonthsIso(birthDate, previousFromMonths))
+    return later(plus(after), lateFrom);
+  // The age that counts is the one on the day the dose could be given.
+  return later(on, todayIso) >= lateFrom ? plus(after) : on;
+}
 
 /**
  * Resolve every catalog dose to a status for one person on `todayIso`, from their birth date and
@@ -323,18 +345,20 @@ export function scheduleStatus(
     let nextUnnumbered = 0;
     const startClosed =
       !!birthDate && vaccine.lastStartDays != null && todayIso > addDaysIso(birthDate, vaccine.lastStartDays);
-    /** The latest earlier dose's day; for a missing dose, the first day it could be given. */
+    const lastOpenDay =
+      birthDate && vaccine.maxMonths != null ? addMonthsIso(birthDate, vaccine.maxMonths + 1) : null;
+    /** The latest day an earlier dose was given. A date still to come can't be counted from. */
+    let lastGivenOn: string | null = null;
+    /** `lastGivenOn`, or for a missing dose the first day it could be given. */
     let previousOn: string | null = null;
     let previousGiven = false;
     vaccine.doses.forEach((dose) => {
       // A repeating vaccine is as current as its latest dose, whatever number that carries.
       let rec = vaccine.recurring ? given[given.length - 1] : byNumber.get(dose.dose);
       if (!rec && nextUnnumbered < unnumbered.length) rec = unnumbered[nextUnnumbered++];
-      const wait = (dose.late && ageMonths != null && ageMonths >= dose.late.fromMonths ? dose.late.after : dose.after) ?? {};
-      const spacedOn = previousOn && addDaysIso(addMonthsIso(previousOn, wait.months ?? 0), 7 * (wait.weeks ?? 0));
+      const spacedOn = previousOn && spacedFrom(dose, previousOn, birthDate, todayIso);
       // Closed too when the wait would only end after the routine window has.
-      const soonest = spacedOn && spacedOn > todayIso ? spacedOn : todayIso;
-      const agedOut = vaccine.maxMonths != null && (ageInMonths(birthDate, soonest) ?? 0) > vaccine.maxMonths;
+      const agedOut = !!lastOpenDay && later(spacedOn ?? todayIso, todayIso) > lastOpenDay;
       const byInterval = countsFromDoseBefore(dose);
       const byAge = !byInterval || !spacedOn;
       let status: DoseStatus;
@@ -352,7 +376,10 @@ export function scheduleStatus(
         status = "due";
       else status = "overdue";
       out.push({ vaccine, dose, status, givenOn: rec?.given_on ?? null, spacedOn });
-      previousOn = rec?.given_on || spacedOn;
+      if (rec?.given_on && rec.given_on <= todayIso) {
+        lastGivenOn = later(rec.given_on, lastGivenOn ?? "");
+        previousOn = lastGivenOn;
+      } else previousOn = spacedOn && !rec ? later(spacedOn, todayIso) : spacedOn;
       previousGiven = !!rec;
     });
   }

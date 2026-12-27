@@ -15,7 +15,7 @@ final class ImmunizationScheduleTests: XCTestCase {
         struct Record: Decodable { let code: String; let given_on: String?; let dose: Int }
         struct Summary: Decodable { let recorded: Int; let given: Int; let due: Int; let overdue: Int }
         struct Row: Decodable { let code: String; let dose: Int; let status: String; let given_on: String?; let label: String }
-        struct Late: Decodable { let from_months: Int; let weeks: Int?; let months: Int? }
+        struct Late: Decodable { let from_months: Int; let weeks: Int?; let months: Int?; let previous_from_months: Int? }
         struct Interval: Decodable { let code: String; let dose: Int; let weeks: Int?; let months: Int?; let late: Late? }
         struct Schedule: Decodable {
             let name: String
@@ -78,7 +78,8 @@ final class ImmunizationScheduleTests: XCTestCase {
     func testTheWaitsAfterTheDoseBeforeMatchTheSharedFixture() throws {
         let want = try fixture().intervals.map { row in
             (row.code, VaccineDose(row.dose, 0, "", after: DoseWait(weeks: row.weeks ?? 0, months: row.months ?? 0),
-                late: row.late.map { LateWait(fromMonths: $0.from_months, after: DoseWait(weeks: $0.weeks ?? 0, months: $0.months ?? 0)) }))
+                late: row.late.map { LateWait(fromMonths: $0.from_months, after: DoseWait(weeks: $0.weeks ?? 0, months: $0.months ?? 0),
+                                              previousFromMonths: $0.previous_from_months) }))
         }
         let have = VACCINES.flatMap { v in
             v.doses.filter { $0.after != nil }.map { (v.code, VaccineDose($0.dose, 0, "", after: $0.after, late: $0.late)) }

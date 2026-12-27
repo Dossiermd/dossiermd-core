@@ -81,7 +81,12 @@ describe("shared vectors", () => {
   it("shares the wait after the dose before", () => {
     const waits = VACCINES.flatMap((v) => v.doses.filter((d) => d.after != null).map((d) => ({
       code: v.code, dose: d.dose, ...d.after,
-      ...(d.late && { late: { from_months: d.late.fromMonths, ...d.late.after } }),
+      ...(d.late && {
+        late: {
+          from_months: d.late.fromMonths, ...d.late.after,
+          ...(d.late.previousFromMonths != null && { previous_from_months: d.late.previousFromMonths }),
+        },
+      }),
     })));
     expect(waits).toEqual(fixture.intervals);
     // Every later dose of a series has one.

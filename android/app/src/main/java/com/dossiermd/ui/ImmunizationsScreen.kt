@@ -72,18 +72,24 @@ private fun yrs(n: Int): Int = n * 12
 
 data class DoseWait(val weeks: Int = 0, val months: Int = 0)
 
+data class LateWait(
+    val fromMonths: Int,
+    val after: DoseWait,
+    /** Also for a dose before given from this age, and then not before [fromMonths] either. */
+    val previousFromMonths: Int? = null,
+)
+
 data class VaccineDose(
     val dose: Int,
     val months: Int,
     /** Human age label. One starting "+" ("+6 months later") counts from the dose before, so age
      *  alone never dates it. */
     val label: String,
-    /** Shortest wait after the dose before; [late] replaces it from an age in months. CLINICAL
-     *  REFERENCE DATA from the CDC catch-up table (ages 18 or younger, July 2025). Where the table
-     *  depends on something the app doesn't know, the longer wait stands, so a date is never before
-     *  the official one. Pinned by the shared fixture's `intervals`. */
+    /** Shortest wait after the dose before; [late] replaces it from an age. CLINICAL REFERENCE
+     *  DATA from the CDC catch-up table (ages 18 or younger, July 2025). Where one wait covers
+     *  several cases of the table, the longest stands, so a date is never before the official one. Pinned by the shared fixture's `intervals`. */
     val after: DoseWait? = null,
-    val late: Pair<Int, DoseWait>? = null,
+    val late: LateWait? = null,
 )
 
 data class Vaccine(
@@ -91,7 +97,8 @@ data class Vaccine(
     val name: String,
     val category: String, // "childhood" | "adolescent" | "adult"
     val recurring: Boolean = false,
-    /** Age in months past which the ROUTINE schedule no longer applies. null = open-ended.
+    /** Age in months past which the ROUTINE schedule no longer applies. null = open-ended. The last
+     *  open day is the one on which the person turns `maxMonths + 1` months old.
      *  Without this, `ageMonths >= dose.months + 1` stays true forever and a 47-year-old is told
      *  he is overdue for rotavirus. Catch-up dose counts are deliberately out of scope —
      *  this catalog is a tracking convenience, not medical advice.
@@ -142,7 +149,7 @@ val VACCINES: List<Vaccine> = listOf(
         maxMonths = 60, // routine series ends at 59 months
         doses = listOf(
             VaccineDose(1, 2, "2 months"),
-            VaccineDose(2, 4, "4 months", after = DoseWait(weeks = 4), late = 12 to DoseWait(weeks = 8)),
+            VaccineDose(2, 4, "4 months", after = DoseWait(weeks = 4), late = LateWait(12, DoseWait(weeks = 8))),
             VaccineDose(3, 12, "12–15 months", after = DoseWait(weeks = 8)),
         ),
     ),
@@ -151,8 +158,8 @@ val VACCINES: List<Vaccine> = listOf(
         maxMonths = 60, // routine PCV series ends at 59 months
         doses = listOf(
             VaccineDose(1, 2, "2 months"),
-            VaccineDose(2, 4, "4 months", after = DoseWait(weeks = 4)),
-            VaccineDose(3, 6, "6 months", after = DoseWait(weeks = 4), late = 12 to DoseWait(weeks = 8)),
+            VaccineDose(2, 4, "4 months", after = DoseWait(weeks = 4), late = LateWait(12, DoseWait(weeks = 8))),
+            VaccineDose(3, 6, "6 months", after = DoseWait(weeks = 4), late = LateWait(12, DoseWait(weeks = 8), previousFromMonths = 7)),
             VaccineDose(4, 12, "12–15 months", after = DoseWait(weeks = 8)),
         ),
     ),
@@ -162,7 +169,7 @@ val VACCINES: List<Vaccine> = listOf(
         doses = listOf(
             VaccineDose(1, 2, "2 months"),
             VaccineDose(2, 4, "4 months", after = DoseWait(weeks = 4)),
-            VaccineDose(3, 6, "6–18 months", after = DoseWait(weeks = 4), late = yrs(4) to DoseWait(months = 6)),
+            VaccineDose(3, 6, "6–18 months", after = DoseWait(weeks = 4), late = LateWait(yrs(4), DoseWait(months = 6))),
             VaccineDose(4, yrs(4), "4–6 years", after = DoseWait(months = 6)),
         ),
     ),
@@ -260,7 +267,8 @@ data class ScheduleDose(
     val status: DoseStatus,
     val givenOn: String?,
     /** The first day the wait after the dose before allows, counted from the latest earlier dose
-     *  with a date (through any missing dose between). Null with no such dose. */
+     *  with a date. A missing dose between could be given today at the earliest, then adds its own
+     *  wait. Null with no dated dose to count from. */
     val spacedOn: java.time.LocalDate?,
 )
 
@@ -272,6 +280,22 @@ private fun countsFromDoseBefore(dose: VaccineDose) = dose.label.startsWith("+")
 /** From this age a dose that isn't on record reads "No record", never due or overdue. */
 const val ADULT_AGE_MONTHS = 18 * 12
 
+/** The first day [dose] may follow a dose given on [previousOn]. TWIN: web/iOS. */
+private fun spacedFrom(
+    dose: VaccineDose, previousOn: java.time.LocalDate, born: java.time.LocalDate?, today: java.time.LocalDate,
+): java.time.LocalDate {
+    fun plus(w: DoseWait?) = previousOn.plusMonths((w?.months ?: 0).toLong()).plusWeeks((w?.weeks ?: 0).toLong())
+    val on = plus(dose.after)
+    val late = dose.late
+    if (late == null || born == null) return on
+    val lateFrom = born.plusMonths(late.fromMonths.toLong())
+    if (late.previousFromMonths != null && previousOn >= born.plusMonths(late.previousFromMonths.toLong())) {
+        return maxOf(plus(late.after), lateFrom)
+    }
+    // The age that counts is the one on the day the dose could be given.
+    return if (maxOf(on, today) >= lateFrom) plus(late.after) else on
+}
+
 /** Resolve every catalog dose to a status for one person on [today], from their birth date and the
  *  doses already recorded. A dose also waits out its interval after the dose before (`spacedOn`),
  *  and is overdue only a month after BOTH its age and that wait allow it. A "+" dose goes by the
@@ -281,6 +305,7 @@ const val ADULT_AGE_MONTHS = 18 * 12
  *  is filtered. */
 fun scheduleStatus(records: List<ImmunizationOut>, birthDate: String?, today: java.time.LocalDate): List<ScheduleDose> {
     val ageMonths = ageInMonths(birthDate, today)
+    val born = birthDate?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
     val givenByCode = records.groupBy { it.vaccine_code }
     val out = mutableListOf<ScheduleDose>()
     for (vaccine in VACCINES) {
@@ -300,20 +325,21 @@ fun scheduleStatus(records: List<ImmunizationOut>, birthDate: String?, today: ja
             if (n != null && takesNumber) byNumber[n] = r else unnumbered.add(r)
         }
         var nextUnnumbered = 0
-        val startClosed = ageMonths != null && vaccine.lastStartDays != null &&
-            today.isAfter(java.time.LocalDate.parse(birthDate).plusDays(vaccine.lastStartDays.toLong()))
-        // The latest earlier dose's day; for a missing dose, the first day it could be given.
+        val startClosed = born != null && vaccine.lastStartDays != null &&
+            today.isAfter(born.plusDays(vaccine.lastStartDays.toLong()))
+        val lastOpenDay = vaccine.maxMonths?.let { born?.plusMonths(it + 1L) }
+        // The latest day an earlier dose was given. A date still to come can't be counted from.
+        var lastGivenOn: java.time.LocalDate? = null
+        // `lastGivenOn`, or for a missing dose the first day it could be given.
         var previousOn: java.time.LocalDate? = null
         var previousGiven = false
         for (dose in vaccine.doses) {
             // A repeating vaccine is as current as its latest dose, whatever number that carries.
             val rec = (if (vaccine.recurring) given.lastOrNull() else byNumber[dose.dose])
                 ?: unnumbered.getOrNull(nextUnnumbered)?.also { nextUnnumbered++ }
-            val wait = dose.late?.takeIf { ageMonths != null && ageMonths >= it.first }?.second ?: dose.after ?: DoseWait()
-            val spacedOn = previousOn?.plusMonths(wait.months.toLong())?.plusWeeks(wait.weeks.toLong())
+            val spacedOn = previousOn?.let { spacedFrom(dose, it, born, today) }
             // Closed too when the wait would only end after the routine window has.
-            val soonest = if (spacedOn != null && spacedOn.isAfter(today)) spacedOn else today
-            val agedOut = vaccine.maxMonths != null && (ageInMonths(birthDate, soonest) ?: 0) > vaccine.maxMonths
+            val agedOut = lastOpenDay != null && maxOf(spacedOn ?: today, today) > lastOpenDay
             val byInterval = countsFromDoseBefore(dose)
             val byAge = !byInterval || spacedOn == null
             val status = when {
@@ -330,7 +356,13 @@ fun scheduleStatus(records: List<ImmunizationOut>, birthDate: String?, today: ja
                 else -> DoseStatus.OVERDUE
             }
             out.add(ScheduleDose(vaccine, dose, status, rec?.given_on, spacedOn))
-            previousOn = rec?.given_on?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() } ?: spacedOn
+            val givenOn = rec?.given_on?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+            if (givenOn != null && givenOn <= today) {
+                lastGivenOn = maxOf(givenOn, lastGivenOn ?: givenOn)
+                previousOn = lastGivenOn
+            } else {
+                previousOn = if (rec == null) spacedOn?.let { maxOf(it, today) } else spacedOn
+            }
             previousGiven = rec != null
         }
     }
