@@ -1231,11 +1231,7 @@ async def test_backup_zip_round_trip(
             blob = _tamper_zip(blob, _forged_auth_tables(await _authority_snapshot(session)))
 
     # Restore onto a FRESH instance (separate engine) via the recovery phrase.
-    # An independent installation's master key; the recovery phrase is the ONLY bridge.
-    from app.security import boundary
-    from app.security.kms import LocalKMS
 
-    monkeypatch.setattr(boundary, "get_kms", lambda: LocalKMS(b"\x17" * 32))
     await _assert_no_restored_authority(db_session)
     if auth_fixture == "tampered-auth":
         from app.backup.limits import BackupValidationError
@@ -1413,11 +1409,6 @@ async def test_backup_restores_no_sign_in_state(client, db_session, monkeypatch,
             tables = _forged_auth_tables(await _authority_snapshot(session))
         _inject_auth_manifest(manifest, tables)
         backup = pack_backup(manifest, blobs)
-
-    from app.security import boundary
-    from app.security.kms import LocalKMS
-
-    monkeypatch.setattr(boundary, "get_kms", lambda: LocalKMS(b"\x17" * 32))
 
     await _assert_no_restored_authority(db_session)
     if auth_fixture == "tampered-auth":
@@ -2544,8 +2535,6 @@ def test_receipts_remain_operational_not_patient_shards():
 @pytest.mark.parametrize("current", [False, True], ids=["pre-consent", "current-receipt"])
 async def test_inbound_receipts_never_restore_authority(client, db_session, monkeypatch, current):
     from app.config import get_settings
-    from app.security import boundary
-    from app.security.kms import LocalKMS
     from tests.inbound_consent_helpers import (
         DOC_BYTES as EMAIL_BYTES,
     )
@@ -2567,7 +2556,6 @@ async def test_inbound_receipts_never_restore_authority(client, db_session, monk
                 assert_no_authority_bytes(archive.read(name))
         await source.commit()
     # Restore uses only the recovery phrase, on a different installation's KMS.
-    monkeypatch.setattr(boundary, "get_kms", lambda: LocalKMS(b"\x17" * 32))
     await restore_in_scope(
         restore_backup_archive, db_session, payload, recovery, Principal.worker("restore")
     )
@@ -3239,13 +3227,8 @@ async def test_backups_restore_under_new_master(client, db_session, monkeypatch)
 
     from app.export.portable import build_portable_archive
     from app.models.family import Family
-    from app.security import boundary
-    from app.security.kms import LocalKMS
     from tests.file_safety_helpers import read_stored_file
 
-    source_kms = LocalKMS(bytes(range(32)))
-    target_kms = LocalKMS(bytes(range(32, 64)))
-    monkeypatch.setattr(boundary, "get_kms", lambda: source_kms)
     token, unit_id, self_id, recovery = await _ctx(client, "enc-restore@example.com")
     family_id = uuid.UUID(unit_id)
     ids = await _seed(client, token, unit_id, self_id)
@@ -3271,8 +3254,7 @@ async def test_backups_restore_under_new_master(client, db_session, monkeypatch)
         assert z.namelist() == ["manifest.json", f"documents/{document_id}.bin"]
         assert z.read(f"documents/{document_id}.bin") == source_ciphertext
 
-    # Recovery under an unrelated master key: the recovery phrase is the only bridge.
-    monkeypatch.setattr(boundary, "get_kms", lambda: target_kms)
+    # Only the recovery phrase opens the backup.
     restored = await restore_in_scope(
         restore_backup_archive, db_session, raw, recovery, Principal.worker("restore")
     )
@@ -3361,7 +3343,6 @@ async def test_metadata_only_import_backup_fresh_restore(
     from app.backup.archive import restore_backup_archive
     from app.config import get_settings
     from app.models.document import Document, RecordDocumentLink, ScanStatus
-    from app.security.kms import LocalKMS
     from app.services import documents as document_service
     from app.services import file_snapshot
     from tests.test_scan_archive import unavailable_import_case
@@ -3398,7 +3379,6 @@ async def test_metadata_only_import_backup_fresh_restore(
     assert {r["collection_id"] for r in links if r["collection_id"]} == {slice_row["collection_id"]}
     assert manifest["counts"]["documents"] == 3
 
-    monkeypatch.setattr("app.security.boundary.get_kms", lambda: LocalKMS(b"\x07" * 32))
     restored_family = await restore_in_scope(
         restore_backup_archive, db_session, io.BytesIO(blob), target[3], Principal.worker("restore")
     )

@@ -34,7 +34,6 @@ class SignalKind(str, enum.Enum):
     LINK_PROBE = "link.probe"
     PROBE_UNMATCHED = "probe.unmatched"
     WEBHOOK_FORGED = "webhook.forged"
-    KMS_INTEGRITY = "kms.integrity"
     CIPHER_AUTH_FAILED = "cipher.auth_failed"
     VAULT_KEY_COMMITMENT_MISMATCH = "vault.key_commitment_mismatch"
     SENSOR_COLLECTOR_DEGRADED = "sensor.collector_degraded"
@@ -128,7 +127,6 @@ SIGNALS: Mapping[SignalKind, SignalSpec] = MappingProxyType(
                 14,
                 {"provider": frozenset({"postmark"})},
             ),
-            SignalSpec(_K.KMS_INTEGRITY, "platform", "high", 90, {}, stores_network=False),
             SignalSpec(_K.CIPHER_AUTH_FAILED, "platform", "high", 90, {}, stores_network=False),
             SignalSpec(
                 _K.VAULT_KEY_COMMITMENT_MISMATCH, "platform", "high", 90, {}, stores_network=False

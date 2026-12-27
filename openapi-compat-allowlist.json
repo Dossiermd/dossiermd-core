@@ -376,6 +376,11 @@
       "change": "request-parameter-required POST /connections/{connection_id}/copy-routine query:family_id",
       "reason": "Without it the server had to guess which family a person who belongs to both was acting for, so a routine could be copied into the wrong family. Refusing (422, nothing changed) is safer than guessing. The v0.2.0 phone apps cannot copy a connected family's routines until they are updated; the web app ships with its server.",
       "added": "2026-12-27"
+    },
+    {
+      "change": "operation-removed POST /units/{family_id}/recovery-phrase/verify",
+      "reason": "A phrase is checked on the device, so it never reaches the server. Released apps call this route only for a family whose key the server held, and no such family is left.",
+      "added": "2026-12-27"
     }
   ]
 }

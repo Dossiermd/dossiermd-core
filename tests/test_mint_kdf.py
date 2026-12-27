@@ -10,12 +10,14 @@ from __future__ import annotations
 import ast
 import asyncio
 import io
+import os
 import threading
 import uuid
 from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
+from sqlalchemy import select
 
 from tests.foreground_cases import (
     MINT_DRIVEN,
@@ -84,10 +86,10 @@ async def test_saturated_kdf_lane_refuses_with_retry_after_and_no_effects(entry,
 PRIMITIVES = {
     "hash_password",
     "hash_secret_raw",
-    "_derive_key",
     "_derive",
     "_hash_secret",
-    # The zero-standing-key recovery wrap (Argon2id over the recovery phrase).
+    # The recovery wrap (Argon2id over the recovery phrase).
+    "derive_recovery_key",
     "wrap_recovery_v4",
     "unwrap_recovery_v4",
 }
@@ -103,27 +105,20 @@ ALLOWED_PRIMITIVE_SITES = {
     # The pure password primitive and its admitted async wrapper.
     ("app/security/passwords.py", "hash_password", "_hasher.hash"),
     ("app/security/passwords.py", "hash_password_async", "hash_password"),
-    # Recovery: the pure derive and the prepared (admitted) builders.
-    ("app/security/recovery.py", "_derive_key", "hash_secret_raw"),
-    ("app/security/recovery.py", "_prepare_unwrap", "_derive_key"),
-    ("app/security/recovery.py", "_prepare_wrap", "_derive_key"),
+    # Recovery: the pure derive, its two synchronous users and the prepared (admitted) builder.
+    ("app/security/opaque.py", "derive_recovery_key", "hash_secret_raw"),
+    ("app/security/opaque.py", "wrap_recovery_v4", "derive_recovery_key"),
+    ("app/security/opaque.py", "unwrap_recovery_v4", "derive_recovery_key"),
+    ("app/security/recovery.py", "_prepare_wrap", "derive_recovery_key"),
     # The share-link synchronous primitive (tests/explicit utilities only).
     ("app/services/share_link.py", "hash_password", "_hash_secret"),
-    # Zero-standing-key custody: the pure v4 recovery derives, and the OPAQUE key stretch,
-    # which only the client-side reference (tests, golden vectors) runs.
-    ("app/security/opaque.py", "wrap_recovery_v4", "hash_secret_raw"),
-    ("app/security/opaque.py", "unwrap_recovery_v4", "hash_secret_raw"),
+    # The OPAQUE key stretch, which only the client-side reference (tests, golden vectors) runs.
     ("app/security/opaque.py", "_ksf_stretch", "hash_secret_raw"),
     # Device-sealed outward sharing: the share-password derive is a client-side reference
     # (tests, golden vectors); the server only ever checks the stored verifier.
     ("app/security/outward_seal.py", "password_keys", "hash_secret_raw"),
-    # A server-built client-key family (unit creation, move-out, survivor provisioning under
-    # enforce custody): the lambda handed to run_kdf.
-    ("app/security/rotation.py", "build_tno_family_key", "wrap_recovery_v4"),
-    # Synchronous helpers run in a worker thread by reissue_recovery_phrase and by the
-    # backup restore (asyncio.to_thread): off the event loop, but not yet admitted through
-    # run_kdf's lane.
-    ("app/security/boundary.py", "_wrap_v3_recovery_sync", "wrap_recovery_v4"),
+    # Run in a worker thread by the backup restore (asyncio.to_thread): off the event loop, but
+    # not yet admitted through run_kdf's lane.
     ("app/backup/archive.py", "_unwrap_v3_recovery_sync", "unwrap_recovery_v4"),
     # Phrase-only OPAQUE reset: the per-family try, run inside one operation handed to
     # run_kdf by _phrase_authority.
@@ -131,46 +126,55 @@ ALLOWED_PRIMITIVE_SITES = {
 }
 
 
-async def test_a_server_built_client_key_family_derives_its_recovery_wrap_off_the_event_loop(
-    monkeypatch,
+async def test_a_new_family_derives_its_recovery_wrap_once_and_never_under_its_lock(
+    client, monkeypatch
 ):
-    """``build_tno_family_key`` ran Argon2id inline on the event loop, with no admission. It
-    now goes through ``run_kdf``: the process KDF lane, in a worker thread."""
+    """The slow derivation runs in the process KDF lane, in a worker thread, before the family's
+    lock is taken: a second one, or one under the lock, would hold up every other writer."""
     import threading
 
-    from app.security import rotation
-    from app.services import cost_admission
+    import app.db as _db
+    from app.models.family_key import FamilyKey
+    from app.models.user import User
+    from app.security import recovery
+    from app.security.opaque import unwrap_recovery_v4
+    from app.security.xwing import xwing_keygen_derand
+    from app.services import units
 
     loop_thread = threading.get_ident()
     derived_on: list[int] = []
-    admitted: list[bool] = []
-    real_wrap, real_run_kdf = rotation.wrap_recovery_v4, cost_admission.run_kdf
+    order: list[str] = []
+    real_derive, real_lock = recovery.derive_recovery_key, units.acquire_family_crypto_lock
 
-    def observed_wrap(*args, **kwargs):
+    def observed_derive(*args, **kwargs):
         derived_on.append(threading.get_ident())
-        return real_wrap(*args, **kwargs)
+        order.append("derive")
+        return real_derive(*args, **kwargs)
 
-    async def observed_run_kdf(operation, **kwargs):
-        admitted.append(True)
-        return await real_run_kdf(operation, **kwargs)
+    async def observed_lock(*args, **kwargs):
+        order.append("lock")
+        return await real_lock(*args, **kwargs)
 
-    monkeypatch.setattr(rotation, "wrap_recovery_v4", observed_wrap)
-    monkeypatch.setattr(cost_admission, "run_kdf", observed_run_kdf)
-    family_id = uuid.uuid4()
-    key, member_key, bundle, phrase = await rotation.build_tno_family_key(
-        family_id, owner_user_id=uuid.uuid4(), owner_pub_kem=None
-    )
-    try:
-        assert admitted == [True]
-        assert len(derived_on) == 1 and derived_on[0] != loop_thread
-        assert member_key is None and phrase
-        # The wrap it stored still opens with the phrase.
-        from app.security.opaque import unwrap_recovery_v4
-
-        raw = unwrap_recovery_v4(family_id, phrase, bytes(key.recovery_wrapped_dek))
-        assert raw[:32] == bytes(bundle.dk_standard)
-    finally:
-        bundle.zeroize()
+    monkeypatch.setattr(recovery, "derive_recovery_key", observed_derive)
+    monkeypatch.setattr(units, "acquire_family_crypto_lock", observed_lock)
+    async with _db.SessionLocal() as db:
+        owner = User(
+            email="one-derivation@example.com",
+            password_hash="x",
+            display_name="Owner",
+            pub_user_kem=xwing_keygen_derand(os.urandom(32)).public_key,
+        )
+        db.add(owner)
+        await db.commit()
+        family, phrase = await units.create_unit(
+            db, owner=owner, name="Unit", is_personal=True, self_member_name=None
+        )
+        await db.commit()
+        key = await db.scalar(select(FamilyKey).where(FamilyKey.family_id == family.id))
+    assert order[:2] == ["derive", "lock"] and order.count("derive") == 1
+    assert len(derived_on) == 1 and derived_on[0] != loop_thread
+    # The wrap it stored opens with the phrase the person is shown.
+    assert len(unwrap_recovery_v4(family.id, phrase, bytes(key.recovery_wrapped_dek))) == 128
 
 
 def _primitive_sites() -> set[tuple[str, str, str]]:

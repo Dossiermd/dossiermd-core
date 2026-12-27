@@ -18,10 +18,10 @@ from app.models.family import Family
 from app.models.family_key import FamilyKey
 from app.models.integration import Integration
 from app.models.record import MedicalRecord
-from app.security import recovery
+from app.security import opaque
 from app.security.boundary import open_family_cipher
 from tests.crypto_write_cases import PRINCIPAL, EncryptedCell, seed_crypto_family, write_record
-from tests.restore_helpers import backup_bytes, restore_in_scope, unpack_backup
+from tests.restore_helpers import backup_bytes, opened_backup, restore_in_scope, unpack_backup
 
 pytestmark = [pytest.mark.pg, pytest.mark.pg_race]
 
@@ -149,14 +149,7 @@ async def assert_recovered(harness, seed, cells, backup, *, restored=True):
 async def test_two_restores_serialize_atomically(pg_race, outcome):
     seed, cells, backup, blobs, _ = await prepare_case(pg_race)
     # All KDF work and holder traversal precede the unchanged rendezvous watchdog.
-    with (
-        await recovery.prepare_recovery_unwrap(
-            seed.family_id, seed.phrase, backup.recovery_salt, backup.recovery_wrapped_dek
-        ) as first_key,
-        await recovery.prepare_recovery_unwrap(
-            seed.family_id, seed.phrase, backup.recovery_salt, backup.recovery_wrapped_dek
-        ) as second_key,
-    ):
+    with opened_backup(backup, seed.phrase):
         async with (
             pg_race.participant("restore-holder") as holder,
             pg_race.participant("restore-waiter") as waiter,
@@ -166,7 +159,6 @@ async def test_two_restores_serialize_atomically(pg_race, outcome):
                 holder.session,
                 backup,
                 {n: io.BytesIO(b) for n, b in blobs.items()},
-                first_key,
                 PRINCIPAL,
             )
             release, waiting = asyncio.Event(), asyncio.Event()
@@ -185,7 +177,6 @@ async def test_two_restores_serialize_atomically(pg_race, outcome):
                             waiter.session,
                             backup,
                             {n: io.BytesIO(b) for n, b in blobs.items()},
-                            second_key,
                             PRINCIPAL,
                         )
                 else:
@@ -194,7 +185,6 @@ async def test_two_restores_serialize_atomically(pg_race, outcome):
                         waiter.session,
                         backup,
                         {n: io.BytesIO(b) for n, b in blobs.items()},
-                        second_key,
                         PRINCIPAL,
                     )
                 await waiter.session.commit()
@@ -229,9 +219,7 @@ async def test_late_restore_failure_preserves_caller_and_no_partial_graph(
 
     await reindex_shared_history(async_sessionmaker(pg_race.engine, expire_on_commit=False))
     before_blobs = set(tmp_path.rglob("*"))
-    with await recovery.prepare_recovery_unwrap(
-        seed.family_id, seed.phrase, backup.recovery_salt, backup.recovery_wrapped_dek
-    ) as prepared:
+    with opened_backup(backup, seed.phrase):
         async with pg_race.participant("late-restore") as participant:
             session = participant.session
             session.add(Family(id=marker, name="Unrelated caller work"))
@@ -259,7 +247,6 @@ async def test_late_restore_failure_preserves_caller_and_no_partial_graph(
                         session,
                         backup,
                         {n: io.BytesIO(b) for n, b in blobs.items()},
-                        prepared,
                         PRINCIPAL,
                     )
             finally:
@@ -288,7 +275,7 @@ async def test_existing_family_restore_refuses_before_reconstruction(pg_race, mo
     from unittest.mock import Mock
 
     unwrap = Mock(side_effect=AssertionError("existing-family unwrap"))
-    monkeypatch.setattr(recovery, "unwrap_dek_prepared", unwrap)
+    monkeypatch.setattr(opaque, "unwrap_recovery_v4", unwrap)
     async with pg_race.participant("existing-family") as participant:
         with pytest.raises(BackupValidationError, match="^restore_unavailable$"):
             await restore_in_scope(

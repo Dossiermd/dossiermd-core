@@ -282,5 +282,5 @@ What this means in practice:
 - [`app/security/rotation.py`](gh:app/security/rotation.py): master-key rewrap and DEK rotation
 - [`app/security/tiers.py`](gh:app/security/tiers.py): the tier definitions
 - [`kms/`](gh:kms/): the key sidecar
-- [`tests/test_crypto.py`](gh:tests/test_crypto.py), [`tests/test_rag_encrypted_embeddings.py`](gh:tests/test_rag_encrypted_embeddings.py), [`tests/test_rotation_rewrap.py`](gh:tests/test_rotation_rewrap.py): tests that pin the model
+- [`tests/test_crypto.py`](gh:tests/test_crypto.py), [`tests/test_rag_encrypted_embeddings.py`](gh:tests/test_rag_encrypted_embeddings.py), [`tests/test_kms_operator_preparation.py`](gh:tests/test_kms_operator_preparation.py): tests that pin the model
 - Decisions: [ADR-0004](/adr/0004-per-family-envelope-encryption), [ADR-0007](/adr/0007-aes-gcm-with-context-binding), [ADR-0008](/adr/0008-one-audited-plaintext-boundary), [ADR-0025](/adr/0025-envelope-v2-and-encrypted-vectors), [ADR-0032](/adr/0032-kms-sidecar), [ADR-0059](/adr/0059-tno-zero-standing-key), [ADR-0060](/adr/0060-tno-metadata-and-connector-limits)

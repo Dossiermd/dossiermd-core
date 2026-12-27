@@ -333,7 +333,7 @@ async def test_the_server_never_joins_the_shares(client, hsm):
     # The grant stores only wrapped values; nothing the server holds opens Share A.
     async with db.SessionLocal() as session:
         grant = await session.get(BreakGlassGrant, uuid.UUID(gid))
-        assert grant is not None and grant.wrapped_vault_bundle is None
+        assert grant is not None
         assert len(grant.wrapped_share_a or b"") == 1180
     k = _join(contact, owner, gid, again)
     assert k == owner.k[1]

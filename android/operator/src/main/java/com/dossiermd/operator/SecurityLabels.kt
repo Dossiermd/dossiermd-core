@@ -163,7 +163,6 @@ internal val EVENT_KINDS = listOf(
     "link.probe",
     "probe.unmatched",
     "webhook.forged",
-    "kms.integrity",
     "cipher.auth_failed",
     "vault.key_commitment_mismatch",
     "sensor.collector_degraded",

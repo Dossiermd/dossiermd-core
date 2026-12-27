@@ -384,7 +384,7 @@ class MintCases:
             passwords.hash_password,
             passwords.verify_password,
             archive_crypto._derive,
-            recovery._derive_key,
+            recovery._prepare_wrap,
         ):
             alias(fn, primitive(fn))
 

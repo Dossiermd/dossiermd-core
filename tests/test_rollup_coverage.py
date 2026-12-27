@@ -723,57 +723,12 @@ async def test_no_window_finalization_discards_unproven_checkpoints(rclient, emp
 async def test_rollup_discovery_skips_families_the_worker_holds_no_key_for(rclient):
     import uuid
 
-    from sqlalchemy import update
-
     from app import db
-    from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_LEGACY_KMS, CUSTODY_TNO_V3
     from app.services import measurement as svc
 
     _, family, _ = await _dated_readings(rclient, "discovery-no-key@example.com", ("2026-01-01",))
     fid = uuid.UUID(family)
     async with db.SessionLocal() as s:
         await svc.mark_rollups_stale(s, fid)
-        await s.execute(update(FamilyKey).values(custody_mode=CUSTODY_LEGACY_KMS))
         await s.commit()
-        assert await svc.families_needing_rollups(s) == [fid]
-        await s.execute(
-            update(FamilyKey).where(FamilyKey.family_id == fid).values(custody_mode=CUSTODY_TNO_V3)
-        )
         assert await svc.families_needing_rollups(s) == []
-
-
-async def test_rollup_discovery_filters_paused_families_before_its_limit(rclient):
-    import uuid
-
-    from sqlalchemy import update
-
-    from app import db
-    from app.models.clinical_data_repair import ClinicalDataRepairState
-    from app.models.family_key import FamilyKey
-    from app.security.boundary import CUSTODY_LEGACY_KMS
-    from app.services import measurement as svc
-
-    for i in range(3):
-        _, family, _ = await _dated_readings(
-            rclient, f"v3-discovery-limit-{i}@example.com", ("2026-01-01",)
-        )
-        async with db.SessionLocal() as s:
-            await svc.mark_rollups_stale(s, uuid.UUID(family))
-            await s.commit()
-    async with db.SessionLocal() as s:
-        # Only a family whose key the server holds has background work here.
-        await s.execute(update(FamilyKey).values(custody_mode=CUSTODY_LEGACY_KMS))
-        ordered = await svc.families_needing_rollups(s)
-        assert len(ordered) == 3
-        for fid in ordered[:-1]:
-            s.add(
-                ClinicalDataRepairState(
-                    family_id=fid,
-                    repair_key=svc.ROLLUP_REPAIR_KEY,
-                    phase="paused",
-                )
-            )
-        await s.commit()
-    async with db.SessionLocal() as s:
-        assert await svc.families_needing_rollups(s, limit=1) == ordered[-1:]

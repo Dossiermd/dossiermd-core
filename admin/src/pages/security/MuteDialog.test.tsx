@@ -212,7 +212,7 @@ it("hides a summary row, an erased key and a cleared key, which SecopsMuteReques
 
 it("offers a sweep alert by its namespace, and sends the key SecopsMuteRequest takes", async () => {
   const sweep = { ...RULE, id: "exfil.key_sweep", category: "exfil" };
-  const namespaces = ["family", "totp", "inbound_address", "other"];
+  const namespaces = ["totp", "inbound_address", "other"];
   mocks.alerts.mockImplementation(async ({ state }: { state: string }) => ({
     items:
       state === "open"

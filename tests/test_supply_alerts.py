@@ -298,12 +298,8 @@ async def test_family_without_candidates_opens_no_cipher(db_session, monkeypatch
     def refuse(*args, **kwargs):
         raise AssertionError("a family without candidates must open no cipher")
 
-    async def refuse_unwrap(*args, **kwargs):
-        raise AssertionError("a family without candidates must not reach the KMS")
-
     monkeypatch.setattr("app.services.supply.open_family_cipher", refuse)
     monkeypatch.setattr("app.security.boundary.open_family_cipher", refuse)
-    monkeypatch.setattr("app.security.boundary._unwrap_dek", refuse_unwrap)
     for family_id in (seed.family_id, empty.family_id):
         assert await find_supply_alerts(db_session, family_id, NOW, PRINCIPAL) == []
         await db_session.commit()

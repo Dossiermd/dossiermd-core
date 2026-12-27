@@ -43,8 +43,6 @@ async def test_http_backup_restores_under_a_new_master_and_exports(
     from app.backup.archive import restore_backup_archive
     from app.export.exporter import export_family
     from app.export.portable import build_portable_archive
-    from app.security import boundary
-    from app.security.kms import LocalKMS
 
     await _seed(client, egress_actor.token, egress_actor.family_id, egress_actor.self_id)
     response = await client.get(
@@ -53,7 +51,6 @@ async def test_http_backup_restores_under_a_new_master_and_exports(
     )
     assert response.status_code == 200
     assert SECRET_TITLE.encode() not in response.content and DOC_BYTES not in response.content
-    monkeypatch.setattr(boundary, "get_kms", lambda: LocalKMS(b"\x93" * 32))
     family = await restore_in_scope(
         restore_backup_archive,
         db_session,
@@ -87,8 +84,6 @@ async def test_operator_paths_need_no_receipt_store(
     client, egress_actor, db_session, tmp_path, monkeypatch
 ):
     from app import cli
-    from app.security import boundary
-    from app.security.kms import LocalKMS
     from app.services import recent_auth
 
     await _seed(client, egress_actor.token, egress_actor.family_id, egress_actor.self_id)
@@ -106,7 +101,6 @@ async def test_operator_paths_need_no_receipt_store(
     restored = async_sessionmaker(db_session.bind, expire_on_commit=False)
     monkeypatch.setattr(cli, "SessionLocal", restored)
     monkeypatch.setattr(db, "SessionLocal", restored)
-    monkeypatch.setattr(boundary, "get_kms", lambda: LocalKMS(b"\x73" * 32))
     await cli._restore(
         cli.build_parser().parse_args(
             ["restore", "--in", str(backup), "--recovery-code", egress_actor.recovery_phrase]

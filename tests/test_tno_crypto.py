@@ -16,7 +16,6 @@ from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey, 
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from app.security import opaque as opaque_mod
-from app.security import recovery as recovery_mod
 from app.security.envelope import (
     SLOT_STANDARD,
     FamilyCipher,
@@ -243,7 +242,6 @@ def test_opaque_rfc9807_full_handshake_nfkc_and_anti_enumeration():
 def test_recovery_phrase_normalization_matches_the_shared_vectors(case: dict[str, str]) -> None:
     # One rule on every platform (issue: a BOM-pasted phrase unlocked on web but not here).
     assert opaque_mod.normalize_recovery_key(case["input"]) == case["normalized"]
-    assert recovery_mod.normalize_recovery_code(case["input"]) == case["normalized"]
 
 
 def test_a_pasted_phrase_with_a_bom_unwraps_the_recovery_wrap() -> None:

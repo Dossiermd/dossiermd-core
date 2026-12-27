@@ -898,7 +898,7 @@ async def test_enrollment_store_stages_share_one_absolute_deadline(client, monke
 
 
 @pytest.mark.security_foundation
-@pytest.mark.parametrize("operation", ["hash", "verify", "wrap", "unwrap"])
+@pytest.mark.parametrize("operation", ["hash", "verify", "wrap"])
 async def test_password_and_recovery_wrappers_refuse_before_actual_kdf(monkeypatch, operation):
     import threading
     import uuid
@@ -917,8 +917,7 @@ async def test_password_and_recovery_wrappers_refuse_before_actual_kdf(monkeypat
     for module, name in [
         (passwords, "hash_password"),
         (passwords, "verify_password"),
-        (recovery, "wrap_dek"),
-        (recovery, "unwrap_dek"),
+        (recovery, "derive_recovery_key"),
     ]:
         spy = Mock(side_effect=AssertionError("KDF ran after capacity refusal"))
         monkeypatch.setattr(module, name, spy)
@@ -927,8 +926,7 @@ async def test_password_and_recovery_wrappers_refuse_before_actual_kdf(monkeypat
     operations = {
         "hash": lambda: passwords.hash_password_async("test password"),
         "verify": lambda: passwords.verify_password_async("test password", "stored hash"),
-        "wrap": lambda: recovery.wrap_dek_async(b"key", "test phrase", family_id),
-        "unwrap": lambda: recovery.unwrap_dek_async(b"wrapped", "test phrase", b"salt", family_id),
+        "wrap": lambda: recovery.prepare_recovery_wrap(family_id),
     }
     with pytest.raises(HTTPException) as caught:
         await operations[operation]()

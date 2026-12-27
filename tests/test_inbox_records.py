@@ -1252,7 +1252,7 @@ def _watch_unwraps(monkeypatch, tmp_path, *, outage_once_stored: bool):
     """The filing's timeline of key unwraps, blob writes and malware scans (the last scan ends
     phase 2), on a real fs blob store and the real KMS — which, with `outage_once_stored`,
     refuses every unwrap once a blob has been written (a transient outage)."""
-    from app.security import boundary
+    from app.security import kms as kms_mod
     from app.services import documents
     from app.services.blobstore import FsBlobStore
     from app.services.inbound_mail import filing
@@ -1268,7 +1268,7 @@ def _watch_unwraps(monkeypatch, tmp_path, *, outage_once_stored: bool):
     monkeypatch.setattr(store, "put", recorded_put)
     monkeypatch.setattr(documents, "get_blob_store", lambda: store)
     monkeypatch.setattr(documents, "blob_store_for", lambda backend: store)
-    kms = boundary.get_kms()
+    kms = kms_mod.get_kms()
     outage = {"on": outage_once_stored}
 
     class Kms:
@@ -1281,8 +1281,7 @@ def _watch_unwraps(monkeypatch, tmp_path, *, outage_once_stored: bool):
                 raise RuntimeError("KMS unavailable")
             return await kms.unwrap_async(wrapped, aad=aad)
 
-    proxy = Kms()
-    monkeypatch.setattr(boundary, "get_kms", lambda: proxy)
+    monkeypatch.setattr(kms_mod, "_kms", Kms())
     scan = filing._scan
 
     async def scanned(*args):

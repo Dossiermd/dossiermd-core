@@ -199,7 +199,7 @@ class KdfCheckpoint:
         if observed is not None:
             observed.checkpoints.append(self)
         module, name = {
-            "recovery": (recovery, "_derive_key"),
+            "recovery": (recovery, "derive_recovery_key"),
             "hash": (passwords, "hash_password"),
             "phrase": (opaque, "unwrap_recovery_v4"),
         }[phase]
@@ -221,7 +221,7 @@ class KdfCheckpoint:
                 for alias, value in list(vars(owner).items()):
                     if value is original:
                         monkeypatch.setattr(owner, alias, park)
-        for method in ("prepare_recovery_wrap", "prepare_recovery_unwrap"):
+        for method in ("prepare_recovery_wrap",):
             prepare = getattr(recovery, method)
 
             async def capture(*args, _prepare=prepare, **kwargs):

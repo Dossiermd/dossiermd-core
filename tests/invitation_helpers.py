@@ -424,7 +424,7 @@ async def invitation_committed_state(race: PgRaceHarness, case: dict[str, Any]) 
         for key in new_keys:
             assert key.recovery_phrase_disclosed is False
             assert key.recovery_holder_user_id in user_ids
-            assert key.recovery_wrapped_dek and key.recovery_salt and key.wrapped_dek == b""
+            assert key.recovery_wrapped_dek and key.recovery_salt
         result = {
             "new_users": len(users),
             "new_user_ids": user_ids,

@@ -14,7 +14,6 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.backup.archive import BACKUP_TABLES, _table_select, restore_backup_archive
-from app.security.kms import LocalKMS
 from app.security.principal import Principal
 from tests.restore_helpers import restore_in_scope
 from tests.restore_runtime_observer import SPOOL_METADATA_SLACK_BYTES
@@ -67,14 +66,10 @@ async def test_largest_backup_restores_under_new_key_then_exports(
 ):
     import asyncio
 
-    from app.security import boundary
-
     artifact, expected = recovery_corpus
     destination_key = hashlib.sha256(
         b"dossiermd/backup-corpus/synthetic/destination-master/v1"
     ).digest()
-    assert destination_key != hashlib.sha256(expected["source_master_key_label"].encode()).digest()
-    monkeypatch.setattr(boundary, "get_kms", lambda: LocalKMS(destination_key))
     family_id = uuid.UUID(expected["family_id"])
     url = os.environ["DM_TEST_DATABASE_URL"]
     assert url.startswith("postgresql+asyncpg://")
@@ -163,15 +158,33 @@ async def test_largest_backup_restores_under_new_key_then_exports(
                 await session.scalars(select(Integration).where(Integration.family_id == family_id))
             )
             assert all(row.status == "disabled" for row in integrations)
+        phrase = tmp_path / "phrase"
+        phrase.write_text(expected["recovery_code"])
         for fmt in ["json", "fhir"]:
             output = tmp_path / f"{fmt}.json"
             await command(
-                "export", "--family", str(family_id), "--format", fmt, "--out", str(output)
+                "export",
+                "--family",
+                str(family_id),
+                "--format",
+                fmt,
+                "--out",
+                str(output),
+                "--recovery-code",
+                f"@{phrase}",
             )
             decoded = json.dumps(json.loads(output.read_text()), ensure_ascii=False)
             assert all(value in decoded for value in expected["medical_plaintexts"])
         output = tmp_path / "portable.zip"
-        await command("archive", "--family", str(family_id), "--out", str(output))
+        await command(
+            "archive",
+            "--family",
+            str(family_id),
+            "--out",
+            str(output),
+            "--recovery-code",
+            f"@{phrase}",
+        )
         with zipfile.ZipFile(output) as archive:
             records = archive.read("data/records.json").decode()
             shards = b"".join(

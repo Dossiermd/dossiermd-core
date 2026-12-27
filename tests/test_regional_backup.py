@@ -713,7 +713,7 @@ async def test_rotate_dek_refuses_while_a_capture_holds_the_lock(monkeypatch):
 
     called = []
     monkeypatch.setattr(locks, "backup_capture_lock", busy)
-    monkeypatch.setattr(rotation, "rotate_family_dek", lambda *a, **k: called.append(a))
+    monkeypatch.setattr(rotation, "rotate_tno_family_keys", lambda *a, **k: called.append(a))
     with pytest.raises(SystemExit, match="regional backup capture is running"):
         await cli._rotate_dek(
             cli.build_parser().parse_args(["rotate-dek", "--family", str(uuid.uuid4())])

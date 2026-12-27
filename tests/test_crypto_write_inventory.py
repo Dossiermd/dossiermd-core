@@ -22,7 +22,6 @@ PRIMITIVE_ENCRYPTION = {
     "app.security.envelope.FamilyCipher.encrypt": "audited family/CEK primitive",
     "app.security.envelope.FamilyCipher.encrypt_str": "string adapter over checked primitive",
     "app.security.kms.LocalKMS.wrap": "master-key envelope, not a family cipher lease",
-    "app.security.recovery.wrap_dek_prepared": "one-use prepared recovery wrapping key",
     "app.services.sessions._seal_retry": (
         "refresh-secret-derived HKDF key; credential/session AAD, no family DEK"
     ),
@@ -59,7 +58,7 @@ PRIMITIVE_ENCRYPTION = {
     "app.security.outward_seal.wrap_under_family_key": (
         "client-side reference for a device-wrapped schedule/emergency key (ADR-0061)"
     ),
-    "app.security.opaque.wrap_recovery_v4": (
+    "app.security.opaque.seal_recovery_v4": (
         "Argon2id recovery-phrase key over the vault bundle; one-use, no family cipher lease"
     ),
     "app.security.opaque.wrap_user_private_bundle": (
@@ -104,12 +103,6 @@ PRIMITIVE_ENCRYPTION = {
     ),
 }
 CONSTRUCTORS = {
-    # The one lock/key/audit implementation behind open_family_cipher and
-    # open_family_cipher_unscoped (which delegate here and construct nothing themselves).
-    "app.security.boundary._acquire_family_cipher": (
-        "binds current key to the owning root transaction"
-    ),
-    "app.security.rotation.rotate_family_dek": "new DEK bound to the locked root transaction",
     # Client-supplied next-epoch keys for a tno_v3 family, run by the key-change job.
     "app.security.rotation.rotate_tno_family_keys": (
         "new client-supplied vault keys bound to the locked root transaction"
@@ -384,7 +377,6 @@ _PREPARATION_CALLS = {
     "hash_password_async",
     "verify_password_async",
     "prepare_recovery_wrap",
-    "prepare_recovery_unwrap",
     "parse_document_isolated",
     "vision_read",
     "second_read",

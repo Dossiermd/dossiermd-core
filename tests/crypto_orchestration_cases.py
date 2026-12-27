@@ -222,13 +222,11 @@ ORCHESTRATION_CASES = (
     ),
     OrchestrationCase(
         (
-            "app.security.boundary.rewrap_from_recovery",
             "app.security.boundary.reissue_recovery_phrase",
-            "app.security.rotation.rotate_family_dek",
             "app.services.units.create_unit",
         ),
         ("kdf",),
-        "prepare material before locks; select/wrap current key inside",
+        "prepare material before locks; seal the current keys inside",
         ("tests/test_family_crypto_transactions.py::test_reissue_prepares_before_crypto_lock",),
     ),
     OrchestrationCase(
@@ -334,7 +332,6 @@ ORCHESTRATION_CASES = (
         (
             "app.api.units.create_new_unit",
             "app.api.units.reissue_unit_recovery_phrase",
-            "app.api.units.verify_unit_recovery_phrase",
         ),
         ("kdf", "row_lock", "session_proof"),
         "prepare before locked authorization; compare original password/session/recovery proof",
@@ -543,16 +540,11 @@ ORCHESTRATION_CASES = (
         ),
     ),
     OrchestrationCase(
+        ("app.cli._rewrap_master",),
+        ("kms",),
+        "every credential is prepared with nothing held, then applied in one transaction",
         (
-            "app.security.rotation._rewrap_family",
-            "app.security.rotation.rewrap_all_families",
-            "app.cli._rewrap_master",
-        ),
-        ("multi_family", "kms", "row_lock"),
-        "one refreshed family under its crypto lock per commit; verify new wraps and resume after failure",
-        (
-            "tests/test_rotation_rewrap.py::test_many_families_commit_with_only_one_crypto_lock",
-            "tests/test_rotation_rewrap.py::test_interrupted_rewrap_resumes_and_verifies_completed_families",
+            "tests/test_kms_operator_preparation.py::test_master_rewrap_succeeds_beyond_one_window_with_nothing_held",
             "tests/test_scaling_crypto.py::test_rewrap_master_rewraps_totp",
         ),
     ),

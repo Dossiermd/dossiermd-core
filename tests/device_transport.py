@@ -197,23 +197,30 @@ async def provision_family_key(
     """Give a family a test wrote straight to the database its keys, held by a device of this
     test. Returns the key row and the recovery phrase."""
     from app.security.locks import acquire_family_crypto_lock
-    from app.security.rotation import build_tno_family_key
+    from app.security.recovery import prepare_recovery_wrap
 
     owner_id = recovery_holder_user_id or uuid.uuid4()
-    key, _, bundle, phrase = await build_tno_family_key(
-        family_id,
-        owner_user_id=owner_id,
-        owner_pub_kem=None,
-        recovery_phrase=prepared.phrase if prepared is not None else None,
-    )
+    prepared = prepared or await prepare_recovery_wrap(family_id)
+    phrase = prepared.phrase
+    key = await family_key_on_a_device(prepared, owner_id)
     key.recovery_holder_user_id = recovery_holder_user_id
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     session.add(key)
+    return key, phrase
+
+
+async def family_key_on_a_device(prepared: Any, owner_id: uuid.UUID) -> FamilyKey:
+    """A new family's key row, its keys held by a device of this test."""
+    from app.security.rotation import build_tno_family_key
+
+    key, _, bundle = await build_tno_family_key(
+        prepared, owner_user_id=owner_id, owner_pub_kem=None
+    )
     device = Device(f"{owner_id}@example.com", "", owner_id, os.urandom(32), os.urandom(32))
     vk = (bundle.dk_standard, bundle.priv_vault_seed, bundle.dk_private)
-    device.hold(family_id, 1, bytes(b"".join((*vk, bundle.priv_vault_private_seed))))
+    device.hold(prepared.family_id, 1, bytes(b"".join((*vk, bundle.priv_vault_private_seed))))
     bundle.zeroize()
-    return key, phrase
+    return key
 
 
 def _kept(answer: httpx.Response) -> dict[str, str]:

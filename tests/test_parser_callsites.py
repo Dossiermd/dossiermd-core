@@ -542,7 +542,6 @@ def test_reviewed_api_runner_bindings_follow_actual_call_chains():
     [
         "member-create",
         "member-update",
-        "report-link",
         "photo-put",
         "photo-get",
         "photo-delete",
@@ -572,9 +571,6 @@ async def test_postcommit_parser_admission(
     from tests.test_documents import _auth, _ctx, _upload_bytes
     from tests.test_photos import PNG
 
-    if action == "report-link":
-        # The mint carries a real review receipt, which binds an enforced session.
-        request.getfixturevalue("enforced_mode")
     token, family, member = await _ctx(client, f"followup-{action}@example.com")
     headers = _auth(token)
     uploaded = await _upload_bytes(
@@ -588,7 +584,6 @@ async def test_postcommit_parser_admission(
     paths = {
         "member-create": ("POST", f"{base}/members", {"json": {"display_name": "Synthetic"}}),
         "member-update": ("PATCH", member_path, {"json": {"display_name": "Changed"}}),
-        "report-link": ("POST", f"{member_path}/report-links", {"json": {"sections": ["profile"]}}),
         "photo-put": (
             "PUT",
             f"{member_path}/photo",
@@ -654,33 +649,6 @@ async def test_postcommit_parser_admission(
             return await create_job(session, **kwargs)
 
         monkeypatch.setattr(data_api, "create_export_job", producing_job)
-    elif action == "report-link":
-        from tests.report_review_cases import review_token
-
-        receipt = await review_token(client, family, member, {"sections": ["profile"]}, headers)
-        paths[action] = (
-            "POST",
-            f"{member_path}/report-links",
-            {"json": {"sections": ["profile"], "review_token": receipt}},
-        )
-        # The mint ends its preflight transaction (a rollback drops whatever a producer
-        # staged at session creation), so the producer stages its parse intent after the final
-        # locks, inside the mint's own transaction, where the committed drain finds it.
-        from app.api import members as members_api
-
-        mint = members_api.create_report_link
-
-        async def producing_mint(session, **kwargs):
-            result = await mint(session, **kwargs)
-            await stage_parse(session)
-            return result
-
-        async def server_held(*_args):
-            return False
-
-        # A family that holds its own keys is told to share a sealed copy instead.
-        monkeypatch.setattr(members_api, "is_tno_v3_family", server_held)
-        monkeypatch.setattr(members_api, "create_report_link", producing_mint)
     else:
         app.dependency_overrides[get_session] = producer_session
     method, path, body = paths[action]

@@ -411,11 +411,12 @@ async def test_the_sign_in_check_never_writes_or_locks(client, monkeypatch):
 async def test_a_family_created_by_the_server_starts_with_its_commitments():
     # The server makes a new family's keys, so it records their commitments at once: no gap a
     # member could fill with another key before the owner's first request (piece 1a review).
+    from app.security.recovery import prepare_recovery_wrap
     from app.security.rotation import build_tno_family_key
 
     fid = uuid.uuid4()
-    key, _member_key, bundle, _phrase = await build_tno_family_key(
-        fid, owner_user_id=uuid.uuid4(), owner_pub_kem=None
+    key, _member_key, bundle = await build_tno_family_key(
+        await prepare_recovery_wrap(fid), owner_user_id=uuid.uuid4(), owner_pub_kem=None
     )
     try:
         assert key.kc_std == commit_standard(bundle.dk_standard, fid, 1)
@@ -423,39 +424,6 @@ async def test_a_family_created_by_the_server_starts_with_its_commitments():
         assert key.kc_priv == commit_private(bundle.dk_private, fid, 1)
     finally:
         bundle.zeroize()
-
-
-@pytest.mark.asyncio
-async def test_a_family_not_under_device_keys_records_nothing(client):
-    """Only a ``tno_v3`` family has commitments: another kind of key row is never marked as
-    missing them, and nothing is recorded on it."""
-    from app.security.grant_context import GrantRequestContext, _grant_ctx, check_request_grant
-
-    uid, fid, _mid, token, dk_std, dk_priv = await _family("kc-legacy@example.com")
-    async with _db.SessionLocal() as s:
-        row = (await s.execute(select(FamilyKey).where(FamilyKey.family_id == fid))).scalar_one()
-        row.custody_mode = "legacy_kms"
-        await s.commit()
-    path = f"/families/{fid}/records"
-    ctx = GrantRequestContext(
-        bearer_token=token,
-        grant_header=_headers(token, path, _bundle(fid, dk_std, dk_priv))["X-Vault-Grant"],
-        method="GET",
-        path=path,
-        raw_path=path,
-        received_at=int(time.time()),
-    )
-    reset = _grant_ctx.set(ctx)
-    try:
-        async with _db.SessionLocal() as s:
-            await s.get(User, uid)
-            await s.commit()
-            await check_request_grant(s, uid)
-            assert fid not in ctx.unrecorded
-    finally:
-        ctx.clear()
-        _grant_ctx.reset(reset)
-    assert await _stored(fid) == (None, None)
 
 
 @pytest.mark.asyncio

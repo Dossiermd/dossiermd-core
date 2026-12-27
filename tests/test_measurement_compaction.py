@@ -15,7 +15,7 @@ import os
 import uuid
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 
 from tests.account_acceptance import valid_acceptance
 from tests.quota_cases import legacy_create_unit
@@ -926,8 +926,6 @@ async def test_verify_failure_rolls_the_group_back(client, monkeypatch):
 @pytest.mark.asyncio
 async def test_demo_families_are_excluded(client):
     import app.db as _db
-    from app.models.family_key import FamilyKey
-    from app.services.instance_settings import DEMO_KEY, set_setting
     from app.services.measurement_compaction import families_with_compaction_work
 
     token, unit_id, self_id = await _ctx(client, "demo@example.com")
@@ -935,16 +933,8 @@ async def test_demo_families_are_excluded(client):
 
     now = datetime.datetime.now(tz=UTC) + datetime.timedelta(hours=25)
     async with _db.SessionLocal() as s:
-        # No job holds the key of a family whose keys live on its devices.
+        # No job holds the key of a family: its keys live on its devices.
         assert uuid.UUID(unit_id) not in set(await families_with_compaction_work(s, now))
-        await s.execute(update(FamilyKey).values(custody_mode="legacy_kms"))
-        assert uuid.UUID(unit_id) in set(await families_with_compaction_work(s, now))
-        await set_setting(s, DEMO_KEY, {"family_ids": [unit_id]}, updated_by="test")
-        await s.commit()
-    async with _db.SessionLocal() as s:
-        assert uuid.UUID(unit_id) not in set(await families_with_compaction_work(s, now))
-        await set_setting(s, DEMO_KEY, {}, updated_by="test")
-        await s.commit()
 
 
 @pytest.mark.asyncio

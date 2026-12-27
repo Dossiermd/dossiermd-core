@@ -235,8 +235,7 @@ async def test_opaque_signup_login_and_vault_grant_roundtrip(client):
         assert not verify_password("Correct-Horse-Battery-99!", u_row.password_hash)
         assert u_row.opaque_record is not None and len(u_row.opaque_record) == 130
         assert fk_row is not None
-        assert fk_row.custody_mode == "tno_v3"
-        assert fk_row.wrapped_dek == b""
+        assert fk_row.recovery_wrapped_dek
 
     # Login via OPAQUE and unwrap vault keys from GET /auth/vault-keys
     code, login_out, muk = await _opaque_login_helper(

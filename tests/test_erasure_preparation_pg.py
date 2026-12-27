@@ -47,7 +47,7 @@ async def test_erasure_kdf_releases_crypto_and_target_rows_and_fences_candidates
         await session.commit()
     competing = await recovery.prepare_recovery_wrap(seed.family_id, family_engine=pg_race.engine)
     entered, release = threading.Event(), threading.Event()
-    real_derive, real_prepare = recovery._derive_key, recovery.prepare_recovery_wrap
+    real_derive, real_prepare = recovery.derive_recovery_key, recovery.prepare_recovery_wrap
     materials, destinations = [], []
 
     def parked_derive(*args):
@@ -62,7 +62,7 @@ async def test_erasure_kdf_releases_crypto_and_target_rows_and_fences_candidates
         materials.append(material)
         return material
 
-    monkeypatch.setattr(recovery, "_derive_key", parked_derive)
+    monkeypatch.setattr(recovery, "derive_recovery_key", parked_derive)
     monkeypatch.setattr(recovery, "prepare_recovery_wrap", capture)
     async with AsyncSession(pg_race.engine, expire_on_commit=False) as session:
 

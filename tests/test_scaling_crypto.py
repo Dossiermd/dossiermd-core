@@ -32,7 +32,6 @@ from app.models.measurement import Measurement, MetricType
 from app.models.record import MedicalRecord, RecordType
 from app.models.share import SharedRecord
 from app.models.user import User
-from app.security import recovery as recovery_mod
 from app.security.boundary import open_family_cipher
 from app.security.envelope import ENVELOPE_VERSION, FamilyCipher, generate_dek
 from app.security.opaque import unwrap_recovery_v4
@@ -411,7 +410,6 @@ async def test_a_key_change_reencrypts_all_fields(client):
         phrase = await change_family_keys(s, fid, Principal.worker("test"))
         await s.commit()
     assert len(phrase.split()) == 24  # a fresh 24-word recovery phrase (256-bit)
-    assert recovery_mod.is_valid_recovery_code(phrase)
 
     after = await _family_key(fid)
     assert after.recovery_wrapped_dek != before.recovery_wrapped_dek
@@ -543,12 +541,6 @@ async def test_rewrap_master_refuses_credentials_neither_key_opens(monkeypatch, 
             user = await s.get(User, uid)
             return user.totp_secret, user.totp_pending_secret
 
-    async def family_wraps():
-        async with _db.SessionLocal() as s:
-            return list(await s.scalars(select(FamilyKey.wrapped_dek)))
-
-    families = await family_wraps()
-
     monkeypatch.setattr(cli, "SessionLocal", _db.SessionLocal)
     monkeypatch.setattr(
         get_settings(), "khs_seed", SecretStr(base64.b64encode(os.urandom(32)).decode())
@@ -560,7 +552,6 @@ async def test_rewrap_master_refuses_credentials_neither_key_opens(monkeypatch, 
     assert stopped.value.code == 1
     assert '{"totp_skipped": 1}' in (err := capsys.readouterr().err) and "Done" not in err
     assert await stored() == (before, lost)
-    assert families and await family_wraps() == families
 
     # The current key as the "new" one would rotate nothing and look like success.
     same = base64.b64encode(get_settings().master_key_bytes()).decode()
@@ -785,17 +776,15 @@ async def test_rewrap_master_refuses_while_master_derived_keys_exist(client, mon
         await s.commit()
     monkeypatch.setattr(cli, "SessionLocal", _db.SessionLocal)
 
-    async def wraps() -> list[bytes | None]:
-        async with _db.SessionLocal() as s:
-            return [k.wrapped_dek for k in await s.scalars(select(FamilyKey))]
+    async def refuse(*args, **kwargs):
+        raise AssertionError("a refused command must not start re-wrapping")
 
-    before = await wraps()
+    monkeypatch.setattr("app.security.rotation.rewrap_all", refuse)
     new_key = base64.b64encode(os.urandom(32)).decode()
     with pytest.raises(SystemExit) as stopped:
         await cli._rewrap_master(argparse.Namespace(new_key=new_key))
     assert stopped.value.code == 1
     assert cli.REWRAP_MASTER_REFUSED in capsys.readouterr().err
-    assert await wraps() == before
 
 
 @pytest.mark.asyncio

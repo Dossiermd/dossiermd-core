@@ -28,7 +28,7 @@ async def test_reissue_kdf_keeps_crypto_and_target_locks_available(pg_race, monk
     # Admission is real: prepare the competitor before parking the operation's KDF.
     competing = await recovery.prepare_recovery_wrap(seed.family_id, family_engine=pg_race.engine)
     entered, release = threading.Event(), threading.Event()
-    real_derive = recovery._derive_key
+    real_derive = recovery.derive_recovery_key
     result_material = []
     real_prepare = recovery.prepare_recovery_wrap
 
@@ -43,7 +43,7 @@ async def test_reissue_kdf_keeps_crypto_and_target_locks_available(pg_race, monk
         result_material.append(prepared)
         return prepared
 
-    monkeypatch.setattr(recovery, "_derive_key", parked_derive)
+    monkeypatch.setattr(recovery, "derive_recovery_key", parked_derive)
     monkeypatch.setattr(recovery, "prepare_recovery_wrap", capture)
     async with AsyncSession(pg_race.engine, expire_on_commit=False) as operation:
 

@@ -272,7 +272,7 @@ async def test_strict_tno_pauses_schedules_revokes_oauth_mcp_and_enrolls_34_char
         json={"active": True},
     )
     assert r_resume.status_code == 409
-    assert r_resume.json()["detail"]["code"] == "strict_tno_schedules_disabled"
+    assert r_resume.json()["detail"]["code"] == "sealed_keys_required"
 
     # 2. Enroll a 34-char Client Secret Key via 2-step `/auth/strict-tno` rebind
     secret_key = generate_client_secret_key()
@@ -846,7 +846,6 @@ async def test_cut_family_retires_breakglass_grants_instead_of_deleting(client):
             created_by_user_id=uid_o,
             wrapped_share_a=b"\x01" * 64,
             wrapped_share_b=b"\x02" * 64,
-            wrapped_vault_bundle=b"\x03" * 64,
         )
         s.add(grant)
         await s.commit()
@@ -862,7 +861,6 @@ async def test_cut_family_retires_breakglass_grants_instead_of_deleting(client):
         assert row.active is False
         assert row.wrapped_share_a is None
         assert row.wrapped_share_b is None
-        assert row.wrapped_vault_bundle is None
 
 
 async def test_a_client_key_familys_document_and_photo_open(client):

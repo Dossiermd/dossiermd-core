@@ -27,7 +27,7 @@ from app.main import app, create_app
 from app.models import DocumentShareLink
 from app.models.secops import SecopsEvent
 from app.observability.middleware import AccessLogMiddleware
-from app.security import boundary, kms
+from app.security import kms
 from app.security.envelope import FamilyCipher, generate_dek
 from app.security.kms import ServiceKMS
 from app.services.proxy_peers import ProxyPeerSet
@@ -541,42 +541,6 @@ async def test_service_unwrap_400_is_integrity():
         await remote.unwrap_async(b"wrapped", aad=b"family:x")
 
     assert kms.is_integrity_failure(caught.value)
-
-
-FAMILY_ID = uuid.UUID(FAMILY)
-
-
-@pytest.mark.parametrize("error", [InvalidTag(), status_error(400)])
-def test_a_tampered_wrap_reports_integrity(secops_on, error):
-    boundary._report_unwrap_failure(error, FAMILY_ID)
-
-    [row] = swap_buffer()
-    assert row.kind == K.KMS_INTEGRITY.value
-    assert row.count == 1
-    assert row.target_hash == pseudonym.target_hash(FAMILY)
-    assert row.network_hash is None
-
-
-@pytest.mark.parametrize("error", [httpx.ConnectError("down"), status_error(503)])
-def test_a_kms_outage_reports_nothing(secops_on, error):
-    boundary._report_unwrap_failure(error, FAMILY_ID)
-
-    assert swap_buffer() == []
-
-
-@pytest.mark.parametrize(
-    "fault",
-    [
-        lambda patch: patch.setattr("app.services.secops.emit", _explode),
-        lambda patch: patch.setitem(sys.modules, "app.services.secops", None),
-        lambda patch: patch.setattr(boundary, "is_integrity_failure", _explode),
-    ],
-    ids=["emit", "import", "classifier"],
-)
-def test_a_sensor_fault_never_replaces_the_unwrap_failure(secops_on, monkeypatch, fault):
-    fault(monkeypatch)
-
-    boundary._report_unwrap_failure(InvalidTag(), FAMILY_ID)
 
 
 # --- Webhooks ----------------------------------------------------------------------------

@@ -63,8 +63,7 @@ async def _stored(job_id) -> tuple[ExportJob, bytes]:
 
 
 async def _decrypt(job: ExportJob, stored: bytes) -> bytes:
-    async with db.SessionLocal() as session:
-        return await export_jobs.open_artifact(session, job, stored, TEST)
+    return export_jobs.open_artifact(job, stored)
 
 
 @pytest.mark.asyncio
@@ -116,8 +115,7 @@ async def test_an_import_source_waits_as_ciphertext(client, monkeypatch, tmp_pat
     job, stored = await _stored(job_id)
     assert stored != source and not stored.startswith(b"PK") and b"synthetic" not in stored
     assert await _decrypt(job, stored) == source
-    async with db.SessionLocal() as session:
-        assert await export_jobs.open_artifact(session, job, stored, TEST) == source
+    assert export_jobs.open_artifact(job, stored) == source
 
 
 @pytest.mark.asyncio
@@ -125,10 +123,9 @@ async def test_a_sealed_artifact_does_not_open_under_another_job(client):
     token, family_id, _ = await _ctx(client, "sealed-aad@example.com")
     first, stored = await _stored(await _prepare(client, token, family_id))
     second, _ = await _stored(await _prepare(client, token, family_id))
-    async with db.SessionLocal() as session:
-        with pytest.raises(InvalidTag):
-            await export_jobs.open_artifact(session, second, stored, TEST)
-        assert await export_jobs.open_artifact(session, first, stored, TEST)
+    with pytest.raises(InvalidTag):
+        export_jobs.open_artifact(second, stored)
+    assert export_jobs.open_artifact(first, stored)
 
 
 @pytest.mark.asyncio
@@ -550,8 +547,7 @@ async def test_a_tno_family_artifact_is_sealed_to_its_vault_key_and_opens(
     if backend == "fs":
         assert job.artifact_ref.endswith(".zip.enc")
     with with_vault_bundle(_tno_bundle(fid, dk_std, dk_priv, vault_kp, vault_priv_kp)):
-        async with db.SessionLocal() as session:
-            assert await export_jobs.open_artifact(session, job, stored, TEST) == data
+        assert export_jobs.open_artifact(job, stored) == data
 
 
 @pytest.mark.asyncio
@@ -569,8 +565,7 @@ async def test_a_tno_family_backup_is_stored_as_built_and_opens_without_a_key(
     assert stored == data
     if backend == "fs":
         assert job.artifact_ref.endswith(".zip") and not job.artifact_ref.endswith(".zip.enc")
-    async with db.SessionLocal() as session:  # no vault bundle in reach
-        assert await export_jobs.open_artifact(session, job, stored, TEST) == data
+    assert export_jobs.open_artifact(job, stored) == data  # no vault bundle in reach
 
 
 @pytest.mark.asyncio

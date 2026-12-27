@@ -64,7 +64,7 @@ def test_the_worker_starts_only_after_the_api_has_migrated_the_database():
 @pytest.mark.parametrize("name", ["api", "worker"])
 def test_app_containers_hold_none_of_the_key_services_settings(name):
     """.env feeds every container, and an api RCE reads /proc/self/environ: without a blank here,
-    following the docs hands it the canary list and the thresholds."""
+    following the docs hands it the thresholds."""
     env = SERVICES[name]["environment"]
     # DM_ENVIRONMENT is shared deployment identity, not a key-service secret; the api alone
     # holds the readiness-probe credential.
@@ -72,7 +72,7 @@ def test_app_containers_hold_none_of_the_key_services_settings(name):
     if name == "api":
         shared.add("DM_KMS_PROBE_TOKEN")
     settings = set(SERVICES["kms"]["environment"]) - shared
-    assert {"DM_KMS_CANARY_FAMILIES", "DM_KMS_SPREAD_WINDOW_SECONDS"} <= settings
+    assert {"DM_KMS_API_SPREAD_ALERT", "DM_KMS_SPREAD_WINDOW_SECONDS"} <= settings
     for key in settings:
         assert env[key] == "", key
 

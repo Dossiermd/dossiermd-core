@@ -32,10 +32,10 @@ async def test_separate_unwrap_audit_rejects_other_principals_before_key_access(
 ):
     from app.security import boundary
 
-    def unexpected_kms():
-        pytest.fail("invalid audit owner reached KMS")
+    def unexpected_keys(*args, **kwargs):
+        pytest.fail("invalid audit owner reached the family's keys")
 
-    monkeypatch.setattr(boundary, "get_kms", unexpected_kms)
+    monkeypatch.setattr(boundary, "resolve_vault_bundle_for_family", unexpected_keys)
     async with AsyncSession(db_session.bind) as audit_session:
         with pytest.raises(PermissionError, match="restricted to compaction"):
             async with open_family_cipher(
@@ -266,40 +266,16 @@ async def test_reissue_prepares_before_crypto_lock(db_session, monkeypatch):
 
     seed = await seed_crypto_family(db_session)
     await db_session.commit()
-    real_prepare = recovery._prepare_async
+    real_prepare = recovery.run_kdf
 
     async def observed_prepare(*args, **kwargs):
         assert not db_session.info.get("family_crypto_locks")
         assert not db_session.new and not db_session.dirty
         return await real_prepare(*args, **kwargs)
 
-    monkeypatch.setattr(recovery, "_prepare_async", observed_prepare)
+    monkeypatch.setattr(recovery, "run_kdf", observed_prepare)
     phrase = await reissue_recovery_phrase(db_session, seed.family_id, actor_id=str(uuid.uuid4()))
-    assert recovery.is_valid_recovery_code(phrase)
-
-
-async def test_recovery_existence_check_preserves_pending_key_changes(db_session):
-    from app.models.family_key import FamilyKey
-    from app.security.boundary import rewrap_from_recovery
-
-    seed = await seed_crypto_family(db_session)
-    await db_session.commit()
-    key = await db_session.scalar(select(FamilyKey).where(FamilyKey.family_id == seed.family_id))
-    salt, wrapped = key.recovery_salt, key.recovery_wrapped_dek
-    await db_session.commit()
-    prepared = await recovery.prepare_recovery_unwrap(seed.family_id, seed.phrase, salt, wrapped)
-    key.recovery_phrase_disclosed = True
-    with pytest.raises(ValueError, match="already exists"):
-        await rewrap_from_recovery(
-            db_session,
-            seed.family_id,
-            seed.phrase,
-            wrapped_recovery_dek=wrapped,
-            recovery_salt=salt,
-            prepared=prepared,
-        )
-    assert key.recovery_phrase_disclosed is True
-    assert key in db_session.dirty
+    assert len(phrase.split()) == 24
 
 
 async def test_record_writer_locks_before_its_first_insert(client, monkeypatch):

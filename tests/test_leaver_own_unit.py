@@ -14,7 +14,6 @@ import app.db as appdb
 from app.models.family import FamilyMember, Membership, Role
 from app.models.family_key import FamilyKey, FamilyMemberKey
 from app.models.user import User
-from app.security.boundary import CUSTODY_TNO_V3
 from app.security.envelope import unwrap_key_from_xwing
 from app.security.xwing import xwing_keygen_derand
 from app.services.erasure.cut import cut_family, cut_person
@@ -60,7 +59,6 @@ async def _assert_own_unit(guest: dict, old_family_id) -> None:
         ).one()
         assert membership.role is Role.owner and membership.family_id != old_family_id
         key = await db.scalar(select(FamilyKey).where(FamilyKey.family_id == membership.family_id))
-        assert key.custody_mode == CUSTODY_TNO_V3 and key.wrapped_dek == b""
         # Nobody saw the new unit's phrase, so nobody is recorded as holding it.
         assert key.recovery_holder_user_id is None
         wrap = (

@@ -247,7 +247,6 @@ async def plant_pre_adr_grant(session, grant, grantee_family_id) -> None:  # typ
     grant.wrapped_share_b = wrap_key_to_xwing(
         pub_recovery, share_b, aad=f"dm-bg-share-b-v4|{grant.id}".encode("ascii")
     )
-    grant.wrapped_vault_bundle = os.urandom(140)
 
 
 async def test_break_glass_never_rebuilds_the_vault_on_the_server(client, monkeypatch):

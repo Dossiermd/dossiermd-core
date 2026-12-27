@@ -37,8 +37,6 @@ def load_service(monkeypatch: pytest.MonkeyPatch, **env: str) -> Any:
     for name in (
         "DM_KMS_WORKER_TOKEN",
         "DM_KMS_API_SPREAD_ALERT",
-        "DM_KMS_API_SPREAD_LIMIT",
-        "DM_KMS_CANARY_FAMILIES",
         "DM_KMS_RATE_LIMIT_PER_MIN",
         "DM_ENVIRONMENT",
     ):

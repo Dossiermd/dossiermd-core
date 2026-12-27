@@ -423,17 +423,17 @@ CORE_RULES: tuple[Rule, ...] = (
         attack_id="T1565.001",
         entity_type="instance",
         shape="custom",
-        kinds=("cipher.auth_failed", "kms.integrity", "vault.key_commitment_mismatch"),
+        kinds=("cipher.auth_failed", "vault.key_commitment_mismatch"),
         window_seconds=300,
         threshold=1,
         metric="custom",
         unmutable=True,
         description=(
-            "any cipher.auth_failed, kms.integrity or vault.key_commitment_mismatch; "
+            "any cipher.auth_failed or vault.key_commitment_mismatch; "
             "critical at ≥ 3 rows or ≥ 2 families"
         ),
         runbook=(
-            "Stored ciphertext or a wrapped key failed authentication, so data was altered, "
+            "Stored ciphertext failed authentication, so data was altered, "
             "moved between records, or read with the wrong key, or a device sent keys that do not "
             "match the family's recorded key commitments. A botched restore or an "
             "interrupted key rotation can cause it, so check recent maintenance first. If "

@@ -27,7 +27,7 @@ from app.models.family_key import FamilyKey, FamilyMemberKey
 from app.models.mcp_connector import McpGrant, McpToken
 from app.models.record import MedicalRecord, RecordType
 from app.models.user import User
-from app.security.boundary import CUSTODY_TNO_V3, open_family_cipher
+from app.security.boundary import open_family_cipher
 from app.security.capability_wrap import (
     open_graduation_bundle,
     wrap_dk_for_pat,
@@ -269,7 +269,6 @@ async def test_rotate_tno_family_keys_epoch_reencrypt_invalidates_wraps_and_excl
             active=True,
             wrapped_share_a=b"share-a",
             wrapped_share_b=b"share-b",
-            wrapped_vault_bundle=b"bg-bundle",
         )
         db.add(bg)
 
@@ -320,7 +319,6 @@ async def test_rotate_tno_family_keys_epoch_reencrypt_invalidates_wraps_and_excl
         assert bg_row.active is True  # it asks for new emergency keys instead
         assert bg_row.wrapped_share_a is None
         assert bg_row.wrapped_share_b is None
-        assert bg_row.wrapped_vault_bundle is None
 
         pat_rev_row = await db.get(PersonalAccessToken, pat_revoked_id)
         assert pat_rev_row is not None
@@ -812,6 +810,4 @@ async def test_an_erasure_survivor_gets_a_unit_only_their_device_can_open(client
         )
         assert new_fam is not None
         assert new_fk is not None
-        assert new_fk.custody_mode == CUSTODY_TNO_V3
-        assert new_fk.wrapped_dek == b""
         assert new_fmk is not None and new_fmk.key_epoch == 1

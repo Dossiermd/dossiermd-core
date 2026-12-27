@@ -586,7 +586,7 @@ TABLE_POLICIES: dict[str, Policy] = {
     # --- written non-authority exclusions ------------------------------------------------
     "family_keys": _P(
         "preserve",
-        frozenset({"wrapped_dek", "recovery_wrapped_dek", "recovery_hsm_wrapped"}),
+        frozenset({"recovery_wrapped_dek", "recovery_hsm_wrapped"}),
         "the master wrap must unwrap under the current key (verified); the phrase and 72h "
         "escrow wraps are family recovery authority",
     ),
