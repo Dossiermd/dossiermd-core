@@ -155,10 +155,10 @@ struct PersonScreen: View {
         .loadTask(id: "\(memberId)|\(memberRefresh)", into: $member) {
             do {
                 let row = try await repo.api.member(fid, memberId)
-                refusedMemberId = nil
+                if !Task.isCancelled { refusedMemberId = nil }
                 return row
             } catch {
-                if [.denied, .removed].contains(readFailure(error).kind) { refusedMemberId = memberId }
+                if !Task.isCancelled, [.denied, .removed].contains(readFailure(error).kind) { refusedMemberId = memberId }
                 throw error
             }
         }
