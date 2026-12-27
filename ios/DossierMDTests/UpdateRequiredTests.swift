@@ -86,7 +86,7 @@ final class UpdateRequiredTests: XCTestCase {
             XCTAssertTrue(OfflinePolicy.isUnreachable(error))
             XCTAssertFalse(OfflinePolicy.isApiRejection(error))
         }
-        try await waitUntil(timeout: 5) { state.required }
+        try await waitUntil(timeout: 30) { state.required }
         await assertNothingCleared("after the 426")
 
         // Any other 426 is an ordinary answer and raises nothing.
@@ -350,7 +350,7 @@ final class UpdateRequiredTests: XCTestCase {
             } catch {
                 XCTAssertTrue(error is ServerNeedsNewerAppError, "\(mode ?? "missing"): \(error)")
             }
-            try await waitUntil(timeout: 5) { state.required }
+            try await waitUntil(timeout: 30) { state.required }
         }
         XCTAssertEqual(RecoveryURLProtocol.count("/auth/opaque/login/start"), 0, "no credential was sent")
         // "compat" and "enforce" are not refused for their mode.

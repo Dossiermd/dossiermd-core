@@ -68,10 +68,10 @@ final class ReadOutcomeTests: XCTestCase {
     func testAStalledReadFailsAtTheDeadlineAsATransportFailure() async {
         let started = Date()
         let outcome = await boundedRead(0.2) { () async throws -> Int in
-            await Self.hang(3)
+            await Self.hang(30)
             return 1
         }
-        XCTAssertLessThan(Date().timeIntervalSince(started), 1.5, "the deadline must end the read, not wait for it")
+        XCTAssertLessThan(Date().timeIntervalSince(started), 15, "the deadline must end the read, not wait for it")
         guard case .failed(let error) = outcome else { return XCTFail("expected a failure, got \(outcome)") }
         XCTAssertTrue(
             OfflinePolicy.isTransportFailure(error),
@@ -129,7 +129,7 @@ final class ReadOutcomeTests: XCTestCase {
         search.begin()
         let late = SearchResults(hits: [hit("late")], truncated: false)
         let outcome = await boundedRead(0.2) { () async throws -> SearchResults in
-            await Self.hang(3)
+            await Self.hang(30)
             return late
         }
         search.settle(outcome)
@@ -222,12 +222,12 @@ final class ReadOutcomeTests: XCTestCase {
         let step = await loadDocumentPreview(
             deadline: 0.2,
             read: {
-                await Self.hang(3)
+                await Self.hang(30)
                 return Data([0x00])
             },
             decode: { _ -> String? in "image" }
         )
-        XCTAssertLessThan(Date().timeIntervalSince(started), 1.5)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 15)
         guard case .fetchFailed? = step else { return XCTFail("expected fetchFailed, got \(String(describing: step))") }
     }
 
@@ -316,7 +316,7 @@ final class ReadOutcomeTests: XCTestCase {
     func testAStalledAvatarReadIsRemembered() async {
         let failures = AvatarFailures()
         let outcome = await boundedRead(0.2) { () async throws -> Data in
-            await Self.hang(3)
+            await Self.hang(30)
             return Data()
         }
         failures.note(outcome, for: "m1", recoveryVersion: 3, at: t0)

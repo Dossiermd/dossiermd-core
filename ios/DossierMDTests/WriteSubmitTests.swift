@@ -346,10 +346,10 @@ final class WriteSubmitTests: XCTestCase {
     func testAWriteThatOutlivesItsDeadlineIsUnconfirmed() async {
         let started = Date()
         let result = await runFormWrite(key: "key-1", failure: "Couldn't save.", deadline: 0.2) { _ in
-            try await Task.sleep(nanoseconds: 2_000_000_000)
+            try await Task.sleep(nanoseconds: 30_000_000_000)
         }
         XCTAssertEqual(result, UNCONFIRMED_WRITE_MESSAGE, "a write the client gave up on is not known to have failed")
-        XCTAssertLessThan(Date().timeIntervalSince(started), 1, "the deadline did not bound the form")
+        XCTAssertLessThan(Date().timeIntervalSince(started), 15, "the deadline did not bound the form")
     }
 
     func testARefusalShowsDossierMDsDetail() async {

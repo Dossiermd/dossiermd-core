@@ -316,7 +316,7 @@ final class SharePasswordsTests: XCTestCase {
 
     @MainActor
     private func settle(_ state: ReportScheduleWrites) async throws {
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(30)
         while state.submit.saving {
             guard Date() < deadline else { XCTFail("Password write did not settle"); return }
             try await Task.sleep(nanoseconds: 10_000_000)

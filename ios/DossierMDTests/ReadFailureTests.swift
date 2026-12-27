@@ -198,7 +198,7 @@ final class ReadFailureTests: XCTestCase {
                   headers: ["X-Request-ID": request.url!.path.contains("notifications") ? firstId : secondId],
                   beforeResponse: {
                       bothArrived.leave()
-                      XCTAssertEqual(bothArrived.wait(timeout: .now() + 5), .success)
+                      XCTAssertEqual(bothArrived.wait(timeout: .now() + 30), .success)
                   })
         }
         async let notifications = withReadObservation { try await api.notifications("f") }

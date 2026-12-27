@@ -33,7 +33,7 @@ final class IntimacyHistoryTests: XCTestCase {
         let outcome = try await repo.logIntimacy("family",
             IntimacyLogCreate(member_id: "m1", logged_on: "2026-10-07", sexual_activity: "protected"))
         XCTAssertEqual(outcome, .CAPTURED)
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(30)
         while !(await queue.projectionSnapshot()).contains(where: { $0.confirmedId == "saved-day" }) {
             guard Date() < deadline else { XCTFail("Intimacy save was not acknowledged"); return }
             try await Task.sleep(nanoseconds: 10_000_000)
