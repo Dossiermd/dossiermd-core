@@ -26,6 +26,11 @@
       "path": "/families/11111111-2222-3333-4444-555555555555/collections/99999999-2222-3333-4444-555555555555",
       "resource": "collections",
       "member_id": null
+    },
+    {
+      "path": "/families/11111111-2222-3333-4444-555555555555/records/99999999-AAAA-3333-4444-555555555555/document-links",
+      "resource": "document-links/99999999-aaaa-3333-4444-555555555555",
+      "member_id": null
     }
   ],
   "phone_pages": {
@@ -295,6 +300,12 @@
         "notifications"
       ],
       "family": true
+    },
+    "search": {
+      "resources": [
+        "search"
+      ],
+      "family": true
     }
   },
   "phone_pages_without": [
@@ -323,7 +334,6 @@
     "plan-usage",
     "record",
     "reports",
-    "search",
     "security",
     "settings",
     "sharing",

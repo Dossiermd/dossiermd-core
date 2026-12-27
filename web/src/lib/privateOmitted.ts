@@ -17,6 +17,10 @@ export const PRIVATE_OMITTED_SHORT = "Private entries left out.";
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
+const LINKS = "document-links";
+/** The resource of one record's linked files. */
+export const linkedDocumentsOf = (recordId: string) => `${LINKS}/${recordId.toLowerCase()}`;
+
 export interface OmittedRead {
   /** What was read: the last part of the path that isn't an id ("lab-panels"). */
   resource: string;
@@ -27,8 +31,10 @@ export interface OmittedRead {
 export function omittedRead(path: string): OmittedRead | null {
   const [clean, query = ""] = path.split("?");
   const parts = clean.split("/").filter(Boolean);
-  const resource = parts.filter((p) => !UUID.test(p)).pop();
-  if (!resource) return null;
+  const last = parts.filter((p) => !UUID.test(p)).pop();
+  if (!last) return null;
+  // One record's linked files say so on that record only.
+  const resource = last === LINKS ? linkedDocumentsOf(parts[parts.indexOf("records") + 1]) : last;
   const at = parts.indexOf("members");
   const inPath = at >= 0 && at + 1 < parts.length ? parts[at + 1] : null;
   return { resource, memberId: (new URLSearchParams(query).get("member_id") ?? inPath)?.toLowerCase() ?? null };

@@ -44,7 +44,7 @@ from app.observability.recent_errors import describe
 from app.route_freeze import build_routes, freeze_routes
 from app.schemas.sessions import register_session_schemas
 from app.security import exec_guard
-from app.security.envelope import PrivateSlotUnavailableError
+from app.security.envelope import LockedPrivateEpochError, PrivateSlotUnavailableError
 from app.security.grant_context import (
     request_grant_family_id,
     vault_private_key_required_exception,
@@ -1081,9 +1081,10 @@ def create_app() -> FastAPI:
             headers={"Cache-Control": "no-store"},
         )
 
+    @app.exception_handler(LockedPrivateEpochError)
     @app.exception_handler(PrivateSlotUnavailableError)
     async def _private_key_required(
-        request: Request, exc: PrivateSlotUnavailableError
+        request: Request, exc: PrivateSlotUnavailableError | LockedPrivateEpochError
     ) -> JSONResponse:
         """A read of one private entry, not a list that leaves it out: the same answer
         ``open_family_cipher`` gives, for ciphers opened without its block."""

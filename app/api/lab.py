@@ -37,6 +37,7 @@ from app.schemas.read_budgets import (
     CLINICAL_HISTORY_TOO_LARGE_MESSAGE,
     HISTORY_RESPONSES,
 )
+from app.security.envelope import PrivateSlotUnavailableError
 from app.security.locks import acquire_family_crypto_lock
 from app.services.history_pages import (
     CURSOR_MAX_CHARS,
@@ -340,7 +341,9 @@ async def update_lab_panel(
             ),
             None,
         )
-        base = existing or PanelContent(panel_name="")
+        if existing is None:  # sealed private, and these keys can't open it
+            raise PrivateSlotUnavailableError("this private panel can't be opened")
+        base = existing
         content = PanelContent(
             panel_name=req.panel_name if req.panel_name is not None else base.panel_name,
             lab_name=req.lab_name if "lab_name" in req.model_fields_set else base.lab_name,

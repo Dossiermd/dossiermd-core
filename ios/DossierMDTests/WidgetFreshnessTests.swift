@@ -591,6 +591,29 @@ final class WidgetRefreshTests: XCTestCase {
         XCTAssertEqual(out.agenda.map(\.title), ["Cardiology review"])
     }
 
+    /// TWIN: Android WidgetFreshnessTest `aRebuildShortOfPrivateMedicationsPublishesNoTally`.
+    func testARebuildShortOfPrivateMedicationsPublishesNoTally() async {
+        PrivateOmitted.shared.clear()
+        defer { PrivateOmitted.shared.clear() }
+        let answer = Self.server()
+        RepoStubURLProtocol.respond { request in
+            if request.url?.path.hasSuffix("/families/family-1/supplements") == true {
+                PrivateOmitted.shared.note("/families/family-1/supplements?member_id=member-1", omitted: true)
+            }
+            return answer(request)
+        }
+
+        let published = await WidgetRefresh.refresh(repo: makeRepo(), session: session())
+
+        let out = WidgetSnapshotStore.read()
+        XCTAssertTrue(published)
+        XCTAssertNil(out.doses, "a tally short of the private ones would call the day done")
+        XCTAssertNil(out.adherencePct)
+        XCTAssertEqual(out.meds.map(\.name), ["Metformin"])
+        XCTAssertEqual(out.medsLeftOut, true)
+        XCTAssertEqual(out.eventsLeftOut, false)
+    }
+
     /// The accessory families show `vitals.first` and age it by `latestReadingAt`, so the two must
     /// skip hydration by ONE predicate: a newer glass of water must not become the stamp of a
     /// glucose the slot is showing.

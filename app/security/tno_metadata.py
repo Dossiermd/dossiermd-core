@@ -34,8 +34,8 @@ from app.models.document import Document
 from app.models.family import FamilyMember
 from app.models.family_key import FamilyKey
 from app.security.envelope import (
-    PRIVATE_UNREADABLE,
     FamilyCipher,
+    LockedPrivateEpochError,
     PrivateSlotUnavailableError,
 )
 from app.security.grant_context import (
@@ -289,11 +289,14 @@ def hydrate_document_names_with_cipher(cipher: FamilyCipher, doc: Document) -> N
 
 def hydrate_documents_with_cipher(cipher: FamilyCipher, docs: Iterable[Document]) -> list[Document]:
     """Restore each file's name in memory. Returns the files without the private ones this
-    reader has no key for, which keep their stand-in name; a list shows only what is returned."""
+    reader has no key for, which keep their stand-in name; a list shows only what is returned.
+
+    A file sealed to an older private key stays, under its stand-in name: the reader holds the
+    current private key, and could otherwise never open or delete it."""
     readable = []
     for doc in docs:
-        with contextlib.suppress(*PRIVATE_UNREADABLE):
-            with contextlib.suppress(KeyError):
+        with contextlib.suppress(PrivateSlotUnavailableError):
+            with contextlib.suppress(LockedPrivateEpochError, KeyError):
                 hydrate_document_names_with_cipher(cipher, doc)
             readable.append(doc)
     return readable

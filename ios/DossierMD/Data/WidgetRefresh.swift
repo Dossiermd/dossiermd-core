@@ -111,6 +111,7 @@ enum WidgetRefresh {
         // The day's two reads: either failing publishes nothing (see above). Both come before the
         // readings read, so a rebuild that publishes nothing has not spent the 400-point read either.
         // doses_today / target_per_day are derived server-side.
+        let shortMeds = PrivateOmitted.shared.answers("supplements")
         let supplements: [SupplementOut]
         if let selfId {
             guard let read = await bounded({ try await api.supplements(familyId, memberId: selfId) }) else { return false }
@@ -118,7 +119,10 @@ enum WidgetRefresh {
         } else {
             supplements = []
         }
+        let medsLeftOut = PrivateOmitted.shared.answers("supplements") != shortMeds
+        let shortEvents = PrivateOmitted.shared.answers("events")
         guard let events = await bounded({ try await api.events(familyId) }) else { return false }
+        let eventsLeftOut = PrivateOmitted.shared.answers("events") != shortEvents
         let cached = WidgetSnapshotStore.read()
         let samePerson = cached.familyId == familyId && cached.memberId == (selfId ?? "")
 
@@ -129,6 +133,8 @@ enum WidgetRefresh {
         snap.highContrast = ThemeSettings.currentHighContrast
         snap.syncedAt = startedAt
         snap.zone = zone.identifier
+        snap.medsLeftOut = medsLeftOut
+        snap.eventsLeftOut = eventsLeftOut
 
         let upcoming = events
             .filter { $0.status == "scheduled" && $0.scheduled_for >= today }
@@ -238,10 +244,10 @@ enum WidgetRefresh {
 
             let active = supplements.filter { $0.active && !$0.course_complete }
             let medsNow = medsSlices(active, today: today, context: formatContext)
-            snap.doses = medsNow.doses
+            snap.doses = medsLeftOut ? nil : medsNow.doses
             snap.meds = medsNow.meds
             let adherences = active.compactMap(\.adherence_30d)
-            if !adherences.isEmpty {
+            if !adherences.isEmpty, !medsLeftOut {
                 let mean = adherences.reduce(0, +) / Double(adherences.count)
                 snap.adherencePct = min(100, max(0, Int((mean * 100).rounded())))
             }

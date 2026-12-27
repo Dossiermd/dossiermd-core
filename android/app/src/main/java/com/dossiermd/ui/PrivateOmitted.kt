@@ -35,6 +35,12 @@ import java.util.Locale
 const val PRIVATE_OMITTED_HEADER = "X-Vault-Private-Omitted"
 const val PRIVATE_OMITTED_MESSAGE =
     "Private entries are left out, because this device doesn't have the key for them."
+/** For the widgets, where every character counts. TWIN: iOS WidgetSnapshot.swift, web `PRIVATE_OMITTED_SHORT`. */
+internal const val PRIVATE_OMITTED_SHORT = "Private entries left out."
+
+private const val LINKS = "document-links"
+/** The resource of one record's linked files. */
+internal fun linkedDocumentsOf(recordId: String) = "$LINKS/${recordId.lowercase(Locale.ROOT)}"
 
 private val UUID_PART = Regex("^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
 
@@ -47,7 +53,9 @@ internal fun omittedRead(key: String): OmittedRead? {
     val hubId = key.substringAfter('#', "")
     val address = key.substringBefore('#')
     val parts = address.substringBefore('?').split('/').filter { it.isNotEmpty() }
-    val resource = parts.lastOrNull { !UUID_PART.matches(it) } ?: return null
+    val last = parts.lastOrNull { !UUID_PART.matches(it) } ?: return null
+    // One record's linked files say so on that record only.
+    val resource = if (last == LINKS) linkedDocumentsOf(parts[parts.indexOf("records") + 1]) else last
     val inQuery = address.substringAfter('?', "").split('&')
         .firstOrNull { it.startsWith("member_id=") }?.substringAfter('=')
     val inPath = parts.getOrNull(parts.indexOf("members") + 1).takeIf { "members" in parts }
@@ -174,6 +182,7 @@ internal val PAGES_WITH_PRIVATE_ENTRIES: Map<String, PageReads> = mapOf(
     "document" to PageReads(listOf("records"), family = true),
     "collection" to PageReads(listOf("collections", "records"), family = true),
     "extract" to PageReads(listOf("documents"), family = true),
+    "search" to PageReads(listOf("search"), family = true),
     "notifications" to PageReads(listOf("notifications"), family = true),
 )
 

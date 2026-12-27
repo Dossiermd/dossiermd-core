@@ -553,7 +553,7 @@ def vault_keys_unrecorded(family_id: uuid.UUID) -> bool:
 def vault_private_key_required_exception(
     *,
     family_id: uuid.UUID,
-    message: str = "Private vault key required for this operation; retry with dk_private.",
+    message: str = "This needs the key for private entries, and this device doesn't have it.",
 ) -> HTTPException:
     detail: dict[str, Any] = {
         "code": "vault_private_key_required",

@@ -33,7 +33,7 @@ export const PAGES_WITH_PRIVATE_ENTRIES: Record<string, PageReads> = {
   exercise: { resources: ["events"] },
   nutrition: { resources: ["supplements"] },
   hubs: { resources: ["hubs"] },
-  condition: { resources: ["hubs"] },
+  condition: { resources: ["records", "hubs"], family: true },
   pedigree: { resources: ["records"], family: true },
   treatments: { resources: ["treatment-cycles"] },
   genetics: { resources: ["genetic-variants"] },

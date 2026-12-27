@@ -346,17 +346,17 @@ async def list_views(
     locked: set[uuid.UUID] = set()
     records = await condition_records(session, cipher, family_id, member_id, locked)
     by_id = {r.id: r for r in records}
-    views = _sole_shadows(
-        [
-            row_view(
-                cipher,
-                r,
-                by_id.get(r.record_id) if r.record_id is not None else None,
-                locked=r.record_id in locked,
-            )
-            for r in await _rows(session, family_id, member_id)
-        ]
-    )
+    views = []
+    # A condition with a saved hub these keys can't open: its template hub may be that one, so
+    # it isn't offered as untouched.
+    hidden: set[uuid.UUID | None] = set()
+    for r in await _rows(session, family_id, member_id):
+        rec = by_id.get(r.record_id) if r.record_id is not None else None
+        try:
+            views.append(row_view(cipher, r, rec, locked=r.record_id in locked))
+        except PRIVATE_UNREADABLE:
+            hidden.add(r.record_id)
+    views = _sole_shadows(views)
     dupes = collapsed_virtual_ids(records, views)
     shadowed = {
         (v.record_id, v.payload.template_key)
@@ -365,7 +365,7 @@ async def list_views(
     }
     position = max((v.position for v in views), default=-1) + 1
     for rec in records:
-        if rec.id in dupes:
+        if rec.id in dupes or rec.id in hidden:
             continue
         for n, t in enumerate(templates_for(rec)):
             if (rec.id, t.key) in shadowed:
@@ -458,9 +458,10 @@ async def get_view(
         if record is not None and record.record_type == RecordType.condition:
             try:
                 rec = _condition(cipher, record)
+                views = await _record_views(session, cipher, family_id, rec)
             except PRIVATE_UNREADABLE:
+                # The condition, or another hub of it. This one may still open.
                 return row_view(cipher, row, locked=True)
-            views = await _record_views(session, cipher, family_id, rec)
             return next(v for v in views if v.id == str(row.id))
         return row_view(cipher, row)
     # A pre-hub favourite: a bare condition record id → that record's first virtual hub.

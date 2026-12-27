@@ -340,7 +340,6 @@ async def test_saving_without_the_key_never_touches_a_private_entry(client, keys
         "POST", "records", member_id=str(me), record_type="condition", title="Endometriosis"
     ) in (201, 409)
     assert await send("POST", "supplements", member_id=str(me), name="Hidden tablet") in (201, 409)
-    await send("POST", "cycle-logs", member_id=str(me), logged_on=_day(-2), flow="heavy")
     # Edits of a private entry need the key.
     for kind, path, change in (
         ("record", "records", {"title": "Changed"}),
@@ -349,6 +348,23 @@ async def test_saving_without_the_key_never_touches_a_private_entry(client, keys
         ("variant", "genetic-variants", {"gene": "Changed"}),
         ("event", "events", {"title": "Changed"}),
         ("panel", "lab-panels", {"panel_name": "Changed"}),
+        ("panel", "lab-panels", {"collected_on": _day(-4)}),
+        ("panel", "lab-panels", {"exclude_from_processing": False}),
+        # The whole form, as an editor opened before the key was gone would send it.
+        (
+            "panel",
+            "lab-panels",
+            {
+                "panel_type": "custom",
+                "panel_name": "Changed",
+                "lab_name": None,
+                "notes": None,
+                "results": [{"analyte": "hba1c", "value": 1, "unit": "%"}],
+                "exclude_from_processing": False,
+            },
+        ),
+        ("pregnancy", "pregnancies", {"notes": "Changed"}),
+        ("pregnancy", "pregnancies", {"notes": "Changed", "exclude_from_processing": False}),
     ):
         assert await send("PATCH", f"{path}/{ids[kind][True]}", **change) == 428, kind
     # A new private entry can't be sealed, and is never stored open instead.
@@ -364,6 +380,83 @@ async def test_saving_without_the_key_never_touches_a_private_entry(client, keys
         == 428
     )
     assert await _private_rows() == before
+
+
+async def test_a_day_with_a_private_entry_says_why_it_cannot_be_saved(client, keys):
+    """Not "changed on another device": that sends the person to review a day never shown."""
+    token, fid, me, _ids = await _seed(client, "no-private-day@example.com")
+    before = await _private_rows()
+    keys("none")
+    day = {"member_id": str(me), "logged_on": _day(-2)}
+    for method, path, body in (
+        ("POST", "cycle-logs", {**day, "flow": "heavy"}),
+        ("POST", "cycle-logs", {**day, "flow": "heavy", "exclude_from_processing": False}),
+        ("PATCH", "cycle-logs", {**day, "mood": "good"}),
+        ("POST", "intimacy-log", {**day, "sexual_activity": "protected"}),
+    ):
+        r = await client.request(method, f"/families/{fid}/{path}", json=body, headers=auth(token))
+        assert r.status_code == 409, (path, r.text)
+        assert r.json()["detail"]["code"] == "cycle_day_private"
+    assert await _private_rows() == before
+    keys("all")
+    stale = await client.post(
+        f"/families/{fid}/cycle-logs", json={**day, "flow": "heavy"}, headers=auth(token)
+    )
+    assert stale.json()["detail"]["code"] == "cycle_day_conflict"
+
+
+async def test_a_hub_sealed_with_its_condition_does_not_fail_the_list(client, keys):
+    token, fid, me, ids = await _seed(client, "no-private-hub-row@example.com")
+    base, headers = f"/families/{fid}", auth(token)
+    made = await client.post(
+        f"{base}/members/{me}/hubs",
+        json={"mode": "template", "template_key": "asthma", "record_id": ids["record"][False]},
+        headers=headers,
+    )
+    assert made.status_code == 201, made.text
+    hub = made.json()["id"]
+    sealed = await client.patch(
+        f"{base}/records/{ids['record'][False]}",
+        json={"exclude_from_processing": True},
+        headers=headers,
+    )
+    assert sealed.status_code == 200, sealed.text
+    keys("none")
+    listed = await client.get(f"{base}/members/{me}/hubs", headers=headers)
+    assert listed.status_code == 200, listed.text
+    assert listed.headers[OMITTED] == "1"
+    assert hub not in listed.text
+    assert (await client.get(f"{base}/hubs/{hub}", headers=headers)).status_code == 428
+
+
+async def test_search_of_ones_own_medicines_leaves_private_ones_out(client, keys):
+    token, fid, _me, ids = await _seed(client, "no-private-search@example.com")
+    keys("none")
+    found = await client.get(
+        f"/families/{fid}/search",
+        params={"q": "tablet", "include_own_private_regimen": "true"},
+        headers=auth(token),
+    )
+    assert found.status_code == 200, found.text
+    assert ids["supplement"][False] in found.text
+    assert ids["supplement"][True] not in found.text
+
+
+async def test_a_file_under_an_older_private_key_can_still_be_deleted(client):
+    from app.models.document import Document
+
+    token, fid, _me, ids = await _seed(client, "locked-epoch-file@example.com")
+    file = ids["document"][True]
+    async with db.SessionLocal() as session:
+        row = await session.get(Document, uuid.UUID(file))
+        for attr in ("filename_ciphertext", "wrapped_file_dek"):
+            sealed = getattr(row, attr)
+            setattr(row, attr, sealed[:2] + bytes([0, 9]) + sealed[4:])
+        await session.commit()
+    listed = await client.get(f"/families/{fid}/documents", headers=auth(token))
+    assert file in listed.text
+    gone = await client.delete(f"/families/{fid}/documents/{file}", headers=auth(token))
+    assert gone.status_code == 204, gone.text
 
 
 async def test_a_picker_names_a_test_by_a_result_it_can_read(client):

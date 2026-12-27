@@ -12,6 +12,10 @@ let PRIVATE_OMITTED_HEADER = "X-Vault-Private-Omitted"
 let PRIVATE_OMITTED_MESSAGE =
     "Private entries are left out, because this device doesn't have the key for them."
 
+private let LINKS = "document-links"
+/// The resource of one record's linked files.
+func linkedDocumentsOf(_ recordId: String) -> String { "\(LINKS)/\(recordId.lowercased())" }
+
 /// `resource` is the last part of the path that isn't an id ("lab-panels"); `memberId` is whose
 /// entries, or nil for a read of the whole family.
 struct OmittedRead: Equatable {
@@ -24,7 +28,11 @@ func omittedRead(_ key: String) -> OmittedRead? {
     let pieces = key.split(separator: "#", maxSplits: 1).map(String.init)
     let address = (pieces.first ?? "").split(separator: "?", maxSplits: 1).map(String.init)
     let parts = (address.first ?? "").split(separator: "/").map(String.init)
-    guard let resource = parts.last(where: { UUID(uuidString: $0) == nil }) else { return nil }
+    guard let last = parts.last(where: { UUID(uuidString: $0) == nil }) else { return nil }
+    // One record's linked files say so on that record only.
+    let resource = last == LINKS
+        ? parts.firstIndex(of: "records").map { linkedDocumentsOf(parts[$0 + 1]) } ?? last
+        : last
     let inQuery = address.count > 1
         ? address[1].split(separator: "&").first { $0.hasPrefix("member_id=") }.map { String($0.dropFirst("member_id=".count)) }
         : nil
@@ -184,6 +192,7 @@ let PAGES_WITH_PRIVATE_ENTRIES: [String: PageReads] = [
     "document": PageReads(resources: ["records"], family: true),
     "collection": PageReads(resources: ["collections", "records"], family: true),
     "extract": PageReads(resources: ["documents"], family: true),
+    "search": PageReads(resources: ["search"], family: true),
     "notifications": PageReads(resources: ["notifications"], family: true),
 ]
 
