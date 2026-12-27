@@ -9,15 +9,18 @@ import time
 import uuid
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 
 import app.db as db
+from app.api import me_mcp
 from app.models.api_key import PersonalAccessToken
-from app.models.mcp_connector import McpToken
+from app.models.family_key import FamilyKey
+from app.models.mcp_connector import McpGrant, McpToken
 from app.security.capability_wrap import unwrap_dk_for_mcp, unwrap_dk_for_pat
 from app.security.grant_context import EPOCH_STORE
 from app.security.vault_grant import VaultKeyBundle, seal_vault_grant
 from app.services.api_key import hash_token
+from app.services.inbound_mail import retention
 from tests.hub_helpers import enable_flag
 from tests.test_devices import PASSWORD
 from tests.test_mcp_oauth import _authorize, _authorize_params, _handle, _pkce, _register_client
@@ -152,3 +155,32 @@ async def test_denying_an_assistant_needs_no_keys(client):
     body = {"family_id": str(keyed.fid), "scope": "read", "approve": False}
     denied = await keyed.send(path, body, "none")
     assert denied.status_code == 200, denied.text
+
+
+@pytest.mark.parametrize("what", ["api key", "token", "approval"])
+async def test_a_key_change_while_the_request_waits_is_noticed(client, monkeypatch, what):
+    """The change revokes every token before this one exists, so a token wrapped with the old
+    keys would stay behind and be refused on each use."""
+    await enable_flag("public_api")
+    keyed = await _signed_up(client, f"keys-race-{what.replace(' ', '')}@example.com")
+    path, body = {
+        "api key": ("/me/api-tokens", {"name": "x", "current_password": PASSWORD}),
+        "token": ("/me/mcp/tokens", {"name": "x", "scope": "read"}),
+        "approval": (await _request_from_an_assistant(client), {"scope": "read", "approve": True}),
+    }[what]
+    lock = retention.lock_user_inbound_families
+
+    async def lock_after_a_key_change(session, *args, **kwargs):
+        await lock(session, *args, **kwargs)
+        await session.execute(
+            update(FamilyKey).where(FamilyKey.family_id == keyed.fid).values(key_epoch=2)
+        )
+
+    monkeypatch.setattr(retention, "lock_user_inbound_families", lock_after_a_key_change)
+    monkeypatch.setattr(me_mcp, "lock_user_inbound_families", lock_after_a_key_change)
+    refused = await keyed.send(path, body | {"family_id": str(keyed.fid)}, "seed")
+    assert refused.status_code == 428, refused.text
+    assert refused.json()["detail"]["code"] == "vault_key_epoch_mismatch"
+    async with db.SessionLocal() as session:
+        for model in (PersonalAccessToken, McpGrant, McpToken):
+            assert not await session.scalar(select(func.count()).select_from(model))
