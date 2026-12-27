@@ -192,14 +192,14 @@ final class PendingLeaveRecoveryTests: XCTestCase {
         try await waitUntil(timeout: 30) { self.vm.leaveSessionRefreshFailed }
         fixture.tokens.setMemoryTokens("access", VMFixture.sealedRefresh)
         vm.enablePinLock(VMFixture.pin, nil)
-        try await waitUntil(timeout: 30) { self.vm.pinLockEnabled }
+        try await waitUntil(timeout: pinWait) { self.vm.pinLockEnabled }
         vm.setLockTimeout(0)
         vm.onAppBackgrounded()
         vm.onAppForegrounded()
         XCTAssertTrue(vm.locked)
         RecoveryURLProtocol.route("/auth/refresh", .init(status: 503))
         vm.unlockWithPin(VMFixture.pin)
-        try await waitUntil(timeout: 30) { !self.vm.unlocking && !self.vm.locked }
+        try await waitUntil(timeout: pinWait) { !self.vm.unlocking && !self.vm.locked }
         try await waitUntil(timeout: 30) { self.vm.leaveSessionRefreshFailed && !self.vm.leaveSessionRefreshing }
         XCTAssertNil(fixture.tokens.accessToken())
         XCTAssertNotNil(fixture.tokens.refreshToken())
@@ -208,7 +208,7 @@ final class PendingLeaveRecoveryTests: XCTestCase {
         RecoveryURLProtocol.route("/me", .init(body: movedMe))
         let before = RecoveryURLProtocol.requests().count
         vm.retryOffline()
-        try await waitUntil { !self.vm.leaveSessionRefreshing && !self.vm.leaveSessionRefreshFailed }
+        try await waitUntil(timeout: pinWait) { !self.vm.leaveSessionRefreshing && !self.vm.leaveSessionRefreshFailed }
         let reads = RecoveryURLProtocol.requests().dropFirst(before).filter {
             $0.url?.path.hasSuffix("/auth/refresh") == true || $0.url?.path.hasSuffix("/me") == true
         }
@@ -312,7 +312,7 @@ final class PendingLeaveRecoveryTests: XCTestCase {
     @MainActor private func armLeaveLock() async throws {
         fixture.tokens.setMemoryTokens("access", VMFixture.sealedRefresh)
         vm.enablePinLock(VMFixture.pin, "135790")
-        try await waitUntil(timeout: 30) { self.vm.pinLockEnabled }
+        try await waitUntil(timeout: pinWait) { self.vm.pinLockEnabled }
         vm.setLockTimeout(0)
     }
 
@@ -332,7 +332,7 @@ final class PendingLeaveRecoveryTests: XCTestCase {
         XCTAssertTrue(vm.canPresentAcceptedLeave)
         lockLeave()
         vm.unlockWithPin("135790")
-        try await waitUntil(timeout: 30) { !self.vm.unlocking }
+        try await waitUntil(timeout: pinWait) { !self.vm.unlocking }
         guard case .LoggedOut = vm.auth else { return XCTFail("duress did not open the decoy") }
         XCTAssertNil(vm.acceptedLeave)
         XCTAssertFalse(vm.canPresentAcceptedLeave)
@@ -368,7 +368,7 @@ final class PendingLeaveRecoveryTests: XCTestCase {
         RecoveryURLProtocol.route("/me", .init(body: movedMe))
         OfflineState.shared.markOnline()
         vm.unlockWithPin(VMFixture.pin)
-        try await waitUntil(timeout: 30) {
+        try await waitUntil(timeout: pinWait) {
             guard case .LoggedIn(let live) = self.vm.auth else { return false }
             return !self.vm.locked && !self.vm.leaveSessionRefreshing && live.activeFamilyId == "family-2"
         }

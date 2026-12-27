@@ -714,7 +714,7 @@ final class ReminderPollTests: XCTestCase {
             ended.fulfill()
         }
         vm.unlockWithPin("135790")
-        await fulfillment(of: [ended], timeout: 30)
+        await fulfillment(of: [ended], timeout: pinWait)
         let retirement = try XCTUnwrap(f.publication.currentRetirement)
         XCTAssertFalse(retirement.isFinished)
         f.release()

@@ -168,7 +168,7 @@ final class ReportScheduleSessionTests: XCTestCase {
     @MainActor func testHeldSchedulePasswordAndLateWriteDoNotSurviveDuressAndSignIn() async throws {
         for held in [true, false] {
             vm.enablePinLock(VMFixture.pin, "135790")
-            try await waitUntil(timeout: 30) { self.vm.pinLockEnabled }
+            try await waitUntil(timeout: pinWait) { self.vm.pinLockEnabled }
             vm.setLockTimeout(0)
             let state = try await startCreate(held: held)
             let task = try XCTUnwrap(state.writeTask)
@@ -176,7 +176,7 @@ final class ReportScheduleSessionTests: XCTestCase {
             vm.onAppForegrounded()
             XCTAssertTrue(vm.locked)
             vm.unlockWithPin("135790")
-            try await waitUntil(timeout: 30) { !self.vm.unlocking }
+            try await waitUntil(timeout: pinWait) { !self.vm.unlocking }
             guard case .LoggedOut = vm.auth else { return XCTFail("duress did not open the decoy") }
             if !held { XCTAssertEqual(state.refresh, 0, "the held HTTP reply must remain late until the duress cut") }
             try await signInAgainAndCheck(state, late: held ? nil : task)

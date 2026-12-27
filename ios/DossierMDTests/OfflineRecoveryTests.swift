@@ -372,7 +372,7 @@ final class OfflineRecoveryTests: XCTestCase {
         vm = MainViewModel(repo: repository, startBackgroundWork: false)
         try await waitUntil { self.vm.locked }
         vm.unlockWithPin(VMFixture.pin)
-        try await waitUntil(timeout: 30) { !self.vm.unlocking }
+        try await waitUntil(timeout: pinWait) { !self.vm.unlocking }
         XCTAssertFalse(vm.locked)
         guard case .LoggedIn(let saved) = vm.auth else { return XCTFail("signed out on a portal's HTML 403") }
         XCTAssertEqual(saved.me.display_name, "Saved account")
@@ -440,7 +440,7 @@ final class OfflineRecoveryTests: XCTestCase {
         vm.deadlines.session = 30 // not about the deadline, and a busy machine can pass 4 s
         try await waitUntil { self.vm.locked }
         vm.unlockWithPin(VMFixture.pin)
-        try await waitUntil(timeout: 30) { !self.vm.unlocking }
+        try await waitUntil(timeout: pinWait) { !self.vm.unlocking }
         XCTAssertFalse(vm.locked)
         guard case .LoggedIn(let live) = vm.auth else { return XCTFail("unlock failed") }
         XCTAssertEqual(live.me.display_name, "Live account")
@@ -547,6 +547,10 @@ final class OfflineRecoveryTests: XCTestCase {
     while !condition(), Date() < end { try await Task.sleep(nanoseconds: 20_000_000) }
     XCTAssertTrue(condition(), "Did not reach the expected state within \(timeout) s (\(("\(file)" as NSString).lastPathComponent):\(line))", file: file, line: line)
 }
+
+/// The wait for anything that seals or opens with a PIN. Stretching the PIN takes 210,000 rounds,
+/// unoptimised in a test build: about a second, but over a minute on an overloaded machine.
+let pinWait: TimeInterval = 120
 
 /// A wall clock that only moves when a test moves it — for OfflineState's dwell.
 @MainActor final class FrozenClock {

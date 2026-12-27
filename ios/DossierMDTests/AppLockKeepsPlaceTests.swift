@@ -16,7 +16,7 @@ import XCTest
     override func setUp() async throws {
         h = try await SettingsShellHarness.open(usageCase: "family", hidden: [])
         h.vm.enablePinLock(VMFixture.pin, duress)
-        try await waitUntil { self.h.vm.pinLockEnabled }
+        try await waitUntil(timeout: pinWait) { self.h.vm.pinLockEnabled }
         h.vm.setLockTimeout(0)
     }
 
@@ -56,7 +56,7 @@ import XCTest
 
     private func enter(_ pin: String) async throws {
         h.vm.unlockWithPin(pin)
-        try await waitUntil { !self.h.vm.locked && !self.h.vm.unlocking && !HiddenShell.hidden }
+        try await waitUntil(timeout: pinWait) { !self.h.vm.locked && !self.h.vm.unlocking && !HiddenShell.hidden }
     }
 
     /// What the app's window still held at the exact moment a cover came off it.
@@ -306,7 +306,7 @@ import XCTest
         try await openSheet(model)
         lock()
         h.vm.unlockWithPin(duress)
-        try await waitUntil { self.cover == nil }
+        try await waitUntil(timeout: pinWait) { self.cover == nil }
         XCTAssertNil(h.window.rootViewController?.presentedViewController)
         XCTAssertFalse(holds(typed, h.window))
     }

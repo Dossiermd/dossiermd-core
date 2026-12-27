@@ -407,7 +407,7 @@ final class ReminderPollFixture {
         vm.$pinLockEnabled.sink { enabled in
             if enabled && !observed { observed = true; done.fulfill() }
         }.store(in: &subscriptions)
-        _ = await XCTWaiter.fulfillment(of: [done], timeout: 30)
+        _ = await XCTWaiter.fulfillment(of: [done], timeout: pinWait)
         XCTAssertTrue(vm.pinLockEnabled)
     }
 
@@ -418,7 +418,7 @@ final class ReminderPollFixture {
         vm.$unlocking.sink { busy in
             if !busy, !observed { observed = true; done.fulfill() }
         }.store(in: &subscriptions)
-        let result = await XCTWaiter.fulfillment(of: [done], timeout: 30)
+        let result = await XCTWaiter.fulfillment(of: [done], timeout: pinWait)
         XCTAssertEqual(result, .completed)
     }
 
