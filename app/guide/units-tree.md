@@ -315,9 +315,9 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   — two INDEPENDENT choices. `family_id` is required: the family that is disconnecting, which
   the caller must own or administer. It decides who keeps copies, whose shares end and which
   audit log records it; the server never picks a side, because one person can administer both.
-  Every refusal is the same 404. Send `expected_status` (the status on screen): anything else by
-  then is a 409 `connection_changed` and nothing changes. A received pending request is
-  declined (`/reject`), never revoked. `mode=preserve` copies the other family's people the tree
+  A caller who may not act gets the same 404 whatever the reason. Send `expected_status` (the
+  status on screen): anything else by then is a 409 `connection_changed` and nothing changes. A
+  received pending request is declined (`/reject`), never revoked. `mode=preserve` copies the other family's people the tree
   shows into the caller's family as managed members (`remove`, the default, just
   severs). The caller's family decides how a copy's name is stored: a tno_v3 family seals it
   to its own vault key. The other family's sealed names can't be read, so those copies are
