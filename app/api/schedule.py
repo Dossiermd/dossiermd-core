@@ -70,6 +70,7 @@ from app.services.schedule import (
     is_stale_handover_nudge,
     lock_event,
     public_event_filters,
+    questionnaire_dormant,
     recurs_from,
     reminder_due,
     reminder_series_name,
@@ -601,17 +602,7 @@ async def update_calendar_event(
                     status.HTTP_409_CONFLICT, "This treatment already has a scheduled reminder."
                 )
     new_type = data.get("event_type", event.event_type)
-    new_key = data.get("questionnaire_key", event.questionnaire_key)
-    if new_type == EventType.assessment and (new_type, new_key) != (
-        event.event_type,
-        event.questionnaire_key,
-    ):
-        questionnaire = qcatalog.get(new_key or "")
-        if questionnaire is not None and not questionnaire.available_for_new:
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_ENTITY,
-                "This questionnaire isn't available for new assessments.",
-            )
+    type_changes = new_type != event.event_type
     notifications_changed = await update_reminder_timing(
         session,
         event,
@@ -645,6 +636,13 @@ async def update_calendar_event(
     ) as cipher:
         current_content = decrypt_event(cipher, event)
         raw_qk = data.get("questionnaire_key", event.questionnaire_key)
+        if new_type == EventType.assessment and (type_changes or raw_qk != event.questionnaire_key):
+            questionnaire = qcatalog.get(raw_qk or "")
+            if questionnaire is not None and not questionnaire.available_for_new:
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    "This questionnaire isn't available for new assessments.",
+                )
         # custom_metric only means something on an 'other' reminder — clear it when the
         # metric moves off "other" so a stale name can't mis-key satisfied-day matching.
         raw_cm = (
@@ -1403,6 +1401,12 @@ async def list_notifications(
                     if cipher.has_private_key:
                         raise
                     continue
+                # Readable now, on a family that seals it; a name nothing can restore is unknown.
+                if event.event_type == EventType.assessment and (
+                    is_blinded(event.questionnaire_key)
+                    or questionnaire_dormant(event.questionnaire_key)
+                ):
+                    continue
                 out.append(
                     NotificationOut(
                         id=n.id,
@@ -1566,8 +1570,7 @@ async def _surfacing_reminders(
             if past or (event.member_id, n.due_on) in satisfied_checkin:
                 continue
         if event.event_type == EventType.assessment and event.questionnaire_key is not None:
-            questionnaire = qcatalog.get(event.questionnaire_key)
-            if questionnaire is None or not questionnaire.available_for_new:
+            if questionnaire_dormant(event.questionnaire_key):
                 continue
             asmt_key = (event.member_id, event.questionnaire_key, n.due_on)
             if past or asmt_key in satisfied_assessment:
@@ -1636,7 +1639,8 @@ async def next_due_notification(
     and the same suppression (inactive supplement, satisfied day, deceased member, non-null
     unknown/unavailable questionnaire key, a refill alert whose item no longer has a supply to
     alert on); key-less assessment reminders keep their legacy behaviour. Tier-0 only, so the
-    cipher stays shut."""
+    cipher stays shut, and a sealed questionnaire key is taken for an available one: at worst the
+    phone wakes for a reminder the bell then leaves out."""
     now = _now()
     upcoming = list(
         (
