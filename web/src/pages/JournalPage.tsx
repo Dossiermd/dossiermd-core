@@ -57,6 +57,8 @@ import {
   JOURNAL_CONFLICT_COPY,
   JOURNAL_UNREADABLE_COPY,
   SEALED_PROSE_NOTE,
+  isJournalAuthor,
+  sealedProseNote,
   unreadableNote,
   type JournalDraft,
   type StoredJournalDraft,
@@ -84,6 +86,8 @@ import { useUnit } from "@/providers/UnitProvider";
  */
 const JOURNAL_BLURB =
   "Private to you — it never appears in reports, shares, or the assistant.";
+const SHARED_JOURNAL_BLURB =
+  "Shared with your family — it never appears in reports, shares, or the assistant.";
 
 const HISTORY_WINDOWS: { key: string; label: string; days: number | null }[] = [
   { key: "90d", label: "3 mo", days: 90 },
@@ -383,7 +387,10 @@ export function JournalPage() {
 
   return (
     <div className="mx-auto max-w-[1040px]">
-      <PageHeader title="Journal" description={JOURNAL_BLURB} />
+      <PageHeader
+        title="Journal"
+        description={activeMemberObj?.journal_visibility === "family" ? SHARED_JOURNAL_BLURB : JOURNAL_BLURB}
+      />
 
       <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
         <div className="flex flex-col gap-4">
@@ -541,7 +548,7 @@ export function JournalPage() {
                                 </span>
                               ) : e.encrypted_text ? (
                                 <span className="italic text-muted-foreground">
-                                  {SEALED_PROSE_NOTE}
+                                  {sealedProseNote(e, user?.id)}
                                 </span>
                               ) : null}
                               {(e.tags.length > 0 || e.record_ids.length > 0) && (
@@ -647,10 +654,13 @@ export function JournalPage() {
           )}
           {mayShare && activeMemberObj && (
             <JournalVisibilityCard
+              key={`${sessionEpoch()}:${familyId}:${activeMember}`}
               familyId={familyId}
               memberId={activeMember}
               value={(activeMemberObj.journal_visibility as JournalVisibility) ?? "private"}
               unitName={activeUnit.name}
+              authorUserId={isJournalAuthor(activeMemberObj, user?.id) ? (user?.id ?? null) : null}
+              entries={loadedEntries}
             />
           )}
           <WriteGate>

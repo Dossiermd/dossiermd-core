@@ -89,7 +89,7 @@ import type {
   HubUpdate,
 } from "@/lib/hubTypes";
 
-import { JOURNAL_UNREADABLE_COPY, type JournalVisibility } from "@/lib/journal";
+import { JOURNAL_SHARE_PREFIX, JOURNAL_UNREADABLE_COPY, type JournalVisibility } from "@/lib/journal";
 import type { DoseSchedule } from "@/lib/doseSchedule";
 import type {
   AssistantCitation,
@@ -284,7 +284,9 @@ const LOCAL_PHI_KEYS: string[] = [WORKOUT_DRAFT_KEY, "mm_share_recipients", VAUL
 // `dm:outward:approval-seq:` (lib/outwardFlows.ts APPROVAL_SEQ_PREFIX) keys carry a user id and an
 // emergency grant id; `dm:outward:key-epoch:` (KEY_EPOCH_PREFIX) the same pair.
 // `mm-active-member:` (providers/ActiveMemberProvider.tsx) keys pair a family id with a person id.
+// `dm-journal-share:` (lib/journalWords.ts) keys name a login, a family and a person.
 const LOCAL_PHI_PREFIXES = [
+  JOURNAL_SHARE_PREFIX,
   "journal-draft:",
   `${ASSESSMENT_DRAFT_PREFIX}:`,
   "mm-regimen-overlay:",
@@ -2841,6 +2843,12 @@ export const api = {
     request<{ member_id: string; journal_visibility: JournalVisibility }>(
       `/families/${seg(familyId)}/members/${seg(memberId)}/journal-visibility`,
       { method: "PATCH", body: { journal_visibility: visibility } },
+    ),
+  /** The words of the signed-in person's own entries in their other form (lib/journalWords.ts). */
+  saveJournalWords: (familyId: string, memberId: string, entries: Schemas["JournalWordsItem"][]) =>
+    request<Schemas["JournalWordsOut"]>(
+      `/families/${seg(familyId)}/members/${seg(memberId)}/journal-words`,
+      { method: "POST", body: { entries } },
     ),
   // --- lifestyle: social history + weight goal (one row per person each) ---
   getSocialHistory: (familyId: string, memberId: string) =>

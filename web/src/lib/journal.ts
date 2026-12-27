@@ -326,6 +326,34 @@ export const JOURNAL_UNREADABLE_COPY = {
 /** Prose this browser holds no journal key for. Copy twin of the phones' `SEALED_PROSE_NOTE`. */
 export const SEALED_PROSE_NOTE = "Personal diary prose is sealed with the author's journal key; only their devices can open it.";
 
+/** What someone else sees of a shared entry the author's device has not shared the words of yet.
+ *  Copy twin of the phones' `WORDS_NOT_SHARED_NOTE`. */
+export const WORDS_NOT_SHARED_NOTE =
+  "The words of this entry aren't shared yet. They appear once the author opens the journal on the device they shared it from.";
+
+export const sealedProseNote = (entry: { author_user_id?: string | null }, userId: string | undefined): string =>
+  !entry.author_user_id || entry.author_user_id === userId ? SEALED_PROSE_NOTE : WORDS_NOT_SHARED_NOTE;
+
+/** "I agreed on this device that the family may read this journal's words" (lib/journalWords.ts). */
+export const JOURNAL_SHARE_PREFIX = "dm-journal-share:";
+
+/** TWIN (copy byte-identical): Android `ui/JournalShare.kt` / iOS `UI/JournalShare.swift`. */
+export const JOURNAL_SHARE_COPY = {
+  title: (unit: string) => `Share your journal with ${unit}?`,
+  body: (unit: string) =>
+    `Everyone in ${unit} will be able to read what you wrote on every day, and can keep a copy. ` +
+    "You can make it private again, but words they have already read can't be taken back. " +
+    "Backups made while it is shared keep the words too.",
+  confirm: "Share my journal",
+  sharing: (done: number, total: number) => `Sharing your entries: ${done} of ${total}`,
+  locking: (done: number, total: number) => `Making your entries private: ${done} of ${total}`,
+  notShared: "The words of some entries aren't shared from this device yet, so your family can't read them.",
+  shareHere: "Share the words",
+  notLocked: "Some entries aren't locked with your own key again yet.",
+  lockHere: "Finish making it private",
+  failed: "Not every entry could be changed. Try again.",
+} as const;
+
 export const unreadableNote = (entry: { unreadable?: "damaged" | "locked" | null } | null): string | null =>
   entry?.unreadable ? JOURNAL_UNREADABLE_COPY[entry.unreadable] : null;
 

@@ -67,6 +67,7 @@
       "POST /families/{family_id}/hubs/{hub_id}/unhide": "U-state",
       "POST /families/{family_id}/intake-submissions/{submission_id}/apply": "U-intake",
       "POST /families/{family_id}/intake-submissions/{submission_id}/reject": "U-intake",
+      "POST /families/{family_id}/members/{member_id}/journal-words": "U-state",
       "POST /families/{family_id}/notifications/{notification_id}/read": "U-state",
       "POST /families/{family_id}/notifications/{notification_id}/snooze": "U-state",
       "POST /families/{family_id}/report-schedules/{schedule_id}/password": "U-state password replacement",
