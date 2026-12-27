@@ -11770,6 +11770,7 @@
         "app.api.search.search > app.db.get_session"
       ],
       "direct_calls": [
+        "app.api.search._newest_readings",
         "app.api.search._own_private_regimen_hits",
         "app.api.search._revalidate_regimen_hits",
         "app.api.search._tier2_ids",
