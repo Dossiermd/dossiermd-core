@@ -72,7 +72,9 @@ async def test_revoke_connection_keeps_shares_by_default(client):
     shared_id = await _share(client, a_token, a_unit, a_self, b_unit)
 
     # Default: sever the link but LEAVE shared data in place.
-    revoke = await client.post(f"/connections/{conn_id}/revoke", headers=_auth(a_token))
+    revoke = await client.post(
+        f"/connections/{conn_id}/revoke?family_id={a_unit}", headers=_auth(a_token)
+    )
     assert revoke.status_code == 200
     assert await _can_read(client, b_token, b_unit, shared_id) is True
 
@@ -85,7 +87,8 @@ async def test_revoke_connection_can_revoke_shares(client):
     shared_id = await _share(client, a_token, a_unit, a_self, b_unit)
 
     revoke = await client.post(
-        f"/connections/{conn_id}/revoke?revoke_shares=true", headers=_auth(a_token)
+        f"/connections/{conn_id}/revoke?family_id={a_unit}&revoke_shares=true",
+        headers=_auth(a_token),
     )
     assert revoke.status_code == 200
     assert await _can_read(client, b_token, b_unit, shared_id) is False

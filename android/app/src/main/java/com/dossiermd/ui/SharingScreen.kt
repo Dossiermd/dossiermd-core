@@ -298,8 +298,8 @@ private fun SharingProtectedContent(
     var busy by remember { mutableStateOf(false) }
     var actionError by remember { mutableStateOf<String?>(null) }
     var notKept by remember { mutableStateOf<String?>(null) }
-    var disconnectFor by remember { mutableStateOf<ConnectionOut?>(null) }
-    var cancelRequestFor by remember { mutableStateOf<ConnectionOut?>(null) }
+    // The connection as it was when its dialog opened: what the person confirms is what is sent.
+    var ending by remember { mutableStateOf<ConnectionOut?>(null) }
     val tokenGeneration = remember { repo.tokens.refreshOwner()?.generation }
     val lease = remember { SharingOwnerLease() }
     DisposableEffect(lease) { onDispose { lease.active = false } }
@@ -310,48 +310,58 @@ private fun SharingProtectedContent(
     // Twins: iOS SharingAccessContent ↔ web SharingAccessCard / DisconnectDialog.
     // Connectivity gates dispatch, not owned result cleanup. Retire confirmations offline;
     // scopedRead re-reads access when OfflineState announces recovery, without replaying writes.
-    // Resolve overview IDs against the current connection;
-    // accepted connections always use the canonical preserve/remove choices.
-    fun connectionAction(id: String, cancelPending: Boolean = false) {
+    // An overview row has neither status nor direction, so read the connection before asking.
+    // That read is only for the question; the server checks the status again at the confirm.
+    fun askToEnd(id: String) {
         if (busy || !canDispatchConnectionAction()) return
         busy = true
         actionError = null
+        notKept = null
         scope.launch {
-            var writeStarted = false
             try {
-                kotlinx.coroutines.withTimeout(OfflinePolicy.FORM_WRITE_DEADLINE_MS) {
-                    val connection = sharingOwnedRequest(onAuthorizationError) {
-                        repo.api.connections(familyId)
-                    }.firstOrNull { it.id == id }
-                    if (canDispatchConnectionAction()) {
-                        when (connection?.status) {
-                            "accepted" -> { cancelRequestFor = null; disconnectFor = connection }
-                            "pending" -> if (cancelPending) {
-                                writeStarted = true
-                                sharingOwnedRequest(onAuthorizationError) { repo.api.revokeConnection(connection.id) }
-                                if (currentConnectionOwner()) { cancelRequestFor = null; overviewRefresh++ }
-                            } else cancelRequestFor = connection
-                            else -> {
-                                cancelRequestFor = null
-                                actionError = "This connection is no longer active."
-                                overviewRefresh++
-                            }
-                        }
-                    }
+                val connection = kotlinx.coroutines.withTimeout(OfflinePolicy.FORM_WRITE_DEADLINE_MS) {
+                    sharingOwnedRequest(onAuthorizationError) { repo.api.connections(familyId) }.firstOrNull { it.id == id }
+                }
+                if (canDispatchConnectionAction()) {
+                    if (connection?.status == "accepted" || connection?.status == "pending") ending = connection
+                    else { actionError = "This connection is no longer active."; overviewRefresh++ }
                 }
             } catch (failure: kotlinx.coroutines.TimeoutCancellationException) {
-                if (currentConnectionOwner()) {
-                    actionError = if (writeStarted) UNCONFIRMED_WRITE_MESSAGE else "Couldn't load this connection. Try again."
-                    if (writeStarted) { cancelRequestFor = null; overviewRefresh++ }
-                }
+                if (currentConnectionOwner()) actionError = "Couldn't load this connection. Try again."
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                if (currentConnectionOwner()) actionError = friendlyWriteError(failure, "Couldn't load this connection. Try again.")
+            } finally { if (lease.active) busy = false }
+        }
+    }
+    fun end(connection: ConnectionOut, mode: String, revokeShares: Boolean) {
+        if (busy || !canDispatchConnectionAction()) return
+        busy = true
+        actionError = null
+        notKept = null
+        scope.launch {
+            try {
+                val lost = sharingOwnedRequest(onAuthorizationError) {
+                    endConnection(repo.api, familyId, connection, mode, revokeShares)
+                }
                 if (currentConnectionOwner()) {
-                    if (writeStarted && passwordWriteOutcomeUnknown(failure)) {
-                        actionError = UNCONFIRMED_WRITE_MESSAGE
-                        cancelRequestFor = null; overviewRefresh++
-                    } else actionError = friendlyWriteError(failure, "Couldn't load this connection. Try again.")
+                    notKept = linksNotKeptMessage(lost)
+                    ending = null; overviewRefresh++
+                }
+            } catch (cancelled: CancellationException) {
+                if (cancelled !is kotlinx.coroutines.TimeoutCancellationException) throw cancelled
+                if (currentConnectionOwner()) {
+                    actionError = UNCONFIRMED_WRITE_MESSAGE
+                    ending = null; overviewRefresh++
+                }
+            } catch (failure: Exception) {
+                if (currentConnectionOwner()) {
+                    // Twins: iOS connectionFailure ↔ web DisconnectDialog.onError.
+                    // A lost response may follow commit; re-read, never replay.
+                    val unknown = connectionOutcomeUnknown(failure)
+                    actionError = if (unknown) UNCONFIRMED_WRITE_MESSAGE else friendlyWriteError(failure, "Couldn't save this change. Try again.")
+                    if (unknown || connectionChanged(failure)) { ending = null; overviewRefresh++ }
                 }
             } finally { if (lease.active) busy = false }
         }
@@ -360,7 +370,7 @@ private fun SharingProtectedContent(
         if (busy || OfflineState.offline) return
         actionError = null
         val connection = items.singleOrNull()?.takeIf { it.kind == "connection" }
-        if (connection != null) connectionAction(connection.id)
+        if (connection != null) askToEnd(connection.id)
         else pending = items.filter { it.kind != "connection" }
     }
     val allItems = overviewState.data?.let(::sharingAccessItems).orEmpty()
@@ -496,7 +506,7 @@ private fun SharingProtectedContent(
                 },
                 onReload = { overviewRefresh++ },
             )
-            if (disconnectFor == null && cancelRequestFor == null && pending.isEmpty()) {
+            if (ending == null && pending.isEmpty()) {
                 actionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
             LinksNotKeptNotice(notKept)
@@ -556,57 +566,11 @@ private fun SharingProtectedContent(
             else clearPending = selectedItem
         }
     }
-    disconnectFor?.let { connection ->
+    ending?.let { connection ->
         DisconnectDialog(
             connection = connection, busy = busy, error = actionError,
-            onDismiss = { if (!busy) disconnectFor = null },
-            onConfirm = { mode, revokeShares ->
-                if (!busy && canDispatchConnectionAction()) {
-                    busy = true
-                    actionError = null
-                    notKept = null
-                    scope.launch {
-                        try {
-                            val ended = kotlinx.coroutines.withTimeout(OfflinePolicy.FORM_WRITE_DEADLINE_MS) {
-                                sharingOwnedRequest(onAuthorizationError) {
-                                    repo.api.revokeConnection(connection.id, mode, revokeShares)
-                                }
-                            }
-                            if (currentConnectionOwner()) {
-                                notKept = linksNotKeptMessage(ended.relationships_not_kept)
-                                disconnectFor = null; overviewRefresh++
-                            }
-                        } catch (failure: kotlinx.coroutines.TimeoutCancellationException) {
-                            if (currentConnectionOwner()) {
-                                actionError = UNCONFIRMED_WRITE_MESSAGE
-                                disconnectFor = null
-                                overviewRefresh++
-                            }
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (failure: Exception) {
-                            if (currentConnectionOwner()) {
-                                // Twins: iOS connectionFailure ↔ web DisconnectDialog.onError.
-                                // A lost response may follow commit; re-read, never replay.
-                                if (passwordWriteOutcomeUnknown(failure)) {
-                                    actionError = UNCONFIRMED_WRITE_MESSAGE
-                                    disconnectFor = null; overviewRefresh++
-                                } else actionError = friendlyWriteError(failure, "Couldn't disconnect. Try again.")
-                            }
-                        } finally { if (lease.active) busy = false }
-                    }
-                }
-            },
-        )
-    }
-    cancelRequestFor?.let { connection ->
-        ConfirmDialog(
-            title = "Cancel this connection request?",
-            body = "The request to ${connection.other_family_name} will be cancelled.",
-            confirmLabel = "Cancel request", destructive = true,
-            busy = busy, error = actionError,
-            onConfirm = { connectionAction(connection.id, cancelPending = true) },
-            onDismiss = { if (!busy) cancelRequestFor = null },
+            onDismiss = { if (!busy) ending = null },
+            onConfirm = { mode, revokeShares -> end(connection, mode, revokeShares) },
         )
     }
     if (pending.isNotEmpty()) {

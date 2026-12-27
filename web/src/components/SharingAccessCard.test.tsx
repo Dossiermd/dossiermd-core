@@ -135,7 +135,7 @@ describe("SharingAccessCard", () => {
 
     await user.click(inDialog.getByRole("button", { name: "Keep & disconnect" }));
     await waitFor(() =>
-      expect(api.revokeConnection).toHaveBeenCalledWith("c1", "accepted", "preserve", false),
+      expect(api.revokeConnection).toHaveBeenCalledWith("f1", "c1", "accepted", "preserve", false),
     );
   });
 
@@ -158,7 +158,7 @@ describe("SharingAccessCard", () => {
     expect(inDialog.queryByRole("switch")).toBeNull();
 
     await user.click(inDialog.getByRole("button", { name: "Cancel request" }));
-    await waitFor(() => expect(api.revokeConnection).toHaveBeenCalledWith("c1", "pending"));
+    await waitFor(() => expect(api.revokeConnection).toHaveBeenCalledWith("f1", "c1", "pending"));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Request cancelled"));
     expect(vi.mocked(toast.success).mock.calls.flat().join(" ")).not.toMatch(/kept/);
   });

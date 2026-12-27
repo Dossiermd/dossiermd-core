@@ -90,7 +90,9 @@ async def _history(client, token: str, conn_id: str) -> list[tuple]:
 async def test_owner_cannot_switch_a_grant_back_on_after_disconnect(client):
     owner_tok, owner_fid, owner_self, grantee_tok, _, conn_id = await _setup(client, "reon")
     grant_id = await _grant(client, owner_tok, owner_fid, owner_self, conn_id, delay_hours=24)
-    r = await client.post(f"/connections/{conn_id}/revoke", headers=_auth(owner_tok))
+    r = await client.post(
+        f"/connections/{conn_id}/revoke?family_id={owner_fid}", headers=_auth(owner_tok)
+    )
     assert r.status_code == 200, r.text
 
     resp = await _set_active(client, owner_tok, owner_fid, grant_id, True)
@@ -106,7 +108,9 @@ async def test_owner_cannot_switch_a_grant_back_on_after_disconnect(client):
 async def test_a_dead_connections_grants_are_not_listed_to_the_other_family(client):
     owner_tok, owner_fid, owner_self, grantee_tok, _, conn_id = await _setup(client, "deadlist")
     grant_id = await _grant(client, owner_tok, owner_fid, owner_self, conn_id, delay_hours=24)
-    r = await client.post(f"/connections/{conn_id}/revoke", headers=_auth(owner_tok))
+    r = await client.post(
+        f"/connections/{conn_id}/revoke?family_id={owner_fid}", headers=_auth(owner_tok)
+    )
     assert r.status_code == 200, r.text
     # An active grant left on the dead connection by any other path (a row written before
     # the disconnect backfill, a future writer that forgets the check): the list is the
@@ -133,7 +137,9 @@ async def test_a_dead_connections_grant_terms_are_frozen(client, edit):
     owner_tok, owner_fid, owner_self, grantee_tok, _, conn_id = await _setup(client, "frozen")
     grant_id = await _grant(client, owner_tok, owner_fid, owner_self, conn_id, delay_hours=24)
     await _request(client, grantee_tok, conn_id, owner_self)
-    r = await client.post(f"/connections/{conn_id}/revoke", headers=_auth(owner_tok))
+    r = await client.post(
+        f"/connections/{conn_id}/revoke?family_id={owner_fid}", headers=_auth(owner_tok)
+    )
     assert r.status_code == 200, r.text
     grants_before = await _grants(client, owner_tok, owner_fid)
     history_before = await _history(client, grantee_tok, conn_id)
@@ -153,7 +159,9 @@ async def test_a_dead_connections_grant_can_still_be_switched_off(client):
     """Guard (passes before the fix): the freeze never blocks cutting access."""
     owner_tok, owner_fid, owner_self, _, _, conn_id = await _setup(client, "deadoff")
     grant_id = await _grant(client, owner_tok, owner_fid, owner_self, conn_id, delay_hours=24)
-    r = await client.post(f"/connections/{conn_id}/revoke", headers=_auth(owner_tok))
+    r = await client.post(
+        f"/connections/{conn_id}/revoke?family_id={owner_fid}", headers=_auth(owner_tok)
+    )
     assert r.status_code == 200, r.text
 
     off = await _set_active(client, owner_tok, owner_fid, grant_id, False)
@@ -199,7 +207,9 @@ async def test_disconnect_publishes_members_to_both_families(client, bus, mode):
 
     bus.events.clear()
     bus.log.clear()
-    r = await client.post(f"/connections/{conn_id}/revoke?mode={mode}", headers=_auth(a_tok))
+    r = await client.post(
+        f"/connections/{conn_id}/revoke?family_id={a_unit}&mode={mode}", headers=_auth(a_tok)
+    )
     assert r.status_code == 200, r.text
 
     # The disconnect changed both families' member rows as the clients read them...
@@ -233,7 +243,10 @@ async def test_revoking_a_pending_request_with_keep_copies_nobody(client):
     before = await client.get(f"/families/{s.a_unit}/members", headers=_auth(s.a_token))
     names_before = sorted(m["display_name"] for m in before.json())
 
-    r = await client.post(f"/connections/{conn_id}/revoke?mode=preserve", headers=_auth(s.a_token))
+    r = await client.post(
+        f"/connections/{conn_id}/revoke?family_id={s.a_unit}&mode=preserve",
+        headers=_auth(s.a_token),
+    )
 
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "revoked"
@@ -243,7 +256,9 @@ async def test_revoking_a_pending_request_with_keep_copies_nobody(client):
     overview = await client.get(f"/families/{s.a_unit}/shares/overview", headers=_auth(s.a_token))
     assert overview.status_code == 200, overview.text
     assert conn_id not in {i["id"] for i in overview.json()["items"]}
-    again = await client.post(f"/connections/{conn_id}/revoke", headers=_auth(s.a_token))
+    again = await client.post(
+        f"/connections/{conn_id}/revoke?family_id={s.a_unit}", headers=_auth(s.a_token)
+    )
     assert again.status_code == 409, again.text
     # The audit trail doesn't claim people were kept.
     async with db.SessionLocal() as session:

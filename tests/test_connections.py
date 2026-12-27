@@ -280,7 +280,7 @@ async def test_revoke_by_either_side(client):
 
     # Requester side revokes.
     revoked = await client.post(
-        f"/connections/{conn['id']}/revoke", headers=_auth(a["access_token"])
+        f"/connections/{conn['id']}/revoke?family_id={a_unit}", headers=_auth(a["access_token"])
     )
     assert revoked.status_code == 200
     assert revoked.json()["status"] == "revoked"

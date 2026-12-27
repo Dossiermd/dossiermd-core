@@ -50,7 +50,7 @@ class ConnectionsScreenTest {
         compose.renderScreen { ConnectionsScreen(api.repository(), testSession()) }
         compose.awaitText("Nguyen household")
         compose.onNodeWithText("Accept").assertIsDisplayed()
-        compose.onNodeWithText("Reject").assertIsDisplayed()
+        compose.onNodeWithText("Decline").assertIsDisplayed()
         Assert.assertEquals(0, compose.countOf("Linked"))
         Assert.assertFalse(api.requests.contains("GET connections/c1/links"))
     }
@@ -71,7 +71,9 @@ class ConnectionsScreenTest {
         Assert.assertEquals(0, compose.countOf("Back"))
     }
 
-    @Test fun rejectingAnIncomingRequestNeedsConfirmation() {
+    private fun inDialog(text: String) = compose.onNode(hasText(text) and hasAnyAncestor(isDialog()))
+
+    @Test fun decliningAnIncomingRequestNeedsConfirmation() {
         api.on(
             "connections/c1/reject",
             """{"id":"c1","status":"rejected","direction":"incoming","other_family_id":"fam-2","other_family_name":"Nguyen household"}""",
@@ -79,12 +81,103 @@ class ConnectionsScreenTest {
         val repo = api.repository()
         compose.renderScreen { ConnectionsScreen(repo, testSession()) }
         compose.awaitText("Nguyen household")
-        compose.onNodeWithText("Reject").performClick()
+        compose.onNodeWithText("Decline").performClick()
         // The tap opens a dialog; it must not have written yet.
         Assert.assertFalse(api.requests.contains("POST connections/c1/reject"))
-        compose.onNodeWithText("Reject this request?").assertIsDisplayed()
-        compose.onNodeWithText("Reject request").performClick()
+        compose.onNodeWithText("Decline this connection request?").assertIsDisplayed()
+        inDialog("Decline").performClick()
         compose.waitUntil(5_000) { api.requests.contains("POST connections/c1/reject") }
+        // Declined, never revoked: the other family would read a revoke as a disconnect.
+        Assert.assertFalse(api.requests.any { it.endsWith("/revoke") })
+    }
+
+    private fun openDisconnect() {
+        api.on(path, """[{"id":"c1","status":"accepted","direction":"incoming","other_family_id":"fam-2","other_family_name":"Nguyen household"}]""")
+        val repo = api.repository()
+        compose.renderScreen { ConnectionsScreen(repo, testSession()) }
+        compose.awaitText("Nguyen household")
+        compose.onNodeWithText("Disconnect").performScrollTo().performClick()
+        compose.awaitText("Disconnect from Nguyen household?")
+    }
+
+    private fun revokes() = api.requestUrls.filter { it.contains("/connections/c1/revoke") }
+
+    // Twins: web DisconnectDialog.test.tsx ↔ iOS DisconnectDialogTests.
+    @Test fun keepingTheirPeopleCanStillRevokeWhatYouShared() {
+        api.onMethod("connections/c1/revoke", "POST", """{"id":"c1","status":"revoked"}""")
+        openDisconnect()
+        compose.onNodeWithContentDescription("Also revoke records you shared with Nguyen household").performScrollTo().performClick()
+        compose.onNodeWithText("Keep & disconnect").performClick()
+        compose.waitUntil(5_000) { revokes().isNotEmpty() }
+        Assert.assertTrue(revokes().single(), revokes().single().endsWith(
+            "/revoke?family_id=$FAMILY_ID&expected_status=accepted&mode=preserve&revoke_shares=true"))
+    }
+
+    @Test fun theDialogSaysWhatStaysAndWhatEndsInBothModes() {
+        openDisconnect()
+        fun expectConsequences() {
+            compose.onNodeWithText("Records Nguyen household shared with you aren't affected — they stay until Nguyen household revokes them.").assertExists()
+            compose.onNodeWithText("If you've set up emergency access with Nguyen household, it ends in both directions: grants are switched off, pending requests are cancelled, and emergency report links already released stop working.").assertExists()
+            compose.onNodeWithContentDescription("Also revoke records you shared with Nguyen household").assertExists()
+        }
+        expectConsequences()
+        compose.onNodeWithText("Remove from my tree").performScrollTo().performClick()
+        expectConsequences()
+        Assert.assertTrue(api.requests.all { it.startsWith("GET ") })
+    }
+
+    @Test fun aConnectionThatChangedIsReadAgainAndNeverSentTwice() {
+        api.onMethod("connections/c1/revoke", "POST", """{"detail":{"code":"connection_changed","message":"This connection changed. Review it again."}}""", 409)
+        openDisconnect()
+        val reads = api.requests.count { it == "GET $path" }
+        compose.onNodeWithText("Keep & disconnect").performClick()
+        compose.awaitText("This connection changed. Review it again.")
+        compose.onNodeWithText("Disconnect from Nguyen household?").assertDoesNotExist()
+        compose.waitUntil(5_000) { api.requests.count { it == "GET $path" } > reads }
+        Assert.assertEquals(1, revokes().size)
+    }
+
+    @Test fun aBusyConnectionKeepsTheChoices() {
+        api.onMethod("connections/c1/revoke", "POST", """{"detail":"Connection is busy. Please try again."}""", 409)
+        openDisconnect()
+        compose.onNodeWithText("Remove from my tree").performScrollTo().performClick()
+        inDialog("Disconnect").performClick()
+        compose.waitUntil(5_000) { revokes().size == 1 }
+        compose.settleFakeApi()
+        inDialog("Connection is busy. Please try again.").assertIsDisplayed()
+        inDialog("Disconnect").performClick()
+        compose.waitUntil(5_000) { revokes().size == 2 }
+        Assert.assertTrue(revokes().all { it.contains("mode=remove&revoke_shares=false") })
+    }
+
+    @Test fun aLostDisconnectAnswerClosesTheQuestionAndIsNeverResent() {
+        api.onMethod("connections/c1/revoke", "POST", "<h1>Bad gateway</h1>", 502)
+        openDisconnect()
+        val reads = api.requests.count { it == "GET $path" }
+        compose.onNodeWithText("Keep & disconnect").performClick()
+        compose.awaitText(UNCONFIRMED_WRITE_MESSAGE)
+        compose.onNodeWithText("Disconnect from Nguyen household?").assertDoesNotExist()
+        compose.waitUntil(5_000) { api.requests.count { it == "GET $path" } > reads }
+        Assert.assertEquals(1, revokes().size)
+    }
+
+    @Test fun onlySomeoneWhoCanLinkPeopleReadsTheOtherFamilysPeople() {
+        api.on(path, """[{"id":"c1","status":"accepted","direction":"incoming","other_family_id":"fam-2","other_family_name":"Nguyen household"}]""")
+            .on("connections/c1/links", "[]")
+            .on("connections/c1/candidate-members", "[]")
+            .on("families/$FAMILY_ID/members", "[]")
+        var role by mutableStateOf("viewer")
+        val repo = api.repository()
+        compose.renderScreen { ConnectionsScreen(repo, testSession(role = role)) }
+        for (reader in listOf("viewer", "member", "admin")) {
+            compose.runOnIdle { role = reader }
+            compose.settleFakeApi()
+            compose.awaitText("Nguyen household")
+            compose.onNodeWithText("People and access").performScrollTo().performClick()
+            compose.awaitText("No people linked yet.")
+            compose.settleFakeApi()
+            Assert.assertEquals(reader, reader == "admin", api.requests.contains("GET connections/c1/candidate-members"))
+        }
     }
 
     @Test fun acceptingShowsWhatTheOtherFamilyWillSeeBeforeItWrites() {
@@ -206,9 +299,10 @@ class ConnectionsScreenTest {
         // The old behaviour armed a silent "tap again to confirm" toggle with no dialog and no
         // stateDescription; the new one opens a named, dismissible confirm dialog instead.
         Assert.assertFalse(api.requests.contains("POST connections/c2/revoke"))
-        compose.onNodeWithText("Cancel this request?").assertIsDisplayed()
+        compose.onNodeWithText("Cancel this connection request?").assertIsDisplayed()
         compose.onNodeWithText("Cancel request").performClick()
         compose.waitUntil(5_000) { api.requests.contains("POST connections/c2/revoke") }
+        Assert.assertTrue(api.requestUrls.any { it.contains("/connections/c2/revoke?family_id=$FAMILY_ID&expected_status=pending&") })
     }
 
     @Test fun loadReadsMetadataWithoutMinting() {
