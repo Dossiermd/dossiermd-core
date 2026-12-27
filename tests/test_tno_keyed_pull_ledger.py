@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import datetime
 import uuid
+from unittest.mock import AsyncMock
 
+import pytest
 from sqlalchemy import delete, select
 
 import app.db as _appdb
@@ -17,6 +19,7 @@ from app.models.integration import Integration, IntegrationDedupLedger
 from app.models.measurement import Measurement, MetricType
 from app.security.envelope import ENVELOPE_V2_1, envelope_version
 from app.security.grant_context import with_vault_bundle
+from app.security.kms import KMSBusy, get_kms
 from app.security.principal import Principal
 from app.services import oauth_health
 from app.services.connector_ingest import persist_pulled_samples
@@ -197,3 +200,75 @@ async def test_a_conflicting_sample_is_recorded_so_a_keyless_pull_never_adds_it(
     keyless = await _pull(integ_id, [_weight(154.0, "lb"), _hr(62.0, T1)])
     assert (keyless.created, keyless.unchanged) == (0, 2)
     assert len(await _rows(fid)) == 2
+
+
+async def test_refreshed_tokens_keep_the_ledger_key(client, monkeypatch):
+    """A new token once came with a new ledger key: the sync that refreshed it took its own
+    connection for a replaced one and stored nothing, and a later pull added every reading again."""
+    reg, integ_id = await _oura(client, monkeypatch, "oura-refresh@example.com")
+    fid = reg["family_id"]
+    issued = iter(range(1, 10))
+
+    def tokens() -> dict:
+        n = next(issued)
+        # Expired at once, so every sync refreshes.
+        return {"access_token": f"AT{n}", "refresh_token": f"RT{n}", "expires_at": 0}
+
+    async def refresh(_client, _provider, _refresh_token, _x_user_id=None):
+        return tokens()
+
+    async def fetch(_client, _provider, _token, _since, _until, *, scopes=None):
+        return oauth_health.FetchResult([_hr(62.0, T1), _hr(65.0, T2)], [])
+
+    monkeypatch.setattr(oauth_health, "refresh_tokens", refresh)
+    monkeypatch.setattr(oauth_health, "fetch_readings", fetch)
+    async with _appdb.SessionLocal() as session:
+        integ = await session.get(Integration, integ_id)
+        await oauth_health.store_bundle(session, integ, tokens(), Principal.worker("test"))
+        await session.commit()
+
+    async def sync() -> int:
+        async with _appdb.SessionLocal() as session:
+            integ = await session.get(Integration, integ_id)
+            stored = await oauth_health.sync_oauth_integration(
+                session, integ, Principal.worker("oauth-sync")
+            )
+            await session.commit()
+            assert (integ.status, integ.last_error) == ("active", None)
+            assert integ.last_synced_at is not None
+        return stored
+
+    assert await sync() == 2
+    assert await sync() == 0
+    assert len(await _rows(fid)) == 2 == await _ledger(integ_id)
+
+
+async def test_only_a_credential_that_no_longer_opens_is_replaced_without_its_ledger_key(
+    client, monkeypatch
+):
+    reg, integ_id = await _oura(client, monkeypatch, "oura-kept-key@example.com")
+    worker = Principal.worker("test")
+    async with _appdb.SessionLocal() as session:
+        integ = await session.get(Integration, integ_id)
+        grant = {"access_token": "AT", "x_user_id": 7}
+        await oauth_health.store_bundle(session, integ, grant, worker)
+        stored = integ.credentials_ciphertext
+
+        async def kept(new: dict) -> bool:
+            return bool(await oauth_health.kept_dedup_key(session, integ, new, worker))
+
+        assert await kept({"x_user_id": "7"}) and await kept({})
+        assert not await kept({"x_user_id": 8})  # another vendor account's readings are new
+        damaged = stored[:-1] + bytes([stored[-1] ^ 1])
+        wrong_size = stored[:5] + (59).to_bytes(2, "big") + stored[7:]
+        # The last one is a restored connection's: sealed to the family, not to the server.
+        for blob in (damaged, stored[:9], wrong_size, b"restored"):
+            integ.credentials_ciphertext = blob
+            assert not await kept({})
+
+        integ.credentials_ciphertext = stored
+        for no_answer in (KMSBusy(1), ValueError("unreadable answer")):
+            unwrap = AsyncMock(side_effect=no_answer)
+            monkeypatch.setattr(type(get_kms()), "unwrap_async", unwrap)
+            with pytest.raises(type(no_answer)):
+                await kept({})
