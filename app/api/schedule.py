@@ -1396,8 +1396,10 @@ async def list_notifications(
                     if cipher.has_private_key:
                         raise
                     continue
-                if event.event_type == EventType.assessment and questionnaire_dormant(
-                    event.questionnaire_key  # readable now, on a family that seals it
+                # Readable now, on a family that seals it; a name nothing can restore is unknown.
+                if event.event_type == EventType.assessment and (
+                    is_blinded(event.questionnaire_key)
+                    or questionnaire_dormant(event.questionnaire_key)
                 ):
                     continue
                 out.append(

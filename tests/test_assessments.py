@@ -1060,7 +1060,7 @@ async def test_existing_unavailable_reminder_can_be_edited_and_deleted(client, m
 
 @pytest.mark.parametrize(
     "questionnaire_key, surfaces",
-    [(UNAVAILABLE, False), ("retired_questionnaire", False), (None, True)],
+    [(UNAVAILABLE, False), ("retired_questionnaire", False), ("h1:unknown", False), (None, True)],
 )
 async def test_assessment_reminder_surfacing_respects_questionnaire_availability(
     client, monkeypatch, questionnaire_key, surfaces
@@ -1108,7 +1108,7 @@ async def test_assessment_reminder_surfacing_respects_questionnaire_availability
         assert datetime.datetime.fromisoformat(next_due.json()["next_due_at"]) == (
             now + datetime.timedelta(hours=1)
         )
-    else:
+    elif questionnaire_key != "h1:unknown":  # next-due reads no names, so it can't tell
         assert next_due.json()["next_due_at"] is None
     async with db.SessionLocal() as session:
         assert await session.get(CalendarEvent, event_id) is not None
