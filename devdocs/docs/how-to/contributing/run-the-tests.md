@@ -251,7 +251,7 @@ xcodebuild test -project DossierMD.xcodeproj -scheme DossierMD \
 Use any installed simulator name. You can also press ⌘U in Xcode.
 
 CI runs the same build and the whole `DossierMDTests` suite on a macOS runner for every pull
-request that touches the iOS app. The build blocks a merge; the tests do not yet (see
+request that touches the iOS app. Both block a merge (see
 [CI gates](../../reference/ci-gates.md#ios)).
 
 ## Browser end-to-end checks
