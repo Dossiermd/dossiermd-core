@@ -1302,6 +1302,7 @@ async def test_sync_persist_failure_rolls_back_writes_and_keeps_rotated_tokens(c
     async with _appdb.SessionLocal() as session:
         integration = await session.get(Integration, integration_id)
         bundle = await oh._load_bundle(session, integration, Principal.worker("test"))
+        assert bundle.pop(oh.DEDUP_KEY)
         assert bundle == {"access_token": "AT2", "refresh_token": "RT2"}
     assert oh._retry_sleep_left.get() is None
 
