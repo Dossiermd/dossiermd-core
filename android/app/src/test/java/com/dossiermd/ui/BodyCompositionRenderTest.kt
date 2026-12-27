@@ -65,7 +65,7 @@ class BodyCompositionRenderTest {
     @Test fun aKnownChildGetsTheGrowthNoteInsteadOfAnAdultCategory() {
         var opened = 0
         val rows = listOf(reading("weight", 30.0), reading("height", 120.0))
-        compose.renderScreen { BodyCompositionCard(rows, "female", ageYears = 4, onOpenGrowth = { opened++ }) }
+        compose.renderScreen { BodyCompositionCard(rows, "female", minor = true, onOpenGrowth = { opened++ }) }
         compose.onNodeWithText("Healthy weight").assertDoesNotExist()
         compose.onNodeWithText(BMI_CHILD_NOTE).assertHasClickAction().performClick()
         org.junit.Assert.assertEquals(1, opened)
@@ -75,7 +75,7 @@ class BodyCompositionRenderTest {
     private val shape = listOf(reading("height", 120.0), reading("waist", 60.0), reading("hip", 60.0))
 
     @Test fun aKnownChildsShapeFiguresHaveNoAdultCategoryAndOneNote() {
-        compose.renderScreen { BodyCompositionCard(shape, "female", ageYears = 4) }
+        compose.renderScreen { BodyCompositionCard(shape, "female", minor = true) }
         listOf("Waist-to-height", "Waist-to-hip", "Body roundness", "0.50").forEach { compose.onNodeWithText(it).assertExists() }
         listOf("Healthy", "Increased risk", "Abdominal obesity", "High risk", "Very lean", "Elevated").forEach {
             compose.onNodeWithText(it).assertDoesNotExist()
@@ -93,7 +93,7 @@ class BodyCompositionRenderTest {
 
     @Test fun anAdultKeepsTheAdultCategory() {
         val rows = listOf(reading("weight", 30.0), reading("height", 120.0))
-        compose.renderScreen { BodyCompositionCard(rows, "female", ageYears = 18) }
+        compose.renderScreen { BodyCompositionCard(rows, "female", minor = false) }
         compose.onNodeWithText("Healthy weight").assertExists()
         compose.onNodeWithText(BMI_CHILD_NOTE).assertDoesNotExist()
     }

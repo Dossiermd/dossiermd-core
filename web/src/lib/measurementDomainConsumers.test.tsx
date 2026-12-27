@@ -131,6 +131,15 @@ it("body composition gives a known child's shape figures no adult category", () 
   expect(screen.queryByText(category)).toBeNull();
   expect(screen.getAllByText(note)).toHaveLength(1);
   expect(screen.queryByRole("link")).toBeNull();
+  // A stale adult birth date, or a death with no date, leaves them a child.
+  for (const child of [
+    { ...member, birth_date: "1990-01-01", birth_year: 2020 },
+    { ...member, birth_date: null, birth_year: 2020, is_deceased: true, deceased_on: null },
+  ]) {
+    view.rerender(<BodyComposition measurements={rows} member={child} />);
+    expect(screen.queryByText(category)).toBeNull();
+    expect(screen.getAllByText(note)).toHaveLength(1);
+  }
   view.unmount();
   mount(<BodyComposition measurements={rows} member={{ ...member, birth_date: "1986-01-01", birth_year: 1986 }} />);
   expect(screen.getAllByText(category)).toHaveLength(3);

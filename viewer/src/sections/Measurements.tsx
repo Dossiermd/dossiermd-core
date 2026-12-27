@@ -673,7 +673,7 @@ function ArchiveSummary({ id, win, measurementWindow, memberId, unit, cumulative
   }
   return <Card className="p-4">
     <MetricAnalyticsPanel summaryState={state} displayUnit={id.metric === "other" ? null : unit} metric={id.metric}
-      unit={unit} cumulative={cumulative} sparseHint={false} ageYears={ageYears}
+      unit={unit} cumulative={cumulative} sparseHint={false} ageYears={ageYears} adultBmiBands={!minor}
       growthHref={growthHref} />
   </Card>;
 }

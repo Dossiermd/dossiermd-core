@@ -786,7 +786,7 @@ struct MeasurementsScreen: View {
                 // BMI + its body-shape alternatives, derived from latest readings — shown for the
                 // body metrics (mirrors the web Measurements page BodyComposition block).
                 if ["weight", "height", "bmi", "waist", "hip"].contains(activeMetric) {
-                    BodyCompositionCard(readings: readings, sex: memberSex, ageYears: memberAge, onOpenGrowth: growthOpener)
+                    BodyCompositionCard(readings: readings, sex: memberSex, minor: mayBeMinor(activeMemberDto), onOpenGrowth: growthOpener)
                 }
 
                 // Per-metric analytics below the chart: glucose gets its richer card, every other

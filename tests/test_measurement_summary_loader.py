@@ -566,7 +566,7 @@ async def test_a_child_is_offered_no_adult_reference_range(rclient):
     async def suggestions():
         response = await rclient.get(
             f"/families/{fid}/measurements/summary",
-            params={"metric_type": "blood_glucose"},
+            params={"metric_type": "blood_glucose", **BOUNDS},
             headers=_auth(token),
         )
         assert response.status_code == 200, response.text

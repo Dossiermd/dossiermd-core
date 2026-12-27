@@ -586,14 +586,14 @@ export function isKnownMinor(
  *  (`BMI_CHILD_NOTE`). A child's BMI is read against growth centiles, never adult bands. */
 export const BMI_CHILD_NOTE = "Adult BMI bands don't apply under 18 — see Growth for centiles";
 
-/** BMI category on the adult cut-points 18.5/25/30. Null for a KNOWN child (age < 18): a healthy
+/** BMI category on the adult cut-points 18.5/25/30. Null for a KNOWN child (`isKnownMinor`): a healthy
  *  4-year-old's BMI of 16 is not "Underweight". An unknown age keeps the adult category.
  *  TWIN: Android `ui/Analytics.kt` ↔ iOS `UI/Analytics.swift` `bmiCategory`. */
 export function bmiCategory(
   bmi: number,
-  ageYears?: number | null,
+  minor = false,
 ): { label: string; tone: string } | null {
-  if (ageYears != null && ageYears < ADULT_BMI_MIN_AGE) return null;
+  if (minor) return null;
   if (bmi < 18.5) return { label: "Underweight", tone: "text-ochre" };
   if (bmi < 25) return { label: "Healthy weight", tone: "text-success" };
   if (bmi < 30) return { label: "Overweight", tone: "text-ochre" };
@@ -612,9 +612,9 @@ export const SHAPE_CHILD_NOTE = "Adult waist and body-shape categories don't app
  *  height" guidance (Ashwell). Sex-independent. */
 export function whtrCategory(
   whtr: number,
-  ageYears?: number | null,
+  minor = false,
 ): { label: string; tone: string } | null {
-  if (ageYears != null && ageYears < ADULT_BMI_MIN_AGE) return null;
+  if (minor) return null;
   if (whtr < 0.4) return { label: "Lean", tone: "text-ochre" };
   if (whtr < 0.5) return { label: "Healthy", tone: "text-success" };
   if (whtr < 0.6) return { label: "Increased risk", tone: "text-ochre" };
@@ -625,9 +625,9 @@ export function whtrCategory(
 export function whrCategory(
   whr: number,
   sex: string | null | undefined,
-  ageYears?: number | null,
+  minor = false,
 ): { label: string; tone: string } | null {
-  if (ageYears != null && ageYears < ADULT_BMI_MIN_AGE) return null;
+  if (minor) return null;
   const cutoff = sex === "female" ? 0.85 : 0.9;
   if (whr < cutoff) return { label: "Healthy", tone: "text-success" };
   if (whr < cutoff + 0.1) return { label: "Abdominal obesity", tone: "text-ochre" };
@@ -637,9 +637,9 @@ export function whrCategory(
 /** Body Roundness Index band — coarse visceral-adiposity quintiles (Thomas et al.). */
 export function briCategory(
   bri: number,
-  ageYears?: number | null,
+  minor = false,
 ): { label: string; tone: string } | null {
-  if (ageYears != null && ageYears < ADULT_BMI_MIN_AGE) return null;
+  if (minor) return null;
   if (bri < 3.41) return { label: "Very lean", tone: "text-ochre" };
   if (bri < 5.46) return { label: "Healthy", tone: "text-success" };
   if (bri < 6.91) return { label: "Elevated", tone: "text-ochre" };

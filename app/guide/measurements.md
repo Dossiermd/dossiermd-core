@@ -244,9 +244,9 @@ twin `isKnownMinor` in `web/src/lib/analytics.ts` (web and viewer) and both phon
 follow it, and the phones pass `minor` to `metricInsightTiles`;
 heart_rate → resting/peak/% in 60–100; weight → net change + lowest; bmi → category (adult cut-points, so only for an adult or an unknown age —
 a known child under 18 — aged at death for the deceased — gets `BMI_CHILD_NOTE` pointing to Growth instead, here and on the body-composition
-tile; `bmiCategory(bmi, ageYears)` twin in `web/src/lib/analytics.ts` ↔ Android `ui/Analytics.kt` ↔ iOS
-`UI/Analytics.swift`. The tile card's `whtrCategory`/`whrCategory`/`briCategory` take the same age and
-return none for a known child, with one `SHAPE_CHILD_NOTE` under the figures); temperature →
+tile; `bmiCategory(bmi, minor)` twin in `web/src/lib/analytics.ts` ↔ Android `ui/Analytics.kt` ↔ iOS
+`UI/Analytics.swift`. The tile card's `whtrCategory`/`whrCategory`/`briCategory` take the same `minor`
+(`isKnownMinor`, phones `mayBeMinor`) and return none for a known child, with one `SHAPE_CHILD_NOTE` under the figures); temperature →
 feverish-reading count; oxygen_saturation → lowest + #below-95; respiratory_rate → % in 12–20); **custom**
 metrics (and presets without a block) get generic stats + reference-range adherence. **Panel layout is
 progressive-disclosure (all three clients, kept in lockstep; tiered by how many readings the window holds —

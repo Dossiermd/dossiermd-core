@@ -811,7 +811,7 @@ struct PersonHealthSections: View {
                     familyId: fid
                 )
             }
-            BodyCompositionCard(readings: list, sex: sex, ageYears: memberAgeYears(birthDate, birthYear, isDeceased, deceasedOn), onOpenGrowth: onOpenGrowth)
+            BodyCompositionCard(readings: list, sex: sex, minor: minor, onOpenGrowth: onOpenGrowth)
         }
     }
 
@@ -1515,7 +1515,8 @@ private struct MeasurementsBody: View {
     @State private var policy: ScopedSummaryState? = nil
 
     private var policyScope: SummaryScope? { visibleSpanScope(originals, displayZone()) }
-    private var policyKey: String { summaryScopeKey(familyId, policyScope) }
+    /// With `minor`: a corrected birth date changes what the server suggests.
+    private var policyKey: String { "\(summaryScopeKey(familyId, policyScope))|\(minor)" }
     private var deliveredPolicy: SummaryState {
         guard let policy, policy.key == policyKey else { return .unavailable(SUMMARY_UNAVAILABLE) }
         return policy.state

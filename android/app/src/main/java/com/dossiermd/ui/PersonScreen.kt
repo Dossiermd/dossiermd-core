@@ -1318,7 +1318,7 @@ private fun PersonHealthSections(
                 days = measurementDays,
             )
         }
-        BodyCompositionCard(it, sex, memberAgeYears(birthDate, birthYear, isDeceased, deceasedOn), onOpenGrowth)
+        BodyCompositionCard(it, sex, minor, onOpenGrowth)
     }
 
     ExpandSection("Measurements", defaultOpen = true) {

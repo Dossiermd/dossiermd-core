@@ -604,7 +604,7 @@ struct MetricAnalyticsPanel: View {
                 if !bucketed {
                     MetricInsights(
                         metric: metric, series: series, stats: stats, unit: unit, low: low, high: high,
-                        sparse: sparse, ageYears: ageYears, minor: minor, onOpenGrowth: onOpenGrowth
+                        sparse: sparse, minor: minor, onOpenGrowth: onOpenGrowth
                     )
                 }
 
@@ -1026,17 +1026,16 @@ private struct MetricInsights: View {
     let low: Double?
     let high: Double?
     let sparse: Bool
-    let ageYears: Int?
     let minor: Bool
     let onOpenGrowth: (() -> Void)?
 
     var body: some View {
-        let tiles = metricInsightTiles(metric, series, stats, unit, low, high, sparse, ageYears, minor)
+        let tiles = metricInsightTiles(metric, series, stats, unit, low, high, sparse, minor)
         if !tiles.isEmpty {
             StatTiles(tiles: tiles)
         }
         // A known child's BMI: the Growth note stands where the adult category would be.
-        if metric == "bmi", let latest = stats.latest, bmiCategory(latest, ageYears) == nil {
+        if metric == "bmi", let latest = stats.latest, bmiCategory(latest, minor) == nil {
             BmiChildNote(onOpenGrowth: onOpenGrowth)
         }
     }
@@ -1057,9 +1056,7 @@ func metricInsightTiles(
     _ low: Double?,
     _ high: Double?,
     _ sparse: Bool,
-    // Adult BMI bands only: a known child (< ADULT_BMI_MIN_AGE) gets no "Category" tile.
-    _ ageYears: Int? = nil,
-    // The blood pressure stages are adults' too: a minor gets no "Category" or "Below 130/80".
+    // The BMI bands and blood pressure stages are adults': a minor gets no "Category" or "Below 130/80".
     _ minor: Bool = false
 ) -> [(String, String)] {
     let u = unit.map { " \($0)" } ?? ""
@@ -1096,7 +1093,7 @@ func metricInsightTiles(
         ]
     case "bmi":
         guard let latest = stats.latest else { return [] }
-        guard let cat = bmiCategory(latest, ageYears) else { return [("Latest BMI", n(latest))] }
+        guard let cat = bmiCategory(latest, minor) else { return [("Latest BMI", n(latest))] }
         return [("Latest BMI", n(latest)), ("Category", cat)]
     case "temperature":
         return [("Highest", "\(n(stats.max))\(u)")]
@@ -1198,8 +1195,8 @@ let BMI_CHILD_NOTE = "Adult BMI bands don't apply under 18 — see Growth for ce
 /// 4-year-old's BMI of 16 is not "Underweight". An unknown age keeps the adult category. The
 /// labels are byte-identical on all three clients — the healthy band is "Healthy weight".
 /// TWIN: web `bmiCategory` ↔ Android `bmiCategory`.
-func bmiCategory(_ bmi: Double, _ ageYears: Int? = nil) -> String? {
-    if let ageYears, ageYears < ADULT_BMI_MIN_AGE { return nil }
+func bmiCategory(_ bmi: Double, _ minor: Bool = false) -> String? {
+    if minor { return nil }
     if bmi < 18.5 { return "Underweight" }
     if bmi < 25 { return "Healthy weight" }
     if bmi < 30 { return "Overweight" }
@@ -1234,24 +1231,24 @@ let SHAPE_CHILD_NOTE = "Adult waist and body-shape categories don't apply under 
 // child, like `bmiCategory`. Twin: web `web/src/lib/analytics.ts` ↔ Android `ui/Analytics.kt`
 // whtrCategory/whrCategory/briCategory — keep thresholds in sync.
 
-func whtrCategory(_ whtr: Double, _ ageYears: Int? = nil) -> String? {
-    if let ageYears, ageYears < ADULT_BMI_MIN_AGE { return nil }
+func whtrCategory(_ whtr: Double, _ minor: Bool = false) -> String? {
+    if minor { return nil }
     if whtr < 0.4 { return "Lean" }
     if whtr < 0.5 { return "Healthy" }
     if whtr < 0.6 { return "Increased risk" }
     return "High risk"
 }
 
-func whrCategory(_ whr: Double, _ sex: String?, _ ageYears: Int? = nil) -> String? {
-    if let ageYears, ageYears < ADULT_BMI_MIN_AGE { return nil }
+func whrCategory(_ whr: Double, _ sex: String?, _ minor: Bool = false) -> String? {
+    if minor { return nil }
     let cutoff = sex == "female" ? 0.85 : 0.9
     if whr < cutoff { return "Healthy" }
     if whr < cutoff + 0.1 { return "Abdominal obesity" }
     return "High risk"
 }
 
-func briCategory(_ bri: Double, _ ageYears: Int? = nil) -> String? {
-    if let ageYears, ageYears < ADULT_BMI_MIN_AGE { return nil }
+func briCategory(_ bri: Double, _ minor: Bool = false) -> String? {
+    if minor { return nil }
     if bri < 3.41 { return "Very lean" }
     if bri < 5.46 { return "Healthy" }
     if bri < 6.91 { return "Elevated" }
@@ -1274,8 +1271,8 @@ private func categoryColor(_ cat: String) -> Color {
 struct BodyCompositionCard: View {
     let readings: [MeasurementOut]
     let sex: String?
-    /// Same age source as the analytics panel (`memberAgeYears`): adult bands only.
-    var ageYears: Int? = nil
+    /// `mayBeMinor`: every category here is an adult's.
+    var minor = false
     var onOpenGrowth: (() -> Void)? = nil
 
     private struct Tile {
@@ -1309,10 +1306,10 @@ struct BodyCompositionCard: View {
 
         let tiles: [Tile] = {
             var t: [Tile] = []
-            if let bmi { t.append(Tile(label: "BMI", value: bmi, cat: bmiCategory(bmi, ageYears))) }
-            if let whtr { t.append(Tile(label: "Waist-to-height", value: whtr, cat: whtrCategory(whtr, ageYears))) }
-            if let whr { t.append(Tile(label: "Waist-to-hip", value: whr, cat: whrCategory(whr, sex, ageYears))) }
-            if let bri { t.append(Tile(label: "Body roundness", value: bri, cat: briCategory(bri, ageYears))) }
+            if let bmi { t.append(Tile(label: "BMI", value: bmi, cat: bmiCategory(bmi, minor))) }
+            if let whtr { t.append(Tile(label: "Waist-to-height", value: whtr, cat: whtrCategory(whtr, minor))) }
+            if let whr { t.append(Tile(label: "Waist-to-hip", value: whr, cat: whrCategory(whr, sex, minor))) }
+            if let bri { t.append(Tile(label: "Body roundness", value: bri, cat: briCategory(bri, minor))) }
             return t
         }()
 

@@ -1286,14 +1286,10 @@ class TwinLogicTest {
     fun bmi_category_is_adult_only() {
         assertEquals(18, ADULT_BMI_MIN_AGE)
         assertEquals("Adult BMI bands don't apply under 18 — see Growth for centiles", BMI_CHILD_NOTE)
-        assertNull(bmiCategory(16.0, 4))
-        assertEquals("Underweight", bmiCategory(16.0, 40))
+        assertNull(bmiCategory(16.0, true))
         assertEquals("Underweight", bmiCategory(16.0))
-        assertEquals("Underweight", bmiCategory(16.0, null))
-        assertNull(bmiCategory(16.0, 17))
-        assertEquals("Underweight", bmiCategory(16.0, 18))
-        assertNull(bmiCategory(31.0, 0))
-        assertEquals("Obese", bmiCategory(31.0, 18))
+        assertNull(bmiCategory(31.0, true))
+        assertEquals("Obese", bmiCategory(31.0, false))
         // The analytics panel's tiles: a known child keeps "Latest BMI" but gets no "Category".
         val bmi = listOf(15.8, 16.0).mapIndexed { i, x ->
             MeasurementOut(
@@ -1303,11 +1299,10 @@ class TwinLogicTest {
                 value = x,
             )
         }
-        fun tiles(age: Int?) =
-            metricInsightTiles("bmi", bmi, analyzeSeries(bmi, false)!!, null, null, null, false, age).toMap()
-        assertEquals(mapOf("Latest BMI" to "16"), tiles(4))
-        assertEquals("Underweight", tiles(40)["Category"])
-        assertEquals("Underweight", tiles(null)["Category"])
+        fun tiles(minor: Boolean) =
+            metricInsightTiles("bmi", bmi, analyzeSeries(bmi, false)!!, null, null, null, false, minor).toMap()
+        assertEquals(mapOf("Latest BMI" to "16"), tiles(true))
+        assertEquals("Underweight", tiles(false)["Category"])
     }
 
     // The body-shape cut-points are adults' too. Same vectors as web analytics.test.ts /
@@ -1315,16 +1310,12 @@ class TwinLogicTest {
     @Test
     fun body_shape_categories_are_adult_only() {
         assertEquals("Adult waist and body-shape categories don't apply under 18.", SHAPE_CHILD_NOTE)
-        for (age in listOf(0, 4, 17)) {
-            assertNull(whtrCategory(0.55, age))
-            assertNull(whrCategory(0.95, "female", age))
-            assertNull(briCategory(3.0, age))
-        }
-        for (age in listOf(18, 40, null)) {
-            assertEquals("Increased risk", whtrCategory(0.55, age))
-            assertEquals("High risk", whrCategory(0.95, "female", age))
-            assertEquals("Very lean", briCategory(3.0, age))
-        }
+        assertNull(whtrCategory(0.55, true))
+        assertNull(whrCategory(0.95, "female", true))
+        assertNull(briCategory(3.0, true))
+        assertEquals("Increased risk", whtrCategory(0.55))
+        assertEquals("High risk", whrCategory(0.95, "female"))
+        assertEquals("Very lean", briCategory(3.0))
     }
 
     // A deceased child is measured at death, like web `ageInYears` (lib/age.ts), so the BMI gate
@@ -1334,7 +1325,7 @@ class TwinLogicTest {
     fun member_age_stops_at_death_for_the_bmi_gate() {
         val child = com.dossiermd.ui.memberAgeYears("1995-06-01", null, true, "2000-05-01")
         assertEquals(4, child)
-        assertNull(bmiCategory(16.0, child))
+        assertTrue(com.dossiermd.ui.isKnownMinor("1995-06-01", null, true, "2000-05-01"))
         assertEquals(82, com.dossiermd.ui.memberAgeYears(null, 1938, true, "2020-05-01"))
         assertEquals(81, com.dossiermd.ui.memberAgeYears("1938-06-10", null, true, "2020-05-01"))
         assertNull(com.dossiermd.ui.memberAgeYears(null, 1938, true, null))
@@ -5505,7 +5496,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         // The stages are adults' cut-points: a known child gets the average alone.
         assertEquals(
             listOf("Average BP" to "120/79"),
-            metricInsightTiles("blood_pressure", five, analyzeSeries(five, false)!!, "mmHg", 90.0, 120.0, false, 6, true),
+            metricInsightTiles("blood_pressure", five, analyzeSeries(five, false)!!, "mmHg", 90.0, 120.0, false, true),
         )
         assertEquals(
             listOf("Average BP" to "120/79", "Below 130/80" to "100%"),

@@ -659,14 +659,10 @@ describe("bmiCategory", () => {
   it("gives no adult category to a known child, and keeps it for an adult or unknown age", () => {
     expect(ADULT_BMI_MIN_AGE).toBe(18);
     expect(BMI_CHILD_NOTE).toBe("Adult BMI bands don't apply under 18 — see Growth for centiles");
-    expect(bmiCategory(16, 4)).toBeNull();
-    expect(bmiCategory(16, 40)?.label).toBe("Underweight");
+    expect(bmiCategory(16, true)).toBeNull();
     expect(bmiCategory(16)?.label).toBe("Underweight");
-    expect(bmiCategory(16, null)?.label).toBe("Underweight");
-    expect(bmiCategory(16, 17)).toBeNull();
-    expect(bmiCategory(16, 18)?.label).toBe("Underweight");
-    expect(bmiCategory(31, 0)).toBeNull();
-    expect(bmiCategory(31, 18)?.label).toBe("Obese");
+    expect(bmiCategory(31, true)).toBeNull();
+    expect(bmiCategory(31, false)?.label).toBe("Obese");
   });
 
   // A deceased child is measured at death (`ageInYears`), so the note stays — never today's
@@ -675,7 +671,7 @@ describe("bmiCategory", () => {
     const today = "2026-12-01";
     const child = ageInYears({ birth_date: "1995-06-01", is_deceased: true, deceased_on: "2000-05-01" }, today)?.years;
     expect(child).toBe(4);
-    expect(bmiCategory(16, child)).toBeNull();
+    expect(isKnownMinor({ birth_date: "1995-06-01", is_deceased: true, deceased_on: "2000-05-01" }, today)).toBe(true);
     expect(ageInYears({ birth_year: 1938, is_deceased: true, deceased_on: "2020-05-01" }, today)?.years).toBe(82);
     expect(ageInYears({ birth_date: "1938-06-10", is_deceased: true, deceased_on: "2020-05-01" }, today)?.years).toBe(81);
     expect(ageInYears({ birth_year: 1938, is_deceased: true, deceased_on: null }, today)).toBeNull();
@@ -727,15 +723,13 @@ describe("isKnownMinor", () => {
 
 // Same vectors as Android/iOS TwinLogicTest "body shape categories are adult only".
 describe("body-shape categories", () => {
-  it.each([0, 4, 17])("gives a known child of %i none", (age) => {
-    expect(whtrCategory(0.55, age)).toBeNull();
-    expect(whrCategory(0.95, "female", age)).toBeNull();
-    expect(briCategory(3, age)).toBeNull();
-  });
-  it.each([18, 40, null])("keeps the adult category at age %s", (age) => {
-    expect(whtrCategory(0.55, age)?.label).toBe("Increased risk");
-    expect(whrCategory(0.95, "female", age)?.label).toBe("High risk");
-    expect(briCategory(3, age)?.label).toBe("Very lean");
+  it("gives a known child none, and keeps the adult category for everyone else", () => {
+    expect(whtrCategory(0.55, true)).toBeNull();
+    expect(whrCategory(0.95, "female", true)).toBeNull();
+    expect(briCategory(3, true)).toBeNull();
+    expect(whtrCategory(0.55)?.label).toBe("Increased risk");
+    expect(whrCategory(0.95, "female")?.label).toBe("High risk");
+    expect(briCategory(3)?.label).toBe("Very lean");
   });
 });
 
