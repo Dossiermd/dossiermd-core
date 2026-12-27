@@ -131,7 +131,7 @@ from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.security.rls import grant_session_rls_family
 from app.services.erasure.guard import assert_not_erased
-from app.services.measurement import mark_rollups_stale
+from app.services.measurement import listed_once, mark_rollups_stale
 from app.services.zip_build import AsyncZipWriter, ZipBuildSlot, build_entrance
 
 ARCHIVE_FORMAT_V2 = "dossiermd.backup.v2"
@@ -479,7 +479,10 @@ def _table_select(model: type[Any], family_id: uuid.UUID):  # type: ignore[no-un
             .join(WorkoutSession, WorkoutExercise.session_id == WorkoutSession.id)
             .where(WorkoutSession.family_id == family_id)
         )
-    return select(model).where(model.family_id == family_id)
+    stmt = select(model).where(model.family_id == family_id)
+    # A restore turns the copies of other units' readings into this unit's own, so one that this
+    # unit doesn't list would come back as a duplicate.
+    return stmt.where(listed_once()) if model is Measurement else stmt
 
 
 async def _family_and_key(session: AsyncSession, family_id: uuid.UUID) -> tuple[Family, FamilyKey]:

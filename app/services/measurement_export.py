@@ -34,6 +34,7 @@ from app.security.principal import Principal
 from app.security.tno_metadata import is_blinded
 from app.services.cost_admission import thread_work_to_completion
 from app.services.measurement import (
+    MeasurementDataUnreadable,
     _custom_metric_tokens,
     _dedup_key,
     _rollup_day,
@@ -177,13 +178,15 @@ async def _packed_copies(
     )
 
     def _packed() -> set[tuple[Any, ...]]:
-        keys = set(copies.values())
-        return {
-            key
-            for chunk in chunks
-            for cr, _ in explode_chunk(cipher, chunk)
-            if (key := writer_key(cr, chunk.custom_metric)) in keys
-        }
+        found = set()
+        for chunk in chunks:
+            try:
+                found.update(
+                    writer_key(cr, chunk.custom_metric) for cr, _ in explode_chunk(cipher, chunk)
+                )
+            except MeasurementDataUnreadable:
+                continue  # ``_write_chunks`` refuses it when the export covers that day
+        return found
 
     packed = await thread_work_to_completion(_packed)
     return {row_id for row_id, key in copies.items() if key in packed}

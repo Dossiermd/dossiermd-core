@@ -13,10 +13,12 @@ import uuid
 import zipfile
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from app import db
+from app.backup.archive import _table_select
 from app.models.measurement import Measurement, MeasurementChunk
+from app.services.erasure.sweep import delete_rows
 from app.services.measurement_compaction import compact_family
 from tests.quota_cases import legacy_create_unit
 from tests.recent_auth_cases import proof_headers
@@ -97,15 +99,51 @@ async def test_each_unit_lists_its_own_value_once(client):
     await _send(client, token, b, reading(b_self, value=64, overwrite=True))
     assert await _listed(client, token, a, a_self) == [60]
     assert await _listed(client, token, b, b_self) == [64]
-    # The third unit has only copies: the newest is listed.
-    assert await _listed(client, token, c, c_self) == [64]
+    # The third unit has only copies: one unit's is listed, always the same unit's.
+    from_first = a < b
+    assert await _listed(client, token, c, c_self) == [60 if from_first else 64]
     assert await _stored(c) == 2
 
     # Sending it again from the first unit changes nothing in the second.
     await _send(client, token, a, reading(a_self, value=61, overwrite=True))
     assert await _listed(client, token, a, a_self) == [61]
     assert await _listed(client, token, b, b_self) == [64]
-    assert await _listed(client, token, c, c_self) == [61]
+    assert await _listed(client, token, c, c_self) == [61 if from_first else 64]
+
+
+async def test_two_readings_of_one_unit_are_listed_together_or_not_at_all(client):
+    token, [(a, a_self), (b, b_self), (c, c_self)] = await _three_units(client, "pair@example.com")
+    await _send(client, token, a, reading(a_self, value=60))
+    await _send(client, token, b, reading(b_self, value=64))
+    await _send(client, token, a, reading(a_self, value=61))
+    assert await _listed(client, token, a, a_self) == [60, 61]
+    assert await _listed(client, token, b, b_self) == [64]
+    assert await _listed(client, token, c, c_self) == ([60, 61] if a < b else [64])
+
+
+async def test_a_backup_leaves_out_what_the_unit_does_not_list(client):
+    token, a, a_self, b = await _two_units(client, "backup-once@example.com")
+    b_self = await _self_in(client, token, b)
+    await _send(client, token, b, reading(b_self, value=64))
+    await _send(client, token, a, reading(a_self, value=60), reading(a_self, days_ago=2))
+    async with db.SessionLocal() as session:
+        rows = (await session.scalars(_table_select(Measurement, uuid.UUID(b)))).all()
+    assert sorted(m.origin_id is None for m in rows) == [False, True]
+
+
+async def test_erasing_a_unit_keeps_only_the_copies_listed_elsewhere(client):
+    token, a, a_self, b = await _two_units(client, "erased-once@example.com")
+    b_self = await _self_in(client, token, b)
+    await _send(client, token, b, reading(b_self, value=64))
+    await _send(client, token, a, reading(a_self, value=60), reading(a_self, value=70, days_ago=2))
+    async with db.SessionLocal() as session:
+        await delete_rows(
+            session,
+            delete(Measurement.__table__).where(Measurement.__table__.c.family_id == uuid.UUID(a)),
+        )
+        await session.commit()
+    assert await _listed(client, token, b, b_self) == [64, 70]
+    assert await _stored(b) == 2
 
 
 @pytest.mark.parametrize("deleting", [0, 1])

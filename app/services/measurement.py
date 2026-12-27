@@ -2018,9 +2018,11 @@ def listed_once() -> ColumnElement[bool]:
     """Leaves out a copy from another unit when this unit already lists the same phone or device
     reading. Every query that lists or counts ``Measurement`` rows for a person applies it.
 
-    The unit's own reading wins. Of copies from different units the newest wins, and two
+    The unit's own reading wins. Of copies from different units one unit's are listed, always
+    the same unit's, so that a later upload elsewhere never changes what is listed here. Two
     readings of one unit are both kept. The copy stays stored, so nothing is lost: it is
-    listed again when the reading that hid it goes."""
+    listed again when the reading that hid it goes. A packed reading can't be seen here:
+    readers compare ``writer_key``, and counts from plain columns include both."""
     other = aliased(Measurement)
     other_original = aliased(Measurement)
     original = aliased(Measurement)
@@ -2043,15 +2045,11 @@ def listed_once() -> ColumnElement[bool]:
             other.custom_metric.is_distinct_from("h1:v3blind"),
             or_(
                 other.origin_id.is_(None),
-                and_(
-                    tuple_(other.created_at, other.id)
-                    > tuple_(Measurement.created_at, Measurement.id),
-                    other_original.family_id
-                    != select(original.family_id)
-                    .where(original.id == Measurement.origin_id)
-                    .correlate(Measurement)
-                    .scalar_subquery(),
-                ),
+                other_original.family_id
+                < select(original.family_id)
+                .where(original.id == Measurement.origin_id)
+                .correlate(Measurement)
+                .scalar_subquery(),
             ),
         )
         .correlate(Measurement)
