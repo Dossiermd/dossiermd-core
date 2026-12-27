@@ -21,6 +21,7 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { PollReadError } from "@/components/PollReadError";
+import { PrivateOmittedLine } from "@/components/PrivateOmittedLine";
 import { useQuickActions, type QuickAction } from "@/components/QuickActions";
 import { api, sessionEpoch, SESSION_ENDED_EVENT } from "@/lib/api";
 import { calendarEventPath } from "@/lib/calendarRoutes";
@@ -429,6 +430,9 @@ function SearchPalette() {
                 {retryHit ? <PollReadError message={selectionError} checking={false} onRetry={() => void goHit(retryHit)} />
                   : <p role="status" className="text-sm">{selectionError}</p>}
               </div>}
+              {searched && phase === "known" && (
+                <div className="px-3 pt-2"><PrivateOmittedLine resources={["search"]} familyId={familyId} /></div>
+              )}
               {showSearchEmpty && (
                 <p className="px-3 py-6 text-center text-sm text-muted-foreground">
                   No matches for “{q}”.

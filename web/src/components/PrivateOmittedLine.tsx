@@ -1,6 +1,6 @@
 import { Lock } from "lucide-react";
 import { useLocation } from "react-router-dom";
-import { PRIVATE_OMITTED_MESSAGE, usePrivateOmitted } from "@/lib/privateOmitted";
+import { HEREDITARY_RECORDS, PRIVATE_OMITTED_MESSAGE, usePrivateOmitted } from "@/lib/privateOmitted";
 import { useActiveMember } from "@/providers/ActiveMemberProvider";
 import { useUnit } from "@/providers/UnitProvider";
 
@@ -19,7 +19,7 @@ interface PageReads {
 /** The signed-in pages, by the first part of their address. A page that is on neither list fails
  *  `PrivateOmittedLine.test.tsx`. */
 export const PAGES_WITH_PRIVATE_ENTRIES: Record<string, PageReads> = {
-  "": { resources: ["records", "supplements", "supplement-intakes", "events"], family: true },
+  "": { resources: ["records", "supplements", "supplement-intakes", "events", "lab-panels", "documents"], family: true },
   people: { resources: EVERYTHING },
   "family-history": { resources: ["hereditary-risk"] },
   caregiver: { resources: ["overview"], family: true },
@@ -31,10 +31,11 @@ export const PAGES_WITH_PRIVATE_ENTRIES: Record<string, PageReads> = {
   journal: { resources: ["records", "events"] },
   screening: { resources: ["events", "hereditary-risk"] },
   exercise: { resources: ["events"] },
+  assessments: { resources: ["events"] },
   nutrition: { resources: ["supplements"] },
   hubs: { resources: ["hubs"] },
   condition: { resources: ["records", "hubs"], family: true },
-  pedigree: { resources: ["records"], family: true },
+  pedigree: { resources: [HEREDITARY_RECORDS], family: true },
   treatments: { resources: ["treatment-cycles"] },
   genetics: { resources: ["genetic-variants"] },
   "care-team": { resources: ["records"], family: true },

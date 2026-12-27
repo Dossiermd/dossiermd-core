@@ -19,7 +19,7 @@ const family = "/families/11111111-2222-3333-4444-555555555555";
 
 /** Signed-in pages that show no list that can hold private entries. */
 const NOTHING_PRIVATE = [
-  "dashboard", "digest", "reports", "assessments", "episodes", "insurance", "newborn", "data-quality",
+  "dashboard", "digest", "reports", "episodes", "insurance", "newborn", "data-quality",
   "assistant", "growth", "immunizations", "travel", "integrations", "import-data", "your-data",
   "inbox", "connections", "users", "sharing", "settings", "plan", "security", "developer", "ai-assistants", "audit",
 ];
@@ -73,6 +73,18 @@ describe("PagePrivateOmittedLine", () => {
     cleanup();
     at("/hubs/hub-2");
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("shows on Home for lab results its check of the whole family read", () => {
+    notePrivateOmitted(`${family}/lab-panels`, true);
+    at("/");
+    expect(screen.getByRole("status")).toBeTruthy();
+  });
+
+  it("shows on Assessments, whose reminders are events", () => {
+    notePrivateOmitted(`${family}/events?member_id=${ana}`, true);
+    at("/assessments");
+    expect(screen.getByRole("status")).toBeTruthy();
   });
 
   it("covers every signed-in page", () => {

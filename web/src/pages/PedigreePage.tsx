@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { LoadError, LoadingScreen } from "@/components/ui/feedback";
 import { SectionCard } from "@/components/ui/section";
 import { api } from "@/lib/api";
-import { PRIVATE_OMITTED_MESSAGE, usePrivateOmitted } from "@/lib/privateOmitted";
+import { HEREDITARY_RECORDS, PRIVATE_OMITTED_MESSAGE, usePrivateOmitted } from "@/lib/privateOmitted";
 import { treeToGraphData, type GraphData, type GraphNode } from "@/lib/treeGraph";
 import { useUnit } from "@/providers/UnitProvider";
 
@@ -47,7 +47,7 @@ export function PedigreePage() {
   });
   // Private entries left out may be hereditary ones, so the chart counts as incomplete then.
   // A full page may have left records behind, so it counts as incomplete too.
-  const privateLeftOut = usePrivateOmitted(["records"], null, familyId);
+  const privateLeftOut = usePrivateOmitted([HEREDITARY_RECORDS], null, familyId);
   const affectedComplete =
     records.isSuccess && !privateLeftOut && records.data.length < PEDIGREE_HEREDITARY_LIMIT;
 

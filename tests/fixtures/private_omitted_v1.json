@@ -123,7 +123,8 @@
     "history": {
       "resources": [
         "family-history",
-        "hereditary-risk"
+        "hereditary-risk",
+        "records"
       ],
       "family": true
     },
@@ -176,6 +177,11 @@
       ]
     },
     "exercise": {
+      "resources": [
+        "events"
+      ]
+    },
+    "assessments": {
       "resources": [
         "events"
       ]
@@ -311,7 +317,6 @@
   "phone_pages_without": [
     "ai-assistants",
     "api-keys",
-    "assessments",
     "assistant",
     "audit",
     "connections",

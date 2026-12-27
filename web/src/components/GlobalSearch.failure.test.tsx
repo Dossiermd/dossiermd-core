@@ -8,6 +8,7 @@ import { PageHeader } from "./PageHeader";
 import { RouteFocusScope } from "@/test/RouteFocusScope";
 import { api, ApiError, NetworkError, SESSION_ENDED_EVENT } from "@/lib/api";
 import { NAV_GROUPS } from "@/lib/nav";
+import { clearPrivateOmitted, notePrivateOmitted, PRIVATE_OMITTED_MESSAGE } from "@/lib/privateOmitted";
 import type { SearchHit, SearchResults, Supplement } from "@/lib/types";
 
 const identity = { user: "user-1", family: "family-1", self: "p1", person: "p1", hidden: [] as string[], off: [] as string[] };
@@ -65,6 +66,19 @@ afterEach(() => {
 });
 
 describe("GlobalSearch when the search read fails", () => {
+  it("says that private entries were left out of the answer", async () => {
+    vi.spyOn(api, "search").mockImplementation(async () => {
+      notePrivateOmitted("/families/family-1/search?q=zzqx", true);
+      return { ...found, hits: [] };
+    });
+    try {
+      openPaletteAndType("zzqx");
+      expect(await screen.findByText(PRIVATE_OMITTED_MESSAGE)).toBeTruthy();
+    } finally {
+      clearPrivateOmitted();
+    }
+  });
+
   it("aFailedSearchIsNotRenderedAsNoMatches", async () => {
     const search = vi
       .spyOn(api, "search")

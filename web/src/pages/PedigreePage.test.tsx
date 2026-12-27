@@ -102,6 +102,18 @@ it("won't print while private entries are left out, which may be hereditary ones
   }
 });
 
+it("prints when only another list left private records out", async () => {
+  notePrivateOmitted(`/families/${FID}/records`, true);
+  try {
+    renderPage();
+    await chart();
+    await waitFor(() => expect(printButton().disabled).toBe(false));
+    expect(screen.queryByText(PRIVATE_OMITTED_MESSAGE)).toBeNull();
+  } finally {
+    clearPrivateOmitted();
+  }
+});
+
 describe("PedigreePage tree read", () => {
   it("says the tree couldn't load — never 'Add relatives' — and offers a retry", async () => {
     vi.mocked(api.tree).mockRejectedValue(new Error("boom"));

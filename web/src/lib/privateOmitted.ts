@@ -21,6 +21,9 @@ const LINKS = "document-links";
 /** The resource of one record's linked files. */
 export const linkedDocumentsOf = (recordId: string) => `${LINKS}/${recordId.toLowerCase()}`;
 
+/** The records read narrowed to hereditary ones. */
+export const HEREDITARY_RECORDS = "hereditary-records";
+
 export interface OmittedRead {
   /** What was read: the last part of the path that isn't an id ("lab-panels"). */
   resource: string;
@@ -33,11 +36,14 @@ export function omittedRead(path: string): OmittedRead | null {
   const parts = clean.split("/").filter(Boolean);
   const last = parts.filter((p) => !UUID.test(p)).pop();
   if (!last) return null;
-  // One record's linked files say so on that record only.
-  const resource = last === LINKS ? linkedDocumentsOf(parts[parts.indexOf("records") + 1]) : last;
+  const params = new URLSearchParams(query);
+  // One record's linked files say so on that record only, and the pedigree's own read (web only)
+  // holds hereditary records alone, so another list's private records don't count there.
+  const resource = last === LINKS ? linkedDocumentsOf(parts[parts.indexOf("records") + 1])
+    : params.get("is_hereditary") === "true" ? HEREDITARY_RECORDS : last;
   const at = parts.indexOf("members");
   const inPath = at >= 0 && at + 1 < parts.length ? parts[at + 1] : null;
-  return { resource, memberId: (new URLSearchParams(query).get("member_id") ?? inPath)?.toLowerCase() ?? null };
+  return { resource, memberId: (params.get("member_id") ?? inPath)?.toLowerCase() ?? null };
 }
 
 let reads: ReadonlyMap<string, OmittedRead> = new Map();
