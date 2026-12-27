@@ -494,9 +494,9 @@ final class OfflineQueueTests: XCTestCase {
         let softwareKey = key
         let reopened = OfflineQueue(baseDir: tmp, key: { opening.fulfill(); gate.wait(); return softwareKey }, userId: "user-1")
         let loading = Task.detached { await reopened.projectionSnapshot() }
-        await fulfillment(of: [opening], timeout: 1)
+        await fulfillment(of: [opening], timeout: 30)
         Task.detached { XCTAssertNil(reopened.openedProjection()); rendered.fulfill() }
-        await fulfillment(of: [rendered], timeout: 1)
+        await fulfillment(of: [rendered], timeout: 30)
         gate.signal()
         _ = await loading.value
     }

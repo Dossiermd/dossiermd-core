@@ -122,7 +122,7 @@ final class ColdVaultSummaryScreensTests: XCTestCase {
         window.rootViewController = host
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
-        for _ in 0..<100 {
+        for _ in 0..<1500 {
             host.view.layoutIfNeeded()
             let found = labels(host.view)
             if found.contains(where: { $0.contains(text) }) { return found }

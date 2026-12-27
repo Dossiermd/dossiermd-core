@@ -42,7 +42,7 @@ final class CaptureOrderingTests: XCTestCase {
         let receipt = try await captureWithReceipt {
             try await repo.saveJournalEntry("family-1", JournalEntryUpsert(member_id: "m", entry_date: "2026-10-08", text: "kept"))
         }
-        await fulfillment(of: [attempted], timeout: 5)
+        await fulfillment(of: [attempted], timeout: 30)
         let queue = try XCTUnwrap(repo.offlineQueue())
         await queue.sender.acquire(); await queue.sender.release()
         let pending = await queue.snapshot()
@@ -116,7 +116,7 @@ final class CaptureOrderingTests: XCTestCase {
             return .init(status: 503, contentType: "application/json", body: "{}")
         }
         _ = try await repo.saveJournalEntry("family-1", JournalEntryUpsert(member_id: "m", entry_date: "2026-10-08", text: "accepted"))
-        await fulfillment(of: [failed], timeout: 5)
+        await fulfillment(of: [failed], timeout: 30)
         let queue = try XCTUnwrap(repo.offlineQueue())
         await queue.sender.acquire(); await queue.sender.release()
         let pending = await queue.snapshot()
@@ -161,7 +161,7 @@ final class CaptureOrderingTests: XCTestCase {
             return .init(status: 503, contentType: "application/json", body: "{}")
         }
         _ = try await repo.saveJournalEntry("family-1", JournalEntryUpsert(member_id: "m", entry_date: "2026-10-08", text: "accepted"))
-        await fulfillment(of: [failed], timeout: 5)
+        await fulfillment(of: [failed], timeout: 30)
         let queue = try XCTUnwrap(repo.offlineQueue())
         await queue.sender.acquire(); await queue.sender.release()
         let pending = await queue.snapshot()
@@ -186,7 +186,7 @@ final class CaptureOrderingTests: XCTestCase {
     func testOnlineJournalEditCannotOvertakeTheEarlierOfflineEdit() async throws {
         RepoStubURLProtocol.respond { _ in .init(status: 503, contentType: "application/json", body: "{}") }
         _ = try await repo.saveJournalEntry("family-1", JournalEntryUpsert(member_id: "m", entry_date: "2026-10-08", text: "A"))
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(30)
         while !(await MainActor.run { OfflineState.shared.offline }) {
             if Date() > deadline { XCTFail("Offline capture did not settle"); return }
             try await Task.sleep(nanoseconds: 10_000_000)

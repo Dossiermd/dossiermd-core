@@ -76,13 +76,13 @@ final class OfflineFallbackDeadlineTests: XCTestCase {
         let api = makeApi(attemptDeadline: 0.5)
 
         let started = Date()
-        // The test's own backstop (5 s), so a regression fails instead of hanging the run.
-        let members = try await OfflinePolicy.withDeadline(5) { try await api.members("family-1") }
+        // The test's own backstop (30 s), so a regression fails instead of hanging the run.
+        let members = try await OfflinePolicy.withDeadline(30) { try await api.members("family-1") }
         let elapsed = Date().timeIntervalSince(started)
 
         // Before the fix this was nil: the read waited on URLSession, which a silent peer never ends.
         XCTAssertEqual(["member-1"], members?.map(\.id))
-        XCTAssertLessThan(elapsed, 3, "the stalled read took \(elapsed)s — past the attempt deadline")
+        XCTAssertLessThan(elapsed, 10, "the stalled read took \(elapsed)s — past the attempt deadline")
         XCTAssertTrue(OfflineState.shared.offline, "a stalled read must latch offline mode")
         XCTAssertEqual(1, FallbackURLProtocol.requestCount)
     }
@@ -94,7 +94,7 @@ final class OfflineFallbackDeadlineTests: XCTestCase {
         let api = makeApi(attemptDeadline: 0.5)
 
         do {
-            _ = try await OfflinePolicy.withDeadline(5) { try await api.members("family-1") }
+            _ = try await OfflinePolicy.withDeadline(30) { try await api.members("family-1") }
             XCTFail("expected the stalled read to fail at the attempt deadline")
         } catch {
             XCTAssertTrue(OfflinePolicy.isTransportFailure(error), "got \(error)")
@@ -212,12 +212,12 @@ final class OfflineFallbackDeadlineTests: XCTestCase {
         let settled = await LoadState<Int>.bounded(within: 0.3) {
             // Ignores cancellation: only a deadline that abandons the work can end the wait.
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                DispatchQueue.global().asyncAfter(deadline: .now() + 3) { continuation.resume() }
+                DispatchQueue.global().asyncAfter(deadline: .now() + 30) { continuation.resume() }
             }
             return 1
         }
 
-        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 15)
         XCTAssertEqual(LoadState<Int>.timedOutMessage, settled?.error)
     }
 

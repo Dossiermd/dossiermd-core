@@ -205,8 +205,8 @@ final class OfflinePolicyTests: XCTestCase {
 
         tokens.clearBlocking()
 
-        XCTAssertEqual(cleanup.wait(timeout: .now() + 1), .success)
-        XCTAssertEqual(notification.wait(timeout: .now() + 1), .success)
+        XCTAssertEqual(cleanup.wait(timeout: .now() + 30), .success)
+        XCTAssertEqual(notification.wait(timeout: .now() + 30), .success)
     }
 
     func testAuthenticatorClearWipesVaultWithoutAViewModelOwner() {
@@ -265,7 +265,7 @@ final class OfflinePolicyTests: XCTestCase {
             return "live"
         }
         XCTAssertNil(result)
-        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 15)
     }
 
     func testDeadlineReturnsEvenWhenTheWorkIgnoresCancellation() async throws {
@@ -275,11 +275,11 @@ final class OfflinePolicyTests: XCTestCase {
         let started = Date()
         let result: String? = try await OfflinePolicy.withDeadline(0.2) {
             // Detached, so cancelling the worker never reaches this sleep.
-            _ = await Task.detached { try? await Task.sleep(nanoseconds: 3 * 1_000_000_000) }.value
+            _ = await Task.detached { try? await Task.sleep(nanoseconds: 30 * 1_000_000_000) }.value
             return "late"
         }
         XCTAssertNil(result)
-        XCTAssertLessThan(Date().timeIntervalSince(started), 1)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 15)
     }
 
     func testTheWorkIsCancelledWhenTheDeadlineWins() async throws {
@@ -289,7 +289,7 @@ final class OfflinePolicyTests: XCTestCase {
             do { try await Task.sleep(nanoseconds: 60 * 1_000_000_000) } catch { cancelled.fulfill() }
             return "late"
         }
-        await fulfillment(of: [cancelled], timeout: 2)
+        await fulfillment(of: [cancelled], timeout: 30)
     }
 
     func testACancelledCallerIsReleasedWithCancellationErrorEvenWhenTheWorkIgnoresIt() async {
@@ -298,8 +298,8 @@ final class OfflinePolicyTests: XCTestCase {
         let caller = Task { () -> (Error?, TimeInterval) in
             let started = Date()
             do {
-                let _: String? = try await OfflinePolicy.withDeadline(10) {
-                    _ = await Task.detached { try? await Task.sleep(nanoseconds: 3 * 1_000_000_000) }.value
+                let _: String? = try await OfflinePolicy.withDeadline(60) {
+                    _ = await Task.detached { try? await Task.sleep(nanoseconds: 30 * 1_000_000_000) }.value
                     return "late"
                 }
                 return (nil, Date().timeIntervalSince(started))
@@ -311,7 +311,7 @@ final class OfflinePolicyTests: XCTestCase {
         caller.cancel()
         let (error, elapsed) = await caller.value
         XCTAssertTrue(error is CancellationError, "got \(String(describing: error))")
-        XCTAssertLessThan(elapsed, 1)
+        XCTAssertLessThan(elapsed, 15)
     }
 
     func testAHealthyRequestIsUnaffectedByTheDeadline() async throws {

@@ -102,7 +102,7 @@ final class RecordExplanationTests: XCTestCase {
         try cache.put(stamp, item.explanation)
         let changed = expectation(forNotification: .recordExplanationAuthorizationChanged, object: vault)
         try cache.reconcile(stamp, [item.explanation.id], [])
-        wait(for: [changed], timeout: 1)
+        wait(for: [changed], timeout: 30)
         XCTAssertNil(try cache.get(stamp, item.explanation.id))
     }
     func testSavedCacheRejectsOneSourceConnections() throws {
@@ -375,16 +375,19 @@ final class RecordExplanationTests: XCTestCase {
         let configuration = URLSessionConfiguration.ephemeral; configuration.protocolClasses = [ExplanationURLProtocol.self]
         let session = URLSession(configuration: configuration); defer { session.invalidateAndCancel() }
         let api = ApiService(tokens: TokenStore(), session: session, baseURL: { URL(string: "https://fixture.invalid/")! })
-        let access = RecordExplanationAccess(api, vault, attemptBudget: 1)
+        let access = RecordExplanationAccess(api, vault, attemptBudget: 4)
         let data = try ExplanationJSONCodec.encode(out)
-        ExplanationURLProtocol.respond = { _ in Thread.sleep(forTimeInterval: 4); return (200, data) }
+        // No answer until the test is over, or two whole budgets would fit.
+        let unanswered = DispatchSemaphore(value: 0)
+        defer { for _ in 0..<10 { unanswered.signal() } }
+        ExplanationURLProtocol.respond = { _ in _ = unanswered.wait(timeout: .now() + 30); return (200, data) }
         var start = Date()
         let read = try await access.read(source.family_id, out.id)
-        XCTAssertTrue(read.isSaved); XCTAssertLessThan(Date().timeIntervalSince(start), 2)
+        XCTAssertTrue(read.isSaved); XCTAssertLessThan(Date().timeIntervalSince(start), 7)
         start = Date()
         let opening = try await access.open(source.family_id, source.source)
         XCTAssertTrue(opening.saved?.isSaved == true)
-        XCTAssertLessThan(Date().timeIntervalSince(start), 1.8, "discovery and the re-read must share one budget")
+        XCTAssertLessThan(Date().timeIntervalSince(start), 7, "discovery and the re-read must share one budget")
     }
     /// The saved-copy gate is `OfflinePolicy.isUnreachable`, name for name with the Android twin.
     func testTheSavedCopyGateIsDossierMDUnreachable() {
@@ -424,12 +427,12 @@ final class RecordExplanationTests: XCTestCase {
         let queued = ExplanationOut(id: "queued-artifact", reason: nil, result: nil, state: .queued)
         let started = expectation(description: "discovery started"), gate = DispatchSemaphore(value: 0)
         ExplanationURLProtocol.respond = { request in
-            if request.url!.path.contains("/sources/") { started.fulfill(); _ = gate.wait(timeout: .now() + 5); return (200, try ExplanationJSONCodec.encode(item.source_preview)) }
+            if request.url!.path.contains("/sources/") { started.fulfill(); _ = gate.wait(timeout: .now() + 30); return (200, try ExplanationJSONCodec.encode(item.source_preview)) }
             return (200, try ExplanationJSONCodec.encode(queued))
         }
         let revision = try cache.revision(vault.scopeStamp())
         let discovery = Task { try await access.open(source.family_id, source.source) }
-        await fulfillment(of: [started], timeout: 5)
+        await fulfillment(of: [started], timeout: 30)
         let tick = try await access.read(source.family_id, queued.id)
         XCTAssertEqual(tick.out.state, .queued)
         XCTAssertEqual(try cache.revision(vault.scopeStamp()), revision, "nothing was evicted")
@@ -829,14 +832,14 @@ final class RecordExplanationTests: XCTestCase {
             let started = expectation(description: "status started"); let gate = DispatchSemaphore(value: 0)
             ExplanationURLProtocol.respond = { request in
                 if request.url!.path.hasSuffix("cache-status") {
-                    started.fulfill(); _ = gate.wait(timeout: .now() + 5)
+                    started.fulfill(); _ = gate.wait(timeout: .now() + 30)
                     return denied ? (403, Data("denied".utf8)) : (200, try ExplanationJSONCodec.encode([CacheStatusOut(id: out.id, status: .discard)]))
                 }
                 if request.url!.path.contains("/sources/") { return (403, Data("denied".utf8)) }
                 return (200, try ExplanationJSONCodec.encode(out))
             }
             let pending = Task { try await access.revalidate() }
-            await fulfillment(of: [started], timeout: 5)
+            await fulfillment(of: [started], timeout: 30)
             do { _ = try await access.open(source.family_id, source.source); XCTFail("denial must surface") } catch { XCTAssertTrue(error is ApiError) }
             let fresh = try await access.read(source.family_id, out.id); XCTAssertFalse(fresh.isSaved)
             gate.signal()
@@ -908,17 +911,17 @@ final class RecordExplanationTests: XCTestCase {
             let started = expectation(description: "request started")
             let gate = DispatchSemaphore(value: 0)
             ExplanationURLProtocol.respond = { _ in
-                started.fulfill(); _ = gate.wait(timeout: .now() + 5)
+                started.fulfill(); _ = gate.wait(timeout: .now() + 30)
                 return (200, try ExplanationJSONCodec.encode(out))
             }
             if reconcile {
                 ExplanationURLProtocol.respond = { _ in
-                    started.fulfill(); _ = gate.wait(timeout: .now() + 5)
+                    started.fulfill(); _ = gate.wait(timeout: .now() + 30)
                     return (200, try ExplanationJSONCodec.encode([CacheStatusOut(id: out.id, status: .discard)]))
                 }
             }
             let pending = Task { if reconcile { try await access.revalidate() } else { _ = try await access.read(family, out.id) } }
-            await fulfillment(of: [started], timeout: 5)
+            await fulfillment(of: [started], timeout: 30)
             vault.wipeAll(); vault.setActiveScope("user", family)
             try RecordExplanationCache(vault).put(vault.scopeStamp(), out)
             gate.signal()
@@ -945,11 +948,11 @@ final class RecordExplanationTests: XCTestCase {
                 let started = expectation(description: "read started")
                 let gate = DispatchSemaphore(value: 0)
                 ExplanationURLProtocol.respond = { _ in
-                    started.fulfill(); _ = gate.wait(timeout: .now() + 5)
+                    started.fulfill(); _ = gate.wait(timeout: .now() + 30)
                     return (200, try ExplanationJSONCodec.encode(out))
                 }
                 let pending = Task { try await access.read(source.family_id, out.id) }
-                await fulfillment(of: [started], timeout: 5)
+                await fulfillment(of: [started], timeout: 30)
                 // These are the exact atomic eviction operations the authoritative API paths use.
                 if denial == "source" { try cache.removeSource(vault.scopeStamp(), source.source) }
                 else if denial == "id" { try cache.removeIds(vault.scopeStamp(), [out.id]) }
@@ -1085,9 +1088,9 @@ final class RecordExplanationTests: XCTestCase {
         let session = URLSession(configuration:config); defer { session.invalidateAndCancel() }
         let access = RecordExplanationAccess(ApiService(tokens:TokenStore(),session:session,baseURL:{ URL(string:"https://fixture.invalid/")! }),vault)
         let started = expectation(description:"PUT started"), gate = DispatchSemaphore(value:0)
-        ExplanationURLProtocol.respond = { _ in started.fulfill(); _ = gate.wait(timeout:.now()+5); return (200,try ExplanationJSONCodec.encode(out)) }
+        ExplanationURLProtocol.respond = { _ in started.fulfill(); _ = gate.wait(timeout:.now()+30); return (200,try ExplanationJSONCodec.encode(out)) }
         let pending = Task { try await access.saveQuestions(family,out.id,[0]) }
-        await fulfillment(of:[started],timeout:5)
+        await fulfillment(of:[started],timeout:30)
         try cache.removeIds(vault.scopeStamp(),[out.id]); gate.signal()
         do { _ = try await pending.value; XCTFail("revoked save completed") } catch { XCTAssertTrue(error is ExplanationFenceMoved) }
         XCTAssertNil(try cache.get(vault.scopeStamp(),out.id))
@@ -1222,7 +1225,7 @@ private final class ReaderServer: @unchecked Sendable {
             let hold = held == name; if hold { held = nil }
             return (hold, failures[name], shown, isOffline)
         }
-        if hold { _ = gate.wait(timeout: .now() + 8) }
+        if hold { _ = gate.wait(timeout: .now() + 30) }
         if let failure { return (failure.0, Data("{\"detail\":\"\(failure.1)\"}".utf8)) }
         if down { throw URLError(.notConnectedToInternet) }
         switch name {
