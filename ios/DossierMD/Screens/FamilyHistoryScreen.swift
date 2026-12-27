@@ -144,7 +144,7 @@ struct FamilyHistoryScreen: View {
             guard case .resolved(let root) = subject else { try await Task.sleep(nanoseconds: .max); throw CancellationError() }
             return try await protected { try await repo.api.tree(fid, rootMemberId: root) }
         }
-        .loadTask(id: "\(fid)|\(refresh)|\(sharingRefresh.version)", session: session, flags: ["family_history"], into: $records) { try await protected { try await repo.api.records(fid) } }
+        .loadTask(id: "\(fid)|\(refresh)|\(sharingRefresh.version)", session: session, flags: ["family_history"], into: $records) { try await protected { try await repo.api.allRecords(fid) } }
     }
 
     @ViewBuilder private var sections: some View {

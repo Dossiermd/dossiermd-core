@@ -67,7 +67,7 @@ class ReadFactTest {
         // fails. Algebraically this is the case above; it is here so the situation is findable by
         // name. What these combinators say is that a claim needing BOTH reads is not known.
         // NOTE: the ICE card itself no longer combines them — each of its sections carries its own
-        // ReadFact (`ui/PersonScreen.kt` EmergencySummary), so "no allergies" is still stated and
+        // ReadFact (`ui/EmergencyCard.kt`), so "no allergies" is still stated and
         // only "no medications" is withheld. Combining is right for ONE claim over two reads; it
         // is wrong for a card that renders the two lists separately.
         val noAllergies = Result.success(emptyList<String>()).readFact()

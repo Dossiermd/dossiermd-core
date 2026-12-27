@@ -16,6 +16,7 @@ import { makeInApp, tileKindFlag } from "@/components/hubs/HubRichTile";
 import { HubTileView } from "@/components/hubs/HubTileView";
 import { Button } from "@/components/ui/button";
 import { BlurredPreview, EmptyState, LoadError, LoadingScreen } from "@/components/ui/feedback";
+import { allRecordsQuery } from "@/lib/allRecords";
 import { api } from "@/lib/api";
 import { useFeatureFlagResolution, useFeatureFlags } from "@/lib/featureFlags";
 import { DEFAULT_HUB_WINDOW, hubPath, hubWindowKey, savedHubRedirect, hubWindowToSel, selToHubWindow } from "@/lib/hubEditor";
@@ -33,11 +34,7 @@ export function ConditionHubRedirect() {
   const { search } = useLocation();
   const { activeUnit } = useUnit();
   const familyId = activeUnit?.id ?? "";
-  const records = useFeatureQuery([], {
-    queryKey: ["records", familyId],
-    queryFn: ({ signal }) => api.listRecords(familyId, undefined, signal),
-    enabled: !!familyId,
-  });
+  const records = useFeatureQuery([], { ...allRecordsQuery(familyId), enabled: !!familyId });
   const record = records.data?.find((r) => r.id === recordId);
   const hubs = useMemberHubs(familyId, record?.member_id ?? "");
   if (!activeUnit || records.isLoading || (record && hubs.isLoading)) return <LoadingScreen />;
@@ -109,11 +106,7 @@ export function HubPage() {
     queryFn: () => api.listMembers(familyId),
     enabled: !!familyId,
   });
-  const records = useFeatureQuery([], {
-    queryKey: ["records", familyId],
-    queryFn: ({ signal }) => api.listRecords(familyId, undefined, signal),
-    enabled: !!familyId && !!hub.data?.record_id,
-  });
+  const records = useFeatureQuery([], { ...allRecordsQuery(familyId), enabled: !!familyId && !!hub.data?.record_id });
   const [sel, setSel] = useState<TimeRangeSel | null>(null);
   const h: Hub | undefined = hub.data;
   // Not `window`: the page calls the global `window.open` for Print.

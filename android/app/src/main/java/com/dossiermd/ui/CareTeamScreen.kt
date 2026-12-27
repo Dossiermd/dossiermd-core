@@ -67,6 +67,8 @@ import com.dossiermd.ui.design.ListReadError
 import com.dossiermd.ui.design.RecordListBody
 import com.dossiermd.ui.design.RecordSection
 import com.dossiermd.ui.design.RecordRow
+import com.dossiermd.ui.design.RowTrail
+import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.design.isTwoPane
@@ -290,6 +292,7 @@ private fun CareTeamContent(
                                         provider.address?.takeIf { it.isNotBlank() },
                                         memberName(provider.member_id),
                                     ).joinToString(" · ").ifBlank { provider.phone },
+                                    trail = if (provider.isEmergencyContact) RowTrail.Tag("Emergency contact", Tone.TEAL) else null,
                                     onClick = { selectedProviderId = provider.id },
                                     selected = if (twoPane) selectedProviderId == provider.id else null,
                                 )
@@ -460,7 +463,11 @@ private fun CareProviderDetail(
                     provider.address?.takeIf { it.isNotBlank() }?.let { address ->
                         ContactLine(Icons.Outlined.Place, address, onClick = null)
                     }
-                    memberName?.let { MutedText("For $it") }
+                    if (provider.isEmergencyContact) MutedText("Emergency contact")
+                    memberName?.let {
+                        MutedText(listOfNotNull("For $it", provider.contact_relationship
+                            ?.takeIf { r -> provider.isEmergencyContact && r.isNotBlank() }).joinToString(" · "))
+                    }
                     if (conditionTitles.isNotEmpty()) {
                         MutedText("Treats ${conditionTitles.joinToString(" · ")}")
                     }
@@ -604,7 +611,10 @@ private fun ProviderDialog(
     var notes by rememberField(memory, "notes") { existing?.notes ?: "" }
     var memberId by rememberField(memory, "memberId") { existing?.member_id ?: "" }
     var recordIds by rememberField(memory, "recordIds") { existing?.record_ids.orEmpty().toSet() }
-    val valid = name.trim().isNotBlank()
+    var emergency by rememberField(memory, "emergency") { existing?.isEmergencyContact == true }
+    var relationship by rememberField(memory, "relationship") { existing?.contact_relationship ?: "" }
+    val contactReady = !emergency || (memberId.isNotEmpty() && name.isNotBlank() && phone.isNotBlank())
+    val valid = name.trim().isNotBlank() && contactReady
 
     // On UPDATE the server pops empty values, so "" (not null) clears an optional field.
     fun opt(v: String): String? = v.trim().ifBlank { if (existing != null) "" else null }
@@ -617,6 +627,7 @@ private fun ProviderDialog(
             TextButton(
                 enabled = valid && !locked,
                 onClick = {
+                    val contact = emergencyContactChange(existing?.providerRoles, existing != null, emergency, relationship)
                     onSave(
                         CareProviderCreate(
                             // opt() (not ifBlank{null}) so an EDIT back to "Whole family" sends
@@ -629,6 +640,8 @@ private fun ProviderDialog(
                             address = opt(address),
                             notes = opt(notes),
                             record_ids = recordIds.toList(),
+                            roles = contact.roles,
+                            contact_relationship = contact.relationship,
                         ),
                     )
                 },
@@ -646,7 +659,7 @@ private fun ProviderDialog(
                     failureRevision = createWrite?.failureRevision ?: 0,
                     onStartNewAfterReview = createWrite?.takeIf { it.phase == WritePhase.PARKED }?.let { { it.startNewAfterReview() } })
                 MutedText(
-                    "A doctor, clinic or pharmacy. " +
+                    "A doctor, clinic or pharmacy, or someone to call in an emergency. " +
                         "Your medical data is encrypted with a key unique to your family.",
                 )
                 OutlinedTextField(
@@ -657,13 +670,19 @@ private fun ProviderDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 enabled = !locked,)
+                ToggleRow(
+                    "Emergency contact", emergency, enabled = !locked,
+                    subtitle = "Show their name and phone number on the person's emergency card.",
+                ) { if (!locked) emergency = it }
+                if (emergency) field(relationship, "Relationship (optional)", enabled = !locked) { if (!locked) relationship = it.take(100) }
+                if (!contactReady) MutedText(EMERGENCY_CONTACT_NEEDS)
                 field(specialty, "Specialty (optional)", enabled = !locked) { if (!locked) specialty = it }
                 MutedText("Mainly for")
                 ChipRow(
                     listOf("" to "Whole family") + members.map { it.id to it.display_name },
                     memberId,
                 enabled = !locked,) { if (!locked) memberId = it }
-                field(phone, "Phone (optional)", enabled = !locked) { if (!locked) phone = it }
+                field(phone, if (emergency) "Phone" else "Phone (optional)", enabled = !locked) { if (!locked) phone = it }
                 field(email, "Email (optional)", enabled = !locked) { if (!locked) email = it }
                 field(address, "Address (optional)", enabled = !locked) { if (!locked) address = it }
                 OutlinedTextField(

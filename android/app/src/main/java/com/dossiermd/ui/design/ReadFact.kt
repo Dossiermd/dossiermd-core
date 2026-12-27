@@ -66,7 +66,7 @@ internal inline fun <T, R> ReadFact<T>.map(transform: (T) -> R): ReadFact<R> = w
  * renders several lists side by side: the Emergency (ICE) card was written that way first and
  * the whole card then went dark when one of its two reads failed, hiding an allergy that had
  * been read successfully. Giving each section its own [ReadFact] is the honest shape there —
- * see `ui/PersonScreen.kt` `EmergencySummary`.
+ * see `ui/EmergencyCard.kt`.
  *
  * A failure OUTRANKS a pending read (see [allKnown]).
  */

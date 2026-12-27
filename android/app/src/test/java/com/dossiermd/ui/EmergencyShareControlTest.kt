@@ -3,6 +3,7 @@ package com.dossiermd.ui
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import com.dossiermd.data.MemberDto
 import com.google.gson.Gson
@@ -19,12 +20,12 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * The Emergency (ICE) card's "Share as text" control, driven through the real screen.
  *
- * The emergency card's headline safety claim rests on one expression -- `enabled = summary.anyKnown` --
+ * The emergency card's headline safety claim rests on one expression -- `enabled = card.shareable` --
  * and an `enabled` flag is exactly the kind of line a unit test over the pure functions cannot
  * see. `EmergencyCardTest` pins what the payload SAYS; this pins whether a human can get at it.
  *
  * The condition is deliberately "any section landed", not "all of them":
- *   - nothing landed   -> withheld. That document is three "could not be read" lines and a
+ *   - nothing landed   -> withheld. That document is only "could not be read" lines and a
  *                         caveat, handed over with no way to tell it apart from a real card.
  *   - something landed -> offered. The payload names the sections that did not, in place, so a
  *                         partial card informs rather than misleads -- and withholding it would
@@ -54,6 +55,11 @@ class EmergencyShareControlTest {
         """[{"id":"sup-1","member_id":"mem-1","kind":"medication","name":"Salbutamol",""" +
             """"active":true,"frequency":"as_needed","nutrients":{},"reminder_times":[]}]"""
 
+    private val aunt =
+        """[{"id":"cp-1","member_id":"mem-1","name":"Rosa Whitaker","phone":"555-0123","contact_relationship":"Aunt",""" +
+            """"roles":["care_provider","emergency_contact"],"record_ids":[]},""" +
+            """{"id":"cp-2","member_id":"mem-1","name":"Dr Marsh","phone":"555-0199","roles":["care_provider"],"record_ids":[]}]"""
+
     @Before fun setup() {
         ActivePerson.memberId = null
         OfflineState.markOnline()
@@ -61,6 +67,7 @@ class EmergencyShareControlTest {
         api.on("$base/members", gson.toJson(listOf(member)))
         api.on("$base/members/mem-1", gson.toJson(member))
         api.on("$base/usage", "{}")
+        api.on("$base/care-providers", aunt)
     }
 
     @After fun teardown() {
@@ -86,6 +93,7 @@ class EmergencyShareControlTest {
     @Test fun `share is withheld while nothing behind the card has landed`() {
         api.on("$base/records", "{}", 503)
         api.on("$base/supplements", "{}", 503)
+        api.on("$base/care-providers", "{}", 503)
         openProfile()
 
         compose.awaitText("this person's medications")
@@ -113,6 +121,16 @@ class EmergencyShareControlTest {
 
         compose.awaitText("Salbutamol")
         compose.onNodeWithText("Share as text").performScrollTo().assertIsEnabled()
+    }
+
+    @Test fun `an emergency contact shows with a link that dials it, and a doctor does not`() {
+        api.on("$base/records", peanuts)
+        api.on("$base/supplements", salbutamol)
+        openProfile()
+
+        compose.awaitText("Rosa Whitaker (Aunt)")
+        compose.onNodeWithContentDescription("Call Rosa Whitaker, 555-0123").assertExists()
+        compose.onNodeWithText("Dr Marsh", substring = true).assertDoesNotExist()
     }
 
     @Test fun `a section that failed recovers on its own retry`() {

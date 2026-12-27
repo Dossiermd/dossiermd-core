@@ -56,6 +56,24 @@ struct ReadFactSectionError: View {
     }
 }
 
+/// One person's records. `complete` is false only for a saved copy that may have lost its oldest rows:
+/// the other cards still show it, and the emergency card does not.
+private struct PersonRecords {
+    let rows: [RecordOut]
+    let complete: Bool
+    let observation: ReadObservation
+}
+
+private func readPersonRecords(_ api: ApiService, _ familyId: String, _ memberId: String) async throws -> PersonRecords {
+    do {
+        let read = try await withReadObservation { try await api.allRecords(familyId, memberId: memberId) }
+        return PersonRecords(rows: read.value, complete: true, observation: read.observation)
+    } catch is IncompleteSavedCopyError {
+        let read = try await withReadObservation { try await api.records(familyId, memberId: memberId) }
+        return PersonRecords(rows: read.value, complete: false, observation: read.observation)
+    }
+}
+
 /// The health sections of a person's profile — records, measurements (+ glucose
 /// analytics), lab results, supplements, and documents. Only rendered for a person
 /// tracked in *this* family; a "shared-in" (linked) person hides all of these, so this
@@ -109,6 +127,7 @@ struct PersonHealthSections: View {
     @ObservedObject private var suppRefresh = SupplementsRefresh.shared
     @State private var measRefresh = 0
     @State private var recRefresh = 0
+    @State private var contactRefresh = 0
     @State private var addReadingOpen = false
     // The reading's save in flight, and why the last one failed (AddMeasurementDialog has no slot).
     @State private var addRecordOpen = false
@@ -138,7 +157,8 @@ struct PersonHealthSections: View {
     @State private var nutritionRetry = 0
     @State private var exerciseRetry = 0
 
-    @State private var records: LoadState<[RecordOut]> = .loading
+    @State private var personRecords: LoadState<PersonRecords> = .loading
+    private var records: LoadState<[RecordOut]> { personRecords.map(\.rows) }
     @State private var personReadings: LoadState<PersonReadings> = .loading
     private var measurements: LoadState<[MeasurementOut]> { personReadings.map { $0.readings } }
     private var measurementDays: [MeasurementDailyOut]? { personReadings.value?.days }
@@ -147,7 +167,9 @@ struct PersonHealthSections: View {
     @State private var labCatalog: LoadState<LabCatalog> = .loading
     @State private var hereditaryRisk: LoadState<[HereditaryRiskOut]> = .loading
     @State private var supplements: LoadState<[SupplementOut]> = .loading
-    @State private var medications: LoadState<[SupplementOut]> = .loading
+    @State private var observedMedications: LoadState<ObservedRead<[SupplementOut]>> = .loading
+    private var medications: LoadState<[SupplementOut]> { observedMedications.map(\.value) }
+    @State private var contacts: LoadState<ObservedRead<CollectedHistory<CareProviderOut>>> = .loading
     @State private var documents: LoadState<[DocumentOut]> = .loading
     @State private var collections: LoadState<[CollectionOut]> = .loading
     @State private var sleep: LoadState<[SleepEntryOut]> = .loading
@@ -289,8 +311,12 @@ struct PersonHealthSections: View {
 
     private var loadedSections: some View {
         sections
-        .loadTask(id: "\(memberId)|\(recRefresh)|records", session: session, flags: [], currentSession: currentSession, into: $records) {
-            try await repo.api.records(fid, memberId: memberId)
+        .loadTask(id: "\(memberId)|\(recRefresh)|records", session: session, flags: [], currentSession: currentSession, into: $personRecords) {
+            try await readPersonRecords(repo.api, fid, memberId)
+        }
+        .loadTask(id: "\(memberId)|\(contactRefresh)|contacts", session: session, flags: ["care_team"], currentSession: currentSession, into: $contacts) {
+            let (api, family, person) = (repo.api, fid, memberId)
+            return try await withReadObservation { try await api.careProviderHistory(family, memberId: person) }
         }
         .loadTask(id: ("\(memberId)|\(measRefresh)|meas") + "|\(displayZone().identifier)", into: $personReadings) {
             try await repo.personReadings(fid, memberId)
@@ -310,8 +336,9 @@ struct PersonHealthSections: View {
         .loadTask(id: "\(memberId)|\(suppRefresh.version)|supps", into: $supplements) {
             try await repo.api.supplements(fid, memberId: memberId, kind: "supplement")
         }
-        .loadTask(id: "\(memberId)|\(suppRefresh.version)|meds", into: $medications) {
-            try await repo.api.supplements(fid, memberId: memberId, kind: "medication")
+        .loadTask(id: "\(memberId)|\(suppRefresh.version)|meds", into: $observedMedications) {
+            let (api, family, person) = (repo.api, fid, memberId)
+            return try await withReadObservation { try await api.supplements(family, memberId: person, kind: "medication") }
         }
         .loadTask(id: "\(memberId)|\(documentRefresh)|docs", session: session, flags: ["documents"], currentSession: currentSession, into: $documents) {
             try await repo.api.documents(fid, memberId: memberId, ungrouped: true)
@@ -605,188 +632,75 @@ struct PersonHealthSections: View {
 
     // --- emergency (ICE) -------------------------------------------------------
 
-    /// What we may honestly SAY about one of this card's reads, kept as a type so a derivation
-    /// cannot lose it. TWIN: Android `ui/design/ReadFact.kt`.
-    private enum EmergencyRead {
-        case pending
-        case unavailable
-        case known([String])
-
-        var lines: [String]? { if case .known(let l) = self { return l }; return nil }
-        var isKnown: Bool { if case .known = self { return true }; return false }
-    }
-
-    /// What an emergency reader needs, in the order they need it.
-    ///
-    /// Each section carries its OWN read state. Gating the whole card on one read is honest but
-    /// trades a false assertion for a withheld fact: a failed MEDICATIONS read then hid the
-    /// allergy that WAS read successfully. On the one card that exists for the moment nobody can
-    /// ask the patient, the withheld fact can be the adrenaline auto-injector.
-    /// TWIN: Android `EmergencySummary`.
-    private struct EmergencySummary {
-        let allergies: EmergencyRead
-        let conditions: EmergencyRead
-        let medications: EmergencyRead
-
-        /// May this card be shared at all? Yes as soon as ANY section landed — the payload names
-        /// the ones that did not. TWIN: Android `EmergencySummary.anyKnown`, web `anyKnown`.
-        var anyKnown: Bool { allergies.isKnown || conditions.isKnown || medications.isKnown }
-    }
-
-    /// The card's one caveat, on screen and in the shared text.
-    /// TWIN: Android `EMERGENCY_CAVEAT`; web `EMERGENCY_CAVEAT`.
-    private static let emergencyCaveat =
-        "Composed from this family's own records — verify anything critical."
-
-    /// The phrase for a section we could not read. ONE string.
-    /// TWIN: Android + web `EMERGENCY_UNREADABLE`.
-    private static let emergencyUnreadable = "could not be read"
-
-    /// The full line a PAYLOAD carries for such a section — the shared text. It is read OUTSIDE
-    /// the app, by someone who may not have it, which is why it names the app. The on-screen
-    /// wording is `emergencySectionError` and is deliberately different.
-    /// TWIN: Android + web `EMERGENCY_UNREADABLE_LINE`.
-    private static let emergencyUnreadableLine =
-        "\(emergencyUnreadable) — check the DossierMD app or ask the patient/carer"
-
-    /// One read in the vocabulary above. `LoadState.value` (`UI/Loadable.swift`) is nil for
-    /// `.loading` AND `.failed`, so `?? []` printed "None recorded" to a paramedic about a child
-    /// on two inhalers and an adrenaline auto-injector. Value first, so data that HAS
-    /// landed is never discarded. TWIN: web `emergencyRead`.
-    private func emergencyRead<T>(
-        _ state: LoadState<[T]>,
-        _ select: ([T]) -> [String]
-    ) -> EmergencyRead {
-        if let value = state.value { return .known(select(value)) }
-        return state.error != nil ? .unavailable : .pending
-    }
-
-    /// The ICE card's facts, per section, or an honest statement that we do not have one of them.
-    /// TWIN: Android `emergencySummary`.
-    private var emergencySummary: EmergencySummary {
-        EmergencySummary(
-            allergies: emergencyRead(records) { recs in
-                recs
-                    .filter { ["allergy", "intolerance"].contains($0.record_type) && $0.ended_on == nil }
-                    .sorted { allergySeverityRank($0.details?["severity"]) > allergySeverityRank($1.details?["severity"]) }
-                    .map { r in
-                        // `body` is where "Carries adrenaline auto-injector." lives. AllergiesScreen
-                        // already names the treatment; on an ICE card every allergy's "what to do"
-                        // matters more than anywhere else in the app.
-                        [
-                            r.title,
-                            r.details?["severity"],
-                            r.details?["reaction"],
-                            r.body.flatMap {
-                                $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
-                            },
-                        ].compactMap { $0 }.joined(separator: " · ")
-                    }
-            },
-            // Active conditions — the field web's print card has had all along and both mobile
-            // clients lacked.
-            conditions: emergencyRead(records) { recs in
-                recs.filter { $0.record_type == "condition" && $0.ended_on == nil }.map(\.title)
-            },
-            // "Current" = the product-wide stack definition: active AND not a finished course.
-            medications: emergencyRead(medications) { meds in
-                meds
-                    .filter { $0.active && !$0.course_complete }
-                    .map { sup in
-                        [
-                            sup.name,
-                            sup.dose.map { d in "\(trim(d))\(sup.dose_unit.map { " \($0)" } ?? "")" },
-                            scheduleSummary(sup),
-                        ].compactMap { $0 }.joined(separator: " · ")
-                    }
-            }
+    /// The one model (`buildEmergencyCard`) both the card and its shared text are drawn from.
+    private var emergencyModel: EmergencyCard {
+        let observations = [personRecords.value?.observation, observedMedications.value?.observation, contacts.value?.observation]
+        let saved = observations.compactMap { $0 }.filter { $0.failure != nil }.map(\.syncedAt)
+        let oldest = saved.contains { $0 == nil } ? nil : saved.compactMap { $0 }.min()
+        let incomplete = personRecords.value?.complete == false
+        return buildEmergencyCard(
+            person: EmergencyPerson(id: memberId, name: memberName, birthDate: birthDate, birthYear: birthYear,
+                                    sex: sex, bloodType: bloodType),
+            records: incomplete ? .failed(EMERGENCY_INCOMPLETE) : records,
+            medications: medications,
+            contacts: session.flag("care_team") ? contacts.map(\.value) : nil,
+            format: EmergencyFormat(date: { fmtDate($0) }, time: { fmtTime($0) }, today: today()),
+            savedCopy: saved.isEmpty ? nil : EmergencySavedCopy(at: oldest.map { fmtInstant($0) }),
+            recordsIncomplete: incomplete
         )
     }
 
-    /// The "Share as text" payload. It must never assert an absence the app could not verify.
-    /// The negative also names the list it is reporting on — "none recorded in DossierMD" —
-    /// because a paramedic reading this has no other way to tell a complete record from a thin
-    /// one. It TAKES the summary rather than recomputing it, so the payload and the card it was
-    /// shared from cannot disagree. TWIN: Android `emergencyShareText`.
-    private func emergencyText(_ summary: EmergencySummary) -> String {
-        var out = "IN CASE OF EMERGENCY — \(memberName)\n"
-        out += [
-            birthYear.map { "Born \($0)" },
-            "Blood type: \(bloodType ?? "unknown")",
-        ].compactMap { $0 }.joined(separator: " · ") + "\n\n"
-        func section(_ title: String, _ read: EmergencyRead) {
-            out += "\(title):\n"
-            // Pending and unavailable are the same claim here — "we do not have this" — and
-            // neither may be rendered as an absence.
-            guard let lines = read.lines else {
-                out += "  \(Self.emergencyUnreadableLine)\n"
-                return
+    /// One labelled section of the ICE card, answering for its own read.
+    /// TWIN: Android `EmergencySectionBody`, web `EmergencySectionBody`.
+    @ViewBuilder private func emergencySection(_ section: EmergencySection) -> some View {
+        MutedText(section.title)
+        switch section.read {
+        case .loading:
+            MutedText("Checking \(section.subject)…")
+        case .failed:
+            ReadFactSectionError(message: emergencySectionError(section.subject), retryLabel: "Try again") {
+                switch section.key {
+                case .contacts: contactRefresh += 1
+                case .medications: suppRefresh.bump()
+                case .allergies, .conditions: recRefresh += 1
+                }
             }
-            if lines.isEmpty { out += "  none recorded in DossierMD\n" }
-            for line in lines { out += "  - \(line)\n" }
-        }
-        section("Allergies", summary.allergies)
-        section("Conditions", summary.conditions)
-        section("Current medications", summary.medications)
-        out += "\n\(Self.emergencyCaveat)\n"
-        return out
-    }
-
-    /// One labelled section of the ICE card. One concept, one component — there are three of
-    /// them, and each answers for its own read. `subject` names the LIST, because what an
-    /// emergency reader needs to know is WHICH claim is missing.
-    /// TWIN: Android `EmergencySection`, web `EmergencySection`.
-    @ViewBuilder private func emergencySection(
-        _ title: String,
-        _ subject: String,
-        _ read: EmergencyRead
-    ) -> some View {
-        MutedText(title)
-        switch read {
-        case .pending:
-            MutedText("Checking \(subject)…")
-        case .unavailable:
-            ReadFactSectionError(message: emergencySectionError(subject))
-        case .known(let lines):
-            if lines.isEmpty { MutedText("None recorded in DossierMD") }
-            ForEach(lines, id: \.self) { line in
-                Text("• \(line)").font(.subheadline)
+        case .loaded(let facts):
+            if facts.items.isEmpty { MutedText(section.empty) }
+            ForEach(facts.items) { item in
+                if let contact = item.contact, let href = contact.href {
+                    Text("• \(contact.label)").font(.subheadline)
+                    Link(contact.phone, destination: href)
+                        .font(.subheadline)
+                        .frame(minHeight: 44)
+                        .accessibilityLabel("Call \(contact.name), \(contact.phone)")
+                } else {
+                    Text("• \(item.line)").font(.subheadline)
+                }
+            }
+            if let note = facts.note { MutedText(note) }
+            if !facts.resolved.isEmpty {
+                Text(EMERGENCY_RESOLVED).font(.subheadline).fontWeight(.semibold)
+                ForEach(facts.resolved) { Text("• \($0.line)").font(.subheadline) }
             }
         }
     }
 
-    // Emergency (ICE) — blood type + active allergies + active conditions + current meds,
-    // composed from what's already recorded; shareable as plain text. TWIN: web EmergencyCard,
-    // Android PersonScreen.kt.
+    // Emergency (ICE), composed from what's already recorded; shareable as plain text. TWIN: web
+    // EmergencyCard, Android PersonScreen.kt `EmergencyCardSection`.
     private var emergencyCard: some View {
-        let summary = emergencySummary
+        let card = emergencyModel
         return SectionCard("Emergency (ICE)") {
-            MutedText(
-                [
-                    "Blood type: \(bloodType ?? "unknown")",
-                    birthYear.map { "Born \($0)" },
-                ].compactMap { $0 }.joined(separator: " · ")
-            )
-            emergencySection("Allergies", "this person's allergies", summary.allergies)
-            emergencySection("Conditions", "this person's conditions", summary.conditions)
-            emergencySection("Current medications", "this person's medications", summary.medications)
-            MutedText(Self.emergencyCaveat)
-            if summary.anyKnown {
-                // Shareable as soon as ANY section landed — the payload names the ones that did
-                // not, so a partial card informs rather than misleads.
-                ShareButton(item: emergencyText(summary)) {
-                    Text("Share as text").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-            } else {
-                // Nothing behind it at all: that document would be three "could not be read"
-                // lines and no way to tell.
-                Button(action: {}) {
-                    Text("Share as text").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .disabled(true)
+            Text(card.identity).font(.subheadline)
+            ForEach(card.provenance, id: \.self) { Text($0).font(.subheadline).fontWeight(.semibold) }
+            ForEach(card.sections) { emergencySection($0) }
+            MutedText(card.includesPrivate ? "\(EMERGENCY_CAVEAT) \(EMERGENCY_PRIVATE_NOTE)" : EMERGENCY_CAVEAT)
+            // Shareable as soon as ANY section landed: the text names the ones that did not.
+            ShareButton(item: emergencyText(card)) {
+                Text("Share as text").frame(maxWidth: .infinity)
             }
+            .buttonStyle(.bordered)
+            .disabled(!card.shareable)
         }
     }
 

@@ -98,3 +98,16 @@ it("shows a record's typed onset and never its reserved detail keys", () => {
   expect(screen.getByText("Onset around age 42")).toBeTruthy();
   expect(screen.queryByText(/onset_age|Onset Age Years/)).toBeNull();
 });
+
+it("says when the person was born, or that it is not recorded, and never an age", () => {
+  const [member] = FIXTURES.members;
+  const show = (birth: { birth_date: string | null; birth_year: number | null }) => {
+    ingest(["members", 0, { rows: [{ ...member, is_deceased: false, ...birth }] }]);
+    renderSection(<Person />, { route: `/people/${member.id}`, path: "/people/:id" });
+  };
+  show({ birth_date: null, birth_year: 1986 });
+  expect(screen.getByText(/Born in 1986/)).toBeTruthy();
+  cleanup();
+  show({ birth_date: null, birth_year: null });
+  expect(screen.getByText(/Date of birth not recorded/)).toBeTruthy();
+});

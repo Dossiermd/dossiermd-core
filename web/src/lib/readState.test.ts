@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { allKnown, anyKnown, currentRead, mapReadState, readState, readPresentation, sectionReadError, readFailureMessage } from "@/lib/readState";
 import { ApiError, NetworkError } from "@/lib/api";
-import { anyKnown as iceAnyKnown, emergencyRead, mapEmergencyRead } from "@/components/EmergencyCard";
 
 /**
  * A failed read must never be rendered as data: `(query.data ?? [])` turns "still
  * loading" and "the read failed" into "you have none", and the briefing then said "Nothing needs
- * you today" over reads that never answered. `readState` is the ONE conversion, and the ICE card's
- * `emergencyRead` is the same function under its old name.
+ * you today" over reads that never answered. `readState` is the ONE conversion.
  */
 describe("readState", () => {
   it("is pending until the read answers, unavailable when it failed with nothing to show", () => {
@@ -67,14 +65,6 @@ describe("allKnown (the N-read gate)", () => {
   it("anyKnown is true as soon as one read landed", () => {
     expect(anyKnown(pending, unavailable)).toBe(false);
     expect(anyKnown(pending, known)).toBe(true);
-  });
-});
-
-describe("the ICE card's names are the same functions", () => {
-  it("re-exports readState / mapReadState / anyKnown with the behaviour unchanged", () => {
-    expect(emergencyRead).toBe(readState);
-    expect(mapEmergencyRead).toBe(mapReadState);
-    expect(iceAnyKnown).toBe(anyKnown);
   });
 });
 
