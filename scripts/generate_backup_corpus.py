@@ -24,6 +24,7 @@ PRODUCTION_BACKUP_LIMITS = dict(
     max_member_bytes=268435456,
     max_decoded_bytes=10737418240,
 )
+ENVELOPE_BYTES = 32  # what a v2.1 envelope adds to its plaintext
 AT = dt.datetime(2026, 1, 15, 12, tzinfo=dt.UTC)
 PRINCIPAL_NAME = "synthetic-backup-corpus"
 
@@ -116,7 +117,7 @@ async def seed_records(session, fid, output):
             filename="synthetic.txt",
             content_type="text/plain",
             document_type=DocumentType.other,
-            # The exact plaintext length: file reads bound the stored blob by size_bytes + 29.
+            # The exact plaintext length: file reads bound the stored blob by size_bytes plus the envelope.
             size_bytes=len(b"Synthetic private file\n"),
             scan_status=ScanStatus.clean,
             exclude_from_processing=True,
@@ -248,7 +249,7 @@ async def write_largest(session, path, manifest, blobs, *, limits, family_id):
             content_type="application/octet-stream",
             storage_backend="db",
             storage_ref=None,
-            size_bytes=limits["max_member_bytes"] - 29,
+            size_bytes=limits["max_member_bytes"] - ENVELOPE_BYTES,
         )
         row["content_path"] = f"documents/{row['id']}.bin"
         bulk.append(row)
@@ -260,12 +261,12 @@ async def write_largest(session, path, manifest, blobs, *, limits, family_id):
         last = (
             limits["max_decoded_bytes"] - len(raw) - sum(map(len, blobs.values())) - sum(sizes[:-1])
         )
-        if not 29 < last <= limits["max_member_bytes"]:
+        if not ENVELOPE_BYTES < last <= limits["max_member_bytes"]:
             raise ValueError("configured corpus cannot fit the production profile")
         if sizes[-1] == last:
             break
         sizes[-1] = last
-        bulk[-1]["size_bytes"] = last - 29
+        bulk[-1]["size_bytes"] = last - ENVELOPE_BYTES
     else:
         raise ValueError("manifest byte accounting did not converge")
     if len(raw) > limits["max_manifest_bytes"] or 1 + len(rows) > limits["max_members"]:
@@ -278,7 +279,7 @@ async def write_largest(session, path, manifest, blobs, *, limits, family_id):
             for name, value in blobs.items():
                 archive.writestr(name, value)
             for row, size in zip(bulk, sizes, strict=True):
-                plaintext = hashlib.shake_256(row["id"].encode()).digest(size - 29)
+                plaintext = hashlib.shake_256(row["id"].encode()).digest(size - ENVELOPE_BYTES)
                 encrypted = cipher.encrypt(
                     plaintext, context=field_aad("document", row["id"], "content_ciphertext")
                 )
