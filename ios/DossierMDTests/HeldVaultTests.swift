@@ -377,7 +377,9 @@ final class HeldVaultTests: XCTestCase {
         let model = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
         vm = model
         try await waitUntil { if case .LoggedOut = model.auth { return true } else { return false } }
-        RecoveryURLProtocol.route("/me", .init(delay: 30))
+        // Far past the waits below, so only the Cancel can end the round.
+        model.deadlines.signIn = 60
+        RecoveryURLProtocol.route("/me", .init(delay: 120))
 
         model.loginStubbed()
         try await waitUntil(timeout: 30) { self.fixture.repository.hasSession() }

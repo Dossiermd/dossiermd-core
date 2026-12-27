@@ -179,7 +179,8 @@ final class MeasurementWriteRetryTests: XCTestCase {
         try await waitFor { !RepoStubURLProtocol.requests(pathSuffix: "/measurements", method: "POST").isEmpty }
         tokens.clear(); try tokens.save(TokenPair(access_token: "replacement", refresh_token: "replacement", token_type: "bearer"))
         owner.user = "user-2"
-        try await waitFor { field.text?.isEmpty == true && field.isEnabled }
+        // Before the held request can time out: the new owner clears the draft, not the end of the write.
+        try await waitFor(turns: 250) { field.text?.isEmpty == true && field.isEnabled }
         release.signal()
         // A subsequent UI turn sees the replacement owner; no old key/receipt is presented.
         await Task.yield()
@@ -357,8 +358,8 @@ final class MeasurementWriteRetryTests: XCTestCase {
         }
     }
 
-    @MainActor private func waitFor(_ condition: () -> Bool) async throws {
-        for _ in 0..<1500 {
+    @MainActor private func waitFor(turns: Int = 1500, _ condition: () -> Bool) async throws {
+        for _ in 0..<turns {
             if condition() { return }
             try await Task.sleep(nanoseconds: 20_000_000)
         }

@@ -160,7 +160,9 @@ final class SignInDeadlineTests: XCTestCase {
     // TWIN: SignInDeadlineTest.cancelWithRefreshOnlyCredentialsLeavesNoSession.
     @MainActor func testCancelWithRefreshOnlyCredentialsLeavesNoSession() async throws {
         try await signedOut()
-        RecoveryURLProtocol.route("/me", .init(delay: 30))
+        // Far past the waits below, so only the Cancel can end the round.
+        vm.deadlines.signIn = 60
+        RecoveryURLProtocol.route("/me", .init(delay: 120))
         vm.loginStubbed()
         try await waitUntil(timeout: 30) { self.fixture.repository.hasSession() }
         fixture.tokens.setMemoryTokens(nil, "fixture-refresh")
@@ -188,7 +190,9 @@ final class SignInDeadlineTests: XCTestCase {
     /// must not leave them on disk for the next cold start to open.
     @MainActor func testCancelAfterThePostAnsweredLeavesNoSession() async throws {
         try await signedOut()
-        RecoveryURLProtocol.route("/me", .init(delay: 30))
+        // Far past the waits below, so only the Cancel can end the round.
+        vm.deadlines.signIn = 60
+        RecoveryURLProtocol.route("/me", .init(delay: 120))
         vm.loginStubbed()
         try await waitUntil(timeout: 30) { self.fixture.repository.hasSession() }
         vm.cancelSignIn()
@@ -234,11 +238,18 @@ final class SignInDeadlineTests: XCTestCase {
         RecoveryURLProtocol.route("/me", stalled ? .init(delay: 120) : .init(status: 503))
         // The session read is what must run out, not the OPAQUE exchange before it. That takes about a
         // second, but an overloaded machine has needed more than 8 s: then sign in again with more time.
+        // Any other way to end without a session is a failure.
         let reads = RecoveryURLProtocol.count("/me")
-        for limit in [8.0, 40] where RecoveryURLProtocol.count("/me") == reads {
+        for limit in [8.0, 40] where !fixture.repository.hasSession() {
             vm.deadlines.signIn = limit
+            let started = Date()
             vm.loginStubbed()
             try await waitUntil(timeout: 60) { !self.vm.loggingIn }
+            if !fixture.repository.hasSession() {
+                XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(started), limit - 0.1, "the new login failed before its limit")
+                XCTAssertEqual(vm.loginError, MainViewModel.cannotReach)
+                XCTAssertEqual(RecoveryURLProtocol.count("/me"), reads, "the new login lost its session")
+            }
         }
         XCTAssertTrue(fixture.repository.hasSession(), "no login answered in time: \(vm.loginError ?? "no error")")
         XCTAssertNil(vm.loginError)

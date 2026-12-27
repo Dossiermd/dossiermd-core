@@ -210,7 +210,8 @@ final class TokenRefreshOwnershipTests: XCTestCase {
         let gate = Gate()
         let posts = Counter()
         let stale = Task {
-            try await tokens.refreshSingleFlight(old) {
+            // Outlasts the wait below, so the newer caller can't run only because this one gave up.
+            try await tokens.refreshSingleFlight(old, deadline: 120) {
                 posts.increment()
                 await gate.wait()
                 return .unreachable
@@ -527,11 +528,11 @@ private final class Counter: @unchecked Sendable {
 }
 
 /// Called from inside a rejection callback: reads the session from another thread, as every
-/// authenticated request does, and records whether it got in — and what it saw — within 1 s.
+/// authenticated request does, and records whether it got in — and what it saw — within its wait.
 private final class SessionLockProbe: @unchecked Sendable {
     enum Outcome: Equatable {
         case notCalled
-        /// Blocked on the session lock for the whole second.
+        /// Blocked on the session lock for the whole wait.
         case blocked
         /// Got in, but could still read the session's tokens.
         case readLiveSession
