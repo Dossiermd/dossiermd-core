@@ -221,7 +221,7 @@ class IntakeExportPolicyTest {
     }
 
     @Test fun importCleanupTtlKeepsCountsAndClaimWhileExpiredArchiveKeepsDelete() {
-        val imported = job.copy(kind = "import", expires_at = "2020-01-01T00:00:00Z", result = mapOf("members" to 2), suggested_self_member_id = "mem-1")
+        val imported = job.copy(kind = "import", expires_at = "2020-01-01T00:00:00Z", result = mapOf("members" to 2, "duplicate_reminders_off" to 1), suggested_self_member_id = "mem-1")
         assertFalse(exportJobExpired(imported, System.currentTimeMillis()))
         assertTrue(exportJobExpired(job.copy(expires_at = "2020-01-01T00:00:00Z"), System.currentTimeMillis()))
         assertFalse(exportJobExpired(job.copy(expires_at = null), System.currentTimeMillis()))
@@ -229,7 +229,7 @@ class IntakeExportPolicyTest {
         try {
             val repo = api.repository()
             compose.renderScreen { BackgroundExports(repo, FAMILY_ID, true, {}) }
-            compose.awaitText("Imported 2 items")
+            compose.awaitText("Imported 2 items. Reminders are off for 1 copied medication or supplement, because this family already gets the same ones.")
             compose.onNodeWithText("Is this you?").assertIsEnabled()
             compose.onNodeWithContentDescription("Delete export").assertIsEnabled()
             compose.onNodeWithText("This export has expired — prepare a new one.").assertDoesNotExist()

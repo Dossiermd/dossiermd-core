@@ -8,8 +8,8 @@ distinguishable from not-started, which is why it's server-synced, not device-lo
 replaced the old per-device localStorage/DataStore dismissal). The **key registry is a twin**:
 `web/src/lib/onboarding.ts` `ONBOARDING_KEYS` ↔ Android `onboarding` keys — keep them
 byte-for-byte identical: `welcome` (first-run setup), `first_steps` (the list setup leaves on Home) + one per setup page (`nutrition`,
-`medications`, `supplements`, `measurements`, `people`, `records`), plus `hubs` and `mfa_prompt`
-(the "Protect your health records" card, `MfaPromptCard` on web Home, Android and iOS Today).
+`medications`, `supplements`, `measurements`, `people`, `records`), plus `hubs`, `health_prompt`
+(the card below) and `mfa_prompt` (the "Protect your health records" card, `MfaPromptCard` on web Home, Android and iOS Today).
 
 - **First-run setup: three questions, then the app** — units, about you (birth year and sex), and what
   brings you here (`User.goals`): web `components/WelcomeSetup.tsx` ↔ Android `ui/OnboardingScreens.kt`
@@ -45,6 +45,13 @@ byte-for-byte identical: `welcome` (first-run setup), `first_steps` (the list se
   puts the list there: an account set up before the list existed never sees it. A failed read shows no
   card rather than a step that may be done already. Each step opens the page's own editor, never a
   second form.
+- **"Bring in your health data"** (Android Today, `ui/HealthConnectPrompt.kt`): the card at the top of Today that
+  asks for Health Connect access and starts the first sync. It is not a setup question, and it also asks people who
+  set up long ago. It shows to an editor with their own profile, on a phone that can run Health Connect and shares
+  no kind of reading yet, until "Not now" sets `onboarding.health_prompt` to `skipped`. After an answer it stays to
+  say what came in, or how to allow it. Asking for access goes through `rememberHealthConnectStart` everywhere: it
+  syncs only when a kind of reading was allowed, and never opens the request from a screen that was left. The
+  iPhone has no such card yet; web cannot read a phone's health store.
 - **Goals** (`User.goals`): a closed set `condition`/`family`/`documents`/`everyday`, deduped and
   fixed-order on write, merge-PATCHed via `/me`; NOT in the `onboarding` map, which only accepts
   done/skipped. "family" is not offered in a one-person space.

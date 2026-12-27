@@ -19,6 +19,7 @@ from app.models.outward import BLOB_DELETED, OutwardBlob, OutwardSource
 from app.models.report import ProfileShareLink
 from app.models.schedule import Notification
 from app.security import outward_seal as seal
+from app.services.private_egress import EgressPurpose, SourceRef, sources_eligible
 from tests.outward_helpers import Device, device_member, open_handle, sealed_report
 from tests.report_review_cases import enforced_mode  # noqa: F401
 from tests.test_share_links import DOC
@@ -443,6 +444,78 @@ async def test_document_link_round_trip_and_scan_block_at_view(client):
         await session.commit()
     blocked = await client.post("/capabilities/document/sealed", json={"index": 0}, headers=handle)
     assert blocked.status_code == 404
+
+
+async def test_one_blocked_file_does_not_stop_the_rest_of_a_study_link(client):
+    """The copies of a study name the study too. Its blocked file once stopped them all, so a
+    link made for the files that were left could never be opened."""
+    from app.models.document import Document, ScanStatus
+
+    dev, mid = await device_member(client, "seal-study-scan")
+    path = f"/families/{dev.fid}/collections"
+    created = await dev.client.post(
+        path,
+        data={"member_id": mid, "name": "Study"},
+        files=[("files", (f"{n}.pdf", DOC, "application/pdf")) for n in "abc"],
+        headers=dev.headers("POST", path),
+    )
+    assert created.status_code == 201, created.text
+    study = created.json()
+
+    async def share() -> tuple[list[str], dict[str, str]]:
+        prepared = await dev.post(
+            f"{path}/{study['id']}/share-links/prepare", {"expires_in_days": 7, "password": False}
+        )
+        assert prepared.status_code == 201, prepared.text
+        p = prepared.json()
+        for blob_id in p["blob_ids"]:
+            envelope, *_ = sealed_report(blob_id, DOC, password=False, purpose="document")
+            up = await dev.put(f"/families/{dev.fid}/outward-blobs/{blob_id}", envelope)
+            assert up.status_code == 204, up.text
+        done = await dev.post(f"/families/{dev.fid}/share-links/{p['link_id']}/activate", {})
+        assert done.status_code == 200, done.text
+        return p["document_ids"], await open_handle(client, "document", done.json()["token"])
+
+    async def opened(handle: dict[str, str], count: int) -> list[int]:
+        meta = await client.post("/capabilities/document/meta", json={}, headers=handle)
+        files = [
+            await client.post("/capabilities/document/sealed", json={"index": n}, headers=handle)
+            for n in range(count)
+        ]
+        return [meta.status_code, *(f.status_code for f in files)]
+
+    files, earlier = await share()
+    assert len(files) == 3 and await opened(earlier, 3) == [200, 200, 200, 200]
+    async with db.SessionLocal() as session:
+        doc = await session.get(Document, uuid.UUID(files[0]))
+        assert doc is not None
+        doc.scan_status = ScanStatus.blocked
+        await session.commit()
+    assert await opened(earlier, 3) == [200, 404, 200, 200]
+    left, later = await share()
+    assert left == files[1:]
+    assert await opened(later, 2) == [200, 200, 200]
+
+    # A study named on its own still needs every file to be safe.
+    whole = SourceRef("document_collections", uuid.UUID(study["id"]), uuid.UUID(mid))
+    one = SourceRef("documents", uuid.UUID(files[1]), uuid.UUID(mid))
+    async with db.SessionLocal() as session:
+        for sources, safe in (((whole,), False), ((whole, one), True)):
+            assert safe is await sources_eligible(
+                session,
+                family_id=uuid.UUID(str(dev.fid)),
+                sources=sources,
+                member_ids=frozenset({uuid.UUID(mid)}),
+                purpose=EgressPurpose.PUBLIC_SHARE,
+            )
+
+    # Privacy still covers the study as a whole.
+    async with db.SessionLocal() as session:
+        doc = await session.get(Document, uuid.UUID(files[1]))
+        assert doc is not None
+        doc.exclude_from_processing = True
+        await session.commit()
+    assert await opened(later, 2) == [404, 404, 404]
 
 
 async def test_sealed_prepare_refuses_a_file_that_is_not_servable(client):

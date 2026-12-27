@@ -3252,7 +3252,7 @@ class DossierMDRepository(
      *  afresh — so inflated/duplicated history (from before the de-dup fix) is replaced with
      *  correct de-duplicated daily totals. */
     suspend fun resyncHealthFromScratch(session: Session): HealthSyncResult =
-        tokens.duringLogin { resyncHealthFromScratchNow(session) }
+        tokens.duringLogin { healthSyncLock.withLock { resyncHealthFromScratchNow(session) } }
 
     private suspend fun resyncHealthFromScratchNow(session: Session): HealthSyncResult {
         val memberId = session.selfMemberId ?: error("no personal record to sync into")
@@ -3267,11 +3267,15 @@ class DossierMDRepository(
         // failed the delete while the batch still went out.
         rawApi.deleteMeasurementsBySource(session.activeFamilyId, memberId, "health_app", hcSourceId)
         tokens.clearLastSync()
-        return syncHealth(session)
+        return syncHealthNow(session)
     }
 
+    /** One sync at a time: the app and its background worker, both on a first sync, would store the same year twice,
+     *  and a sync that ends during a re-import would set the cursor again and leave the wiped year behind. */
+    private val healthSyncLock = kotlinx.coroutines.sync.Mutex()
+
     suspend fun syncHealth(session: Session): HealthSyncResult =
-        tokens.duringLogin { syncHealthNow(session) }
+        tokens.duringLogin { healthSyncLock.withLock { syncHealthNow(session) } }
 
     private suspend fun syncHealthNow(session: Session): HealthSyncResult {
         val memberId = session.selfMemberId ?: error("no personal record to sync into")
