@@ -154,6 +154,16 @@ class DataConnectionsRedesignTest {
         compose.captureDialog("screen-connections-disconnect-large-text")
         compose.onNodeWithText("Keep & disconnect").assertIsDisplayed()
     }
+    @Test fun disconnectDialogLight() = disconnectDialog("screen-connections-disconnect")
+    @Test fun disconnectDialogDark() = disconnectDialog("screen-connections-disconnect-dark", ThemeMode.DARK)
+    private fun disconnectDialog(name: String, theme: ThemeMode = ThemeMode.LIGHT) {
+        connections(null, theme)
+        compose.onNodeWithText("Disconnect").performScrollTo().performClick()
+        // Keep their people and still take back the shares.
+        compose.onNodeWithContentDescription("Also revoke records you shared with", substring = true).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.captureDialog(name)
+    }
     @Test fun connectionAcceptFailureCanRetry() {
         val path = "connections/incoming/accept"
         api.on(path, "{}", statusCode = 503)
@@ -165,17 +175,18 @@ class DataConnectionsRedesignTest {
         compose.onNodeWithText("Accept & connect").performClick()
         compose.waitUntil(20_000) { api.requests.count { it == "POST $path" } == 2 }
     }
-    @Test fun connectionDisconnectPreservesChosenModeAfterFailure() {
+    @Test fun connectionDisconnectPreservesChosenModeAfterARefusal() {
         val path = "connections/accepted/revoke"
-        api.on(path, "{}", statusCode = 503)
+        api.on(path, """{"detail":"Not now"}""", statusCode = 422)
         connections(null)
         compose.onNodeWithText("Disconnect").performScrollTo().performClick()
         compose.onNodeWithText("Keep & disconnect").performClick()
-        compose.awaitText(UNCONFIRMED_WRITE_MESSAGE)
+        compose.waitUntil(20_000) { api.requests.count { it == "POST $path" } == 1 }
+        compose.settleFakeApi()
         compose.onNodeWithText("Keep & disconnect").assertExists()
         api.on(path, accepted)
         compose.onNodeWithText("Keep & disconnect").performClick()
-        compose.waitUntil(20_000) { api.requestUrls.count { it.contains("$path?mode=preserve&revoke_shares=false") } == 2 }
+        compose.waitUntil(20_000) { api.requestUrls.count { it.contains("$path?") && it.contains("mode=preserve&revoke_shares=false") } == 2 }
     }
     @Test fun connectionViewerCannotAcceptOrDisconnect() {
         connections(null, role = "viewer")

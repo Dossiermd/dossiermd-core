@@ -34,7 +34,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import com.dossiermd.data.RefreshDeferredIOException
 import com.dossiermd.data.ClientUpgradeRequiredException
@@ -65,6 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneColor
+import com.dossiermd.data.ApiService
 import com.dossiermd.data.ConnectionCreate
 import com.dossiermd.data.ConnectionOut
 import com.dossiermd.data.MemberLinkConfirm
@@ -75,19 +78,27 @@ import kotlinx.coroutines.launch
 
 // TWIN: web ConnectionsPage.tsx ↔ iOS Screens/ConnectionsScreen.swift.
 // Inspect a peek: friendlyWriteError still needs the original response body for its message.
-private fun connectionAdmissionRefused(error: Throwable): Boolean {
-    if (!OfflinePolicy.isApiRejection(error, setOf(503))) return false
-    val http = error as? retrofit2.HttpException ?: return false
+private fun connectionRefusalCode(error: Throwable, status: Int): String? {
+    if (!OfflinePolicy.isApiRejection(error, setOf(status))) return null
+    val http = error as? retrofit2.HttpException ?: return null
     return runCatching {
-        val raw = http.response()?.errorBody()?.source()?.peek()?.readUtf8() ?: return false
-        val detail = org.json.JSONObject(raw).optJSONObject("detail") ?: return false
-        detail.opt("message") is String && detail.optString("code") in setOf("security_store_unavailable", "resource_busy", "kdf_busy", "restore_replay_pending")
-    }.getOrDefault(false)
+        val raw = http.response()?.errorBody()?.source()?.peek()?.readUtf8() ?: return null
+        val detail = org.json.JSONObject(raw).optJSONObject("detail") ?: return null
+        detail.optString("code").takeIf { detail.opt("message") is String }
+    }.getOrNull()
 }
+
+private fun connectionAdmissionRefused(error: Throwable): Boolean =
+    connectionRefusalCode(error, 503) in setOf("security_store_unavailable", "resource_busy", "kdf_busy", "restore_replay_pending")
+
+/** The connection left the status the person saw, and nothing was ended. The other 409s (a busy lock,
+ *  the person limit) keep the dialog. TWIN: web DisconnectDialog `isConnectionChanged` ↔ iOS. */
+internal fun connectionChanged(error: Throwable): Boolean =
+    connectionRefusalCode(error, 409) == "connection_changed"
 
 /** Whether a connection write may have been saved. A refusal DossierMD made before the write, and a request
  *  that never left the phone, are definite. TWIN: iOS `connectionOutcomeUnknown`. */
-private fun connectionOutcomeUnknown(error: Throwable): Boolean =
+internal fun connectionOutcomeUnknown(error: Throwable): Boolean =
     passwordWriteOutcomeUnknown(error) && !connectionAdmissionRefused(error) &&
         error !is RefreshDeferredIOException && error !is ClientUpgradeRequiredException &&
         foregroundRetryMessage(error, System.currentTimeMillis() / 1000.0) == null
@@ -200,6 +211,9 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
         hide()
         if (recheck) { recheck = false; refresh++ }
     }
+    // Kept as the person saw it, so a refresh can't change what their confirm ends.
+    var ending by remember { mutableStateOf<ConnectionOut?>(null) }
+    fun askToEnd(connection: ConnectionOut) { error = null; ending = connection }
     fun act(onSuccess: () -> Unit = {}, block: suspend () -> Unit) {
         if (busy) return
         busy = true
@@ -211,6 +225,18 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { error = connectionWriteFailure(e); if (connectionOutcomeUnknown(e)) recheck = true }
             finally { busy = false }
+        }
+    }
+
+    fun end(connection: ConnectionOut, mode: String, revokeShares: Boolean) {
+        act(onSuccess = { ending = null }) {
+            try { notKept = linksNotKeptMessage(endConnection(repo.api, fid, connection, mode, revokeShares)) }
+            catch (e: Exception) {
+                // It may have ended, or changed first. Close the question and read the list again:
+                // nothing is sent twice, and the next confirm is for what the list says now.
+                if (connectionOutcomeUnknown(e) || connectionChanged(e)) { ending = null; refresh++ }
+                throw e
+            }
         }
     }
 
@@ -251,11 +277,10 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
                         ConnHeader(c)
                         if (manageable) {
                             var confirmAccept by remember(c.id) { mutableStateOf(false) }
-                            var confirmReject by remember(c.id) { mutableStateOf(false) }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(enabled = !busy, modifier = Modifier.weight(1f), onClick = { error = null; confirmAccept = true }) { Text("Accept") }
-                                OutlinedButton(enabled = !busy, modifier = Modifier.weight(1f), onClick = { confirmReject = true }) {
-                                    Text("Reject", color = MaterialTheme.colorScheme.error)
+                                OutlinedButton(enabled = !busy, modifier = Modifier.weight(1f), onClick = { askToEnd(c) }) {
+                                    Text("Decline", color = MaterialTheme.colorScheme.error)
                                 }
                             }
                             if (confirmAccept) {
@@ -269,20 +294,8 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
                                     onDismiss = { dismiss { confirmAccept = false } },
                                 )
                             }
-                            if (confirmReject) {
-                                ConfirmDialog(
-                                    title = "Reject this request?",
-                                    body = "${c.other_family_name} will not be told why, and can send a new request later.",
-                                    confirmLabel = "Reject request",
-                                    destructive = true,
-                                    busy = busy,
-                                    error = error,
-                                    onConfirm = { act(onSuccess = { confirmReject = false }) { repo.api.rejectConnection(c.id) } },
-                                    onDismiss = { dismiss { confirmReject = false } },
-                                )
-                            }
                         } else {
-                            MutedText("A family admin can accept or reject this request.")
+                            MutedText("A family admin can accept or decline this request.")
                         }
                     }
                 }
@@ -294,22 +307,8 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
                         ConnHeader(c)
                         if (manageable) {
                             // Accepted: full disconnect dialog (preserve-vs-remove + revoke shares).
-                            var showDisconnect by remember(c.id) { mutableStateOf(false) }
-                            OutlinedButton(enabled = !busy, onClick = { showDisconnect = true }) {
+                            OutlinedButton(enabled = !busy, onClick = { askToEnd(c) }) {
                                 Text("Disconnect", color = MaterialTheme.colorScheme.error)
-                            }
-                            if (showDisconnect) {
-                                DisconnectDialog(
-                                    connection = c,
-                                    onDismiss = { dismiss { showDisconnect = false } },
-                                    busy = busy, error = error,
-                                    onConfirm = { mode, revokeShares ->
-                                        act(onSuccess = { showDisconnect = false }) {
-                                            val ended = repo.api.revokeConnection(c.id, mode, revokeShares)
-                                            notKept = linksNotKeptMessage(ended.relationships_not_kept)
-                                        }
-                                    },
-                                )
                             }
                         }
                         var details by remember(c.id) { mutableStateOf(false) }
@@ -322,31 +321,26 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
                 }
             }
             if (sent.isNotEmpty()) {
-                // Pending/outgoing: nothing to preserve — a plain confirm cancels cleanly.
                 SectionCard("Sent requests") {
                     sent.forEach { c ->
                         ConnHeader(c)
                         if (manageable) {
-                            var confirmCancel by remember(c.id) { mutableStateOf(false) }
-                            OutlinedButton(onClick = { confirmCancel = true }) {
+                            OutlinedButton(enabled = !busy, onClick = { askToEnd(c) }) {
                                 Text("Cancel", color = MaterialTheme.colorScheme.error)
-                            }
-                            if (confirmCancel) {
-                                ConfirmDialog(
-                                    title = "Cancel this request?",
-                                    body = "${c.other_family_name} will no longer see it waiting.",
-                                    confirmLabel = "Cancel request",
-                                    destructive = true,
-                                    busy = busy,
-                                    error = error,
-                                    onConfirm = { act(onSuccess = { confirmCancel = false }) { repo.api.revokeConnection(c.id) } },
-                                    onDismiss = { dismiss { confirmCancel = false } },
-                                )
                             }
                         }
                     }
                 }
             }
+        }
+
+        ending?.let { c ->
+            DisconnectDialog(
+                connection = c,
+                onDismiss = { if (!busy) ending = null },
+                busy = busy, error = error,
+                onConfirm = { mode, revokeShares -> end(c, mode, revokeShares) },
+            )
         }
 
         var setupOpen by remember { mutableStateOf(false) }
@@ -454,7 +448,8 @@ private fun ConnectionLinksPanel(
     val scope = rememberCoroutineScope()
     var refresh by remember { mutableStateOf(0) }
     val links by load(connectionId to refresh) { repo.api.connectionLinks(connectionId) }
-    val candidates by load(connectionId to refresh) { repo.api.candidateMembers(connectionId) }
+    // Only an owner or admin may read the other family's people, and only they can link one.
+    val candidates = if (manageable) load(connectionId to refresh) { repo.api.candidateMembers(connectionId) }.value else null
     val members by load(fid to refresh) { repo.api.members(fid) }
     var mine by remember { mutableStateOf<String?>(null) }
     var theirs by remember { mutableStateOf<String?>(null) }
@@ -721,12 +716,25 @@ internal fun LinksNotKeptNotice(message: String?) {
     message?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
 }
 
+/** End [connection] as the person saw it, for the family whose screen they used, and answer how many
+ *  family links could not be kept. A request the other family sent is declined, never revoked.
+ *  TWIN: web DisconnectDialog ↔ iOS `endConnection`. */
+internal suspend fun endConnection(
+    api: ApiService, familyId: String, connection: ConnectionOut, mode: String, revokeShares: Boolean,
+): Int = withTimeout(OfflinePolicy.FORM_WRITE_DEADLINE_MS) {
+    if (connection.status == "pending" && connection.direction == "incoming") {
+        api.rejectConnection(connection.id)
+        0
+    } else api.revokeConnection(connection.id, familyId, connection.status, mode, revokeShares).relationships_not_kept
+}
+
 /**
- * Disconnect from an accepted connection, with a choice — PRESERVE (copy their
- * people into your tree as managed members so the family history survives) or
- * REMOVE (sever cleanly). On REMOVE, optionally also revoke records you shared
- * with them. Mirrors the web DisconnectDialog; calls
- * POST /connections/{id}/revoke?mode=&revoke_shares=.
+ * Disconnect from another family — the ONE disconnect dialog (Connections and the Sharing overview).
+ * Two independent choices: PRESERVE (copy their people into your tree as managed members so the
+ * family history survives) or REMOVE (sever cleanly), and whether to also revoke the records you
+ * shared with them. A request that was never accepted has nothing to keep or take back, so it gets a
+ * plain confirm: decline one you received, cancel one you sent.
+ * TWIN: web DisconnectDialog.tsx ↔ iOS Screens/ConnectionsScreen.swift. Change the copy together.
  */
 @Composable
 internal fun DisconnectDialog(
@@ -736,24 +744,46 @@ internal fun DisconnectDialog(
     busy: Boolean = false,
     error: String? = null,
 ) {
+    val family = connection.other_family_name
+    if (connection.status == "pending") {
+        val declining = connection.direction == "incoming"
+        ConfirmDialog(
+            title = if (declining) "Decline this connection request?" else "Cancel this connection request?",
+            body = if (declining) {
+                "$family will see that you declined. Declining doesn't change your tree or your records."
+            } else {
+                "You and $family haven't connected yet, so there's nothing to keep or remove. " +
+                    "Cancelling the request doesn't change your tree or your records."
+            },
+            confirmLabel = if (declining) "Decline" else "Cancel request",
+            dismissLabel = "Keep request",
+            destructive = true,
+            busy = busy,
+            error = error,
+            onConfirm = { onConfirm("remove", false) },
+            onDismiss = onDismiss,
+        )
+        return
+    }
     var mode by remember { mutableStateOf("preserve") }
     var revokeShares by remember { mutableStateOf(false) }
     FormDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("Disconnect from ${connection.other_family_name}?") },
+        title = { Text("Disconnect from $family?") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 MutedText(
-                    "You'll no longer share a live tree. Choose what happens to their people " +
-                        "that currently appear in yours.",
+                    "You'll stop sharing a live family tree with $family. Choose what happens to " +
+                        "their people in your tree and to the records you've shared with them.",
                 )
+                DisconnectHeading("Their people in your tree")
                 DisconnectOption(
                     selected = mode == "preserve",
                     title = "Keep their people in my tree",
-                    body = "Copy ${connection.other_family_name}'s relatives into your tree as " +
-                        "managed people, so your family history survives. " +
-                        keptNamesNote(connection.other_family_name),
+                    body = "Copy $family's relatives into your tree as managed people (names, " +
+                        "demographics, and how they're related), so your family history survives. " +
+                        keptNamesNote(family),
                     enabled = !busy,
                     onClick = { mode = "preserve" },
                 )
@@ -764,23 +794,29 @@ internal fun DisconnectDialog(
                     enabled = !busy,
                     onClick = { mode = "remove" },
                 )
-                if (mode == "remove") {
-                    ToggleRow(
-                        "Also revoke records you shared with them",
-                        revokeShares,
-                        enabled = !busy,
-                        onChange = { revokeShares = it },
+                DisconnectHeading("Records you shared with $family")
+                ToggleRow(
+                    "Also revoke records you shared with $family",
+                    revokeShares,
+                    enabled = !busy,
+                    onChange = { revokeShares = it },
+                )
+                MutedText("Records $family shared with you aren't affected — they stay until $family revokes them.")
+                if (revokeShares) {
+                    Text(
+                        "This is permanent: $family loses access to every record you shared with them, " +
+                            "and it can't be restored even if you reconnect. Leave this off to let them " +
+                            "keep what you already shared.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
                     )
-                    if (revokeShares) {
-                        Text(
-                            "This is permanent: their access is destroyed and can't be restored, " +
-                                "even if you reconnect later. Leave this off to sever the connection " +
-                                "but let them keep what you already shared.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
                 }
+                DisconnectHeading("Emergency access")
+                MutedText(
+                    "If you've set up emergency access with $family, it ends in both directions: grants " +
+                        "are switched off, pending requests are cancelled, and emergency report links " +
+                        "already released stop working.",
+                )
                 // Reconnecting is a fresh start — surface it so "we reconnected but the tree is
                 // empty" doesn't happen silently.
                 MutedText(
@@ -790,15 +826,25 @@ internal fun DisconnectDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = !busy, onClick = { onConfirm(mode, mode == "remove" && revokeShares) }) {
+            TextButton(enabled = !busy, onClick = { onConfirm(mode, revokeShares) }) {
                 Text(
                     if (mode == "preserve") "Keep & disconnect" else "Disconnect",
-                    color = if (mode == "remove") MaterialTheme.colorScheme.error
+                    color = if (mode == "remove" || revokeShares) MaterialTheme.colorScheme.error
                     else MaterialTheme.colorScheme.primary,
                 )
             }
         },
         dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun DisconnectHeading(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.padding(top = 4.dp).semantics { heading() },
     )
 }
 
@@ -814,7 +860,7 @@ private fun DisconnectOption(
     androidx.compose.material3.OutlinedCard(
         enabled = enabled,
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().semantics { this.selected = selected },
         border = androidx.compose.foundation.BorderStroke(
             1.dp,
             if (selected) MaterialTheme.colorScheme.primary
