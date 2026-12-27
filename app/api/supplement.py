@@ -566,7 +566,11 @@ async def log_supplement(
     # receipt commits with the intake: a replay racing a still-running original waits on
     # the key instead of finding no receipt and logging the dose twice.
     reservation = await reserve_idempotent(
-        session, request, current.user.id, queue_endpoint("supplement_intake", family_id)
+        session,
+        request,
+        current.user.id,
+        queue_endpoint("supplement_intake", family_id),
+        subject={SupplementIntake.supplement_id: supplement_id},
     )
     if isinstance(reservation, JSONResponse):
         return reservation  # type: ignore[return-value]

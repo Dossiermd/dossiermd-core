@@ -199,6 +199,16 @@ async def log_food(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> FoodEntryOut | JSONResponse:
+    # Offline-replay dedup: the receipt commits with the row or not at all.
+    reservation = await reserve_idempotent(
+        session,
+        request,
+        current.user.id,
+        queue_endpoint("food_entry", family_id),
+        subject={FoodEntry.member_id: req.member_id},
+    )
+    if isinstance(reservation, JSONResponse):
+        return reservation
     await _require_family_member(session, family_id, req.member_id)
     try:
         meal = Meal(req.meal)
@@ -212,13 +222,6 @@ async def log_food(
         "nutrients": req.nutrients.model_dump(),
     }
     photo = await _require_meal_photo(session, family_id, req.member_id, req.meal_photo_id)
-    # Offline-replay dedup: reserved after the access checks,
-    # before the write, so the receipt commits with the row or not at all.
-    reservation = await reserve_idempotent(
-        session, request, current.user.id, queue_endpoint("food_entry", family_id)
-    )
-    if isinstance(reservation, JSONResponse):
-        return reservation
     try:
         entry = await create_food_entry(
             session,
@@ -579,6 +582,7 @@ async def add_meal_preset(
         current.user_id,
         form_endpoint("meal_preset", family_id),
         resource=MealPreset,
+        subject={MealPreset.member_id: req.member_id},
     )
     if isinstance(reservation, Replayed):
         row = await session.get(MealPreset, reservation.resource_id, populate_existing=True)
@@ -646,6 +650,15 @@ async def log_meal_preset(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> FoodEntryOut | JSONResponse:
+    reservation = await reserve_idempotent(
+        session,
+        request,
+        current.user.id,
+        queue_endpoint("meal_preset_log", family_id),
+        subject={FoodEntry.member_id: req.member_id},
+    )
+    if isinstance(reservation, JSONResponse):
+        return reservation
     preset = await _get_preset(session, family_id, preset_id)
     await _require_family_member(session, family_id, req.member_id)
     meal = None
@@ -654,11 +667,6 @@ async def log_meal_preset(
             meal = Meal(req.meal)
         except ValueError:
             meal = None
-    reservation = await reserve_idempotent(
-        session, request, current.user.id, queue_endpoint("meal_preset_log", family_id)
-    )
-    if isinstance(reservation, JSONResponse):
-        return reservation
     entry = await log_preset(
         session,
         preset=preset,

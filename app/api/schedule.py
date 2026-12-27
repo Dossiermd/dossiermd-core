@@ -283,7 +283,12 @@ async def _create_calendar_event(
     # A form's retry after a lost response answers with the event the first attempt
     # created instead of adding a second one, which would also remind twice.
     reservation = await reserve(
-        session, request, current.user_id, form_endpoint("event", family_id), resource=CalendarEvent
+        session,
+        request,
+        current.user_id,
+        form_endpoint("event", family_id),
+        resource=CalendarEvent,
+        subject={CalendarEvent.member_id: req.member_id},
     )
     if isinstance(reservation, Replayed):
         return await _read_event(

@@ -187,7 +187,12 @@ async def create_assessment(
     await get_member(session, family_id, req.member_id)
     caller_id = current.user.id  # before reserve(): its race path expires loaded objects
     reservation = await reserve(
-        session, request, caller_id, form_endpoint("assessment", family_id), resource=Assessment
+        session,
+        request,
+        caller_id,
+        form_endpoint("assessment", family_id),
+        resource=Assessment,
+        subject={Assessment.member_id: req.member_id},
     )
     if isinstance(reservation, Replayed):
         replayed = (

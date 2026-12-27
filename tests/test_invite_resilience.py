@@ -300,3 +300,42 @@ async def test_concurrent_same_key_invites_make_one_invitation(pg_client, monkey
     assert [i["id"] for i in await _invitations(pg_client, token, unit_id)] == [first.json()["id"]]
     await email_service.drain_spawned_emails(timeout=5)
     assert [to for to, _ in relay.sent] == ["racing-sister@example.com"]
+
+
+@pytest.mark.asyncio
+async def test_an_invite_retry_with_other_details_is_refused(client):
+    """Answering with the first invitation would tell the inviter that the corrected address
+    was invited, when the link went to the wrong one."""
+    token, unit_id, _ = await _ctx(client, "invite-changed@example.com")
+    url = f"/units/{unit_id}/invitations"
+    robin = await _managed_person(client, token, unit_id, "Robin")
+    sam = await _managed_person(client, token, unit_id, "Sam")
+    headers = _idem(token, "invite-changed-0001")
+    body = {"email": "wrong@example.com", "role": "member", "member_id": robin}
+    first = await client.post(url, json=body, headers=headers)
+    assert first.status_code == 201, first.text
+
+    for change in (
+        {"email": "right@example.com"},
+        {"role": "viewer"},
+        {"member_id": sam},
+        {"member_id": None},
+    ):
+        refused = await client.post(url, json={**body, **change}, headers=headers)
+        assert refused.status_code == 409, (change, refused.text)
+        assert "already created from this form" in refused.json()["detail"]
+    # The address compares as it is stored, in lower case.
+    replay = await client.post(url, json={**body, "email": "Wrong@Example.com"}, headers=headers)
+    assert replay.status_code == 201, replay.text
+    assert replay.json()["id"] == first.json()["id"]
+    assert len(await _invitations(client, token, unit_id)) == 1
+
+    # A named invite: the first attempt created the person, so the retry cannot name their id.
+    named = {"email": "gran@example.com", "name": "Gran"}
+    headers = _idem(token, "invite-changed-0002")
+    first = await client.post(url, json=named, headers=headers)
+    assert first.status_code == 201, first.text
+    replay = await client.post(url, json=named, headers=headers)
+    assert replay.json()["id"] == first.json()["id"]
+    refused = await client.post(url, json={**named, "email": "nan@example.com"}, headers=headers)
+    assert refused.status_code == 409, refused.text
