@@ -3055,13 +3055,35 @@ fun MeasurementChart(
             }
             // Only the latest point gets a marker (the editorial look) — tap selection still
             // highlights any point below. Skipped when every reading is already marked above, so
-            // the newest is drawn once (as web and iOS do).
-            if (!markAll) pts.lastOrNull()?.let { p ->
-                drawCircle(
-                    lineColor,
-                    radius = 5f,
-                    center = androidx.compose.ui.geometry.Offset(px(measuredMillis(p.measured_at)), py(p.value)),
-                )
+            // the newest is drawn once (as web and iOS do). Points isolated by a gap on BOTH
+            // sides have no connecting line segment, so they also receive a marker rather than
+            // vanishing into a 1px speck (e.g. hourly-mean buckets spaced a day apart).
+            if (!markAll) {
+                val times = pts.map { measuredMillis(it.measured_at) }
+                val lastIdx = pts.lastIndex
+                pts.forEachIndexed { idx, p ->
+                    if (idx == lastIdx || isIsolatedChartPoint(times, idx, gapThreshold)) {
+                        drawCircle(
+                            lineColor,
+                            radius = 5f,
+                            center = androidx.compose.ui.geometry.Offset(px(times[idx]), py(p.value)),
+                        )
+                    }
+                }
+                if (paired) {
+                    val v2Indices = pts.indices.filter { pts[it].value2 != null }
+                    val v2Times = v2Indices.map { times[it] }
+                    v2Indices.forEachIndexed { pos, idx ->
+                        val v2 = pts[idx].value2 ?: return@forEachIndexed
+                        if (isIsolatedChartPoint(v2Times, pos, gapThreshold)) {
+                            drawCircle(
+                                axisColor,
+                                radius = 5f,
+                                center = androidx.compose.ui.geometry.Offset(px(times[idx]), py(v2)),
+                            )
+                        }
+                    }
+                }
             }
         }
         if (fitted != null) {
@@ -3277,6 +3299,16 @@ internal fun appliesSparseDomain(count: Int, domain: ChartDomain?): Boolean =
  *  MeasurementChart `markEvery`. */
 internal fun markEveryReading(discrete: Boolean, sparse: Boolean, ranged: Boolean = false): Boolean =
     discrete || sparse || ranged
+
+/** True when [times][index] has no neighbour within [gapThreshold] on either side, so the
+ *  connecting line draws no segment through it and it needs an explicit point marker. */
+internal fun isIsolatedChartPoint(times: List<Long>, index: Int, gapThreshold: Long): Boolean {
+    if (index !in times.indices) return false
+    val t = times[index]
+    val leftConnected = index > 0 && t - times[index - 1] <= gapThreshold
+    val rightConnected = index < times.lastIndex && times[index + 1] - t <= gapThreshold
+    return !leftConnected && !rightConnected
+}
 
 /** One reading's own range as the chart draws it: a whisker at [t]. */
 internal data class ChartPointRange(val id: String, val t: Long, val low: Double?, val high: Double?)

@@ -691,16 +691,18 @@ private fun ManualReadingPage(
                             value,
                             !editsLocked,
                             onValueChange,
-                            Modifier.weight(1f),
+                            Modifier.widthIn(min = 96.dp, max = 180.dp),
                             valueFocus,
                             fieldError?.takeIf { it.field == "value" }?.message ?: error,
                         )
-                        Text(
-                            unit,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 4.dp, bottom = 7.dp),
-                        )
+                        if (unit.isNotBlank()) {
+                            Text(
+                                unit,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 6.dp, bottom = 7.dp),
+                            )
+                        }
                     }
                     ManualBpStepper(
                         prettyMetric(metric, customMetric),

@@ -1680,7 +1680,6 @@ private fun LoadGauge(ratio: Double?, building: Boolean) {
     val sage = ExerciseHeroInk.sage
     val ochre = ExerciseHeroInk.ochre
     val clay = ExerciseHeroInk.clay
-    val tealBright = ExerciseHeroInk.tealBright
     val ink = ExerciseHeroInk.ink
     val tint = when {
         r == null || (r >= 0.8 && r <= 1.3) -> sage
@@ -1727,7 +1726,7 @@ private fun LoadGauge(ratio: Double?, building: Boolean) {
                     .background(ink)
                     .padding(Space.titleToSubtitle)
                     .clip(RoundedCornerShape(50))
-                    .background(tealBright),
+                    .background(tint),
             )
         }
         BoxWithConstraints(Modifier.fillMaxWidth().height((16 * androidx.compose.ui.platform.LocalDensity.current.fontScale).dp)) {

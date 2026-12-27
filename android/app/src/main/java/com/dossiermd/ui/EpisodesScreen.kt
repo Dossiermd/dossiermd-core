@@ -415,6 +415,7 @@ fun EpisodesScreen(
                     key to shown.count { episodeDay(it).startsWith(key) }
                 }
                 val max = maxOf(1, monthly.maxOf { it.second })
+                MutedText("Episodes")
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -435,9 +436,12 @@ fun EpisodesScreen(
                                         RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp),
                                     ),
                             )
-                            MutedText(key.takeLast(2))
+                            MutedText(episodeMonthShortLabel(key))
                         }
                     }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    MutedText("Month")
                 }
             }
 
@@ -764,3 +768,11 @@ private fun AddEpisodeDialog(
         },
     )
 }
+
+private val EPISODE_MONTH_FMT = java.time.format.DateTimeFormatter.ofPattern("MMM", java.util.Locale.ENGLISH)
+
+/** Format a YYYY-MM bucket key as a short English month name ("Apr".."Sep"), matching web's EpisodesPage. */
+internal fun episodeMonthShortLabel(ymKey: String): String =
+    runCatching { java.time.YearMonth.parse(ymKey).format(EPISODE_MONTH_FMT) }
+        .getOrElse { ymKey.takeLast(2) }
+

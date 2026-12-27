@@ -136,7 +136,11 @@ internal fun UpdateRequiredScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
-            Button(onClick = { onOpenStore(context) }, modifier = Modifier.testTag("update.store")) {
+            Button(
+                onClick = { onOpenStore(context) },
+                shape = com.dossiermd.ui.theme.ControlShape,
+                modifier = Modifier.testTag("update.store"),
+            ) {
                 Text(UPDATE_REQUIRED_OPEN_STORE_ANDROID)
             }
             TextButton(
