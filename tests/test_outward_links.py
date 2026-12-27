@@ -395,6 +395,39 @@ async def _upload_doc(dev: Device, mid: str) -> str:
     return uploaded.json()[0]["id"]
 
 
+@pytest.mark.parametrize("password", [True, False])
+async def test_the_sharing_page_says_which_sealed_links_need_a_password(client, password):
+    dev, mid = await device_member(client, f"seal-overview-{password}".lower())
+    report, *_ = await _share(dev, mid, password=password)
+    doc_id = await _upload_doc(dev, mid)
+    prepared = await dev.post(
+        f"/families/{dev.fid}/documents/{doc_id}/share-links/prepare",
+        {"expires_in_days": 7, "password": password},
+    )
+    assert prepared.status_code == 201, prepared.text
+    p = prepared.json()
+    envelope, _k, keys, salt = sealed_report(
+        p["blob_id"], DOC, password=password, purpose="document"
+    )
+    assert (
+        await dev.put(f"/families/{dev.fid}/outward-blobs/{p['blob_id']}", envelope)
+    ).status_code == 204
+    proof = (
+        {"auth_salt": seal.b64u(salt), "auth_verifier": seal.b64u(keys.verifier)}
+        if password
+        else {}
+    )
+    done = await dev.post(f"/families/{dev.fid}/share-links/{p['link_id']}/activate", proof)
+    assert done.status_code == 200, done.text
+
+    overview = await dev.get(f"/families/{dev.fid}/shares/overview")
+    assert overview.status_code == 200, overview.text
+    assert {i["id"]: i["password_protected"] for i in overview.json()["items"]} == {
+        report["link_id"]: password,
+        p["link_id"]: password,
+    }
+
+
 async def test_document_link_round_trip_and_scan_block_at_view(client):
     from app.models.document import Document, ScanStatus
 
