@@ -562,6 +562,12 @@ async def test_refresh_keeps_x_user_id_when_response_omits_it(monkeypatch):
     assert bundle["x_user_id"] == "999"
 
 
+def test_the_bundle_names_the_vendor_account_under_one_key():
+    for named in ({"x_user_id": 7}, {"userid": "7"}, {"user_id": "7"}):
+        assert str(oh._bundle({"access_token": "AT", **named})["x_user_id"]) == "7"
+    assert oh._bundle({"access_token": "AT"})["x_user_id"] is None
+
+
 async def test_refresh_prefers_a_freshly_returned_x_user_id(monkeypatch):
     """If the refresh response DOES repeat x_user_id, that value wins over the
     carried-forward one — same precedence as refresh_token."""
