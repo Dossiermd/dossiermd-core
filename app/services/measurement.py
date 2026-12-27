@@ -20,7 +20,7 @@ import math
 import time
 import uuid
 from collections import Counter
-from collections.abc import AsyncIterator, Callable, Iterable
+from collections.abc import AsyncIterator, Callable, Collection, Iterable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from typing import Any, Literal, cast
@@ -359,21 +359,21 @@ _NAME_TRIES = 3
 
 
 def _newest_of_each_series(
-    model: Any, at: Any, family_id: uuid.UUID, member_id: uuid.UUID
+    model: Any, at: Any, family_id: uuid.UUID, member_ids: Collection[uuid.UUID]
 ) -> Select[Any]:
-    """The ``_NAME_TRIES`` newest rows of each of the person's named custom series."""
+    """The ``_NAME_TRIES`` newest rows of each of these people's named custom series."""
     from app.services.connector_ingest import UNNAMED_SERIES
 
     rank = (
         func.row_number()
-        .over(partition_by=model.custom_metric, order_by=(at.desc(), model.id))
+        .over(partition_by=(model.member_id, model.custom_metric), order_by=(at.desc(), model.id))
         .label("rank")
     )
     ranked = (
         select(model.id, rank)
         .where(
             model.family_id == family_id,
-            model.member_id == member_id,
+            model.member_id.in_(member_ids),
             model.metric_type == MetricType.other,
             model.custom_metric.is_not(None),
             model.custom_metric != UNNAMED_SERIES,
@@ -384,14 +384,13 @@ def _newest_of_each_series(
     return select(model).where(model.id.in_(newest))
 
 
-async def sealed_series_names(
-    session: AsyncSession, family_id: uuid.UUID, member_id: uuid.UUID, cipher: FamilyCipher
-) -> dict[str, str]:
-    """The name behind each custom-series index of one person of a ``tno_v3`` family. An index
-    stands for one spelling, so one reading of each names the whole series."""
+async def series_name_sources(
+    session: AsyncSession, family_id: uuid.UUID, member_ids: Collection[uuid.UUID]
+) -> tuple[list[Measurement], list[MeasurementChunk]]:
+    """The rows that ``read_series_names`` needs to name these people's custom series."""
     rows = list(
         await session.scalars(
-            _newest_of_each_series(Measurement, Measurement.measured_at, family_id, member_id)
+            _newest_of_each_series(Measurement, Measurement.measured_at, family_id, member_ids)
         )
     )
     chunks: list[MeasurementChunk] = []
@@ -399,30 +398,47 @@ async def sealed_series_names(
         chunks = list(
             await session.scalars(
                 _newest_of_each_series(
-                    MeasurementChunk, MeasurementChunk.start_at, family_id, member_id
+                    MeasurementChunk, MeasurementChunk.start_at, family_id, member_ids
                 ).options(undefer(MeasurementChunk.payload_ciphertext))
             )
         )
 
-    def _read() -> dict[str, str]:
-        named: dict[str, str] = {}
-        for m in rows:
-            token = m.custom_metric
-            if token is not None and token not in named:
-                with contextlib.suppress(MeasurementDataUnreadable):
-                    decrypt_measurement(cipher, m)
-                if not is_blinded(name := stored_custom_name(m)):
-                    named[token] = name
-        for chunk in chunks:
-            token = chunk.custom_metric
-            if token is not None and token not in named:
-                for sample in _readable_chunks(cipher, [chunk]).get(chunk.id, []):
-                    if sample.custom_metric:
-                        named[token] = sample.custom_metric
-                        break
-        return named
+    return rows, chunks
 
-    return await asyncio.to_thread(_read)
+
+def read_series_names(
+    cipher: FamilyCipher, rows: list[Measurement], chunks: list[MeasurementChunk]
+) -> dict[tuple[uuid.UUID, str], str]:
+    """The name behind each person's custom-series index. An index stands for one spelling, so
+    one reading of each names the whole series."""
+    named: dict[tuple[uuid.UUID, str], str] = {}
+    for m in rows:
+        if m.custom_metric is None or (key := (m.member_id, m.custom_metric)) in named:
+            continue
+        with contextlib.suppress(MeasurementDataUnreadable):
+            decrypt_measurement(cipher, m)
+        if not is_blinded(name := stored_custom_name(m)):
+            named[key] = name
+    for chunk in chunks:
+        if chunk.custom_metric is None or (key := (chunk.member_id, chunk.custom_metric)) in named:
+            continue
+        if not is_blinded(chunk.custom_metric):
+            named[key] = chunk.custom_metric
+            continue
+        for sample in _readable_chunks(cipher, [chunk]).get(chunk.id, []):
+            if sample.custom_metric:
+                named[key] = sample.custom_metric
+                break
+    return named
+
+
+async def sealed_series_names(
+    session: AsyncSession, family_id: uuid.UUID, member_id: uuid.UUID, cipher: FamilyCipher
+) -> dict[str, str]:
+    """The name behind each custom-series index of one person of a ``tno_v3`` family."""
+    rows, chunks = await series_name_sources(session, family_id, {member_id})
+    named = await asyncio.to_thread(read_series_names, cipher, rows, chunks)
+    return {token: name for (_, token), name in named.items()}
 
 
 async def _sealed_custom_metric_names(
