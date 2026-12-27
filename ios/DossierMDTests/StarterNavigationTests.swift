@@ -62,8 +62,6 @@ final class StarterNavigationTests: XCTestCase {
             return h
         } catch { h.close(); throw error }
     }
-    /// The alert repeats its action's label on nested views, so the action itself is chosen.
-    @MainActor private func chooseCancelRequest() { XCTAssertTrue(AlertActions.choose("Cancel request")) }
     private func connection(_ status: String) -> String {
         #"[{"id":"con-1","status":"\#(status)","direction":"outgoing","other_family_id":"other-1","other_family_name":"Other family"}]"#
     }
@@ -101,7 +99,7 @@ final class StarterNavigationTests: XCTestCase {
                 try await h.assertText(title)
                 let reads = RecoveryURLProtocol.count("/shares/overview")
                 RecoveryURLProtocol.route("/revoke", .init(failure: failure, gate: gate))
-                if status == "pending" { chooseCancelRequest() } else { try await h.activate("Keep & disconnect") }
+                try await h.activate(status == "pending" ? "Cancel request" : "Keep & disconnect")
                 try await waitUntil { gate.isPending }
                 // The server committed; only the response is lost. The next read is authoritative.
                 RecoveryURLProtocol.route("/shares/overview", .init(body: #"{"items":[],"report_schedules":[]}"#))
@@ -131,7 +129,7 @@ final class StarterNavigationTests: XCTestCase {
             try await h.assertText("Disconnect from Other family?")
             try await h.assertText("Keep their people in my tree")
             try await h.activate("Remove from my tree")
-            try await h.assertText("Also revoke records you shared with them")
+            try await h.assertText("Also revoke records you shared with Other family")
             try await h.activate("Cancel")
             try await h.assertAbsent("Disconnect from Other family?")
             XCTAssertTrue(h.requests.contains { $0.httpMethod == "GET" && $0.url?.path == "/units/family-1/connections" })
@@ -140,49 +138,55 @@ final class StarterNavigationTests: XCTestCase {
         }
     }
 
-    @MainActor func testPendingRequestThatBecameAcceptedRequiresFreshChoices() async throws {
+    @MainActor func testPendingRequestThatBecameAcceptedIsNotEnded() async throws {
         let h = try await openConnection("pending")
         defer { h.close() }
         try await h.assertText("Cancel this connection request?")
-        RecoveryURLProtocol.route("/connections", .init(body: connection("accepted")))
-        chooseCancelRequest()
-        // The choice reads the connection fresh before it acts on it.
-        try await waitUntil { RecoveryURLProtocol.count("/connections") == 2 }
-        try await h.assertText("Disconnect from Other family?")
-        XCTAssertTrue(h.recordedMethods.allSatisfy { $0 == "GET" })
+        let reads = RecoveryURLProtocol.count("/shares/overview")
+        RecoveryURLProtocol.route("/revoke", .init(status: 409,
+            body: #"{"detail":{"code":"connection_changed","message":"This connection changed. Review it again."}}"#))
+        try await h.activate("Cancel request")
+        try await h.assertAbsent("Cancel this connection request?")
+        try await h.assertText("This connection changed. Review it again.")
+        try await waitUntil { RecoveryURLProtocol.count("/shares/overview") > reads }
+        let posts = h.requests.filter { $0.httpMethod == "POST" }
+        XCTAssertEqual(posts.count, 1)
+        XCTAssertEqual(try query(posts[0])["expected_status"], "pending")
     }
 
-    @MainActor func testGoingOfflineDuringTheCancellationCheckSaysNothingWasSent() async throws {
+    @MainActor func testConfirmingWhileOfflineSaysNothingWasSent() async throws {
         let h = try await openConnection("pending")
-        let gate = RecoveryResponseGate()
-        defer { gate.release(); h.close(); OfflineState.shared.markOnline() }
+        defer { h.close(); OfflineState.shared.markOnline() }
         try await h.assertText("Cancel this connection request?")
-        RecoveryURLProtocol.route("/connections", .init(body: connection("pending"), gate: gate))
-        chooseCancelRequest()
-        try await waitUntil { gate.isPending }
         OfflineState.shared.markOffline(nil)
-        gate.release()
+        try await h.activate("Cancel request")
         try await h.assertText(OFFLINE_WRITE_MESSAGE)
+        try await h.assertText("Cancel this connection request?")
         XCTAssertTrue(h.recordedMethods.allSatisfy { $0 == "GET" })
     }
 
-    @MainActor func testConnectionPreserveAndRemoveForwardTheSeparateRevokeChoice() async throws {
+    private func query(_ request: URLRequest) throws -> [String: String] {
+        let items = URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)?.queryItems ?? []
+        return Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") })
+    }
+
+    @MainActor func testTheTreeAndRecordChoicesAreSentSeparatelyForTheOpenFamily() async throws {
+        executionTimeAllowance = 300
         for remove in [false, true] {
-            let h = try await openConnection()
-            defer { h.close() }
-            try await h.assertText("Disconnect from Other family?")
-            RecoveryURLProtocol.route("/revoke", .init(body: String(connection("revoked").dropFirst().dropLast())))
-            if remove {
-                try await h.activate("Remove from my tree")
-                try await h.activate("Also revoke records you shared with them")
+            for revoke in [false, true] {
+                let h = try await openConnection()
+                defer { h.close() }
+                try await h.assertText("Disconnect from Other family?")
+                RecoveryURLProtocol.route("/revoke", .init(body: String(connection("revoked").dropFirst().dropLast())))
+                if remove { try await h.activate("Remove from my tree") }
+                if revoke { try await h.activate("Also revoke records you shared with Other family") }
+                try await h.activate(remove ? "Disconnect" : "Keep & disconnect")
+                try await waitUntil { h.requests.contains { $0.httpMethod == "POST" } }
+                let request = try XCTUnwrap(h.requests.first { $0.httpMethod == "POST" })
+                XCTAssertEqual(request.url?.path, "/connections/con-1/revoke")
+                XCTAssertEqual(try query(request), ["family_id": "family-1", "expected_status": "accepted",
+                                                    "mode": remove ? "remove" : "preserve", "revoke_shares": revoke ? "true" : "false"])
             }
-            try await h.activate(remove ? "Disconnect" : "Keep & disconnect")
-            try await waitUntil { h.requests.contains { $0.httpMethod == "POST" } }
-            let request = try XCTUnwrap(h.requests.first { $0.httpMethod == "POST" })
-            XCTAssertEqual(request.url?.path, "/connections/con-1/revoke")
-            let query = URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)?.queryItems
-            XCTAssertEqual(query?.first { $0.name == "mode" }?.value, remove ? "remove" : "preserve")
-            XCTAssertEqual(query?.first { $0.name == "revoke_shares" }?.value, remove ? "true" : "false")
         }
     }
     @MainActor func testMedicalHistoryKeepsAnAllergiesReadPathForViewers() async throws {
@@ -225,18 +229,17 @@ final class StarterNavigationTests: XCTestCase {
         try await h.assertAbsent("Keep & disconnect")
         XCTAssertTrue(h.recordedMethods.allSatisfy { $0 == "GET" })
     }
-    @MainActor func testPendingCancellationUsesExistingDefaults() async throws {
+    @MainActor func testPendingCancellationSendsTheStatusOnScreen() async throws {
         let h = try await openConnection("pending")
         defer { h.close() }
         try await h.assertText("Cancel this connection request?")
         RecoveryURLProtocol.route("/revoke", .init(body: String(connection("revoked").dropFirst().dropLast())))
-        chooseCancelRequest()
+        try await h.activate("Cancel request")
         try await waitUntil { h.requests.contains { $0.httpMethod == "POST" } }
         let request = try XCTUnwrap(h.requests.first { $0.httpMethod == "POST" })
-        let query = URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)?.queryItems
-        XCTAssertEqual(query?.first { $0.name == "mode" }?.value, "remove")
-        XCTAssertEqual(query?.first { $0.name == "revoke_shares" }?.value, "false")
-        XCTAssertEqual(h.requests.filter { $0.httpMethod == "GET" && $0.url?.path == "/units/family-1/connections" }.count, 2)
+        XCTAssertEqual(try query(request), ["family_id": "family-1", "expected_status": "pending",
+                                            "mode": "remove", "revoke_shares": "false"])
+        XCTAssertEqual(h.requests.filter { $0.httpMethod == "GET" && $0.url?.path == "/units/family-1/connections" }.count, 1)
     }
 
     @MainActor func testHelpKeepsOperatorGatedContactSupport() async throws {

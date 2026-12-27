@@ -541,7 +541,7 @@ private suspend fun ReminderPollFixture.fireAt(dose: Instant, budgetMs: Long = 8
 }
 
 /** Stand in for the wrap a new process restores its keys from, which needs a real Keystore. */
-private suspend fun withKeysInMemory(block: suspend () -> Unit) {
+internal suspend fun withKeysInMemory(block: suspend () -> Unit) {
     val keys = org.robolectric.util.ReflectionHelpers.getField<MutableMap<String, ByteArray>>(
         com.dossiermd.security.VaultCustody, "journalKeys")
     keys["user-1"] = ByteArray(32)

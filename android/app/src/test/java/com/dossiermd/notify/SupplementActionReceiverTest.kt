@@ -248,6 +248,43 @@ class SupplementActionReceiverTest {
         assertFalse("a headless capture must not mark the process offline", OfflineState.offline)
     }
 
+    /** A new process holds no family keys until something restores them, and without them the server
+     *  answers 428. The tap restores them first; still refused, the dose waits in the queue. */
+    @Test
+    fun aTakenTapWithoutTheFamilyKeysIsRecordedAndWaitsForThem() {
+        api = FakeApi().onMethod(
+            "families/$FAMILY_ID/supplements/sup-4/log",
+            "POST",
+            """{"detail":{"code":"vault_locked","family_id":"$FAMILY_ID"}}""",
+            statusCode = 428,
+        )
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val vault = OfflineVault(tmp.root) { SecretKeySpec(ByteArray(32) { it.toByte() }, "AES") }
+        vault.setActiveScope("user-1", FAMILY_ID)
+        val repo = DossierMDRepository(api.service(), TokenStore(app), HealthConnectManager(app), vault = vault, appContext = app)
+        runBlockingWithTimeout { repo.tokens.save(TokenPair("access", "refresh")); adopt(repo) }
+        val postsWhenRestored = java.util.concurrent.CopyOnWriteArrayList<Int>()
+        repo.scheduleSessionReplay = { postsWhenRestored += logPosts("sup-4") }
+        repo.noteReplayAwaitsVaultKeys()
+        val ctx = contextWithApp(repo)
+        val manager = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        manager.notify(10, android.app.Notification.Builder(ctx, "reminders").build())
+
+        runBlockingWithTimeout {
+            withKeysInMemory {
+                deliver(ctx, intent(notifId = 10, supplementId = "sup-4"))
+                assertTrue("the dose is recorded, so its reminder goes", await { shadowOf(manager).size() == 0 })
+                assertTrue(await { logPosts("sup-4") == 1 })
+            }
+            val queue = repo.offlineQueue()!!
+            queue.sendMutex.lock(); queue.sendMutex.unlock()
+            val kept = queue.snapshot().single()
+            assertTrue("waiting for keys is not a refusal", kept.willReplay)
+            assertNull(kept.failureStatus)
+        }
+        assertEquals("the keys come back before the dose is sent", listOf(0), postsWhenRestored)
+    }
+
     private suspend fun adopt(repo: DossierMDRepository, userId: String = "user-1", familyId: String = FAMILY_ID) {
         val p = repo.tokens.reminderPublication
         p.currentRetirement?.finish()

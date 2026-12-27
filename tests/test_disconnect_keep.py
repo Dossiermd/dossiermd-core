@@ -90,7 +90,7 @@ async def _link(session, a, a_person, b, b_person) -> uuid.UUID:
 
 async def _keep(client, fam, conn_id):
     return await client.post(
-        f"/connections/{conn_id}/revoke?mode=preserve", headers=_auth(fam.token)
+        f"/connections/{conn_id}/revoke?family_id={fam.id}&mode=preserve", headers=_auth(fam.token)
     )
 
 
@@ -364,7 +364,7 @@ async def test_a_link_to_someone_who_leaves_the_tree_is_not_reported(client):
 
 async def test_a_plain_disconnect_reports_nothing(client):
     a, ab = await _uncle_in_two_households(client, "plain")
-    r = await client.post(f"/connections/{ab}/revoke", headers=_auth(a.token))
+    r = await client.post(f"/connections/{ab}/revoke?family_id={a.id}", headers=_auth(a.token))
     assert r.status_code == 200 and r.json()["relationships_not_kept"] == 0
 
 

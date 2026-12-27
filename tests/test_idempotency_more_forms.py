@@ -382,9 +382,8 @@ async def test_a_voice_supplement_replay_adds_and_logs_it_once(client):
 @pytest.mark.pg
 @pytest.mark.asyncio
 async def test_a_zip_replay_on_postgres_returns_every_unpacked_document(pg_client):
-    """The replay finds the .zip's siblings by the receipt's transaction time. On PostgreSQL
-    ``now()`` is the transaction start, shared by every row the upload wrote; the SQLite lane
-    stores a one-second CURRENT_TIMESTAMP and cannot show that the match holds there."""
+    """The replay works out the ids of the .zip's other files from the first one's, which the
+    receipt holds (``upload_file_id``)."""
     import uuid
 
     token, unit_id, self_id = await _ctx(pg_client, f"w2-doc-zip-pg-{uuid.uuid4().hex}@example.com")

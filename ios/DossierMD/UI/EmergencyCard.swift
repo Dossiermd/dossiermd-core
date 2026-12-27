@@ -33,6 +33,23 @@ struct EmergencyPerson {
     var bloodType: String?
 }
 
+/// Whose card it is, and whether that row is a saved copy. The person's own read has none on iPhone,
+/// so without it the row comes from the roster, which does.
+struct EmergencyProfile {
+    let person: EmergencyPerson
+    let observation: ReadObservation?
+
+    init?(memberId: String, member: MemberDto?, roster: ObservedRead<[MemberDto]>?) {
+        // Switching person leaves the last one's row in place until the new read starts.
+        let own = member.flatMap { $0.id == memberId ? $0 : nil }
+        // A linked person's health data is in their own account: no card from the roster either.
+        guard let row = own ?? roster?.value.first(where: { $0.id == memberId && $0.linked_unit_name == nil }) else { return nil }
+        person = EmergencyPerson(id: row.id, name: row.display_name, birthDate: row.birth_date, birthYear: row.birth_year,
+                                 sex: row.sex, bloodType: row.blood_type)
+        observation = own == nil ? roster?.observation : nil
+    }
+}
+
 struct EmergencyItem: Identifiable {
     let id: String
     let line: String

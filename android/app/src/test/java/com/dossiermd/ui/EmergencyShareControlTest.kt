@@ -1,17 +1,22 @@
 package com.dossiermd.ui
 
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import com.dossiermd.data.MemberDto
+import com.dossiermd.data.offline.OfflineVault
+import com.dossiermd.data.offline.VaultDatasets
 import com.google.gson.Gson
 import java.time.LocalDate
+import javax.crypto.spec.SecretKeySpec
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -37,6 +42,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [36], application = android.app.Application::class)
 class EmergencyShareControlTest {
     @get:Rule val compose = createComposeRule()
+    @get:Rule val tmp = TemporaryFolder()
 
     private lateinit var api: FakeApi
     private val gson = Gson()
@@ -77,17 +83,17 @@ class EmergencyShareControlTest {
     }
 
     /** Open the person's Profile tab, where the ICE card lives. */
-    private fun openProfile(session: com.dossiermd.data.Session = testSession()) {
-        val repo = api.repository()
+    private fun openProfile(session: com.dossiermd.data.Session = testSession(), model: MainViewModel? = null, landmark: String = "No assessments yet") {
+        val vm = model ?: testViewModel(api.repository())
         compose.renderScreen(heightDp = 892) {
-            PersonScreen(testViewModel(repo), session, "mem-1", {}, today = today)
+            PersonScreen(vm, session, "mem-1", {}, today = today)
         }
         // The tab row is drawn once the person has loaded: wait for it, and for the reads that
         // re-lay out the header, before tapping.
         compose.awaitText("Profile")
         compose.settleFakeApi()
         compose.onNodeWithText("Profile").performClick()
-        compose.awaitText("No assessments yet")
+        compose.awaitText(landmark)
     }
 
     @Test fun `share is withheld while nothing behind the card has landed`() {
@@ -156,5 +162,18 @@ class EmergencyShareControlTest {
         compose.awaitText("Try again")
         compose.onNodeWithText("Try again").performScrollTo().performClick()
         compose.awaitText("Salbutamol")
+    }
+
+    @Test fun `a profile read from the saved roster is marked as a saved copy`() {
+        val vault = OfflineVault(tmp.root) { SecretKeySpec(ByteArray(32), "AES") }
+        val vm = testViewModel(api.repository(vault))
+        // A start with no sign-in clears the vault: let it finish before saving the roster.
+        compose.waitForSessionCondition { vm.auth is AuthState.LoggedOut }
+        vault.setActiveScope("u", FAMILY_ID)
+        vault.write("u", FAMILY_ID, VaultDatasets.MEMBERS, gson.toJson(listOf(member)))
+        api.on("$base/members/mem-1", "{}", 503)
+        openProfile(model = vm, landmark = "Saved copy")
+
+        compose.onNodeWithText("Saved copy", substring = true).performScrollTo().assertIsDisplayed()
     }
 }

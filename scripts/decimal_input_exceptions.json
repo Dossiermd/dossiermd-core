@@ -941,6 +941,7 @@
       "WidgetRefresh.refresh.selfId.r": ["subjective . map ( Double . init )"],
       "WidgetRefresh.refresh.snapshotDate": ["Double ( startedAt )"],
       "WidgetRefresh.sendPendingActions.outcome": ["Double ( action . amountMl )"],
+      "WidgetRefresh.stampLatestReading": ["Double ( ms )"],
       "WidgetRefresh.waterSnap": ["Double ( targetMl )"],
       "WidgetRefresh.withHeldTaps": ["Double ( total . loggedMl )"]
     },

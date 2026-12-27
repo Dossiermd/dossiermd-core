@@ -957,6 +957,12 @@ private let privacySecurity: [HelpArticle] = [
                     "optional \"Duress PIN\" field alongside your real one — it must be a different " +
                     "number. Leave it blank and there is no duress PIN to use."
             ),
+            .Heading("Widgets can give it away"),
+            .Para(
+                "Home screen widgets keep showing your last values while DossierMD is locked, and go " +
+                    "blank when you enter the duress PIN. Someone watching could tell that the empty app " +
+                    "is a decoy. To avoid that, remove the DossierMD widgets from your phone."
+            ),
             .Callout(
                 .NOTE,
                 "The PIN unlock screen never mentions a duress PIN — it asks for a PIN and nothing " +

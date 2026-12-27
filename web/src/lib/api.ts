@@ -2726,8 +2726,8 @@ export const api = {
   batchMeasurements: async (familyId: string, body: Schemas["MeasurementBatch"]): Promise<Omit<Required<Schemas["MeasurementBatchOut"]>, "measurements"> & { measurements: Measurement[] }> => {
     const response=await request<Schemas["MeasurementBatchOut"] | Measurement[]>(`/families/${seg(familyId)}/measurements/batch?report_rejections=true`, {method:"POST",body});
     return Array.isArray(response)
-      ? {measurements:response,skipped_cloud:0,skipped_invalid:0,rejected:[]}
-      : {...response,skipped_cloud:response.skipped_cloud ?? 0,skipped_invalid:response.skipped_invalid ?? 0,rejected:response.rejected ?? []};
+      ? {measurements:response,skipped_cloud:0,skipped_invalid:0,skipped_stored:0,rejected:[]}
+      : {...response,skipped_cloud:response.skipped_cloud ?? 0,skipped_invalid:response.skipped_invalid ?? 0,skipped_stored:response.skipped_stored ?? 0,rejected:response.rejected ?? []};
   },
   getMeasurementBounds: () => request<MetricBounds[]>("/measurement-bounds"),
   /**
@@ -4244,6 +4244,8 @@ export const api = {
   rejectConnection: (connectionId: string) =>
     request<Connection>(`/connections/${seg(connectionId)}/reject`, { method: "POST" }),
   revokeConnection: (
+    /** The family whose page this is: its tree keeps the people and its shares are taken back. */
+    familyId: string,
     connectionId: string,
     /** The status on screen. If it changed meanwhile the server answers 409 and does nothing. */
     expected_status: "pending" | "accepted",
@@ -4251,7 +4253,7 @@ export const api = {
     revoke_shares = false,
   ) =>
     request<Schemas["ConnectionRevokeOut"]>(
-      `/connections/${seg(connectionId)}/revoke?expected_status=${expected_status}&mode=${mode}&revoke_shares=${revoke_shares}`,
+      `/connections/${seg(connectionId)}/revoke?family_id=${seg(familyId)}&expected_status=${expected_status}&mode=${mode}&revoke_shares=${revoke_shares}`,
       { method: "POST" },
     ),
 
