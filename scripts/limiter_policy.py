@@ -275,7 +275,7 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
     bind(
         ("recovery.verify",),
         ("app.api.units.verify_unit_recovery_phrase", "app.services.ratelimit.rate_limit"),
-        "tests/test_scaling_infra.py::test_recovery_phrase_verify",
+        "tests/test_v3_recovery_phrase_precheck.py::test_the_in_app_check_runs_on_the_device",
         "handler",
     )
     bind(

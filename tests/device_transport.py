@@ -14,7 +14,6 @@ invitation. Only the test's request is translated: the server sees the ceremony 
 from __future__ import annotations
 
 import base64
-import contextlib
 import functools
 import hashlib
 import inspect
@@ -413,10 +412,8 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
     async def _send_sealed(self, request: httpx.Request) -> httpx.Response:
         device = self._device(request)
         if device is not None and "x-vault-grant" not in request.headers:
-            family_id = await self._family_named_in(request)
-            if family_id is None and request.url.path == "/me/api-tokens":
-                family_id = await self._first_family(device)
-            family_id = family_id or next(iter(device.families), None)
+            match = _FAMILY_IN_PATH.search(request.url.path)  # the apps send keys on these alone
+            family_id = uuid.UUID(match[1]) if match else await self._linked_family(request)
             if family_id is not None and family_id not in device.families:
                 await self._find_keys(device, family_id)
             if family_id in device.families:
@@ -424,19 +421,18 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
         return await super().handle_async_request(request)
 
     @staticmethod
-    async def _family_named_in(request: httpx.Request) -> uuid.UUID | None:
-        """The family a request is about: in its path, its query or its JSON body."""
-        if match := _FAMILY_IN_PATH.search(request.url.path):
-            return uuid.UUID(match[1])
-        named: Any = request.url.params.get("family_id")
-        if "json" in request.headers.get("content-type", ""):
-            with contextlib.suppress(ValueError):
-                body = json.loads(await request.aread())
-                named = body.get("family_id") if isinstance(body, dict) else None
-        try:
-            return uuid.UUID(named) if isinstance(named, str) else None
-        except ValueError:
+    async def _linked_family(request: httpx.Request) -> uuid.UUID | None:
+        """The family of the person a link names. Offering and confirming a link still open that
+        person's name, with keys no app sends there, so the apps can't link two such families."""
+        if request.method != "POST" or not re.search(r"/links(/|$)", request.url.path):
             return None
+        from app import db
+        from app.models.family import FamilyMember
+
+        member_id = json.loads(await request.aread() or b"{}").get("member_id")
+        async with db.SessionLocal() as session:
+            member = await session.get(FamilyMember, uuid.UUID(member_id)) if member_id else None
+            return member.family_id if member else None
 
     @staticmethod
     def _grant(request: httpx.Request, device: Device, family_id: uuid.UUID) -> str:
@@ -473,23 +469,6 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
         response.request = inner
         await response.aread()
         return response
-
-    @staticmethod
-    async def _first_family(device: Device) -> uuid.UUID | None:
-        """The family an API token is made for when the request names none."""
-        from sqlalchemy import select
-
-        from app import db
-        from app.models.family import Membership
-
-        async with db.SessionLocal() as session:
-            found: uuid.UUID | None = await session.scalar(
-                select(Membership.family_id)
-                .where(Membership.user_id == device.user_id)
-                .order_by(Membership.created_at, Membership.id)
-                .limit(1)
-            )
-        return found
 
     @staticmethod
     async def _find_keys(device: Device, family_id: uuid.UUID) -> None:

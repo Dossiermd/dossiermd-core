@@ -123,7 +123,7 @@ async def _request(session, seed, spec, body, *, path=None, bearer_token=None):
                     # The key change won: the app fetches the new keys and sends it once more.
                     await session.rollback()
                     response = await send(await access())
-            if bearer_token and response.status_code == 401:
+            if bearer_token and response.status_code == 401 != spec.success_status:
                 token = await session.scalar(
                     select(PersonalAccessToken).where(
                         PersonalAccessToken.token_hash == hash_token(bearer_token)

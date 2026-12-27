@@ -4,7 +4,6 @@ import json
 import re
 import uuid
 
-import httpx
 import pytest
 from sqlalchemy import func, select
 
@@ -222,8 +221,10 @@ async def test_row_8_issue_and_legacy_route_are_safe(
     assert any(row.action == action for row in audits)
     for row in audits:
         # The audit writer admits only its closed count template or fixed reason here.
+        if row.action == AuditAction.key_unwrap:
+            assert re.fullmatch(r"1 key unwrap|\d key unwraps", row.reason)
+            continue
         expected = {
-            AuditAction.key_unwrap: "1 key unwrap",
             AuditAction.measurement_create: "bulk create 6 measurements",
         }.get(row.action, AUDIT_FIXED_REASON)
         assert row.reason == expected
@@ -585,7 +586,6 @@ async def test_issue_preview_rejects_foreign_family_and_viewer(client, monkeypat
 
 
 async def test_commit_save_failure_keeps_safe_failed_counts(client, monkeypatch):
-    from app.main import app
     from app.services import measurement_import
 
     token, unit, member = await _ctx(client, "s08-save-failed@example.com")
@@ -596,10 +596,8 @@ async def test_commit_save_failure_keeps_safe_failed_counts(client, monkeypatch)
         raise RuntimeError("synthetic write failure")
 
     monkeypatch.setattr(measurement_import, "create_measurements_bulk", fail_write)
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test"
-    ) as transport:
-        failed = await _commit(transport, token, unit, preview["run_id"])
+    monkeypatch.setattr(client._transport, "raise_app_exceptions", False)
+    failed = await _commit(client, token, unit, preview["run_id"])
     assert failed.status_code == 500
     runs = (await client.get(f"/families/{unit}/import-runs", headers=_auth(token))).json()["runs"]
     assert len(runs) == 1

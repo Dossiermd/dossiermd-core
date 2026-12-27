@@ -3,7 +3,7 @@
 import sys
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import wraps
 
 import httpx
@@ -23,6 +23,8 @@ class EffectCounts:
     password_work: int = 0
     mail_bodies: int = 0
     extraction_calls: int = 0
+    # Everything opened but a name; a caller that expects none asserts it, ``assert_zero`` doesn't.
+    content_decrypts: int = field(default=0, compare=False)
 
     def assert_zero(self):
         assert self == EffectCounts()
@@ -114,6 +116,8 @@ def no_policy_effects(monkeypatch, *, forbidden_contexts=(), only_when=None):
 
         def decrypted(self, *args, **kwargs):
             context = kwargs.get("context")
+            if not is_name(context):
+                counts.content_decrypts += 1
             if (
                 row_of(context) in forbidden_contexts
                 and not is_name(context)

@@ -148,7 +148,7 @@ async def owner_case(client, operation):
             else:
                 request = await session.get(BreakGlassRequest, target_id)
                 result, raw = await breakglass.resolve_request(session, req=request)
-                assert bool(raw) is (result.status == "released")
+                assert raw is None  # a release hands over the sealed copy, never a link
             await session.commit()
             return result.status
         except HTTPException as exc:
@@ -202,8 +202,9 @@ OPERATIONS = ("link-remove", "breakglass-request", "breakglass-resolve")
 
 
 @pytest.mark.parametrize("operation", OPERATIONS)
-async def test_merged_owner_locks_families_before_target_rows(client, operation):
+async def test_merged_owner_locks_families_before_target_rows(client, patient_hsm, operation):
     case = await owner_case(client, operation)
+    patient_hsm[0] += 86_400  # the recovery service keeps the grant's wait on its own clock
     async with db.SessionLocal() as session:
         with family_before_rows(session, case.families) as row_locks:
             assert await case.invoke(session) == case.expected
@@ -212,12 +213,14 @@ async def test_merged_owner_locks_families_before_target_rows(client, operation)
         await case.check(observer, refused=False)
 
 
-@pytest.mark.usefixtures("patient_hsm")
 @pytest.mark.pg
 @pytest.mark.pg_race
 @pytest.mark.parametrize("operation", OPERATIONS)
-async def test_merged_owner_waits_for_family_then_rechecks_authority(pg_client, pg_race, operation):
+async def test_merged_owner_waits_for_family_then_rechecks_authority(
+    pg_client, pg_race, patient_hsm, operation
+):
     case = await owner_case(pg_client, operation)
+    patient_hsm[0] += 86_400
     async with (
         pg_race.participant("authority-cut") as holder,
         pg_race.participant("merged-owner") as waiter,

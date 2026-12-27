@@ -10,6 +10,7 @@ import hashlib
 import json
 import pathlib
 import uuid
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import select
@@ -110,6 +111,8 @@ async def test_frozen_legacy_backup_restores_under_a_different_kms_key(db_sessio
     )
     await db_session.commit()
     assert str(family_id) == provenance["family_id"]
+    # Only a restore opens a family whose key the server holds, so the reads below pose as one.
+    monkeypatch.setattr("app.services.erasure.restore.require_recovery_lease", AsyncMock())
     decoded = await _decoded(db_session, family_id)
     expected = _expected(provenance)
     _assert_legacy_dates(decoded, expected)

@@ -932,7 +932,10 @@ async def test_documents_list_and_download_and_private_block(client):
         await session.execute(
             update(Document)
             .where(Document.id == uuid.UUID(doc_id))
-            .values(filename="x" + chr(13) + chr(10) + 'X-Test: 1";' + chr(0x60A3) + ".html")
+            .values(
+                filename="x" + chr(13) + chr(10) + 'X-Test: 1";' + chr(0x60A3) + ".html",
+                filename_ciphertext=None,
+            )
         )
         await session.commit()
     relabelled = await client.get(f"/api/v1/documents/{doc_id}/content", headers=_auth(pat))

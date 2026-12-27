@@ -17712,7 +17712,7 @@
             "callable": "app.services.private_egress.sources_eligible",
             "kind": "service-call",
             "phase": "handler",
-            "regression_node": "tests/test_private_egress_consumers.py::test_all_private_report_opens_no_cipher"
+            "regression_node": "tests/test_private_egress_consumers.py::test_an_all_private_report_opens_only_the_persons_name"
           }
         ],
         "reason": "Validates path-family person then assemble_report selects/decrypts allowed report sections, filtering processing-private data; window_days is optional, so full history can be materialized without a total read budget. No public capability or link mint/KDF occurs. Current source/ancestry eligibility and complete family/source freezes precede release; restrictive source transitions permanently retire old capabilities and recipient wraps. These are privacy checks, not rate or cost admission.",

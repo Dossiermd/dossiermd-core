@@ -3,6 +3,7 @@
 import hashlib
 import json
 import zipfile
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import delete
@@ -46,6 +47,8 @@ async def assert_generated_recovery(session, path, metadata, monkeypatch):
             == family_id
         )
     await session.commit()
+    # Only a restore opens a family whose key the server holds, so the exports below pose as one.
+    monkeypatch.setattr("app.services.erasure.restore.require_recovery_lease", AsyncMock())
     assert await replay_restored(session) == 1  # The restore/replay fence before export.
     for fmt in ["json", "fhir"]:
         payload = await export_family(
@@ -94,6 +97,8 @@ async def test_largest_generator_fills_exact_decoded_ceiling_with_bounded_member
         "max_member_bytes": 1024**2,
         "max_manifest_bytes": 65536,
     }
+    # Only a restore opens a family whose key the server holds, so the generator poses as one.
+    monkeypatch.setattr("app.services.erasure.restore.require_recovery_lease", AsyncMock())
     settings = get_settings()
     previous = (settings.blob_backend, settings.blob_fs_root)
     metadata = await emit_corpus(db_session, tmp_path, limits=limits)

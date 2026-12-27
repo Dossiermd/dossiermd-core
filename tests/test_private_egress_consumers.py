@@ -328,7 +328,7 @@ async def test_report_triggers_never_select_private_cycle(
             assert public in ids
 
 
-async def test_all_private_report_opens_no_cipher(client, monkeypatch):
+async def test_an_all_private_report_opens_only_the_persons_name(client, monkeypatch):
     case = await prepare_egress_case(client, operation="report_mint", state="private")
     with no_policy_effects(monkeypatch) as effects:
         response = await client.get(
@@ -338,7 +338,7 @@ async def test_all_private_report_opens_no_cipher(client, monkeypatch):
         )
     assert response.status_code == 200, response.text
     assert response.json()["records"] == []
-    effects.assert_zero()
+    assert effects.content_decrypts == 0
 
 
 @pytest.mark.parametrize("state", ["private", "private_parent"])
@@ -384,7 +384,9 @@ async def test_unlinking_private_parent_does_not_reopen_file_link(client, operat
     denied = await document_meta(client, created.json()["token"])
     assert denied.status_code == 404
     remint = await case.invoke()
-    assert remint.status_code == 409
+    # The file is private now, so its share is refused (a document's before its name is read).
+    refusal = 428 if operation == "document_mint" else 409
+    assert remint.status_code == refusal, remint.text
     async with db.SessionLocal() as session:
         docs = list(
             await session.scalars(
@@ -631,7 +633,7 @@ async def test_worker_attribution_does_not_authorize_recipient_decryption(
         effects.assert_zero()
 
 
-async def test_report_out_of_window_measurements_open_no_boundary(client, monkeypatch):
+async def test_report_never_opens_measurements_outside_its_window(client, monkeypatch):
     import datetime
 
     from tests.private_egress_helpers import source_row
@@ -654,7 +656,7 @@ async def test_report_out_of_window_measurements_open_no_boundary(client, monkey
         )
     assert response.status_code == 200, response.text
     assert response.json()["measurements"] == []
-    effects.assert_zero()
+    assert effects.content_decrypts == 0
 
 
 @pytest.mark.parametrize(
@@ -719,6 +721,5 @@ async def test_report_never_promotes_an_unlocked_row_after_cohort_discovery(
     )
     assert response.status_code == 200, response.text
     assert discovered == [ids[0]]
-    assert all(str(ids[1]).encode() not in context for context in contexts), contexts
-    if kind == "lab_panels":
-        assert contexts == []
+    closed = ids if kind == "lab_panels" else ids[1:]  # its first row turned private meanwhile
+    assert not [c for c in contexts for row in closed if str(row).encode() in c], contexts

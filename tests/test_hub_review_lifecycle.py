@@ -453,7 +453,7 @@ async def test_moving_a_saved_virtual_hub_takes_its_links_with_it(client):
     token, fid, me = await builder(client, "moved-virtual-links@example.com")
     first = await add_condition(client, token, fid, me, "Asthma")
     second = await add_condition(client, token, fid, me, "Asthma again")
-    link = (await mint(client, token, fid, me, f"r:{first}:0", password_protect=False)).json()
+    await mint(client, token, fid, me, f"r:{first}:0", password_protect=False)
     moved = await customize(client, token, fid, f"r:{first}:0", record_id=str(second))
     await create_template(client, token, fid, me, first, "B")
     listed = (
