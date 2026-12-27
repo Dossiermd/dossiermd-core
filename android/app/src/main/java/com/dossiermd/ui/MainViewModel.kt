@@ -3712,7 +3712,9 @@ class MainViewModel(
                 // Arm the loss-detection flag while access is confirmed, so the background
                 // worker can notify if it's later revoked (see HealthSyncWorker).
                 runCatching { repo.tokens.duringLogin(login) { repo.tokens.setHealthGranted(true) } }
-                if (repo.tokens.loginGeneration() != login) return@launch
+                // A sync started by hand may have come first while the access was read, as when Health Connect hands
+                // back to the app: two first syncs at once would store the same year twice.
+                if (syncing || repo.tokens.loginGeneration() != login) return@launch
                 syncing = true
                 loginResult { repo.syncHealth(session) }
                     .onSuccess { r ->

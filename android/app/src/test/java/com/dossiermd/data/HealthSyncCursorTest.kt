@@ -28,6 +28,7 @@ import java.lang.reflect.Proxy
 import java.net.SocketTimeoutException
 import java.time.Duration
 import java.time.Instant
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
@@ -144,6 +145,14 @@ class HealthSyncCursorTest {
                 .toResponseBody("application/json".toMediaType()),
         ),
     )
+
+    /** The app and its background worker can both start on a phone that has just been connected. */
+    @Test fun twoFirstSyncsAtOnceSendTheYearOnce() = runBlocking {
+        onRequest = { if (it == "batch") Thread.sleep(200) }
+        val both = List(2) { async(kotlinx.coroutines.Dispatchers.IO) { repo.syncHealth(session) } }.map { it.await() }
+        assertEquals(listOf(false, true), both.map { it.incremental }.sorted())
+        assertEquals(1, batches.flatMap { it.measurements }.count { it.metric_type == "weight" && !it.overwrite })
+    }
 
     @Test fun sleepUploadUsesIndependentAsleepStages() = runBlocking {
         sleepRecords = listOf(SleepSessionRecord(nightStart, null, nightEnd, null, originMetadata("com.sec.android.app.shealth"),

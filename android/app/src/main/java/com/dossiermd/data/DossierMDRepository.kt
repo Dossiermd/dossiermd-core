@@ -3258,8 +3258,11 @@ class DossierMDRepository(
         return syncHealth(session)
     }
 
+    /** One sync at a time: the app and its background worker, both on a first sync, would store the same year twice. */
+    private val healthSyncLock = kotlinx.coroutines.sync.Mutex()
+
     suspend fun syncHealth(session: Session): HealthSyncResult =
-        tokens.duringLogin { syncHealthNow(session) }
+        tokens.duringLogin { healthSyncLock.withLock { syncHealthNow(session) } }
 
     private suspend fun syncHealthNow(session: Session): HealthSyncResult {
         val memberId = session.selfMemberId ?: error("no personal record to sync into")
