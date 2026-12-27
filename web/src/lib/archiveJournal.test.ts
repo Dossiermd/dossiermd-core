@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { unzipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { addJournalWords, journalWordsNote } from "@/lib/archiveJournal";
+import { addJournalWords, archiveForImport, journalWordsNote } from "@/lib/archiveJournal";
+import { protectArchive } from "@/lib/archivePassphrase";
 import { storeJournalKey, clearVaultCustody } from "@/lib/vaultCustody";
 
 const fixture = JSON.parse(readFileSync(join(process.cwd(), "../tests/fixtures/archive_journal_v1.json"), "utf8")) as {
@@ -46,6 +47,19 @@ describe("addJournalWords", () => {
     for (const name of SHARDS) expect(text(after[name])).not.toContain("<");
     for (const name of Object.keys(before))
       if (name !== DATA && !SHARDS.includes(name)) expect(after[name]).toEqual(before[name]);
+  });
+
+  it.each(["", "correct horse"])("takes the words out again before an import, with passphrase %j", async (passphrase) => {
+    const { blob: withWords } = await add(zip);
+    const file = passphrase ? await protectArchive(withWords, passphrase) : withWords;
+    const sent = unzipSync(await bytes(await archiveForImport(file, passphrase)));
+    const before = unzipSync(zip);
+    expect(JSON.parse(text(sent[DATA]))).toEqual(JSON.parse(text(before[DATA])));
+    expect(SHARDS.flatMap((name) => delivered(text(sent[name])))).toEqual(SHARDS.flatMap((name) => delivered(text(before[name]))));
+  });
+
+  it("sends a file with no such words as it is", async () => {
+    for (const file of [blob(zip), blob(Buffer.from("file"))]) expect(await archiveForImport(file, "")).toBe(file);
   });
 
   it("leaves the archive as it came without the journal key, and says how much stayed sealed", async () => {

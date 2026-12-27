@@ -1743,7 +1743,8 @@ interface ApiService {
         @Body body: RecoveryVerifyRequest,
     ): RecoveryVerifyResponse
 
-    // Import (merge) a previously exported archive into this unit. Returns counts of
+    // Import (merge) a previously exported archive into this unit: a plain ZIP without the words of
+    // sealed journals, from [archiveForImport]. Returns counts of
     // what landed (members/records/measurements/documents/…) plus which imported person (if
     // any) looks like the caller — see ArchiveImportResult. 409 archive_already_imported when
     // the exact same archive was already imported before; force=true overrides that guard.
@@ -1752,8 +1753,6 @@ interface ApiService {
     suspend fun importArchive(
         @Path("familyId") familyId: String,
         @Part file: MultipartBody.Part,
-        // The passphrase if the archive was exported protected (header-only on the backend).
-        @Header("X-Archive-Passphrase") passphrase: String? = null,
         @Query("force") force: Boolean = false,
     ): ArchiveImportResult
 

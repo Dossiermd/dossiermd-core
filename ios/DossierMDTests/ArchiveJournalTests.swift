@@ -98,6 +98,33 @@ final class ArchiveJournalTests: XCTestCase {
         }
     }
 
+    func testTheWordsAreTakenOutAgainBeforeAnImport() async throws {
+        let before = try members(fixture.zip)
+        for passphrase in ["", "correct horse"] {
+            var file: Data = fixture.zip
+            _ = try await finishArchive(
+                &file, familyId: fixture.family_id, userId: fixture.user_id, passphrase: passphrase.isEmpty ? nil : passphrase
+            )
+            try await archiveForImport(&file, passphrase: passphrase)
+            for (old, new) in zip(before, try members(file)) {
+                XCTAssertEqual(old.name, new.name)
+                if new.name == data {
+                    XCTAssertEqual(try rows(old.bytes), try rows(new.bytes))
+                } else if shards.contains(new.name) {
+                    XCTAssertEqual(try delivered(Data(String(decoding: old.bytes, as: UTF8.self).replacingOccurrences(of: "<\\!--", with: "<!--").utf8)), try delivered(new.bytes))
+                }
+            }
+        }
+    }
+
+    func testAFileWithNoSuchWordsIsSentAsItIs() async throws {
+        for bytes in [fixture.zip, Data("file".utf8)] {
+            var file = bytes
+            try await archiveForImport(&file, passphrase: "")
+            XCTAssertEqual(bytes, file)
+        }
+    }
+
     func testWithoutTheJournalKeyTheArchiveStaysAsItCame() throws {
         VaultCustody.clearAll()
         let (out, unopened) = try add(fixture.zip)

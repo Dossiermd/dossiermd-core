@@ -2558,13 +2558,11 @@ class ApiService: @unchecked Sendable {
     /// the 10 s inactivity timer — a timeout here fails an import the server then completes, and
     /// the retry's 409 "Import anyway" makes a second copy. TWIN: android Network.kt
     /// `LongDownloadTimeoutInterceptor` (its `archiveImport` match).
-    func importArchive(_ familyId: String, _ file: MultipartPart, passphrase: String? = nil, force: Bool = false) async throws -> ArchiveImportResult {
-        var headers: [String: String] = [:]
-        if let passphrase { headers["X-Archive-Passphrase"] = archivePassphraseHeader(passphrase) }
-        return try await multipartRequest("POST", "families/\(p(familyId))/archive/import",
-                                          fields: [], parts: [file],
-                                          query: [("force", force ? "true" : nil)], headers: headers,
-                                          timeout: OfflinePolicy.longRequestDeadline)
+    func importArchive(_ familyId: String, _ file: MultipartPart, force: Bool = false) async throws -> ArchiveImportResult {
+        try await multipartRequest("POST", "families/\(p(familyId))/archive/import",
+                                   fields: [], parts: [file],
+                                   query: [("force", force ? "true" : nil)],
+                                   timeout: OfflinePolicy.longRequestDeadline)
     }
 
     // --- async (worker-offloaded) exports — no request timeout / OOM for big families ---

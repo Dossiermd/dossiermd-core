@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   archivePassphraseAccepted,
-  archivePassphraseHeader,
   archivePassphraseTooShort,
   canonicalPassphrase,
+  openProtectedArchive,
   protectArchive,
 } from "@/lib/archivePassphrase";
 
@@ -16,17 +16,12 @@ const fixture = JSON.parse(readFileSync(join(process.cwd(), "../tests/fixtures/a
   zip: string;
   size_key: string;
   sizes: { plain_bytes: number; wrapped_sha256: string }[];
-  archives: { name: string; typed: string; header: string; key_text: string; wrapped: string }[];
+  archives: { name: string; typed: string; key_text: string; wrapped: string }[];
   too_short: string[];
   long_enough: string[];
 };
 
 describe("archive passphrase", () => {
-  it.each(fixture.archives)("sends as a header value: $name", ({ typed, header }) => {
-    const sent = new Headers({ "X-Archive-Passphrase": archivePassphraseHeader(typed) }).get("X-Archive-Passphrase");
-    expect(sent).toBe(header.replace(/%(21|27|28|29|2A)/g, (escape) => decodeURIComponent(escape)));
-  });
-
   it("counts characters as the server does", () => {
     expect(fixture.too_short.filter((typed) => !archivePassphraseTooShort(typed))).toEqual([]);
     expect(["", ...fixture.long_enough].filter(archivePassphraseTooShort)).toEqual([]);
@@ -59,5 +54,32 @@ describe("protectArchive", () => {
     const derive = async () => new Uint8Array(Buffer.from(fixture.size_key, "hex"));
     const out = await protectArchive(new Blob([plain]), "", { random, derive });
     expect(createHash("sha256").update(await bytes(out)).digest("hex")).toBe(wrapped_sha256);
+  });
+});
+
+describe("openProtectedArchive", () => {
+  const file = (base64: string) => new Blob([Buffer.from(base64, "base64")]);
+  const bytes = async (blob: Blob) => Buffer.from(await blob.arrayBuffer());
+  const [{ typed, wrapped }] = fixture.archives;
+
+  it("opens what the server made, and leaves a plain ZIP alone", async () => {
+    expect((await bytes(await openProtectedArchive(file(wrapped), typed))).toString("base64")).toBe(fixture.zip);
+    const plain = file(fixture.zip);
+    expect(await openProtectedArchive(plain, "")).toBe(plain);
+  });
+
+  it("asks for a missing passphrase and refuses a wrong one or a changed file", async () => {
+    await expect(openProtectedArchive(file(wrapped), "")).rejects.toThrow("archive_passphrase_required");
+    await expect(openProtectedArchive(file(wrapped), "not this one")).rejects.toThrow("archive_passphrase_incorrect");
+    const whole = Buffer.from(wrapped, "base64");
+    for (const changed of [whole.subarray(0, 28), whole.subarray(0, -1), Buffer.concat([whole, Buffer.from("x")])])
+      await expect(openProtectedArchive(new Blob([new Uint8Array(changed)]), typed)).rejects.toThrow("archive_passphrase_incorrect");
+  });
+
+  it.each(fixture.sizes)("opens every frame of $plain_bytes bytes", async ({ plain_bytes }) => {
+    const plain = Buffer.from(Uint8Array.from({ length: plain_bytes }, (_, i) => i % 251));
+    const derive = async () => new Uint8Array(Buffer.from(fixture.size_key, "hex"));
+    const opened = await openProtectedArchive(await protectArchive(new Blob([plain]), "", { derive }), "any", derive);
+    expect((await bytes(opened)).equals(plain)).toBe(true);
   });
 });

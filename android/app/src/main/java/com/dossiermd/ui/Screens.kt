@@ -117,7 +117,7 @@ import com.dossiermd.data.UnitUpdate
 import com.dossiermd.data.ARCHIVE_PASSPHRASE_REFUSED
 import com.dossiermd.data.addJournalWords
 import com.dossiermd.data.archivePassphraseAccepted
-import com.dossiermd.data.archivePassphraseHeader
+import com.dossiermd.data.archiveForImport
 import com.dossiermd.data.archivePassphraseTooShort
 import com.dossiermd.data.journalWordsNote
 import com.dossiermd.data.protectArchive
@@ -1513,12 +1513,23 @@ private fun DataPortabilityCard(
         busy = true
         importMessage = "Importing…"
         val r = runCatching {
+            // Off this phone without the words of sealed journals: the server must not see them.
+            val sent = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val file = java.io.File.createTempFile("import-", ".partial", LocalPhi.cacheDir(context, "exports"))
+                try {
+                    file.writeBytes(bytes)
+                    archiveForImport(file, importPassphrase)
+                    file.readBytes()
+                } finally {
+                    file.delete()
+                }
+            }
             val part = okhttp3.MultipartBody.Part.createFormData(
                 "file",
                 "archive.zip",
-                bytes.toRequestBody("application/zip".toMediaTypeOrNull()),
+                sent.toRequestBody("application/zip".toMediaTypeOrNull()),
             )
-            repo.api.importArchive(familyId, part, importPassphrase.ifEmpty { null }?.let(::archivePassphraseHeader), force)
+            repo.api.importArchive(familyId, part, force)
         }
         busy = false
         r.onSuccess { c ->

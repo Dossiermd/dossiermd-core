@@ -452,17 +452,16 @@ private struct DataPortabilityCard: View {
         busy = true
         importMessage = "Importing…"
         do {
+            // Off this phone without the words of sealed journals: the server must not see them.
+            var sent = bytes
+            try await archiveForImport(&sent, passphrase: importPassphrase)
             let part = MultipartPart(
                 name: "file",
                 filename: "archive.zip",
                 contentType: "application/zip",
-                data: bytes
+                data: sent
             )
-            let c = try await repo.api.importArchive(
-                familyId, part,
-                passphrase: importPassphrase.isEmpty ? nil : importPassphrase,
-                force: force
-            )
+            let c = try await repo.api.importArchive(familyId, part, force: force)
             pendingBytes = nil
             onImported()
             let imported = "Imported \(c.counts["members"] ?? 0) people, \(c.counts["records"] ?? 0) records, " +

@@ -225,8 +225,11 @@ eliminating standing per-family decryption keys from both PostgreSQL and the KMS
   plaintext diary text for `tno_v3` accounts and never receives `VK_Journal`; 72-hour recovery
   does not restore sealed diary prose. In a portable archive the server includes the sealed text
   only. The author's app opens it after the download and writes the words into the file on the
-  device, and it makes a passphrase-protected archive there too, so neither the words nor the
-  passphrase reaches the server. The archive's offline viewer still comes from the server: a
+  device, and it makes a passphrase-protected archive there too. For an import the app opens a
+  protected archive itself and takes the words out again before the upload, so neither the words
+  nor the passphrase reaches the server. An app can only do that for the ZIP as DossierMD wrote
+  it: an archive that another tool packed again is sent as it is, and so is a file sent straight
+  to the API. The archive's offline viewer still comes from the server: a
   compromised server could send a viewer that leaks what the opened file holds.
 - **Honest compromise boundaries:**
   - *Database / S3 / backup theft:* A dump holds no conventional password hash and no

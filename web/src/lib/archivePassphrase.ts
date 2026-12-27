@@ -1,14 +1,11 @@
 import { argon2idAsync } from "@noble/hashes/argon2.js";
-import { aesGcmEncrypt } from "./tnoCrypto";
+import { aesGcmDecrypt, aesGcmEncrypt } from "./tnoCrypto";
 
 /**
- * An archive passphrase: sent to the server for an import, and used on this device to protect a
- * download. TWIN: Android `data/ArchivePassphrase.kt`, iOS `Data/ArchivePassphrase.swift`; the
+ * An archive passphrase: protects a download and opens it again for an import, both on this device.
+ * TWIN: Android `data/ArchivePassphrase.kt`, iOS `Data/ArchivePassphrase.swift`; the
  * format belongs to `app/export/archive_crypto.py`. All read `tests/fixtures/archive_unlock_v1.json`.
  */
-
-/** Exactly what was typed, as percent-encoded UTF-8: a header can't carry every character. */
-export const archivePassphraseHeader = (typed: string) => encodeURIComponent(typed);
 
 /** Counted as the server counts: code points, however an accented letter is composed. */
 export const archivePassphraseTooShort = (typed: string) => typed !== "" && [...typed.normalize("NFKC")].length < 8;
@@ -35,6 +32,20 @@ const FRAME = 1024 * 1024;
 const archiveKey = (passphrase: string, salt: Uint8Array) =>
   argon2idAsync(new TextEncoder().encode(canonicalPassphrase(passphrase)), salt, { t: 3, m: 64 * 1024, p: 4, dkLen: 32 });
 
+const MAGIC = new TextEncoder().encode("DMARC1\0\0");
+const HEADER = 28;
+
+/** A frame's nonce and additional data. */
+function frameContext(prefix: Uint8Array, index: number, last: boolean): [Uint8Array, Uint8Array] {
+  const nonce = new Uint8Array(12);
+  nonce.set(prefix);
+  new DataView(nonce.buffer).setBigUint64(4, BigInt(index));
+  const additional = new Uint8Array(9);
+  additional.set(nonce.subarray(4));
+  additional[8] = last ? 1 : 0;
+  return [nonce, additional];
+}
+
 /** The protected form of a downloaded archive (`wrap_stream_prepared`), made on this device because
  *  the words of its owner's journal are in it and the server never sees them. */
 export async function protectArchive(
@@ -45,15 +56,10 @@ export async function protectArchive(
   const salt = random(16);
   const prefix = random(4);
   const key = await derive(passphrase, salt);
-  const parts: BlobPart[] = [new TextEncoder().encode("DMARC1\0\0"), salt as BlobPart, prefix as BlobPart];
+  const parts: BlobPart[] = [MAGIC, salt as BlobPart, prefix as BlobPart];
   const last = Math.max(0, Math.ceil(zip.size / FRAME) - 1);
   for (let index = 0; index <= last; index++) {
-    const nonce = new Uint8Array(12);
-    nonce.set(prefix);
-    new DataView(nonce.buffer).setBigUint64(4, BigInt(index));
-    const additional = new Uint8Array(9);
-    additional.set(nonce.subarray(4));
-    additional[8] = index === last ? 1 : 0;
+    const [nonce, additional] = frameContext(prefix, index, index === last);
     const plain = new Uint8Array(await zip.slice(index * FRAME, (index + 1) * FRAME).arrayBuffer());
     const sealed = await aesGcmEncrypt(key, nonce, plain, additional);
     const length = new DataView(new ArrayBuffer(4));
@@ -63,4 +69,31 @@ export async function protectArchive(
   }
   key.fill(0);
   return new Blob(parts, { type: "application/octet-stream" });
+}
+
+/** The ZIP inside a protected archive; any other file as it is. Refuses in the
+ *  words the import itself answers with. */
+export async function openProtectedArchive(file: Blob, passphrase: string, derive = archiveKey): Promise<Blob> {
+  const header = new Uint8Array(await file.slice(0, HEADER).arrayBuffer());
+  if (!MAGIC.every((byte, at) => header[at] === byte)) return file;
+  if (!passphrase) throw new Error("archive_passphrase_required");
+  const key = await derive(passphrase, header.slice(8, 24));
+  try {
+    const parts: Blob[] = [];
+    let at = HEADER;
+    do {
+      const size = new DataView(await file.slice(at, at + 4).arrayBuffer()).getUint32(0);
+      const end = at + 4 + size;
+      if (size > FRAME + 16 || end > file.size) throw new RangeError("frame");
+      const sealed = new Uint8Array(await file.slice(at + 4, end).arrayBuffer());
+      const [nonce, additional] = frameContext(header.slice(24), parts.length, end === file.size);
+      parts.push(new Blob([(await aesGcmDecrypt(key, nonce, sealed, additional)) as BlobPart]));
+      at = end;
+    } while (at < file.size);
+    return new Blob(parts, { type: "application/zip" });
+  } catch {
+    throw new Error("archive_passphrase_incorrect");
+  } finally {
+    key.fill(0);
+  }
 }

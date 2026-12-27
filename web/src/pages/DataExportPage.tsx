@@ -19,7 +19,7 @@ import { Field } from "@/components/ui/label";
 import { SectionCard, SectionLabel } from "@/components/ui/section";
 import { api, ApiError } from "@/lib/api";
 import { importLeftOut } from "@/lib/archiveImport";
-import { addJournalWords, journalWordsNote } from "@/lib/archiveJournal";
+import { addJournalWords, archiveForImport, journalWordsNote } from "@/lib/archiveJournal";
 import { ARCHIVE_PASSPHRASE_REFUSED, archivePassphraseAccepted, archivePassphraseTooShort, protectArchive } from "@/lib/archivePassphrase";
 import { RecentAuthBoundary, useRecentAuth } from "@/lib/useRecentAuth";
 import { RecentAuthCancelled, publishRecentDownload } from "@/lib/recentAuth";
@@ -161,8 +161,8 @@ function DataExportContent() {
   });
 
   const importMut = useMutation({
-    mutationFn: ({ file, force }: { file: File; force?: boolean }) =>
-      api.importArchive(activeUnit!.id, file, importPassphrase || undefined, force),
+    mutationFn: async ({ file, force }: { file: File; force?: boolean }) =>
+      api.importArchive(activeUnit!.id, await archiveForImport(file, importPassphrase), file.name.replace(/\.enc$/i, ""), force),
     onSuccess: (r) => {
       qc.invalidateQueries();
       setImportPassphrase("");
@@ -185,9 +185,9 @@ function DataExportContent() {
         return;
       }
       toast.error(
-        err instanceof ApiError && err.message.includes("archive_passphrase_required")
+        err instanceof Error && err.message.includes("archive_passphrase_required")
           ? "This archive is passphrase-protected — enter its passphrase, then import again."
-          : err instanceof ApiError && err.message.includes("archive_passphrase_incorrect")
+          : err instanceof Error && err.message.includes("archive_passphrase_incorrect")
             ? "That passphrase didn’t match the archive."
             : err instanceof ApiError
               ? err.message

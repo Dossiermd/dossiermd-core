@@ -8,6 +8,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { api, ApiError, sessionIdentity, LOCAL_PHI_CLEARED_EVENT } from "@/lib/api";
 import { clearVaultCustody, storeJournalKey } from "@/lib/vaultCustody";
+import { addJournalWords } from "@/lib/archiveJournal";
+import { protectArchive } from "@/lib/archivePassphrase";
 import { DataExportPage } from "./DataExportPage";
 import journalArchive from "../../../tests/fixtures/archive_journal_v1.json";
 import unlockPage from "../../../shared/dossiermd-unlock.html?raw";
@@ -78,7 +80,7 @@ it("retains archive acknowledgement, passphrase and duplicate import file throug
   imported.mockResolvedValueOnce({ counts: { members: 1 } } as never);
   await userEvent.click(await screen.findByRole("button", { name: "Import anyway" }));
   await waitFor(() => expect(imported).toHaveBeenCalledTimes(2));
-  expect(imported.mock.calls[1]).toEqual(["family", file, undefined, true]);
+  expect(imported.mock.calls[1]).toEqual(["family", file, "a.zip", true]);
 });
 it.each([404, 405])("pre-A proof %s keeps the page and sends no download", async (status) => { const before = sessionIdentity(); const download = vi.spyOn(api, "downloadBackup"); vi.spyOn(api, "stepUp").mockRejectedValue(new ApiError(status, "missing")); mount(); await userEvent.click(screen.getByRole("button", { name: /download encrypted backup/i })); await userEvent.type(await screen.findByLabelText("Current password"), "secret"); await userEvent.click(screen.getByRole("button", { name: "Confirm" })); await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull()); expect(download).not.toHaveBeenCalled(); expect(toast.error).toHaveBeenCalledWith("Update your server before downloading your data."); expect(sessionIdentity()).toBe(before); });
 it.each([false, true])("fences the real download and restores its trigger when settled; owner changed=%s", async (changed) => {
@@ -374,4 +376,27 @@ it("refuses a passphrase the archive format can't take before downloading anythi
   await userEvent.click(screen.getByRole("button", { name: /download my archive/i }));
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Use a passphrase of 8 to 256 characters, with no tabs, line breaks or unknown characters."));
   expect(download).not.toHaveBeenCalled();
+});
+it("imports a protected archive without its passphrase or the journal words in it", async () => {
+  const decode = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  await storeJournalKey(journalArchive.user_id, decode(journalArchive.vk_journal), { persistReload: false });
+  const { blob } = await addJournalWords(new Blob([decode(journalArchive.zip)]), journalArchive.family_id, journalArchive.user_id);
+  expect(await blob.text()).toContain("Walked by the lake.");
+  const protectedFile = new File([await protectArchive(blob, "archive-secret")], "a.zip.enc");
+  const send = vi.spyOn(api, "importArchive").mockResolvedValue({ counts: {} } as never);
+  mount();
+  await userEvent.upload(await screen.findByLabelText("Import archive file"), protectedFile);
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith("This archive is passphrase-protected — enter its passphrase, then import again."));
+  expect(send).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByText("The archive has a passphrase"));
+  await userEvent.type(screen.getByLabelText("Archive passphrase"), "archive-secret");
+  await userEvent.upload(screen.getByLabelText("Import archive file"), protectedFile);
+  await waitFor(() => expect(send).toHaveBeenCalled(), { timeout: 10_000 });
+  const [, sent, filename] = send.mock.calls[0];
+  expect(filename).toBe("a.zip");
+  const body = await sent.text();
+  expect(body.startsWith("PK")).toBe(true);
+  expect(body).not.toContain("Walked by the lake.");
+  expect(JSON.stringify(send.mock.calls)).not.toContain("archive-secret");
+  clearVaultCustody();
 });

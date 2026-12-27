@@ -1,8 +1,10 @@
+import { openProtectedArchive } from "./archivePassphrase";
 import { decryptClientJournalText, mustSealOwnJournal } from "./vaultCustody";
 
 /**
  * The words of the signed-in person's own journal, put into an archive on this device before it is
- * saved. The server builds the archive but only ever holds those words sealed, so it can't add them.
+ * saved, and taken out again before an import. The server builds the archive but only ever holds
+ * those words sealed, so it can't add them and must not be sent them.
  * TWIN: Android `data/ArchiveJournal.kt`, iOS `Data/ArchiveJournal.swift`; the server half is the
  * `stored` members in `app/export/portable.py`. All read `tests/fixtures/archive_journal_v1.json`.
  */
@@ -86,70 +88,94 @@ const asciiJson = (value: unknown, indent?: number) =>
 const ownSealed = (row: Row, userId: string) =>
   !row.text && !!row.encrypted_text && row.author_user_id?.toLowerCase() === userId.toLowerCase();
 
-/** The archive with the person's own journal words in `data/journal_entries.json` and the offline
- *  viewer's copy of it. Other people's entries stay as they are. */
+/** The archive with the `text` of each journal row that `textOf` answers for changed to its answer,
+ *  in `data/journal_entries.json` and the offline viewer's copy of it. */
+async function rewriteJournal(zip: Blob, textOf: (row: Row) => Promise<string | null>): Promise<Blob> {
+  const { entries, directory, end, offset } = await readDirectory(zip);
+  const read = (entry: Entry) => zip.slice(entry.start, entry.start + entry.size).text();
+  const data = entries.find((entry) => entry.name === JOURNAL_DATA);
+  need(!!data);
+  const rows = JSON.parse(await read(data as Entry)) as Row[];
+  const texts = new Map<string, string>();
+  for (const row of rows) {
+    const text = await textOf(row);
+    if (text !== null) texts.set(row.id, text);
+  }
+  if (texts.size === 0) return zip;
+  const changed = (list: Row[]) => list.map((row) => (texts.has(row.id) ? { ...row, text: texts.get(row.id) } : row));
+
+  const parts: BlobPart[] = [];
+  let shift = 0;
+  for (const [index, entry] of entries.entries()) {
+    need(entry.offset + shift < ZIP64);
+    directory.setUint32(entry.at + 42, entry.offset + shift, true);
+    const next = entries[index + 1]?.offset ?? offset;
+    if (!entry.start) {
+      parts.push(zip.slice(entry.offset, next));
+      continue;
+    }
+    need(entry.start + entry.size === next);
+    let text = await read(entry);
+    if (entry === data) text = asciiJson(changed(rows), 2);
+    else {
+      // `_statement` in app/export/viewer.py: a call around the JSON, with "<!--" escaped as
+      // no JSON reader accepts.
+      const from = text.indexOf('{"rows":');
+      need(from > 0 && text.endsWith("]);"));
+      const shard = JSON.parse(text.slice(from, -3).replaceAll("<\\!--", "<!--")) as { rows: Row[] };
+      text = `${text.slice(0, from)}${asciiJson({ rows: changed(shard.rows) })}]);`;
+    }
+    const bytes = new TextEncoder().encode(text);
+    const header = await view(zip, entry.offset, entry.start);
+    const crc = crc32(bytes);
+    for (const [target, at] of [[header, 14], [directory, entry.at + 16]] as const) {
+      target.setUint32(at, crc, true);
+      target.setUint32(at + 4, bytes.length, true);
+      target.setUint32(at + 8, bytes.length, true);
+    }
+    parts.push(header, bytes);
+    shift += bytes.length - entry.size;
+  }
+  need(offset + shift < ZIP64);
+  end.setUint32(16, offset + shift, true);
+  return new Blob([...parts, directory, end], { type: zip.type });
+}
+
+/** Whether this is a ZIP that can't be changed, not a fault to report. */
+const unchangeable = (error: unknown) => {
+  if (!(error instanceof UnsupportedZip || error instanceof SyntaxError)) throw error;
+};
+
+/** The archive with the person's own journal words in it. Other people's entries stay as they are. */
 export async function addJournalWords(
   zip: Blob,
   familyId: string,
   userId: string,
 ): Promise<{ blob: Blob; unopened: UnopenedEntries }> {
+  let unopened = 0;
   try {
-    const { entries, directory, end, offset } = await readDirectory(zip);
-    const read = (entry: Entry) => zip.slice(entry.start, entry.start + entry.size).text();
-    const data = entries.find((entry) => entry.name === JOURNAL_DATA);
-    need(!!data);
-    const rows = JSON.parse(await read(data as Entry)) as Row[];
-    const words = new Map<string, string>();
-    let unopened = 0;
-    for (const row of rows) {
-      if (!ownSealed(row, userId)) continue;
+    const blob = await rewriteJournal(zip, async (row) => {
+      if (!ownSealed(row, userId)) return null;
       const text = await decryptClientJournalText(userId, row.entry_date, row.encrypted_text as string, { familyId, entryId: row.id });
       if (text === null) unopened++;
-      else words.set(row.id, text);
-    }
-    if (words.size === 0) return { blob: zip, unopened };
-    const withWords = (list: Row[]) =>
-      list.map((row) => (ownSealed(row, userId) && words.has(row.id) ? { ...row, text: words.get(row.id) } : row));
-
-    const parts: BlobPart[] = [];
-    let shift = 0;
-    for (const [index, entry] of entries.entries()) {
-      need(entry.offset + shift < ZIP64);
-      directory.setUint32(entry.at + 42, entry.offset + shift, true);
-      const next = entries[index + 1]?.offset ?? offset;
-      if (!entry.start) {
-        parts.push(zip.slice(entry.offset, next));
-        continue;
-      }
-      need(entry.start + entry.size === next);
-      let text = await read(entry);
-      if (entry === data) text = asciiJson(withWords(rows), 2);
-      else {
-        // `_statement` in app/export/viewer.py: a call around the JSON, with "<!--" escaped as
-        // no JSON reader accepts.
-        const from = text.indexOf('{"rows":');
-        need(from > 0 && text.endsWith("]);"));
-        const shard = JSON.parse(text.slice(from, -3).replaceAll("<\\!--", "<!--")) as { rows: Row[] };
-        text = `${text.slice(0, from)}${asciiJson({ rows: withWords(shard.rows) })}]);`;
-      }
-      const bytes = new TextEncoder().encode(text);
-      const header = await view(zip, entry.offset, entry.start);
-      const crc = crc32(bytes);
-      for (const [target, at] of [[header, 14], [directory, entry.at + 16]] as const) {
-        target.setUint32(at, crc, true);
-        target.setUint32(at + 4, bytes.length, true);
-        target.setUint32(at + 8, bytes.length, true);
-      }
-      parts.push(header, bytes);
-      shift += bytes.length - entry.size;
-    }
-    need(offset + shift < ZIP64);
-    end.setUint32(16, offset + shift, true);
-    return { blob: new Blob([...parts, directory, end], { type: zip.type }), unopened };
+      return text;
+    });
+    return { blob, unopened };
   } catch (error) {
-    if (error instanceof UnsupportedZip || error instanceof SyntaxError)
-      // Without sealed words of their own there is nothing missing to tell the person about.
-      return { blob: zip, unopened: (await mustSealOwnJournal(userId)) ? null : 0 };
-    throw error;
+    unchangeable(error);
+    // Without sealed words of their own there is nothing missing to tell the person about.
+    return { blob: zip, unopened: (await mustSealOwnJournal(userId)) ? null : 0 };
+  }
+}
+
+/** What an import sends: the plain archive without the words of sealed entries. The server keeps the
+ *  sealed text and must not see the words, so a protected archive is opened here too. */
+export async function archiveForImport(file: Blob, passphrase: string): Promise<Blob> {
+  const zip = await openProtectedArchive(file, passphrase);
+  try {
+    return await rewriteJournal(zip, async (row) => (row.text && row.encrypted_text ? "" : null));
+  } catch (error) {
+    unchangeable(error);
+    return zip;
   }
 }

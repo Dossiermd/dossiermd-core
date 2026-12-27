@@ -878,14 +878,14 @@ describe("claimSelf / archive import (duplicate + force)", () => {
     fetchMock.mockResolvedValueOnce(
       resp(409, { detail: "archive_already_imported: first imported 2026-07-01" }),
     );
-    await expect(api.importArchive("fam1", new File(["x"], "a.zip"))).rejects.toMatchObject({
+    await expect(api.importArchive("fam1", new Blob(["x"]), "a.zip")).rejects.toMatchObject({
       status: 409,
       message: expect.stringContaining("archive_already_imported"),
     });
     fetchMock.mockResolvedValueOnce(
       resp(200, { counts: { records: 1 }, created_member_ids: [], suggested_self_member_id: null }),
     );
-    await api.importArchive("fam1", new File(["x"], "a.zip"), undefined, true);
+    await api.importArchive("fam1", new Blob(["x"]), "a.zip", true);
     expect(lastCall()[0]).toContain("force=true");
   });
 });

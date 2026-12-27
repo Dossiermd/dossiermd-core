@@ -14,7 +14,8 @@ import java.nio.channels.WritableByteChannel
 import java.util.zip.CRC32
 
 // The words of the signed-in person's own journal, put into an archive on this phone before it is
-// saved. The server builds the archive but only ever holds those words sealed, so it can't add them.
+// saved, and taken out again before an import. The server builds the archive but only ever holds those
+// words sealed, so it can't add them and must not be sent them.
 // TWIN: web `lib/archiveJournal.ts`, iOS `Data/ArchiveJournal.swift`; the server half is the `stored`
 // members in `app/export/portable.py`. All read `tests/fixtures/archive_journal_v1.json`.
 
@@ -102,26 +103,58 @@ private fun RandomAccessFile.copy(from: Long, to: Long, out: WritableByteChannel
     while (at < to) at += channel.transferTo(at, to - at, out).also { check(it > 0) }
 }
 
-/** Puts the person's own journal words in `data/journal_entries.json` and the offline viewer's copy
- *  of it, in [file] itself. Other people's entries stay as they are. Returns what [journalWordsNote]
- *  takes. */
+/** Whether [e] is a file this can't change, not a fault to report. The last is a phone without room
+ *  for the second copy: the file itself is still whole. */
+private fun unchangeable(e: Exception) =
+    e is IllegalStateException || e is com.google.gson.JsonParseException || e is java.io.IOException
+
+/** Puts the person's own journal words in the archive in [file]. Other people's entries stay as they
+ *  are. Returns what [journalWordsNote] takes. */
 fun addJournalWords(file: File, familyId: String, userId: String): Int? {
-    val changed = File("${file.path}.words")
+    var unopened = 0
     try {
-        val unopened = RandomAccessFile(file, "r").use { zip -> writeJournalWords(zip, changed, familyId, userId) }
-        if (changed.exists() && !changed.renameTo(file)) throw java.io.IOException("Could not save download")
+        rewriteJournal(file) { row ->
+            if (!ownSealed(row, userId)) return@rewriteJournal null
+            val (id, day, sealed) = listOf("id", "entry_date", "encrypted_text").map(row::text)
+            val text = VaultCustody.decryptJournalText(userId, day, sealed, familyId = familyId, entryId = id)
+                ?: VaultCustody.decryptJournalText(userId, day, sealed)
+            if (text == null) unopened++
+            text
+        }
         return unopened
     } catch (e: Exception) {
-        // The last is a phone without room for the second copy: the downloaded file is still whole.
-        if (e !is IllegalStateException && e !is com.google.gson.JsonParseException && e !is java.io.IOException) throw e
+        if (!unchangeable(e)) throw e
         // Without sealed words of their own there is nothing missing to tell the person about.
         return if (VaultCustody.isZeroKnowledgeAccount() || VaultCustody.hasJournalKey(userId)) null else 0
+    }
+}
+
+/** Makes [file] what an import sends: the plain archive without the words of sealed entries. The
+ *  server keeps the sealed text and must not see the words, so a protected archive is opened here too. */
+fun archiveForImport(file: File, passphrase: String) {
+    openProtectedArchive(file, passphrase)
+    try {
+        rewriteJournal(file) { row -> if (row.text("text").isNotEmpty() && row.text("encrypted_text").isNotEmpty()) "" else null }
+    } catch (e: IllegalStateException) {
+        return
+    } catch (e: com.google.gson.JsonParseException) {
+        return
+    }
+}
+
+/** Changes the `text` of each journal row that [textOf] answers for to its answer, in
+ *  `data/journal_entries.json` and the offline viewer's copy of it, in [file] itself. */
+private fun rewriteJournal(file: File, textOf: (JsonObject) -> String?) {
+    val changed = File("${file.path}.words")
+    try {
+        RandomAccessFile(file, "r").use { zip -> writeChanged(zip, changed, textOf) }
+        if (changed.exists() && !changed.renameTo(file)) throw java.io.IOException("Could not save download")
     } finally {
         changed.delete()
     }
 }
 
-private fun writeJournalWords(zip: RandomAccessFile, changed: File, familyId: String, userId: String): Int {
+private fun writeChanged(zip: RandomAccessFile, changed: File, textOf: (JsonObject) -> String?) {
     val directory = readDirectory(zip)
     fun read(member: Member): String {
         val start = checkNotNull(member.start)
@@ -129,19 +162,13 @@ private fun writeJournalWords(zip: RandomAccessFile, changed: File, familyId: St
     }
     val data = checkNotNull(directory.members.find { it.name == JOURNAL_DATA })
     val rows = JsonParser.parseString(read(data)).asJsonArray
-    val words = mutableMapOf<String, String>()
-    var unopened = 0
-    for (row in rows.map { it.asJsonObject }.filter { ownSealed(it, userId) }) {
-        val (id, day, sealed) = listOf("id", "entry_date", "encrypted_text").map(row::text)
-        val text = VaultCustody.decryptJournalText(userId, day, sealed, familyId = familyId, entryId = id)
-            ?: VaultCustody.decryptJournalText(userId, day, sealed)
-        if (text == null) unopened++ else words[id] = text
+    val texts = mutableMapOf<String, String>()
+    for (row in rows.map { it.asJsonObject }) textOf(row)?.let { texts[row.text("id")] = it }
+    if (texts.isEmpty()) return
+    fun change(list: JsonArray) = list.map { it.asJsonObject }.forEach { row ->
+        texts[row.text("id")]?.let { row.addProperty("text", it) }
     }
-    if (words.isEmpty()) return unopened
-    fun addWords(list: JsonArray) = list.map { it.asJsonObject }.filter { ownSealed(it, userId) }.forEach { row ->
-        words[row.text("id")]?.let { row.addProperty("text", it) }
-    }
-    addWords(rows)
+    change(rows)
 
     changed.outputStream().use { stream ->
         val out = stream.channel
@@ -164,7 +191,7 @@ private fun writeJournalWords(zip: RandomAccessFile, changed: File, familyId: St
                 val from = shard.indexOf("{\"rows\":")
                 check(from > 0 && shard.endsWith("]);"))
                 val part = JsonParser.parseString(shard.substring(from, shard.length - 3).replace("<\\!--", "<!--")).asJsonObject
-                addWords(part.getAsJsonArray("rows"))
+                change(part.getAsJsonArray("rows"))
                 "${shard.substring(0, from)}${asciiJson(part)}]);"
             }
             val bytes = text.toByteArray(Charsets.UTF_8)
@@ -184,5 +211,4 @@ private fun writeJournalWords(zip: RandomAccessFile, changed: File, familyId: St
         stream.write(directory.bytes.array())
         stream.write(directory.end.array())
     }
-    return unopened
 }

@@ -1,7 +1,9 @@
 package com.dossiermd
 
 import com.dossiermd.data.addJournalWords
+import com.dossiermd.data.archiveForImport
 import com.dossiermd.data.journalWordsNote
+import com.dossiermd.data.protectArchive
 import com.dossiermd.security.VaultCustody
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
@@ -64,7 +66,7 @@ class ArchiveJournalTest {
 
     private fun rows(shard: ByteArray): JsonArray {
         val script = String(shard)
-        val json = script.substring(script.indexOf("{\"rows\":"), script.length - 3)
+        val json = script.substring(script.indexOf("{\"rows\":"), script.length - 3).replace("<\\!--", "<!--")
         return JsonParser.parseString(json).asJsonObject.getAsJsonArray("rows")
     }
 
@@ -83,6 +85,27 @@ class ArchiveJournalTest {
         for (name in shards) assertFalse(name, "<" in String(after.getValue(name)))
         for (name in before.keys - shards.toSet() - data) assertArrayEquals(name, before[name], after[name])
         assertEquals("a file was left behind", listOf(file.name), tmp.root.list()!!.toList())
+    }
+
+    @Test
+    fun theWordsAreTakenOutAgainBeforeAnImport() {
+        val before = members(file(zip))
+        for (passphrase in listOf("", "correct horse")) {
+            val file = file(zip)
+            addJournalWords(file, familyId, userId)
+            if (passphrase.isNotEmpty()) protectArchive(file, passphrase)
+            archiveForImport(file, passphrase)
+            val sent = members(file)
+            assertEquals(JsonParser.parseString(String(before.getValue(data))), JsonParser.parseString(String(sent.getValue(data))))
+            for (name in shards) assertEquals(name, rows(before.getValue(name)), rows(sent.getValue(name)))
+        }
+    }
+
+    @Test
+    fun aFileWithNoSuchWordsIsSentAsItIs() {
+        for (bytes in listOf(zip, "file".toByteArray())) {
+            assertArrayEquals(bytes, file(bytes).also { archiveForImport(it, "") }.readBytes())
+        }
     }
 
     @Test

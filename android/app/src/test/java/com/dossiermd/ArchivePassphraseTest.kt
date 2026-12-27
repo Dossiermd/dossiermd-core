@@ -1,14 +1,16 @@
 package com.dossiermd
 
 import com.dossiermd.data.archivePassphraseAccepted
-import com.dossiermd.data.archivePassphraseHeader
 import com.dossiermd.data.archivePassphraseTooShort
 import com.dossiermd.data.canonicalPassphrase
+import com.dossiermd.data.openProtectedArchive
 import com.dossiermd.data.protectArchive
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -26,18 +28,6 @@ class ArchivePassphraseTest {
             File("../../tests/fixtures/archive_unlock_v1.json"),
         ).first { it.exists() }.readText(),
     ).asJsonObject
-
-    @Test
-    fun everyPassphraseBecomesAHeaderValue() {
-        val archives = fixture["archives"].asJsonArray.map { it.asJsonObject }
-        assertTrue(archives.isNotEmpty())
-        for (case in archives) {
-            val sent = archivePassphraseHeader(case["typed"].asString)
-            assertEquals(case["name"].asString, case["header"].asString, sent)
-            // OkHttp refuses a value a header can't carry.
-            okhttp3.Headers.headersOf("X-Archive-Passphrase", sent)
-        }
-    }
 
     @Test
     fun charactersAreCountedAsTheServerCountsThem() {
@@ -82,6 +72,24 @@ class ArchivePassphraseTest {
             protectArchive(file, "", random) { _, _ -> hex("size_key") }
             val digest = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
             assertEquals(case["plain_bytes"].asString, case["wrapped_sha256"].asString, digest)
+            openProtectedArchive(file, "any") { _, _ -> hex("size_key") }
+            assertArrayEquals(ByteArray(case["plain_bytes"].asInt) { (it % 251).toByte() }, file.readBytes())
+        }
+    }
+
+    @Test
+    fun openingTakesTheRightPassphraseAndAWholeFile() {
+        val case = fixture["archives"].asJsonArray[0].asJsonObject
+        val wrapped = Base64.getDecoder().decode(case["wrapped"].asString)
+        val zip = Base64.getDecoder().decode(fixture["zip"].asString)
+        fun opened(bytes: ByteArray, typed: String) = tmp.newFile().apply { writeBytes(bytes) }.also { openProtectedArchive(it, typed) }.readBytes()
+        assertArrayEquals(zip, opened(wrapped, case["typed"].asString))
+        assertArrayEquals(zip, opened(zip, ""))
+        fun refusal(bytes: ByteArray, typed: String) = assertThrows(IllegalArgumentException::class.java) { opened(bytes, typed) }.message
+        assertEquals("archive_passphrase_required", refusal(wrapped, ""))
+        assertEquals("archive_passphrase_incorrect", refusal(wrapped, "not this one"))
+        for (bytes in listOf(wrapped.copyOf(28), wrapped.copyOf(wrapped.size - 1), wrapped + 1)) {
+            assertEquals("archive_passphrase_incorrect", refusal(bytes, case["typed"].asString))
         }
     }
 }

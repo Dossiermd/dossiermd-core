@@ -553,7 +553,7 @@ When a person downloads an archive from the app and sets a passphrase, the serve
 <Details>
 <Detail part="w-file" title="The wrapped file">
 
-A passphrase-wrapped archive is a portable archive ZIP encrypted as a whole, named like the archive with `.enc` added. The app writes one on the device, when the person gives the direct archive download a passphrase of 8 to 256 characters. The server writes the same format for an API request with the `X-Archive-Passphrase` header. Each download gets a fresh random salt, so the same passphrase gives a different key every time. The in-app archive import, when it is enabled, reads the file with the same passphrase. The [unlock page](../how-to/self-hosting/open-a-protected-archive.md) turns it back into the ZIP on a computer, without a server. The offline viewer cannot open it directly, and the command line does not read or write it.
+A passphrase-wrapped archive is a portable archive ZIP encrypted as a whole, named like the archive with `.enc` added. The app writes one on the device, when the person gives the direct archive download a passphrase of 8 to 256 characters. The server writes the same format for an API request with the `X-Archive-Passphrase` header. Each download gets a fresh random salt, so the same passphrase gives a different key every time. The in-app archive import, when it is enabled, opens the file on the device with the same passphrase. The [unlock page](../how-to/self-hosting/open-a-protected-archive.md) turns it back into the ZIP on a computer, without a server. The offline viewer cannot open it directly, and the command line does not read or write it.
 
 <Facts>
 

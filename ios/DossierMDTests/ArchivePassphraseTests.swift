@@ -6,7 +6,7 @@ import XCTest
 /// `archivePassphrase.test.ts`, Android `ArchivePassphraseTest.kt`.
 final class ArchivePassphraseTests: XCTestCase {
     private struct Fixture: Decodable {
-        struct Archive: Decodable { let name: String; let typed: String; let header: String; let key_text: String; let wrapped: String }
+        struct Archive: Decodable { let name: String; let typed: String; let key_text: String; let wrapped: String }
         struct Size: Decodable { let plain_bytes: Int; let wrapped_sha256: String }
         let archives: [Archive]
         let too_short: [String]
@@ -21,14 +21,6 @@ final class ArchivePassphraseTests: XCTestCase {
     private func fixture() throws -> Fixture {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "archive_unlock_v1", withExtension: "json"))
         return try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
-    }
-
-    func testEveryPassphraseBecomesAHeaderValue() throws {
-        let archives = try fixture().archives
-        XCTAssertFalse(archives.isEmpty)
-        for archive in archives {
-            XCTAssertEqual(archive.header, archivePassphraseHeader(archive.typed), archive.name)
-        }
     }
 
     func testCharactersAreCountedAsTheServerCountsThem() throws {
@@ -72,6 +64,29 @@ final class ArchivePassphraseTests: XCTestCase {
                 derive: { _, _ in self.hex(fixture.size_key) }
             )
             XCTAssertEqual(size.wrapped_sha256, SHA256.hash(data: out).map { String(format: "%02x", $0) }.joined(), "\(size.plain_bytes)")
+            try openProtectedArchive(&out, passphrase: "any", derive: { _, _ in self.hex(fixture.size_key) })
+            XCTAssertEqual(Data((0..<size.plain_bytes).map { UInt8($0 % 251) }), out, "\(size.plain_bytes)")
+        }
+    }
+
+    func testOpeningTakesTheRightPassphraseAndAWholeFile() throws {
+        let fixture = try fixture()
+        let archive = try XCTUnwrap(fixture.archives.first)
+        let wrapped = try XCTUnwrap(Data(base64Encoded: archive.wrapped))
+        func opened(_ bytes: Data, _ typed: String) throws -> Data {
+            var file = bytes
+            try openProtectedArchive(&file, passphrase: typed)
+            return file
+        }
+        XCTAssertEqual(fixture.zip, try opened(wrapped, archive.typed))
+        XCTAssertEqual(fixture.zip, try opened(fixture.zip, ""))
+        func refusal(_ bytes: Data, _ typed: String) -> String? {
+            do { _ = try opened(bytes, typed); return nil } catch { return (error as? RepositoryError)?.message }
+        }
+        XCTAssertEqual("archive_passphrase_required", refusal(wrapped, ""))
+        XCTAssertEqual("archive_passphrase_incorrect", refusal(wrapped, "not this one"))
+        for bytes in [Data(wrapped.prefix(28)), Data(wrapped.dropLast()), wrapped + Data([1])] {
+            XCTAssertEqual("archive_passphrase_incorrect", refusal(bytes, archive.typed))
         }
     }
 }

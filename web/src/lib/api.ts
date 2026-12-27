@@ -1,6 +1,5 @@
 import { measurementRequestBounds } from "@/lib/timeRange";
 import { effectiveTimeZone, formatDateTime, setUserMeasurementPrefs } from "@/lib/utils";
-import { archivePassphraseHeader } from "@/lib/archivePassphrase";
 import { browserSession, BROWSER_BOUNDARY_EVENT } from "./browserSession";
 import { ASSESSMENT_DRAFT_PREFIX } from "./assessmentDraft";
 import { browserCredentials, BrowserSessionError, PASSWORD_NOT_CHANGED, type BrowserOwner, type SigninReservation } from "@dossiermd/shared/browserSession";
@@ -4110,30 +4109,18 @@ export const api = {
     ),
   recoveryPhraseWrap: (familyId: string) =>
     request<Schemas["RecoveryWrapOut"]>(`/units/${seg(familyId)}/recovery-phrase/wrap`),
-  importArchive: (familyId: string, file: File, passphrase?: string, force = false) => {
+  /** `file` comes from `archiveForImport`: a plain ZIP without the words of sealed journals. */
+  importArchive: (familyId: string, file: Blob, filename: string, force = false) => {
     const fd = new FormData();
-    fd.append("file", file);
+    fd.append("file", file, filename);
     return request<Schemas["ArchiveImportResult"]>(
       `/families/${seg(familyId)}/archive/import${force ? "?force=true" : ""}`,
-      {
-        method: "POST",
-        body: fd,
-        headers: passphrase ? { "X-Archive-Passphrase": archivePassphraseHeader(passphrase) } : undefined,
-      },
+      { method: "POST", body: fd },
     );
   },
   // --- Async export/backup/import (worker-offloaded — for large families) ---
   requestExport: (familyId: string, kind: "archive" | "backup", options?: { stepUpToken?: string }) =>
     request<ExportJob>(`/families/${seg(familyId)}/exports`, { method: "POST", retry: false, body: { kind }, headers: options?.stepUpToken ? {"X-Step-Up-Token": options.stepUpToken} : undefined }),
-  requestImport: (familyId: string, file: File, passphrase?: string) => {
-    const fd = new FormData();
-    fd.append("file", file);
-    return request<ExportJob>(`/families/${seg(familyId)}/exports/import`, {
-      method: "POST",
-      body: fd,
-      headers: passphrase ? { "X-Archive-Passphrase": archivePassphraseHeader(passphrase) } : undefined,
-    });
-  },
   listExports: (familyId: string) => request<ExportJob[]>(`/families/${seg(familyId)}/exports`),
   deleteExport: (familyId: string, jobId: string) =>
     request<void>(`/families/${seg(familyId)}/exports/${seg(jobId)}`, { method: "DELETE" }),

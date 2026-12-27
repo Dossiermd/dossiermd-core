@@ -1,7 +1,8 @@
 import Foundation
 
 // The words of the signed-in person's own journal, put into an archive on this phone before it is
-// saved. The server builds the archive but only ever holds those words sealed, so it can't add them.
+// saved, and taken out again before an import. The server builds the archive but only ever holds those
+// words sealed, so it can't add them and must not be sent them.
 // TWIN: web `lib/archiveJournal.ts`, Android `data/ArchiveJournal.kt`; the server half is the
 // `stored` members in `app/export/portable.py`. All read `tests/fixtures/archive_journal_v1.json`.
 
@@ -131,16 +132,37 @@ private func ownSealed(_ row: JournalRow, _ userId: String) -> Bool {
         && (row["author_user_id"] as? String)?.lowercased() == userId.lowercased()
 }
 
-/// Puts the person's own journal words in the archive's `data/journal_entries.json` and the offline
-/// viewer's copy of it, in place: the archive can be large. Other people's entries stay as they are.
+/// Puts the person's own journal words in the archive. Other people's entries stay as they are.
 /// Returns what [journalWordsNote] takes.
 func addJournalWords(_ zip: inout Data, familyId: String, userId: String) throws -> Int? {
+    var unopened = 0
     do {
-        return try putJournalWords(&zip, familyId: familyId, userId: userId)
+        try rewriteJournal(&zip) { row in
+            guard ownSealed(row, userId), let day = row["entry_date"] as? String,
+                  let sealed = row["encrypted_text"] as? String else { return nil }
+            let text = VaultCustody.decryptJournalText(
+                authorUserId: userId, entryDateIso: day, encryptedTextB64: sealed, familyId: familyId, entryId: row["id"] as? String
+            ) ?? VaultCustody.decryptJournalText(authorUserId: userId, entryDateIso: day, encryptedTextB64: sealed)
+            if text == nil { unopened += 1 }
+            return text
+        }
+        return unopened
     } catch is UnsupportedZip {
         // Without sealed words of their own there is nothing missing to tell the person about.
         return VaultCustody.isZeroKnowledgeSession() || VaultCustody.hasJournalKey(userId) ? nil : 0
     }
+}
+
+/// Makes a picked file what an import sends: the plain archive without the words of sealed entries.
+/// The server keeps the sealed text and must not see the words, so a protected archive is opened
+/// here too. An async function of no actor, so the work stays off the main thread.
+func archiveForImport(_ archive: inout Data, passphrase: String) async throws {
+    try openProtectedArchive(&archive, passphrase: passphrase)
+    do {
+        try rewriteJournal(&archive) { row in
+            (row["text"] as? String ?? "").isEmpty || (row["encrypted_text"] as? String ?? "").isEmpty ? nil : ""
+        }
+    } catch is UnsupportedZip {}
 }
 
 private func parsed<T>(_ json: Data, _: T.Type) throws -> T {
@@ -148,24 +170,20 @@ private func parsed<T>(_ json: Data, _: T.Type) throws -> T {
     return value
 }
 
-private func putJournalWords(_ zip: inout Data, familyId: String, userId: String) throws -> Int {
+/// Changes the `text` of each journal row that [textOf] answers for to its answer, in
+/// `data/journal_entries.json` and the offline viewer's copy of it. In place: an archive can be large.
+private func rewriteJournal(_ zip: inout Data, _ textOf: (JournalRow) -> String?) throws {
     var (members, directory, end, offset) = try readDirectory(zip)
     guard let data = members.first(where: { $0.name == journalData }) else { throw UnsupportedZip() }
     let rows = try parsed(zip.member(data), [JournalRow].self)
-    var words: [String: String] = [:]
-    var unopened = 0
-    for row in rows where ownSealed(row, userId) {
-        guard let id = row["id"] as? String, let day = row["entry_date"] as? String,
-              let sealed = row["encrypted_text"] as? String else { throw UnsupportedZip() }
-        let text = VaultCustody.decryptJournalText(
-            authorUserId: userId, entryDateIso: day, encryptedTextB64: sealed, familyId: familyId, entryId: id
-        ) ?? VaultCustody.decryptJournalText(authorUserId: userId, entryDateIso: day, encryptedTextB64: sealed)
-        if let text { words[id] = text } else { unopened += 1 }
+    var texts: [String: String] = [:]
+    for row in rows {
+        if let text = textOf(row), let id = row["id"] as? String { texts[id] = text }
     }
-    if words.isEmpty { return unopened }
-    func withWords(_ list: [JournalRow]) -> [JournalRow] {
+    if texts.isEmpty { return }
+    func changed(_ list: [JournalRow]) -> [JournalRow] {
         list.map { row in
-            guard ownSealed(row, userId), let id = row["id"] as? String, let text = words[id] else { return row }
+            guard let id = row["id"] as? String, let text = texts[id] else { return row }
             return row.merging(["text": text]) { _, new in new }
         }
     }
@@ -181,7 +199,7 @@ private func putJournalWords(_ zip: inout Data, familyId: String, userId: String
         try need(start + member.size == next)
         let bytes: Data
         if member.at == data.at {
-            bytes = try asciiJson(withWords(rows), pretty: true)
+            bytes = try asciiJson(changed(rows), pretty: true)
         } else {
             // `_statement` in app/export/viewer.py: a call around the JSON, with "<!--" escaped as
             // no JSON reader accepts.
@@ -190,7 +208,7 @@ private func putJournalWords(_ zip: inout Data, familyId: String, userId: String
             let json = shard[from...].dropLast(3).replacingOccurrences(of: "<\\!--", with: "<!--")
             var part = try parsed(Data(json.utf8), JournalRow.self)
             guard let list = part["rows"] as? [JournalRow] else { throw UnsupportedZip() }
-            part["rows"] = withWords(list)
+            part["rows"] = changed(list)
             bytes = Data(shard[..<from].utf8) + (try asciiJson(part)) + Data("]);".utf8)
         }
         var header = try zip.part(member.offset, start)
@@ -208,5 +226,4 @@ private func putJournalWords(_ zip: inout Data, familyId: String, userId: String
     for change in changes.reversed() {
         zip.replaceSubrange((zip.startIndex + change.from)..<(zip.startIndex + change.to), with: change.bytes)
     }
-    return unopened
 }
