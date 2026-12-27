@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import datetime
 import uuid
+from unittest.mock import AsyncMock
 
+import pytest
 from sqlalchemy import delete, select
 
 import app.db as _appdb
@@ -17,6 +19,7 @@ from app.models.integration import Integration, IntegrationDedupLedger
 from app.models.measurement import Measurement, MetricType
 from app.security.envelope import ENVELOPE_V2_1, envelope_version
 from app.security.grant_context import with_vault_bundle
+from app.security.kms import KMSBusy, get_kms
 from app.security.principal import Principal
 from app.services import oauth_health
 from app.services.connector_ingest import persist_pulled_samples
@@ -238,3 +241,27 @@ async def test_refreshed_tokens_keep_the_ledger_key(client, monkeypatch):
     assert await sync() == 2
     assert await sync() == 0
     assert len(await _rows(fid)) == 2 == await _ledger(integ_id)
+
+
+async def test_only_a_credential_that_no_longer_opens_is_replaced_without_its_ledger_key(
+    client, monkeypatch
+):
+    reg, integ_id = await _oura(client, monkeypatch, "oura-kept-key@example.com")
+    worker = Principal.worker("test")
+    async with _appdb.SessionLocal() as session:
+        integ = await session.get(Integration, integ_id)
+        await oauth_health.store_bundle(session, integ, {"access_token": "AT"}, worker)
+        stored = integ.credentials_ciphertext
+        assert set(await oauth_health.kept_dedup_key(session, integ, worker)) == {
+            oauth_health.DEDUP_KEY
+        }
+        # Damaged, cut short, and a restored connection's (sealed to the family, not to us).
+        for blob in (stored[:-1] + bytes([stored[-1] ^ 1]), stored[:9], b"restored"):
+            integ.credentials_ciphertext = blob
+            assert await oauth_health.kept_dedup_key(session, integ, worker) == {}
+
+        integ.credentials_ciphertext = stored
+        busy = AsyncMock(side_effect=KMSBusy(1))
+        monkeypatch.setattr(type(get_kms()), "unwrap_async", busy)
+        with pytest.raises(KMSBusy):
+            await oauth_health.kept_dedup_key(session, integ, worker)

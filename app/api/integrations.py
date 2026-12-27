@@ -289,9 +289,7 @@ async def oauth_complete(
         )
         session.add(integration)
     else:
-        previous = await oauth_health._load_bundle(session, integration, current.principal)
-        if dedup_key := previous.get(oauth_health.DEDUP_KEY):
-            bundle = {**bundle, oauth_health.DEDUP_KEY: dedup_key}
+        bundle |= await oauth_health.kept_dedup_key(session, integration, current.principal)
         integration.status = "active"
         integration.last_error = None
         integration.unavailable = None

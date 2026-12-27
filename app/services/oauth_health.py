@@ -3376,6 +3376,26 @@ async def _load_bundle(
         )
 
 
+async def kept_dedup_key(
+    session: AsyncSession, integration: Integration, principal: Principal
+) -> dict[str, Any]:
+    """What a reconnect carries over from the stored bundle: its dedup key, if it has one. A
+    restored connection holds no such bundle, and one that no longer opens must not stop the
+    reconnect that replaces it. A key service that is busy or down still does: going on without
+    the key would add every known sample again."""
+    from app.security.kms import is_integrity_failure
+
+    if not is_kms_credential(integration.credentials_ciphertext):
+        return {}
+    try:
+        bundle = await _load_bundle(session, integration, principal)
+    except Exception as exc:
+        if not isinstance(exc, ValueError) and not is_integrity_failure(exc):
+            raise
+        return {}
+    return {DEDUP_KEY: bundle[DEDUP_KEY]} if DEDUP_KEY in bundle else {}
+
+
 async def _persist_one(
     session: AsyncSession,
     result: FetchResult,
