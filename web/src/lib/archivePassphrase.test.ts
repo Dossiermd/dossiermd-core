@@ -69,12 +69,19 @@ describe("openProtectedArchive", () => {
     expect(await openProtectedArchive(plain, "")).toBe(plain);
   });
 
-  it("asks for a missing passphrase and refuses a wrong one or a changed file", async () => {
+  it("asks for a missing passphrase and refuses a wrong one", async () => {
     await expect(openProtectedArchive(file(wrapped), "")).rejects.toThrow("archive_passphrase_required");
     await expect(openProtectedArchive(file(wrapped), "not this one")).rejects.toThrow("archive_passphrase_incorrect");
-    const whole = Buffer.from(wrapped, "base64");
-    for (const changed of [whole.subarray(0, 28), whole.subarray(0, -1), Buffer.concat([whole, Buffer.from("x")])])
-      await expect(openProtectedArchive(new Blob([new Uint8Array(changed)]), typed)).rejects.toThrow("archive_passphrase_incorrect");
+  });
+
+  // One each: every try stretches the passphrase, which takes seconds on a busy machine.
+  it.each([
+    ["cut after the header", (whole: Buffer) => whole.subarray(0, 28)],
+    ["cut by one byte", (whole: Buffer) => whole.subarray(0, -1)],
+    ["with a byte added", (whole: Buffer) => Buffer.concat([whole, Buffer.from("x")])],
+  ])("refuses a file %s", async (_name, change) => {
+    const changed = new Uint8Array(change(Buffer.from(wrapped, "base64")));
+    await expect(openProtectedArchive(new Blob([changed]), typed)).rejects.toThrow("archive_passphrase_incorrect");
   });
 
   it("doesn't blame the passphrase on a page without encryption", async () => {
