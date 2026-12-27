@@ -62,8 +62,9 @@ struct PersonScreen: View {
     @State private var memberRefresh = 0
     @State private var relRefresh = 0
     @State private var member: LoadState<MemberDto> = .loading
-    /// DossierMD itself refused the person (gone, or not allowed): no saved copy may stand in.
-    @State private var memberRefused = false
+    /// The person DossierMD itself refused (gone, or not allowed): no saved copy may stand in until
+    /// a read of them succeeds. TWIN: web PersonPage `serverSaidNo`.
+    @State private var refusedMemberId: String? = nil
     @State private var observedMembers: LoadState<ObservedRead<[MemberDto]>> = .loading
     private var members: LoadState<[MemberDto]> { observedMembers.map(\.value) }
     @State private var rels: LoadState<[RelationshipOut]> = .loading
@@ -152,9 +153,12 @@ struct PersonScreen: View {
         }
         .actionWriteErrors(actions)
         .loadTask(id: "\(memberId)|\(memberRefresh)", into: $member) {
-            memberRefused = false
-            do { return try await repo.api.member(fid, memberId) } catch {
-                if !Task.isCancelled { memberRefused = !OfflinePolicy.isUnreachable(error) }
+            do {
+                let row = try await repo.api.member(fid, memberId)
+                refusedMemberId = nil
+                return row
+            } catch {
+                if [.denied, .removed].contains(readFailure(error).kind) { refusedMemberId = memberId }
                 throw error
             }
         }
@@ -405,7 +409,7 @@ struct PersonScreen: View {
             birthDate: m?.birth_date,
             minor: minorIfRead(m),
             emergencyProfile: EmergencyProfile(memberId: memberId, member: m,
-                                               roster: memberRefused ? nil : observedMembers.value),
+                                               roster: refusedMemberId == memberId ? nil : observedMembers.value),
             isDeceased: m?.is_deceased == true,
             deceasedOn: m?.deceased_on,
             relRefresh: relRefresh
