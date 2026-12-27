@@ -7785,6 +7785,7 @@
         "app.schemas.DomainFreshness",
         "app.schemas.MemberDataQuality",
         "app.services.life_dates.life_date_errors",
+        "app.services.measurement.listed_once",
         "app.services.tree.EdgeGuard"
       ],
       "endpoint": "app.api.data_quality.data_quality",

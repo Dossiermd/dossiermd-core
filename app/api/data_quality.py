@@ -14,7 +14,7 @@ import datetime
 import uuid
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import func, select
+from sqlalchemy import func, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_session
@@ -32,6 +32,7 @@ from app.models.schedule import CalendarEvent, EventStatus
 from app.models.sleep import SleepEntry
 from app.schemas import DataQualityOut, DomainFreshness, MemberDataQuality
 from app.services.life_dates import LIFE_DATE_FIELDS, life_date_errors
+from app.services.measurement import listed_once
 from app.services.tree import EdgeGuard
 
 router = APIRouter(prefix="/families/{family_id}", tags=["data-quality"])
@@ -76,7 +77,10 @@ async def data_quality(
         rows = (
             await session.execute(
                 select(member_col, func.count(), func.max(date_col))
-                .where(model.family_id == family_id)
+                .where(
+                    model.family_id == family_id,
+                    listed_once() if model is Measurement else true(),
+                )
                 .group_by(member_col)
             )
         ).all()
