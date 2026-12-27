@@ -84,6 +84,11 @@ describe("addJournalWords", () => {
   });
 });
 
+it("says nothing about a file it can't change to someone whose words the server can read", async () => {
+  const source = blob(Buffer.from("file"));
+  expect(await addJournalWords(source, fixture.family_id, fixture.user_id)).toEqual({ blob: source, unopened: 0 });
+});
+
 it("says plainly which words are not in the file", () => {
   expect(journalWordsNote(0)).toBeNull();
   expect(journalWordsNote(1)).toBe("The words of 1 journal entry could not be opened on this device, so they are not in this file.");

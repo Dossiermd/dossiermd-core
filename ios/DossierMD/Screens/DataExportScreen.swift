@@ -413,10 +413,9 @@ private struct DataPortabilityCard: View {
                     guard case .archive(let family,let passphrase,let members)=captured else{throw RecentAuthCancelled()}
                     var note: String?
                     try await downloadZip(fileId: exportFileId, format: passphrase == nil ? .zip : .enc,tokens:repo.tokens,ownerValid:valid) {
-                        let zip = try await repo.api.downloadArchive(family,stepUpToken:token,memberIds:members)
-                        let finished = try await finishArchive(zip, familyId: family, userId: userId, passphrase: passphrase)
-                        note = finished.note
-                        return finished.file
+                        var archive = try await repo.api.downloadArchive(family,stepUpToken:token,memberIds:members)
+                        note = try await finishArchive(&archive, familyId: family, userId: userId, passphrase: passphrase)
+                        return archive
                     }
                     return note
                 }
@@ -559,14 +558,13 @@ func mobileDataConfirmMessage(sizeBytes: Int64?, verb: String) -> String {
     return "This \(verb) is \(formatBytes(sizeBytes)) and you've set sync to Wi-Fi only."
 }
 
-/// A downloaded archive with the person's own journal words in it, and protected when there is a
-/// passphrase. Both on this phone, off the main thread: the server never sees either.
-func finishArchive(_ zip: Data, familyId: String, userId: String, passphrase: String?) async throws -> (file: Data, note: String?) {
-    try await Task.detached(priority: .userInitiated) { () -> (file: Data, note: String?) in
-        let archive = try addJournalWords(zip, familyId: familyId, userId: userId)
-        let file = try passphrase.map { try protectArchive(archive.zip, passphrase: $0) } ?? archive.zip
-        return (file, journalWordsNote(archive.unopened))
-    }.value
+/// Puts the person's own journal words in a downloaded archive, then protects it when there is a
+/// passphrase. Both on this phone: the server never sees either. Returns the note about words that
+/// are not in it. An async function of no actor, so the work stays off the main thread.
+func finishArchive(_ archive: inout Data, familyId: String, userId: String, passphrase: String?) async throws -> String? {
+    let unopened = try addJournalWords(&archive, familyId: familyId, userId: userId)
+    if let passphrase { try protectArchive(&archive, passphrase: passphrase) }
+    return journalWordsNote(unopened)
 }
 
 /// Fetch a ZIP (portable archive, encrypted backup, or a ready export job), write it to a

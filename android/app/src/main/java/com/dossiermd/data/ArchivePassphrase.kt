@@ -41,43 +41,43 @@ fun canonicalPassphrase(typed: String): String = Normalizer.normalize(typed, Nor
 
 private const val FRAME = 1024 * 1024
 
+/** A frame's length and its tag. */
+private const val FRAME_OVERHEAD = 4 + 16
+
 private fun archiveKey(passphrase: String, salt: ByteArray): ByteArray = TnoCrypto.argon2id(
     canonicalPassphrase(passphrase).toByteArray(Charsets.UTF_8), salt, timeCost = 3, memoryKiB = 64 * 1024, parallelism = 4, hashLen = 32,
 )
 
 /** Turns the downloaded archive in [file] into its protected form (`wrap_stream_prepared`), on this
- *  phone because the words of its owner's journal are in it and the server never sees them. */
+ *  phone because the words of its owner's journal are in it and the server never sees them. In
+ *  place and from the last frame to the first, as each lands past its own bytes: no second copy. */
 fun protectArchive(
     file: File,
     passphrase: String,
     random: (Int) -> ByteArray = { size -> ByteArray(size).also(SecureRandom()::nextBytes) },
     derive: (String, ByteArray) -> ByteArray = ::archiveKey,
 ) {
-    val sealedFile = File("${file.path}.sealed")
-    val salt = random(16)
-    val prefix = random(4)
-    val key = derive(passphrase, salt)
+    val header = "DMARC1\u0000\u0000".toByteArray(Charsets.US_ASCII) + random(16) + random(4)
+    val prefix = header.copyOfRange(24, 28)
+    val key = derive(passphrase, header.copyOfRange(8, 24))
     try {
-        RandomAccessFile(file, "r").use { zip ->
-            sealedFile.outputStream().use { out ->
-                out.write("DMARC1\u0000\u0000".toByteArray(Charsets.US_ASCII))
-                out.write(salt)
-                out.write(prefix)
-                val last = maxOf(0, (zip.length() + FRAME - 1) / FRAME - 1)
-                for (index in 0..last) {
-                    val plain = ByteArray(minOf(FRAME.toLong(), zip.length() - index * FRAME).toInt())
-                    zip.readFully(plain)
-                    val nonce = ByteBuffer.allocate(12).put(prefix).putLong(index).array()
-                    val additional = ByteBuffer.allocate(9).putLong(index).put(if (index == last) 1 else 0).array()
-                    val sealed = TnoCrypto.aesGcmEncrypt(key, nonce, plain, additional)
-                    out.write(ByteBuffer.allocate(4).putInt(sealed.size).array())
-                    out.write(sealed)
-                }
+        RandomAccessFile(file, "rw").use { archive ->
+            val size = archive.length()
+            val last = maxOf(0, (size + FRAME - 1) / FRAME - 1)
+            for (index in last downTo 0) {
+                val plain = ByteArray(minOf(FRAME.toLong(), size - index * FRAME).toInt())
+                archive.seek(index * FRAME)
+                archive.readFully(plain)
+                val nonce = ByteBuffer.allocate(12).put(prefix).putLong(index).array()
+                val additional = ByteBuffer.allocate(9).putLong(index).put(if (index == last) 1 else 0).array()
+                val sealed = TnoCrypto.aesGcmEncrypt(key, nonce, plain, additional)
+                archive.seek(header.size + index * (FRAME + FRAME_OVERHEAD))
+                archive.write(ByteBuffer.allocate(4).putInt(sealed.size).array() + sealed)
             }
+            archive.seek(0)
+            archive.write(header)
         }
-        if (!sealedFile.renameTo(file)) throw java.io.IOException("Could not save download")
     } finally {
         TnoCrypto.zeroize(key)
-        sealedFile.delete()
     }
 }

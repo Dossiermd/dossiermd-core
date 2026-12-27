@@ -1,4 +1,4 @@
-import { decryptClientJournalText } from "./vaultCustody";
+import { decryptClientJournalText, mustSealOwnJournal } from "./vaultCustody";
 
 /**
  * The words of the signed-in person's own journal, put into an archive on this device before it is
@@ -147,7 +147,9 @@ export async function addJournalWords(
     end.setUint32(16, offset + shift, true);
     return { blob: new Blob([...parts, directory, end], { type: zip.type }), unopened };
   } catch (error) {
-    if (error instanceof UnsupportedZip || error instanceof SyntaxError) return { blob: zip, unopened: null };
+    if (error instanceof UnsupportedZip || error instanceof SyntaxError)
+      // Without sealed words of their own there is nothing missing to tell the person about.
+      return { blob: zip, unopened: (await mustSealOwnJournal(userId)) ? null : 0 };
     throw error;
   }
 }

@@ -16,7 +16,7 @@ func journalWordsNote(_ unopened: Int?) -> String? {
     }
 }
 
-/// A ZIP this can't change; the file is saved as it came.
+/// A ZIP this can't change; it is saved as it came.
 private struct UnsupportedZip: Error {}
 
 private func need(_ ok: Bool) throws {
@@ -58,6 +58,13 @@ private struct ZipMember {
     let size: Int
     /// Where its bytes start; set for the journal's members only.
     var start: Int?
+}
+
+private extension Data {
+    func member(_ member: ZipMember) throws -> Data {
+        guard let start = member.start else { throw UnsupportedZip() }
+        return try part(start, start + member.size)
+    }
 }
 
 /// Every member of the ZIP from its central directory, in file order.
@@ -124,14 +131,15 @@ private func ownSealed(_ row: JournalRow, _ userId: String) -> Bool {
         && (row["author_user_id"] as? String)?.lowercased() == userId.lowercased()
 }
 
-/// The archive with the person's own journal words in `data/journal_entries.json` and the offline
-/// viewer's copy of it. Other people's entries stay as they are. `unopened` is what
-/// [journalWordsNote] takes.
-func addJournalWords(_ zip: Data, familyId: String, userId: String) throws -> (zip: Data, unopened: Int?) {
+/// Puts the person's own journal words in the archive's `data/journal_entries.json` and the offline
+/// viewer's copy of it, in place: the archive can be large. Other people's entries stay as they are.
+/// Returns what [journalWordsNote] takes.
+func addJournalWords(_ zip: inout Data, familyId: String, userId: String) throws -> Int? {
     do {
-        return try withJournalWords(zip, familyId: familyId, userId: userId)
+        return try putJournalWords(&zip, familyId: familyId, userId: userId)
     } catch is UnsupportedZip {
-        return (zip, nil)
+        // Without sealed words of their own there is nothing missing to tell the person about.
+        return VaultCustody.isZeroKnowledgeSession() || VaultCustody.hasJournalKey(userId) ? nil : 0
     }
 }
 
@@ -140,14 +148,10 @@ private func parsed<T>(_ json: Data, _: T.Type) throws -> T {
     return value
 }
 
-private func withJournalWords(_ zip: Data, familyId: String, userId: String) throws -> (zip: Data, unopened: Int?) {
+private func putJournalWords(_ zip: inout Data, familyId: String, userId: String) throws -> Int {
     var (members, directory, end, offset) = try readDirectory(zip)
-    func read(_ member: ZipMember) throws -> Data {
-        guard let start = member.start else { throw UnsupportedZip() }
-        return try zip.part(start, start + member.size)
-    }
     guard let data = members.first(where: { $0.name == journalData }) else { throw UnsupportedZip() }
-    let rows = try parsed(read(data), [JournalRow].self)
+    let rows = try parsed(zip.member(data), [JournalRow].self)
     var words: [String: String] = [:]
     var unopened = 0
     for row in rows where ownSealed(row, userId) {
@@ -158,7 +162,7 @@ private func withJournalWords(_ zip: Data, familyId: String, userId: String) thr
         ) ?? VaultCustody.decryptJournalText(authorUserId: userId, entryDateIso: day, encryptedTextB64: sealed)
         if let text { words[id] = text } else { unopened += 1 }
     }
-    if words.isEmpty { return (zip, unopened) }
+    if words.isEmpty { return unopened }
     func withWords(_ list: [JournalRow]) -> [JournalRow] {
         list.map { row in
             guard ownSealed(row, userId), let id = row["id"] as? String, let text = words[id] else { return row }
@@ -166,16 +170,14 @@ private func withJournalWords(_ zip: Data, familyId: String, userId: String) thr
         }
     }
 
-    var out = Data(capacity: zip.count + 65_536)
+    // Everything is prepared before the first byte changes, so a ZIP this can't change stays whole.
+    var changes: [(from: Int, to: Int, bytes: Data)] = []
     var shift = 0
     for (index, member) in members.enumerated() {
         try need(member.offset + shift < zip64)
         directory.setNumber(member.at + 42, member.offset + shift)
         let next = index + 1 < members.count ? members[index + 1].offset : offset
-        guard let start = member.start else {
-            out.append(zip[(zip.startIndex + member.offset)..<(zip.startIndex + next)])
-            continue
-        }
+        guard let start = member.start else { continue }
         try need(start + member.size == next)
         let bytes: Data
         if member.at == data.at {
@@ -183,7 +185,7 @@ private func withJournalWords(_ zip: Data, familyId: String, userId: String) thr
         } else {
             // `_statement` in app/export/viewer.py: a call around the JSON, with "<!--" escaped as
             // no JSON reader accepts.
-            let shard = String(decoding: try read(member), as: UTF8.self)
+            let shard = String(decoding: try zip.member(member), as: UTF8.self)
             guard shard.hasSuffix("]);"), let from = shard.range(of: "{\"rows\":")?.lowerBound else { throw UnsupportedZip() }
             let json = shard[from...].dropLast(3).replacingOccurrences(of: "<\\!--", with: "<!--")
             var part = try parsed(Data(json.utf8), JournalRow.self)
@@ -197,13 +199,14 @@ private func withJournalWords(_ zip: Data, familyId: String, userId: String) thr
             header.setNumber(14 + at, value)
             directory.setNumber(member.at + 16 + at, value)
         }
-        out.append(header)
-        out.append(bytes)
+        changes.append((member.offset, next, header + bytes))
         shift += bytes.count - member.size
     }
     try need(offset + shift < zip64)
     end.setNumber(16, offset + shift)
-    out.append(directory)
-    out.append(end)
-    return (out, unopened)
+    changes.append((offset, zip.count, directory + end))
+    for change in changes.reversed() {
+        zip.replaceSubrange((zip.startIndex + change.from)..<(zip.startIndex + change.to), with: change.bytes)
+    }
+    return unopened
 }

@@ -125,6 +125,21 @@ class ArchiveJournalTest {
     }
 
     @Test
+    fun someoneWhoseWordsTheServerCanReadIsToldNothingAboutAFileItCannotChange() {
+        VaultCustody.clearAll()
+        assertEquals(0, addJournalWords(file("file".toByteArray()), familyId, userId))
+    }
+
+    @Test
+    fun aPhoneWithoutRoomForTheChangedCopyKeepsTheDownload() {
+        val file = file(zip)
+        // A folder where the copy would go: it can't be written, as on a full phone.
+        File(File("${file.path}.words").apply { mkdir() }, "x").writeText("x")
+        assertNull(addJournalWords(file, familyId, userId))
+        assertArrayEquals(zip, file.readBytes())
+    }
+
+    @Test
     fun theNoteSaysPlainlyWhichWordsAreNotInTheFile() {
         assertNull(journalWordsNote(0))
         assertEquals("The words of 1 journal entry could not be opened on this device, so they are not in this file.", journalWordsNote(1))

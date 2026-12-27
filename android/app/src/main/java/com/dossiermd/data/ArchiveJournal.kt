@@ -19,7 +19,8 @@ import java.util.zip.CRC32
 // members in `app/export/portable.py`. All read `tests/fixtures/archive_journal_v1.json`.
 
 /** [unopened] is how many of the person's own entries kept their words sealed; null when the file
- *  could not be changed, because it is too large (ZIP64) or from a server that writes it another way. */
+ *  could not be changed: too large (ZIP64), from a server that writes it another way, or no room for
+ *  the changed copy. */
 fun journalWordsNote(unopened: Int?): String? = when (unopened) {
     null -> "The words of your journal could not be added to this file."
     0 -> null
@@ -110,10 +111,11 @@ fun addJournalWords(file: File, familyId: String, userId: String): Int? {
         val unopened = RandomAccessFile(file, "r").use { zip -> writeJournalWords(zip, changed, familyId, userId) }
         if (changed.exists() && !changed.renameTo(file)) throw java.io.IOException("Could not save download")
         return unopened
-    } catch (_: IllegalStateException) {
-        return null
-    } catch (_: com.google.gson.JsonParseException) {
-        return null
+    } catch (e: Exception) {
+        // The last is a phone without room for the second copy: the downloaded file is still whole.
+        if (e !is IllegalStateException && e !is com.google.gson.JsonParseException && e !is java.io.IOException) throw e
+        // Without sealed words of their own there is nothing missing to tell the person about.
+        return if (VaultCustody.isZeroKnowledgeAccount() || VaultCustody.hasJournalKey(userId)) null else 0
     } finally {
         changed.delete()
     }

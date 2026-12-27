@@ -26,7 +26,9 @@ final class ArchiveJournalTests: XCTestCase {
     override func tearDown() { VaultCustody.clearAll() }
 
     private func add(_ zip: Data, userId: String? = nil) throws -> (zip: Data, unopened: Int?) {
-        try addJournalWords(zip, familyId: fixture.family_id, userId: userId ?? fixture.user_id)
+        var file = zip
+        let unopened = try addJournalWords(&file, familyId: fixture.family_id, userId: userId ?? fixture.user_id)
+        return (file, unopened)
     }
 
     private struct Member { let name: String; let crc: UInt32; let bytes: Data; let method: Int }
@@ -138,15 +140,22 @@ final class ArchiveJournalTests: XCTestCase {
         }
     }
 
+    func testSomeoneWhoseWordsTheServerCanReadIsToldNothingAboutAFileItCannotChange() throws {
+        VaultCustody.clearAll()
+        XCTAssertEqual(0, try add(Data("file".utf8)).unopened)
+    }
+
     /// What both downloads do to an archive before the share sheet gets it.
     func testAFinishedArchiveHoldsTheWordsAndIsProtectedWithAPassphrase() async throws {
         let words = Data("Walked by the lake.".utf8)
-        let plain = try await finishArchive(fixture.zip, familyId: fixture.family_id, userId: fixture.user_id, passphrase: nil)
-        XCTAssertNotNil(plain.file.range(of: words))
-        XCTAssertEqual(journalWordsNote(fixture.unopened), plain.note)
-        let sealed = try await finishArchive(fixture.zip, familyId: fixture.family_id, userId: fixture.user_id, passphrase: "correct horse")
-        XCTAssertTrue(sealed.file.starts(with: Data("DMARC1\0\0".utf8)))
-        XCTAssertNil(sealed.file.range(of: words))
+        var plain: Data = fixture.zip
+        let note = try await finishArchive(&plain, familyId: fixture.family_id, userId: fixture.user_id, passphrase: nil)
+        XCTAssertNotNil(plain.range(of: words))
+        XCTAssertEqual(journalWordsNote(fixture.unopened), note)
+        var sealed: Data = fixture.zip
+        _ = try await finishArchive(&sealed, familyId: fixture.family_id, userId: fixture.user_id, passphrase: "correct horse")
+        XCTAssertTrue(sealed.starts(with: Data("DMARC1\0\0".utf8)))
+        XCTAssertNil(sealed.range(of: words))
     }
 
     func testTheNoteSaysPlainlyWhichWordsAreNotInTheFile() {

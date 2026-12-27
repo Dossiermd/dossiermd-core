@@ -253,11 +253,11 @@ struct BackgroundExports: View {
                     guard case .job(let family,let jobId)=captured else{throw RecentAuthCancelled()}
                     var note: String?
                     try await downloadZip(fileId: fileId, format: .zip,tokens:repo.tokens,ownerValid:valid){
-                        let zip = try await repo.api.downloadExportJob(family,jobId,stepUpToken:token)
-                        guard job.kind == "archive" else { return zip }
-                        let finished = try await finishArchive(zip, familyId: family, userId: userId, passphrase: nil)
-                        note = finished.note
-                        return finished.file
+                        var file = try await repo.api.downloadExportJob(family,jobId,stepUpToken:token)
+                        if job.kind == "archive" {
+                            note = try await finishArchive(&file, familyId: family, userId: userId, passphrase: nil)
+                        }
+                        return file
                     }
                     return note
                 }

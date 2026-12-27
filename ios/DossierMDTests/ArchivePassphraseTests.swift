@@ -58,16 +58,17 @@ final class ArchivePassphraseTests: XCTestCase {
     func testProtectingMakesTheFileTheUnlockPageOpens() throws {
         let fixture = try fixture()
         let archive = try XCTUnwrap(fixture.archives.first)
-        let out = try protectArchive(fixture.zip, passphrase: archive.typed, random: { self.hex($0 == 16 ? fixture.salt : fixture.nonce_prefix) })
+        var out = fixture.zip
+        try protectArchive(&out, passphrase: archive.typed, random: { self.hex($0 == 16 ? fixture.salt : fixture.nonce_prefix) })
         XCTAssertEqual(archive.wrapped, out.base64EncodedString())
     }
 
     func testFramesOfEverySizeMatchTheServer() throws {
         let fixture = try fixture()
         for size in fixture.sizes {
-            let plain = Data((0..<size.plain_bytes).map { UInt8($0 % 251) })
-            let out = try protectArchive(
-                plain, passphrase: "", random: { self.hex($0 == 16 ? fixture.salt : fixture.nonce_prefix) },
+            var out = Data((0..<size.plain_bytes).map { UInt8($0 % 251) })
+            try protectArchive(
+                &out, passphrase: "", random: { self.hex($0 == 16 ? fixture.salt : fixture.nonce_prefix) },
                 derive: { _, _ in self.hex(fixture.size_key) }
             )
             XCTAssertEqual(size.wrapped_sha256, SHA256.hash(data: out).map { String(format: "%02x", $0) }.joined(), "\(size.plain_bytes)")

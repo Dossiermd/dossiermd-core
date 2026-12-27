@@ -41,6 +41,8 @@ func canonicalPassphrase(_ typed: String) -> String {
 }
 
 private let frameLength = 1024 * 1024
+/// A frame's length and its tag.
+private let frameOverhead = 4 + 16
 
 private func archiveKey(_ passphrase: String, _ salt: Data) throws -> Data {
     try TnoCrypto.argon2idHashRaw(
@@ -53,30 +55,34 @@ private func randomArchiveBytes(_ count: Int) -> Data {
     return Data((0..<count).map { _ in UInt8.random(in: .min ... .max, using: &generator) })
 }
 
-/// The protected form of a downloaded archive (`wrap_stream_prepared`), made on this phone because
-/// the words of its owner's journal are in it and the server never sees them.
+/// Turns a downloaded archive into its protected form (`wrap_stream_prepared`), on this phone
+/// because the words of its owner's journal are in it and the server never sees them. In place and
+/// from the last frame to the first, as each lands past its own bytes: no second copy in memory.
 func protectArchive(
-    _ zip: Data,
+    _ archive: inout Data,
     passphrase: String,
     random: (Int) -> Data = randomArchiveBytes,
     derive: (String, Data) throws -> Data = archiveKey
-) throws -> Data {
+) throws {
     func bigEndian<T: FixedWidthInteger>(_ value: T) -> Data { withUnsafeBytes(of: value.bigEndian) { Data($0) } }
     let salt = random(16)
     let prefix = random(4)
     let key = try derive(passphrase, salt)
-    var out = Data(capacity: zip.count + zip.count / frameLength * 20 + 64)
-    out.append(Data("DMARC1\0\0".utf8) + salt + prefix)
-    let last = max(0, (zip.count + frameLength - 1) / frameLength - 1)
-    for index in 0...last {
-        let from = zip.startIndex + index * frameLength
+    let header = Data("DMARC1\0\0".utf8) + salt + prefix
+    let size = archive.count
+    let last = max(0, (size + frameLength - 1) / frameLength - 1)
+    archive.append(Data(count: header.count + (last + 1) * frameOverhead))
+    let start = archive.startIndex
+    for index in stride(from: last, through: 0, by: -1) {
+        let from = index * frameLength
         let counter = bigEndian(UInt64(index))
         let sealed = try TnoCrypto.aesGcmEncrypt(
-            key: key, nonce: prefix + counter, plaintext: Data(zip[from..<min(from + frameLength, zip.endIndex)]),
+            key: key, nonce: prefix + counter, plaintext: Data(archive[(start + from)..<(start + min(from + frameLength, size))]),
             aad: counter + Data([index == last ? 1 : 0])
         )
-        out.append(bigEndian(UInt32(sealed.count)))
-        out.append(sealed)
+        let frame = bigEndian(UInt32(sealed.count)) + sealed
+        let to = start + header.count + index * (frameLength + frameOverhead)
+        archive.replaceSubrange(to..<(to + frame.count), with: frame)
     }
-    return out
+    archive.replaceSubrange(start..<(start + header.count), with: header)
 }
