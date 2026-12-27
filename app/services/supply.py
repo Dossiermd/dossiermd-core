@@ -1172,8 +1172,9 @@ async def _alerted(
 
 # How long an item the list calls low or out is left alone after a check raised nothing for it
 # (its person's day differs from the reader's, say), so a reader's every list does not check it
-# again. Per process: item and status to the next check.
-_ALERT_RECHECK = datetime.timedelta(minutes=15)
+# again. Short, because a dose logged meanwhile can make the item low on its own day too. Per
+# process: item and status to the next check.
+_ALERT_RECHECK = datetime.timedelta(minutes=1)
 _recheck_at: dict[tuple[uuid.UUID, str], datetime.datetime] = {}
 # The list is already read when the check runs, so it gives way to a writer of the family rather
 # than hold the answer back. A later read checks again.
@@ -1187,7 +1188,7 @@ async def items_to_alert(
     now: datetime.datetime,
 ) -> dict[uuid.UUID, str]:
     """The listed items (to ``low`` or ``out``) that may need an alert raised: not private, not
-    alerted this episode and not checked in the last few minutes. No query unless one is low."""
+    alerted this episode and not checked in the last minute. No query unless one is low."""
     statuses = {
         i.id: i.supply.status
         for i in items

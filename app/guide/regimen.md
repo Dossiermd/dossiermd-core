@@ -295,7 +295,7 @@ records/docs only.
   and is not the demo's, `_alert_low_supply` ends the read's transaction and runs `raise_supply_alerts`. That takes
   its own try-lock per family, never the family's exclusive lock (parallel reads would starve it), then
   `find_supply_alerts`, which has the last word: the list is judged on the reader's day, the alert on the item's.
-  An item that check found nothing wrong with is checked again after 15 minutes (`_recheck_at`, per process). The check waits
+  An item that check found nothing wrong with is checked again after a minute (`_recheck_at`, per process). The check waits
   at most half a second for a writer of the family. A failure is logged, never fails the read, and the next read tries again. Stock only falls through a logged dose, so nothing is missed while nobody logs. Doses logged without keys (a
   widget, "Taken" on a notification) are judged at the next read that has them. The server stores no
   run-out date: that is health data. Writes need no hook: they publish `supplements`, and open clients read the list again.

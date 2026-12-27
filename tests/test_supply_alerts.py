@@ -606,8 +606,8 @@ async def test_an_item_only_the_readers_day_calls_low_is_checked_once_in_a_while
         await session.commit()
     checked = _count_checks(monkeypatch)
     now = dt.datetime.now(dt.UTC)
-    for minutes, checks in ((0, 1), (1, 1), (16, 2)):
-        at = now + dt.timedelta(minutes=minutes)
+    for seconds, checks in ((0, 1), (30, 1), (90, 2)):
+        at = now + dt.timedelta(seconds=seconds)
         monkeypatch.setattr(supplement_api, "_now", lambda at=at: at)
         await _read(client, token, unit_id)
         assert (len(checked), await _kinds(unit_id)) == (checks, [])
