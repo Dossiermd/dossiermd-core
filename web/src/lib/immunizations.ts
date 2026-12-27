@@ -10,7 +10,7 @@
  * always follow your clinician + national schedule.
  */
 import type { Immunization } from "@/lib/types";
-import { addDaysIso, formatDate } from "@/lib/utils";
+import { formatDate } from "@/lib/utils";
 
 export type VaccineCategory = "childhood" | "adolescent" | "adult";
 
@@ -22,16 +22,17 @@ export interface VaccineDose {
    *  from the dose before, so age alone never dates it. */
   label: string;
   /**
-   * Shortest wait after the dose before; `late` replaces it from an age. CLINICAL REFERENCE DATA
-   * from the CDC catch-up table (ages 18 or younger, July 2025). Where one wait covers several
-   * cases of the table, the longest stands, so a date is never before the official one. Pinned by
-   * the shared fixture's `intervals`.
+   * Shortest wait after the dose before; `late` replaces it from an age of either dose. CLINICAL
+   * REFERENCE DATA from the CDC catch-up table (ages 18 or younger, July 2025). Where one wait
+   * covers several cases of the table, the longest stands, so a date is never before the official
+   * one. Pinned by the shared fixture's `intervals`.
    */
   after?: DoseWait;
   late?: {
-    fromMonths: number;
     after: DoseWait;
-    /** Also for a dose before given from this age, and then not before `fromMonths` either. */
+    /** For a dose that would fall at this age or later. */
+    fromMonths?: number;
+    /** For a dose before given at this age or later, and then not before `fromMonths` either. */
     previousFromMonths?: number;
   };
 }
@@ -113,7 +114,7 @@ export const VACCINES: Vaccine[] = [
     maxMonths: 60, // routine series ends at 59 months
     doses: [
       { dose: 1, months: 2, label: "2 months" },
-      { dose: 2, months: 4, label: "4 months", after: { weeks: 4 }, late: { fromMonths: 12, after: { weeks: 8 } } },
+      { dose: 2, months: 4, label: "4 months", after: { weeks: 4 }, late: { after: { weeks: 8 }, previousFromMonths: 12 } },
       { dose: 3, months: 12, label: "12–15 months", after: { weeks: 8 } },
     ],
   },
@@ -124,8 +125,8 @@ export const VACCINES: Vaccine[] = [
     maxMonths: 60, // routine PCV series ends at 59 months
     doses: [
       { dose: 1, months: 2, label: "2 months" },
-      { dose: 2, months: 4, label: "4 months", after: { weeks: 4 }, late: { fromMonths: 12, after: { weeks: 8 } } },
-      { dose: 3, months: 6, label: "6 months", after: { weeks: 4 }, late: { fromMonths: 12, after: { weeks: 8 }, previousFromMonths: 7 } },
+      { dose: 2, months: 4, label: "4 months", after: { weeks: 4 }, late: { after: { weeks: 8 }, previousFromMonths: 12 } },
+      { dose: 3, months: 6, label: "6 months", after: { weeks: 4 }, late: { after: { weeks: 8 }, fromMonths: 12, previousFromMonths: 7 } },
       { dose: 4, months: 12, label: "12–15 months", after: { weeks: 8 } },
     ],
   },
@@ -137,7 +138,7 @@ export const VACCINES: Vaccine[] = [
     doses: [
       { dose: 1, months: 2, label: "2 months" },
       { dose: 2, months: 4, label: "4 months", after: { weeks: 4 } },
-      { dose: 3, months: 6, label: "6–18 months", after: { weeks: 4 }, late: { fromMonths: Y(4), after: { months: 6 } } },
+      { dose: 3, months: 6, label: "6–18 months", after: { weeks: 4 }, late: { after: { months: 6 }, fromMonths: Y(4) } },
       { dose: 4, months: Y(4), label: "4–6 years", after: { months: 6 } },
     ],
   },
@@ -236,12 +237,13 @@ export function ageInMonths(birthDate: string | null | undefined, todayIso: stri
   return months;
 }
 
-/** `iso` plus calendar months, held to the end of a shorter month (civil dates, no timezone). */
-function addMonthsIso(iso: string, months: number): string {
+/** `iso` plus calendar months, held to the end of a shorter month, then days (civil dates, no
+ *  timezone; the year keeps its four digits, so the result always compares and parses). */
+function addToIso(iso: string, months: number, days = 0): string {
   const from = new Date(`${iso}T00:00:00Z`);
   // The last day of the target month, pulled back to the starting day when the month has one.
   const to = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + months + 1, 0));
-  to.setUTCDate(Math.min(from.getUTCDate(), to.getUTCDate()));
+  to.setUTCDate(Math.min(from.getUTCDate(), to.getUTCDate()) + days);
   return to.toISOString().slice(0, 10);
 }
 
@@ -289,15 +291,15 @@ export const ADULT_AGE_MONTHS = Y(18);
 
 /** The first day `dose` may follow a dose given on `previousOn`. TWIN: Android/iOS. */
 function spacedFrom(dose: VaccineDose, previousOn: string, birthDate: string | null | undefined, todayIso: string): string {
-  const plus = (w: DoseWait = {}) => addDaysIso(addMonthsIso(previousOn, w.months ?? 0), 7 * (w.weeks ?? 0));
+  const plus = (w: DoseWait = {}) => addToIso(previousOn, w.months ?? 0, 7 * (w.weeks ?? 0));
   const on = plus(dose.after);
   if (!dose.late || !birthDate) return on;
   const { fromMonths, after, previousFromMonths } = dose.late;
-  const lateFrom = addMonthsIso(birthDate, fromMonths);
-  if (previousFromMonths != null && previousOn >= addMonthsIso(birthDate, previousFromMonths))
-    return later(plus(after), lateFrom);
+  const lateFrom = fromMonths == null ? null : addToIso(birthDate, fromMonths);
+  if (previousFromMonths != null && previousOn >= addToIso(birthDate, previousFromMonths))
+    return later(plus(after), lateFrom ?? "");
   // The age that counts is the one on the day the dose could be given.
-  return later(on, todayIso) >= lateFrom ? plus(after) : on;
+  return lateFrom && later(on, todayIso) >= lateFrom ? plus(after) : on;
 }
 
 /**
@@ -344,9 +346,9 @@ export function scheduleStatus(
     }
     let nextUnnumbered = 0;
     const startClosed =
-      !!birthDate && vaccine.lastStartDays != null && todayIso > addDaysIso(birthDate, vaccine.lastStartDays);
+      !!birthDate && vaccine.lastStartDays != null && todayIso > addToIso(birthDate, 0, vaccine.lastStartDays);
     const lastOpenDay =
-      birthDate && vaccine.maxMonths != null ? addMonthsIso(birthDate, vaccine.maxMonths + 1) : null;
+      birthDate && vaccine.maxMonths != null ? addToIso(birthDate, vaccine.maxMonths + 1) : null;
     /** The latest day an earlier dose was given. A date still to come can't be counted from. */
     let lastGivenOn: string | null = null;
     /** `lastGivenOn`, or for a missing dose the first day it could be given. */
@@ -371,7 +373,7 @@ export function scheduleStatus(
       else if (byInterval && !spacedOn) status = previousGiven ? "due" : "upcoming";
       else if (
         (byAge && ageMonths < dose.months + OVERDUE_GRACE_MONTHS) ||
-        (spacedOn && todayIso < addMonthsIso(spacedOn, OVERDUE_GRACE_MONTHS))
+        (spacedOn && todayIso < addToIso(spacedOn, OVERDUE_GRACE_MONTHS))
       )
         status = "due";
       else status = "overdue";
@@ -379,7 +381,9 @@ export function scheduleStatus(
       if (rec?.given_on && rec.given_on <= todayIso) {
         lastGivenOn = later(rec.given_on, lastGivenOn ?? "");
         previousOn = lastGivenOn;
-      } else previousOn = spacedOn && !rec ? later(spacedOn, todayIso) : spacedOn;
+      } else if (rec) previousOn = spacedOn;
+      // An adult's "No record" is not a dose to have first, so nothing waits for it.
+      else previousOn = spacedOn && status !== "no_record" ? later(spacedOn, todayIso) : null;
       previousGiven = !!rec;
     });
   }
@@ -439,7 +443,7 @@ export function doseStatusLabel(s: ScheduleDose): string {
 export function doseDueOn(s: ScheduleDose, birthDate: string | null | undefined): string | null {
   if (!birthDate || !["upcoming", "due", "overdue"].includes(s.status) || s.vaccine.recurring) return null;
   if (countsFromDoseBefore(s.dose)) return s.spacedOn;
-  const day = addMonthsIso(birthDate, s.dose.months);
+  const day = addToIso(birthDate, s.dose.months);
   return s.spacedOn && s.spacedOn > day ? s.spacedOn : day;
 }
 

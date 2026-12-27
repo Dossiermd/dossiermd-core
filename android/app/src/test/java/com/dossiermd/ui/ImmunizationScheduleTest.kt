@@ -81,7 +81,7 @@ class ImmunizationScheduleTest {
             fixture.getAsJsonArray("intervals").map { it.asJsonObject }.map { row ->
                 listOf(row["code"].asString, row["dose"].asInt, wait(row),
                     row.getAsJsonObject("late")?.let {
-                        LateWait(it["from_months"].asInt, wait(it), it["previous_from_months"]?.asInt)
+                        LateWait(wait(it), it["from_months"]?.asInt, it["previous_from_months"]?.asInt)
                     })
             },
             VACCINES.flatMap { v -> v.doses.filter { it.after != null }.map { listOf(v.code, it.dose, it.after, it.late) } },

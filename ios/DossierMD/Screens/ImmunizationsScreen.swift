@@ -20,9 +20,10 @@ struct DoseWait: Hashable {
 }
 
 struct LateWait: Hashable {
-    let fromMonths: Int
     let after: DoseWait
-    /// Also for a dose before given from this age, and then not before `fromMonths` either.
+    /// For a dose that would fall at this age or later.
+    var fromMonths: Int? = nil
+    /// For a dose before given at this age or later, and then not before `fromMonths` either.
     var previousFromMonths: Int? = nil
 }
 
@@ -32,7 +33,7 @@ struct VaccineDose: Hashable {
     /// Human age label. One starting "+" ("+6 months later") counts from the dose before, so age
     /// alone never dates it.
     let label: String
-    /// Shortest wait after the dose before; `late` replaces it from an age. CLINICAL REFERENCE DATA
+    /// Shortest wait after the dose before; `late` replaces it from an age of either dose. CLINICAL REFERENCE DATA
     /// from the CDC catch-up table (ages 18 or younger, July 2025). Where one wait covers
     /// several cases of the table, the longest stands, so a date is never before the official one. Pinned by the shared fixture's `intervals`.
     let after: DoseWait?
@@ -117,7 +118,7 @@ let VACCINES: [Vaccine] = [
         maxMonths: 60, // routine series ends at 59 months
         doses: [
             VaccineDose(1, 2, "2 months"),
-            VaccineDose(2, 4, "4 months", after: DoseWait(weeks: 4), late: LateWait(fromMonths: 12, after: DoseWait(weeks: 8))),
+            VaccineDose(2, 4, "4 months", after: DoseWait(weeks: 4), late: LateWait(after: DoseWait(weeks: 8), previousFromMonths: 12)),
             VaccineDose(3, 12, "12–15 months", after: DoseWait(weeks: 8)),
         ]
     ),
@@ -126,8 +127,8 @@ let VACCINES: [Vaccine] = [
         maxMonths: 60, // routine PCV series ends at 59 months
         doses: [
             VaccineDose(1, 2, "2 months"),
-            VaccineDose(2, 4, "4 months", after: DoseWait(weeks: 4), late: LateWait(fromMonths: 12, after: DoseWait(weeks: 8))),
-            VaccineDose(3, 6, "6 months", after: DoseWait(weeks: 4), late: LateWait(fromMonths: 12, after: DoseWait(weeks: 8), previousFromMonths: 7)),
+            VaccineDose(2, 4, "4 months", after: DoseWait(weeks: 4), late: LateWait(after: DoseWait(weeks: 8), previousFromMonths: 12)),
+            VaccineDose(3, 6, "6 months", after: DoseWait(weeks: 4), late: LateWait(after: DoseWait(weeks: 8), fromMonths: 12, previousFromMonths: 7)),
             VaccineDose(4, 12, "12–15 months", after: DoseWait(weeks: 8)),
         ]
     ),
@@ -137,7 +138,7 @@ let VACCINES: [Vaccine] = [
         doses: [
             VaccineDose(1, 2, "2 months"),
             VaccineDose(2, 4, "4 months", after: DoseWait(weeks: 4)),
-            VaccineDose(3, 6, "6–18 months", after: DoseWait(weeks: 4), late: LateWait(fromMonths: yrs(4), after: DoseWait(months: 6))),
+            VaccineDose(3, 6, "6–18 months", after: DoseWait(weeks: 4), late: LateWait(after: DoseWait(months: 6), fromMonths: yrs(4))),
             VaccineDose(4, yrs(4), "4–6 years", after: DoseWait(months: 6)),
         ]
     ),
@@ -249,12 +250,13 @@ private func spacedFrom(_ dose: VaccineDose, _ previousOn: LocalDate, _ born: Lo
     func plus(_ w: DoseWait) -> LocalDate { previousOn.plusMonths(w.months).plusWeeks(w.weeks) }
     let on = plus(dose.after ?? DoseWait())
     guard let late = dose.late, let born else { return on }
-    let lateFrom = born.plusMonths(late.fromMonths)
+    let lateFrom = late.fromMonths.map { born.plusMonths($0) }
     if let from = late.previousFromMonths, previousOn >= born.plusMonths(from) {
-        return max(plus(late.after), lateFrom)
+        return max(plus(late.after), lateFrom ?? plus(late.after))
     }
     // The age that counts is the one on the day the dose could be given.
-    return max(on, today) >= lateFrom ? plus(late.after) : on
+    guard let lateFrom, max(on, today) >= lateFrom else { return on }
+    return plus(late.after)
 }
 
 /// Resolve every catalog dose to a status for one person on `today`, from their birth date and the
@@ -336,8 +338,11 @@ func scheduleStatus(_ records: [ImmunizationOut], _ birthDate: String?, _ today:
             if let givenOn = rec?.given_on.flatMap(LocalDate.parse), givenOn <= today {
                 lastGivenOn = max(givenOn, lastGivenOn ?? givenOn)
                 previousOn = lastGivenOn
+            } else if rec != nil {
+                previousOn = spacedOn
             } else {
-                previousOn = rec == nil ? spacedOn.map { max($0, today) } : spacedOn
+                // An adult's "No record" is not a dose to have first, so nothing waits for it.
+                previousOn = status == .NO_RECORD ? nil : spacedOn.map { max($0, today) }
             }
             previousGiven = rec != nil
         }

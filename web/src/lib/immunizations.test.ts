@@ -83,7 +83,8 @@ describe("shared vectors", () => {
       code: v.code, dose: d.dose, ...d.after,
       ...(d.late && {
         late: {
-          from_months: d.late.fromMonths, ...d.late.after,
+          ...d.late.after,
+          ...(d.late.fromMonths != null && { from_months: d.late.fromMonths }),
           ...(d.late.previousFromMonths != null && { previous_from_months: d.late.previousFromMonths }),
         },
       }),
