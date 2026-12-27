@@ -39,3 +39,26 @@ export function importLeftOut(counts: Record<string, number>): string | null {
     );
   return sentences.length ? sentences.join(" ") : null;
 }
+
+/** Counts in an import's result that say what was left out or changed, not what was added. */
+const NOT_ITEMS = new Set([
+  "life_dates_skipped",
+  "relationships_skipped",
+  "schedule_zones_dropped",
+  "schedules_unreadable",
+  "duplicate_reminders_off",
+  "record_document_links_dropped",
+  "meal_photos_dropped_malware",
+  "record_explanations_skipped_no_file",
+]);
+
+/**
+ * A finished background import in one line: how many items it added, then what it left out.
+ * TWIN: Android `ui/Screens.kt` ↔ iOS `Screens/DataExportScreen.swift` `importSummary`.
+ */
+export function importSummary(counts: Record<string, number>): string {
+  const items = Object.entries(counts).reduce((sum, [key, n]) => (NOT_ITEMS.has(key) ? sum : sum + n), 0);
+  const added = `Imported ${items} ${items === 1 ? "item" : "items"}`;
+  const leftOut = importLeftOut(counts);
+  return leftOut ? `${added}. ${leftOut}` : added;
+}

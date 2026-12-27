@@ -819,6 +819,32 @@ async def test_filing_never_carries_supply(client, monkeypatch, action):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["create", "update"])
+async def test_filing_refuses_a_medication_that_ends_before_it_starts(client, monkeypatch, action):
+    ctx, msg = await _ready(client, monkeypatch, f"rec-med-reversed-{action}@example.com")
+    med = {
+        "member_id": ctx.self_id,
+        "kind": "medication",
+        "name": "Amoxicillin",
+        "is_course": True,
+        "started_on": "2026-10-10",
+    }
+    if action == "create":
+        sent = {"create": {**med, "ended_on": "2026-10-09"}}
+    else:
+        path = f"/families/{ctx.unit_id}/supplements"
+        existing = await _created(client, ctx.token, path, {**med, "ended_on": "2026-10-16"})
+        sent = {"supplement_id": existing, "update": {"ended_on": "2026-10-09"}}
+    resp = await _file(client, ctx, msg, medications=[sent])
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"] == "The end date can't be before the start date."
+    await _still_ready(ctx)
+    stored = [row.ended_on for row in await _rows(Supplement)]
+    assert stored == ([] if action == "create" else [datetime.date(2026, 10, 16)])
+    assert await _rows(Document) == []
+
+
+@pytest.mark.asyncio
 async def test_a_refused_medication_stores_no_document(client, monkeypatch):
     ctx, msg = await _ready(client, monkeypatch, "rec-med-refused@example.com")
     _no_blob_writes(monkeypatch)

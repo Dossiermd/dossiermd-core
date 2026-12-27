@@ -304,14 +304,16 @@ async def test_a_future_taken_at_is_clamped_to_today(client):
 
 
 @pytest.mark.asyncio
-async def test_a_naive_taken_at_is_read_as_utc(client):
+async def test_a_taken_at_without_a_time_zone_is_refused(client):
+    """No client can place such a dose in time, so it would count as incomplete for good."""
     token, unit_id, sid = await _daily_supplement(client, "naive@example.com")
-    naive = datetime.datetime.combine(
-        datetime.date.today() - datetime.timedelta(days=2), datetime.time(12, 0)
-    )
-    out = await _log(client, token, unit_id, sid, {"taken_at": naive.isoformat()})
-    expected = naive.replace(tzinfo=datetime.UTC).astimezone().date()
-    assert out["taken_on"] == expected.isoformat()
+    url = f"/families/{unit_id}/supplements/{sid}/log"
+    r = await client.post(url, json={"taken_at": "2026-11-27T08:00:00"}, headers=_auth(token))
+    assert r.status_code == 422, r.text
+    listed = f"/families/{unit_id}/supplement-intakes?start=2026-11-01"
+    assert (await client.get(listed, headers=_auth(token))).json() == []
+    out = await _log(client, token, unit_id, sid, {"taken_at": "2026-11-27T08:00:00+00:00"})
+    assert out["taken_at"].startswith("2026-11-27T08:00:00")
 
 
 @pytest.mark.asyncio
