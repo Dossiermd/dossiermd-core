@@ -13,6 +13,7 @@ import { api, LOCAL_PHI_CLEARED_EVENT } from "@/lib/api";
 import { DialogFocusScope, isFocusTargetAvailable, type DialogFocusOptions, type FocusRef } from "@dossiermd/shared/ui/focus";
 import { useRouteFocus } from "@/components/RouteFocus";
 import { useUnitRole } from "@/lib/roles";
+import type { Member } from "@/lib/types";
 import { useFeatureFlags } from "@/lib/featureFlags";
 import { useActiveMember } from "@/providers/ActiveMemberProvider";
 import { useAuth } from "@/providers/AuthProvider";
@@ -31,6 +32,17 @@ export type QuickAction =
 
 /** Actions about one person, which cannot start until the family's people have loaded. */
 const NEEDS_PERSON: QuickAction[] = ["measurement", "dose", "medication", "sleep", "cycle", "intimacy"];
+
+/** The person a page picks for the header from its own address (`useMemberRoute`: the path wins over
+ *  `?member=`). A relative opened from Family history, and the pages where `?member=` is only a
+ *  filter, leave the header's person alone. */
+function personInAddress(pathname: string, search: string, people: Member[]): Member | undefined {
+  const params = new URLSearchParams(search);
+  if (params.has("historySubject")) return undefined;
+  const inPath = people.find((m) => pathname.split("/").includes(m.id));
+  if (inPath || /^\/(calendar|reminders|reports|assistant)(\/|$)/.test(pathname)) return inPath;
+  return people.find((m) => m.id === params.get("member"));
+}
 
 const QuickActionsContext = createContext<((action: QuickAction, returnFocusRef?: FocusRef) => boolean) | null>(null);
 const QuickActionHandoffContext = createContext<((path: string, target: FocusRef) => void) | undefined>(undefined);
@@ -181,7 +193,7 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
     const choice = waiting.current;
     if (!choice || (!people && !peopleFailed)) return;
     // The page may still be loading, so it has not yet picked the person its address names.
-    const named = people?.find((m) => pathname.split("/").includes(m.id) || new URLSearchParams(search).get("member") === m.id);
+    const named = people && personInAddress(pathname, search, people);
     if (named && named.id !== activeMemberId) { adoptMember(named.id); return; }
     waiting.current = null;
     if (!people) toast.error("Couldn't load your people. Check your connection and try again.");

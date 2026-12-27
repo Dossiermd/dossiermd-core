@@ -191,12 +191,19 @@ describe("QuickActionsProvider", () => {
       expect(await screen.findByRole("dialog", { name: "Log a dose" })).toBeTruthy();
     });
 
-    it.each(["/labs/m1", "/family-history?member=m1"])("is for the person %s names, before that page has loaded", async (address) => {
+    it.each([
+      ["/labs/m1", "m1"],
+      ["/family-history?member=m1", "m1"],
+      ["/labs/m2?member=m1", "m2"],
+      // These pages leave the header's person alone.
+      ["/people/m1?historySubject=m2", "m2"],
+      ["/reports?member=m1", "m2"],
+    ])("at %s, before that page has loaded, is for %s", async (address, person) => {
       const people = holdPeople();
       await mount(address);
       openAction("medication");
       await loaded(people);
-      expect(state.navigate).toHaveBeenCalledExactlyOnceWith("/medications/m1?do=add-supplement");
+      expect(state.navigate).toHaveBeenCalledExactlyOnceWith(`/medications/${person}?do=add-supplement`);
     });
 
     it("says so when they can't be loaded, also over an open dialog", async () => {
