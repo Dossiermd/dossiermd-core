@@ -663,6 +663,7 @@ function RecordDoseCard({
   const [givenOn, setGivenOn] = useState(today());
   const [provider, setProvider] = useState("");
   const [lot, setLot] = useState("");
+  const [dateError, setDateError] = useState("");
   const [textErrors, setTextErrors] = useState<Partial<Record<(typeof IMMUNIZATION_TEXT_FIELDS)[number], string>>>({});
   const { user } = useAuth();
   const errorId = useId();
@@ -677,7 +678,10 @@ function RecordDoseCard({
     // 16 KiB of UTF-8 per free-text field: refuse here, keep the draft, send nothing.
     const errors = clinicalTextFieldErrors(body as Record<string, unknown>, IMMUNIZATION_TEXT_FIELDS);
     setTextErrors(errors);
-    if (Object.keys(errors).length > 0) return;
+    // `max` stops the picker, not a typed date.
+    const inFuture = givenOn > today();
+    setDateError(inFuture ? "Date given can't be in the future." : "");
+    if (inFuture || Object.keys(errors).length > 0) return;
     write.correct(body); void write.submit(body);
   };
   useEffect(() => { setProvider(""); setLot(""); setCode(VACCINES[0].code); setDose("1"); setGivenOn(today()); }, [familyId, memberId, user?.id]);
@@ -710,10 +714,11 @@ function RecordDoseCard({
               onChange={(e) => setDose(e.target.value)}
             />
           </Field>
-          <Field label="Date given" htmlFor="im-date">
+          <Field label="Date given" htmlFor="im-date" error={dateError}>
             <Input
               id="im-date"
               type="date"
+              max={today()}
               value={givenOn}
               onChange={(e) => setGivenOn(e.target.value)}
             />

@@ -918,7 +918,7 @@ private struct RecordDoseCard: View {
                 text: Binding(get: { dose }, set: { dose = $0.filter(\.isNumber) }),
                 keyboard: .numberPad
             )
-            DateField("Date given", value: givenOn) { givenOn = $0 }
+            DateField("Date given", value: givenOn, max: today()) { givenOn = $0 }
             Field("Provider (optional)", text: $provider)
             ClinicalTextError(value: provider)
             Field("Lot # (optional)", text: $lot)

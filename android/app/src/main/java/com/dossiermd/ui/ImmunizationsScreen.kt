@@ -679,7 +679,7 @@ fun ImmunizationsScreen(
             }
             if (editable) item("record-form") {
                 key(accountScope, memberId) {
-                    RecordDoseCard(write = recordWrite, memory = createMemory, defaultDate = currentDay.toString(),
+                    RecordDoseCard(write = recordWrite, memory = createMemory, today = currentDay.toString(),
                         onSave = { create -> recordWrite.runKeyed(repo, fid, memberId.orEmpty(), "immunizations", create.copy(member_id = memberId.orEmpty()),
                             write = { frozen -> repo.api.createImmunization(frozen.owner.familyId, frozen.requestBody(), frozen.key) },
                             onSuccess = { refresh++ }) })
@@ -864,10 +864,10 @@ private fun ScheduleRow(s: ScheduleDose, birthDate: String?, onMark: ((undated: 
 }
 
 @Composable
-private fun RecordDoseCard(write: FormWriteState, memory: CreateFormMemory, defaultDate: String, onSave: (ImmunizationCreate) -> Unit) {
+private fun RecordDoseCard(write: FormWriteState, memory: CreateFormMemory, today: String, onSave: (ImmunizationCreate) -> Unit) {
     var code by memory.state("record/code") { VACCINES.first().code }
     var dose by memory.state("record/dose") { "1" }
-    var givenOn by memory.state("record/givenOn") { defaultDate }
+    var givenOn by memory.state("record/givenOn") { today }
     var provider by memory.state("record/provider") { "" }
     var lot by memory.state("record/lot") { "" }
 
@@ -878,7 +878,7 @@ private fun RecordDoseCard(write: FormWriteState, memory: CreateFormMemory, defa
         MutedText("Vaccine")
         ChipRow(VACCINES.map { it.code to it.name }, code, enabled = !write.editsLocked) { if (!write.editsLocked) code = it }
         field(dose, "Dose #", enabled = !write.editsLocked) { if (!write.editsLocked) dose = it.filter { c -> c.isDigit() } }
-        DateField("Date given", givenOn, enabled = !write.editsLocked) { if (!write.editsLocked) givenOn = it }
+        DateField("Date given", givenOn, maxDate = today, enabled = !write.editsLocked) { if (!write.editsLocked) givenOn = it }
         field(provider, "Provider (optional)", enabled = !write.editsLocked) { if (!write.editsLocked) provider = it }
         ClinicalTextError(provider)
         field(lot, "Lot # (optional)", enabled = !write.editsLocked) { if (!write.editsLocked) lot = it }
