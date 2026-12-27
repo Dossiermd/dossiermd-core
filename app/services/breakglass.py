@@ -419,22 +419,29 @@ async def _grant_allowed(
             )
         ).allowed:
             return False
-        role = await session.scalar(
-            select(Membership.role).where(
-                Membership.user_id == user_id,
-                Membership.family_id == family_id,
-                Membership.pending_role.is_(None),
-            )
-        )
-        if role not in (Role.owner, Role.admin):
+        if not await _administers(session, user_id, family_id):
             return False
     return True
+
+
+async def _administers(
+    session: AsyncSession, user_id: uuid.UUID | None, family_id: uuid.UUID
+) -> bool:
+    role = await session.scalar(
+        select(Membership.role).where(
+            Membership.user_id == user_id,
+            Membership.family_id == family_id,
+            Membership.pending_role.is_(None),
+        )
+    )
+    return role in (Role.owner, Role.admin)
 
 
 async def resolve_request(
     session: AsyncSession,
     *,
     req: BreakGlassRequest,
+    actor_user_id: uuid.UUID,
     released: dict[uuid.UUID, Any] | None = None,
 ) -> tuple[BreakGlassRequest, str | None]:
     """Advance a pending request whose veto window has elapsed. Returns
@@ -445,6 +452,9 @@ async def resolve_request(
     Safe to call repeatedly / lazily (idempotent): only a still-``pending`` request past its
     deadline, whose grant is still active and connection still accepted, releases. A withdrawn
     grant (or a severed connection) cancels the request instead of releasing.
+
+    ``actor_user_id`` is who receives the link. Their role in the requesting family is checked
+    again under the locks: without it nothing happens, and the request waits for an admin.
     """
     grant, connection = await _locked_grant(session, req.grant_id)
     current = await session.scalar(
@@ -457,6 +467,12 @@ async def resolve_request(
         return req, None
     req = current
     if req.status != "pending":
+        return req, None
+    if (
+        grant is not None
+        and connection is not None
+        and not await _administers(session, actor_user_id, connection.other_family(grant.family_id))
+    ):
         return req, None
     # Pending erasure retires the request at once: never wait for the veto deadline,
     # and never say why (the grantee sees an ordinary cancellation with no link).

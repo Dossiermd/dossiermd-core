@@ -542,12 +542,12 @@ class PollLatchTest {
                 watched { raw.listExports(familyId) }
             override suspend fun integrations(familyId: String): List<IntegrationOut> =
                 watched { raw.integrations(familyId) }
-            override suspend fun breakGlassOutgoing(connectionId: String): List<BreakGlassRequestOut> =
-                watched { raw.breakGlassOutgoing(connectionId) }
+            override suspend fun breakGlassOutgoing(connectionId: String, familyId: String): List<BreakGlassRequestOut> =
+                watched { raw.breakGlassOutgoing(connectionId, familyId) }
             override suspend fun breakGlassRequests(familyId: String): List<BreakGlassRequestOut> =
                 watched { raw.breakGlassRequests(familyId) }
-            override suspend fun availableBreakGlass(connectionId: String): List<BreakGlassGrantOut> {
-                val rows = raw.availableBreakGlass(connectionId)
+            override suspend fun availableBreakGlass(connectionId: String, familyId: String): List<BreakGlassGrantOut> {
+                val rows = raw.availableBreakGlass(connectionId, familyId)
                 if (controls.down) throw IOException("network unreachable")
                 controls.availableFailures.poll()?.let { throw it }
                 return rows
@@ -559,9 +559,10 @@ class PollLatchTest {
             }
             override suspend fun requestBreakGlass(
                 connectionId: String,
+                familyId: String,
                 body: BreakGlassRequestCreate,
             ): BreakGlassRequestOut {
-                val created = raw.requestBreakGlass(connectionId, body)
+                val created = raw.requestBreakGlass(connectionId, familyId, body)
                 controls.postGate?.hold()
                 return created
             }

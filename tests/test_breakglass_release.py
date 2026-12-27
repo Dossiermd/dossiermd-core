@@ -28,6 +28,7 @@ from app.models.report import ProfileShareLink
 from app.models.schedule import Notification
 from tests.capability_client import report_content
 from tests.capability_helpers import HandleStore, link_token
+from tests.connection_side import home_family
 from tests.recording_bus import RecordingBus
 from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fixture
     enforced_mode,
@@ -88,8 +89,9 @@ async def _grant(client, owner_tok, owner_fid, member_id, conn_id, **terms) -> s
 
 
 async def _request(client, grantee_tok, conn_id, member_id) -> str:
+    family_id = await home_family(client, grantee_tok)
     r = await client.post(
-        f"/connections/{conn_id}/break-glass",
+        f"/connections/{conn_id}/break-glass?family_id={family_id}",
         json={"member_id": member_id},
         headers=_auth(grantee_tok),
     )
@@ -98,7 +100,10 @@ async def _request(client, grantee_tok, conn_id, member_id) -> str:
 
 
 async def _poll(client, token, conn_id) -> list[dict]:
-    r = await client.get(f"/connections/{conn_id}/break-glass", headers=_auth(token))
+    family_id = await home_family(client, token)
+    r = await client.get(
+        f"/connections/{conn_id}/break-glass?family_id={family_id}", headers=_auth(token)
+    )
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -148,8 +153,10 @@ async def _released(client, tag: str, **terms):
 
 
 async def _reissue(client, token, conn_id, req_id):
+    family_id = await home_family(client, token)
     return await client.post(
-        f"/connections/{conn_id}/break-glass/{req_id}/reissue", headers=_auth(token)
+        f"/connections/{conn_id}/break-glass/{req_id}/reissue?family_id={family_id}",
+        headers=_auth(token),
     )
 
 
@@ -210,7 +217,9 @@ async def test_emergency_mint_freezes_all_connected_families_before_row_locks(cl
             )
         else:
             released = {}
-            req, _ = await breakglass.resolve_request(session, req=req, released=released)
+            req, _ = await breakglass.resolve_request(
+                session, req=req, actor_user_id=actor_id, released=released
+            )
             out = released[req.id]
         assert out.snapshot is not None and req.status == "released"
         await session.commit()
@@ -264,7 +273,9 @@ async def test_unknown_only_emergency_scope_is_unavailable_not_a_500(client, ope
             )
             await session.rollback()
         else:
-            req, raw = await breakglass.resolve_request(session, req=req)
+            req, raw = await breakglass.resolve_request(
+                session, req=req, actor_user_id=req.requested_by_user_id
+            )
             assert (req.status, raw) == ("cancelled", None)
             await session.commit()
     assert await _link_count() == before
@@ -486,12 +497,11 @@ async def test_reissue_is_owner_admin_only(client, role, *, mail):
     )
     before = await _link_count()
 
-    # A real request id and a random one get the same 403: the role check runs before the
+    # A real request id and a random one get the same 404: the role check runs before the
     # request is looked up, so a non-admin learns nothing about which requests exist.
     for req_id in (s["req_id"], str(uuid.uuid4())):
         r = await _reissue(client, co_tok, s["conn_id"], req_id)
-        assert r.status_code == 403, r.text
-        assert r.json()["detail"] == "requires owner/admin role on your unit"
+        assert (r.status_code, r.json()["detail"]) == (404, "connection not found"), r.text
     assert await _report_status(client, s["url"]) == 200
     assert await _link_count() == before
 
@@ -821,7 +831,7 @@ async def test_history_shows_what_was_released(client, disconnect):
     else:  # widening keeps the link, and must not rewrite what the history says was released
         await _edit_grant(client, s, "patch", sections=["profile", "records", "labs"])
     for token, path in (
-        (s["grantee_tok"], f"/connections/{s['conn_id']}/break-glass"),
+        (s["grantee_tok"], f"/connections/{s['conn_id']}/break-glass?family_id={s['grantee_fid']}"),
         (s["owner_tok"], f"/families/{s['owner_fid']}/break-glass-requests"),
     ):
         row = await _request_row(client, token, path, s["req_id"])
@@ -867,7 +877,9 @@ async def test_a_device_held_name_is_never_snapshotted_in_plaintext(client):
 
 @pytest.mark.asyncio
 async def test_a_pending_request_shows_the_terms_a_release_will_use(client):
-    owner_tok, owner_fid, owner_self, grantee_tok, _, conn_id = await _setup(client, "pending-live")
+    owner_tok, owner_fid, owner_self, grantee_tok, grantee_fid, conn_id = await _setup(
+        client, "pending-live"
+    )
     grant_id = await _grant(
         client, owner_tok, owner_fid, owner_self, conn_id, delay_hours=24, sections=["records"]
     )
@@ -878,7 +890,9 @@ async def test_a_pending_request_shows_the_terms_a_release_will_use(client):
         headers=_auth(owner_tok),
     )
     assert r.status_code == 200, r.text
-    row = await _request_row(client, grantee_tok, f"/connections/{conn_id}/break-glass", req_id)
+    row = await _request_row(
+        client, grantee_tok, f"/connections/{conn_id}/break-glass?family_id={grantee_fid}", req_id
+    )
     assert (row["status"], row["sections"]) == ("pending", ["records", "labs"])
 
 
@@ -1187,7 +1201,9 @@ async def test_lazy_release_and_reissue_refuse_pending_subject(
         elif entry == "direct":
             async with db.SessionLocal() as session:
                 req = await session.get(BreakGlassRequest, uuid.UUID(world["pending"]))
-                resolved, token = await resolve_request(session, req=req)
+                resolved, token = await resolve_request(
+                    session, req=req, actor_user_id=req.requested_by_user_id
+                )
                 assert (resolved.status, token) == ("cancelled", None)
                 await session.commit()
         else:
@@ -1247,6 +1263,7 @@ async def _refusal_world(client, tag: str) -> dict:
         "owner_fid": owner_fid,
         "subject": subject,
         "g_tok": g_tok,
+        "g_fid": g_fid,
         "g_self": g_self,
         "conn": conn,
         "grant": grant,
@@ -1314,7 +1331,7 @@ async def test_grantee_refusals_never_tell_erasure_from_revocation(client, monke
 
     monkeypatch.setattr(breakglass_api, "create_request", counted_create)
     created = await client.post(
-        f"/connections/{world['conn']}/break-glass",
+        f"/connections/{world['conn']}/break-glass?family_id={world['g_fid']}",
         json={"member_id": member_id},
         headers=_auth(world["g_tok"]),
     )
@@ -1327,7 +1344,8 @@ async def test_grantee_refusals_never_tell_erasure_from_revocation(client, monke
     if state in ("missing", "foreign"):
         return
     granted = await client.get(
-        f"/connections/{world['conn']}/break-glass-grants", headers=_auth(world["g_tok"])
+        f"/connections/{world['conn']}/break-glass-grants?family_id={world['g_fid']}",
+        headers=_auth(world["g_tok"]),
     )
     assert granted.status_code == 200, granted.text
     assert granted.json() == []

@@ -30,7 +30,10 @@ struct BreakGlassPanel: View {
                 SectionLabel("Emergency access")
             }
             OwnerGrants(repo: repo, session: session, connection: connection)
+            // Its own view per family: one person can open the same connection from either side, and a
+            // released link held for one family must never show in the other. TWIN: web, Android.
             GranteeRequests(repo: repo, session: session, connection: connection)
+                .id("\(session.activeFamilyId)|\(connection.id)")
         }
     }
 }
@@ -752,6 +755,7 @@ private struct GranteeRequests: View {
 
     var body: some View {
         let connectionId = connection.id
+        let fid = session.activeFamilyId
         let grants = available.value ?? []
         let reqs = keepReleases(keptReleases, outgoing.value ?? [])
         let failed = available.failure != nil || outgoing.failure != nil
@@ -859,13 +863,13 @@ private struct GranteeRequests: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .settledPoll(id: connectionId, refresh: refresh, into: $available, next: { _ in nil }) { [repo] in
-            try await repo.api.availableBreakGlass(connectionId)
+            try await repo.api.availableBreakGlass(connectionId, familyId: fid)
         }
         // Re-check the requests while one is pending, so the released link appears when the
         // window elapses (the web's 30 s refetchInterval) — each check only after the last one
         // settled, and through a failed one ([breakGlassOutgoingPollNext]).
         .settledPoll(id: connectionId, refresh: refresh, into: $outgoing, next: breakGlassOutgoingPollNext) { [repo] in
-            try await repo.api.breakGlassOutgoing(connectionId)
+            try await repo.api.breakGlassOutgoing(connectionId, familyId: fid)
         }
         .sharingAuthHost(sharing, repo: repo, familyId: session.activeFamilyId)
     }
@@ -912,6 +916,7 @@ private struct GranteeRequests: View {
     private func newLink(_ r: BreakGlassRequestOut) {
         guard requesting == nil, replacing == nil else { return }
         let connectionId = connection.id
+        let fid = session.activeFamilyId
         let requestId = r.id
         let memberId = r.member_id
         let kept = keptReleases
@@ -921,7 +926,7 @@ private struct GranteeRequests: View {
         Task { @MainActor [repo] in
             defer { replacing = nil }
             do {
-                let fresh = try await sharing.runSharing(repo) { [repo] stepUp in try await repo.api.reissueBreakGlass(connectionId, requestId, stepUpToken: stepUp) }
+                let fresh = try await sharing.runSharing(repo) { [repo] stepUp in try await repo.api.reissueBreakGlass(connectionId, familyId: fid, requestId, stepUpToken: stepUp) }
                 // An answer that outlived its login is not the next person's to open.
                 guard repo.tokens.loginGeneration() == login else { return }
                 kept.byId[requestId] = fresh
@@ -964,13 +969,14 @@ private struct GranteeRequests: View {
         guard requesting == nil, replacing == nil else { return }
         let memberId = g.member_id
         let connectionId = connection.id
+        let fid = session.activeFamilyId
         requesting = memberId
         requestErrors[memberId] = nil
         Task { [repo] in
             do {
                 try await boundedFormWrite {
                     _ = try await repo.api.requestBreakGlass(
-                        connectionId, BreakGlassRequestCreate(member_id: memberId, reason: nil)
+                        connectionId, familyId: fid, BreakGlassRequestCreate(member_id: memberId, reason: nil)
                     )
                 }
             } catch {

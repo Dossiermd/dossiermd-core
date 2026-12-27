@@ -112,7 +112,9 @@ export function BreakGlassPanel({
         <SafetyCode code={ownCode.data} hint={SAFETY_CODE_OWN_HINT} testId="safety-code-own" />
       )}
       <OwnerGrants connection={connection} familyId={familyId} members={members} />
-      <GranteeRequests connection={connection} familyId={familyId} />
+      {/* Keyed by family too: one person can open the same connection from either side, and a
+          released link held for one family must never show in the other. */}
+      <GranteeRequests key={`${familyId}:${connection.id}`} connection={connection} familyId={familyId} />
     </div>
   );
 }
@@ -812,15 +814,15 @@ function GranteeRequests({ connection, familyId }: { connection: Connection; fam
   // Family-first key so the family-scoped "break-glass" realtime event refreshes it.
   const available = useQuery({
     queryKey: ["break-glass-available", familyId, connection.id],
-    queryFn: () => api.listAvailableBreakGlass(connection.id),
+    queryFn: () => api.listAvailableBreakGlass(familyId, connection.id),
     enabled: connection.status === "accepted",
   });
   // Never refreshed automatically (NEVER_AUTO_REFRESH in lib/realtime): an admin's GET can
   // release a request and mint its one-time URL.
   const outgoing = useQuery({
-    queryKey: ["break-glass-outgoing", connection.id],
+    queryKey: ["break-glass-outgoing", familyId, connection.id],
     queryFn: async () => {
-      const list = await api.listBreakGlassOutgoing(connection.id);
+      const list = await api.listBreakGlassOutgoing(familyId, connection.id);
       reconcileUrls(list);
       keepUrls(list); // in the fetch itself, so a cancelled or superseded response still counts
       openSealed(list);
@@ -838,11 +840,11 @@ function GranteeRequests({ connection, familyId }: { connection: Connection; fam
   });
 
   const request = useMutation({
-    mutationFn: (memberId: string) => api.requestBreakGlass(connection.id, { member_id: memberId }),
+    mutationFn: (memberId: string) => api.requestBreakGlass(familyId, connection.id, { member_id: memberId }),
     onSuccess: () => {
       // Don't cancel a poll already in flight — it may be the one that releases a link.
       qc.invalidateQueries(
-        { queryKey: ["break-glass-outgoing", connection.id] },
+        { queryKey: ["break-glass-outgoing", familyId, connection.id] },
         { cancelRefetch: false },
       );
       toast.success("Emergency access requested — the family has been notified.");
@@ -852,12 +854,12 @@ function GranteeRequests({ connection, familyId }: { connection: Connection; fam
   // Replace a lost one-time link (same scope and expiry; the previous link stops working). The
   // result is merged into the cached list — refetching it would be a new releasing GET.
   const reissue = useMutation({
-    mutationFn: (requestId: string) => withSharingAuth(familyId, (stepUp) => api.reissueBreakGlass(connection.id, requestId, { stepUp })),
+    mutationFn: (requestId: string) => withSharingAuth(familyId, (stepUp) => api.reissueBreakGlass(familyId, connection.id, requestId, { stepUp })),
     onSuccess: (fresh) => {
       keepUrls([fresh]);
       opening.current.delete(fresh.id);
       openSealed([fresh]);
-      qc.setQueryData<BreakGlassRequest[]>(["break-glass-outgoing", connection.id], (old) =>
+      qc.setQueryData<BreakGlassRequest[]>(["break-glass-outgoing", familyId, connection.id], (old) =>
         old?.map((r) => (r.id === fresh.id ? fresh : r)),
       );
     },

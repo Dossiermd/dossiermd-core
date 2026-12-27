@@ -76,7 +76,7 @@ final class BreakGlassNewLinkTests: XCTestCase {
 
     /// The panel over a server that answers `requests` and hands every "Get a new link" to `newLink`.
     private func withPanel(
-        role: String = "owner", requests: String, grants: AuthStubURLProtocol.Reply? = nil,
+        role: String = "owner", requests: String, grants: AuthStubURLProtocol.Reply? = nil, nextFamily: String? = nil,
         newLink: @escaping (URLRequest) -> AuthStubURLProtocol.Reply = { _ in json("{}", status: 500) },
         _ check: (DecimalFormHost<BreakGlassPanelHarness>) async throws -> Void
     ) async throws {
@@ -89,7 +89,9 @@ final class BreakGlassNewLinkTests: XCTestCase {
             let path = request.url!.path
             if path.hasSuffix("/reissue") { return newLink(request) }
             if path.hasSuffix(Self.requestsPath + "-grants") { return granted }
-            if path.hasSuffix(Self.requestsPath) { return Self.json(requests) }
+            if path.hasSuffix(Self.requestsPath) {
+                return Self.json(request.url!.query == "family_id=family" ? requests : "[]")
+            }
             if path.hasSuffix("2fa/status") { return Self.json(#"{"enabled":false}"#) }
             if path.hasSuffix("auth/step-up") { return Self.json(#"{"step_up_token":"receipt","expires_at":"2099-01-01T00:00:00Z"}"#) }
             return Self.json("[]")
@@ -98,8 +100,10 @@ final class BreakGlassNewLinkTests: XCTestCase {
         config.protocolClasses = [AuthStubURLProtocol.self]
         let api = ApiService(tokens: tokens, session: URLSession(configuration: config), baseURL: { URL(string: "https://example.test/")! })
         let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"user","email":"synthetic@example.test","display_name":"Synthetic"}"#.utf8))
-        let session = Session(me: me, activeFamilyId: "family", selfMemberId: nil, featureFlags: ["break_glass": true], role: role, flagResolution: .resolved)
-        let host = DecimalFormHost(BreakGlassPanelHarness(repo: DossierMDRepository(api: api, tokens: tokens), session: session), inScene: true)
+        func session(_ family: String) -> Session {
+            Session(me: me, activeFamilyId: family, selfMemberId: nil, featureFlags: ["break_glass": true], role: role, flagResolution: .resolved)
+        }
+        let host = DecimalFormHost(BreakGlassPanelHarness(repo: DossierMDRepository(api: api, tokens: tokens), session: session("family"), next: nextFamily.map(session)), inScene: true)
         defer { host.close() }
         try await check(host)
     }
@@ -128,6 +132,8 @@ final class BreakGlassNewLinkTests: XCTestCase {
             let sent = AuthStubURLProtocol.requests.filter { $0.url!.path.hasSuffix(Self.requestsPath + "/req-1/reissue") }
             XCTAssertEqual(sent.map { $0.value(forHTTPHeaderField: "X-Step-Up-Token") }, [nil, "receipt"])
             XCTAssertEqual(AuthStubURLProtocol.count(pathSuffix: Self.requestsPath), 1, "a new link is not a new releasing read")
+            let calls = AuthStubURLProtocol.requests.filter { $0.url!.path.contains("/connections/conn-1/") }
+            XCTAssertEqual(Set(calls.map { $0.url!.query }), ["family_id=family"], "every call names the open family")
         }
     }
 
@@ -154,6 +160,20 @@ final class BreakGlassNewLinkTests: XCTestCase {
         }
     }
 
+    /// One login can belong to both connected families, so the open family decides the side.
+    func testAnotherFamilyNeverShowsTheFirstFamilysLink() async throws {
+        let requests = "[\(Self.request("req-1", "mem-9", "Maya Ellison", url: "https://example.test/report#token=t"))]"
+        try await withPanel(requests: requests, nextFamily: "family-2") { host in
+            try await host.waitFor { self.count("Open report", host) == 1 }
+            try await host.activate("Switch family")
+            try await host.waitFor { self.count("Request", host) == 2 }
+            XCTAssertEqual(count("Open report", host), 0)
+            XCTAssertTrue(AuthStubURLProtocol.requests.contains {
+                $0.url!.path.hasSuffix(Self.requestsPath) && $0.url!.query == "family_id=family-2"
+            })
+        }
+    }
+
     func testAReleasedLinkShowsWhileTheGrantsCannotBeRead() async throws {
         let requests = "[\(Self.request("req-1", "mem-9", "Maya Ellison", url: "https://example.test/report#token=t"))]"
         try await withPanel(requests: requests, grants: Self.json(#"{"detail":"down"}"#, status: 500)) { host in
@@ -168,11 +188,15 @@ final class BreakGlassNewLinkTests: XCTestCase {
 struct BreakGlassPanelHarness: View {
     let repo: DossierMDRepository
     let session: Session
+    /// The family "Switch family" opens, for a test of the same connection from its other side.
+    var next: Session?
+    @State private var switched = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading) {
-                BreakGlassPanel(repo: repo, session: session, connection: ConnectionOut(
+                if next != nil { Button("Switch family") { switched = true } }
+                BreakGlassPanel(repo: repo, session: switched ? next ?? session : session, connection: ConnectionOut(
                     id: "conn-1", status: "accepted", direction: "outgoing", other_family_id: "fam-2", other_family_name: "The Nolans"
                 ))
             }

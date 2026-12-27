@@ -87,8 +87,8 @@ computed client-side via `exerciseProgression`/`exercisePRs`/`exerciseNames` in
 session title), "Start a day" pre-fills the editor from its routine; rides the portable archive
 (routine ids remapped on import). **Share + copy routines across families** — opt-in
 `WorkoutRoutine.shared`: `GET /connections/{id}/shared-routines` +
-`POST /connections/{id}/copy-routine` (gated by accepted connection; copies a fresh, private,
-owned routine into the caller's family). Web/Android: a "Share" switch per routine + a "Copy from
+`POST /connections/{id}/copy-routine` (gated by accepted connection; the required `family_id`
+query names the caller's side; copies a fresh, private, owned routine into that family). Web/Android: a "Share" switch per routine + a "Copy from
 family" card. A **rest timer** (per-exercise `rest_seconds`,
 auto-starts a countdown on set-complete, skips drop sets) and an **interactive live session**
 ("Start workout" → running clock + tick-as-you-go + auto rest timer + Finish stamps

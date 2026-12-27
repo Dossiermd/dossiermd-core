@@ -168,10 +168,13 @@ async def _pair(client) -> tuple[Owner, Device]:
 
 
 async def _request_and_release(owner: Owner, contact: Device, clock: list[int]) -> dict:
-    made = await contact.post(f"/connections/{owner.conn_id}/break-glass", {"member_id": owner.mid})
+    made = await contact.post(
+        f"/connections/{owner.conn_id}/break-glass?family_id={contact.fid}",
+        {"member_id": owner.mid},
+    )
     assert made.status_code == 201, made.text
     clock[0] += 120  # the recovery service holds every request at least a minute
-    polled = await contact.get(f"/connections/{owner.conn_id}/break-glass")
+    polled = await contact.get(f"/connections/{owner.conn_id}/break-glass?family_id={contact.fid}")
     assert polled.status_code == 200, polled.text
     [row] = [r for r in polled.json() if r["id"] == made.json()["id"]]
     assert row["status"] == "released" and row["url"] is None
@@ -278,7 +281,10 @@ async def test_the_recovery_service_clock_holds_a_backdated_veto_deadline(client
     owner, contact = await _pair(client)
     gid = await owner.grant(delay_hours=24)
     await owner.snapshot(gid)
-    made = await contact.post(f"/connections/{owner.conn_id}/break-glass", {"member_id": owner.mid})
+    made = await contact.post(
+        f"/connections/{owner.conn_id}/break-glass?family_id={contact.fid}",
+        {"member_id": owner.mid},
+    )
     assert made.status_code == 201, made.text
     rid = uuid.UUID(made.json()["id"])
     async with db.SessionLocal() as session:
@@ -288,7 +294,7 @@ async def test_the_recovery_service_clock_holds_a_backdated_veto_deadline(client
         await session.commit()
 
     hsm[0] += 3600
-    early = await contact.get(f"/connections/{owner.conn_id}/break-glass")
+    early = await contact.get(f"/connections/{owner.conn_id}/break-glass?family_id={contact.fid}")
     [row] = [r for r in early.json() if r["id"] == str(rid)]
     assert row["status"] == "pending" and row["emergency"] is None
     async with db.SessionLocal() as session:
@@ -297,7 +303,7 @@ async def test_the_recovery_service_clock_holds_a_backdated_veto_deadline(client
         assert await session.get(EmergencySnapshot, grant.id) is not None
 
     hsm[0] += 24 * 3600
-    late = await contact.get(f"/connections/{owner.conn_id}/break-glass")
+    late = await contact.get(f"/connections/{owner.conn_id}/break-glass?family_id={contact.fid}")
     [row] = [r for r in late.json() if r["id"] == str(rid)]
     assert row["status"] == "released" and row["emergency"] is not None
     k = _join(contact, owner, gid, row["emergency"])
@@ -320,7 +326,7 @@ async def test_the_server_never_joins_the_shares(client, hsm):
         release = await _request_and_release(owner, contact, hsm)
         em = release["emergency"]
         reissued = await contact.post(
-            f"/connections/{owner.conn_id}/break-glass/{release['id']}/reissue"
+            f"/connections/{owner.conn_id}/break-glass/{release['id']}/reissue?family_id={contact.fid}"
         )
         assert reissued.status_code == 200, reissued.text
         again = reissued.json()["emergency"]
@@ -373,7 +379,7 @@ async def test_an_unknown_stored_scope_cancels_the_release(client, hsm, sections
         assert grant is not None
         grant.sections = sections
         await session.commit()
-    path = f"/connections/{owner.conn_id}/break-glass"
+    path = f"/connections/{owner.conn_id}/break-glass?family_id={contact.fid}"
     made = await contact.post(path, {"member_id": owner.mid})
     assert made.status_code == 201, made.text
     hsm[0] += 120  # the recovery service holds every request at least a minute
@@ -404,7 +410,10 @@ async def test_key_rules(client, hsm):
     assert bare.status_code == 409
     assert bare.json()["detail"]["code"] == "emergency_keys_required"
     # Keys can't change while a request waits on the current epoch's Share B.
-    made = await contact.post(f"/connections/{owner.conn_id}/break-glass", {"member_id": owner.mid})
+    made = await contact.post(
+        f"/connections/{owner.conn_id}/break-glass?family_id={contact.fid}",
+        {"member_id": owner.mid},
+    )
     assert made.status_code == 201, made.text
     busy = await owner.patch(
         gid, {"emergency_keys": await owner.keys(uuid.UUID(gid), 3, delay_hours=24)}
@@ -457,7 +466,9 @@ async def test_emergency_keys_carry_a_sealed_approval_the_owner_family_gets_back
         "include_private": False,
     }
     # The grantee's list of what it may request never carries the owner's approval.
-    theirs = await contact.get(f"/connections/{owner.conn_id}/break-glass-grants")
+    theirs = await contact.get(
+        f"/connections/{owner.conn_id}/break-glass-grants?family_id={contact.fid}"
+    )
     assert theirs.status_code == 200, theirs.text
     [row] = theirs.json()
     assert row["id"] == gid and row["sealed_approval"] is None
@@ -707,13 +718,17 @@ async def test_a_creators_new_address_marks_their_grants_for_new_keys(client, hs
     row = await _list_grant(owner, gid)
     assert row["rekey_required"] is True and row["sealed_approval"]
     refused = await contact.post(
-        f"/connections/{owner.conn_id}/break-glass", {"member_id": owner.mid}
+        f"/connections/{owner.conn_id}/break-glass?family_id={contact.fid}",
+        {"member_id": owner.mid},
     )
     assert refused.status_code == 404, refused.text
     renewed = await owner.patch(gid, {"emergency_keys": await owner.keys(uuid.UUID(gid), 2)})
     assert renewed.status_code == 200, renewed.text
     assert (await _list_grant(owner, gid))["rekey_required"] is False
-    made = await contact.post(f"/connections/{owner.conn_id}/break-glass", {"member_id": owner.mid})
+    made = await contact.post(
+        f"/connections/{owner.conn_id}/break-glass?family_id={contact.fid}",
+        {"member_id": owner.mid},
+    )
     assert made.status_code == 201, made.text
 
 
@@ -728,7 +743,8 @@ async def test_a_sealed_grant_whose_creator_is_gone_refuses_a_request(client, hs
         grant.created_by_user_id = None
         await session.commit()
     refused = await contact.post(
-        f"/connections/{owner.conn_id}/break-glass", {"member_id": owner.mid}
+        f"/connections/{owner.conn_id}/break-glass?family_id={contact.fid}",
+        {"member_id": owner.mid},
     )
     assert refused.status_code == 404, refused.text
 
@@ -791,7 +807,9 @@ async def test_can_set_keys_is_true_only_for_the_callers_own_grant(client, hsm):
     edited = await owner.patch(gid, {"link_expires_days": 5})
     assert edited.status_code == 200, edited.text
     assert edited.json()["can_set_keys"] is True
-    theirs = await contact.get(f"/connections/{owner.conn_id}/break-glass-grants")
+    theirs = await contact.get(
+        f"/connections/{owner.conn_id}/break-glass-grants?family_id={contact.fid}"
+    )
     [other_side] = theirs.json()
     assert other_side["can_set_keys"] is False
     # Another login's grant (here: made by a login of the other family, standing in for any
@@ -842,7 +860,10 @@ async def test_the_recovery_service_refuses_a_share_framed_for_another_owner(cli
     wrong = await owner.keys(uuid.UUID(gid), 2, owner_id=uuid.UUID(str(contact.reg["user_id"])))
     keyed = await owner.patch(gid, {"emergency_keys": wrong})
     assert keyed.status_code == 200, keyed.text
-    made = await contact.post(f"/connections/{owner.conn_id}/break-glass", {"member_id": owner.mid})
+    made = await contact.post(
+        f"/connections/{owner.conn_id}/break-glass?family_id={contact.fid}",
+        {"member_id": owner.mid},
+    )
     assert made.status_code != 201, made.text
     async with db.SessionLocal() as session:
         rows = (await session.scalars(select(BreakGlassRequest))).all()
@@ -921,7 +942,7 @@ async def test_a_sealed_reissue_shows_the_contact_the_name_from_when_they_asked(
         req.member_name = "Name when asked"
         await session.commit()
     reissued = await contact.post(
-        f"/connections/{owner.conn_id}/break-glass/{release['id']}/reissue"
+        f"/connections/{owner.conn_id}/break-glass/{release['id']}/reissue?family_id={contact.fid}"
     )
     assert reissued.status_code == 200, reissued.text
     assert reissued.json()["member_name"] == "Name when asked"
