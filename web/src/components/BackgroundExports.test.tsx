@@ -128,6 +128,11 @@ describe("BackgroundExports download availability", () => {
     expect(screen.queryByText(/expired/i)).toBeNull();
     expect(screen.getByLabelText("ready")).toBeTruthy();
   });
+  it("says what a finished import left out", async () => {
+    renderWith([job({ kind: "import", result: { members: 1, duplicate_reminders_off: 1 } })]);
+    expect(await screen.findByText("Imported 1 item. Reminders are off for 1 copied medication or supplement, because this family already gets the same ones.")).toBeTruthy();
+  });
+
   it("offers Download for a ready export inside its 24-hour window", async () => {
     renderWith([job({})]);
     expect(await screen.findByRole("button", { name: /download/i })).toBeTruthy();

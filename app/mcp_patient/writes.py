@@ -483,7 +483,8 @@ async def _prepare_measurement(ctx: ToolContext, args: MeasurementArgs) -> Answe
 class DoseArgs(WriteArgs):
     medication_id: uuid.UUID = Field(description="A medication or supplement id.")
     taken_at: DoseTime | None = Field(
-        default=None, description="When it was taken (ISO 8601); omit for now."
+        default=None,
+        description="When it was taken (ISO 8601 with a UTC offset); omit for now.",
     )
     dose: str | None = Field(
         default=None, max_length=120, description="Only when it differed from the usual dose."

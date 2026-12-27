@@ -690,8 +690,9 @@ async def test_log_files_a_dose_under_the_same_day_as_the_app(client, monkeypatc
             v1_log = await client.post(f"/api/v1/supplements/{sid}/log", json=body, headers=pat)
             assert (app_log.status_code, v1_log.status_code) == (201, 201), v1_log.text
             assert app_log.json()["taken_on"] == v1_log.json()["taken_on"] == day, (tz, taken_at)
-        # Year 1 (some clients send it for "unset") and 9999 are refused, not a 500.
-        for taken_at in ("0001-01-01T00:00:00Z", "9999-12-31T23:59:59Z"):
+        # Year 1 (some clients send it for "unset") and 9999 are refused, not a 500; so is a
+        # time without a zone, which no client can place on a day.
+        for taken_at in ("0001-01-01T00:00:00Z", "9999-12-31T23:59:59Z", "2026-09-21T08:00:00"):
             v1_log = await client.post(
                 f"/api/v1/supplements/{sid}/log", json={"taken_at": taken_at}, headers=pat
             )
