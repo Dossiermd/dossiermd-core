@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 
 from app import db
 from app.api import links as links_api
+from app.api.members import _merge_demographics
 from app.models.connection import UnitConnection
 from app.models.family import FamilyMember, Membership, Role
 from app.models.family_key import VaultBatch
@@ -322,6 +323,7 @@ async def test_the_connected_tree_never_sends_a_blank_name(pair: Pair):
 async def test_names_are_stripped_of_marks_that_disguise_them():
     assert shown_name("Ann\u202egnihton\u202c\n B\x00ob ") == "Anngnihton Bob"
     assert shown_name("\u2067\n") == ""
+    assert shown_name("\u200b\u2060\u00ad \u200e") == ""
     # Joiners belong to names in several scripts.
     assert shown_name("نیک\u200cنام") == "نیک\u200cنام"
 
@@ -360,3 +362,17 @@ async def test_a_person_being_deleted_is_not_named(pair: Pair):
         await session.commit()
     [asked] = await pair.links(pair.bob)
     assert (asked["a_member_name"], asked["a_member_birth_year"]) == (None, None)
+
+
+async def test_a_farther_family_does_not_name_someone_a_linked_family_records():
+    mine, linked, farther = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+
+    def person(family_id: uuid.UUID, **name) -> FamilyMember:
+        return FamilyMember(id=uuid.uuid4(), family_id=family_id, is_deceased=False, **name)
+
+    sealed = person(linked, display_name="", display_name_ciphertext=b"sealed")
+    clear = person(farther, display_name="Private name")
+    direct = {mine, linked}
+    assert _merge_demographics([sealed, clear], mine, direct).display_name is None
+    # A blood relative whom only the farther family records keeps the name.
+    assert _merge_demographics([clear], mine, direct).display_name == "Private name"

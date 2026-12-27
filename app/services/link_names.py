@@ -36,12 +36,14 @@ _REORDERING = frozenset({"LRE", "RLE", "LRO", "RLO", "PDF", "LRI", "RLI", "FSI",
 
 
 def shown_name(name: str) -> str:
-    """The name without control and text-reordering characters."""
-    return "".join(
+    """The name without control and text-reordering characters; "" when nothing in it shows."""
+    kept = "".join(
         c
         for c in name
         if unicodedata.category(c) != "Cc" and unicodedata.bidirectional(c) not in _REORDERING
     ).strip()
+    # Joiners stay inside a real name, but a name of only such marks would look blank.
+    return kept if any(unicodedata.category(c)[0] not in "CZ" for c in kept) else ""
 
 
 async def seal_link_name(

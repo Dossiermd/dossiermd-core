@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import datetime
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any
 
@@ -1312,15 +1313,20 @@ class _Merged:
     is_deceased: bool
 
 
-def _merge_demographics(reps: list[FamilyMember], root_family_id: uuid.UUID) -> _Merged:
+def _merge_demographics(
+    reps: list[FamilyMember], root_family_id: uuid.UUID, direct_units: Collection[uuid.UUID]
+) -> _Merged:
     """Combine a logical person's per-unit rows into one view WITHOUT mutating the
     ORM objects (mutating them would persist cross-unit data into a unit's rows).
     Identity/name prefers the viewer's own unit; missing demographics are borrowed
-    from any unit that has them."""
+    from any unit that has them. A farther unit gives the name only of a person that no directly
+    linked unit records."""
     primary = next((m for m in reps if m.family_id == root_family_id), reps[0])
+    # My own family's names are open by now; another family's may be sealed to its devices.
+    named = [m for m in reps if m.family_id in direct_units] or reps
+    mine = primary.display_name if primary.family_id == root_family_id else None
     return _Merged(
-        # My own family's names are open by now; another family's may be sealed to its devices.
-        display_name=primary.display_name or next(filter(None, map(readable_name, reps)), None),
+        display_name=mine or next(filter(None, map(readable_name, named)), None),
         sex=primary.sex or next((m.sex for m in reps if m.sex is not None), None),
         birth_year=primary.birth_year
         or next((m.birth_year for m in reps if m.birth_year is not None), None),
@@ -1366,7 +1372,7 @@ async def get_connected_tree(
     for logical_id, reps in grouped.items():
         if logical_id not in visible:
             continue
-        rep = _merge_demographics(reps, family_id)
+        rep = _merge_demographics(reps, family_id, tree.direct_units)
         nodes.append(
             ConnectedTreeNode(
                 logical_id=logical_id,
