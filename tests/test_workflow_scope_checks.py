@@ -301,9 +301,6 @@ SCOPED_LANES = {
     "browser-session-policy": "app",
     "selfhost": "app",
 }
-# Lanes that run on every pull request but that `CI passed` does not need yet. Only the iOS tests,
-# until three full runs in a row show no random failure (#1326).
-ADVISORY_LANES = {"ios-tests"}
 # An extension tree's own pull_request gates, listed beside its tests.
 try:
     _EXTENSION_PR_GATES = extension_tests("ci_inputs").PR_GATES
@@ -448,8 +445,7 @@ def test_ci_passed_needs_every_job_and_fails_on_anything_but_success_or_skip() -
     passed = jobs["passed"]
     assert passed["name"] == "CI passed"
     # A lane missing here could fail without failing the required check.
-    assert set(passed["needs"]) == set(jobs) - {"passed"} - ADVISORY_LANES
-    assert set(jobs) >= ADVISORY_LANES
+    assert set(passed["needs"]) == set(jobs) - {"passed"}
     # A skipped required check passes, so it never skips: not after a failed lane, not in a
     # cancelled run and not on a draft. A draft's skipped result stayed the latest `CI passed` on
     # the head while the ready run's lanes ran, so the pull request was mergeable before any CI.

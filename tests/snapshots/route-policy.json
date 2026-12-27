@@ -4673,9 +4673,11 @@
         "app.schemas.NotificationOut",
         "app.security.boundary.open_family_cipher",
         "app.security.tno_metadata.hydrate_member_display_names",
+        "app.security.tno_metadata.is_blinded",
         "app.services.password_reset_hold.hold_kind",
         "app.services.schedule.decrypt_event",
         "app.services.schedule.is_stale_handover_nudge",
+        "app.services.schedule.questionnaire_dormant",
         "app.services.supplement.decrypt_payload"
       ],
       "endpoint": "app.api.schedule.list_notifications",
@@ -4773,6 +4775,7 @@
         "app.services.measurement.retire_sealed_series",
         "app.services.measurement.stored_custom_name",
         "app.services.members.get_member",
+        "app.services.profile_sync.copied_instants",
         "app.services.profile_sync.lock_measurement_families",
         "app.services.profile_sync.mirror_measurement",
         "app.services.profile_sync.require_replaceable_mirrors"
@@ -4831,6 +4834,7 @@
         "app.services.measurement.overwrite_chunk_readings",
         "app.services.measurement.stored_custom_name",
         "app.services.measurement.stored_spelling",
+        "app.services.profile_sync.copied_instants",
         "app.services.profile_sync.lock_measurement_families",
         "app.services.profile_sync.lock_profile_families",
         "app.services.profile_sync.mirror_measurements_bulk",

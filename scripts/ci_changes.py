@@ -111,10 +111,11 @@ LANES: dict[str, tuple[str, ...]] = {
         r"\.github/workflows/docs-gate\.yml$",
         r"(?!\.|web/|brand/|deploy/|examples/)[^/]+/",
     ),
-    # ios/ itself; the shared files project.yml compiles in; the twin sources the XCTests read from
-    # the checkout; the iOS workflows and their report.
+    # ios/ itself; the shared files project.yml compiles in; the API contract and the twin sources
+    # the XCTests read from the checkout; the iOS workflows and their report.
     "ios": (
         r"ios/",
+        r"openapi\.json$",
         r"tests/fixtures/",
         r"(shared/(tno-pins\.json|dossiermd-unlock\.html)|NOTICE)$",
         r"\.github/workflows/ios",
