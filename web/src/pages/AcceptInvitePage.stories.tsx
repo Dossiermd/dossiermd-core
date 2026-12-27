@@ -60,7 +60,7 @@ export const Interactive: Story = {
     await userEvent.type(name, "Sam Carter");
     await expect(name).toHaveValue("Sam Carter");
 
-    const password = await canvas.findByLabelText(/password/i);
+    const password = await canvas.findByLabelText(/^password$/i);
     await userEvent.type(password, "hunter2hunter2");
     await expect(password).toHaveValue("hunter2hunter2");
     const confirmations = canvas.getAllByRole("checkbox");

@@ -35,6 +35,7 @@ import { WeekVsBaselineCard } from "@/components/exercise/WeekVsBaselineCard";
 import { WeeklyGoalCard } from "@/components/exercise/WeeklyGoalCard";
 import { MuscleBodyMap } from "@/components/MuscleBodyMap";
 import { RouteCard } from "@/components/RouteMap";
+import { useRouteHeading } from "@/components/RouteFocus";
 import { TimeRangeChips } from "@/components/TimeRangeChips";
 import { WriteGate } from "@/components/WriteGate";
 import { Button } from "@/components/ui/button";
@@ -213,6 +214,7 @@ function ImportRouteButton({
 
 export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}) {
   useFormatPreferences();
+  const routeHeading = useRouteHeading();
   const { activeUnit } = useUnit();
   const { user } = useAuth();
   const qc = useQueryClient();
@@ -960,6 +962,10 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
         />
       )}
 
+      {/* The hero's sentence changes with the week, so the page's name is its own heading. */}
+      <h1 ref={routeHeading} tabIndex={-1} className="sr-only">
+        {isOverview ? "Exercise" : `Exercise: ${viewLabel}`}
+      </h1>
       {workouts.isLoading ? (
         <PageSkeleton kind="cards" rows={4} />
       ) : (
@@ -973,7 +979,7 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
             ringMax={weeklyMinTarget}
             ringUnit="min"
             load={load}
-            note={load ? acwrLabel(load.ratio, load.building) : undefined}
+            note={load && !load.building ? acwrLabel(load.ratio, load.building) : undefined}
             stats={heroStats}
             topLeft={dayNav}
             actions={heroActions}

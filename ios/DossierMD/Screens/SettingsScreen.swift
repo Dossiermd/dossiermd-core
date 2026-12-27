@@ -515,7 +515,7 @@ struct CalendarCard: View {
                     let confirmed = try await vm.saveFamilySetting(session.activeFamilyId, patch: UnitUpdate(digest_email_enabled: value), expected: value) { $0.digest_email_enabled }
                     onUnitSaved(); return confirmed
                 }
-                MutedText("A short email each week with what changed in this unit. Counts and a link only — no health details.")
+                MutedText("A short email each week with what changed in this family. Counts and a link only — no health details.")
             }
         }
     }
