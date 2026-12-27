@@ -2988,9 +2988,7 @@ final class MainViewModel: ObservableObject {
                 } else {
                     syncMessage = "Apple Health has no data yet for the selected types. " +
                         "In the Health app, check that your devices and apps are writing data, " +
-                        "then sync here again." +
-                        (Calendar.current.component(.hour, from: Date()) < 12
-                            ? " Today's steps and other daily totals are sent from noon." : "")
+                        "then sync here again."
                 }
             } catch {
                 if Task.isCancelled { return }

@@ -3693,8 +3693,7 @@ class MainViewModel(
             "Health Connect has no data yet — no app has written to it. In your " +
                 "health app (Samsung Health, OMRON connect, Google Fit, Fitbit…) turn " +
                 "ON Health Connect sharing and open it once to sync. Tip: confirm in " +
-                "Health Connect → Browse data, then sync here again." +
-                if (java.time.LocalTime.now().hour < 12) " Today's steps and other daily totals are sent from noon." else ""
+                "Health Connect → Browse data, then sync here again."
     }
 
     /** Clear previously-synced Health Connect readings + re-import de-duplicated daily

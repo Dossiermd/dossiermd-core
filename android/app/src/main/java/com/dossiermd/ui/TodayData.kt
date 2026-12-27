@@ -51,7 +51,7 @@ internal fun sleepTile(entries: List<SleepEntryOut>, today: LocalDate, memberId:
 
 /**
  * The steps tile's figures come only from complete summaries — today's figure from
- * the exact TODAY scope's `daily_totals.total` (a dash with none: a phone sends it from noon), the usual
+ * the exact TODAY scope's `daily_totals.total` (a complete empty response proves zero), the usual
  * figure from the current fourteen-account-day scope's `daily_totals.mean` per LOGGED day. The
  * readings only decide whether the tile shows and name exclusions; never a sampled mean.
  */
@@ -65,15 +65,14 @@ internal fun stepsTile(
     val originals=readings.filter { it.metric_type == "steps" && inLast14(localDayOf(it.measured_at,zone).toString(),today) }
     if (originals.isEmpty()) return null
     if (byDay.isEmpty() || (originals.any { localDayOf(it.measured_at,zone) == today } && byDay[today] == null)) return DayTile(DayTileKind.STEPS,"Steps","—","steps",measurementExclusionNote(originals) ?: "Steps unavailable",null,Tone.TEAL,null,"measurements/$memberId?metric=steps")
-    val todays = (todaySummary as? SummaryState.Ready)?.summary?.daily_totals?.total
+    val todays = (todaySummary as? SummaryState.Ready)?.summary?.let { s -> s.daily_totals?.total ?: if (s.n == 0) 0.0 else null }
     val usual = (windowSummary as? SummaryState.Ready)?.summary?.daily_totals?.mean
     val note = if (usual != null) "Usually ${fmtFigure(Math.round(usual).toDouble())} a day · per logged day" else SUMMARY_UNAVAILABLE
     return DayTile(DayTileKind.STEPS, "Steps", todays?.let(::fmtFigure) ?: "—", "steps", note,
         null, Tone.TEAL, null, "measurements/${android.net.Uri.encode(memberId)}?metric=${android.net.Uri.encode("steps")}")
 }
 
-internal fun waterTile(readings: List<MeasurementOut>, goal: NutritionGoalOut?, today: LocalDate, zone: ZoneId, memberId: String,
-    now: java.time.Instant = java.time.Instant.now(), phoneZone: ZoneId = ZoneId.systemDefault()): DayTile? {
+internal fun waterTile(readings: List<MeasurementOut>, goal: NutritionGoalOut?, today: LocalDate, zone: ZoneId, memberId: String): DayTile? {
     val water = readings.filter { it.metric_type == "other" && it.custom_metric == "hydration" }
         .filter { inLast14(localDayOf(it.measured_at, zone).toString(), today) }
     if (water.isEmpty()) return null
@@ -82,9 +81,8 @@ internal fun waterTile(readings: List<MeasurementOut>, goal: NutritionGoalOut?, 
     if (todayWater.isNotEmpty() && dayMl == null) return DayTile(DayTileKind.WATER,"Water","—","ml","Water subtotal unavailable for ml",null,Tone.STEEL,null,"nutrition/$memberId")
     val litres = (dayMl ?: 0.0) / 1000.0
     val target = goal?.water_target_ml?.takeIf { it > 0 }?.div(1000.0)
-    val awaited = todayWater.isEmpty() && phoneWaterAwaited(water, today, zone, now, phoneZone)
     return DayTile(
-        DayTileKind.WATER, "Water", if (awaited) "—" else String.format(java.util.Locale.getDefault(), "%.1f", litres),
+        DayTileKind.WATER, "Water", String.format(java.util.Locale.getDefault(), "%.1f", litres),
         target?.let { "of ${String.format(java.util.Locale.getDefault(), "%.1f", it)} L" } ?: "L",
         "${water.count { localDayOf(it.measured_at, zone) == today }} logged today",
         target?.let { (litres / it).toFloat().coerceIn(0f, 1f) }, Tone.STEEL, null, "nutrition/$memberId",

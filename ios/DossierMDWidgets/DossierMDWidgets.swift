@@ -518,7 +518,7 @@ struct WaterView: View {
                     Text(w.display.split(separator: " ").first.map(String.init) ?? "0")
                 }
                 .gaugeStyle(.accessoryCircular)
-                .accessibilityLabel(w.display == "—" ? "Water not synced today" : "Hydration \(w.display) today")
+                .accessibilityLabel("Hydration \(w.display) today")
             )
         case .accessoryInline:
             return AnyView(Text("Water \(w.display)"))
@@ -541,7 +541,7 @@ struct WaterView: View {
                         }
                     }
                     .accessibilityElement()
-                    .accessibilityLabel(w.display == "—" ? "Water not synced today" : "Hydration \(w.display)" + (w.unit.isEmpty ? "" : " of \(w.unit)"))
+                    .accessibilityLabel("Hydration \(w.display)" + (w.unit.isEmpty ? "" : " of \(w.unit)"))
                     Spacer(minLength: 0)
                     WaterQuickAdd(water: w, lockShut: snapshot.isLockShut(at: widgetEpochMs(now)))
                 }

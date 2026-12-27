@@ -1665,22 +1665,6 @@ private func dayTotal(_ rows: [MeasurementOut], _ amount: (MeasurementOut) -> Do
 /// One day's water in the ml custom scale; absent/incompatible days stay unavailable. TWIN: web nutrition.ts ↔ Android.
 func hydrationDailyMl(_ rows: [MeasurementOut]) -> Double? { dayTotal(rows, hydrationMl) }
 
-/// Whether `today`'s (yyyy-MM-dd) water is still to come rather than zero, for a `today` with no
-/// `water` row: the phone can't send its total yet (`dayTotalStamp`, by the `phoneZone`'s noon), and
-/// the last day with water, at most 13 days ago, had one. TWIN: Android `phoneWaterAwaited`.
-func phoneWaterAwaited(_ water: [MeasurementOut], today: String, zone: TimeZone, now: Date = Date(), phoneZone: TimeZone = .current) -> Bool {
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = phoneZone
-    let parts = today.split(separator: "-").compactMap { Int($0) }
-    guard parts.count == 3,
-          let day = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])),
-          dayTotalStamp(day, until: now, calendar: calendar) == nil,
-          let oldest = calendar.date(byAdding: .day, value: -13, to: day) else { return false }
-    let days = Dictionary(grouping: water) { row in measurementInstant(row.measured_at).map { isoDate($0, in: zone) } ?? "" }
-    guard let last = days.max(by: { $0.key < $1.key }), last.key >= isoDate(oldest, in: phoneZone) else { return false }
-    return last.value.contains { $0.source == "health_app" && $0.source_app == nil }
-}
-
 /// One day's kcal burned. TWIN: web nutrition.ts ↔ Android.
 func expendedDailyKcal(_ rows: [MeasurementOut]) -> Double? { dayTotal(rows, expendedEnergyKcal) }
 

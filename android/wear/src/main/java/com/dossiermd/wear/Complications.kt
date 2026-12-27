@@ -218,7 +218,7 @@ class WaterComplicationService : SnapshotComplicationService() {
         val logged = snap.waterLoggedMl ?: return NoDataComplicationData()
         val display = snap.waterDisplay ?: "$logged ml"
         val target = snap.waterTargetMl?.takeIf { it > 0 }
-        val description = if (display == "—") "Water not synced today" else if (target != null) "Hydration $display of $target ml today" else "Hydration $display today"
+        val description = if (target != null) "Hydration $display of $target ml today" else "Hydration $display today"
         // The GOAL_PROGRESS *constant itself* is API 33, so even naming it in a `when` branch
         // trips lint on this minSdk-26 module — the check has to live behind the version gate.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && isGoalProgress(type)) {
