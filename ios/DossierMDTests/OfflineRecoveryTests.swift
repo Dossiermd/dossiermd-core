@@ -580,7 +580,8 @@ struct VMFixture {
         let session = RecoveryURLProtocol.session()
         let repository = DossierMDRepository(
             api: OfflineFallbackApi(tokens: tokens, session: session, vault: vault),
-            rawApi: ApiService(tokens: tokens, session: session), tokens: tokens, vault: vault
+            // A refresh under a PIN lock stretches the PIN several times.
+            rawApi: ApiService(tokens: tokens, session: session, refreshDeadline: pinWait), tokens: tokens, vault: vault
         )
         return VMFixture(directory: directory, tokens: tokens, vault: vault, repository: repository)
     }

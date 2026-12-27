@@ -23,7 +23,10 @@ final class PinRefreshResealTests: XCTestCase {
             .flatMap { try? CredentialRecord.decodeUnlocked(String(decoding: $0, as: UTF8.self), apiBase: Network.baseURL.absoluteString).refresh_token }
     }
 
-    override func setUp() { tokens.clear() }
+    override func setUp() {
+        executionTimeAllowance = 600 // several waits of up to `pinWait`
+        tokens.clear()
+    }
     override func tearDown() { tokens.clear() }
 
     /// Cold start with the PIN lock on over `r0-refresh`, then the unlock: the sealed refresh token
@@ -122,7 +125,7 @@ final class PinRefreshResealTests: XCTestCase {
         let owner = try XCTUnwrap(store.refreshOwner())
         let next = pair("r1")
         let publication = Task { try await store.saveRefreshed(owner, next) }
-        let started = await Task.detached { entered.wait(timeout: .now() + 10) }.value
+        let started = await Task.detached { entered.wait(timeout: .now() + pinWait) }.value
         XCTAssertEqual(started, .success)
         store.clear()
         store.setMemoryTokens("b-access", "b-refresh")

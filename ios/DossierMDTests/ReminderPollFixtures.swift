@@ -222,7 +222,7 @@ final class ReminderPollFixture {
         try? OpaqueLoginStub.arm()
         try! tokens.save(TokenPair(access_token: "access", refresh_token: "sealed.refresh.token"))
         ReminderLifecycleURLProtocol.reset()
-        let api = ApiService(tokens: tokens, session: ReminderLifecycleURLProtocol.session())
+        let api = ApiService(tokens: tokens, session: ReminderLifecycleURLProtocol.session(), refreshDeadline: pinWait)
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let key = SymmetricKey(size: .bits256)
         vault = OfflineVault(baseDir: directory) { key }
