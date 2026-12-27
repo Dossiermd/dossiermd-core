@@ -3,6 +3,7 @@ package com.dossiermd.ui
 import com.dossiermd.data.pregnancyHistory
 import com.dossiermd.data.workoutSessionHistory
 import com.dossiermd.data.labPanelHistory
+import com.dossiermd.data.careProviderHistory
 import com.dossiermd.data.toMemberProfileUpdateBody
 
 import com.dossiermd.data.toUpdateBody
@@ -70,6 +71,7 @@ import com.dossiermd.data.DoseLogCreate
 import com.dossiermd.data.PendingUploads
 import com.dossiermd.data.DoseLogOut
 import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.data.FlagResolution
 import com.dossiermd.data.HereditaryRiskOut
 import com.dossiermd.data.InvitationCreate
 import com.dossiermd.data.InvitationOut
@@ -454,6 +456,7 @@ fun PersonScreen(
                     birthDate = m?.birth_date,
                     isDeceased = m?.is_deceased == true,
                     deceasedOn = m?.deceased_on,
+                    minor = minorIfRead(m),
                     relRefresh = relRefresh,
                     domain = domain,
                     onDocumentReadFailure = onDocumentReadFailure,
@@ -728,165 +731,100 @@ fun PersonScreen(
     }
 }
 
-/**
- * What an emergency reader needs, in the order they need it.
- *
- * Each section carries its OWN read state. An earlier draft gated the whole card on one
- * [ReadFact] through `zipKnown`, which is honest but trades a false assertion for a withheld
- * fact: a failed MEDICATIONS read then hid the allergy that WAS read successfully. On the one
- * card that exists for the moment nobody can ask the patient, the withheld fact can be the one
- * that matters — the adrenaline auto-injector. The rule is "a negative clinical claim may only
- * be rendered from a successful read", not "hide everything if any read failed".
- */
-internal data class EmergencySummary(
-    val allergies: ReadFact<List<String>>,
-    val conditions: ReadFact<List<String>>,
-    val medications: ReadFact<List<String>>,
-) {
-    /**
-     * May this card be shared at all?
-     *
-     * Yes as soon as ANY section has landed: the payload names the sections that did not, so a
-     * partial card informs rather than misleads. Only a card with nothing at all behind it is
-     * withheld, because that document would be three "could not be read" lines and a caveat.
-     */
-    val anyKnown: Boolean
-        get() = allergies is ReadFact.Known ||
-            conditions is ReadFact.Known ||
-            medications is ReadFact.Known
-}
-
-/**
- * The card's one caveat, on screen and in the shared text.
- * TWIN: web `EMERGENCY_CAVEAT` (`components/EmergencyCard.tsx`), iOS `emergencyCaveat`.
- */
-internal const val EMERGENCY_CAVEAT =
-    "Composed from this family's own records — verify anything critical."
-
-/**
- * The phrase for a section we could not read. ONE string, used wherever the phrase appears.
- * TWIN: web + iOS `EMERGENCY_UNREADABLE`.
- */
-internal const val EMERGENCY_UNREADABLE = "could not be read"
-
-/**
- * The full line a PAYLOAD carries for such a section — the shared text, the printed sheet, the
- * QR. It is read OUTSIDE the app, by someone who may not have it, which is why it names the app.
- * The on-screen wording is [com.dossiermd.ui.design.ReadFactSection]'s and is deliberately
- * different. TWIN: web + iOS `EMERGENCY_UNREADABLE_LINE`.
- */
-internal const val EMERGENCY_UNREADABLE_LINE =
-    "$EMERGENCY_UNREADABLE — check the DossierMD app or ask the patient/carer"
-
-/**
- * The ICE card's facts, per section, or an honest statement that we do not have one of them.
- *
- * Every section must have LANDED before it may state an absence. A `Result.failure` is non-null
- * and `getOrNull().orEmpty()` turned it into an empty list, which the card then printed as
- * "None recorded" — to a paramedic, about a child on two inhalers and an auto-injector.
- * [ReadFact] makes that unrepresentable, and [map] passes Pending/Unavailable through untouched
- * so nothing here can reach back to a raw `Result`.
- */
-internal fun emergencySummary(
-    records: Result<List<RecordOut>>?,
-    medications: Result<List<SupplementOut>>?,
-): EmergencySummary {
-    // Allergies and conditions come from ONE read, so they share its state; medications are a
-    // second read and fail independently.
-    val recs = records.readFact()
-    return EmergencySummary(
-        allergies = recs.map { list ->
-            list
-                .filter { it.record_type in listOf("allergy", "intolerance") && it.ended_on == null }
-                .sortedByDescending { allergySeverityRank(it.details?.get("severity")) }
-                .map { r ->
-                    // `body` is where "Carries adrenaline auto-injector." lives. AllergiesScreen.kt
-                    // already names the treatment; on an ICE card every allergy's "what to do"
-                    // matters more than anywhere else in the app.
-                    listOfNotNull(
-                        r.title,
-                        r.details?.get("severity"),
-                        r.details?.get("reaction"),
-                        r.body?.takeIf { it.isNotBlank() },
-                    ).joinToString(" · ")
-                }
-        },
-        // Active conditions — the field web's print card has had all along
-        // (EmergencyCardPage.tsx) and both mobile clients lacked.
-        conditions = recs.map { list ->
-            list.filter { it.record_type == "condition" && it.ended_on == null }.map { it.title }
-        },
-        // "Current" = the product-wide stack definition: active AND not a finished course. The
-        // schedule line is the real one (days + times, [scheduleSummary]), not the bare frequency.
-        medications = medications.readFact().map { list ->
-            list
-                .filter { it.active && !it.course_complete }
-                .map { sup ->
-                    listOfNotNull(
-                        sup.name,
-                        sup.dose?.let { d -> "${trim(d)}${sup.dose_unit?.let { u -> " $u" } ?: ""}" },
-                        scheduleSummary(sup),
-                    ).joinToString(" · ")
-                }
-        },
-    )
-}
-
-/**
- * The "Share as text" payload. It must never assert an absence the app could not verify.
- *
- * The negative also names the list it is reporting on — "none recorded in DossierMD", not a bare
- * "none recorded" — because a paramedic reading this has no other way to tell a complete record
- * from a thin one. A section that has not landed says so IN PLACE, so a partial card is
- * self-describing rather than quietly short.
- */
-internal fun emergencyShareText(
-    memberName: String,
-    birthYear: Int?,
-    bloodType: String?,
-    summary: EmergencySummary,
-): String = buildString {
-    appendLine("IN CASE OF EMERGENCY — $memberName")
-    appendLine(
-        listOfNotNull(birthYear?.let { "Born $it" }, "Blood type: ${bloodType ?: "unknown"}")
-            .joinToString(" · "),
-    )
-    appendLine()
-    fun section(title: String, fact: ReadFact<List<String>>) {
-        appendLine("$title:")
-        // Pending and Unavailable are the same claim here — "we do not have this" — and neither
-        // may be rendered as an absence.
-        when {
-            fact !is ReadFact.Known -> appendLine("  $EMERGENCY_UNREADABLE_LINE")
-            fact.value.isEmpty() -> appendLine("  none recorded in DossierMD")
-            else -> fact.value.forEach { appendLine("  - $it") }
-        }
-    }
-    section("Allergies", summary.allergies)
-    section("Conditions", summary.conditions)
-    section("Current medications", summary.medications)
-    appendLine()
-    appendLine(EMERGENCY_CAVEAT)
-}
-
-/**
- * One labelled section of the ICE card. One concept, one component — there are three of them,
- * and each answers for its own read.
- *
- * [subject] completes [com.dossiermd.ui.design.ReadFactSection]'s sentence and must name the LIST,
- * because what an emergency reader needs to know is WHICH claim is missing.
- */
+/** The card's reads, each with its own state, and the one model ([buildEmergencyCard]) both the card
+ *  and its shared text are drawn from. TWINS: web `useEmergencyCard` ↔ iOS `emergencyCard`. */
 @Composable
-private fun EmergencySection(
-    title: String,
-    subject: String,
-    lines: ReadFact<List<String>>,
-    onRetry: () -> Unit,
+private fun EmergencyCardSection(
+    person: MemberDto,
+    records: Result<ObservedRead<List<RecordOut>>>?,
+    medications: Result<ObservedRead<List<SupplementOut>>>?,
+    contacts: Result<ObservedRead<com.dossiermd.data.CollectedHistory<com.dossiermd.data.CareProviderOut>>>?,
+    session: Session,
+    onRetryRecords: () -> Unit,
+    onRetryMedications: () -> Unit,
+    onRetryContacts: () -> Unit,
 ) {
-    MutedText(title)
-    ReadFactSection(lines, subject, onRetry = onRetry) { list ->
-        if (list.isEmpty()) MutedText("None recorded in DossierMD")
-        list.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
+    val formats = DateFormatPrefs.context
+    val recordsFact = records.readFact()
+    val saved = listOf(records, medications, contacts)
+        .mapNotNull { it?.getOrNull()?.observation }.filter { it.failure != null }.map { it.syncedAt }
+    val card = buildEmergencyCard(
+        person = person,
+        records = recordsFact.map { it.value },
+        medications = medications.readFact().map { it.value },
+        // Only a resolved policy says the care team is off; an unchecked one proves nothing.
+        contacts = when (session.flagResolution) {
+            FlagResolution.PENDING -> ReadFact.Pending
+            FlagResolution.ERROR -> ReadFact.Unavailable(null)
+            FlagResolution.RESOLVED -> if (session.flag("care_team")) contacts.readFact().map { it.value } else null
+        },
+        format = EmergencyFormat({ fmtDate(it, formats) }, { fmtTime(it, formats) }, today()),
+        savedCopy = if (saved.isEmpty()) null
+        else EmergencySavedCopy(if (null in saved) null else saved.filterNotNull().min().let { fmtInstant(it, formats) }),
+        recordsIncomplete = (recordsFact as? ReadFact.Unavailable)?.error is com.dossiermd.data.offline.IncompleteSavedCopyException,
+    )
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val retryAvailability = LocalFeatureAvailabilityRetry.current
+    val phoneAction = remember(person.id) { ExternalActivityAction("phone app") }
+    SectionCard("Emergency (ICE)") {
+        Text(card.identity, style = MaterialTheme.typography.bodyMedium)
+        card.provenance.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold) }
+        phoneAction.error?.let { WriteError(it) }
+        card.sections.forEach { section ->
+            EmergencySectionBody(
+                section,
+                onRetry = when (section.key) {
+                    "contacts" -> if (session.flagResolution == FlagResolution.ERROR) retryAvailability ?: onRetryContacts else onRetryContacts
+                    "medications" -> onRetryMedications
+                    else -> onRetryRecords
+                },
+                onDial = { href ->
+                    phoneAction.launch {
+                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse(href)))
+                    }
+                },
+            )
+        }
+        MutedText(if (card.includesPrivate) "$EMERGENCY_CAVEAT $EMERGENCY_PRIVATE_NOTE" else EMERGENCY_CAVEAT)
+        OutlinedButton(
+            onClick = {
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(android.content.Intent.EXTRA_TEXT, emergencyText(card))
+                }
+                runCatching { context.startActivity(android.content.Intent.createChooser(send, "Share emergency card")) }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            // Shareable as soon as ANY section landed — the text names the ones that did not.
+            enabled = card.shareable,
+        ) { Text("Share as text") }
+    }
+}
+
+/** One labelled section of the ICE card, answering for its own read. */
+@Composable
+private fun EmergencySectionBody(section: EmergencySection, onRetry: () -> Unit, onDial: (String) -> Unit) {
+    MutedText(section.title)
+    ReadFactSection(section.read, section.subject, onRetry = onRetry) { facts ->
+        if (facts.items.isEmpty()) MutedText(section.empty)
+        facts.items.forEach { item ->
+            val contact = item.contact
+            val href = contact?.href
+            if (contact == null || href == null) {
+                Text("• ${item.line}", style = MaterialTheme.typography.bodyMedium)
+            } else {
+                Text("• ${contact.label}", style = MaterialTheme.typography.bodyMedium)
+                TextButton(
+                    onClick = { onDial(href) },
+                    modifier = Modifier.semantics { contentDescription = "Call ${contact.name}, ${contact.phone}" },
+                ) { Text(contact.phone) }
+            }
+        }
+        facts.note?.let { MutedText(it) }
+        if (facts.resolved.isNotEmpty()) {
+            Text(EMERGENCY_RESOLVED, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            facts.resolved.forEach { Text("• ${it.line}", style = MaterialTheme.typography.bodyMedium) }
+        }
     }
 }
 
@@ -939,6 +877,7 @@ private fun PersonHealthSections(
     birthDate: String? = null,
     isDeceased: Boolean = false,
     deceasedOn: String? = null,
+    minor: Boolean? = false,
     // The outer screen's relationship-reload counter — adding/removing a relationship changes
     // this person's hereditary-risk (which blood relatives are counted), so fold it into that fetch.
     relRefresh: Int = 0,
@@ -950,6 +889,7 @@ private fun PersonHealthSections(
 ) {
     var measRefresh by remember { mutableStateOf(0) }
     var recRefresh by remember { mutableStateOf(0) }
+    var contactRefresh by remember { mutableStateOf(0) }
     var addRecordOpen by remember(fid, memberId) { mutableStateOf(false) }
     var addAllergyOpen by remember(fid, memberId) { mutableStateOf(false) }
     var editRecord by remember(fid, memberId) { mutableStateOf<RecordOut?>(null) }
@@ -984,7 +924,25 @@ private fun PersonHealthSections(
     val docs = domain == "docs"
     val labs = domain == "labs"
     // Records feed the Profile tab's own three cards AND the Docs tab's condition filter.
-    val records = if (profile || docs) featureLoad(session, emptyList(), memberId to recRefresh) { repo.api.records(fid, memberId) }.value else null
+    // The emergency card must have every record; the other cards share that read. Where only a saved
+    // copy that may be incomplete is left, they still show it and the emergency card does not.
+    val allRecords = if (profile) {
+        featureLoad(session, emptyList(), memberId to recRefresh) { withReadObservation { readPersonRecords(repo.api, fid, memberId) } }.value
+    } else {
+        null
+    }
+    val records = if (docs || allRecords?.exceptionOrNull() is com.dossiermd.data.offline.IncompleteSavedCopyException) {
+        featureLoad(session, emptyList(), memberId to recRefresh) { repo.api.records(fid, memberId) }.value
+    } else {
+        allRecords?.map { it.value }
+    }
+    val contacts = if (profile) {
+        featureLoad(session, listOf("care_team"), memberId to contactRefresh) {
+            withReadObservation { repo.api.careProviderHistory(fid, memberId) }
+        }.value
+    } else {
+        null
+    }
     val personReadings = if (vitals) load(listOf(memberId to measRefresh, displayZone().id)) { repo.personReadings(fid, memberId) }.value else null
     val measurements = personReadings?.map { it.readings }
     // Read-safe: the failed read is shown by every card that takes `measurements`.
@@ -1010,14 +968,15 @@ private fun PersonHealthSections(
             null
         }
     // Medications are the Meds tab's stack and the emergency card's "current medications".
-    val medications =
+    val observedMedications =
         if (meds || profile) {
             load(Triple(memberId, medsRefresh, SupplementsRefresh.version)) {
-                repo.api.supplements(fid, memberId, kind = "medication")
+                withReadObservation { repo.api.supplements(fid, memberId, kind = "medication") }
             }.value
         } else {
             null
         }
+    val medications = observedMedications?.map { it.value }
     var documentRefresh by remember(fid, memberId) { mutableStateOf(0) }
     val documents = if (docs) {
         featureLoad(session, listOf("documents"), Triple(fid, memberId, documentRefresh)) {
@@ -1168,53 +1127,17 @@ private fun PersonHealthSections(
         }
     }
 
-    // Emergency (ICE) — blood type + active allergies + active conditions + current meds,
-    // composed from what's already recorded; shareable as plain text, PER SECTION so a read that
-    // failed hides only itself. TWIN: web EmergencyCard/EmergencyCardPage, iOS emergencyCard.
-    SectionCard("Emergency (ICE)") {
-        val context = androidx.compose.ui.platform.LocalContext.current
-        MutedText(
-            listOfNotNull(
-                "Blood type: ${bloodType ?: "unknown"}",
-                birthYear?.let { "Born $it" },
-            ).joinToString(" · "),
-        )
-        val summary = emergencySummary(records, medications)
-        EmergencySection(
-            "Allergies", "this person's allergies", summary.allergies,
-            onRetry = { recRefresh++ },
-        )
-        EmergencySection(
-            "Conditions", "this person's conditions", summary.conditions,
-            onRetry = { recRefresh++ },
-        )
-        EmergencySection(
-            "Current medications", "this person's medications", summary.medications,
-            onRetry = { medsRefresh++ },
-        )
-        MutedText(EMERGENCY_CAVEAT)
-        OutlinedButton(
-            onClick = {
-                val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(
-                        android.content.Intent.EXTRA_TEXT,
-                        emergencyShareText(memberName, birthYear, bloodType, summary),
-                    )
-                }
-                runCatching {
-                    context.startActivity(
-                        android.content.Intent.createChooser(send, "Share emergency card"),
-                    )
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-            // Shareable as soon as ANY section landed — the payload names the ones that did not.
-            // Withheld only when there is nothing behind it at all, because that document would be
-            // three "could not be read" lines and no way to tell.
-            enabled = summary.anyKnown,
-        ) { Text("Share as text") }
-    }
+    // Emergency (ICE) — composed from what's already recorded; shareable as plain text.
+    EmergencyCardSection(
+        person = MemberDto(memberId, memberName, sex = sex, birth_year = birthYear, birth_date = birthDate, blood_type = bloodType),
+        records = allRecords,
+        medications = observedMedications,
+        contacts = contacts,
+        session = session,
+        onRetryRecords = { recRefresh++ },
+        onRetryMedications = { medsRefresh++ },
+        onRetryContacts = { contactRefresh++ },
+    )
 
     // Geriatric snapshot — suggest-only surfacing for adults 65+ (never for the deceased).
     if (!isDeceased && (memberAgeYears(birthDate, birthYear, isDeceased, deceasedOn) ?: 0) >= 65) {
@@ -1316,7 +1239,7 @@ private fun PersonHealthSections(
                 days = measurementDays,
             )
         }
-        BodyCompositionCard(it, sex, memberAgeYears(birthDate, birthYear, isDeceased, deceasedOn), onOpenGrowth)
+        BodyCompositionCard(it, sex, minor, onOpenGrowth)
     }
 
     ExpandSection("Measurements", defaultOpen = true) {
@@ -1344,6 +1267,7 @@ private fun PersonHealthSections(
                     onDeleteReading = { m -> deleteReading = m },
                     me = me,
                     days = measurementDays,
+                    minor = minor != false,
                     session = session,
                     onOpenDocument = onOpenDocument,
                 )
@@ -1381,8 +1305,8 @@ private fun PersonHealthSections(
         ?.filter { it.metric_type == "blood_glucose" }
         ?.takeIf { it.isNotEmpty() }
         ?.let { points ->
-            if (lineDays(points, measurementDays) == null) GlucoseAnalyticsCard(points)
-            else PersonGlucoseAnalytics(repo, fid, memberId, measRefresh)
+            if (lineDays(points, measurementDays) == null) GlucoseAnalyticsCard(points, accountGlucoseUnit(me))
+            else PersonGlucoseAnalytics(repo, fid, memberId, accountGlucoseUnit(me), measRefresh)
         }
 
     }
@@ -2038,7 +1962,7 @@ internal fun personCardSeries(originals: List<MeasurementOut>, metric: String, i
 /** The glucose card over a history too dense for the page's own read: time in range needs every
  *  reading, so each chosen window is read in full, up to [RAW_TIR_DAYS], and never from the thinned saved copy. TWIN: iOS PersonSections. */
 @Composable
-internal fun PersonGlucoseAnalytics(repo: DossierMDRepository, familyId: String, memberId: String, refresh: Int) {
+internal fun PersonGlucoseAnalytics(repo: DossierMDRepository, familyId: String, memberId: String, unit: String, refresh: Int) {
     var range by remember { mutableStateOf(TimeRangeSel(preset = "14d")) }
     var retry by remember { mutableIntStateOf(0) }
     val zone = displayZone()
@@ -2068,7 +1992,7 @@ internal fun PersonGlucoseAnalytics(repo: DossierMDRepository, familyId: String,
         return
     }
     GlucoseAnalyticsCard(
-        rows.sortedBy { it.measured_at }, controlledWindow = range, onWindow = { range = it },
+        rows.sortedBy { it.measured_at }, unit, controlledWindow = range, onWindow = { range = it },
         windowNote = "Individual readings since ${fmtDate(window.startDate)}. Time in range needs every reading, so it looks back at most $RAW_TIR_DAYS days."
             .takeIf { window.start != asked.start },
     )
@@ -2088,6 +2012,8 @@ internal fun MeasurementsBody(
     me: com.dossiermd.data.Me?,
     // The lines of a dense history ([PersonReadings.days]); null when [list] holds every reading.
     days: List<com.dossiermd.data.MeasurementDailyOut>? = null,
+    // [mayBeMinor]: the range editor never opens on the built-in adult band.
+    minor: Boolean,
     session: Session,
     onOpenDocument: (String) -> Unit = {},
 ) {
@@ -2143,7 +2069,8 @@ internal fun MeasurementsBody(
     // projected into the shown unit — never a local override/default resolution.
     val zone = displayZone()
     val policyScope = remember(originals, zone.id) { visibleSpanScope(originals, zone) }
-    val policy = rememberSummaryState(repo, familyId, policyScope)
+    // Read again when [minor] changes: a corrected birth date changes what the server suggests.
+    val policy = rememberSummaryState(repo, familyId, policyScope, refresh = minor)
     val resolved = effectiveRange((policy as? SummaryState.Ready)?.summary?.resolved_range, activeMetric, unit)
     val suggestedRange = (policy as? SummaryState.Ready)?.summary?.suggested_range
     val eff = drawableBand(resolved)
@@ -2220,6 +2147,7 @@ internal fun MeasurementsBody(
             override = override,
             suggested = suggestedRange,
             summaryDelivered = policy is SummaryState.Ready,
+            minor = minor,
             onDismiss = { editRangeOpen = false },
             onSaved = { editRangeOpen = false; onChanged() },
         )
@@ -3479,9 +3407,9 @@ internal data class ChartWindow(
 /** Direction of travel over the visible window — mean of the newer half vs the older
  *  half (robust to a single outlier). Mirrors the web MeasurementsCard insight. Shown only from
  *  SPARSE_READINGS points: it used to appear at 4, while the analytics panel says
- *  patterns start at 5. */
+ *  patterns start at 5. Never for a temperature, whose percentage depends on the unit. */
 internal fun trendInsight(pts: List<MeasurementOut>): String? {
-    if (pts.size < SPARSE_READINGS) return null
+    if (pts.size < SPARSE_READINGS || isIntervalScale(pts[0].metric_type, pts[0].unit)) return null
     val mid = pts.size / 2
     val older = pts.take(mid).map { it.value }.average()
     val newer = pts.drop(mid).map { it.value }.average()

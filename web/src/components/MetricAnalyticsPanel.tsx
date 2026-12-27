@@ -30,6 +30,7 @@ import {
 import { RangeCopy } from "@/lib/ranges";
 import { drawableBand, formatBand, formatReadingValue, metricGoodDirection, trendTone } from "@/lib/schedule";
 import type { MetricType, SeriesSummary } from "@/lib/types";
+import { isIntervalScale } from "@/lib/units";
 import { cn, formatDateTime } from "@/lib/utils";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 
@@ -152,11 +153,11 @@ export function MetricAnalyticsPanel({
   // known age + sex.
   sex?: PctSex | null;
   ageYears?: number | null;
-  // False when a report says the person is under 18. Its profile may be off, or hold only the birth
-  // year, from which a 17-year-old can read as 18.
+  // False for someone known to be under 18 (`isKnownMinor`, or a report's own word). `ageYears` can't
+  // say: a birth date may be stale, or hold only the year, from which a 17-year-old can read as 18.
   adultBmiBands?: boolean;
   // The person's Growth page, when reachable: a known child's BMI links there instead of
-  // showing an adult category. (The adult-band gate itself needs only `ageYears`.)
+  // showing an adult category.
   growthHref?: string | null;
   // In a report/print context the collapsed disclosures are pinned open.
   forPrint?: boolean;
@@ -241,7 +242,7 @@ export function MetricAnalyticsPanel({
         {excluded > 0 && <p>{excluded} excluded from calculations — Unit needs review.</p>}
 
         <Insights metric={metric} s={s} unit={unit} low={low} high={high} sparse={sparse}
-          ageYears={ageYears} adultBmiBands={adultBmiBands} growthHref={growthHref} />
+          adultBmiBands={adultBmiBands} growthHref={growthHref} />
 
         {bp ? (
           <>
@@ -300,7 +301,7 @@ export function MetricAnalyticsPanel({
                 value={`±${num(s.sd)}${u}`}
                 help="Standard deviation — typical distance of a reading from the average."
               />
-              {s.sd != null && s.mean != null && s.mean !== 0 && (
+              {s.sd != null && s.mean != null && s.mean !== 0 && !isIntervalScale(metric, s.unit) && (
                 <Stat
                   label={`Consistency (CV)${sysOnly}`}
                   value={`${num((s.sd / Math.abs(s.mean)) * 100, 0)}%`}
@@ -583,7 +584,6 @@ function Insights({
   low,
   high,
   sparse,
-  ageYears,
   adultBmiBands,
   growthHref,
 }: {
@@ -593,7 +593,6 @@ function Insights({
   low: number | null;
   high: number | null;
   sparse: boolean;
-  ageYears?: number | null;
   adultBmiBands: boolean;
   growthHref?: string | null;
 }) {
@@ -660,7 +659,7 @@ function Insights({
 
   if (metric === "bmi" && latest != null) {
     // Adult cut-points only: a known child gets the Growth note in place of a category.
-    const cat = adultBmiBands ? bmiCategory(latest, ageYears) : null;
+    const cat = bmiCategory(latest, !adultBmiBands);
     return (
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         <Stat label="Latest BMI" value={num(latest)} tone={cat?.tone} />

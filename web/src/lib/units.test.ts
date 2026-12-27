@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { convertMetricValueChecked, tidyNumber } from "./units";
+import { convertMetricValueChecked, isIntervalScale, tidyNumber } from "./units";
 
 // MEASUREMENT_UNIT_VECTORS_V1_BEGIN
 const MEASUREMENT_UNIT_VECTORS_V1 = `
@@ -53,3 +53,12 @@ it("rejects prototype properties, nonfinite values, overflow and invalid total c
   expect(convertMetricValueChecked("weight",NaN,"kg","kg").status).toBe("unsupported");
 });
 it("tidies display only",()=>expect(tidyNumber(2.20462)).toBe(2.2));
+
+// TWIN: Android TwinLogicTest.kt ↔ iOS TwinLogicTests.swift.
+it.each([
+  ["temperature", "°C", true], ["temperature", "°F", true], ["temperature", null, true],
+  ["other", "°F", true], ["other", "celsius", true], ["other", "", false], ["other", null, false], ["other", "ml", false],
+  ["weight", "kg", false], ["blood_glucose", "mg/dL", false], ["heart_rate", "bpm", false],
+] as const)("knows an arbitrary zero: %s in %s", (metric, unit, expected) => {
+  expect(isIntervalScale(metric, unit)).toBe(expected);
+});

@@ -166,6 +166,21 @@ class ImmunizationsReadStateTest {
         Assert.assertEquals(listOf("hepb", "2", "2026-08-31"), listOf("vaccine_code", "dose_number", "given_on").map { sent[it].asString })
         compose.onNodeWithText("When was this dose given?").assertDoesNotExist()
     }
+    @Test fun aDoseWithNoKnownDateIsRecordedWithoutOne() {
+        api.onMethod("$base/immunizations", "POST", """{"id":"imm-2","member_id":"mem-1","vaccine_code":"hepb","dose_number":1}""", statusCode = 201)
+        render()
+        compose.awaitText("Schedule details & record a dose")
+        compose.onNodeWithText("Schedule details & record a dose").performClick()
+        scrollTo(hasText("Date unknown"))
+        compose.onNodeWithText("Date unknown").performClick()
+        compose.onNodeWithText("Date unknown").assertDoesNotExist()
+        scrollTo(hasText("Record dose"))
+        compose.onNodeWithText("Record dose").performClick()
+        compose.waitUntil(20_000) { api.requests.any { it.startsWith("POST ") } }
+        val sent = com.google.gson.JsonParser.parseString(api.requestBodies.last { it.first == "POST" }.third).asJsonObject
+        Assert.assertEquals("hepb", sent["vaccine_code"].asString)
+        Assert.assertTrue("no date is made up", sent["given_on"]?.isJsonNull != false)
+    }
     @Test fun someoneWhoHasDiedShowsRecordedDosesAndNoSchedule() {
         // Born in 2019 with one dose: alive, this person has overdue vaccines.
         api.on("$base/members", members.replace("\"is_self\":true", "\"is_deceased\":true,\"deceased_on\":\"2024-01-01\""))

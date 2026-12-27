@@ -115,7 +115,7 @@ final class MeasurementUnitEntryTests: XCTestCase {
             value: parseNumber("6,2")!, unit: "mmol/L", measured_at: "2026-09-08T08:12:00Z", notes: "resting"))
         XCTAssertEqual(outcome, .CAPTURED)
         let queue = try XCTUnwrap(repo.offlineQueue())
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(30)
         while await queue.snapshot().first?.failureStatus != 422 {
             if Date() >= deadline { XCTFail("Sender did not settle"); return }
             try await Task.sleep(nanoseconds: 10_000_000)

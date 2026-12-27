@@ -31,6 +31,15 @@ final class RecordFormParityTests: XCTestCase {
         return try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(data)) as? [String: Any])
     }
 
+    func testAnEmptyDateFieldNeverOpensPastItsLimit() throws {
+        // The phone is already on the 28th while the account is still on the 27th.
+        let now = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 28, hour: 9)))
+        XCTAssertEqual(isoDate(datePickerStart("", max: "2026-12-27", now: now)), "2026-12-27")
+        XCTAssertEqual(isoDate(datePickerStart("", max: "2026-12-29", now: now)), "2026-12-28")
+        XCTAssertEqual(isoDate(datePickerStart("", max: nil, now: now)), "2026-12-28")
+        XCTAssertEqual(isoDate(datePickerStart("2026-12-01", max: "2026-12-27", now: now)), "2026-12-01")
+    }
+
     func testNoSurfaceDefaultsANewRecordToToday() throws {
         XCTAssertEqual(recordFormState(nil).precision, "unknown")
         let screens = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

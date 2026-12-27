@@ -53,7 +53,7 @@ fun allergySeverityRank(sev: String?): Int = when (sev) {
     else -> 0
 }
 
-private fun severityLabel(sev: String?): String? = when (sev) {
+internal fun severityLabel(sev: String?): String? = when (sev) {
     "mild" -> "Mild"
     "moderate" -> "Moderate"
     "severe" -> "Severe"

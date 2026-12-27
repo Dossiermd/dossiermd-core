@@ -15,6 +15,7 @@ import {
   bpRangeCaption,
   bpRangeDistribution,
   briCategory,
+  isKnownMinor,
   diastolicSeries,
   correlationLabel,
   dailySeriesMap,
@@ -658,14 +659,10 @@ describe("bmiCategory", () => {
   it("gives no adult category to a known child, and keeps it for an adult or unknown age", () => {
     expect(ADULT_BMI_MIN_AGE).toBe(18);
     expect(BMI_CHILD_NOTE).toBe("Adult BMI bands don't apply under 18 — see Growth for centiles");
-    expect(bmiCategory(16, 4)).toBeNull();
-    expect(bmiCategory(16, 40)?.label).toBe("Underweight");
+    expect(bmiCategory(16, true)).toBeNull();
     expect(bmiCategory(16)?.label).toBe("Underweight");
-    expect(bmiCategory(16, null)?.label).toBe("Underweight");
-    expect(bmiCategory(16, 17)).toBeNull();
-    expect(bmiCategory(16, 18)?.label).toBe("Underweight");
-    expect(bmiCategory(31, 0)).toBeNull();
-    expect(bmiCategory(31, 18)?.label).toBe("Obese");
+    expect(bmiCategory(31, true)).toBeNull();
+    expect(bmiCategory(31, false)?.label).toBe("Obese");
   });
 
   // A deceased child is measured at death (`ageInYears`), so the note stays — never today's
@@ -674,7 +671,7 @@ describe("bmiCategory", () => {
     const today = "2026-12-01";
     const child = ageInYears({ birth_date: "1995-06-01", is_deceased: true, deceased_on: "2000-05-01" }, today)?.years;
     expect(child).toBe(4);
-    expect(bmiCategory(16, child)).toBeNull();
+    expect(isKnownMinor({ birth_date: "1995-06-01", is_deceased: true, deceased_on: "2000-05-01" }, today)).toBe(true);
     expect(ageInYears({ birth_year: 1938, is_deceased: true, deceased_on: "2020-05-01" }, today)?.years).toBe(82);
     expect(ageInYears({ birth_date: "1938-06-10", is_deceased: true, deceased_on: "2020-05-01" }, today)?.years).toBe(81);
     expect(ageInYears({ birth_year: 1938, is_deceased: true, deceased_on: null }, today)).toBeNull();
@@ -686,35 +683,62 @@ describe("bmiCategory", () => {
 
 describe("whtrCategory", () => {
   it("classifies each band", () => {
-    expect(whtrCategory(0.39).label).toBe("Lean");
-    expect(whtrCategory(0.4).label).toBe("Healthy");
-    expect(whtrCategory(0.5).label).toBe("Increased risk");
-    expect(whtrCategory(0.6).label).toBe("High risk");
+    expect(whtrCategory(0.39)?.label).toBe("Lean");
+    expect(whtrCategory(0.4)?.label).toBe("Healthy");
+    expect(whtrCategory(0.5)?.label).toBe("Increased risk");
+    expect(whtrCategory(0.6)?.label).toBe("High risk");
   });
 });
 
 describe("whrCategory", () => {
   it("uses female cutoff", () => {
-    expect(whrCategory(0.84, "female").label).toBe("Healthy");
-    expect(whrCategory(0.85, "female").label).toBe("Abdominal obesity");
-    expect(whrCategory(0.94, "female").label).toBe("Abdominal obesity");
-    expect(whrCategory(0.95, "female").label).toBe("High risk");
+    expect(whrCategory(0.84, "female")?.label).toBe("Healthy");
+    expect(whrCategory(0.85, "female")?.label).toBe("Abdominal obesity");
+    expect(whrCategory(0.94, "female")?.label).toBe("Abdominal obesity");
+    expect(whrCategory(0.95, "female")?.label).toBe("High risk");
   });
 
   it("uses male/default cutoff for non-female and null sex", () => {
-    expect(whrCategory(0.89, "male").label).toBe("Healthy");
-    expect(whrCategory(0.9, "male").label).toBe("Abdominal obesity");
-    expect(whrCategory(1.01, null).label).toBe("High risk");
-    expect(whrCategory(0.89, undefined).label).toBe("Healthy");
+    expect(whrCategory(0.89, "male")?.label).toBe("Healthy");
+    expect(whrCategory(0.9, "male")?.label).toBe("Abdominal obesity");
+    expect(whrCategory(1.01, null)?.label).toBe("High risk");
+    expect(whrCategory(0.89, undefined)?.label).toBe("Healthy");
+  });
+});
+
+// Same vectors as iOS TwinLogicTests `testAKnownMinorIsUnder18ByEitherBirthField`.
+describe("isKnownMinor", () => {
+  const day = "2026-07-01";
+  it.each([
+    [{ birth_date: "2008-07-01", birth_year: 2008 }, false],
+    [{ birth_date: "2008-07-02", birth_year: 2008 }, true],
+    [{ birth_year: 2009 }, true],
+    [{ birth_year: 2008 }, false],
+    [{ birth_date: "1988-07-02", birth_year: 2016 }, true],
+    [{}, false],
+    [{ birth_date: "1980-01-01", birth_year: 1980, is_deceased: true, deceased_on: "1990-01-01" }, true],
+    [{ birth_date: "2016-01-01", birth_year: 2016, is_deceased: true }, true],
+  ])("%o is %s", (person, minor) => expect(isKnownMinor(person, day)).toBe(minor));
+});
+
+// Same vectors as Android/iOS TwinLogicTest "body shape categories are adult only".
+describe("body-shape categories", () => {
+  it("gives a known child none, and keeps the adult category for everyone else", () => {
+    expect(whtrCategory(0.55, true)).toBeNull();
+    expect(whrCategory(0.95, "female", true)).toBeNull();
+    expect(briCategory(3, true)).toBeNull();
+    expect(whtrCategory(0.55)?.label).toBe("Increased risk");
+    expect(whrCategory(0.95, "female")?.label).toBe("High risk");
+    expect(briCategory(3)?.label).toBe("Very lean");
   });
 });
 
 describe("briCategory", () => {
   it("classifies each band", () => {
-    expect(briCategory(3).label).toBe("Very lean");
-    expect(briCategory(3.41).label).toBe("Healthy");
-    expect(briCategory(5.46).label).toBe("Elevated");
-    expect(briCategory(6.91).label).toBe("High");
+    expect(briCategory(3)?.label).toBe("Very lean");
+    expect(briCategory(3.41)?.label).toBe("Healthy");
+    expect(briCategory(5.46)?.label).toBe("Elevated");
+    expect(briCategory(6.91)?.label).toBe("High");
   });
 });
 

@@ -38,23 +38,23 @@ describe("body-composition category bands", () => {
   });
 
   it("classifies waist-to-height (healthy < 0.5)", () => {
-    expect(whtrCategory(0.46).label).toBe("Healthy");
-    expect(whtrCategory(0.55).label).toBe("Increased risk");
-    expect(whtrCategory(0.65).label).toBe("High risk");
+    expect(whtrCategory(0.46)?.label).toBe("Healthy");
+    expect(whtrCategory(0.55)?.label).toBe("Increased risk");
+    expect(whtrCategory(0.65)?.label).toBe("High risk");
   });
 
   it("classifies waist-to-hip with sex-specific cutoffs", () => {
     // Men: cutoff 0.90; women: cutoff 0.85.
-    expect(whrCategory(0.88, "male").label).toBe("Healthy");
-    expect(whrCategory(0.88, "female").label).toBe("Abdominal obesity");
-    expect(whrCategory(0.84, "female").label).toBe("Healthy");
-    expect(whrCategory(1.05, "male").label).toBe("High risk");
+    expect(whrCategory(0.88, "male")?.label).toBe("Healthy");
+    expect(whrCategory(0.88, "female")?.label).toBe("Abdominal obesity");
+    expect(whrCategory(0.84, "female")?.label).toBe("Healthy");
+    expect(whrCategory(1.05, "male")?.label).toBe("High risk");
   });
 
   it("classifies Body Roundness Index", () => {
-    expect(briCategory(2.6).label).toBe("Very lean");
-    expect(briCategory(4).label).toBe("Healthy");
-    expect(briCategory(6).label).toBe("Elevated");
-    expect(briCategory(9).label).toBe("High");
+    expect(briCategory(2.6)?.label).toBe("Very lean");
+    expect(briCategory(4)?.label).toBe("Healthy");
+    expect(briCategory(6)?.label).toBe("Elevated");
+    expect(briCategory(9)?.label).toBe("High");
   });
 });

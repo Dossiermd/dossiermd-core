@@ -54,7 +54,7 @@ class PersonShellParityTest {
             // The person page's vital tiles read the summary; with no personal range the server
             // delivers the general reference (90-120 / 60-80), which the tiles rank against.
             .onSummaryPolicies(FAMILY_ID) { _, metric -> if (metric == "blood_pressure") testGeneralBpRange() else null }
-            .on("$base/records", "[]").on("$base/documents", "[]")
+            .on("$base/records", "[]").on("$base/care-providers", "[]").on("$base/documents", "[]")
             .on("$base/supplements", "[]").on("$base/supplement-intakes", "[]")
             .on("$base/notifications", "[]").on("$base/usage", "{}")
             .on("support/tickets", "[]")

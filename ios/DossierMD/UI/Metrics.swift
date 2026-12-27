@@ -1441,6 +1441,16 @@ private func measurementUnitKey(_ raw: String) -> String {
         .replacingOccurrences(of: #"\s*/\s*"#, with: "/", options: .regularExpression)
 }
 func metricDefinition(_ metric: String, _ registry: [String: MetricUnitDefinitionOut] = MEASUREMENT_REGISTRY_V1) -> MetricUnitDefinitionOut? { registry[metric] }
+/// True for a scale whose zero is arbitrary: temperature, and a custom series kept in °C or °F. A CV or a
+/// percentage change divides by the value, so the same readings would give another answer in the other unit.
+/// TWIN: web lib/units.ts ↔ Android ui/Metrics.kt `isIntervalScale`.
+func isIntervalScale(_ metric: String, _ unit: String?) -> Bool {
+    if metric == "other" {
+        guard let unit, !unit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        return normaliseMeasurementUnit("temperature", unit) != nil
+    }
+    return metricDefinition(metric)?.dimension == "temperature"
+}
 func normaliseMeasurementUnit(_ metric: String, _ raw: String?, _ registry: [String: MetricUnitDefinitionOut] = MEASUREMENT_REGISTRY_V1) -> String? {
     guard let d = metricDefinition(metric,registry) else { return metric == "other" ? (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : nil }
     guard let raw, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return d.canonical_unit }
@@ -1720,6 +1730,9 @@ func measurementDisplayUnit(_ metric: String, _ system: String?, _ country: Stri
 func accountDisplayUnit(_ metric: String, _ me: Me?) -> String? {
     measurementDisplayUnit(metric, me?.unit_system, me?.country, me?.temperature_unit)
 }
+
+/// The unit an account's glucose card reads in. TWIN: Android ui/Metrics.kt `accountGlucoseUnit`.
+func accountGlucoseUnit(_ me: Me?) -> String { accountDisplayUnit("blood_glucose", me) ?? GLUCOSE_DISPLAY_UNIT }
 
 /// A fetched observation as the account sees it: a known metric in its display unit, a custom
 /// series on its own scale. Nil when it is excluded from calculations.

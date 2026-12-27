@@ -3,10 +3,10 @@ import SwiftUI
 // The ambulatory-glucose-profile (AGP) day overlay — the base iOS renderer.
 //
 // Every day in the window collapses onto ONE 24-hour clock as a p5/p25/p50/p75/p95 envelope.
-// Live callers pass the server summary's `profile` (computed over every reading in the window);
-// the pure builders below exist for the shared vectors and offline/reference conformance only.
-// A slot with no readings is a gap — runs are drawn separately and never bridged — and slots
-// are cut in the person's own time zone.
+// The glucose card computes it from the same complete raw readings as its time in range, as Android
+// does. A slot with too few readings or days is a gap — runs are drawn separately and never bridged —
+// and slots are cut in the person's own time zone. Readings that cover too little of the day draw no
+// pattern at all (`agpPattern`).
 //
 // TWIN: web components/AgpChart.tsx ↔ Android ui/AgpChart.kt ↔ server
 // app/services/measurement_summary.py `_agp_profile`; vectors in
@@ -23,10 +23,23 @@ func agpQuantile(_ sorted: [Double], _ q: Double) -> Double? {
     return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - TimeInterval(lo))
 }
 
-/// Usable slots (every percentile present), in slot order. A missing percentile is a gap.
-func agpUsable(_ profile: [AgpSlot]) -> [AgpSlot] {
-    profile.filter { $0.p5 != nil && $0.p25 != nil && $0.p50 != nil && $0.p75 != nil && $0.p95 != nil }
-        .sorted { $0.slot < $1.slot }
+/// Shown in place of the daily glucose pattern. TWIN: web lib/agp.ts ↔ Android ui/AgpChart.kt.
+let AGP_NOT_ENOUGH = "Not enough readings across the day to show a daily pattern. This view works best with frequent readings " +
+    "over several days. Your recorded readings are shown in the chart above."
+
+/// The slots the daily glucose pattern may draw, in slot order, or nil when the readings cover too
+/// little of the day to show one. A slot is usable with at least 3 readings on at least 3 different
+/// days; usable slots must fill half the day, with 3 in a row somewhere. A missing percentile makes its
+/// slot unusable. These say how much of the day was recorded; they are not a clinical standard.
+/// TWIN: web lib/agp.ts ↔ Android ui/AgpChart.kt `agpPattern`; vectors in
+/// tests/fixtures/measurement_summary_policy_v1.json "agp.coverage".
+func agpPattern(_ profile: [AgpSlot], slots: Int = 48) -> [AgpSlot]? {
+    let usable = profile.filter {
+        $0.n >= 3 && $0.days_observed >= 3 &&
+            $0.p5 != nil && $0.p25 != nil && $0.p50 != nil && $0.p75 != nil && $0.p95 != nil
+    }.sorted { $0.slot < $1.slot }
+    let threeInARow = zip(usable, usable.dropFirst(2)).contains { $1.slot == $0.slot + 2 }
+    return usable.count * 2 >= slots && threeInARow ? usable : nil
 }
 
 /// Split a profile into runs of consecutive slots, so a gap renders as a gap.
@@ -57,24 +70,27 @@ func agpRunPoints(_ run: [AgpSlot]) -> [(slot: AgpSlot, minute: Double)] {
     return run.map { (slot: $0, minute: Double($0.from_minute + $0.to_minute) / 2) }
 }
 
-/// Conformance builder over COMPLETE canonical inputs (tests and offline references only — a
-/// live chart reads `summary.profile`). Each reading passes the canonical projection first;
-/// an excluded or unknown canonical lane never enters a slot.
+/// Collapse every day onto one 24-hour axis, in the unit of `readings`: rows already checked and
+/// projected by `normaliseGlucoseRows`, never a thinned list. Empty slots are omitted.
+/// TWIN: Android ui/AgpChart.kt `agpProfile`.
 func agpProfile(_ readings: [MeasurementOut], slots: Int = 48, zone: TimeZone) -> [AgpSlot] {
     guard slots >= 1 else { return [] }
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = zone
     var buckets: [Int: [Double]] = [:]
+    var days: [Int: Set<DateComponents>] = [:]
     for m in readings {
-        guard let c = measurementForComputation(m), let ms = isoMillis(c.measured_at) else { continue }
-        let local = calendar.dateComponents([.hour, .minute], from: Date(timeIntervalSince1970: TimeInterval(ms) / 1000))
+        guard let ms = parseOffsetMillis(m.measured_at) else { continue }
+        let at = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
+        let local = calendar.dateComponents([.hour, .minute], from: at)
         let minute = (local.hour ?? 0) * 60 + (local.minute ?? 0)
         let slot = min(slots - 1, minute * slots / 1440)
-        buckets[slot, default: []].append(c.value)
+        buckets[slot, default: []].append(m.value)
+        days[slot, default: []].insert(calendar.dateComponents([.year, .month, .day], from: at))
     }
     return buckets.keys.sorted().map { slot in
         let vals = buckets[slot]!.sorted()
-        return AgpSlot(from_minute: slot * 1440 / slots, n: vals.count,
+        return AgpSlot(days_observed: days[slot]!.count, from_minute: slot * 1440 / slots, n: vals.count,
                        p25: agpQuantile(vals, 0.25), p5: agpQuantile(vals, 0.05), p50: agpQuantile(vals, 0.5),
                        p75: agpQuantile(vals, 0.75), p95: agpQuantile(vals, 0.95),
                        slot: slot, to_minute: (slot + 1) * 1440 / slots)
@@ -102,9 +118,7 @@ struct AgpChart: View {
     let high: Double?
     var label: String = "Daily pattern"
 
-    private var usable: [AgpSlot] { agpUsable(profile) }
-
-    private var extent: (min: Double, max: Double) {
+    private func extent(_ usable: [AgpSlot]) -> (min: Double, max: Double) {
         let vals = usable.flatMap { [$0.p5!, $0.p95!] }
         var lo = min(vals.min() ?? 0, low ?? .infinity)
         var hi = max(vals.max() ?? 1, high ?? -.infinity)
@@ -113,7 +127,7 @@ struct AgpChart: View {
         return (lo - pad, hi + pad)
     }
 
-    private var textAlternative: String {
+    private func textAlternative(_ usable: [AgpSlot]) -> String {
         let medians = usable.map { $0.p50! }
         let u = (unit ?? "").isEmpty ? "" : " \(unit!)"
         let peak = usable[medians.firstIndex(of: medians.max()!)!]
@@ -133,12 +147,8 @@ struct AgpChart: View {
     }
 
     var body: some View {
-        if usable.count < 2 {
-            Text("Not enough readings across the day to show a pattern yet.")
-                .font(.footnote)
-                .foregroundStyle(Color.brandMutedFg)
-        } else {
-            let range = extent
+        if let usable = agpPattern(profile) {
+            let range = extent(usable)
             VStack(alignment: .leading, spacing: 4) {
                 Text(label).font(.caption.weight(.medium)).foregroundStyle(Color.brandMutedFg)
                 if dynamicTypeSize.isAccessibilitySize {
@@ -189,7 +199,7 @@ struct AgpChart: View {
                         }
                     }
                     .frame(height: 150)
-                    .accessibilityLabel(textAlternative)
+                    .accessibilityLabel(textAlternative(usable))
                 }
                 HStack {
                     ForEach([0, 360, 720, 1080, 1440], id: \.self) { minute in
@@ -203,11 +213,15 @@ struct AgpChart: View {
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(Color.brandMutedFg)
                     .frame(maxWidth: .infinity)
-                Text("Every day in this window on one clock — median line, with the middle 50% and 5–95% of readings shaded. Gaps are times with no readings.")
+                Text("Every day in this window on one clock — median line, with the middle 50% and 5–95% of readings shaded. Gaps are times with too few readings.")
                     .font(.caption2)
                     .foregroundStyle(Color.brandMutedFg)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        } else {
+            Text(AGP_NOT_ENOUGH)
+                .font(.footnote)
+                .foregroundStyle(Color.brandMutedFg)
         }
     }
 }

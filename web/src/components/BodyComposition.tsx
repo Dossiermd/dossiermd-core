@@ -1,6 +1,5 @@
 import { Link } from "react-router-dom";
-import { ageInYears } from "@/lib/age";
-import { BMI_CHILD_NOTE, briCategory, bmiCategory, whrCategory, whtrCategory } from "@/lib/analytics";
+import { BMI_CHILD_NOTE, briCategory, bmiCategory, isKnownMinor, SHAPE_CHILD_NOTE, whrCategory, whtrCategory } from "@/lib/analytics";
 import {
   computeBmi,
   computeBri,
@@ -76,14 +75,15 @@ export function BodyComposition({
   const whr = waistCm && hipCm ? computeWhr(waistCm, hipCm) : null;
   const bri = waistCm && heightCm ? computeBri(waistCm, heightCm) : null;
 
-  // Same age source as the analytics panel's percentiles (`ageInYears`): adult BMI bands only.
-  const ageYears = ageInYears(member, today())?.years ?? null;
+  // Every category here is an adult's.
+  const minor = isKnownMinor(member, today());
   const tiles: { label: string; value: number; cat: { label: string; tone: string } | null }[] = [];
-  if (bmi != null) tiles.push({ label: "BMI", value: bmi, cat: bmiCategory(bmi, ageYears) });
-  if (whtr != null) tiles.push({ label: "Waist-to-height", value: whtr, cat: whtrCategory(whtr) });
+  if (bmi != null) tiles.push({ label: "BMI", value: bmi, cat: bmiCategory(bmi, minor) });
+  if (whtr != null) tiles.push({ label: "Waist-to-height", value: whtr, cat: whtrCategory(whtr, minor) });
   if (whr != null)
-    tiles.push({ label: "Waist-to-hip", value: whr, cat: whrCategory(whr, member.sex) });
-  if (bri != null) tiles.push({ label: "Body roundness", value: bri, cat: briCategory(bri) });
+    tiles.push({ label: "Waist-to-hip", value: whr, cat: whrCategory(whr, member.sex, minor) });
+  if (bri != null) tiles.push({ label: "Body roundness", value: bri, cat: briCategory(bri, minor) });
+  const shapeUnjudged = tiles.some((t) => t.label !== "BMI" && !t.cat);
 
   if (tiles.length === 0 && excluded === 0) return null;
 
@@ -103,11 +103,12 @@ export function BodyComposition({
             {t.cat ? (
               <p className={cn("text-[11px] font-medium", t.cat.tone)}>{t.cat.label}</p>
             ) : (
-              <BmiChildNote growthHref={growthHref} />
+              t.label === "BMI" && <BmiChildNote growthHref={growthHref} />
             )}
           </div>
         ))}
       </div>
+      {shapeUnjudged && <p className="mt-1.5 text-[11px] text-muted-foreground">{SHAPE_CHILD_NOTE}</p>}
       {(whtr == null || whr == null) && (
         <p className="mt-1.5 text-[11px] text-muted-foreground">
           Log waist{whr == null ? " and hip" : ""} circumference for waist-based shape indices.

@@ -86,12 +86,12 @@ internal fun RecordsScreen(
         if (inboxVisible) repo.api.inboxCounts(fid) else null
     }
     val inboxWaiting = inboxCounts?.getOrNull()?.let(::inboxAttentionCount)
-    val summary = emergencySummary(records, medications)
     // ReadFact: a pending/failed records read must render "Loading…"/"Summary unavailable" below,
     // never fall through as an empty conditions/allergies list (ReadHonestyRatchetTest).
     val recordsFact = records.readFact()
     val openConditionsFact = recordsFact.map { list -> list.filter { it.record_type == "condition" && it.ended_on == null }.map { it.title } }
     val allergiesFact = recordsFact.map { list -> list.filter { it.record_type in listOf("allergy", "intolerance") && it.ended_on == null }.map { it.title } }
+    val medicationsFact = medications.readFact().map { list -> list.filter { it.active && !it.course_complete }.map { it.name } }
     val documentsFact = documents.readFact()
     fun liveStatus(dest: Dest): String = when (dest) {
         Dest.MedicalHistory -> when (val f = openConditionsFact) {
@@ -140,7 +140,7 @@ internal fun RecordsScreen(
         groupOrder = recordsGroups.mapNotNull { it.title },
         onSelect = onOpen,
     ) {
-        RecordsStrip(summary, memberId = memberId, medicationsEnabled = session.flag("medications"), onOpen = onOpen, onRetry = { retry++ })
+        RecordsStrip(openConditionsFact, allergiesFact, medicationsFact, memberId = memberId, medicationsEnabled = session.flag("medications"), onOpen = onOpen, onRetry = { retry++ })
         if (memberId != null) {
             SectionCard {
                 RowItem(
@@ -171,25 +171,27 @@ internal fun RecordsScreen(
  */
 @Composable
 private fun RecordsStrip(
-    summary: EmergencySummary,
+    conditions: ReadFact<List<String>>,
+    allergies: ReadFact<List<String>>,
+    medications: ReadFact<List<String>>,
     memberId: String?,
     medicationsEnabled: Boolean,
     onOpen: (String) -> Unit,
     onRetry: () -> Unit,
 ) {
     val gate = if (medicationsEnabled) {
-        allKnown(summary.conditions, summary.allergies, summary.medications)
+        allKnown(conditions, allergies, medications)
     } else {
-        allKnown(summary.conditions, summary.allergies)
+        allKnown(conditions, allergies)
     }
     when (gate) {
         ReadFact.Pending -> MutedText("Loading…")
         is ReadFact.Unavailable -> SectionReadError("Couldn't load this record.", onRetry = onRetry)
         is ReadFact.Known -> {
             val cells = buildList {
-                add(Triple("Conditions", summary.conditions.orThrow().size, Dest.MedicalHistory))
-                add(Triple("Allergies", summary.allergies.orThrow().size, Dest.Allergies))
-                if (medicationsEnabled) add(Triple("Current medicines", summary.medications.orThrow().size, Dest.MedsHub))
+                add(Triple("Conditions", conditions.orThrow().size, Dest.MedicalHistory))
+                add(Triple("Allergies", allergies.orThrow().size, Dest.Allergies))
+                if (medicationsEnabled) add(Triple("Current medicines", medications.orThrow().size, Dest.MedsHub))
             }
             fun personRoute(dest: Dest) = memberId?.let { "${dest.route}/${Uri.encode(it)}" } ?: dest.route
             if (LocalDensity.current.fontScale > 1.3f) {

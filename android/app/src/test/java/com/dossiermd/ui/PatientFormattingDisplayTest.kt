@@ -317,10 +317,10 @@ class PatientFormattingDisplayTest {
     }
 
     @Test fun agpTicksAndAccessiblePeakUseTheClockStyleWithoutMovingSlots() {
-        val profile = listOf(
-            AgpSlot(0, 0, 5, 1, 4.0, 4.0, 4.0, 4.0, 4.0),
-            AgpSlot(97, 485, 490, 1, 8.0, 8.0, 8.0, 8.0, 8.0),
-        )
+        val profile = (0..47).map {
+            val v = if (it == 16) 8.0 else 4.0
+            AgpSlot(it, it * 30, (it + 1) * 30, 5, 5, v, v, v, v, v)
+        }.map { if (it.slot == 16) it.copy(fromMinute = 485) else it }
         DateFormatPrefs.apply(AccountFormatPreferences(country = "US", timezone = "UTC"))
         compose.renderScreen { AgpChart(profile, "mmol/L") }
         compose.onNodeWithText("12:00 AM      6:00 AM      12:00 PM      6:00 PM      12:00 AM").assertIsDisplayed()
@@ -328,7 +328,6 @@ class PatientFormattingDisplayTest {
         compose.runOnIdle { DateFormatPrefs.apply(AccountFormatPreferences(country = "GB", timezone = "UTC")) }
         compose.onNodeWithText("00:00      06:00      12:00      18:00      00:00").assertIsDisplayed()
         compose.onNode(hasContentDescription("highest around 08:05.", substring = true)).assertExists()
-        assertEquals(listOf(0, 485), profile.map { it.fromMinute })
-        assertEquals(listOf(5, 490), profile.map { it.toMinute })
+        assertEquals(listOf(0, 485), listOf(0, 16).map { profile[it].fromMinute })
     }
 }
