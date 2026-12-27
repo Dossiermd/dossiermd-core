@@ -33,7 +33,7 @@ from app.schemas.mcp_connector import (
     McpTokenCreatedOut,
 )
 from app.schemas.recent_auth import SHARING_RESPONSES
-from app.services.api_key import lock_credential_user
+from app.services.api_key import lock_credential_user, require_keys_to_wrap
 from app.services.cost_admission import admit_mcp_manage
 from app.services.device_hold import require_settled_device
 from app.services.feature_flags import (
@@ -208,6 +208,7 @@ async def create_mcp_token(
     if req.scope == "write" and not await user_can_write(session, current.user_id, req.family_id):
         raise _role_read_only()
     await require_settled_device(session, current)
+    await require_keys_to_wrap(session, req.family_id)
     await require_sharing_auth(request, current, session, redis, req.family_id)
     await _freeze(session, current, req.family_id)
     if req.scope == "write" and not await user_can_write(session, current.user_id, req.family_id):
@@ -357,6 +358,7 @@ async def decide_mcp_authorization(
     ):
         raise _role_read_only()
     await require_settled_device(session, current)
+    await require_keys_to_wrap(session, decision.family_id)
     await require_sharing_auth(request, current, session, redis, decision.family_id)
     await _freeze(session, current, decision.family_id)
     scope = decision.scope

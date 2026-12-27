@@ -853,7 +853,7 @@ object VaultCustody {
     }
 
     /**
-     * Build a request-bound `X-Vault-Grant` header for the family addressed by [rawPath].
+     * Build a request-bound `X-Vault-Grant` header for [familyId], the family the request addresses.
      *
      * Default grants carry ONLY `dk_standard` (`flags = 0x00`). Private keys (`0x01`) and
      * blind-ingest seeds (`0x02`) are attached only on a re-send of the same request after a matching
@@ -867,9 +867,10 @@ object VaultCustody {
         context: Context? = null,
         includePrivate: Boolean = false,
         includeBlindSeeds: Boolean = false,
+        familyId: String? = familyIdFromPath(rawPath),
     ): String? {
         if (bearerToken.isBlank()) return null
-        val fid = familyIdFromPath(rawPath) ?: return null
+        val fid = familyId ?: return null
         val bundle = synchronized(lock) { bundles[fid]?.let { cloneBundle(it) } } ?: return null
         return try {
             if ((includePrivate && bundle.dkPrivate == null) || (includeBlindSeeds && bundle.privVaultSeed == null)) {

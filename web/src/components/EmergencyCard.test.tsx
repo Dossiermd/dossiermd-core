@@ -1,12 +1,13 @@
 import { ResolvedFlagFixture } from "@/test/ResolvedFlagFixture";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
+import { historyPageOf } from "@/lib/historyPage";
 import type { MedicalRecord, Member, Supplement } from "@/lib/types";
 import { EmergencyCardPage } from "@/pages/EmergencyCardPage";
-import { EmergencyCard, emergencyRead } from "./EmergencyCard";
+import { EmergencyCard } from "./EmergencyCard";
 
 /**
  * The Emergency (ICE) card is the one surface in this app designed to be read by someone who
@@ -29,15 +30,16 @@ vi.mock("@/providers/UnitProvider", async original => ({
 
 vi.mock("@/lib/api", async original => ({
   ...await original<typeof import("@/lib/api")>(),
-  api: { listRecords: vi.fn(), listSupplements: vi.fn(), listMembers: vi.fn() },
+  api: { listRecords: vi.fn(), listSupplements: vi.fn(), listMembers: vi.fn(), listCareProviders: vi.fn() },
 }));
 
 const qrText = vi.fn();
+const qrImage = vi.fn(async () => "data:image/png;base64,stub");
 vi.mock("qrcode", () => ({
   default: {
     toDataURL: (text: string) => {
       qrText(text);
-      return Promise.resolve("data:image/png;base64,stub");
+      return qrImage();
     },
   },
 }));
@@ -70,11 +72,27 @@ const condition = {
 const salbutamol = {
   id: "sup-1",
   member_id: member.id,
+  kind: "medication",
   name: "Salbutamol",
   active: true,
   course_complete: false,
   frequency: "as_needed",
 } as unknown as Supplement;
+
+const sister = {
+  id: "cp-1", member_id: member.id, name: "Mina Whitaker", phone: "+44 (0)20 7946 0123",
+  contact_relationship: "Aunt", roles: ["emergency_contact"], notes: "SECRET notes", email: "SECRET@example.com",
+  created_at: "2026-01-01T00:00:00Z",
+} as never;
+
+/** The printed sheet, as the popup receives it. */
+function printedSheet() {
+  let html = "";
+  const print = vi.fn();
+  const doc = { write: (text: string) => { html += text; }, close: () => {} };
+  vi.spyOn(window, "open").mockReturnValue({ document: doc, print } as unknown as Window);
+  return { html: () => html, print };
+}
 
 function client() {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -89,29 +107,15 @@ const printButton = (name: RegExp = /print/i) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  qrImage.mockResolvedValue("data:image/png;base64,stub");
   vi.mocked(api.listMembers).mockResolvedValue([member]);
-});
-
-describe("emergencyRead", () => {
-  it("is pending before anything lands, and unavailable once the read fails", () => {
-    expect(emergencyRead({ isError: false, data: undefined }, (x) => x).state).toBe("pending");
-    expect(emergencyRead({ isError: true, data: undefined }, (x) => x).state).toBe("unavailable");
-  });
-
-  // A background refetch failing over a populated cache leaves isError true WITH data still
-  // present. Blanking the card there loses information we already hold, which on this card is
-  // the more expensive mistake.
-  it("keeps showing stale data when a refetch fails over a populated cache", () => {
-    const read = emergencyRead({ isError: true, data: [allergy] }, (rows) => rows);
-    expect(read.state).toBe("known");
-    expect(read.state === "known" && read.value).toHaveLength(1);
-  });
+  vi.mocked(api.listCareProviders).mockResolvedValue(historyPageOf([sister]));
 });
 
 describe("EmergencyCard (the inline card on the person page)", () => {
-  function renderCard() {
+  function renderCard(flags: Record<string, boolean> = { care_team: true }, qc = client()) {
     render(
-      <QueryClientProvider client={client()}><ResolvedFlagFixture familyId="family-1" userId="user-a">
+      <QueryClientProvider client={qc}><ResolvedFlagFixture familyId="family-1" userId="user-a" flags={flags}>
         <MemoryRouter>
           <EmergencyCard familyId="family-1" member={member} />
         </MemoryRouter>
@@ -126,7 +130,7 @@ describe("EmergencyCard (the inline card on the person page)", () => {
     await waitFor(() =>
       expect(screen.getByText(/can't tell you about this person's medications/i)).toBeTruthy(),
     );
-    expect(screen.queryAllByText("None recorded")).toHaveLength(0);
+    expect(screen.queryAllByText("None recorded in DossierMD")).toHaveLength(0);
     // ...and the sections that DID land are still on screen. That is the whole point.
     expect(screen.getByText(/Carries adrenaline auto-injector\./)).toBeTruthy();
     expect(screen.getByText("Asthma")).toBeTruthy();
@@ -137,6 +141,7 @@ describe("EmergencyCard (the inline card on the person page)", () => {
   });
 
   it("withholds the printed sheet when nothing at all has landed", async () => {
+    vi.mocked(api.listCareProviders).mockRejectedValue(new Error("offline"));
     vi.mocked(api.listRecords).mockRejectedValue(new Error("offline"));
     vi.mocked(api.listSupplements).mockRejectedValue(new Error("offline"));
     renderCard();
@@ -150,25 +155,99 @@ describe("EmergencyCard (the inline card on the person page)", () => {
     vi.mocked(api.listRecords).mockResolvedValue([]);
     vi.mocked(api.listSupplements).mockResolvedValue([]);
     renderCard();
-    await waitFor(() => expect(screen.queryAllByText("None recorded").length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.queryAllByText("None recorded in DossierMD").length).toBeGreaterThan(0));
     expect(screen.queryByText(/can't tell you about/i)).toBeNull();
   });
 
   it("keeps the printed sheet and the rendered card telling the same story", async () => {
     vi.mocked(api.listRecords).mockResolvedValue([allergy, condition]);
     vi.mocked(api.listSupplements).mockRejectedValue(new Error("offline"));
-    let printed = "";
-    const doc = { write: (html: string) => (printed += html), close: () => {} };
-    vi.spyOn(window, "open").mockReturnValue({ document: doc } as unknown as Window);
+    const sheetOf = printedSheet();
     renderCard();
     await waitFor(() =>
       expect(screen.getByText(/can't tell you about this person's medications/i)).toBeTruthy(),
     );
     screen.getByRole("button", { name: /print/i }).click();
-    expect(printed).toContain("could not be read");
-    expect(printed).not.toContain("None recorded");
+    const printed = sheetOf.html();
+    expect(sheetOf.print).toHaveBeenCalledTimes(1);
+    expect(printed).toContain("Current medications could not be read");
+    expect(printed).toContain("Mina Whitaker (Aunt) · +44 (0)20 7946 0123");
+    expect(printed).not.toContain("SECRET");
+    expect(printed).not.toContain("None recorded in DossierMD");
     expect(printed).toContain("Carries adrenaline auto-injector.");
     expect(printed).toContain("verify anything critical");
+  });
+
+  it("reads every page, so an allergy past the first 2,000 records is on the card", async () => {
+    const rows = Array.from({ length: 2_000 }, (_, i) => ({ ...condition, id: `c${i}`, ended_on: "2020-01-01" }));
+    const all = [...rows, allergy] as MedicalRecord[];
+    vi.mocked(api.listSupplements).mockResolvedValue([]);
+    vi.mocked(api.listRecords).mockImplementation(async (_family, params) =>
+      all.slice(params?.offset, (params?.offset ?? 0) + (params?.limit ?? 0)));
+    renderCard();
+    expect(await screen.findByText(/^Peanuts/)).toBeTruthy();
+    expect(vi.mocked(api.listRecords).mock.calls.map(([, params]) => params)).toEqual([
+      { member_id: member.id, limit: 2_000, offset: 0 },
+      { member_id: member.id, limit: 2_000, offset: 1_999 },
+    ]);
+  });
+
+  it("does not show part of the list when a later page fails", async () => {
+    vi.mocked(api.listSupplements).mockResolvedValue([]);
+    vi.mocked(api.listRecords).mockImplementation(async (_family, params) => {
+      if (params?.offset) throw new Error("offline");
+      return Array.from({ length: 2_000 }, (_, i) => ({ ...allergy, id: `a${i}` }));
+    });
+    renderCard();
+    expect(await screen.findByText(/can't tell you about this person's allergies/i)).toBeTruthy();
+    expect(screen.queryByText(/^Peanuts/)).toBeNull();
+  });
+
+  it("lists emergency contacts with a number a phone can dial", async () => {
+    vi.mocked(api.listRecords).mockResolvedValue([]);
+    vi.mocked(api.listSupplements).mockResolvedValue([]);
+    renderCard();
+    const link = await screen.findByRole("link", { name: "Call Mina Whitaker, +44 (0)20 7946 0123" });
+    expect(link.getAttribute("href")).toBe("tel:+442079460123");
+    expect(screen.getByText(/Mina Whitaker \(Aunt\)/)).toBeTruthy();
+    expect(screen.queryByText(/SECRET/)).toBeNull();
+  });
+
+  it("says there is no emergency contact only when the contacts were read", async () => {
+    vi.mocked(api.listRecords).mockResolvedValue([]);
+    vi.mocked(api.listSupplements).mockResolvedValue([]);
+    vi.mocked(api.listCareProviders).mockRejectedValue(new Error("offline"));
+    renderCard();
+    expect(await screen.findByText(/can't tell you about this person's emergency contacts/i)).toBeTruthy();
+    expect(screen.queryByText("No emergency contact recorded")).toBeNull();
+    vi.mocked(api.listCareProviders).mockResolvedValue(historyPageOf([]));
+    act(() => { screen.getByRole("button", { name: "Try again" }).click(); });
+    expect(await screen.findByText("No emergency contact recorded")).toBeTruthy();
+  });
+
+  it("says nothing about contacts when the care team is turned off", async () => {
+    vi.mocked(api.listRecords).mockResolvedValue([allergy]);
+    vi.mocked(api.listSupplements).mockResolvedValue([]);
+    renderCard({ care_team: false });
+    expect(await screen.findByText(/^Peanuts/)).toBeTruthy();
+    expect(screen.queryByText(/emergency contact/i)).toBeNull();
+    expect(api.listCareProviders).not.toHaveBeenCalled();
+  });
+
+  it("marks facts kept after a failed refresh as a saved copy, and drops them on a refusal", async () => {
+    vi.mocked(api.listRecords).mockResolvedValue([allergy]);
+    vi.mocked(api.listSupplements).mockResolvedValue([]);
+    const qc = client();
+    renderCard(undefined, qc);
+    expect(await screen.findByText(/^Peanuts/)).toBeTruthy();
+    expect(screen.queryByText(/Saved copy/)).toBeNull();
+    vi.mocked(api.listRecords).mockRejectedValue(new ApiError(503, "down"));
+    await act(async () => { await qc.refetchQueries({ queryKey: ["records"] }); });
+    expect(await screen.findByText(/^Saved copy — .*\d/)).toBeTruthy();
+    expect(screen.getByText(/^Peanuts/)).toBeTruthy();
+    vi.mocked(api.listRecords).mockRejectedValue(new ApiError(403, "no", undefined, true));
+    await act(async () => { await qc.refetchQueries({ queryKey: ["records"] }); });
+    await waitFor(() => expect(screen.queryByText(/^Peanuts/)).toBeNull());
   });
 
   // The printed sheet is generated HTML, so every value goes through the
@@ -178,9 +257,7 @@ describe("EmergencyCard (the inline card on the person page)", () => {
     const hostileName = `Leo </title><script>x()</script> "W"`;
     vi.mocked(api.listRecords).mockResolvedValue([allergy, { ...condition, title: hostileTitle }]);
     vi.mocked(api.listSupplements).mockResolvedValue([]);
-    let printed = "";
-    const doc = { write: (html: string) => (printed += html), close: () => {} };
-    vi.spyOn(window, "open").mockReturnValue({ document: doc } as unknown as Window);
+    const sheetOf = printedSheet();
     render(
       <QueryClientProvider client={client()}><ResolvedFlagFixture familyId="family-1" userId="user-a">
         <MemoryRouter>
@@ -190,12 +267,10 @@ describe("EmergencyCard (the inline card on the person page)", () => {
     );
     await waitFor(() => expect(screen.getByText(hostileTitle)).toBeTruthy());
     screen.getByRole("button", { name: /print/i }).click();
-    const sheet = new DOMParser().parseFromString(printed, "text/html");
+    const sheet = new DOMParser().parseFromString(sheetOf.html(), "text/html");
     expect(sheet.querySelectorAll("img")).toHaveLength(0);
-    // The sheet's own print call is the only script.
-    expect(Array.from(sheet.querySelectorAll("script")).map((s) => s.textContent)).toEqual([
-      "window.print()",
-    ]);
+    // The sheet carries no script at all: the page asks the window to print.
+    expect(sheet.querySelectorAll("script")).toHaveLength(0);
     expect(sheet.title).toBe(`Emergency card — ${hostileName}`);
     expect(Array.from(sheet.querySelectorAll("li")).map((li) => li.textContent)).toContain(
       hostileTitle,
@@ -205,9 +280,9 @@ describe("EmergencyCard (the inline card on the person page)", () => {
 });
 
 describe("EmergencyCardPage (the standalone print/QR route)", () => {
-  function renderPage() {
+  function renderPage(flags: Record<string, boolean> = { care_team: true }) {
     render(
-      <QueryClientProvider client={client()}><ResolvedFlagFixture familyId="family-1" userId="user-a">
+      <QueryClientProvider client={client()}><ResolvedFlagFixture familyId="family-1" userId="user-a" flags={flags}>
         <MemoryRouter initialEntries={["/people/person-1/emergency"]}>
           <Routes>
             <Route path="/people/:memberId/emergency" element={<EmergencyCardPage />} />
@@ -224,7 +299,7 @@ describe("EmergencyCardPage (the standalone print/QR route)", () => {
     await waitFor(() =>
       expect(screen.getByText(/can't tell you about this person's medications/i)).toBeTruthy(),
     );
-    expect(screen.queryAllByText("None recorded")).toHaveLength(0);
+    expect(screen.queryAllByText("None recorded in DossierMD")).toHaveLength(0);
     expect(screen.getByText(/Carries adrenaline auto-injector\./)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
@@ -236,26 +311,22 @@ describe("EmergencyCardPage (the standalone print/QR route)", () => {
     vi.mocked(api.listSupplements).mockRejectedValue(new Error("offline"));
     renderPage();
     await waitFor(() => expect(lastQr()).toContain("Leo Whitaker"));
-    await waitFor(() => expect(lastQr()).toContain("MEDS: could not be read"));
+    await waitFor(() => expect(lastQr()).toContain("Current medications could not be read"));
     // The allergy that WAS read still reaches the QR.
-    expect(lastQr()).toContain("ALLERGIES: Peanuts (anaphylaxis)");
-    expect(lastQr().toLowerCase()).not.toContain("none recorded");
+    expect(lastQr()).toContain("- Peanuts · Severe · anaphylaxis · Carries adrenaline auto-injector.");
+    expect(lastQr()).not.toContain("None recorded");
   });
 
   it("still reports a verified absence as an absence", async () => {
     vi.mocked(api.listRecords).mockResolvedValue([]);
     vi.mocked(api.listSupplements).mockResolvedValue([salbutamol]);
     renderPage();
-    await waitFor(() => expect(screen.queryAllByText("None recorded").length).toBeGreaterThan(0));
-    await waitFor(() => expect(lastQr()).toContain("MEDS: Salbutamol"));
-    expect(lastQr()).toContain("ALLERGIES: none recorded");
+    await waitFor(() => expect(screen.queryAllByText("None recorded in DossierMD").length).toBeGreaterThan(0));
+    await waitFor(() => expect(lastQr()).toContain("- Salbutamol · As needed"));
+    expect(lastQr()).toContain("Allergies:\nNone recorded in DossierMD");
   });
 
-  // The page filtered "Current medications" on `active` alone and kept ended allergies, so a
-  // finished antibiotic course and an outgrown allergy printed as CURRENT on the wallet card and
-  // in its QR — unlike the inline card, Android and iOS (two ICE implementations; tracked as an issue).
-  // A "Keep private" medication stays: the ICE card is where it must not be hidden.
-  it("lists neither a finished course nor a resolved allergy, but keeps a private medication", async () => {
+  it("leaves out a finished course, keeps a resolved allergy apart, and keeps a private medication", async () => {
     const resolvedAllergy = {
       ...allergy,
       id: "rec-3",
@@ -280,17 +351,50 @@ describe("EmergencyCardPage (the standalone print/QR route)", () => {
     vi.mocked(api.listRecords).mockResolvedValue([allergy, resolvedAllergy, condition]);
     vi.mocked(api.listSupplements).mockResolvedValue([salbutamol, finishedCourse, privateMed]);
     renderPage();
-    await waitFor(() => expect(lastQr()).toContain("MEDS: Salbutamol; Sertraline"));
-    expect(lastQr()).toContain("ALLERGIES: Peanuts (anaphylaxis)");
-    expect(lastQr()).not.toContain("Egg");
+    await waitFor(() => expect(lastQr()).toContain("- Salbutamol · As needed\n- Sertraline · As needed"));
+    expect(lastQr()).toContain("- Peanuts · Severe · anaphylaxis · Carries adrenaline auto-injector.");
+    expect(lastQr()).toContain("Recorded as resolved — verify status:\n- Egg · Mild\nEmergency contacts:");
     expect(lastQr()).not.toContain("Amoxicillin");
-    expect(screen.getByText("Peanuts")).toBeTruthy();
-    expect(screen.queryByText("Egg")).toBeNull();
+    expect(screen.getByText(/^Peanuts/)).toBeTruthy();
+    expect(within(screen.getByText("Recorded as resolved — verify status").parentElement!).getByText("Egg · Mild")).toBeTruthy();
+    expect(screen.getByText("Includes entries marked Keep private.")).toBeTruthy();
     expect(screen.queryByText(/Amoxicillin/)).toBeNull();
     expect(screen.getByText(/Sertraline/)).toBeTruthy();
   });
 
+  it("draws no code rather than one that leaves something out", async () => {
+    vi.mocked(api.listSupplements).mockResolvedValue([]);
+    vi.mocked(api.listRecords).mockResolvedValue([{ ...allergy, body: "é".repeat(700) }]);
+    renderPage();
+    expect(await screen.findByText(/too long for a scan code/)).toBeTruthy();
+    expect(screen.queryByRole("img", { name: /scannable/i })).toBeNull();
+    expect(qrText.mock.calls.some(([text]) => text.includes("ééé"))).toBe(false);
+  });
+
+  it("takes the code away when a new one can't be drawn", async () => {
+    vi.mocked(api.listRecords).mockResolvedValue([allergy]);
+    vi.mocked(api.listCareProviders).mockReturnValue(new Promise(() => {}));
+    let meds!: (rows: Supplement[]) => void;
+    vi.mocked(api.listSupplements).mockReturnValue(new Promise((resolve) => { meds = resolve; }));
+    renderPage();
+    expect(await screen.findByRole("img", { name: /scannable/i })).toBeTruthy();
+    qrImage.mockRejectedValue(new Error("no canvas"));
+    await act(async () => { meds([salbutamol]); });
+    await waitFor(() => expect(lastQr()).toContain("Salbutamol"));
+    await waitFor(() => expect(screen.queryByRole("img", { name: /scannable/i })).toBeNull());
+  });
+
+  it("shows the recorded birth and no age, even for someone who has died", async () => {
+    vi.mocked(api.listRecords).mockResolvedValue([]);
+    vi.mocked(api.listSupplements).mockResolvedValue([]);
+    vi.mocked(api.listMembers).mockResolvedValue([{ ...member, birth_year: 1938, is_deceased: true, deceased_on: "2020-05-01" }]);
+    renderPage();
+    expect(await screen.findByText("Born in 1938 · Blood type: O+")).toBeTruthy();
+    expect(screen.queryByText(/82|1938–2020/)).toBeNull();
+  });
+
   it("withholds the print control when nothing at all has landed", async () => {
+    vi.mocked(api.listCareProviders).mockRejectedValue(new Error("offline"));
     vi.mocked(api.listRecords).mockRejectedValue(new Error("offline"));
     vi.mocked(api.listSupplements).mockRejectedValue(new Error("offline"));
     renderPage();
@@ -298,5 +402,13 @@ describe("EmergencyCardPage (the standalone print/QR route)", () => {
       expect(screen.getByText(/can't tell you about this person's allergies/i)).toBeTruthy(),
     );
     expect(printButton(/print card/i).disabled).toBe(true);
+  });
+
+  it("says a linked person's records are kept elsewhere, and never that there are none", async () => {
+    vi.mocked(api.listMembers).mockResolvedValue([{ ...member, linked_unit_name: "Other family" }]);
+    renderPage();
+    expect(await screen.findByText(/records are kept in Other family/)).toBeTruthy();
+    expect(screen.queryByText(/None recorded/)).toBeNull();
+    expect(qrText).not.toHaveBeenCalled();
   });
 });

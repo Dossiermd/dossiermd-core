@@ -25,6 +25,7 @@ from app.deps import (
     get_redis,
     require_family_access,
     require_family_member,
+    require_locked_family_member,
     resolve_member_selector,
 )
 from app.models.audit import ActorType, AuditAction
@@ -179,7 +180,7 @@ async def create_checkin(
     family_id: uuid.UUID,
     req: DailyCheckinCreate,
     request: Request,
-    current: CurrentUser = Depends(require_family_member),
+    current: CurrentUser = Depends(require_locked_family_member),
     idempotency_key: str | None = Header(
         default=None,
         alias="Idempotency-Key",
@@ -292,7 +293,7 @@ async def create_stand_test_endpoint(
     family_id: uuid.UUID,
     req: StandTestCreate,
     request: Request,
-    current: CurrentUser = Depends(require_family_member),
+    current: CurrentUser = Depends(require_locked_family_member),
     idempotency_key: str | None = Header(
         default=None,
         alias="Idempotency-Key",

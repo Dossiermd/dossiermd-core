@@ -87,7 +87,7 @@ final class MedicalHistoryGateTests: XCTestCase {
         XCTAssertTrue(reports.contains("ReadFactSection(templates"))
         XCTAssertTrue(reports.contains("ReadFactSection(schedules"))
         XCTAssertTrue(sections.contains("func ReadFactSection<T, Content: View>"))
-        XCTAssertTrue(sections.contains("ReadFactSectionError(message: emergencySectionError(subject))"))
+        XCTAssertTrue(sections.contains("ReadFactSectionError(message: emergencySectionError(section.subject), retryLabel: \"Try again\")"))
         XCTAssertTrue(sections.contains("PollReadError(message: message, checking: checking, retryLabel: retryLabel, failure: failure, includeReason: true, succeededAt: succeededAt, onRetry: onRetry)"))
         XCTAssertTrue(sections.contains("retryLabel: \"Try again\""), "Reports keeps its existing retry copy")
     }

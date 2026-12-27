@@ -44,6 +44,7 @@ import { metricDefinition } from "@/lib/units";
 import { DEFAULT_RANGE, measurementBucketBounds, measurementFetchBounds, validMeasurementRange, type MeasurementWindow, type TimeRangeSel } from "@/lib/timeRange";
 import type { MeasurementDaily } from "@/lib/types";
 import { ageInYears } from "@/lib/age";
+import { isKnownMinor } from "@/lib/analytics";
 import { effectiveTimeZone, formatDate, formatDateTime, isoDateInZone, today } from "@/lib/utils";
 import { Button } from "@dossiermd/shared/ui/button";
 import { Card } from "@dossiermd/shared/ui/card";
@@ -57,7 +58,7 @@ import { useBoot, useDataset, useMeasurementBuckets, useMemberRows, useViewerCon
 import { archiveMeasurement, archiveMeasurementPolicy } from "~/data/measurement";
 import { ensureDataset, rangeDelivered } from "~/data/loader";
 import {
-  archivePolicies, archiveSummaryState, isKnownMinor, policyFor, reduceMeasurementSummary, type SummarySeriesKey,
+  archivePolicies, archiveSummaryState, policyFor, reduceMeasurementSummary, type SummarySeriesKey,
 } from "~/data/measurementSummary";
 import { useMemberScope } from "~/data/scope";
 import {
@@ -672,7 +673,7 @@ function ArchiveSummary({ id, win, measurementWindow, memberId, unit, cumulative
   }
   return <Card className="p-4">
     <MetricAnalyticsPanel summaryState={state} displayUnit={id.metric === "other" ? null : unit} metric={id.metric}
-      unit={unit} cumulative={cumulative} sparseHint={false} ageYears={ageYears}
+      unit={unit} cumulative={cumulative} sparseHint={false} ageYears={ageYears} adultBmiBands={!minor}
       growthHref={growthHref} />
   </Card>;
 }

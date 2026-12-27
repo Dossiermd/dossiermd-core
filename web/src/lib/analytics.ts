@@ -1,6 +1,7 @@
 import { measurementForComputation } from "./units";
 // Shared measurement analytics — generic statistics for any series, cumulative-aware.
 // Twin: Android `ui/Analytics.kt` (keep the stat definitions in sync).
+import { ageInYears } from "@/lib/age";
 import { countedInDayTotal } from "@/lib/dayTotals";
 import { SPARSE_READINGS } from "@/lib/rollup";
 import { bpBandStatus, formatReadingValue, type ResolvedBand } from "@/lib/schedule";
@@ -564,33 +565,56 @@ export function bpRangeCaption(
   return `Systolic ${n(low)}–${n(high)}${dia}${unit ? ` ${unit}` : ""}. A reading counts as above or below if either value is.`;
 }
 
-/** The age from which the adult BMI cut-points apply. TWIN: Android `ui/Analytics.kt` ↔ iOS
+/** The age from which the adult BMI and body-shape cut-points apply. TWIN: Android `ui/Analytics.kt` ↔ iOS
  *  `UI/Analytics.swift` `ADULT_BMI_MIN_AGE`. */
 export const ADULT_BMI_MIN_AGE = 18;
+/** Whether the stored birth date or year makes this person under 18 on `day`, or at their death.
+ *  Either one is enough, because an edit can leave the other stale. TWIN: server `is_known_minor`
+ *  (`app/services/measurement_summary.py`) ↔ Android `ui/Percentiles.kt` ↔ iOS `UI/Percentiles.swift`. */
+export function isKnownMinor(
+  m: { birth_date?: string | null; birth_year?: number | null; is_deceased?: boolean; deceased_on?: string | null },
+  day: string,
+): boolean {
+  const on = (m.is_deceased && m.deceased_on) || day;
+  return [{ birth_date: m.birth_date }, { birth_year: m.birth_year }].some((born) => {
+    const age = ageInYears({ birth_date: null, birth_year: null, ...born }, on);
+    return age != null && age.years < ADULT_BMI_MIN_AGE;
+  });
+}
+
 /** Shown in place of the BMI category for a known child — byte-identical on Android/iOS
  *  (`BMI_CHILD_NOTE`). A child's BMI is read against growth centiles, never adult bands. */
 export const BMI_CHILD_NOTE = "Adult BMI bands don't apply under 18 — see Growth for centiles";
 
-/** BMI category on the adult cut-points 18.5/25/30. Null for a KNOWN child (age < 18): a healthy
+/** BMI category on the adult cut-points 18.5/25/30. Null for a KNOWN child (`isKnownMinor`): a healthy
  *  4-year-old's BMI of 16 is not "Underweight". An unknown age keeps the adult category.
  *  TWIN: Android `ui/Analytics.kt` ↔ iOS `UI/Analytics.swift` `bmiCategory`. */
 export function bmiCategory(
   bmi: number,
-  ageYears?: number | null,
+  minor = false,
 ): { label: string; tone: string } | null {
-  if (ageYears != null && ageYears < ADULT_BMI_MIN_AGE) return null;
+  if (minor) return null;
   if (bmi < 18.5) return { label: "Underweight", tone: "text-ochre" };
   if (bmi < 25) return { label: "Healthy weight", tone: "text-success" };
   if (bmi < 30) return { label: "Overweight", tone: "text-ochre" };
   return { label: "Obese", tone: "text-destructive" };
 }
 
-// Category bands for the BMI-alternative shape indices. Twin: Android `ui/Analytics.kt`
+/** Shown once under the body-shape figures of a known child, which carry no category —
+ *  byte-identical on Android/iOS (`SHAPE_CHILD_NOTE`). */
+export const SHAPE_CHILD_NOTE = "Adult waist and body-shape categories don't apply under 18.";
+
+// Category bands for the BMI-alternative shape indices: adult cut-points, so null for a KNOWN
+// child, like `bmiCategory`. Twin: Android `ui/Analytics.kt` ↔ iOS `UI/Analytics.swift`
 // whtrCategory/whrCategory/briCategory — keep thresholds in sync.
 
 /** Waist-to-height ratio band — the widely-used "keep your waist under half your
  *  height" guidance (Ashwell). Sex-independent. */
-export function whtrCategory(whtr: number): { label: string; tone: string } {
+export function whtrCategory(
+  whtr: number,
+  minor = false,
+): { label: string; tone: string } | null {
+  if (minor) return null;
   if (whtr < 0.4) return { label: "Lean", tone: "text-ochre" };
   if (whtr < 0.5) return { label: "Healthy", tone: "text-success" };
   if (whtr < 0.6) return { label: "Increased risk", tone: "text-ochre" };
@@ -601,7 +625,9 @@ export function whtrCategory(whtr: number): { label: string; tone: string } {
 export function whrCategory(
   whr: number,
   sex: string | null | undefined,
-): { label: string; tone: string } {
+  minor = false,
+): { label: string; tone: string } | null {
+  if (minor) return null;
   const cutoff = sex === "female" ? 0.85 : 0.9;
   if (whr < cutoff) return { label: "Healthy", tone: "text-success" };
   if (whr < cutoff + 0.1) return { label: "Abdominal obesity", tone: "text-ochre" };
@@ -609,7 +635,11 @@ export function whrCategory(
 }
 
 /** Body Roundness Index band — coarse visceral-adiposity quintiles (Thomas et al.). */
-export function briCategory(bri: number): { label: string; tone: string } {
+export function briCategory(
+  bri: number,
+  minor = false,
+): { label: string; tone: string } | null {
+  if (minor) return null;
   if (bri < 3.41) return { label: "Very lean", tone: "text-ochre" };
   if (bri < 5.46) return { label: "Healthy", tone: "text-success" };
   if (bri < 6.91) return { label: "Elevated", tone: "text-ochre" };

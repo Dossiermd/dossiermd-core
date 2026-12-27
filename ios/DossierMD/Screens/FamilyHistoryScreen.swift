@@ -27,7 +27,7 @@ struct FamilyHistoryScreen: View {
     @State private var history: LoadState<[FamilyHistoryEntry]> = .loading
     @State private var members: LoadState<[MemberDto]> = .loading
     @State private var tree: LoadState<TreeResponse> = .loading
-    @State private var records: LoadState<[RecordOut]> = .loading
+    @State private var records: LoadState<RecordsRead> = .loading
     // The opened row's full detail (inheritance pattern + notes); inline rows stay terse.
     @State private var detail: HereditaryRow?
     // The server refused one of the reads, so nothing already read stays on screen.
@@ -78,12 +78,12 @@ struct FamilyHistoryScreen: View {
     /// Every hereditary condition in the subject's blood relatives (degree ≥ 1), from shared
     /// family history plus locally recorded hereditary records.
     private var exposures: [HereditaryRow] {
-        hereditaryRows(history: history.value ?? [], records: records.value ?? [], members: members.value ?? [], tree: tree.value)
+        hereditaryRows(history: history.value ?? [], records: records.value?.rows ?? [], members: members.value ?? [], tree: tree.value)
     }
 
     @ViewBuilder private var exposureList: some View {
         let exposures = self.exposures
-        let failed = history.error != nil || records.error != nil || tree.error != nil
+        let failed = history.error != nil || records.error != nil || records.value?.complete == false || tree.error != nil
         if history.isLoading || records.isLoading || tree.isLoading {
             MutedText("Checking family history…")
         } else if failed && exposures.isEmpty {
@@ -144,7 +144,7 @@ struct FamilyHistoryScreen: View {
             guard case .resolved(let root) = subject else { try await Task.sleep(nanoseconds: .max); throw CancellationError() }
             return try await protected { try await repo.api.tree(fid, rootMemberId: root) }
         }
-        .loadTask(id: "\(fid)|\(refresh)|\(sharingRefresh.version)", session: session, flags: ["family_history"], into: $records) { try await protected { try await repo.api.records(fid) } }
+        .loadTask(id: "\(fid)|\(refresh)|\(sharingRefresh.version)", session: session, flags: ["family_history"], into: $records) { try await protected { try await readRecordsOrSaved(repo.api, fid) } }
     }
 
     @ViewBuilder private var sections: some View {

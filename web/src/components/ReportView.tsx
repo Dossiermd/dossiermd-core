@@ -15,6 +15,7 @@ import { rangeVerdictLabel } from "@/lib/ranges";
 import { egressSummaryState, readingStatus, type SummaryState } from "@/lib/measurementSummary";
 import { MedicalDisclaimer } from "@/components/ui/disclaimer";
 import { ageInYears, formatAge } from "@/lib/age";
+import { ADULT_BMI_MIN_AGE } from "@/lib/analytics";
 import { FLAG_LABEL, flagVariant, referenceText, refSourceSuffix, resultValue } from "@/lib/labs";
 import { documentName, documentTypeLabel, formatBytes } from "@/lib/documents";
 import { vaccineName } from "@/lib/immunizations";
@@ -207,7 +208,7 @@ export function ReportView({
                   summaries={r.measurement_summaries ?? []}
                   sex={reportSex}
                   ageYears={reportAge}
-                  adultBmiBands={r.adult_bmi_bands !== false}
+                  adultBmiBands={r.adult_bmi_bands !== false && !(reportAge != null && reportAge < ADULT_BMI_MIN_AGE)}
                   forPrint={forPrint}
                 />
               ))}
