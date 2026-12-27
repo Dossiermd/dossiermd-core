@@ -236,9 +236,9 @@ class AsyncZipWriter:
         self, path: str, chunks: Iterable[bytes], force_zip64: bool, *, stored: bool = False
     ) -> None:
         archive = await self._archive()
-        info = zipfile.ZipInfo(path)
-        info.compress_type = zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED
-        member = await self._slot.run(lambda: archive.open(info, "w", force_zip64=force_zip64))
+        # Set on the archive, not on a ZipInfo: opening by name also gives the member its date.
+        archive.compression = zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED
+        member = await self._slot.run(lambda: archive.open(path, "w", force_zip64=force_zip64))
         # zipfile records the member when it closes, even on error: the name is taken now.
         self._names.add(path)
         try:

@@ -138,7 +138,7 @@ async function rewriteJournal(zip: Blob, textOf: (row: Row) => Promise<string | 
   }
   need(offset + shift < ZIP64);
   end.setUint32(16, offset + shift, true);
-  return new Blob([...parts, directory, end], { type: zip.type });
+  return new Blob([...parts, directory, end], { type: "application/zip" });
 }
 
 /** Whether this is a ZIP that can't be changed, not a fault to report. */
