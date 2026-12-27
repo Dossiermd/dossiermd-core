@@ -2226,7 +2226,7 @@ async def log_dose(
     family_id: uuid.UUID,
     req: DoseLogCreate,
     request: Request,
-    current: CurrentUser = Depends(require_family_member),
+    current: CurrentUser = Depends(require_locked_family_member),
     idempotency_key: str | None = Header(
         default=None,
         alias="Idempotency-Key",

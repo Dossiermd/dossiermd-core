@@ -22,6 +22,7 @@ from app.deps import (
     get_redis,
     require_family_access,
     require_family_member,
+    require_locked_family_member,
 )
 from app.models.audit import ActorType, AuditAction
 from app.models.newborn import NewbornLog
@@ -139,7 +140,7 @@ async def create_log(
     family_id: uuid.UUID,
     req: NewbornLogCreate,
     request: Request,
-    current: CurrentUser = Depends(require_family_member),
+    current: CurrentUser = Depends(require_locked_family_member),
     idempotency_key: str | None = Header(
         default=None,
         alias="Idempotency-Key",
