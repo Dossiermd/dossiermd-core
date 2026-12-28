@@ -18,8 +18,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.time.LocalDate
-import java.time.ZoneOffset
 import javax.crypto.spec.SecretKeySpec
 
 /**
@@ -37,9 +35,8 @@ class OnlyRecentReadingsTest {
     private lateinit var vault: OfflineVault
     private lateinit var repo: DossierMDRepository
     private val session = testSession(onboarding = mapOf("welcome" to "done", "measurements" to "done"))
-    private val today: LocalDate = LocalDate.now(ZoneOffset.UTC)
     private val adult = """{"id":"mem-1","display_name":"Robert Ellison","is_self":true,"sex":"male","birth_date":"1984-03-01"}"""
-    private val child = """{"id":"mem-3","display_name":"Theo Ellison","sex":"male","birth_date":"${today.minusYears(3)}"}"""
+    private val child = """{"id":"mem-3","display_name":"Theo Ellison","sex":"male","birth_date":"2023-12-01"}"""
 
     @Before fun setUp() {
         ActivePerson.memberId = null
@@ -64,7 +61,7 @@ class OnlyRecentReadingsTest {
 
     private fun show(content: @Composable () -> Unit) = compose.renderScreen(heightDp = 900) { content() }
     private fun weight(memberId: String) =
-        """[{"id":"w1","member_id":"$memberId","metric_type":"weight","unit":"kg","measured_at":"${today.minusDays(10)}T09:00:00+00:00","value":14.2,"canonical_value":14.2,"canonical_unit":"kg","canonical_status":"ready","canonical_version":1,"source":"manual"}]"""
+        """[{"id":"w1","member_id":"$memberId","metric_type":"weight","unit":"kg","measured_at":"2026-12-01T09:00:00+00:00","value":14.2,"canonical_value":14.2,"canonical_unit":"kg","canonical_status":"ready","canonical_version":1,"source":"manual"}]"""
 
     @Test fun growthNeverTellsAnAdultOfflineThatThereAreNoChildhoodReadings() {
         goOffline(weight("mem-1"))
