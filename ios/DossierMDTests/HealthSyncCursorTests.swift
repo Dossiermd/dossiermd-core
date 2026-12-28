@@ -674,18 +674,19 @@ final class HealthSyncCursorTests: XCTestCase {
         let session = self.session()
         var second: Task<HealthSyncResult, Error>?
         var signedOut: Task<HealthSyncResult, Error>?
+        var ended: Result<HealthSyncResult, Error>?
         health.duringRead = { [repo] in
             second = Task { try await repo!.syncHealth(session) }
             signedOut = Task { try await repo!.syncHealth(session) }
             try? await Task.sleep(nanoseconds: 50_000_000)
             signedOut?.cancel()
-            let ended = await signedOut?.result
-            XCTAssertThrowsError(try ended?.get(), "a cancelled sync does not wait for its turn")
+            ended = await signedOut?.result
         }
 
         let first = try await repo.syncHealth(session)
         let next = try await XCTUnwrap(second).value
 
+        XCTAssertThrowsError(try XCTUnwrap(ended).get(), "a cancelled sync does not wait for its turn")
         XCTAssertFalse(first.incremental)
         XCTAssertTrue(next.incremental, "the second sync starts after the first one ended")
         XCTAssertFalse(health.overlapped)
