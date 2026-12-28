@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict, namedtuple
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from sqlalchemy import or_, select
@@ -34,6 +35,7 @@ from app.models.connection import ConnectionStatus, UnitConnection
 from app.models.family import Family, FamilyMember
 from app.models.member_link import LinkStatus, MemberLink
 from app.models.relationship import MemberRelationship
+from app.realtime import publish_change
 from app.services.tree import DEFAULT_MAX_DEGREE, classify_relations, compute_tree
 
 DEFAULT_MAX_UNITS = 50
@@ -84,6 +86,35 @@ class AssembledTree:
     truncated: bool = False  # a reachable household was not loaded (max_units spent)
     # Every stored edge on logical ids, not deduped, with its half/biological flags.
     relationships: list[RelEdge] = field(default_factory=list)
+    # Other households' people whose deletion is waiting. They still hold the tree together,
+    # because a deletion may keep a person's place in it, but they are never SHOWN.
+    leaving: set[uuid.UUID] = field(default_factory=set)
+
+
+async def connected_families(session: AsyncSession, family_id: uuid.UUID) -> set[uuid.UUID]:
+    conns = await session.scalars(
+        select(UnitConnection).where(
+            UnitConnection.status == ConnectionStatus.accepted,
+            or_(
+                UnitConnection.requester_family_id == family_id,
+                UnitConnection.addressee_family_id == family_id,
+            ),
+        )
+    )
+    return {c.other_family(family_id) for c in conns}
+
+
+async def publish_connected_trees(
+    redis, session: AsyncSession, family_ids: Iterable[uuid.UUID]
+) -> None:
+    """Refresh the open trees of the families connected to these ones: they no longer show a
+    person, or a whole family, that is being deleted. Call it after the commit and before the
+    deletion can run, because deleting a family deletes its connections."""
+    others: set[uuid.UUID] = set()
+    for family_id in family_ids:
+        others |= await connected_families(session, family_id)
+    for other in others:
+        await publish_change(redis, other, "tree")
 
 
 async def own_person(
@@ -112,21 +143,8 @@ async def assemble_connected_tree(
 ) -> AssembledTree:
     """``load_first`` is the household the budget may never cut when it is reachable at the
     level being read; ``without_connection`` walks as if that connection were already gone.
-
-    Another household's people whose deletion is waiting are left out with their relationships
-    and links, as if they were gone already; so is a household being deleted."""
-    kept_person = or_(
-        FamilyMember.family_id == root_family_id, FamilyMember.erasure_requested_at.is_(None)
-    )
-    leaving_person = (
-        select(FamilyMember.id)
-        .where(
-            FamilyMember.id.in_((MemberLink.a_member_id, MemberLink.b_member_id)),
-            ~kept_person,
-        )
-        .exists()
-    )
-    leaving_family = (
+    Another household that is being deleted is never entered."""
+    family_leaving = (
         select(Family.id)
         .where(
             Family.id.in_((MemberLink.a_family_id, MemberLink.b_family_id)),
@@ -152,9 +170,7 @@ async def assemble_connected_tree(
             if family is not None:
                 units[fam] = family.name
             for m in (
-                await session.execute(
-                    select(FamilyMember).where(FamilyMember.family_id == fam, kept_person)
-                )
+                await session.execute(select(FamilyMember).where(FamilyMember.family_id == fam))
             ).scalars():
                 members[m.id] = m
             for r in (
@@ -171,8 +187,7 @@ async def assemble_connected_tree(
                         select(MemberLink).where(
                             MemberLink.status == LinkStatus.confirmed,
                             or_(MemberLink.a_family_id == fam, MemberLink.b_family_id == fam),
-                            ~leaving_person,
-                            ~leaving_family,
+                            ~family_leaving,
                         )
                     )
                 ).scalars()
@@ -256,14 +271,20 @@ async def assemble_connected_tree(
         direct_units=direct_units,
         truncated=truncated,
         relationships=logical_edges,
+        leaving={
+            m.id
+            for m in members.values()
+            if m.family_id != root_family_id and m.erasure_requested_at is not None
+        },
     )
 
 
 def group_representations(tree: AssembledTree) -> dict[uuid.UUID, list[FamilyMember]]:
-    """logical id -> all the per-unit member rows that are that one person."""
+    """logical id -> all the per-unit member rows that are that one person and may be shown."""
     groups: dict[uuid.UUID, list[FamilyMember]] = defaultdict(list)
     for member_id, logical_id in tree.logical_of.items():
-        groups[logical_id].append(tree.members[member_id])
+        if member_id not in tree.leaving:
+            groups[logical_id].append(tree.members[member_id])
     return groups
 
 
@@ -278,9 +299,11 @@ def visible_logical_ids(tree: AssembledTree) -> set[uuid.UUID]:
     (``compute_tree`` walks a half-sibling move only through the shared parent).
 
     The blood-relative ceiling is ``DEFAULT_MAX_DEGREE`` whatever ``max_degree`` the
-    request asked for, so a client can't widen this boundary."""
+    request asked for, so a client can't widen this boundary.
+
+    Someone recorded only by other households that are deleting them is not shown."""
     shown = {lid for lid, d in tree.degrees.items() if d <= DEFAULT_MAX_DEGREE}
     shown.update(
         tree.logical_of[mid] for mid, m in tree.members.items() if m.family_id in tree.direct_units
     )
-    return shown
+    return shown & group_representations(tree).keys()

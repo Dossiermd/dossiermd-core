@@ -57,6 +57,7 @@ from app.services.erasure.cut import (
 from app.services.erasure.guard import pending_login_erasure
 from app.services.erasure.preparation import prepare_erasure
 from app.services.family_erase import locked_login_memberships
+from app.services.family_tree import publish_connected_trees
 from app.services.inbound_mail.retention import lock_user_inbound_families
 from app.services.moveout import (
     MoveOutError,
@@ -395,6 +396,7 @@ async def leave_family(
             await auth_links.invalidate_changed_auth_links(redis, current.user, link_epoch)
             if prepared is not None:
                 await dispatch_move_out_scans(session, prepared, dispatcher)
+            await publish_connected_trees(redis, session, [family_id])
             await wake_erasure_safely(dispatcher)
             for resource in ("members", "tree", "notifications"):
                 await publish_change(redis, family_id, resource)

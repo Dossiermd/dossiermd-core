@@ -489,7 +489,9 @@ async def _preserve_other_unit_members(
             (
                 m
                 for mid, m in tree.members.items()
-                if tree.logical_of[mid] == logical and m.family_id == other_family
+                if tree.logical_of[mid] == logical
+                and m.family_id == other_family
+                and m.erasure_requested_at is None  # they asked for this person to be deleted
             ),
             None,
         )

@@ -136,6 +136,7 @@ from app.services.email import (
 from app.services.email_verification import email_status, trusted_email
 from app.services.erasure.cut import MembershipChangedError, cut_family, cut_person
 from app.services.erasure.preparation import prepare_erasure
+from app.services.family_tree import publish_connected_trees
 from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.inbound_mail.retention import lock_user_inbound_families
 from app.services.integration_authority import family_actor_allowed
@@ -1495,6 +1496,7 @@ async def move_out(
             await session.commit()
             await auth_links.invalidate_changed_auth_links(redis, current.user, link_epoch)
             await dispatch_move_out_scans(session, prepared, dispatcher)
+            await publish_connected_trees(redis, session, [family_id])
             await wake_erasure_safely(dispatcher)
             for fid in (family_id, outcome.new_family_id):
                 for resource in ("members", "tree", "connections", "links", "notifications"):
@@ -2101,6 +2103,7 @@ async def finish_family_claim(
         raise HTTPException(409, "Your family access changed. Please try again.") from None
     await session.commit()
     await auth_links.invalidate_changed_auth_links(redis, current.user, link_epoch)
+    await publish_connected_trees(redis, session, [req.replace_family_id])
     await wake_erasure_safely(dispatcher)
     await publish_change(redis, req.family_id, "memberships")
     await publish_user_change(redis, current.user.id, "profile")

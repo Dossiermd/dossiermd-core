@@ -91,6 +91,7 @@ from app.services.family_tree import (
     assemble_connected_tree,
     group_representations,
     own_person,
+    publish_connected_trees,
     visible_logical_ids,
 )
 from app.services.file_safety import SIGNATURE_BYTES, classify_file
@@ -658,6 +659,7 @@ async def delete_member(
     )
     await session.commit()
     await auth_links.invalidate_changed_auth_links(redis, current.user, link_epoch)
+    await publish_connected_trees(redis, session, [family_id])
     await wake_erasure_safely(dispatcher)
     await publish_change(redis, family_id, "members")
     await publish_change(redis, family_id, "tree")

@@ -25,6 +25,7 @@ from app.models.connection import ConnectionStatus, UnitConnection
 from app.models.family import Family, FamilyMember
 from app.models.member_link import LinkStatus, MemberLink
 from app.models.user import User
+from app.services import family_tree
 from app.services.family_tree import assemble_connected_tree
 from tests.account_acceptance import valid_acceptance
 
@@ -404,16 +405,43 @@ async def test_another_household_does_not_see_a_person_being_deleted(client):
     _assert_edges_closed(tree)
 
 
-async def test_a_linked_person_being_deleted_takes_the_link_with_them(client):
-    """Ann's own record of her father stays; Bob's row, and whoever only it led to, goes."""
+async def test_a_linked_person_being_deleted_keeps_their_place(client):
+    """Bob may stay as a placeholder, so his household still shows around Ann's own record of
+    him, but his own row and what it records do not."""
     s = await _three_households(client, "leaving-link")
+    before = (await _tree(client, s.a_token, s.a_unit)).json()
     await _ask_to_delete(FamilyMember, s.bob)
 
-    answer = await _tree(client, s.a_token, s.a_unit)
-    assert s.bob not in answer.text and s.b_unit not in answer.text
-    assert _names(answer.json()) == {s.ann_name, "AnnDad", "AnnsPartner"}
-    dad = _node_with(answer.json(), s.a_unit, s.dad)
+    tree = (await _tree(client, s.a_token, s.a_unit)).json()
+    assert _names(tree) == _names(before)
+    assert _node_with(tree, s.b_unit, s.bob) is None
+    dad = _node_with(tree, s.a_unit, s.dad)
     assert [r["family_id"] for r in dad["representations"]] == [s.a_unit]
+
+
+async def test_disconnect_keeps_the_household_of_a_linked_person_being_deleted(client):
+    s = await _three_households(client, "leaving-keep")
+    await _ask_to_delete(FamilyMember, s.bob)
+    names = await _keep(client, s, s.ab)
+    assert names.count("BobBrother") == names.count("BobStepmum") == 1
+
+
+async def test_deleting_a_person_refreshes_the_connected_familys_tree(client, monkeypatch):
+    s = await _three_households(client, "leaving-live")
+    told = []
+
+    async def publish(_redis, family_id, resource):
+        told.append((str(family_id), resource))
+
+    monkeypatch.setattr(family_tree, "publish_change", publish)
+    answer = await client.request(
+        "DELETE",
+        f"/families/{s.b_unit}/members/{s.stepmum}",
+        json={"password": "correct horse battery staple"},
+        headers=_auth(s.b_token),
+    )
+    assert answer.status_code == 202, answer.text
+    assert (s.a_unit, "tree") in told and (s.c_unit, "tree") in told
 
 
 async def test_a_household_being_deleted_is_not_shown(client):
