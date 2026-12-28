@@ -13,7 +13,10 @@ final class PendingRefreshTests: XCTestCase {
         if self.crash { throw CredentialStorageError() }
     }, requestIdFactory: { NativeRefreshFixtures.RID }, apiBase: { NativeRefreshFixtures.BASE })
     private func restarted() -> TokenStore { TokenStore(apiBase: { NativeRefreshFixtures.BASE }) }
-    override func setUp() { tokens.clear() }
+    override func setUp() {
+        executionTimeAllowance = 600 // several waits of up to `pinWait`
+        tokens.clear()
+    }
     override func tearDown() { tokens.clear() }
 
     // TWIN: Android PendingRefreshTest.durableSuccessorHandsOffAccessOnce.
@@ -180,11 +183,11 @@ final class PendingRefreshTests: XCTestCase {
             let release = DispatchSemaphore(value: 0)
             let handover = Task.detached { [self] in
                 entered.signal()
-                guard release.wait(timeout: .now() + 10) == .success else { throw CredentialStorageError() }
+                guard release.wait(timeout: .now() + pinWait) == .success else { throw CredentialStorageError() }
                 // No unlockCredentials snapshot has run when the new lock lands.
                 try await tokens.unlockCredentials(plaintext, proof: proof, pin: biometric ? nil : "246813", biometricKey: biometric ? key : nil)
             }
-            let started = await Task.detached { entered.wait(timeout: .now() + 10) }.value
+            let started = await Task.detached { entered.wait(timeout: .now() + pinWait) }.value
             XCTAssertEqual(started, .success)
             tokens.clearMemory()
             release.signal()
@@ -453,7 +456,7 @@ final class PendingRefreshTests: XCTestCase {
             let release = DispatchSemaphore(value: 0)
             let store = TokenStore(apiBase: { NativeRefreshFixtures.BASE }, pinResealer: { pin, current, plaintext in
                 entered.signal()
-                guard release.wait(timeout: .now() + 10) == .success else { throw CredentialStorageError() }
+                guard release.wait(timeout: .now() + pinWait) == .success else { throw CredentialStorageError() }
                 guard PinLock.open(pin, current) != nil else { return nil }
                 return PinLock.seal(pin, Data(plaintext.utf8))
             })
@@ -464,7 +467,7 @@ final class PendingRefreshTests: XCTestCase {
             let before = store.pinSealedRefresh()
             let owner = try XCTUnwrap(store.refreshOwner())
             let publication = Task { try await store.saveRefreshed(owner, NativeRefreshFixtures.pair(generation: 8)) }
-            let started = await Task.detached { entered.wait(timeout: .now() + 10) }.value
+            let started = await Task.detached { entered.wait(timeout: .now() + pinWait) }.value
             XCTAssertEqual(started, .success)
             if action == "reload" { XCTAssertEqual(store.loadCredentials(), .locked("pin")) }
             else if action == "unavailable" {
@@ -603,7 +606,7 @@ final class PendingRefreshTests: XCTestCase {
             let decoded = try CredentialRecord.decode(plaintext, apiBase: NativeRefreshFixtures.BASE)
             if decoded.refresh_generation == 8 {
                 entered.signal()
-                guard release.wait(timeout: .now() + 10) == .success else { throw CredentialStorageError() }
+                guard release.wait(timeout: .now() + pinWait) == .success else { throw CredentialStorageError() }
             }
             guard PinLock.open(pin, current) != nil else { return nil }
             return PinLock.seal(pin, Data(plaintext.utf8))
@@ -617,7 +620,7 @@ final class PendingRefreshTests: XCTestCase {
         _ = try await store.prepareRefresh(owner)
         let before = store.pinSealedRefresh()
         let publication = Task { try await store.saveRefreshed(owner, NativeRefreshFixtures.pair(generation: 8)) }
-        let started = await Task.detached { entered.wait(timeout: .now() + 10) }.value
+        let started = await Task.detached { entered.wait(timeout: .now() + pinWait) }.value
         XCTAssertEqual(started, .success)
         publication.cancel()
         release.signal()

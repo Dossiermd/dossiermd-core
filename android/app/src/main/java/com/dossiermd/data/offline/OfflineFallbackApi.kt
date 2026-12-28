@@ -126,7 +126,13 @@ class OfflineFallbackApi(
             // AndroidKeyStore may process bulk GCM in slow secure-element chunks. Neither
             // disk/crypto nor JSON decoding may run on the caller's UI dispatcher.
             if (vault.activeScope() != scope) return@withContext null
-            val stored = vault.read(scope.first, familyId ?: scope.second, dataset)
+            val observation = currentCoroutineContext()[ReadObservation]
+            // The copy and its note are read as one: a sweep replaces them together (VaultSync.writeCopy).
+            val (saved, lacksPrivate) = synchronized(vault) {
+                vault.read(scope.first, familyId ?: scope.second, dataset) to
+                    (observation != null && VaultSync.copyLacksPrivate(vault, scope.first, familyId ?: scope.second, dataset))
+            }
+            val stored = saved
                 ?: if (vault.hasSnapshot(scope.first, familyId ?: scope.second, dataset)) throw SavedCopyUnreadableException()
                 else return@withContext null
             val parsed = runCatching {
@@ -134,6 +140,7 @@ class OfflineFallbackApi(
                 else gson.fromJson<T>(if (dataset == VaultDatasets.SUPPLEMENT_INTAKES) intakeRowsJson(stored.first) else stored.first, type.type) ?: throw SavedCopyUnreadableException()
             }.getOrElse { throw SavedCopyUnreadableException() } ?: return@withContext null
             if (vault.activeScope() != scope) return@withContext null
+            if (lacksPrivate) observation?.recordPrivateLeftOut()
             Triple(filter(parsed), stored.second, stored.first)
         }
     }
@@ -443,8 +450,10 @@ class OfflineFallbackApi(
         val queue = owner?.let { vault.queue(it.first) }
         val epoch = publication()
         return fallback(familyId, VaultDatasets.hubList(memberId), object : TypeToken<List<HubSummaryOut>>() {}) {
+            val answers = com.dossiermd.ui.PrivateOmitted.answers("hubs")
             delegate.memberHubs(familyId, memberId).also {
-                if (owner != null && queue != null) rememberSnapshot(owner, queue, epoch, VaultDatasets.hubList(memberId), it)
+                val omitted = com.dossiermd.ui.PrivateOmitted.answers("hubs") != answers
+                if (owner != null && queue != null) rememberSnapshot(owner, queue, epoch, VaultDatasets.hubList(memberId), it, omitted)
             }
         }
     }
@@ -454,8 +463,10 @@ class OfflineFallbackApi(
         val queue = owner?.let { vault.queue(it.first) }
         val epoch = publication()
         return fallback(familyId, VaultDatasets.hubLayout(hubId), object : TypeToken<HubOut>() {}) {
+            val answers = com.dossiermd.ui.PrivateOmitted.answers("hubs")
             delegate.hub(familyId, hubId).also {
-                if (owner != null && queue != null) rememberSnapshot(owner, queue, epoch, VaultDatasets.hubLayout(hubId), it)
+                val omitted = com.dossiermd.ui.PrivateOmitted.answers("hubs") != answers
+                if (owner != null && queue != null) rememberSnapshot(owner, queue, epoch, VaultDatasets.hubLayout(hubId), it, omitted)
             }
         }
     }
@@ -577,6 +588,7 @@ class OfflineFallbackApi(
         } }
         val publication = publication()
         var fresh = false
+        val answers = com.dossiermd.ui.PrivateOmitted.answers("hub-data/$hubId")
         try {
             val call: suspend () -> HubDataOut = {
                 delegate.hubData(familyId, memberId, body).also { fresh = true }
@@ -598,7 +610,11 @@ class OfflineFallbackApi(
                         if (fresh) {
                             val json = gson.toJson(result)
                             val stored = dataset != null && json.toByteArray(Charsets.UTF_8).size <= HUB_DATA_VAULT_MAX_CHARS &&
-                                runCatching { vault.write(owner.first, familyId, dataset, json) }.isSuccess
+                                runCatching {
+                                    VaultSync.writeCopy(vault, owner.first, familyId, dataset, json,
+                                        omitted = com.dossiermd.ui.PrivateOmitted.answers("hub-data/$hubId") != answers,
+                                        resource = "hub-data/$hubId")
+                                }.isSuccess
                             if (current != null) {
                                 // A cache failure cannot revoke this live response. Keep unsaved
                                 // windows quarantined until both writes succeed (Swift twin).
@@ -642,7 +658,7 @@ class OfflineFallbackApi(
 
     private fun rememberSnapshot(
         owner: Pair<String, String>, queue: OfflineQueue, epoch: VaultRefreshGuard?,
-        dataset: String, fresh: Any,
+        dataset: String, fresh: Any, omitted: Boolean = false,
     ) {
         val (userId, familyId) = owner
         writeScope.launch {
@@ -651,7 +667,7 @@ class OfflineFallbackApi(
                 if (json.toByteArray(Charsets.UTF_8).size > HUB_DATA_VAULT_MAX_CHARS) return@runCatching
                 val write = {
                     vault.publishForQueue(queue, userId, familyId) {
-                        vault.write(userId, familyId, dataset, json)
+                        VaultSync.writeCopy(vault, userId, familyId, dataset, json, omitted)
                     }
                     Unit
                 }

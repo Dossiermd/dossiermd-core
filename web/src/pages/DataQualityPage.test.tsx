@@ -80,6 +80,17 @@ describe("DataQualityPage over failed reads", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
+  it("says when a counted domain has no date, instead of 'never'", async () => {
+    vi.mocked(api.listMembers).mockResolvedValue([jane] as never);
+    vi.mocked(api.getDataQuality).mockResolvedValue({
+      ...quality,
+      members: [{ ...quality.members[0], domains: { labs: { count: 3, last: null } } }],
+    } as never);
+    page();
+    expect(await screen.findByText("3 · no date")).toBeTruthy();
+    expect(screen.getByText(/“—” means not tracked yet/)).toBeTruthy();
+  });
+
   it("links stored impossible dates and parent loops to the person, deceased or not", async () => {
     vi.mocked(api.listMembers).mockResolvedValue([jane] as never);
     vi.mocked(api.getDataQuality).mockResolvedValue({

@@ -12,6 +12,7 @@ import enum
 import json
 import uuid
 
+from cryptography.exceptions import InvalidTag
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,7 +20,7 @@ from app.audit.log import record_audit
 from app.models.audit import AuditAction
 from app.models.cycle import CycleLog
 from app.security.boundary import open_family_cipher
-from app.security.envelope import FamilyCipher, PrivateSlotUnavailableError
+from app.security.envelope import PRIVATE_UNREADABLE, FamilyCipher, PrivateSlotUnavailableError
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.services.day_revision import same_revision, stamp_revision
@@ -57,6 +58,11 @@ class CycleDayConflictError(Exception):
     The route answers 409 ``cycle_day_conflict`` and writes nothing."""
 
 
+class CycleDayPrivateError(PrivateSlotUnavailableError):
+    """The day holds a private entry these keys can't open, so nothing may be saved over it.
+    The routes answer 409 ``cycle_day_private``: another try can't help, unlike a 428."""
+
+
 class _Unchecked(enum.Enum):
     UNCHECKED = enum.auto()
 
@@ -91,6 +97,7 @@ async def _get_or_create_day(
     family_id: uuid.UUID,
     member_id: uuid.UUID,
     logged_on: datetime.date,
+    principal: Principal,
     expected_updated_at: Revision = UNCHECKED,
     exclude_from_processing: bool | None = None,
 ) -> CycleLog:
@@ -101,6 +108,25 @@ async def _get_or_create_day(
     from app.services.private_egress import creation_private
 
     entry = await _find_day(session, family_id, member_id, logged_on)
+    if entry is not None and entry.exclude_from_processing and entry.payload_ciphertext:
+        # Before the revision check: a device that can't open the day was never shown it, and
+        # "changed on another device" would be wrong for as long as it lacks the key.
+        locked = False
+        async with open_family_cipher(
+            session, family_id, principal, reason="record cycle"
+        ) as cipher:
+            try:
+                cipher.decrypt(
+                    entry.payload_ciphertext,
+                    context=entry.aad_context("payload_ciphertext"),
+                    expected=True,
+                )
+            except InvalidTag:
+                pass  # damaged: a whole-day save repairs it
+            except PRIVATE_UNREADABLE:
+                locked = True
+        if locked:  # raised out here, as the block turns it into a 428
+            raise CycleDayPrivateError("this private day can't be opened")
     if not isinstance(expected_updated_at, _Unchecked) and not same_revision(
         entry.updated_at if entry else None, expected_updated_at
     ):
@@ -142,7 +168,13 @@ async def log_cycle_day(
     erase a newer day."""
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     entry = await _get_or_create_day(
-        session, family_id, member_id, logged_on, expected_updated_at, exclude_from_processing
+        session,
+        family_id,
+        member_id,
+        logged_on,
+        principal,
+        expected_updated_at,
+        exclude_from_processing,
     )
     async with open_family_cipher(session, family_id, principal, reason="record cycle") as cipher:
         entry.payload_ciphertext = cipher.encrypt_str(
@@ -190,7 +222,13 @@ async def merge_cycle_day(
     ``expected_updated_at``, when given, is checked like ``log_cycle_day``'s."""
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     entry = await _get_or_create_day(
-        session, family_id, member_id, logged_on, expected_updated_at, exclude_from_processing
+        session,
+        family_id,
+        member_id,
+        logged_on,
+        principal,
+        expected_updated_at,
+        exclude_from_processing,
     )
     async with open_family_cipher(session, family_id, principal, reason=reason) as cipher:
         payload = decrypt_cycle(cipher, entry)

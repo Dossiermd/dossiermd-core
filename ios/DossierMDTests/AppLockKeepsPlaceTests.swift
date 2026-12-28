@@ -14,9 +14,10 @@ import XCTest
     private var h: SettingsShellHarness!
 
     override func setUp() async throws {
+        executionTimeAllowance = 600 // several waits of up to `pinWait`
         h = try await SettingsShellHarness.open(usageCase: "family", hidden: [])
         h.vm.enablePinLock(VMFixture.pin, duress)
-        try await waitUntil { self.h.vm.pinLockEnabled }
+        try await waitUntil(timeout: pinWait) { self.h.vm.pinLockEnabled }
         h.vm.setLockTimeout(0)
     }
 
@@ -56,7 +57,7 @@ import XCTest
 
     private func enter(_ pin: String) async throws {
         h.vm.unlockWithPin(pin)
-        try await waitUntil { !self.h.vm.locked && !self.h.vm.unlocking && !HiddenShell.hidden }
+        try await waitUntil(timeout: pinWait) { !self.h.vm.locked && !self.h.vm.unlocking && !HiddenShell.hidden }
     }
 
     /// What the app's window still held at the exact moment a cover came off it.
@@ -306,7 +307,7 @@ import XCTest
         try await openSheet(model)
         lock()
         h.vm.unlockWithPin(duress)
-        try await waitUntil { self.cover == nil }
+        try await waitUntil(timeout: pinWait) { self.cover == nil }
         XCTAssertNil(h.window.rootViewController?.presentedViewController)
         XCTAssertFalse(holds(typed, h.window))
     }
@@ -436,7 +437,7 @@ import XCTest
     func testAScreenReadThatMeetsTheLockWaitsForTheUnlock() async throws {
         try await openSearch()
         lock()
-        let read = Task { await boundedRead { [repo = self.h.fixture.repository] in try await repo.api.me().id } }
+        let read = Task { await boundedRead(pinWait) { [repo = self.h.fixture.repository] in try await repo.api.me().id } }
         try await Task.sleep(nanoseconds: 300_000_000)
         try await enter(VMFixture.pin)
         guard case .loaded(let id) = await read.value else { return XCTFail("the read came back with the lock's refusal") }

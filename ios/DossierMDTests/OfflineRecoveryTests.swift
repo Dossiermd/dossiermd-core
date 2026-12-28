@@ -26,6 +26,7 @@ final class OfflineRecoveryTests: XCTestCase {
     }
 
     override func setUp() async throws {
+        executionTimeAllowance = 600 // several waits of up to `pinWait`
         await MainActor.run {
             RecoveryURLProtocol.reset()
             OfflineState.shared.now = { Date() }
@@ -372,7 +373,7 @@ final class OfflineRecoveryTests: XCTestCase {
         vm = MainViewModel(repo: repository, startBackgroundWork: false)
         try await waitUntil { self.vm.locked }
         vm.unlockWithPin(VMFixture.pin)
-        try await waitUntil(timeout: 30) { !self.vm.unlocking }
+        try await waitUntil(timeout: pinWait) { !self.vm.unlocking }
         XCTAssertFalse(vm.locked)
         guard case .LoggedIn(let saved) = vm.auth else { return XCTFail("signed out on a portal's HTML 403") }
         XCTAssertEqual(saved.me.display_name, "Saved account")
@@ -437,10 +438,10 @@ final class OfflineRecoveryTests: XCTestCase {
         fixture.armPinLock(VMFixture.pin, refresh: VMFixture.sealedRefresh)
         OfflineState.shared.markOffline(1234)
         vm = MainViewModel(repo: repository, startBackgroundWork: false)
-        vm.deadlines.session = 30 // not about the deadline, and a busy machine can pass 4 s
+        vm.deadlines.session = pinWait // not about the deadline, and a busy machine can pass 4 s
         try await waitUntil { self.vm.locked }
         vm.unlockWithPin(VMFixture.pin)
-        try await waitUntil(timeout: 30) { !self.vm.unlocking }
+        try await waitUntil(timeout: pinWait) { !self.vm.unlocking }
         XCTAssertFalse(vm.locked)
         guard case .LoggedIn(let live) = vm.auth else { return XCTFail("unlock failed") }
         XCTAssertEqual(live.me.display_name, "Live account")
@@ -548,6 +549,10 @@ final class OfflineRecoveryTests: XCTestCase {
     XCTAssertTrue(condition(), "Did not reach the expected state within \(timeout) s (\(("\(file)" as NSString).lastPathComponent):\(line))", file: file, line: line)
 }
 
+/// The wait for anything that seals or opens with a PIN. Stretching the PIN takes 210,000 rounds,
+/// unoptimised in a test build: about a second, but over a minute on an overloaded machine.
+let pinWait: TimeInterval = 120
+
 /// A wall clock that only moves when a test moves it — for OfflineState's dwell.
 @MainActor final class FrozenClock {
     var now = Date()
@@ -575,7 +580,8 @@ struct VMFixture {
         let session = RecoveryURLProtocol.session()
         let repository = DossierMDRepository(
             api: OfflineFallbackApi(tokens: tokens, session: session, vault: vault),
-            rawApi: ApiService(tokens: tokens, session: session), tokens: tokens, vault: vault
+            // A refresh under a PIN lock stretches the PIN several times.
+            rawApi: ApiService(tokens: tokens, session: session, refreshDeadline: pinWait), tokens: tokens, vault: vault
         )
         return VMFixture(directory: directory, tokens: tokens, vault: vault, repository: repository)
     }
@@ -654,6 +660,12 @@ final class RecoveryURLProtocol: URLProtocol {
     /// neither is counted in the next test.
     static func cancelAll() async {
         for session in takeSessions() { for task in await session.allTasks { task.cancel() } }
+    }
+
+    /// The same for every test, called before each one starts (`TestBundleSetup`). A cancelled task
+    /// may still start late: its session is refused from now on, so it is never counted.
+    static func retireSessions() {
+        for session in takeSessions() { session.getAllTasks { $0.forEach { $0.cancel() } } }
     }
 
     private static func takeSessions() -> [URLSession] {

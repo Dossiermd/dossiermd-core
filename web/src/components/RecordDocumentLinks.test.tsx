@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError } from "@/lib/api";
+import { clearPrivateOmitted, notePrivateOmitted, PRIVATE_OMITTED_MESSAGE } from "@/lib/privateOmitted";
 import type { DocumentMeta } from "@/lib/types";
 import { cleanupFlagHarness, renderFlagHarness } from "@/test/featureFlagHarness";
 import { RecordDocumentLinks } from "./RecordDocumentLinks";
@@ -22,7 +23,10 @@ function stub(read: () => Promise<unknown>) {
   vi.spyOn(api, "downloadDocument");
 }
 
-afterEach(cleanupFlagHarness);
+afterEach(() => {
+  cleanupFlagHarness();
+  clearPrivateOmitted();
+});
 
 describe("RecordDocumentLinks", () => {
   it("links each document and study to its own detail page; a linked study hides its slices", async () => {
@@ -59,6 +63,18 @@ describe("RecordDocumentLinks", () => {
     fail = false;
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Retry" })));
     await waitFor(() => expect(screen.getByText("No linked documents.")).toBeTruthy());
+  });
+
+  it("says private files were left out of this record, never that nothing is linked", async () => {
+    stub(async () => ({ documents: [], collections: [] }));
+    const other = "/families/family-a/records/11111111-2222-3333-4444-555555555555/document-links";
+    const own = "/families/family-a/records/record-a/document-links";
+    notePrivateOmitted(other, true);
+    renderFlagHarness(<RecordDocumentLinks familyId="family-a" recordId="record-a" />);
+    expect(await screen.findByText("No linked documents.")).toBeTruthy();
+    act(() => notePrivateOmitted(own, true));
+    expect(screen.getByText(PRIVATE_OMITTED_MESSAGE)).toBeTruthy();
+    expect(screen.queryByText("No linked documents.")).toBeNull();
   });
 
   it("asks nothing when the documents domain is off", async () => {

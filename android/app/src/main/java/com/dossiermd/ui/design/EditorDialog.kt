@@ -188,7 +188,7 @@ private fun EditorFrame(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(
             Modifier.testTag("editor-footer").fillMaxWidth().padding(horizontal = Space.gutter, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Box(Modifier.weight(1f)) { confirmButton() }

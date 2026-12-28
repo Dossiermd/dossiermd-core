@@ -29,6 +29,7 @@ from app.models.sleep import SleepEntry
 from app.models.stand_test import StandTest
 from app.schemas import DoseLogOut, EventOut, OrthostaticSummaryOut, TriggerAnalysisOut
 from app.schemas.hubs import CarbDay, TileDetail, TileResult
+from app.security.envelope import PRIVATE_UNREADABLE
 from app.security.tno_metadata import hydrate_documents_with_cipher, index_values_with_cipher
 from app.services.condition_pack_catalog import (
     SRC_CHECKIN_SCALE,
@@ -367,7 +368,7 @@ async def documents(ctx: ResolveContext, tile: Any, win: Win) -> TileResult:
             Document.scan_status != ScanStatus.blocked,
         )
     docs = list((await ctx.session.execute(stmt)).scalars()) if doc_ids else []
-    hydrate_documents_with_cipher(ctx.cipher, docs)
+    docs = hydrate_documents_with_cipher(ctx.cipher, docs)
     links = await _links_by_document(ctx.session, [d.id for d in docs])
     if ctx.mode == "egress":
         linked_ids = {rid for values in links.values() for rid in values}
@@ -430,7 +431,10 @@ async def screening(ctx: ResolveContext, tile: Any, win: Win) -> TileResult:
     ctx.budget.charge(len(rows))
     events: list[EventOut] = []
     for e in rows:
-        data = decrypt_event(ctx.cipher, e)
+        try:
+            data = decrypt_event(ctx.cipher, e)
+        except PRIVATE_UNREADABLE:
+            continue
         if not any(matches(data.title, key) for key in tile.keys):
             continue
         item = event_out(e, data, zone=ctx.tz.key)

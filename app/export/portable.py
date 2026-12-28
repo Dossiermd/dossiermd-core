@@ -131,6 +131,7 @@ from app.security.envelope import (
     LockedPrivateEpochError,
     PrivateSlotUnavailableError,
 )
+from app.security.grant_context import is_grant_header_request
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.security.rls import grant_session_rls_family
@@ -1079,9 +1080,10 @@ async def _collect(
             hydrate_member_names_with_cipher,
         )
 
-        if export_actor.export_mode == "transport":
-            # The original may be erased once this copy lands: a private item these keys can't
-            # open stops the move, where any other archive leaves it out.
+        if export_actor.export_mode == "transport" or is_grant_header_request():
+            # The original may be erased once this copy lands, and a device's own archive must
+            # be whole: a private item these keys can't open stops both, where an archive made
+            # with an API key leaves it out.
             cipher._can_retry_private = True
 
         for m in members:
@@ -1276,6 +1278,7 @@ async def _collect(
                     "measured_at": ms.measured_at.isoformat(),
                     "source": ms.source.value,
                     "source_app": ms.source_app,
+                    "total_day": ms.total_day.isoformat() if ms.total_day else None,
                     "document_id": str(ms.document_id) if ms.document_id else None,
                     "value": value.value,
                     "value2": value.value2,
@@ -1318,6 +1321,7 @@ async def _collect(
                         "measured_at": cr.measured_at.isoformat(),
                         "source": cr.source.value,
                         "source_app": cr.source_app,
+                        "total_day": None,
                         "document_id": None,
                         "value": mv.value,
                         "value2": mv.value2,
@@ -4005,6 +4009,9 @@ async def apply_portable_import(
                 measured_at=measured_at,
                 source=_enum(ObservationSource, ms.get("source")) or ObservationSource.manual,
                 source_app=ms.get("source_app"),
+                total_day=(
+                    datetime.date.fromisoformat(ms["total_day"]) if ms.get("total_day") else None
+                ),
                 value_ciphertext=b"",
             )
             if ms.get("document_id"):

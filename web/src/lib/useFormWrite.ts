@@ -337,7 +337,9 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
           : latest.current.failureMessage?.(failure);
       const error = proofNeeded && !s.uncertain ? (failure as Error).message
         : (quota || duplicate) && !s.uncertain ? explanation ?? (failure as Error).message
-          : explanation ? `${explanation} ${guidance}` : guidance;
+          // What the form itself names as correctable needs no "please retry" after it.
+          : explanation && status === 409 && correctable ? explanation
+            : explanation ? `${explanation} ${guidance}` : guidance;
       publish({ ...data.current, phase: spent || !s.uncertain ? "failed" : "unknown", error,
         fieldErrors: status === 422 ? (failure as { detail?: unknown }).detail ?? null : null,
         failureRevision: data.current.failureRevision + 1 });

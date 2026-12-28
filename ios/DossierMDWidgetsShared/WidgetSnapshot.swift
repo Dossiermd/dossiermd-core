@@ -153,6 +153,10 @@ public struct VitalSnap: Codable, Equatable {
     }
 }
 
+/// For the widgets, where every character counts. TWIN: Android ui/PrivateOmitted.kt
+/// `PRIVATE_OMITTED_SHORT`.
+public let PRIVATE_OMITTED_SHORT = "Private entries left out."
+
 /// Everything the widgets render.
 ///
 /// Every property is optional or defaulted and decoding is lenient (see `WidgetSnapshotStore`), so
@@ -226,6 +230,12 @@ public struct WidgetSnapshot: Codable, Equatable {
     /// the midnight the figures were computed against, including the extension, which cannot read
     /// the account zone. nil in a snapshot cached before it existed; the reader's zone then stands in.
     public var zone: String?
+    /// This phone lacks the private key and the medications it read were short of the private ones
+    /// (`PrivateOmitted`): there is then no tally (`doses`, `adherencePct`), which would call a day
+    /// done that isn't. `eventsLeftOut` is the same for the events: an empty list then says so, not
+    /// that nothing is due. Optional like the stamps above. Twin: Kotlin `WidgetSnapshot.medsLeftOut`.
+    public var medsLeftOut: Bool?
+    public var eventsLeftOut: Bool?
 
     public init() {}
 

@@ -22,19 +22,22 @@ class BackgroundWriteRowsTest {
         overwrite = overwrite,
     )
 
-    @Test fun onlyACustomSeriesReplacementNeedsTheFamilysKeys() {
+    @Test fun onlyReplacingACustomSeriesOrADayTotalNeedsTheFamilysKeys() {
         assertTrue(needsVaultKeysToReplace(row("other", "sleep", overwrite = true)))
         // A custom reading that replaces nothing is filed keyless.
         assertFalse(needsVaultKeysToReplace(row("other", "sleep", overwrite = false)))
-        // A first-class metric is matched without keys, replacement or not.
+        // A day's total grows until the day is over; without keys the server keeps the first figure.
+        assertTrue(needsVaultKeysToReplace(row("steps", overwrite = true)))
+        assertTrue(needsVaultKeysToReplace(row("screen_time", overwrite = true)))
+        assertFalse(needsVaultKeysToReplace(row("steps", overwrite = false)))
+        // Any other first-class reading is final once taken.
         assertFalse(needsVaultKeysToReplace(row("heart_rate", overwrite = true)))
         assertFalse(needsVaultKeysToReplace(row("blood_glucose", overwrite = true)))
-        assertFalse(needsVaultKeysToReplace(row("screen_time", overwrite = true)))
     }
 
-    /** Screen time replaces a day on every sync and runs headless, so its rows must stay ones the
-     *  server replaces without keys: the first-class `screen_time` metric, never a custom series. */
-    @Test fun screenTimeRowsAreFirstClassReplacementsThatNeedNoKeys() {
+    /** Screen time also goes up without keys (finished days), which the server refuses for a custom
+     *  series: its rows must stay the first-class `screen_time` metric. */
+    @Test fun screenTimeRowsAreFirstClassReplacements() {
         val zone = ZoneId.of("Europe/Berlin")
         val drafts = screenTimeDrafts(
             listOf(LocalDate.of(2026, 11, 29) to 185, LocalDate.of(2026, 11, 30) to 0),
@@ -43,7 +46,6 @@ class BackgroundWriteRowsTest {
         )
         assertEquals(listOf("screen_time", "screen_time"), drafts.map { it.metric_type })
         assertTrue(drafts.all { it.custom_metric == null && it.overwrite && it.source == "device" && it.unit == "min" })
-        assertTrue("a screen-time row would be refused keyless", drafts.none(::needsVaultKeysToReplace))
         assertEquals(listOf(185.0, 0.0), drafts.map { it.value })
         // The day at LOCAL midnight, so a re-sync replaces the same reading.
         assertEquals(listOf("2026-11-28T23:00:00Z", "2026-11-29T23:00:00Z"), drafts.map { it.measured_at })

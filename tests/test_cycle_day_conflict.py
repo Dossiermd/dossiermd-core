@@ -190,10 +190,11 @@ def test_the_conflict_copy_is_the_same_on_every_client():
     """The server's message and the three clients' CYCLE_DAY_CONFLICT are one sentence."""
     from pathlib import Path
 
-    from app.api.cycle import _conflict
+    from app.api.cycle import _conflict, _private
 
     message = _conflict().detail["message"]
     deleting = _conflict("deleting").detail["message"]
+    private = _private().detail["message"]
     root = Path(__file__).resolve().parents[1]
     for twin in (
         "web/src/lib/cycle.ts",
@@ -203,3 +204,4 @@ def test_the_conflict_copy_is_the_same_on_every_client():
         source = (root / twin).read_text()
         assert f'CYCLE_DAY_CONFLICT = "{message}"' in source, twin
         assert f'CYCLE_DAY_DELETE_CONFLICT = "{deleting}"' in source, twin
+        assert f'CYCLE_DAY_PRIVATE = "{private}"' in source, twin

@@ -36,7 +36,7 @@ class ConfirmHierarchyParityTest {
         compose.renderScreen(widthDp=412,heightDp=892,theme=theme,fontScale=if(large) 2f else 1f) {
             VoiceAssistant(repo,testSession(),{dismissed=true},initialMemberId="mem-2")
         }
-        compose.awaitText("Recording for Robert")
+        compose.awaitText("New entry for Robert")
         compose.onNodeWithText("Type instead").performClick()
         compose.onNodeWithText("Type what to log").performScrollTo().performTextInput(intent.transcript)
         compose.onNodeWithText("Parse").performClick()
@@ -139,7 +139,7 @@ class ConfirmHierarchyParityTest {
         compose.onNodeWithText("Edit fields").assertIsNotEnabled()
         compose.onNodeWithText("Type").assertExists()
         compose.onNodeWithText("Start over").performClick()
-        compose.awaitText("Recording for Robert")
+        compose.awaitText("New entry for Robert")
         assertTrue(api.requestBodies.none { it.second.endsWith("/apply-batch") })
     }
     private fun save(kind:String, candidate:String?=null):VoiceApplyRequest {

@@ -259,7 +259,7 @@ struct AssessmentsScreen: View {
                 )
             }
             MutedText(
-                "Standardized screening questionnaires — depression, anxiety, prostate symptoms, " +
+                "Standardised screening questionnaires — depression, anxiety, prostate symptoms, " +
                     "cognition, daily function, and fall risk. Screening aids, not diagnoses."
             )
             Spacer().frame(height: 8)
@@ -304,7 +304,7 @@ struct AssessmentsScreen: View {
                     if assessments.isEmpty {
                         BlurredPreview(
                             title: "No assessments yet",
-                            description: "Take a standardized questionnaire — your scores and trends appear like the preview behind this.",
+                            description: "Take a standardised questionnaire — your scores and trends appear like the preview behind this.",
                             sample: .LIST
                         )
                     } else {

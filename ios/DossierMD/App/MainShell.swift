@@ -298,6 +298,8 @@ struct MainShell: View {
                 FamilyKeyBanners(repo: vm.repo, session: session, onSecurity: visibleRoute == Dest.Security.route) {
                     navigate(Dest.Security.route)
                 }
+                PagePrivateOmittedLine(route: visibleRoute, activeId: activePerson.memberId, selfId: selfId)
+                    .background(Color.brandBackground)
                 // Entries that cannot be opened or read: say so, never "nothing waiting". Not behind
                 // "Update required": the update may be what reads them.
                 if !clientUpgrade.viewingOffline, let queue = vm.repo.offlineQueue() {
@@ -312,6 +314,7 @@ struct MainShell: View {
                     .id("\(session.me.id)|\(session.activeFamilyId)")
             }
         }
+        .task(id: "\(session.me.id)|\(session.activeFamilyId)") { await vm.repo.showPrivateOmitted(session) }
         .observeCaptures(vm.repo, shellCaptures, "\(session.me.id)|\(session.activeFamilyId)")
         // "Saved offline — will sync" confirmation from the repository's quick-log path
         // (the Android application-context Toast equivalent).

@@ -21,6 +21,7 @@ import {
 } from "@/lib/allergies";
 import { api } from "@/lib/api";
 import { useMemberRoute } from "@/lib/memberRoute";
+import { usePrivateOmitted } from "@/lib/privateOmitted";
 import { readState, sectionReadError } from "@/lib/readState";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { recordDateRangeLabel } from "@/lib/records";
@@ -62,6 +63,8 @@ export function AllergiesPage() {
   // The person comes from the global header switcher — no per-page selector.
   const selfId = members.data?.find((m) => m.is_self)?.id ?? members.data?.[0]?.id ?? "";
   const { activeMember: memberId } = useMemberRoute({ basePath: "/allergies", selfId });
+
+  const privateLeftOut = usePrivateOmitted(["records"], null, activeUnit?.id);
 
   if (!activeUnit) return <LoadingScreen />;
 
@@ -160,8 +163,10 @@ export function AllergiesPage() {
                this is the quiet EmptyState, never a blurred fake-data upsell. */
             <EmptyState
               icon={<ShieldCheck />}
-              title="No known allergies or intolerances recorded"
-              description="That's worth knowing in itself — clinicians ask for it at every visit. If one is ever diagnosed, add it here so it's on hand."
+              title={privateLeftOut ? "No allergies or intolerances shown" : "No known allergies or intolerances recorded"}
+              description={privateLeftOut
+                ? "Private entries are left out, so there may be one that isn't on this page."
+                : "That's worth knowing in itself — clinicians ask for it at every visit. If one is ever diagnosed, add it here so it's on hand."}
               action={
                 person ? (
                   <WriteGate>

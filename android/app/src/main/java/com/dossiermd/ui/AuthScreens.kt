@@ -17,9 +17,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -144,6 +146,7 @@ internal fun BiometricLockScreen(vm: MainViewModel) {
             Button(
                 onClick = { activity?.let { vm.unlock(it) } },
                 enabled = activity != null && !vm.unlocking,
+                shape = RoundedCornerShape(12.dp),
             ) { Text("Unlock") }
             TextButton(onClick = { confirmPassword = true }) { Text("Use password instead") }
         }
@@ -337,7 +340,7 @@ internal fun PinLockScreen(vm: MainViewModel) {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
             UnlockProgress(vm.unlocking)
-            Button(onClick = submit, enabled = canSubmit) { Text("Unlock") }
+            Button(onClick = submit, enabled = canSubmit, shape = RoundedCornerShape(12.dp)) { Text("Unlock") }
             TextButton(onClick = { confirmPassword = true }) { Text("Use password instead") }
         }
     }
@@ -736,7 +739,9 @@ internal fun PinSetupDialog(onDismiss: () -> Unit, onConfirm: (String, String?) 
                 error?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
+                Spacer(Modifier.height(4.dp))
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             if (largeText) {
                 Column(
                     Modifier.fillMaxWidth(),

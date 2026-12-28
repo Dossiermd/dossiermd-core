@@ -32,6 +32,13 @@ class CycleDayConflictTest {
         assertFalse(isCycleDayConflict(IllegalStateException("offline")))
     }
 
+    @Test fun a_day_with_an_unreadable_private_entry_is_not_a_change_elsewhere() {
+        val locked = http(409, """{"detail":{"code":"cycle_day_private","message":"x"}}""")
+        assertTrue(isCycleDayPrivate(locked))
+        assertFalse(isCycleDayConflict(locked))
+        assertFalse(isCycleDayPrivate(http(409, conflict)))
+    }
+
     @Test fun the_copy_is_byte_identical() {
         assertEquals("This day changed on another device. Review it before saving.", CYCLE_DAY_CONFLICT)
         assertEquals("This day changed on another device. Review it before deleting.", CYCLE_DAY_DELETE_CONFLICT)
