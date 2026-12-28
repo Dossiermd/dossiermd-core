@@ -88,6 +88,19 @@ final class UnlockTests: XCTestCase {
     @MainActor func testLateRestoreCannotDismissSupersededRecovery() async throws { try await lateSupersededRestore(notify: true) }
     @MainActor func testLateRestoreChecksPersistedSupersededWithoutNotification() async throws { try await lateSupersededRestore(notify: false) }
 
+    @MainActor func testScratchLateRestoreUnderLoad() async throws {
+        // Fill the shared thread pool with short work, so background writes start late.
+        let load = (0..<12).map { _ in Task.detached { while !Task.isCancelled { let end = Date().addingTimeInterval(0.03); while Date() < end {}; await Task.yield() } } }
+        defer { load.forEach { $0.cancel() } }
+        try await lateSupersededRestore(notify: false)
+    }
+
+    @MainActor private func scratchSignedOut() async throws {
+        let end = Date().addingTimeInterval(8)
+        while Date() < end { if case .LoggedOut = vm.auth { return }; try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTFail("SCRATCH stuck: restoreError=\(vm.restoreError ?? "nil") required=\(vm.refreshSignInRequired) gen=\(fixture.tokens.displayGeneration()) state=\(fixture.tokens.credentialState()) superseded=\(fixture.tokens.requiresRefreshSignIn()) scope=\(String(describing: fixture.vault.activeScope())) held=\(fixture.vault.heldUser() ?? "nil") stamp=\(fixture.vault.scopeStamp())")
+    }
+
     @MainActor private func lateSupersededRestore(notify: Bool) async throws {
         fixture = VMFixture.make()
         fixture.seedVault()
@@ -109,7 +122,7 @@ final class UnlockTests: XCTestCase {
         if case .Loading = vm.auth {} else { XCTFail("late restore dismissed superseded recovery") }
         XCTAssertTrue(fixture.tokens.requiresRefreshSignIn())
         vm.reauthenticate()
-        try await waitUntil { if case .LoggedOut = self.vm.auth { return true }; return false }
+        try await scratchSignedOut()
         XCTAssertEqual(fixture.vault.heldUser(), "user-1")
     }
 
