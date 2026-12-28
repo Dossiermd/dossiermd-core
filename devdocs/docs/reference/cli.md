@@ -308,7 +308,7 @@ python -m app.cli import-archive --family <family id> --in <archive.zip> --recov
 | --- | --- | --- |
 | `--family` | yes | The family to import into |
 | `--in` | yes | A portable archive ZIP (not passphrase-wrapped) |
-| `--recovery-code` | yes | The recovery phrase of the family to import into. Use `-` to read it from standard input |
+| `--recovery-code` | no | The recovery phrase of the family to import into. Use `-` to read it from standard input. Every family but the public demo needs it: without it the command exits `2` before reading the archive |
 | `--actor-email` | when the archive creates people | An active login. People the archive creates count against that login's daily new-person allowance |
 
 Imports an archive into an existing family. The recovery phrase opens the family's keys for this command only. The import adds to the family: everything gets new ids and is encrypted under the family's key, and nothing existing is overwritten. Prints the created counts as JSON when the import is saved. With malware scanning on, it then scans the imported files itself and says how many it did not scan. Then it exits with `1`, but the import is saved: do not run it again. It works whether or not `DM_ARCHIVE_IMPORT_ENABLED` is set, and it does not check whether the archive was imported before.
