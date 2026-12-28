@@ -671,7 +671,7 @@ final class HealthSyncCursorTests: XCTestCase {
     func testOneHealthSyncAtATime() async throws {
         health.samples = [Self.reading]
         RepoStubURLProtocol.respond(Self.server())
-        let session = session()
+        let session = self.session()
         var second: Task<HealthSyncResult, Error>?
         health.duringRead = { [repo] in
             let refused = await ApiService.$backgroundWrite.withValue(true) {
