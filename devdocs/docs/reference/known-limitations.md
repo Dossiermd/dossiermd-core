@@ -786,10 +786,12 @@ item says what does not work or is simplified and, where there is one, the worka
   copies in every unit you can edit. It then sends again what the phone still holds and lets the app
   read, for at most the last 365 days, or about 30 days on Android without access to past data.
   Older readings, readings that a cloud connection covers, and your own corrections and notes on the
-  deleted readings do not come back, but phone readings that you had deleted do. Open the unit that
-  your phone has synced to until now, not the one with the missing readings. Do not use "Re-import"
-  if you removed this phone's source on the web's "Import data" page: nothing is deleted then, and
-  every reading it sends is stored twice.
+  deleted readings do not come back, but phone readings that you had deleted do. Wait until you can
+  edit all your units, as for a typed reading. Open the unit that your phone has synced to until
+  now, not the one with the missing readings. Do not use "Re-import" if you removed this phone's
+  source on the web's "Import data" page, or if phone readings came into that unit from an archive
+  or when you moved out with a copy: it does not delete those readings, so the ones it sends again
+  are stored twice.
 - A night or workout from a cloud connection stays deleted once you delete it, including after you
   reconnect. DossierMD keeps the night's date or the provider's workout ID, and nothing else from
   the entry, so it can skip that item. The encrypted backup carries this list; the portable archive
