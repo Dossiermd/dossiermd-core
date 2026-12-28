@@ -7,13 +7,15 @@ import datetime
 import json
 import time
 import uuid
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
 
-from app.models.schedule import CalendarEvent, EventStatus, EventType
+from app.models.schedule import CalendarEvent, EventStatus, EventType, RecurrenceUnit
 from app.models.supplement import Supplement
 from app.services import dose_schedule as ds
+from app.services.schedule import MAX_RECURRENCE_COUNT
 from app.services.supplement import compute_adherence, satisfied_supplement_days
 from tests.account_acceptance import valid_acceptance
 
@@ -2056,6 +2058,45 @@ async def test_a_dose_keeps_its_reminder_when_the_time_changes_while_reminders_a
     back = await _patch(client, unit, h, sid, {"schedule": schedule})
     assert back["reminder_times"] == after
     assert back["answered_times"] == [answered]
+
+
+@pytest.mark.asyncio
+async def test_a_moved_reminders_dose_never_answers_another_one_after_a_pause(client, monkeypatch):
+    base, sid, h, events, _ = await _dose_day(
+        client, monkeypatch, "dose-stray@example.com", [{"time": "08:00"}, {"time": "20:00"}]
+    )
+    unit = base.rsplit("/", 1)[1]
+    r = await client.patch(
+        f"{base}/events/{events['08:00']}", json={"scheduled_time": "15:00"}, headers=h
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"{base}/supplements/{sid}/log", json={"reminder_time": "15:00"}, headers=h
+    )
+    assert r.status_code == 201, r.text
+    assert (await client.get(f"{base}/supplements", headers=h)).json()[0]["answered_times"] == [
+        "15:00"
+    ]
+    await _patch(client, unit, h, sid, {"active": False})
+    back = await _patch(client, unit, h, sid, {"active": True})
+    assert back["reminder_times"] == ["08:00", "20:00"]
+    assert back["answered_times"] == []
+
+
+def test_a_reminder_far_in_the_past_is_not_walked_day_by_day():
+    from app.services.supplement import _occurrences_until
+
+    row = SimpleNamespace(
+        _mapping={
+            "scheduled_for": datetime.date(26, 1, 1),
+            "recurrence_interval": 1,
+            "recurrence_unit": RecurrenceUnit.day,
+            "recurrence_weekdays": None,
+            "recurrence_until": None,
+            "recurrence_count": None,
+        }
+    )
+    assert len(_occurrences_until(row, datetime.date(2026, 1, 1))) == MAX_RECURRENCE_COUNT
 
 
 @pytest.mark.asyncio

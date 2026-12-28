@@ -66,7 +66,6 @@ from app.services.catalogue_budget import (
 )
 from app.services.dose_schedule import (
     AVAILABILITY_HORIZON_DAYS,
-    _minutes,
     adherence_availability,
     derived_frequency,
     effective_schedule,
@@ -83,6 +82,7 @@ from app.services.dose_schedule import (
     ScheduleLabelTimeConflict as ScheduleLabelTimeConflict,
 )
 from app.services.schedule import (
+    MAX_RECURRENCE_COUNT,
     EventContent,
     create_event,
     next_occurrence_date,
@@ -1279,12 +1279,6 @@ async def set_reminders(
     # doesn't ask for them again.
     new_times = sorted({ev.scheduled_time for ev in created_events if ev.scheduled_time})
     retimed = _retimed(old_times or previous_times, new_times)
-    if new_times and not old_times:
-        # Reminders were off, and one moved in the calendar was at none of the schedule's times:
-        # it is the nearest new one.
-        for t in {clock for _, clock in answers if _is_clock_time(clock)}:
-            if t not in previous_times:
-                retimed[t] = min(new_times, key=lambda n: abs(_minutes(n) - _minutes(t)))
     moved: set[tuple[uuid.UUID, datetime.date | None]] = set()
     for intake, old_clock in answers:
         clock = old_clock if old_clock in new_times else retimed.get(old_clock)
@@ -1887,10 +1881,13 @@ async def regimen_schedules(
 
 
 def _occurrences_until(reminder: Row[Any], last: datetime.date) -> set[datetime.date]:
-    """The dates a reminder still falls on, from its current one to ``last``."""
+    """The dates a reminder still falls on, from its current one to ``last``. One further behind
+    than the bound isn't due yet either: the reminder job moves on by the same number a time."""
     at: Any = SimpleNamespace(**reminder._mapping)
     days: set[datetime.date] = set()
-    while at.scheduled_for <= last:
+    for _ in range(MAX_RECURRENCE_COUNT):
+        if at.scheduled_for > last:
+            break
         days.add(at.scheduled_for)
         following = next_occurrence_date(at)
         if following is None:
