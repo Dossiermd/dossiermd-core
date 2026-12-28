@@ -30,6 +30,7 @@ from app.models.connection import ConnectionStatus, UnitConnection
 from app.models.connection_code import ConnectionCode
 from app.models.document import Document, DocumentShareLink, DocumentType
 from app.models.family import Invitation, InvitationStatus, Membership, Role
+from app.models.family_key_change import FamilyKeyChange
 from app.models.intake import IntakeLink
 from app.models.passkey import WebauthnCredential
 from app.models.report import ProfileShareLink, ReportSchedule, ReportTemplate
@@ -948,6 +949,19 @@ async def test_securing_cancels_the_emergency_requests_the_account_made(client, 
     await end(since=old + timedelta(days=1))
     assert await status() == "pending"
 
+    # A family that is changing its keys refuses the family freeze, but never the cancel.
+    async with db.SessionLocal() as session:
+        session.add(
+            FamilyKeyChange(
+                family_id=case.other_family,
+                attempt_id=uuid4(),
+                requested_token_version=0,
+                status="running",
+                status_at=datetime.now(UTC),
+                target_epoch=2,
+            )
+        )
+        await session.commit()
     ended = await end()
     assert (ended.emergency_requests, ended.failed) == (1, False)
     assert await status() == "cancelled"

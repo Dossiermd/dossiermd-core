@@ -566,7 +566,12 @@ async def _cancel_request(
     grant_id: UUID, user_id: UUID, actor: Actor, alert_id: UUID | None, since: datetime | None
 ) -> int:
     async with db.SessionLocal() as session:
-        grant, connection = await lock_grant(session, grant_id)
+        # Only this row, not the family freeze: that is refused while any connected family changes
+        # its keys, and the request would outlive the secure. A release holds this row too.
+        grant = await session.scalar(
+            select(BreakGlassGrant).where(BreakGlassGrant.id == grant_id).with_for_update()
+        )
+        connection = await session.get(UnitConnection, grant.connection_id) if grant else None
         if grant is None or connection is None:
             return 0
         request_id = await session.scalar(
