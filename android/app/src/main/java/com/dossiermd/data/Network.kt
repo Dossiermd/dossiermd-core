@@ -363,6 +363,7 @@ private val OPAQUE_SIGNED_IN_PATHS = listOf("/auth/opaque/reauth/", "/auth/opaqu
 /** Attaches the bearer token to every call except the auth endpoints. */
 private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
+        val keysAtSend = com.dossiermd.ui.PrivateOmitted.arrivals
         val rawRequest = chain.request()
         val isBackgroundWrite = isBackgroundWrite(rawRequest)
         // Any other value is not the marker (the server reads only "1"): drop it and send the
@@ -526,12 +527,12 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
                 )
             }
         }
-        notePrivateOmitted(answer)
+        notePrivateOmitted(answer, keysAtSend)
         return keysChangedIfEpochMismatch(answer)
     }
 
     /** Whether this read left private entries out, for the line its page shows. */
-    private fun notePrivateOmitted(answer: Response) {
+    private fun notePrivateOmitted(answer: Response, keysAtSend: Int) {
         if (!answer.isSuccessful) return
         val request = answer.request
         val path = request.url.encodedPath
@@ -544,6 +545,7 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
             path + request.url.encodedQuery?.let { "?$it" }.orEmpty(),
             omitted = answer.header(com.dossiermd.ui.PRIVATE_OMITTED_HEADER) == "1",
             hubId = hubId,
+            sentAt = keysAtSend,
         )
     }
 

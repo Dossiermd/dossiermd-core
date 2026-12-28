@@ -527,7 +527,8 @@ item says what does not work or is simplified and, where there is one, the worka
 - Only the Classes view has its own feature flag. Overview, Strength, Cardio and Sport follow the
   single exercise flag.
 - Health Connect sync on Android writes a daily exercise-minutes reading beside imported workout
-  sessions, so the same activity appears in both places.
+  sessions, so the same activity appears in both places. A workout keeps the
+  values it was first stored with, also when its source app changes them or adds the distance later.
 - The Exercise hub's wearables card shows only measurements already synced. It is not a
   connection, and there is no distance tile.
 
@@ -546,8 +547,22 @@ item says what does not work or is simplified and, where there is one, the worka
   earlier can be read only in the family where it was edited. Open and save it once with a newer
   version before you move it to another family or export it for an import.
 - The written text of a journal entry by a person with their own login is encrypted by their app
-  under a key the server never holds. The mood and other fields are stored under the family's
+  under a key the server never holds, until the author shares the journal. The mood and other fields are stored under the family's
   private key, so anyone with the family recovery phrase can read them by restoring a backup.
+- The words of a shared journal are shared by the author's app,
+  on a device where the author agreed to it. A voice note, or an entry written on another device or
+  offline, reaches the family when the author next opens the journal on such a device. Until then the
+  family sees its mood and tags. The author is asked again after signing out.
+- The app shares only words that were written in that journal. Entries that came with an import or
+  from another family, or that an older version of the app saved, stay locked in a shared journal. The
+  author sees how many when they share the journal, and later only those among the days on screen. To
+  share one, open the entry, change the words and save it.
+- Update DossierMD on all your devices together. An app older than the one that saved a journal entry
+  can't open its words, and shows the entry as locked until the app is updated.
+- You can't add a voice note to such an entry. Open the entry and type there instead.
+- Making a journal private again closes it to the family at once, but the words are locked with the
+  author's own key only when their app finishes, on a device that has the key. A backup made while
+  the journal was shared keeps the words, and the family recovery phrase opens it.
 - Sharing a journal gives read access only. A co-member cannot write in it or share it on.
 - The journal and the free-text note on a sleep entry never go into reports, shares, global search
   or the assistant. Mood insights are worked out on the device.

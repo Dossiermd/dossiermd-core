@@ -66,45 +66,51 @@ describe("CrisisResources", () => {
 
 describe("AssessmentFlagCallout", () => {
   it("renders a fired flag's label and advice", () => {
-    render(<AssessmentFlagCallout flags={[SELF_HARM_FLAG]} resources={GB} />);
+    render(<AssessmentFlagCallout category="mental_health" flags={[SELF_HARM_FLAG]} resources={GB} />);
     expect(screen.getByText("You mentioned thoughts of self-harm")).toBeTruthy();
     expect(screen.getByText("Please talk to someone today.")).toBeTruthy();
   });
 
   it("attaches crisis resources when a fired flag asks for them", () => {
-    render(<AssessmentFlagCallout flags={[SELF_HARM_FLAG]} resources={GB} />);
+    render(<AssessmentFlagCallout category="mental_health" flags={[SELF_HARM_FLAG]} resources={GB} />);
     expect(screen.getByRole("region", { name: /where to get help/i })).toBeTruthy();
   });
 
   it("attaches crisis resources for a severe band even with no flag", () => {
-    render(<AssessmentFlagCallout flags={[]} bandSeverity="severe" resources={GB} />);
+    render(<AssessmentFlagCallout category="mental_health" flags={[]} bandSeverity="severe" resources={GB} />);
     expect(screen.getByRole("region", { name: /where to get help/i })).toBeTruthy();
+  });
+
+  it("shows the band's advice and no crisis lines for a severe band they don't fit", () => {
+    render(<AssessmentFlagCallout category="respiratory" flags={[]} bandSeverity="severe" advice="Talk to your doctor promptly." resources={GB} />);
+    expect(screen.getByText("Talk to your doctor promptly.")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: /where to get help/i })).toBeNull();
   });
 
   it("shows no resources for a non-crisis flag on a calm band", () => {
     const mild = { ...SELF_HARM_FLAG, crisis: false, label: "Heads up", advice: "Worth a mention." };
-    render(<AssessmentFlagCallout flags={[mild]} bandSeverity="low" resources={GB} />);
+    render(<AssessmentFlagCallout category="mental_health" flags={[mild]} bandSeverity="low" resources={GB} />);
     expect(screen.getByText("Heads up")).toBeTruthy();
     expect(screen.queryByRole("region", { name: /where to get help/i })).toBeNull();
   });
 
   it("renders nothing when nothing fired and the band is calm", () => {
     const { container } = render(
-      <AssessmentFlagCallout flags={[]} bandSeverity="none" resources={GB} />,
+      <AssessmentFlagCallout category="mental_health" flags={[]} bandSeverity="none" resources={GB} />,
     );
     expect(container.textContent).toBe("");
   });
 
   it("is readable body text, not a muted footnote", () => {
     // The advice used to render in the smallest, faintest type on the screen.
-    render(<AssessmentFlagCallout flags={[SELF_HARM_FLAG]} resources={GB} />);
+    render(<AssessmentFlagCallout category="mental_health" flags={[SELF_HARM_FLAG]} resources={GB} />);
     const advice = screen.getByText("Please talk to someone today.");
     expect(advice.className).not.toMatch(/text-\[?1[01](\.\d)?px|text-xs|text-muted-foreground/);
   });
 
   it("lists every fired flag", () => {
     const second = { ...SELF_HARM_FLAG, question_id: "q10", label: "Second thing", crisis: false };
-    render(<AssessmentFlagCallout flags={[SELF_HARM_FLAG, second]} resources={GB} />);
+    render(<AssessmentFlagCallout category="mental_health" flags={[SELF_HARM_FLAG, second]} resources={GB} />);
     const list = screen.getByRole("list", { name: /what stood out/i });
     expect(within(list).getAllByRole("listitem")).toHaveLength(2);
   });

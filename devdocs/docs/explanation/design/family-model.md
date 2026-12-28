@@ -170,7 +170,8 @@ the clients hide or disable write controls for them through one shared gate per 
 Roles control the family's shared records. A person's daily journal has its own rule: it is
 private to its author by default, and even the family's owner cannot read it through the apps
 unless the author shares it with the family. The written text of a claimed
-person's entry is encrypted by their own app under a key the server never holds
+person's entry is encrypted by their own app under a key the server never holds, until the author
+shares the journal and their app saves the words again for the family
 ([data tiers](../security/data-tiers.md)).
 :::
 

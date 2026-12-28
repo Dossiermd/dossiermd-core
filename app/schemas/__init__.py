@@ -5040,6 +5040,34 @@ class JournalVisibilityOut(BaseModel):
     journal_visibility: JournalVisibility
 
 
+class JournalWordsItem(BaseModel):
+    """One entry's words in their other form: exactly one of the two fields."""
+
+    id: uuid.UUID
+    expected_updated_at: datetime.datetime
+    # A sealed entry can hold up to 16 KiB, which the server could not see when it was saved.
+    text: ClinicalText | None = Field(default=None, min_length=1)
+    encrypted_text: str | None = Field(default=None, min_length=1, max_length=24_000)
+
+    @model_validator(mode="after")
+    def _one_form(self) -> JournalWordsItem:
+        if (self.text is None) == (self.encrypted_text is None):
+            raise ValueError("send either text or encrypted_text")
+        return self
+
+
+class JournalWordsUpdate(BaseModel):
+    """The author's device saves the words of its own entries again: plain while the journal is
+    shared with the family, sealed while it is private."""
+
+    entries: list[JournalWordsItem] = Field(min_length=1, max_length=25)
+
+
+class JournalWordsOut(BaseModel):
+    # Entries left as they were: changed since they were read, or already in that form.
+    skipped_ids: list[uuid.UUID]
+
+
 class SleepDataUnreadableOut(BaseModel):
     code: Literal["sleep_data_unreadable"]
 
@@ -5775,7 +5803,7 @@ class WorkoutRouteOut(BaseModel):
     points: list[RoutePoint] = Field(default_factory=list)
 
 
-class WorkoutSessionCreate(BaseModel):
+class WorkoutSessionUpdate(BaseModel):
     member_id: uuid.UUID
     performed_on: datetime.date
     activity_type: str = Field(default="strength_training", max_length=PROTOCOL_TEXT_MAX)
@@ -5798,6 +5826,21 @@ class WorkoutSessionCreate(BaseModel):
     # Optional GPS track (running/cycling/walking). The server computes the Tier-0 summary
     # (distance/elevation/moving-time/breaks) and stores the points Tier-1 encrypted.
     route: list[RoutePoint] | None = Field(default=None, max_length=100000)
+
+
+class WorkoutSessionCreate(WorkoutSessionUpdate):
+    # What a phone's health store says about the workout as a whole, and its ID there. Create
+    # only: an edit does not send them, and keeps what is stored.
+    distance_m: float | None = Field(default=None, ge=0, le=1_000_000)
+    calories: float | None = Field(default=None, ge=0, le=100_000)
+    external_id: str | None = Field(default=None, min_length=1, max_length=120)
+
+    @model_validator(mode="after")
+    def _health_store_only(self) -> WorkoutSessionCreate:
+        given = (self.distance_m, self.calories, self.external_id)
+        if self.source != "health_app" and any(v is not None for v in given):
+            raise ValueError("distance_m, calories and external_id need source health_app")
+        return self
 
 
 class WorkoutSessionOut(BaseModel):

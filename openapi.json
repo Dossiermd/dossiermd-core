@@ -21623,6 +21623,89 @@
         "title": "JournalVisibilityUpdate",
         "type": "object"
       },
+      "JournalWordsItem": {
+        "description": "One entry's words in their other form: exactly one of the two fields.",
+        "properties": {
+          "encrypted_text": {
+            "anyOf": [
+              {
+                "maxLength": 24000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Encrypted Text"
+          },
+          "expected_updated_at": {
+            "format": "date-time",
+            "title": "Expected Updated At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string",
+                "x-max-utf8-bytes": 16384
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "id",
+          "expected_updated_at"
+        ],
+        "title": "JournalWordsItem",
+        "type": "object"
+      },
+      "JournalWordsOut": {
+        "properties": {
+          "skipped_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Skipped Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "skipped_ids"
+        ],
+        "title": "JournalWordsOut",
+        "type": "object"
+      },
+      "JournalWordsUpdate": {
+        "description": "The author's device saves the words of its own entries again: plain while the journal is\nshared with the family, sealed while it is private.",
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/JournalWordsItem"
+            },
+            "maxItems": 25,
+            "minItems": 1,
+            "title": "Entries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "title": "JournalWordsUpdate",
+        "type": "object"
+      },
       "KeyChangeMemberCopy": {
         "properties": {
           "sealed_to": {
@@ -50816,6 +50899,19 @@
             "title": "Activity Type",
             "type": "string"
           },
+          "calories": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calories"
+          },
           "class_name": {
             "anyOf": [
               {
@@ -50827,6 +50923,19 @@
               }
             ],
             "title": "Class Name"
+          },
+          "distance_m": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance M"
           },
           "duration_min": {
             "anyOf": [
@@ -50860,6 +50969,19 @@
             "maxItems": 100,
             "title": "Exercises",
             "type": "array"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Id"
           },
           "instructor": {
             "anyOf": [
@@ -51257,6 +51379,176 @@
           "status"
         ],
         "title": "WorkoutSessionOut",
+        "type": "object"
+      },
+      "WorkoutSessionUpdate": {
+        "properties": {
+          "activity_type": {
+            "default": "strength_training",
+            "maxLength": 4096,
+            "title": "Activity Type",
+            "type": "string"
+          },
+          "class_name": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Class Name"
+          },
+          "duration_min": {
+            "anyOf": [
+              {
+                "maximum": 1440.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Min"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "exercises": {
+            "items": {
+              "$ref": "#/components/schemas/WorkoutExerciseIn"
+            },
+            "maxItems": 100,
+            "title": "Exercises",
+            "type": "array"
+          },
+          "instructor": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instructor"
+          },
+          "member_id": {
+            "format": "uuid",
+            "title": "Member Id",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "performed_on": {
+            "format": "date",
+            "title": "Performed On",
+            "type": "string"
+          },
+          "route": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RoutePoint"
+                },
+                "maxItems": 100000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route"
+          },
+          "source": {
+            "default": "manual",
+            "maxLength": 4096,
+            "title": "Source",
+            "type": "string"
+          },
+          "source_app": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source App"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "default": "completed",
+            "maxLength": 4096,
+            "title": "Status",
+            "type": "string"
+          },
+          "studio": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Studio"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "member_id",
+          "performed_on"
+        ],
+        "title": "WorkoutSessionUpdate",
         "type": "object"
       },
       "WorkoutSetIn": {
@@ -83897,6 +84189,80 @@
         ]
       }
     },
+    "/families/{family_id}/members/{member_id}/journal-words": {
+      "post": {
+        "description": "Save the words of the caller's own entries again after the journal was shared with the\nfamily, or made private again. **Author only.**\n\nThe only way plain words of a sealed journal reach the server: every ordinary save stays\nsealed. The words must fit who may read the journal now, else 409\n``journal_visibility_changed`` and nothing is stored.",
+        "operationId": "save_journal_words_families__family_id__members__member_id__journal_words_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "family_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Family Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "member_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Member Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JournalWordsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalWordsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Journal Words",
+        "tags": [
+          "journal"
+        ]
+      }
+    },
     "/families/{family_id}/members/{member_id}/move-out": {
       "post": {
         "description": "Move a grown/claimed login member out into their own new family, with their\ndata. Builds a per-person archive, stands up a fresh personal family for their\nlogin, re-imports the slice there, and detaches their login from this family\n(their person stays here \u2014 history retained, or reduced to a placeholder per\n``retention``). A login-owned person must perform their own departure.\n\nReturns the new family id + its one-time recovery phrase (shown ONCE) and \u2014 when\n``create_connection`` is set \u2014 a pending connection request. The purge is asynchronous;\n``purged_counts`` is empty and the erasure request records the completed counts.",
@@ -93983,7 +94349,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/WorkoutSessionCreate"
+                "$ref": "#/components/schemas/WorkoutSessionUpdate"
               }
             }
           },

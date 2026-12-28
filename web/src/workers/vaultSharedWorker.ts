@@ -90,6 +90,8 @@ export type VaultWorkerRequest =
       authorUserId: string;
       entryDateIso: string;
       plaintext: string;
+      familyId: string;
+      memberId: string;
     }
   | {
       id: number;
@@ -240,6 +242,8 @@ export async function handleRequest(msg: VaultWorkerRequest): Promise<unknown> {
         text: msg.plaintext,
         authorUserId: msg.authorUserId,
         entryDateIso: msg.entryDateIso,
+        familyId: msg.familyId,
+        memberId: msg.memberId,
       });
     }
     case "OPEN_JOURNAL": {
@@ -255,18 +259,6 @@ export async function handleRequest(msg: VaultWorkerRequest): Promise<unknown> {
           entryId: msg.entryId,
         });
       } catch {
-        if (msg.entryId) {
-          try {
-            return await decryptJournalProse({
-              vkJournal: vk,
-              encryptedTextB64: msg.encryptedTextB64,
-              authorUserId: msg.authorUserId,
-              entryDateIso: msg.entryDateIso,
-            });
-          } catch {
-            return null;
-          }
-        }
         return null;
       }
     }

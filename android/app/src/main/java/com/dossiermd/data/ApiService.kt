@@ -380,6 +380,23 @@ interface ApiService {
         @Body body: JournalVisibilityUpdate,
     ): JournalVisibilityOut
 
+    // All of a person's entries, newest first, a page at a time: only ui/JournalShare.kt needs them.
+    @GET("families/{familyId}/journal-entries")
+    suspend fun journalPage(
+        @Path("familyId") familyId: String,
+        @Query("member_id") memberId: String,
+        @Query("end") end: String,
+        @Query("before") before: String?,
+        @Query("limit") limit: Int,
+    ): List<JournalEntryOut>
+
+    @POST("families/{familyId}/members/{memberId}/journal-words")
+    suspend fun saveJournalWords(
+        @Path("familyId") familyId: String,
+        @Path("memberId") memberId: String,
+        @Body body: JournalWordsUpdate,
+    ): JournalWordsOut
+
     // --- lifestyle: social history + weight goal (one lazily-created row per person) ---
     @GET("families/{familyId}/members/{memberId}/social-history")
     suspend fun socialHistory(

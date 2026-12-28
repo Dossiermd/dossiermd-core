@@ -84,6 +84,20 @@ class QuestionnaireAttributionTest {
         compose.onNodeWithText("mem8 question").assertExists()
     }
 
+    /** Twin: iOS QuestionnaireAttributionTests.testPerQuestionTrendEndsOnTheLastRecordedOfOneDay. */
+    @Test fun perQuestionTrendEndsOnTheLastRecordedOfOneDay() {
+        val def = definition("mem8", mem8)
+        // Newest first, as the server lists them.
+        val rows = listOf(7, 5).map { answer ->
+            AssessmentOut("a$answer", "mem-1", def.key, "2026-10-10", 0, 1, "Low risk", "none", "none",
+                emptyList(), mapOf("q1" to answer), created_at = "2026-10-10T0${answer}:00:00Z")
+        }
+        compose.renderScreen { Column { PerQuestionTrend(def, rows) } }
+        compose.onNodeWithText("Per-question trend").performClick()
+        compose.onNodeWithText("7").assertExists()
+        compose.onNodeWithText("5").assertDoesNotExist()
+    }
+
     @Test fun originalQuestionnairesAndBlankCreditsAddNoSourceLine() {
         compose.renderScreen {
             Column { QuestionnaireAttribution(null); QuestionnaireAttribution("  ") }

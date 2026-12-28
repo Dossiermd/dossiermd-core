@@ -6222,6 +6222,31 @@ export interface paths {
         patch: operations["set_journal_visibility_families__family_id__members__member_id__journal_visibility_patch"];
         trace?: never;
     };
+    "/families/{family_id}/members/{member_id}/journal-words": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save Journal Words
+         * @description Save the words of the caller's own entries again after the journal was shared with the
+         *     family, or made private again. **Author only.**
+         *
+         *     The only way plain words of a sealed journal reach the server: every ordinary save stays
+         *     sealed. The words must fit who may read the journal now, else 409
+         *     ``journal_visibility_changed`` and nothing is stored.
+         */
+        post: operations["save_journal_words_families__family_id__members__member_id__journal_words_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/families/{family_id}/members/{member_id}/move-out": {
         parameters: {
             query?: never;
@@ -17197,6 +17222,40 @@ export interface components {
         JournalVisibilityUpdate: {
             journal_visibility: components["schemas"]["JournalVisibility"];
         };
+        /**
+         * JournalWordsItem
+         * @description One entry's words in their other form: exactly one of the two fields.
+         */
+        JournalWordsItem: {
+            /** Encrypted Text */
+            encrypted_text?: string | null;
+            /**
+             * Expected Updated At
+             * Format: date-time
+             */
+            expected_updated_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Text */
+            text?: string | null;
+        };
+        /** JournalWordsOut */
+        JournalWordsOut: {
+            /** Skipped Ids */
+            skipped_ids: string[];
+        };
+        /**
+         * JournalWordsUpdate
+         * @description The author's device saves the words of its own entries again: plain while the journal is
+         *     shared with the family, sealed while it is private.
+         */
+        JournalWordsUpdate: {
+            /** Entries */
+            entries: components["schemas"]["JournalWordsItem"][];
+        };
         /** KeyChangeMemberCopy */
         KeyChangeMemberCopy: {
             /**
@@ -27732,14 +27791,20 @@ export interface components {
              * @default strength_training
              */
             activity_type: string;
+            /** Calories */
+            calories?: number | null;
             /** Class Name */
             class_name?: string | null;
+            /** Distance M */
+            distance_m?: number | null;
             /** Duration Min */
             duration_min?: number | null;
             /** Ended At */
             ended_at?: string | null;
             /** Exercises */
             exercises?: components["schemas"]["WorkoutExerciseIn"][];
+            /** External Id */
+            external_id?: string | null;
             /** Instructor */
             instructor?: string | null;
             /**
@@ -27853,6 +27918,56 @@ export interface components {
             total_distance_m?: number | null;
             /** Tz Offset Min */
             tz_offset_min?: number | null;
+        };
+        /** WorkoutSessionUpdate */
+        WorkoutSessionUpdate: {
+            /**
+             * Activity Type
+             * @default strength_training
+             */
+            activity_type: string;
+            /** Class Name */
+            class_name?: string | null;
+            /** Duration Min */
+            duration_min?: number | null;
+            /** Ended At */
+            ended_at?: string | null;
+            /** Exercises */
+            exercises?: components["schemas"]["WorkoutExerciseIn"][];
+            /** Instructor */
+            instructor?: string | null;
+            /**
+             * Member Id
+             * Format: uuid
+             */
+            member_id: string;
+            /** Notes */
+            notes?: string | null;
+            /**
+             * Performed On
+             * Format: date
+             */
+            performed_on: string;
+            /** Route */
+            route?: components["schemas"]["RoutePoint"][] | null;
+            /**
+             * Source
+             * @default manual
+             */
+            source: string;
+            /** Source App */
+            source_app?: string | null;
+            /** Started At */
+            started_at?: string | null;
+            /**
+             * Status
+             * @default completed
+             */
+            status: string;
+            /** Studio */
+            studio?: string | null;
+            /** Title */
+            title?: string | null;
         };
         /** WorkoutSetIn */
         WorkoutSetIn: {
@@ -46802,6 +46917,44 @@ export interface operations {
             };
         };
     };
+    save_journal_words_families__family_id__members__member_id__journal_words_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                family_id: string;
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JournalWordsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalWordsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     move_out_families__family_id__members__member_id__move_out_post: {
         parameters: {
             query?: never;
@@ -52183,7 +52336,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["WorkoutSessionCreate"];
+                "application/json": components["schemas"]["WorkoutSessionUpdate"];
             };
         };
         responses: {
