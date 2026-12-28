@@ -27,13 +27,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,11 +57,14 @@ import com.dossiermd.data.MemberDto
 import com.dossiermd.data.QuestionnaireCatalogOut
 import com.dossiermd.data.QuestionnaireDefOut
 import com.dossiermd.ui.design.AlertDialog
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.FormDialog
+import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.ReadFactSection
 import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.StatusTag
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.readFact
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.severityTone
@@ -304,12 +304,14 @@ private fun ScopedAssessmentsScreen(
                     if (rows.size > 1) HomeSparkline(rows.reversed().map { it.score.toDouble() }, Tone.TEAL,
                         Modifier.fillMaxWidth().height(48.dp))
                     MutedText(if (def.higher_is_worse) "Lower scores indicate fewer symptoms" else "Higher scores indicate greater ability")
+                    // The band legend — the chart's tint is never the only way to read which band
+                    // a score is in.
                     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         def.bands.forEach { band -> StatusTag("${band.min}–${band.max} ${band.label}", Tone.MUTED) }
                     }
-                    ExpandSection("Score bands & question trends") {
+                    // Both draw a change between sittings, so one sitting has nothing to open.
+                    if (rows.size > 1) ExpandSection("Score chart & question trends") {
                         InstrumentChart(def, rows)
-                        if (rows.size < 2) def.bands.forEach { MutedText("${it.min}–${it.max} · ${it.label}") }
                         PerQuestionTrend(def, rows)
                     }
                     // History is collapsible, closed by default (mirrors web AssessmentsPage).
@@ -460,7 +462,7 @@ private fun InstrumentChart(def: QuestionnaireDefOut, rows: List<AssessmentOut>)
             member_id = a.member_id,
             metric_type = "other",
             custom_metric = def.short_name,
-            unit = "score",
+            unit = null,
             measured_at = "${a.taken_on}T12:00:00",
             value = a.score.toDouble(),
             value2 = null,
@@ -484,10 +486,6 @@ private fun InstrumentChart(def: QuestionnaireDefOut, rows: List<AssessmentOut>)
         },
         discrete = true,
     )
-    // The band legend — the tint is never the only way to read which band a score is in.
-    def.bands.forEach { b ->
-        MutedText("${b.min}–${b.max} · ${b.label}")
-    }
 }
 
 /** Map a scheduled assessment event's recurrence back to its cadence label. */
@@ -757,10 +755,11 @@ private fun TrendArrow(delta: Int, higherIsWorse: Boolean) {
 private fun AssessmentRow(a: AssessmentOut, onDelete: (() -> Unit)?) {
     RowItem(
         title = "${a.score}/${a.max_score}",
-        subtitle = listOfNotNull(fmtDate(a.taken_on), a.notes).joinToString(" · ") +
-            if (onDelete != null) " · tap to delete" else "",
-        onClick = onDelete,
-        trailing = { a.severity?.let { SeverityBadge(it, a.interpretation ?: "") } },
+        subtitle = listOfNotNull(fmtDate(a.taken_on), a.notes).joinToString(" · "),
+        trailing = {
+            a.severity?.let { SeverityBadge(it, a.interpretation ?: "") }
+            onDelete?.let { RowDeleteButton("Delete assessment of ${fmtDate(a.taken_on)}", onClick = it) }
+        },
     )
 }
 

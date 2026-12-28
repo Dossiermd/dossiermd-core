@@ -1234,7 +1234,7 @@ struct AddRecordDialog: View {
         .task(id: "\(session.featureReadKey)|\(familyId)|\(memberId)|\(holdsConditions)") {
             guard holdsConditions, session.activeFamilyId == familyId,
                   session.permitsCurrentRead(currentSession: currentSession) else { heldConditions = []; return }
-            if let rows = try? await repo.api.records(familyId, memberId: memberId),
+            if let rows = try? await readRecordsOrSaved(repo.api, familyId, memberId: memberId).rows,
                session.permitsCurrentRead(currentSession: currentSession) {
                 heldConditions = rows.filter { $0.record_type == "condition" }
             }

@@ -45,8 +45,8 @@ import com.dossiermd.ui.theme.toneColor
  * no state worth a dot, which renders as a gap rather than as a grey dot, so the eye is not drawn to
  * people who are fine.
  *
- * [statusLabel] is the same information in words. The dot is never the only signal: it is 8dp and
- * carries no text, so a screen reader and a colour-blind reader both need the label.
+ * [statusWord] says what the dot means, on screen beside it; [statusLabel] is the full sentence a
+ * screen reader hears. The dot is never the only signal.
  */
 data class RailPerson(
     val id: String,
@@ -54,6 +54,8 @@ data class RailPerson(
     val shortName: String,
     val status: Tone? = null,
     val statusLabel: String? = null,
+    /** The dot's meaning in a word or two, shown beside it. */
+    val statusWord: String? = null,
 )
 
 /**
@@ -155,16 +157,23 @@ fun HouseholdRail(
                     overflow = TextOverflow.Ellipsis,
                 )
 
-                // The dot's row is reserved whether or not there is a dot, so names stay on one
-                // baseline across the rail instead of jumping by 8dp per person.
-                Box(Modifier.height(8.dp), contentAlignment = Alignment.Center) {
-                    if (person.status != null) {
+                if (person.status != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Box(
                             Modifier
                                 .size(8.dp)
                                 .clip(CircleShape)
                                 .background(toneColor(person.status)),
                         )
+                        person.statusWord?.let {
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }

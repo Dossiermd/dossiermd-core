@@ -125,6 +125,7 @@ export function AddLabPanelDialog({
   panel,
   seed,
   trigger,
+  primary,
   open: controlledOpen,
   onOpenChange: setControlledOpen,
   onSaved,
@@ -138,6 +139,8 @@ export function AddLabPanelDialog({
   seed?: LabPanelSeed | null;
   /** Custom trigger (defaults to the "Add results" button). Omit when using controlled `open`. */
   trigger?: ReactNode;
+  /** The page's main action: the default trigger is filled instead of outlined. */
+  primary?: boolean;
   open?: boolean;
   onOpenChange?: (o: boolean) => void;
   onSaved?: (panel: LabPanel) => void;
@@ -502,7 +505,7 @@ export function AddLabPanelDialog({
       {controlledOpen === undefined && (
         <DialogTrigger asChild>
           {trigger ?? (
-            <Button size="sm" className="h-auto flex-wrap whitespace-normal py-1" variant="outline">
+            <Button size="sm" className="h-auto flex-wrap whitespace-normal py-1" variant={primary ? "default" : "outline"}>
               <FlaskConical /> Add results
             </Button>
           )}

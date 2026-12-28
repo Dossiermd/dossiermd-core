@@ -19,6 +19,7 @@ import {
   isAllergyEmergency,
   isAllergyRecord,
 } from "@/lib/allergies";
+import { allRecordsQuery } from "@/lib/allRecords";
 import { api } from "@/lib/api";
 import { useMemberRoute } from "@/lib/memberRoute";
 import { usePrivateOmitted } from "@/lib/privateOmitted";
@@ -55,8 +56,7 @@ export function AllergiesPage() {
     enabled: !!familyId,
   });
   const records = useFeatureQuery([], {
-    queryKey: ["records", familyId],
-    queryFn: ({ signal }) => api.listRecords(familyId, undefined, signal),
+    ...allRecordsQuery(familyId),
     enabled: !!familyId,
   });
 
@@ -99,6 +99,7 @@ export function AllergiesPage() {
                 member={person}
                 defaultType="allergy"
                 allowedTypes={["allergy", "intolerance"]}
+                primary
               />
             </WriteGate>
           )

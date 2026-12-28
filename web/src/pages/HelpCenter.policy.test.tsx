@@ -46,7 +46,7 @@ describe("signed-out Help header", () => {
       render(<QueryClientProvider client={new QueryClient()}><MemoryRouter initialEntries={["/help"]}><Routes>
         <Route path="/help" element={<HelpCenter />} />
       </Routes></MemoryRouter></QueryClientProvider>);
-      expect(await screen.findByRole("link", { name: "Log in" })).toBeTruthy();
+      expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
       await waitFor(() => expect(api.accountPolicy).toHaveBeenCalled());
       await waitFor(() => expect(screen.queryByRole("link", { name: "Create account" }) !== null).toBe(offered));
     },

@@ -32,6 +32,7 @@ import { RecentReadingRow, ViewAllReadingsLink } from "@/components/RecentReadin
 import { WriteGate } from "@/components/WriteGate";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { MedicalDisclaimer } from "@/components/ui/disclaimer";
 import { Disclosure } from "@/components/ui/disclosure";
 import { BlurredPreview, LoadError, LoadingScreen } from "@/components/ui/feedback";
@@ -55,6 +56,7 @@ import { RegimenOverlayChips } from "@/components/RegimenOverlayChips";
 import { useRegimenOverlayControl } from "@/lib/useRegimenOverlay";
 import { api } from "@/lib/api";
 import { useMemberRoute } from "@/lib/memberRoute";
+import { deleteFailure } from "@/lib/deleteFailure";
 import { useFeatureFlags } from "@/lib/featureFlags";
 import { IMPORT_UNAVAILABLE, measurementImportPath } from "@/lib/measurementBackEntry";
 import { useShouldShowSetup } from "@/lib/onboarding";
@@ -216,11 +218,13 @@ export function MeasurementsPage() {
     },
     onError: () => toast.error("Could not remove measurement."),
   });
+  const [confirmNote, setConfirmNote] = useState<string | null>(null);
   const delNote = useMutation({
     mutationFn: (id: string) => api.deleteAnnotation(familyId!, id),
-    onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["measurement-annotations", familyId, activeMember] }),
-    onError: () => toast.error("Could not remove note."),
+    onSuccess: () => {
+      setConfirmNote(null);
+      return qc.invalidateQueries({ queryKey: ["measurement-annotations", familyId, activeMember] });
+    },
   });
 
   const all = useMemo(() => measurements.data?.readings ?? [], [measurements.data]);
@@ -966,7 +970,7 @@ export function MeasurementsPage() {
           <ChartNotes
             annotations={seriesAnnotations}
             familyId={familyId!} memberId={activeMember} metric={activeMetric} customMetric={activeCustom}
-            onDelete={(id) => delNote.mutate(id)}
+            onDelete={setConfirmNote}
           />
         </div>
       )}
@@ -1004,6 +1008,17 @@ export function MeasurementsPage() {
       )}
       </>
       )}
+      <ConfirmDialog
+        open={!!confirmNote}
+        onOpenChange={(o) => { if (!o) { setConfirmNote(null); delNote.reset(); } }}
+        error={deleteFailure(delNote.error, "Could not delete chart note. Try again.")}
+        destructive
+        title="Delete chart note?"
+        description="This removes the note from the chart. This can't be undone."
+        confirmLabel="Delete"
+        loading={delNote.isPending}
+        onConfirm={() => { if (confirmNote) delNote.mutate(confirmNote); }}
+      />
       {editing && (
         <EditMeasurementDialog
           familyId={familyId!}

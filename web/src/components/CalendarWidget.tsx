@@ -176,10 +176,8 @@ function CalendarWidgetContent({
             variant={showReminders ? "secondary" : "ghost"}
             size="sm"
             onClick={() => setShowReminders((v) => !v)}
-            aria-pressed={showReminders}
-            title={showReminders ? "Hide reminders" : "Show reminders"}
           >
-            <AlarmClock /> Reminders
+            <AlarmClock /> {showReminders ? "Hide reminders" : "Show reminders"}
           </Button>
         }
         renderDay={(_d, { dIso }) => {

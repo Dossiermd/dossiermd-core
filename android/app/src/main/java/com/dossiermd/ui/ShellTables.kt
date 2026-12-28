@@ -74,11 +74,11 @@ internal fun shellPersonMenuActions(
 
 /** More, in the order it draws its groups. Household leads: People left the bar. */
 internal val moreGroups: List<NavGroup> = listOf(
-    NavGroup("Household", listOf(Dest.People, Dest.FamilyTree, Dest.Caregiver)),
+    NavGroup("Household", listOf(Dest.Me, Dest.People, Dest.FamilyTree, Dest.Caregiver)),
     NavGroup("Schedule", navGroups.first { it.title == "Schedule" }.dests),
     NavGroup("Sharing", navGroups.first { it.title == "Sharing" }.dests),
     NavGroup("Data", navGroups.first { it.title == "Data" }.dests),
-    NavGroup("System", navGroups.first { it.title == "System" }.dests + Dest.Me + Dest.Assistant + Dest.Search),
+    NavGroup("System", navGroups.first { it.title == "System" }.dests + Dest.Assistant + Dest.Search),
 )
 
 /** More's solo Household row: an action, not a route, so [tabOwning] never sees it. */

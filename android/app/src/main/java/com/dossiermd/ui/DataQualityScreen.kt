@@ -14,7 +14,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.material3.TextButton
 import com.dossiermd.ui.design.RecordListBody
 import com.dossiermd.ui.design.RecordSection
 import com.dossiermd.ui.design.RecordRow
@@ -28,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.MemberDataQuality
 import com.dossiermd.data.Session
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.Tone
 
 /** The 8 tracked domains, in display order. TWIN: web `DataQualityPage` DOMAIN_LABEL. */

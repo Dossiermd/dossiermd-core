@@ -1025,6 +1025,20 @@ describe("MeasurementsPage prototype-name custom series", () => {
   });
 });
 
+it("asks before it deletes a chart note", async () => {
+  const rows = Array.from({ length: 6 }, (_, i) => reading(i, i + 1));
+  serve(rows);
+  const note = { id: "note-1", member_id: "mem_self", metric_type: "other", custom_metric: "mood",
+    label: "New job", noted_at: rows[0].measured_at } as unknown as MeasurementAnnotation;
+  const remove = vi.spyOn(api, "deleteAnnotation").mockResolvedValue(undefined as never);
+  renderSeries(rows, { annotations: [note] });
+  fireEvent.click(await screen.findByRole("button", { name: /delete.*note|remove.*note/i }));
+  const dialog = await screen.findByRole("dialog");
+  expect(remove).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+  await waitFor(() => expect(remove).toHaveBeenCalledWith("fam_demo", "note-1"));
+});
+
 // The active metric is chosen implicitly as "the series with the newest reading" when
 // there is no ?metric. Deleting that newest reading moved the page to a DIFFERENT series, so the
 // next delete landed on the wrong one. Deleting must latch the series being edited.

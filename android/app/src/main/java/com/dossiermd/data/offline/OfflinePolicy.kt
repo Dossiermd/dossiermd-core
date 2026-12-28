@@ -171,6 +171,10 @@ object OfflinePolicy {
         return detail.get("code")?.takeIf { it.isJsonPrimitive }?.asString == "security_hold"
     }
 
+    /** DossierMD itself said the person asked for is gone (404) or not this login's to see (403).
+     *  iOS twin: same name. */
+    fun isPersonRefusal(e: Throwable?): Boolean = isApiRejection(e, setOf(403, 404)) && !isSecurityHold(e)
+
     /**
      * True when a rejection came from DossierMD ITSELF rather than from a network appliance
      * sitting in front of it.

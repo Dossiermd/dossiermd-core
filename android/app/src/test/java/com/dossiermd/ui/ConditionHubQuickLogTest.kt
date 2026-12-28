@@ -118,7 +118,7 @@ class ConditionHubQuickLogTest {
         val v = OfflineVault(temp.root) { SecretKeySpec(ByteArray(32) { 7 }, "AES") }
         v.setActiveScope("user-1", FAMILY_ID)
         v.write("user-1", FAMILY_ID, VaultDatasets.MEMBERS, gson.toJson(listOf(member)))
-        v.write("user-1", FAMILY_ID, VaultDatasets.RECORDS, gson.toJson(listOf(record)))
+        v.write("user-1", FAMILY_ID, VaultDatasets.RECORDS, """{"complete":true,"rows":${gson.toJson(listOf(record))}}""")
         v.write("user-1", FAMILY_ID, VaultDatasets.EPISODES, "[]")
         v.write("user-1", FAMILY_ID, VaultDatasets.MEASUREMENTS, "[]")
         v.write("user-1", FAMILY_ID, VaultDatasets.EVENTS, "[]")

@@ -30,18 +30,15 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.MonitorWeight
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Spa
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -74,13 +71,16 @@ import com.dossiermd.data.SupplementOut
 import com.dossiermd.data.TreatmentCycleOut
 import com.dossiermd.data.offline.mayBeIn
 import com.dossiermd.ui.design.AddTarget
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.HouseholdRail
 import com.dossiermd.ui.design.ModalBottomSheet
+import com.dossiermd.ui.design.OutlinedButton
 import com.dossiermd.ui.design.ReadFact
 import com.dossiermd.ui.design.ScreenTitleVariant
 import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.SegmentedControl
 import com.dossiermd.ui.design.SheetHeader
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.design.UndoHost
 import com.dossiermd.ui.design.ValueUnit
 import com.dossiermd.ui.design.readFact
@@ -770,7 +770,9 @@ private fun TodayScreenContent(
             // Cycle is on but this person's history read back EMPTY: offer a way in rather than
             // nothing — Trends → Life stages → Cycle was otherwise the only path (2026-10-09). A
             // failed or pending read is not "empty"; the failure line below covers that.
-            val cycleWayIn = cycleOn && selectedId != null && cycleLogs?.getOrNull()?.isEmpty() == true
+            // Nor is it offered for a man, unless Life stages is pinned.
+            val cycleWayIn = cycleOn && selectedId != null && cycleLogs?.getOrNull()?.isEmpty() == true &&
+                (selected?.sex != "male" || shown.isPinned(TodayCard.LIFE_STAGE))
             val anyStage = cycle != null || pregnancyInfo != null || newbornInfo != null || cycleWayIn
             val lifeStagesShown = shown.shows(TodayCard.LIFE_STAGE, anyStage || lifeFailed)
             if (lifeStagesShown) {

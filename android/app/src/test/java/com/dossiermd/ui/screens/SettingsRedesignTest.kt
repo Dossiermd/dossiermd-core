@@ -65,7 +65,7 @@ class SettingsRedesignTest {
         compose.renderScreen(theme = ThemeMode.DARK) { SettingsScreen(vm, (vm.auth as AuthState.LoggedIn).session) }
         compose.awaitText("Profile")
         compose.openSettingsSection("data")
-        compose.shows("No apps synced yet")
+        compose.shows("No apps in this phone's last sync")
         compose.onNodeWithContentDescription("Back to settings").performScrollTo().performClick()
         compose.capture("settings-redesign-dark")
         compose.openSettingsSection("appearance")

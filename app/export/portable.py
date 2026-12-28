@@ -1236,7 +1236,7 @@ async def _collect(
         # Decrypt first so a sealed custom name is known before building
         # measurement_row_keys (which dedups against chunk atoms).
         # The unit's own packed reading is exported instead of a copy from another unit.
-        copies = {ms.id: writer_key(ms, ms.custom_metric) for ms in measurements if ms.origin_id}
+        copies = {ms.id: writer_key(ms, ms.custom_metric) for ms in measurements if ms.copied}
         packed = (
             {
                 writer_key(cr, chunk.custom_metric)
@@ -1263,7 +1263,7 @@ async def _collect(
                 ms.measured_at,
             )
             for ms, _ in decrypted_measurements
-            if ms.origin_id is None
+            if not ms.copied
         }
 
         for ms, value in decrypted_measurements:

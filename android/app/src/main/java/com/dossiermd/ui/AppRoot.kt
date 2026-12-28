@@ -86,7 +86,6 @@ import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.VolunteerActivism
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material.icons.outlined.WaterDrop
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -94,7 +93,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.material.icons.outlined.PhoneAndroid
@@ -151,6 +149,7 @@ import com.dossiermd.notify.Reminders
 import com.dossiermd.ui.design.AddSheet
 import com.dossiermd.ui.design.AddTarget
 import com.dossiermd.ui.design.AlertDialog
+import com.dossiermd.ui.design.Button
 import com.dossiermd.ui.design.DossierShell
 import com.dossiermd.ui.design.HubSubTabs
 import com.dossiermd.ui.design.SubTab
@@ -161,6 +160,7 @@ import com.dossiermd.ui.design.NavDestination
 import com.dossiermd.ui.design.PersonMenuAction
 import com.dossiermd.ui.design.PersonSwitcherChip
 import com.dossiermd.ui.design.SwitchablePerson
+import com.dossiermd.ui.design.TextButton
 import com.dossiermd.ui.theme.Space
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -3071,6 +3071,12 @@ private fun PersonDestination(
                     },
                     onSpeakEntry = onSpeakEntry,
                     onBack = { nav.popBackStack() },
+                    onBackToPeople = {
+                        nav.navigate(Dest.People.route) {
+                            nav.currentBackStackEntry?.destination?.id?.let { popUpTo(it) { inclusive = true } }
+                            launchSingleTop = true
+                        }
+                    },
                     onOpenCollection = { nav.navigate("collection/$it") },
                     onOpenDocument = { nav.navigate("document/$it") },
                     onOpenConnections = { nav.navigate("connections") },

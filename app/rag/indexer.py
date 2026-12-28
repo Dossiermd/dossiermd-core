@@ -24,6 +24,7 @@ import datetime
 import json
 import logging
 import uuid
+from collections import deque
 from collections.abc import Sequence
 from itertools import batched
 from typing import Any, cast
@@ -62,6 +63,9 @@ WORKER_NAME = "rag-indexer"
 REFRESH_LIMIT = 64
 REFRESH_STEP = 8
 REFRESH_SECONDS = 4.0
+#: The records of a refused step are tried one by one. When this many are refused too and nothing
+#: was embedded for the question, the service counts as down.
+REFRESH_REFUSED = 4
 
 
 def _chunk(text: str, size: int = 800) -> list[str]:
@@ -217,7 +221,7 @@ async def refresh_records(session: AsyncSession, family_id: uuid.UUID) -> bool:
     Runs inside the assistant's request, which carries the family's keys, so it is bounded: a
     whole family (after an import or a key change) would outlast the request. Every content
     edit bumps ``content_version``. Commits; the caller holds no lock and has nothing pending.
-    A step the embedding service refuses is left out, as retrieval does when that service is
+    A record the embedding service refuses is left out, as retrieval does when that service is
     down, and the next question tries it again."""
     current = select(RecordChunk.id).where(
         RecordChunk.record_id == MedicalRecord.id,
@@ -234,19 +238,26 @@ async def refresh_records(session: AsyncSession, family_id: uuid.UUID) -> bool:
     )
     await session.commit()
     embed_by = asyncio.get_running_loop().time() + REFRESH_SECONDS
-    steps = [stale[:1], *batched(stale[1:REFRESH_LIMIT], REFRESH_STEP)] if stale else []
-    for step in steps:
+    steps = deque([stale[:1], *batched(stale[1:REFRESH_LIMIT], REFRESH_STEP)] if stale else [])
+    embedded, refused = False, 0
+    while steps and (embedded or refused < REFRESH_REFUSED):
+        step = steps.popleft()
         if asyncio.get_running_loop().time() >= embed_by:
             return True
         try:
             await reindex_family(session, family_id, record_ids=step, embed_by=embed_by)
             await session.commit()
+            embedded = True
         except TimeoutError:
             await session.rollback()
             return True
         except EmbeddingUnavailable:
             logger.warning("records not refreshed for a question: embedding failed")
             await session.rollback()
+            if len(step) == 1:
+                refused += 1
+            else:  # perhaps one text only: each record on its own, after the other steps
+                steps.extend([record_id] for record_id in step)
     return len(stale) > REFRESH_LIMIT
 
 

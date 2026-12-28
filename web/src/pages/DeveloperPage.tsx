@@ -585,7 +585,9 @@ function DeveloperContent({ identity }: { identity: string }) {
         </SectionCard>
 
         <SectionCard label="Your API keys">
-          <Button variant="outline" size="sm" className="mb-3" onClick={() => void refreshUsage()}>Refresh usage</Button>
+          {(active.length > 0 || revoked.length > 0 || tokens.isError) && (
+            <Button variant="outline" size="sm" className="mb-3" onClick={() => void refreshUsage()}>Refresh usage</Button>
+          )}
           {tokens.isError && <p role="alert" className="mb-3 text-sm">{tokens.data && !rejected ? "Couldn't refresh API keys. Showing the last successful list." : "Couldn't load API keys."}</p>}
           {rejected ? <p role="alert">Access to API keys was rejected.</p> : tokens.isLoading ? (
             <Spinner className="size-4" />
