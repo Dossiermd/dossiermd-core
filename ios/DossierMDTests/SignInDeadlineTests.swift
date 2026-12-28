@@ -165,7 +165,9 @@ final class SignInDeadlineTests: XCTestCase {
         RecoveryURLProtocol.route("/me", .init(delay: 120))
         vm.loginStubbed()
         try await waitUntil(timeout: 30) { RecoveryURLProtocol.count("/me") > 0 }
-        XCTAssertTrue(fixture.repository.hasSession())
+        let had = fixture.repository.hasSession()
+        let log = RecoveryURLProtocol.requests().map { "\($0.url!.path)#\(($0.value(forHTTPHeaderField: "X-Test-Session") ?? "none").prefix(6))" }
+        XCTAssertTrue(had, "state \(fixture.tokens.credentialState()) requests \(log)")
         fixture.tokens.setMemoryTokens(nil, "fixture-refresh")
         guard case .refreshOnly = fixture.tokens.credentialState() else { return XCTFail("expected refresh-only session") }
         vm.cancelSignIn()
@@ -196,7 +198,9 @@ final class SignInDeadlineTests: XCTestCase {
         RecoveryURLProtocol.route("/me", .init(delay: 120))
         vm.loginStubbed()
         try await waitUntil(timeout: 30) { RecoveryURLProtocol.count("/me") > 0 }
-        XCTAssertTrue(fixture.repository.hasSession())
+        let had = fixture.repository.hasSession()
+        let log = RecoveryURLProtocol.requests().map { "\($0.url!.path)#\(($0.value(forHTTPHeaderField: "X-Test-Session") ?? "none").prefix(6))" }
+        XCTAssertTrue(had, "state \(fixture.tokens.credentialState()) requests \(log)")
         vm.cancelSignIn()
         XCTAssertFalse(vm.loggingIn)
         try await waitUntil(timeout: 30) { !self.fixture.repository.hasSession() }
@@ -228,7 +232,9 @@ final class SignInDeadlineTests: XCTestCase {
         // Cancel during the session read. Any earlier, the round clears up off the main actor, and its
         // wipe can land after the tokens are gone and take the snapshot seeded below with it.
         try await waitUntil(timeout: 30) { RecoveryURLProtocol.count("/me") > 0 }
-        XCTAssertTrue(fixture.repository.hasSession())
+        let had = fixture.repository.hasSession()
+        let log = RecoveryURLProtocol.requests().map { "\($0.url!.path)#\(($0.value(forHTTPHeaderField: "X-Test-Session") ?? "none").prefix(6))" }
+        XCTAssertTrue(had, "state \(fixture.tokens.credentialState()) requests \(log)")
         vm.cancelSignIn()
         try await waitUntil { !self.fixture.repository.hasSession() }
         guard case .LoggedOut = vm.auth else { return XCTFail("Cancel opened the abandoned account") }
