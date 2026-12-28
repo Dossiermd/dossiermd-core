@@ -20,7 +20,9 @@ you fix it: a listed test that passes fails the lane. So does a test that never 
 queued classes after a crash or a timeout, so the lane runs those once more and names any that still
 have no result. One or two tests stopped only by the time limit also get a second run, because the
 simulator can stall; the summary names one that then passes, and a test named there twice is treated
-as a possible app hang. The UI tests are compiled, not run.
+as a possible app hang. The simulator can also stand still for seconds, so give a wait for something
+that must happen 30 seconds (it returns as soon as it holds), and prove a deadline with work that
+stalls far longer than the limit you check. The UI tests are compiled, not run.
 
 **Screens for optional server services.** The store app serves every server, so this code also
 holds plan status, referral, promotion, support and feedback screens. Each stays behind its gate:
@@ -243,7 +245,7 @@ Twin: Android `data/DossierMDRepository.kt` / `security/VaultCustody.kt`, web `l
   `X-DossierMD-Background-Write: 1` (`backgroundWriteHeader`) is SENT ON THE WIRE for
   `POST …/measurements` and `POST …/measurements/batch` (`takesBackgroundWriteMarker`; `batch` /
   `batchDevice` pass it): the server takes a keyless write only from a request that carries it.
-  One exception, as on Android: overwrites of a custom series (`needsVaultKeysToReplace`) go up
+  One exception, as on Android: overwrites of a custom series or a step total (`needsVaultKeysToReplace`) go up
   apart with `keyless: false`, and a 428 there holds them (`HealthSyncResult.heldForKeys`) and the
   cursor until a sync that has the keys. Any other background write (sleep entries, health sources) goes keyless without the marker,
   is refused, and waits for a foreground sync.

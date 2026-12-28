@@ -173,13 +173,13 @@ final class PollDecisionTests: XCTestCase {
         let started = Date()
         do {
             try await boundedFormWrite(deadline: 0.1) {
-                try await Task.sleep(nanoseconds: 5_000_000_000)
+                try await Task.sleep(nanoseconds: 30_000_000_000)
             }
             XCTFail("a write that never answered was reported as done")
         } catch {
             XCTAssertEqual(URLError.Code.timedOut, (error as? URLError)?.code)
         }
-        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 15)
 
         let answered = try? await boundedFormWrite(deadline: 1) { "vetoed" }
         XCTAssertEqual("vetoed", answered)
@@ -367,11 +367,11 @@ final class PollDecisionTests: XCTestCase {
             deadline: 0.1,
             next: { _ in nil },
             read: {
-                try await Task.sleep(nanoseconds: 5_000_000_000)
+                try await Task.sleep(nanoseconds: 30_000_000_000)
                 return 1
             }
         )
-        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 15)
         XCTAssertEqual(7, state.value, "the rows it had are kept")
         XCTAssertNotNil(state.failure)
         XCTAssertFalse(state.loading)
@@ -388,7 +388,7 @@ final class PollDecisionTests: XCTestCase {
                 set: { box.state = $0 },
                 next: { _ in 0.001 },
                 read: {
-                    try await Task.sleep(nanoseconds: 5_000_000_000)
+                    try await Task.sleep(nanoseconds: 30_000_000_000)
                     return 2
                 }
             )

@@ -129,7 +129,7 @@ final class TokenStoreSessionEndingTests: XCTestCase {
             endings += 1
         }
         let work = f.start()
-        await fulfillment(of: [f.parked], timeout: 5)
+        await fulfillment(of: [f.parked], timeout: 30)
         let owner = try XCTUnwrap(f.tokens.refreshOwner())
         XCTAssertTrue(f.tokens.rejectRefresh(owner, .revoked))
         XCTAssertEqual(endings, 1)

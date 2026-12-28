@@ -62,7 +62,7 @@ final class FeatureReadinessTests: XCTestCase {
         return result
     }
     private func waitForGate(_ gate: RecoveryResponseGate) async {
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(30)
         while !gate.isPending && Date() < deadline { await Task.yield() }
         XCTAssertTrue(gate.isPending)
     }

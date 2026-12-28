@@ -148,22 +148,22 @@ final class NativeRefreshFlightTests: XCTestCase {
             longDone.set(); longReturned.fulfill()
             return result
         }
-        await fulfillment(of: [arrived, joined], timeout: 5)
-        await fulfillment(of: [shortScheduled, longScheduled], timeout: 5)
+        await fulfillment(of: [arrived, joined], timeout: 30)
+        await fulfillment(of: [shortScheduled, longScheduled], timeout: 30)
         await release.open()
-        await fulfillment(of: [cleaning], timeout: 5)
+        await fulfillment(of: [cleaning], timeout: 30)
         clock.advance(to: 4)
         let shortResult = await short.value
         XCTAssertEqual(shortResult, .offline)
         clock.advance(to: 19.999)
         XCTAssertFalse(longDone.isSet)
         clock.advance(to: 20)
-        await fulfillment(of: [longReturned], timeout: 5)
+        await fulfillment(of: [longReturned], timeout: 30)
         let longResult = try await long.value
         XCTAssertEqual(longResult, .unreachable)
         XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent("user-1/queue.bin").path))
         finishCleanup.signal()
-        await fulfillment(of: [finished], timeout: 5)
+        await fulfillment(of: [finished], timeout: 30)
         XCTAssertEqual(vault.heldUser(), "user-1")
         XCTAssertEqual(keyDeletes, 0)
     }
@@ -249,7 +249,7 @@ final class NativeRefreshFlightTests: XCTestCase {
         let pending = try await tokens.prepareRefresh(owner)
         XCTAssertNotNil(pending)
         let request = Task { try await directRequest(stream) }
-        await fulfillment(of: [arrived], timeout: 5)
+        await fulfillment(of: [arrived], timeout: 30)
         XCTAssertEqual(AuthStubURLProtocol.requests.count, 1) // Only refresh; no resource POST.
         XCTAssertEqual(tokens.refreshOwner(), owner)
         await release.open()

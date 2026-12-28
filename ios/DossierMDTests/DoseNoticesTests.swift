@@ -325,7 +325,7 @@ final class DoseNoticesTests: XCTestCase {
         f.fake.parkAdd(gate)
         let publication = f.publication
         let add = Task { await publication.publish(request, lease: lease, recordShown: false, dose: dose) }
-        await fulfillment(of: [gate.entered], timeout: 5)
+        await fulfillment(of: [gate.entered], timeout: 30)
         publication.takeDown([first], lease: lease)
         gate.release(())
         _ = await add.value
@@ -534,7 +534,7 @@ final class DoseNoticesTests: XCTestCase {
         f.fake.parkAdd(gate)
         let publication = f.publication
         let add = Task { await publication.publish(request, lease: lease, recordShown: false, dose: dose) }
-        await fulfillment(of: [gate.entered], timeout: 5)
+        await fulfillment(of: [gate.entered], timeout: 30)
         let retirement = f.publication.retire(keepingNeutralDoses: true)
         gate.release(())
         _ = await add.value

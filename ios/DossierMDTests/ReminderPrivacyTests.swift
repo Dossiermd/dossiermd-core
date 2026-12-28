@@ -115,7 +115,7 @@ final class ReminderPrivacyTests: XCTestCase {
         f.tokens.setMemoryTokens(f.tokens.accessToken(), f.tokens.refreshToken())
         try! f.tokens.enablePinLock(PinLock.seal("246810", Data("sealed.refresh.token".utf8)), PinLock.sealFillerDuress())
         let neutralize = f.neutralize()
-        await fulfillment(of: [gate.entered], timeout: 5)
+        await fulfillment(of: [gate.entered], timeout: 30)
         let retirement = f.begin(.familySwitch)
         XCTAssertFalse(retirement.isFinished)
         gate.release(())

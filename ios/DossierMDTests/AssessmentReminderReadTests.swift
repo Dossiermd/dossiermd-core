@@ -54,7 +54,7 @@ final class AssessmentReminderReadTests: XCTestCase {
             }, into: { events = $0 }, inFlight: { eventsInFlight = $0 })
         }
         defer { read.cancel(); release?.resume(returning: []); release = nil }
-        await fulfillment(of: [started], timeout: 2)
+        await fulfillment(of: [started], timeout: 30)
         XCTAssertEqual(events.value?.count, 0, "Recovery retains the last display value")
         XCTAssertTrue(eventsInFlight)
         let waiting = assessmentReminderRead(.loaded(catalog), events, inFlight: catalogInFlight || eventsInFlight)
@@ -82,7 +82,7 @@ final class AssessmentReminderReadTests: XCTestCase {
             }, into: { retainedCatalog = $0 }, inFlight: { catalogInFlight = $0 })
         }
         defer { catalogRead.cancel(); releaseCatalog?.resume(returning: catalog); releaseCatalog = nil }
-        await fulfillment(of: [catalogStarted], timeout: 2)
+        await fulfillment(of: [catalogStarted], timeout: 30)
         XCTAssertEqual(retainedCatalog.value, catalog)
         XCTAssertTrue(catalogInFlight)
         XCTAssertTrue(assessmentReminderRead(retainedCatalog, events,
