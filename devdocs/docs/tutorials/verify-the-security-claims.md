@@ -81,7 +81,7 @@ plain text ([what is encrypted, and what is not](../explanation/security/encrypt
      -c "SELECT display_name, birth_year, sex FROM family_members;"
    ```
 
-   The `display_name` column is empty. In a zero-standing-key family a person's name is stored
+   The `display_name` column is empty. A person's name is stored
    encrypted, in `display_name_ciphertext`. The birth year and sex are plain text.
 
 2. Show the two notes:
@@ -260,7 +260,7 @@ while the family's own export still includes it, with its flag
 ([the rule every egress path follows](../explanation/security/data-tiers.md#the-rule-every-egress-path-follows)).
 
 On this stack you can check the second half. `python -m app.cli reindex` has no way to take a key,
-so it cannot open a zero-standing-key family, and the worker indexes such a family only with a
+so it cannot open a family, and the worker indexes one only with a
 ticket that a document-parsing job leaves for it. The
 [security claims index](../reference/security-claims.md) names the tests that pin the indexing rule.
 

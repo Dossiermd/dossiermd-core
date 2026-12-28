@@ -39,7 +39,7 @@ alone does not show. A change that touches two subjects needs both. A note elsew
 | Architecture: units, identity & the health tree | [`units-tree.md`](guide/units-tree.md) | families, memberships, invitations, connections, links, family tree, hereditary sharing |
 | Architecture: assistant conversations | [`assistant.md`](guide/assistant.md) | saved assistant threads and who may read them |
 | Architecture: erasure & retention | [`erasure-retention.md`](guide/erasure-retention.md) | `app/services/erasure/`, `app/services/retention.py`, leaving, closing an account, departed logins |
-| Architecture: device-sealed outward sharing | [`outward-sharing.md`](guide/outward-sharing.md) | doctor links, scheduled reports, emergency snapshots in a `tno_v3` family |
+| Architecture: device-sealed outward sharing | [`outward-sharing.md`](guide/outward-sharing.md) | doctor links, scheduled reports, emergency snapshots |
 | Architecture: calendar & reminders | [`calendar.md`](guide/calendar.md) | events, notifications, recurrence, reminders |
 | Architecture: measurements (time-series) | [`measurements.md`](guide/measurements.md) | readings, units, ranges, rollups, compaction, summaries, imports, health sync, connectors |
 | Architecture: treatment cycles (chemo / biologics / infusions) | [`treatments.md`](guide/treatments.md) | `TreatmentCycle` |

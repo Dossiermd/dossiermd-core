@@ -24,7 +24,7 @@ authenticates each family's public vault key from a seed, `DM_KHS_SEED`
 ([`kms/main.py`](gh:kms/main.py)). When `DM_KHS_SEED` is blank the seed is the master key itself.
 These keys are derived, not wrapped, so `rewrap-master` cannot move them: with the seed unpinned,
 a new master key would stop every OPAQUE account from signing in. So when the installation holds
-any zero-standing-key family or OPAQUE sign-in, `rewrap-master` stops with an error before it
+any family or login, `rewrap-master` stops with an error before it
 changes anything unless `DM_KHS_SEED` is set where the master key lives. Step 1 below pins it.
 :::
 

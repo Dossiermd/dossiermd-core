@@ -59,8 +59,8 @@ To combine compromises and see the result for each kind of data, use [What an at
 | Viewer in the same family | the family's records, including private items; can export them | journals not shared with the family, and the journal of a person with no login; other logins' Inbox items |
 | Member, admin or owner in the same family | as a viewer, plus they can change data; admins and owners can download backups and see a reissued recovery phrase | journals not shared with the family; other logins' Inbox items |
 | Holder of a stolen phone | what the app shows once unlocked, and its offline snapshot on that device | the offline snapshot copied to any other device |
-| Attacker running code in the API | legacy: anything the API can unwrap, one family at a time, while they keep access; zero-standing-key: the keys members' requests, tokens and jobs hand the server while they keep access, plus metadata and connector credentials | the master key, when the key service is used; a zero-standing-key family that nobody uses while they have access |
-| Malicious or compelled operator | legacy: everything stored, including private items; zero-standing-key: metadata at any time, and content whenever a key reaches the server or the escrow is opened | recovery phrases, which are never stored |
+| Attacker running code in the API | the keys members' requests, tokens and jobs hand the server while they keep access, plus metadata and connector credentials | the master key, when the key service is used; a family that nobody uses while they have access |
+| Malicious or compelled operator | metadata at any time, and content whenever a key reaches the server or the escrow is opened | recovery phrases, which are never stored |
 | Database-only leak | Tier 0 metadata, and IP addresses in device and audit rows | Tier 1 and Tier 2 content, including archives waiting for download or import |
 | Family backup leak | Tier 0 metadata in the manifest | Tier 1 and Tier 2 content, without the recovery phrase |
 
@@ -78,7 +78,7 @@ Even if a bug let another family's ciphertext into a response path, it would not
 
 ### Members of the same family
 
-The family is the encryption boundary ([ADR-0003](/adr/0003-family-as-the-tenancy-boundary)). Everyone in one family shares its keys, so separation between members is access control, not cryptography. The exception is the written text of a claimed person's journal in a zero-standing-key family, which their own app encrypts under a key only it holds.
+The family is the encryption boundary ([ADR-0003](/adr/0003-family-as-the-tenancy-boundary)). Everyone in one family shares its keys, so separation between members is access control, not cryptography. The exception is the written text of a claimed person's journal, which their own app encrypts under a key only it holds.
 
 | Role | Reads | Writes | Notable extras |
 | --- | --- | --- | --- |
@@ -100,7 +100,7 @@ When a person is removed or leaves, the server stops answering their requests fo
 
 ### Stolen or lost phone
 
-The Android and iOS apps keep an encrypted offline snapshot so they work without a connection. It is sealed under an AES-256 key protected by the device's secure key store: on Android a non-exportable Keystore key (StrongBox where available) wraps it, and on iOS it is a Keychain item that is never migrated to another device. A copied file or a cloud backup of the phone cannot be opened on another device. The key does not require the user to authenticate, because background sync must run unattended; the app's own lock (biometric or PIN) gates the screens. Someone who can get past the phone's lock screen, or run code as the app, can read what the app can read. For a zero-standing-key family that includes the family keys, which both apps keep under a device key with no user authentication so background sync can use them, unless the app lock is on, in which case they are sealed under it ([Family keys on the device](devices-and-offline-data.md#family-keys-on-the-device)).
+The Android and iOS apps keep an encrypted offline snapshot so they work without a connection. It is sealed under an AES-256 key protected by the device's secure key store: on Android a non-exportable Keystore key (StrongBox where available) wraps it, and on iOS it is a Keychain item that is never migrated to another device. A copied file or a cloud backup of the phone cannot be opened on another device. The key does not require the user to authenticate, because background sync must run unattended; the app's own lock (biometric or PIN) gates the screens. Someone who can get past the phone's lock screen, or run code as the app, can read what the app can read. That includes the family keys, which both apps keep under a device key with no user authentication so background sync can use them, unless the app lock is on, in which case they are sealed under it ([Family keys on the device](devices-and-offline-data.md#family-keys-on-the-device)).
 
 The account holder can sign the device out from another device. Its refresh token then stops working, its access token ages out within its lifetime, and on its next contact the app wipes its offline data. Details are in [Devices and offline data on phones](devices-and-offline-data.md).
 
@@ -113,7 +113,7 @@ This is the hardest case for any system that processes data on the server. An at
 - **Parsing is isolated.** Untrusted documents are parsed in a restricted runner with no database, keys or network ([Uploaded files, parsing and malware scanning](files-and-scanning.md)). A parser bug lands in a process that holds nothing.
 - **Hardened containers.** In Compose, the API, worker and key service run with a read-only root filesystem, no Linux capabilities and no privilege escalation, and the API and worker log `security.unexpected_exec` when they start a process they never start by design. They log `security.tripwire` on four more signs of foreign code: a lookup, connection or datagram for a host the product does not use, code built from text, a native library from outside the interpreter's directories, and a read of a file that holds secrets. Both run inside the process they watch, so they catch common payloads and not an attacker who avoids the watched calls.
 
-For a zero-standing-key family the key service refuses family keys altogether, so the attacker cannot ask for one. They collect instead whatever keys arrive while they are in place: the grant on each member's request, the keys inside a token being used, and the tickets of queued jobs (up to 30 minutes each). A family whose members do nothing during that time stays closed to them, apart from its metadata and its connector credentials. They can also ask the key service to evaluate password guesses against the OPAQUE records, one call per guess. After such a compromise, `python -m app.cli revoke-active-tno-window` revokes the tokens, emergency shares and escrow of every family opened in the window; it cannot take back keys already copied ([Operator command line](../../reference/cli.md)).
+The key service refuses family keys altogether, so the attacker cannot ask for one. They collect instead whatever keys arrive while they are in place: the grant on each member's request, the keys inside a token being used, and the tickets of queued jobs (up to 30 minutes each). A family whose members do nothing during that time stays closed to them, apart from its metadata and its connector credentials. They can also ask the key service to evaluate password guesses against the OPAQUE records, one call per guess. After such a compromise, `python -m app.cli revoke-active-tno-window` revokes the tokens, emergency shares and escrow of every family opened in the window; it cannot take back keys already copied ([Operator command line](../../reference/cli.md)).
 
 What this does not do: it does not stop an attacker who is patient, who works through the worker (whose jobs legitimately touch every family), or who has shell access to the host. Alerts help only if the key service's logs are forwarded somewhere the attacker cannot reach. With `DM_KMS_BACKEND=local`, the master key is in the API's memory and none of the key service's protections apply.
 
@@ -131,7 +131,7 @@ An operator who is legally compelled to change the server, or to wait for the me
 
 Someone who obtains a copy of the PostgreSQL database, and nothing else, can read:
 
-- all Tier 0 columns: people's names and birth dates, login email addresses, record types and dates, measurement types and times, document file names and tags, which items are private (a zero-standing-key family stores people's names and file names encrypted, though not login display names) (see the [Data tier reference](../../reference/data-tiers.md#plaintext-tier-0-columns)),
+- all Tier 0 columns: people's names and birth dates, login email addresses, record types and dates, measurement types and times, document file names and tags, which items are private (people's names and file names are encrypted, though login display names are not) (see the [Data tier reference](../../reference/data-tiers.md#plaintext-tier-0-columns)),
 - the audit log's metadata, and IP addresses stored on device records and verified audit rows,
 - for each login, an OPAQUE record that cannot be tested against a guess without the key service's OPRF key.
 
@@ -165,16 +165,16 @@ A recovery phrase is a bearer secret for its family. With a backup of that famil
 The design accepts these trade-offs on purpose. Most of them follow from a decision recorded in an ADR.
 
 1. **The server decrypts.** DossierMD is not end-to-end encrypted and not zero-knowledge. The operator, and anyone who fully compromises the server, can read each family's data as its keys arrive ([ADR-0005](/adr/0005-server-held-keys-not-end-to-end), [ADR-0059](/adr/0059-tno-zero-standing-key)).
-2. **Tier 0 metadata is plaintext.** That includes user-chosen text: people's names, document file names and tags, custom metric names. These can reveal sensitive facts on their own. A zero-standing-key family encrypts people's display names and file names and hashes a few codes, but most of the list stays ([ADR-0060](/adr/0060-tno-metadata-and-connector-limits)).
+2. **Tier 0 metadata is plaintext.** That includes user-chosen text such as document tags, which can reveal sensitive facts on their own. People's display names and file names are encrypted and a few codes are hashed, but most of the list stays ([ADR-0060](/adr/0060-tno-metadata-and-connector-limits)).
 3. **"Keep private" hides nothing from the family.** Private items are visible to every member. They have their own key, which the server receives only when a member's request needs it ([ADR-0006](/adr/0006-data-tiers-and-processing-opt-out)).
 4. **No cryptographic separation inside a family.** Journals and Inbox items are separated by access control on the server.
-5. **A running compromise is limited, not prevented.** The key service removes the master key from the API and makes wide sweeps noisy. It does not stop a patient attacker, an attacker in the worker, or one with shell on the host, and for a zero-standing-key family it cannot stop one who collects the keys members send.
+5. **A running compromise is limited, not prevented.** The key service removes the master key from the API and makes wide sweeps noisy. It does not stop a patient attacker, an attacker in the worker, or one with shell on the host, and it cannot stop one who collects the keys members send.
 6. **Search and AI need plaintext.** There is no searchable encryption. Search decrypts inside the boundary and ranks in memory; the AI containers see the text they are given.
 7. **The audit trail is in the operator's database.** It records which principal opened which family's key and when, but not why, and someone with database write access can alter it unless the off-database copy has already shipped the rows.
 8. **Copies that left cannot be recalled.** Exports, archives, emails, opened reports, records received by another family and offline phones are outside the reach of revocation and erasure. Earlier backups persist until the operator's backup expiry deletes them.
 9. **Person erasure in a shared family is not instant.** The family's key survives because others still use it, so the person's rows become unreadable when the sweep deletes them, not at the moment of the request.
 10. **Key material in memory is cleared on a best-effort basis.** Key buffers are overwritten when a unit of work ends, but Python and OpenSSL can keep copies that the application cannot reach.
-11. **Someone who left a zero-standing-key family keeps the keys their devices held until an owner changes them**, and a copy of the data made before the change stays open to them ([Changing the keys](encryption-model.md#changing-the-keys)).
+11. **Someone who left a family keeps the keys their devices held until an owner changes them**, and a copy of the data made before the change stays open to them ([Changing the keys](encryption-model.md#changing-the-keys)).
 12. **The apps trust the server's keys on first use.** The server keys the apps check are not pinned yet.
 
 ## Related

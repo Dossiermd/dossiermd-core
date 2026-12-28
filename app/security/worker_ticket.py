@@ -259,7 +259,7 @@ def worker_process_ticket_problem() -> str | None:
     return (
         "DM_KMS_BACKEND=local with a separate worker process: worker tickets are sealed to a "
         "key that exists only inside the api process, so this worker can open none of them "
-        "and every keyed background job of a zero-standing-key family will end "
+        "and every keyed background job of a family will end "
         "'ticket_unusable'. Run DM_KMS_BACKEND=service."
     )
 

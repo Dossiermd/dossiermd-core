@@ -70,8 +70,8 @@ See [Configure your installation](configure.md#secrets).
 Every database dump is unreadable without the `DM_MASTER_KEY` that was set when it was taken. The
 key service also derives the sign-in keys of every account from it, so with a different key nobody
 can sign in. If the server's disk is lost with the only copy of the key, only each family's
-encrypted backup and recovery phrase can bring their data back. Do not rotate it while any family
-is in the zero-standing-key mode (see [Rotate the master key](rotate-the-master-key.md)).
+encrypted backup and recovery phrase can bring their data back. Before you rotate it, pin the key
+service's seed (see [Rotate the master key](rotate-the-master-key.md)).
 :::
 
 ## The master key lives only in the key service

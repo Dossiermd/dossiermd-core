@@ -52,7 +52,7 @@ calls. People who open a share link or a physician report use the same path, wit
 
 <Facts>
 
-- **Holds:** decrypted data in page memory while the app is open, a few local drafts and, for a zero-standing-key family, the family's keys while signed in. The browser keeps no offline copy.
+- **Holds:** decrypted data in page memory while the app is open, a few local drafts and, while signed in, the family's keys. The browser keeps no offline copy.
 - **Talks to:** the reverse proxy, over HTTPS on port 443.
 - **Read more:** [The web, Android and iOS clients](clients.md), [Browser and HTTP hardening](../security/web-hardening.md)
 
@@ -99,7 +99,7 @@ on a Mac.
 
 <Facts>
 
-- **Holds:** the offline copy and the queue, encrypted under a key held in the iOS Keychain, and a zero-standing-key family's keys.
+- **Holds:** the offline copy and the queue, encrypted under a key held in the iOS Keychain, and the family's keys.
 - **Talks to:** the reverse proxy, over HTTPS on port 443.
 - **Read more:** [Devices and offline data on phones](../security/devices-and-offline-data.md), [Connect the mobile apps to your server](../../how-to/self-hosting/connect-the-mobile-apps.md)
 
@@ -196,7 +196,7 @@ with a read-only filesystem and no Linux capabilities.
 The worker runs the same code under arq: queued jobs such as document parsing, search indexing,
 malware scans, health-connector syncs and archive builds, and scheduled jobs such as reminders,
 retention and erasure. Each job opens a family's key under its own named identity, so the audit
-log says which job read which family. For a zero-standing-key family a job can do that only with
+log says which job read which family. A job can do that only with
 a ticket that a member's request left for it, valid for at most 30 minutes.
 
 <Facts>
@@ -266,7 +266,7 @@ counters. It is not a store of record, and the Compose file keeps no volume for 
 
 <Facts>
 
-- **Holds:** job ids (not their content), events that name the changed resource, counters and, for zero-standing-key families, sealed job tickets that expire within 30 minutes.
+- **Holds:** job ids (not their content), events that name the changed resource, counters and sealed job tickets that expire within 30 minutes.
 - **Port:** 6379, reached only by the API and the worker.
 - **Networks:** `data_internal` only.
 - **Read more:** [Data storage](data-storage.md)
@@ -296,7 +296,7 @@ and then runs without this container.
 </Detail>
 <Detail part="recovery" title="Recovery service">
 
-The recovery service runs the 72-hour recovery escrow of zero-standing-key families and holds one
+The recovery service runs the 72-hour recovery escrow and holds one
 half of the key of an emergency release. It times each wait on its own clock and sends its own
 warning emails, so a process that controls the API or the database can neither shorten a wait nor
 suppress a warning. The feature stays off until the API has `DM_RECOVERY_HSM_TOKEN` and real
@@ -575,8 +575,7 @@ happens when it is missing.
 
 This sequence follows one ordinary read, `GET /families/{family_id}/records`, through the API.
 It shows the pattern every encrypted read follows: check access, select rows by their plaintext
-columns, open the family's key for one unit of work, decrypt, and write an audit row. The diagram
-shows a zero-standing-key family, the kind a default install creates.
+columns, open the family's key for one unit of work, decrypt, and write an audit row.
 
 ```mermaid
 sequenceDiagram

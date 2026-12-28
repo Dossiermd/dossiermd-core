@@ -29,6 +29,13 @@ key](rotate-the-master-key.md) instead.
    not started, stop being available. Those files are encrypted under the old keys. The family
    prepares the export, or uploads the archive, again afterwards.
 
+4. Tell the family what stops working until someone sets it up again:
+
+   - Everyone else enters their password once on each device.
+   - AI assistants and API tokens are disconnected.
+   - Scheduled reports with a sealed link stop.
+   - Emergency access has to be confirmed again.
+
 ## 1. Change the keys
 
 The owner does this, signed in to their own account.
@@ -38,7 +45,7 @@ The owner does this, signed in to their own account.
 2. Select **Change the keys** and confirm with your password, and your second step if you have one.
 
 3. Keep DossierMD open until the new recovery phrase appears. People in the family may have to wait
-   while the change runs.
+   while the change runs, which can take several minutes.
 
 4. Save the new recovery phrase. The old one opens only backups made before the change.
 

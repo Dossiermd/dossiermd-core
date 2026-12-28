@@ -62,7 +62,7 @@ values. In `staging` or `production`, both the API and the key service refuse to
    | Token | Held by | Lets it |
    | --- | --- | --- |
    | `DM_KMS_SERVICE_TOKEN` | API | Make key-service requests, within the API's limits |
-   | `DM_KMS_WORKER_TOKEN` | Worker | Make key-service requests for background jobs. Only this token is given the keys that open job tickets, so without it no background job can open a zero-standing-key family |
+   | `DM_KMS_WORKER_TOKEN` | Worker | Make key-service requests for background jobs. Only this token is given the keys that open job tickets, so without it no background job can open a family |
    | `DM_KMS_PROBE_TOKEN` | API only | Wrap 32 zero bytes, for the readiness check, and nothing else |
 
    Each token must be at least 32 characters and different from the other two. Never derive one
@@ -162,8 +162,8 @@ services:
       DM_KHS_SEED: ${DM_KHS_SEED:-}
 ```
 
-Only the `service` backend keeps the keys behind sign-in and behind zero-standing-key families'
-grants out of the API. With `local`, the API and the worker derive them in their own process
+Only the `service` backend keeps the keys behind sign-in and behind the grants
+members' apps send out of the API's reach. With `local`, the API and the worker derive them in their own process
 from `DM_MASTER_KEY` ([`app/security/khs_client.py`](gh:app/security/khs_client.py)).
 
 In production, also set `DM_ALLOW_LOCAL_KMS_IN_PROD=true` in `.env`.

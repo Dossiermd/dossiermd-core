@@ -41,8 +41,8 @@ per-column list is in the [data tier reference](./data-tiers.md#plaintext-tier-0
 | Category | Examples | Tier |
 | --- | --- | --- |
 | Health content | conditions, medications and doses, measurement values, lab results, notes, documents and their extracted text, journal, cycle tracking, genetic variants | 1, or 2 when marked private |
-| Health structure | record and metric types, dates and times, units, data source, file names, the hereditary flag | 0. In a zero-standing-key family, file names are encrypted and some type names are stored as keyed hashes ([ADR-0060](/adr/0060-tno-metadata-and-connector-limits)) |
-| People's profiles | display name, relationship label, sex, birth date and year, deceased flag and date, blood group | 0. The profile photo is encrypted, and in a zero-standing-key family so is a person's name |
+| Health structure | record and metric types, dates and times, units, data source, file names, the hereditary flag | 0. File names are encrypted and some type names are stored as keyed hashes ([ADR-0060](/adr/0060-tno-metadata-and-connector-limits)) |
+| People's profiles | display name, relationship label, sex, birth date and year, deceased flag and date, blood group | 0. The profile photo and the person's name are encrypted |
 | Account data | email address, display name, country, timezone, display preferences, consent statements, and the sign-in record: no password hash for an account that signs in with OPAQUE, an Argon2id hash for an older account | 0. Authenticator-app secrets are wrapped by the master key |
 | Coarse location | a cell of about 55 km, only for people who turn on weather for the pattern finder | 0 |
 | Devices and sessions | the device registry, including the last IP address seen when a token was issued | 0 |
@@ -59,7 +59,7 @@ per-column list is in the [data tier reference](./data-tiers.md#plaintext-tier-0
 | PostgreSQL | every row above | Tier 0 plaintext, Tier 1 and 2 as AES-256-GCM ciphertext |
 | Blob store (`DM_BLOB_BACKEND`: `db`, `fs` or `s3`) | document files, profile photos, GPS routes | ciphertext only |
 | Prepared export archives (same backends) | a portable archive or backup built as a background job, or an uploaded archive waiting to be imported | ciphertext under the family's key; an export is deleted after 24 hours, an uploaded archive when its import ends |
-| Redis | the job queue (ids, not content), live-update events naming the changed resource, rate-limit counters, the last week's server errors (route patterns and code locations), and sealed job tickets for zero-standing-key families | short-lived, not a store of record |
+| Redis | the job queue (ids, not content), live-update events naming the changed resource, rate-limit counters, the last week's server errors (route patterns and code locations), and sealed job tickets | short-lived, not a store of record |
 | Recovery service (`recovery-hsm`, when configured) | pending 72-hour recovery and emergency-release holds and their timers | its own SQLite file on its own volume |
 | API process memory | a family's search index, for up to `DM_SEARCH_CACHE_TTL_SECONDS` (90 by default) | decrypted, never written out |
 | `ai` and `ollama` containers | the text, audio or image a model is processing | decrypted, in memory |
@@ -67,7 +67,7 @@ per-column list is in the [data tier reference](./data-tiers.md#plaintext-tier-0
 | Off-database audit copy (optional) | audit rows, in an S3 bucket with Object Lock | **not encrypted** |
 | Installation backup bucket (optional) | nightly database dump and stored files | encrypted to an offline custody key |
 | Android and iOS phones | sign-in tokens, an offline snapshot of recent family data, entries made offline, LibreLinkUp credentials when that sync is used | encrypted under a key held on the device |
-| Web browser | page memory while the app is open, a few local drafts, and for a zero-standing-key family the family's keys while signed in | no offline copy |
+| Web browser | page memory while the app is open, a few local drafts, and the family's keys while signed in | no offline copy |
 | Server logs | operational messages; with `DM_EMAIL_BACKEND=console`, every outgoing email with its links | as the operator's logging keeps them |
 
 [Data storage](../explanation/architecture/data-storage.md) describes the stores, and

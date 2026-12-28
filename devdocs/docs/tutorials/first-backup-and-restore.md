@@ -230,8 +230,8 @@ phrase of the account you deleted. Without that phrase the backup cannot be open
 
 - The encrypted backup and the portable archive are different files with different jobs.
 - The portable archive opens offline, and imports into any DossierMD family.
-- Operator commands run with `docker compose exec worker python -m app.cli`. For a
-  zero-standing-key family, a command that decrypts needs the recovery phrase.
+- Operator commands run with `docker compose exec worker python -m app.cli`. A command
+  that decrypts needs the family's recovery phrase.
 
 Next, read [Back up and restore](../how-to/self-hosting/back-up-and-restore.md) to set up backups
 for a real installation, and [Backups, restore and

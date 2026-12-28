@@ -133,8 +133,7 @@ and [ADR-0032](/adr/0032-kms-sidecar).
 ## recovery-hsm: the recovery service
 
 **What it does.** [`recovery_hsm/main.py`](gh:recovery_hsm/main.py) serves the
-[72-hour recovery escrow](../security/authentication-and-sessions.md) of zero-standing-key
-families and one half of the key of an [emergency release](../security/sharing-and-links.md).
+[72-hour recovery escrow](../security/authentication-and-sessions.md) and one half of the key of an [emergency release](../security/sharing-and-links.md).
 It holds the escrow's private key, derived from `DM_RECOVERY_HSM_SEED`, and keeps each hold and
 its timer in its own SQLite file. The escrow covers a family's standard keys only, never the key
 of its private items. After the wait, it re-seals the keys to the device that asked, so they do

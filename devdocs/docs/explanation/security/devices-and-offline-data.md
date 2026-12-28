@@ -337,7 +337,7 @@ budget, and a quick entry's send stops after 6 seconds, leaving the entry in the
 ## Limits
 
 - Without an app lock, tokens rely on the operating system. Anyone who can run code as the app
-  can use them, and, for a zero-standing-key family, the family keys as well.
+  can use them, and the family keys as well.
 - The PIN lock is only as strong as the PIN. Four-digit PINs set before the six-digit rule still
   open the app.
 - A held copy has no expiry and cannot be discarded while signed out, short of a different person

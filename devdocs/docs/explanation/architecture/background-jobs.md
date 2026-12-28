@@ -33,8 +33,8 @@ Three things about the worker process matter:
   `DM_KMS_WORKER_TOKEN` as its key-service token, different from the API's, so the key service
   can tell the API and the worker apart ([sidecars](sidecars.md#kms-the-key-service)).
   The key service gives the keys that open job tickets to that token only,
-  so background work on zero-standing-key families needs it
-  ([below](#jobs-and-zero-standing-key-families)).
+  so background work on encrypted content needs it
+  ([below](#jobs-and-family-keys)).
 - **The same start-up checks.** `on_startup` runs the production settings check and installs the
   process-launch guard, as the API does. Before it takes any ordinary job, it finishes any
   erasure replay that a restore left unfinished, and it refuses to start if it cannot. So no job
@@ -72,9 +72,9 @@ sequenceDiagram
 4. `ArqDispatcher` enqueues the arq job. If Redis is unreachable in development,
    `InlineDispatcher` runs the same work in a fresh session in the API process instead.
 
-## Jobs and zero-standing-key families
+## Jobs and family keys
 
-A zero-standing-key family, the only kind the server creates, has no key stored on the server, so the worker cannot open it on its own
+The server stores no family key, so the worker cannot open a family on its own
 ([the encryption model](../security/encryption-model.md#how-a-key-reaches-the-server)). Three
 rules follow.
 
@@ -94,7 +94,7 @@ rules follow.
   containing `job skipped: family keys unavailable`, with the job kind and the family id. A
   retry cannot help, because the same ticket will not open later; a later request from a member
   leaves a new one. Scheduled jobs that read content, such as the nightly reindex, have no ticket
-  for a family nobody is using, so they leave that family as it is. Measurement compaction never
+  at all, so they leave every family as it is. Measurement compaction never
   takes a ticket: a chart read [packs the old days](../design/measurements.md#compaction-packing-old-device-history)
   with its own keys instead.
 - **Jobs that only add data need no key.** A connector sync and the Email in pipeline encrypt
@@ -172,8 +172,8 @@ The cron list is long; these are the groups. Times are UTC.
 - **Every few minutes:** `tick_reminders` (every 5 minutes) rolls recurring events forward and
   creates due notifications; `integrations_sync` (every 15 minutes) fans out one
   `sync_one_integration` per connection that is due; the AI queue and scan sweeps.
-- **Hourly:** `rollup_backfill` (at :45) rebuilds missing or outdated chart buckets,
-  except for zero-standing-key families, whose chart reads rebuild them. `prune_sessions_job`
+- **Hourly:** `rollup_backfill` (at :45) looks for missing or outdated chart buckets.
+  It has no family key, so in practice a family's own chart reads rebuild them. `prune_sessions_job`
   (at :27) deletes sign-in sessions 30 days after they end, and spent authenticator codes.
 - **Nightly, 02:00 to 05:45:** an optional encrypted backup to object storage (only when it is
   configured) at 02:00, `nightly_reindex` at 03:00, `compact_measurements` at 03:30,

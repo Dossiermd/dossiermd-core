@@ -83,8 +83,8 @@ The stack is assembled in `create_app` and `_CorsOutermostApp.build_middleware_s
   older than the operator's minimum version
   ([ADR-0062](/adr/0062-client-version-signal-and-minimum-version)).
 - **The vault grant** layer notes when the request's headers arrived and keeps its
-  `X-Vault-Grant` header for the crypto boundary. That header carries a zero-standing-key
-  family's key, sealed by the member's app ([the crypto boundary](#the-crypto-boundary)).
+  `X-Vault-Grant` header for the crypto boundary. That header carries the
+  family's keys, sealed by the member's app ([the crypto boundary](#the-crypto-boundary)).
 - **The body cap** counts request-body bytes against a per-route limit: small for public and
   sign-in routes, larger for uploads.
 - **Metrics** time the routed handler, and **audit context** records the request's client
@@ -137,7 +137,7 @@ flowchart TB
   access is asynchronous, through asyncpg.
 - **[`app/security/`](gh:app/security/)** holds the key hierarchy (`kms.py`, `envelope.py`,
   `boundary.py`, `rotation.py`, `recovery.py`), OPAQUE sign-in (`opaque.py`), the paths by which
-  a zero-standing-key family's keys reach a request or a job (`vault_grant.py`,
+  a family's keys reach a request or a job (`vault_grant.py`,
   `grant_context.py`, `worker_ticket.py`), tokens and passwords, the data tiers and the
   per-family locks.
 - **[`app/audit/`](gh:app/audit/)** writes the append-only audit log. Every privileged action
@@ -264,7 +264,7 @@ message or, where a client must branch on it, a closed code: `{"detail": {"code"
   `measurement_data_unreadable`.
 - **422 validation errors never echo input.** The handler drops each error's `input` field, so a
   submitted password or other secret is never sent back.
-- **428 asks the client for something and to retry.** A zero-standing-key family's request
+- **428 asks the client for something and to retry.** A family's request
   without a usable key gets one of the `vault_*` codes above, and an action that needs recent
   authentication gets its own 428. Neither ends a session.
 - **429 and 503 carry `Retry-After`.** A busy key service answers 503 `kms_busy`, never a 401 or

@@ -100,8 +100,8 @@ depth. The models themselves are in [`app/models/`](gh:app/models/).
 ## Plaintext and encrypted columns
 
 Each column is either **Tier 0**, stored in plaintext so the server can filter, sort and join on
-it, or **Tier 1 or 2**, stored as AES-256-GCM ciphertext under the family's data key (in a
-zero-standing-key family, the standard key for Tier 1 and the private key for Tier 2). The
+it, or **Tier 1 or 2**, stored as AES-256-GCM ciphertext under one of the family's two
+keys (the standard key for Tier 1, the private key for Tier 2). The
 pattern is the same in every table:
 
 - Encrypted columns are `LargeBinary` and end in `_ciphertext`: `title_ciphertext`,
@@ -192,7 +192,7 @@ Redis is coordination, not a store of record. It carries:
   ([background jobs](background-jobs.md))
 - the live-update channels, one per family, whose events name only the resource that changed
 - rate-limit counters, and short-lived state for step-up checks and similar controls
-- for zero-standing-key families, the tickets that carry a family's key to a queued job. Each is
+- the tickets that carry a family's key to a queued job. Each is
   sealed to a key only the worker can obtain and expires within 30 minutes. A ticket for a parse
   or a record explanation is stored on the job's `ai_jobs` row instead
 

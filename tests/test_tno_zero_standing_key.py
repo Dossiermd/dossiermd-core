@@ -4,7 +4,7 @@
    binding over ``(Instance_Identity_Key, epoch_kid, Pub_Grant_Epoch)``, VCEK ECDSA P-384
    verification, tamper/debug/VMPL rejection, and ``DM_SEAL_DRIVER=sev-snp`` startup fail-closed.
 2. No route takes a password, and OPAQUE sign-up and sign-in run end-to-end on
-   ``CUSTODY_TNO_V3`` with the KMS poisoned.
+   device-held keys with the KMS poisoned.
 3. Strict Zero-Knowledge Mode server guards (pausing ``ReportSchedule``, revoking hosted OAuth
    ``McpGrant`` wraps, blocking new scheduled reports) + 2-step 31-character Client Secret Key
    enrollment without rotating family ``VK`` or ``VK_Journal``.

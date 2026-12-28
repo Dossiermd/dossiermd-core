@@ -39,7 +39,7 @@ both are given.
 
 **Co-membership.** Several logins managing one family and sharing its key, such as two spouses. See [the family model](../explanation/design/family-model.md#three-ways-people-relate-to-a-familys-data).
 
-**Compaction.** Optional packing of device readings older than a watermark into day chunks, after which the packed rows are deleted. A nightly job does it, or a chart read for a zero-standing-key family. Off by default (`DM_MEASUREMENT_COMPACTION`). See [measurements](../explanation/design/measurements.md#compaction-packing-old-device-history).
+**Compaction.** Optional packing of device readings older than a watermark into day chunks, after which the packed rows are deleted. A chart read does it, with the family's own keys. Off by default (`DM_MEASUREMENT_COMPACTION`). See [measurements](../explanation/design/measurements.md#compaction-packing-old-device-history).
 
 **Connection.** A two-sided, revocable consent link between two separate families. Connected families never share keys. See [the family model](../explanation/design/family-model.md).
 
@@ -149,7 +149,7 @@ both are given.
 
 ## T
 
-**Tier 0, Tier 1, Tier 2.** The data sensitivity tiers. Tier 0 is operational metadata stored in plain text (record type, dates, ids). Tier 1 is medical content, encrypted with the family key; background jobs may read it under an audited grant. Tier 2 is private content, encrypted (under its own key in a zero-standing-key family) and excluded from all automated processing. See [data tiers](../explanation/security/data-tiers.md).
+**Tier 0, Tier 1, Tier 2.** The data sensitivity tiers. Tier 0 is operational metadata stored in plain text (record type, dates, ids). Tier 1 is medical content, encrypted with the family key; background jobs may read it under an audited grant. Tier 2 is private content, encrypted (under its own key) and excluded from all automated processing. See [data tiers](../explanation/security/data-tiers.md).
 
 **Twin.** One piece of client logic implemented once per client and kept identical, pinned by shared test vectors. See [cross-platform parity](../explanation/design/cross-platform-parity.md) and the [twins reference](shared-logic-twins.md).
 

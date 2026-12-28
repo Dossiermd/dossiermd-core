@@ -80,7 +80,7 @@ Minting asks the person to prove their current password, plus their second facto
 authenticator code or a passkey) if the account has one. A `viewer` in the family can only ever
 hold read scopes.
 
-For a zero-standing-key family the server has no key of its own to serve a script with. The request that mints the token carries
+The server has no key of its own to serve a script with. The request that mints the token carries
 the family's standard key, and the server stores a copy of it wrapped under a key derived from
 the token. Each API call opens that copy with the token it presents. The token never carries the
 key for private items, and revoking it deletes the wrapped copy. While the token exists, whoever
@@ -153,7 +153,7 @@ when the family is already connected to the same host. A sign-in whose tokens ha
 longer listed and does not count towards the limit of 25 connections.
 
 Minting and approving both ask the person to confirm their identity again. Tokens are stored as
-digests, and revoking access ends the grant. For a zero-standing-key family the connection
+digests, and revoking access ends the grant. The connection
 carries its own wrapped copy of the standard key, as a personal access token does, and never the
 key for private items; turning on strict mode revokes it. The same events that revoke personal access tokens
 end every assistant grant. The daily retention job deletes a token 30 days after it was revoked,

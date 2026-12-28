@@ -316,7 +316,7 @@ item says what does not work or is simplified and, where there is one, the worka
   day in those views. Switching a sparse chart to individual readings can move a daily total bar by
   one day for the same reason. See
   [rollups](../explanation/design/measurements.md#rollups-hour-and-day-buckets-for-wide-charts).
-- In a zero-standing-key family a phone needs the family's keys to replace a day's earlier total
+- A phone needs the family's keys to replace a day's earlier total
   (steps, distance, energy, floors, water). On an iPhone, or on Android with an app lock on, new
   totals therefore arrive when the app is opened.
 - One chart request covers at most 3660 days (about ten years). The "All" range is clamped to that.
@@ -680,11 +680,11 @@ item says what does not work or is simplified and, where there is one, the worka
 - A stored reading that can't be decrypted does not block other readings on its day, but it keeps
   the family's prepared chart totals switched off. After you delete it, the server switches them
   on again within about a week, or at once when an operator runs
-  `python -m app.cli backfill-rollups --family <id>`. For a zero-standing-key family the server
+  `python -m app.cli backfill-rollups --family <id>`. The server
   holds no key, so its totals are rebuilt while someone who may edit the family looks at a chart.
   A long history takes several visits, and its long charts show single readings over a shorter
   period until then.
-- In a zero-standing-key family, a custom series name typed while the app has no keys keeps its own
+- A custom series name typed while the app has no keys keeps its own
   spelling. "ketones" then stays a separate series from "Ketones". A reminder for a custom series there is
   met only by readings with the reminder's exact spelling. When a device sends the name in other
   letters, the reminder stays due until the next reading typed in an unlocked app, which gives the
@@ -783,7 +783,7 @@ item says what does not work or is simplified and, where there is one, the worka
   images or sparklines. Some older Wear OS devices do not offer third-party tiles. On iOS, widgets
   cover the lock screen and the watch; there is no separate watch app.
 - The biological-age estimate needs fasting glucose; a random glucose reading is not accepted.
-- In a zero-standing-key family, a cloud connection's steps and calories for a day appear once that
+- A cloud connection's steps and calories for a day appear once that
   day is over everywhere, at 16:00 UTC the next day. The phone's own total, if there is one,
   shows until then.
 - When a phone syncs in the background, or a cloud connection pulls without a member's device,

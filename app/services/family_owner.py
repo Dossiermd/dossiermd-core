@@ -6,7 +6,7 @@ is deliberately narrow: it never creates a membership, never reads or writes a r
 key, and refuses while the family has any owner, a deactivated one included (reactivate that
 login instead, so that deactivating an owner is never a way to replace them).
 
-In a zero-standing-key family the member must already hold a working copy of the family's keys:
+The member must already hold a working copy of the family's keys:
 ownership alone must never become a way to open records the member could not open before.
 """
 

@@ -425,9 +425,8 @@ async def resolve_request(
         req.status = "cancelled"
         return req, None
 
-    # A device-held family: the server holds no key to build the report, so the release hands
-    # over the sealed snapshot instead (ADR-0061). A grant still carrying a pre-ADR bundle takes
-    # the same path: the server never joins the shares, so that bundle is never opened again.
+    # The server holds no key to build the report, so the release hands over the sealed
+    # snapshot (ADR-0061).
     return await _release_sealed(
         session, req=req, grant=grant, connection=connection, released=released
     )

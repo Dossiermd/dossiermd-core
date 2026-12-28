@@ -30,7 +30,7 @@ Every verdict uses the [diagram language](encryption-model.md) of these pages: a
 
 <DataKind id="t0" short="Tier 0" label="Tier 0 metadata" tier={0}>
 
-Tier 0 metadata is the plaintext the server needs to work without a key: login names and email addresses, the family's name, people's birth dates and relationships, record types and dates, measurement types, units and times, document tags, and which items are private. A zero-standing-key family stores people's names and document file names encrypted, and a few codes, such as the lab analyte and the custom metric name, as keyed hashes ([ADR-0060](/adr/0060-tno-metadata-and-connector-limits)). Tags and relationship labels are text people choose, so they can reveal a lot on their own. The [data tier reference](../../reference/data-tiers.md#plaintext-tier-0-columns) lists the columns.
+Tier 0 metadata is the plaintext the server needs to work without a key: login names and email addresses, the family's name, people's birth dates and relationships, record types and dates, measurement types, units and times, document tags, and which items are private. People's names and document file names are encrypted, and a few codes, such as the lab analyte and the custom metric name, are stored as keyed hashes ([ADR-0060](/adr/0060-tno-metadata-and-connector-limits)). Tags and relationship labels are text people choose, so they can reveal a lot on their own. The [data tier reference](../../reference/data-tiers.md#plaintext-tier-0-columns) lists the columns.
 
 </DataKind>
 
@@ -66,7 +66,7 @@ Login secrets are each login's authenticator-app (TOTP) secret and its Email-in 
 
 <DataKind id="conn" short="Connectors" label="Connector credentials" tier={1}>
 
-Connector credentials are the OAuth tokens and sign-ins the server keeps for cloud health connections. In a zero-standing-key family they are wrapped by the master key, not by a family key, so the server can fetch new readings with no member present ([`seal_bundle`](gh:app/services/oauth_health.py#seal_bundle)). A LibreLinkUp sign-in made in the phone app stays on the phone instead ([ADR-0027](/adr/0027-cgm-credentials-stay-on-the-phone)).
+Connector credentials are the OAuth tokens and sign-ins the server keeps for cloud health connections. They are wrapped by the master key, not by a family key, so the server can fetch new readings with no member present ([`seal_bundle`](gh:app/services/oauth_health.py#seal_bundle)). A LibreLinkUp sign-in made in the phone app stays on the phone instead ([ADR-0027](/adr/0027-cgm-credentials-stay-on-the-phone)).
 
 </DataKind>
 
@@ -178,7 +178,7 @@ The master key is 32 bytes: `DM_MASTER_KEY` in `.env`, read only by the `kms` co
 
 <Yield rows="t0 t1 t2 files index secrets conn pw" verdict="none">
 
-The master key on its own decrypts nothing. It unwraps login secrets and connector credentials, and the key service derives the OPRF key for sign-in from it; all of those act on rows stored in the database. It wraps no zero-standing-key family's key.
+The master key on its own decrypts nothing. It unwraps login secrets and connector credentials, and the key service derives the OPRF key for sign-in from it; all of those act on rows stored in the database. It wraps no family key.
 
 </Yield>
 
@@ -220,7 +220,7 @@ Every Tier 0 column of every family is plaintext in a database copy, with the au
 
 <Yield rows="t1 t2 files" verdict="partial">
 
-Tier 1 and Tier 2 fields and stored files are ciphertext in a database copy. The family keys in it are wrapped to each login's own key pair, under a key derived from that login's password, to the recovery phrase, and, if the recovery service runs, to that service. A portable archive built as a background job, which waits in `export_jobs` for up to 24 hours, and an uploaded archive waiting to be imported are ciphertext as well: sealed to the family's vault key in a zero-standing-key family, under the family key otherwise ([`ExportJob`](gh:app/models/export_job.py)).
+Tier 1 and Tier 2 fields and stored files are ciphertext in a database copy. The family keys in it are wrapped to each login's own key pair, under a key derived from that login's password, to the recovery phrase, and, if the recovery service runs, to that service. A portable archive built as a background job, which waits in `export_jobs` for up to 24 hours, and an uploaded archive waiting to be imported are ciphertext as well: sealed to the family's vault key ([`ExportJob`](gh:app/models/export_job.py)).
 
 </Yield>
 
@@ -388,7 +388,7 @@ A share link is a report, document or hub link that someone obtained. It is a be
 
 <Yield rows="t0 t1 files" verdict="partial">
 
-A share link shows what it was made to show, until it expires or is revoked: the sections of one report, or one document or collection and its files. In a zero-standing-key family it opens a copy sealed when the link was made, and the key is the part of the link after `#`, which the server never receives ([sealed copies](sharing-and-links.md#sealed-copies-in-a-zero-standing-key-family)).
+A share link shows what it was made to show, until it expires or is revoked: the sections of one report, or one document or collection and its files. It opens a copy sealed when the link was made, and the key is the part of the link after `#`, which the server never receives ([sealed copies](sharing-and-links.md#sealed-copies)).
 
 </Yield>
 

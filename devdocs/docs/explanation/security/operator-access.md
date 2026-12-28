@@ -147,7 +147,7 @@ members the owner, on the **Patient users** page or with
   an owner is not a way to replace them.
 - The new owner must already be a member, with an active login and a verified email address. Nobody
   can be added to a family this way.
-- In a zero-standing-key family, the member must already hold a working copy of the family's keys.
+- The member must already hold a working copy of the family's keys.
   Ownership never opens records that the member could not open before.
 - The operator gets no membership, no key and no records.
 - The console asks for a fresh passkey assertion for that exact member. The change is written to the

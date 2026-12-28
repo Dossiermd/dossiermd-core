@@ -9,10 +9,6 @@ import { toast } from "sonner";
 import { api, ApiError, sessionIdentity, LOCAL_PHI_CLEARED_EVENT } from "@/lib/api";
 import { DataExportPage } from "./DataExportPage";
 import unlockPage from "../../../shared/dossiermd-unlock.html?raw";
-import { passwordHashAccount } from "@/test/accountMode";
-import { beforeEach as beforeEachAccountMode } from "vitest";
-// These suites describe a password-hash account: the form sends its password as before.
-beforeEachAccountMode(() => { passwordHashAccount(); });
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 const owner = vi.hoisted(() => ({ id: "family", role: "member" }));
 vi.mock("@/providers/UnitProvider", () => ({ useUnit: () => ({ activeUnit: owner }) }));
