@@ -766,7 +766,7 @@ class HealthSyncCursorTest {
                 return emptyList()
             }
         })
-        return repo.uploadScreenTime("fam-1", screenDays, "mem-1", ZoneId.of("Europe/Berlin"), LocalDate.of(2026, 6, 4))
+        return repo.uploadScreenTime("fam-1", screenDays, "mem-1", ZoneId.of("Europe/Berlin"), Instant.parse("2026-06-04T07:00:00Z"))
     }
 
     @Test fun screenTimeGoesUpWithTheKeysSoAFullerDayReplaces() = runBlocking {
@@ -783,7 +783,7 @@ class HealthSyncCursorTest {
         )
     }
 
-    /** The keyed write can be refused for good (a copy in a family this login has left). The phone
+    /** The keyed write can be refused whatever this phone does (409, keys not recorded). The phone
      *  keeps about a week of history, so finished days still go up, or they would be lost. */
     @Test fun aRefusedReplacementStillSendsFinishedDays() = runBlocking {
         assertEquals(ScreenTimeSyncResult(2, null), uploadScreenTime(keyed = httpError(409)))
