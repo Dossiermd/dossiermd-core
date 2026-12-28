@@ -52,6 +52,7 @@ import { historyWindow } from "@/lib/historyPage";
 import { HistoryContinuation, HistoryTotalsUnavailable } from "@/components/HistoryContinuation";
 import { useMemberRoute } from "@/lib/memberRoute";
 import { useShouldShowSetup } from "@/lib/onboarding";
+import { CLOCK_AHEAD, dayLogSender, refusedAsFuture } from "@/lib/readingClock";
 import { awaitOwnRefresh, ownWrite } from "@/lib/realtime";
 import {
   ESTIMATED_SHARE_FLOOR,
@@ -834,9 +835,11 @@ export function WaterCard({
   // One per person and day, because the card stays mounted while either changes.
   const unconfirmedUndo = useRef(new Map<string, string>());
   const undoScope = JSON.stringify(waterKey);
+  const [sendDayLog] = useState(dayLogSender);
 const log = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1]; input: number; scope: string }, Awaited<ReturnType<typeof api.createMeasurement>>>({
     owner: writeOwner,
-    send: async ({ owner, body, key }) => ({ outcome: "confirmed", result: await ownWrite(qc, owner.familyId, "measurements", () => api.createMeasurement(owner.familyId, body.payload, { idempotencyKey: key }), (created) => !("idempotent_replay" in created && created.idempotent_replay === true), () => isCurrent(owner)) }),
+    send: async ({ owner, body, key }) => ({ outcome: "confirmed", result: await ownWrite(qc, owner.familyId, "measurements", () => sendDayLog(owner.familyId, body.payload, key), (created) => !("idempotent_replay" in created && created.idempotent_replay === true), () => isCurrent(owner)) }),
+    failureMessage: (failure) => (refusedAsFuture(failure) ? CLOCK_AHEAD : null),
     onAcknowledged: async (_ack, { body }) => {
       setCustom("");
       unconfirmedUndo.current.delete(body.scope); // Undo now means this drink.

@@ -922,6 +922,7 @@ final class WidgetRefreshTests: XCTestCase {
         XCTAssertEqual(WidgetActionQueue.pending(), [])
         let queued = await repo.offlineQueue()?.snapshot() ?? []
         XCTAssertEqual(queued.map(\.kind), ["measurement"], "one owner at a time: the offline queue")
+        XCTAssertNotNil(queued.first?.dayStartMs, "a glass belongs to its day")
     }
 
     func testAFastWidgetRefreshDoesNotFetchAfterAnOfflineCapture() async {

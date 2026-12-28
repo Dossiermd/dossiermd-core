@@ -37,6 +37,7 @@ import { hydrationMeasuredAt } from "@/lib/nutrition";
 import { assessmentFlags, audienceHint, canStartQuestionnaire, severityBadgeClass } from "@/lib/questionnaires";
 import { readState, sectionReadError } from "@/lib/readState";
 import { useUnitRole } from "@/lib/roles";
+import { CLOCK_AHEAD, dayLogSender, refusedAsFuture } from "@/lib/readingClock";
 import { awaitOwnRefresh, ownWrite } from "@/lib/realtime";
 import type { Assessment, Measurement, QuestionnaireDef } from "@/lib/types";
 import { civilNoonIso, cn, effectiveTimeZone, formatDate, today } from "@/lib/utils";
@@ -809,11 +810,13 @@ function MoodCheckinCard({ familyId, memberId }: { familyId: string; memberId: s
     return writeMounted.current && submitted.epoch === sessionEpoch() && submitted.epoch === current.epoch
       && submitted.userId === current.userId && submitted.familyId === current.familyId && submitted.subjectId === current.subjectId;
   };
+  const [sendDayLog] = useState(dayLogSender);
 const log = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1]; existingId: string | null; day: string }, Awaited<ReturnType<typeof api.createMeasurement>>>({
     owner: writeOwner,
     send: async ({ owner, body, key }) => ({ outcome: "confirmed", result: await ownWrite(qc, owner.familyId, "measurements", () => body.existingId
       ? api.updateMeasurement(owner.familyId, body.existingId, { value: body.payload.value })
-      : api.createMeasurement(owner.familyId, body.payload, { idempotencyKey: key }), (created) => !("idempotent_replay" in created && created.idempotent_replay === true), () => isCurrent(owner)) }),
+      : sendDayLog(owner.familyId, body.payload, key), (created) => !("idempotent_replay" in created && created.idempotent_replay === true), () => isCurrent(owner)) }),
+    failureMessage: (failure) => (refusedAsFuture(failure) ? CLOCK_AHEAD : null),
     onAcknowledged: async (_ack, snapshot) => {
       setRefreshing(true);
       try { await awaitOwnRefresh(qc, ["measurements", snapshot.owner.familyId, snapshot.owner.subjectId, "mood", snapshot.body.day, checkinWindow.tz]); }

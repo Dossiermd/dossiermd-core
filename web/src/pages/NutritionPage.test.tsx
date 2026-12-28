@@ -14,7 +14,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchUrl } from "@/test/fetchUrl";
 import { demoFeatureFlags, demoFoodEntries, demoMe, demoMembers, demoUnit } from "../../.storybook/withApp";
 import { FeatureFlagProvider } from "@/lib/featureFlags";
-import { sessionEpoch } from "@/lib/api";
+import { ApiError, api, sessionEpoch } from "@/lib/api";
+import { CLOCK_AHEAD } from "@/lib/readingClock";
 import { setRealtimeStreamLive } from "@/lib/realtime";
 import type { Measurement } from "@/lib/types";
 import { addDaysIso, clearUserFormatPreferences, effectiveTimeZone, setUserFormatPreferences, setUserTimeZone, today } from "@/lib/utils";
@@ -175,6 +176,23 @@ describe("NutritionPage water log → Undo", () => {
 
     net.release();
     await waitFor(() => expect(screen.queryByRole("button", { name: "Undo last drink" })).toBeNull());
+  });
+
+  it("a fast clock's drink is saved at the server's time, or the card says to check the clock", async () => {
+    serveDay();
+    mount();
+    const refused = (serverTimeMs: number) => Object.assign(
+      new ApiError(422, "refused", [{ loc: ["body", "measured_at"], msg: "Value error" }], true), { serverTimeMs });
+    const create = vi.spyOn(api, "createMeasurement").mockRejectedValueOnce(refused(Date.now() - 48 * 3_600_000));
+    fireEvent.click(await screen.findByRole("button", { name: "+200 ml" }));
+    expect(await screen.findByText(CLOCK_AHEAD, { exact: false })).toBeTruthy();
+    expect(create).toHaveBeenCalledTimes(1);
+
+    const serverNow = Date.now();
+    create.mockRejectedValueOnce(refused(serverNow)).mockResolvedValueOnce(drink("w1", 200));
+    fireEvent.click(button("+200 ml"));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(3));
+    expect(create.mock.calls[2][1].measured_at).toBe(new Date(serverNow).toISOString());
   });
 });
 

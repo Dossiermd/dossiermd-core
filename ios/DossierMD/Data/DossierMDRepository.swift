@@ -2263,6 +2263,7 @@ final class DossierMDRepository: @unchecked Sendable {
         observeSend: Bool = false,
         replaces: String? = nil,
         takenNow: Bool = false,
+        dayStartMs: Int64? = nil,
         _ attempt: @escaping @Sendable (OfflineQueue.PendingWrite) async throws -> String
     ) async throws -> QuickLogOutcome {
         try Task.checkCancellation()
@@ -2285,7 +2286,7 @@ final class DossierMDRepository: @unchecked Sendable {
         let entry = OfflineQueue.PendingWrite(idempotencyKey: key, kind: kind, familyId: familyId,
             pathSuffix: pathSuffix, bodyJson: bodyJson,
             capturedAtEpochMs: CaptureIdentity.capturedAtEpochMs ?? queue?.retryClock.wallMs() ?? RetryClock.system.wallMs(),
-            method: method, notificationId: CaptureIdentity.notificationId, sourceDocumentId: CaptureIdentity.sourceDocumentId, takenNow: takenNow)
+            method: method, notificationId: CaptureIdentity.notificationId, sourceDocumentId: CaptureIdentity.sourceDocumentId, takenNow: takenNow, dayStartMs: dayStartMs)
         guard tokens.formEpoch() == generation, publication.active else { throw CancellationError() }
         guard let queue else {
             guard try await OfflinePolicy.withDeadline(OfflinePolicy.writeDeadline, { try await attempt(entry) }) != nil else { throw URLError(.timedOut) }
@@ -2472,12 +2473,20 @@ final class DossierMDRepository: @unchecked Sendable {
     /// Log a reading; offline-capturable. Stamps the capture time when the caller left
     /// `measured_at` empty, so an offline reading replays with its capture time. [headless]: see
     /// `quickLog`. [takenNow]: `measured_at` is this phone's clock, not a time someone typed, so it may
-    /// be put right when that clock runs fast (`OfflineQueue.putTimeRight`).
-    func logMeasurement(_ familyId: String, _ body: MeasurementCreate, headless: Bool = false, frozenBodyJson: String? = nil, confirmOffline: Bool = true, idempotencyKey: String? = nil, takenNow: Bool = false) async throws -> QuickLogOutcome {
+    /// be put right when that clock runs fast (`OfflineQueue.putTimeRight`). [dayLogZone]: the reading
+    /// belongs to its day in this zone rather than to a moment (`hydrationMeasuredAt`), so it may be put
+    /// right too.
+    func logMeasurement(_ familyId: String, _ body: MeasurementCreate, headless: Bool = false, frozenBodyJson: String? = nil, confirmOffline: Bool = true, idempotencyKey: String? = nil, takenNow: Bool = false, dayLogZone: TimeZone? = nil) async throws -> QuickLogOutcome {
         var stamped = body
         if stamped.measured_at == nil { stamped.measured_at = nowIso() }
         let create = stamped
-        return try await quickLog(familyId, "measurement", "measurements", create, headless: headless, frozenBodyJson: frozenBodyJson, confirmOffline: confirmOffline, idempotencyKey: idempotencyKey, takenNow: takenNow) { [api] captured in
+        var dayStartMs: Int64?
+        if let dayLogZone, let taken = captureInstant(create.measured_at) {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = dayLogZone
+            dayStartMs = Int64(calendar.startOfDay(for: taken).timeIntervalSince1970 * 1000)
+        }
+        return try await quickLog(familyId, "measurement", "measurements", create, headless: headless, frozenBodyJson: frozenBodyJson, confirmOffline: confirmOffline, idempotencyKey: idempotencyKey, takenNow: takenNow, dayStartMs: dayStartMs) { [api] captured in
             return try await api.createMeasurement(familyId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.sentBodyJson).verifiedId()
         }
     }

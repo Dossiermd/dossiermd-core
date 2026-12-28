@@ -6,7 +6,7 @@ import java.time.OffsetDateTime
 import retrofit2.HttpException
 import retrofit2.Response
 
-// TWIN: iOS Data/Offline/ReadingClock.swift ↔ web/src/components/AddMeasurementDialog.tsx.
+// TWIN: iOS Data/Offline/ReadingClock.swift ↔ web/src/lib/readingClock.ts and components/AddMeasurementDialog.tsx.
 
 /** The refusal of a time that is still in the future once it can't be put right. */
 internal const val READING_CLOCK_AHEAD = "This time is in the future. Check the date and time set on this device."
@@ -41,3 +41,12 @@ internal fun readingTimePutRight(entry: OfflineQueue.PendingWrite, elapsedMs: Lo
     val formOpenMs = entry.capturedAtEpochMs - measured
     return if (formOpenMs < 0) null else Instant.ofEpochMilli(serverMs - elapsedMs - formOpenMs).toString()
 }
+
+/**
+ * The time a log that belongs to a day (water, a self-rated scale: `hydrationMeasuredAt`) takes once
+ * refused as future: DossierMD's own, while that is still on the log's day. Null for any other entry,
+ * and when the day has not begun yet by DossierMD's clock. TWIN: web `dayLogSender`.
+ */
+internal fun dayTimePutRight(entry: OfflineQueue.PendingWrite, serverMs: Long): String? =
+    if (entry.timePutRight != null || entry.dayStartMs == null || serverMs < entry.dayStartMs) null
+    else Instant.ofEpochMilli(serverMs).toString()
