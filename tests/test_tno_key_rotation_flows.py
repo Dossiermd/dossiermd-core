@@ -734,9 +734,7 @@ async def test_teen_graduation_bundle_excludes_dk_private_and_email_has_no_gk(cl
     )
     assert r_grad.status_code == 201, r_grad.text
     out = r_grad.json()
-    raw_token_with_gk: str = out["token"]
-    assert "&gk=" in raw_token_with_gk
-    _, gk = raw_token_with_gk.split("&gk=", 1)
+    gk: str = out["link_key"]
 
     # Stored wrapped_graduation_bundle MUST exclude parent dk_private & priv_vault_private_seed!
     async with _appdb.SessionLocal() as db:
@@ -755,11 +753,11 @@ async def test_teen_graduation_bundle_excludes_dk_private_and_email_has_no_gk(cl
         finally:
             unwrapped.zeroize()
 
-    # Server-sent graduation email MUST NOT contain `gk=` or the graduation key!
+    # The mail holds no link at all: not the key, and not the token that needs it.
     await mail.flush()
     sent = mail.to("teen-grad@example.com")
     assert len(sent) == 1
-    assert "gk=" not in sent[0]["text"]
+    assert "accept-invite" not in sent[0]["text"] and out["token"] not in sent[0]["text"]
     assert gk not in sent[0]["text"]
 
 

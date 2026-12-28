@@ -36,7 +36,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import exists, func, literal, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import SessionTransaction
 
@@ -50,6 +50,7 @@ from app.audit.log import (
 )
 from app.db import RestoreGuardedSession
 from app.export.portable import (
+    ARCHIVE_TABLES,
     PreparedPortableImport,
     apply_portable_import,
     build_portable_archive,
@@ -70,7 +71,7 @@ from app.security.grant_context import with_vault_bundle
 from app.security.locks import _HELD, acquire_family_crypto_lock, acquire_family_crypto_locks
 from app.security.principal import Principal
 from app.security.recovery import PreparedRecoveryWrap, prepare_recovery_wrap
-from app.security.rotation import build_tno_family_key
+from app.security.rotation import PRIVATE_HEADERS, build_tno_family_key, encrypted_models
 from app.security.vault_grant import VaultKeyBundle
 from app.services.archive_import import InvalidPeriodArchive
 from app.services.cost_admission import family_kdf_engine
@@ -139,6 +140,69 @@ def scope_graduation_bundle(bundle: VaultKeyBundle) -> VaultKeyBundle:
         priv_vault_seed=None,
         priv_vault_private_seed=None,
     )
+
+
+# What the inviter calls each kind of item that can be private. A row of another table (a dose, a
+# stock change) is private only because one of these is.
+_PRIVATE_KIND_LABELS = {
+    "medical_records": "health records",
+    "documents": "documents",
+    "lab_panels": "lab results",
+    "supplements": "medications and supplements",
+    "calendar_events": "appointments and reminders",
+    "treatment_cycles": "treatment cycles",
+    "cycle_logs": "cycle days",
+    "pregnancies": "pregnancies",
+    "genetic_variants": "genetic variants",
+    "hubs": "hubs",
+}
+
+
+async def private_item_kinds(
+    session: AsyncSession, family_id: uuid.UUID, member_id: uuid.UUID
+) -> set[str]:
+    """The archive tables where this person has something sealed under the private key, which a
+    graduation link never carries. Reads the slot in each ciphertext's header, so it needs no
+    key and also sees what the inviting device can't open."""
+    checks = []
+    for spec in encrypted_models():
+        table = spec.model.__tablename__  # type: ignore[attr-defined]
+        if table not in ARCHIVE_TABLES or not hasattr(spec.model, "member_id"):
+            continue
+        checks.append(
+            select(literal(table)).where(
+                exists().where(
+                    spec.model.family_id == family_id,  # type: ignore[attr-defined]
+                    spec.model.member_id == member_id,
+                    or_(
+                        *(
+                            func.substr(getattr(spec.model, f.attr), 1, 2).in_(PRIVATE_HEADERS)
+                            for f in spec.fields
+                        )
+                    ),
+                )
+            )
+        )
+    return set(await session.scalars(union_all(*checks)))
+
+
+def graduation_private_refusal(tables: set[str]) -> dict[str, str]:
+    """Why no graduation link can be made, and what the inviter can do about it."""
+    found = [label for table, label in _PRIVATE_KIND_LABELS.items() if table in tables]
+    reasons = []
+    if "journal_entries" in tables:
+        reasons.append("This person has journal entries, which are always private.")
+    if found or not reasons:
+        named = f" ({', '.join(found)})" if found else ""
+        reasons.append(f"Some of this person's record is kept private{named}.")
+    fix = "Turn off Keep private on those items and try again, or give" if found else "Give"
+    return {
+        "code": "graduation_private_items",
+        "message": (
+            f"{' '.join(reasons)} A handover link can't move private items, so no link was made. "
+            f"{fix} this person a login in your family: they can then leave with everything."
+        ),
+    }
 
 
 @dataclass

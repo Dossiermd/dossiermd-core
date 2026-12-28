@@ -136,6 +136,7 @@ from app.security.browser_transport import (
 from app.security.kms import KMSBusy, get_kms, is_integrity_failure
 from app.security.principal import Principal
 from app.security.tokens import create_token, decode_token
+from app.security.vault_grant import VaultKeyBundle
 from app.services import auth_links, passkeys, password_reset, security_alerts
 from app.services import capabilities as caps
 from app.services import email_verification as ev
@@ -1307,6 +1308,13 @@ _GRADUATION_PRIVATE_ITEMS = {
         "changed. Ask the person who invited you for help."
     ),
 }
+_GRADUATION_KEY_INVALID = {
+    "code": "graduation_key_invalid",
+    "message": (
+        "This link is incomplete. Ask the person who invited you to copy the whole link and send "
+        "it again."
+    ),
+}
 _GRADUATION_ENTRIES_WAITING = {
     "code": "graduation_entries_waiting",
     "message": (
@@ -1708,25 +1716,34 @@ async def _complete_invite_join(
     return accepted(**out.model_dump())
 
 
-@contextlib.asynccontextmanager
-async def graduation_keys(invitation: Invitation, request: Request) -> AsyncIterator[None]:
-    """The inviting family's standard keys while its person moves out. Their half of the link
-    rides ``X-Graduation-Key``: the graduate holds no other way to open that family."""
+def open_graduation_link(invitation: Invitation, request: Request) -> VaultKeyBundle | None:
+    """The key bundle of a graduation link, opened with the half that rides ``X-Graduation-Key``.
+    None for an invitation without one. The caller zeroizes it."""
     from app.security.capability_wrap import open_graduation_bundle
-    from app.security.grant_context import with_vault_bundle
 
     if invitation.wrapped_graduation_bundle is None:
-        yield
-        return
+        return None
     try:
-        bundle = open_graduation_bundle(
+        return open_graduation_bundle(
             request.headers.get("x-graduation-key", "").strip(),
             invitation_id=invitation.id,
             expected_family_id=invitation.family_id,
             wrapped=invitation.wrapped_graduation_bundle,
         )
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid graduation key") from exc
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, _GRADUATION_KEY_INVALID) from exc
+
+
+@contextlib.asynccontextmanager
+async def graduation_keys(invitation: Invitation, request: Request) -> AsyncIterator[None]:
+    """The inviting family's standard keys while its person moves out. Their half of the link
+    rides ``X-Graduation-Key``: the graduate holds no other way to open that family."""
+    from app.security.grant_context import with_vault_bundle
+
+    bundle = open_graduation_link(invitation, request)
+    if bundle is None:
+        yield
+        return
     try:
         with with_vault_bundle(bundle):
             yield

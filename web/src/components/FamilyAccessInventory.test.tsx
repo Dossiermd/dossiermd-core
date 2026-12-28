@@ -158,6 +158,14 @@ describe("FamilyAccessInventory — who sees what", () => {
     expect(screen.getByRole("button", { name: "Confirm role for Robin Doe" })).toHaveProperty("disabled", true);
   });
 
+  it("shows a resent handover link with its key, and says the previous one ended even when the email failed", async () => {
+    vi.mocked(api.resendInvitation).mockResolvedValue(invite({ kind: "graduation", token: "tok_new", link_key: "key_new", email_delivery: "failed" }));
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Resend" }));
+    expect(await screen.findByText(`${window.location.origin}/accept-invite#token=tok_new&gk=key_new`)).toBeTruthy();
+    expect(screen.getByText("The previous link no longer works.")).toBeTruthy();
+  });
+
   it("asks before cancelling an invitation and keeps it on Keep", async () => {
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));

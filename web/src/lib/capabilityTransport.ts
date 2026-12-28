@@ -141,10 +141,10 @@ function inviteFromFragment(fragment: Map<string, string>): Pick<CapturedCapabil
   const token = fragment.get("token") ?? null;
   const challengeId = fragment.get("challenge_id") ?? null;
   const rawMode = fragment.get("mode") ?? null;
-  const gk = fragment.get("gk") ?? null;
+  // A cut-short key counts as missing: the invitation can then say what is wrong with its link.
+  const gk = B64U.test(fragment.get("gk") ?? "") ? fragment.get("gk")! : null;
   if (rawMode !== null && rawMode !== "create" && rawMode !== "existing") return null;
   if (challengeId !== null && !UUID.test(challengeId)) return null;
-  if (gk !== null && !B64U.test(gk)) return null;
   const mode = rawMode as InviteProofHints["mode"];
   if (!token) return null;
   const extra = gk !== null ? { clientKey: gk } : {};

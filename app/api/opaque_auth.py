@@ -2449,6 +2449,9 @@ async def opaque_invitation_start(
         invitation = None
     if invitation is None:
         return await _invite_start_reply(blinded, user_id=uuid4(), challenge_id=uuid4(), dummy=True)
+    # Before a code is mailed: a link without its key would only fail at the last step.
+    if (link_keys := auth_api.open_graduation_link(invitation, request)) is not None:
+        link_keys.zeroize()
     if req.kind == "join" and not (display_name or "").strip():
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "a name is required")
     user_id = uuid4()

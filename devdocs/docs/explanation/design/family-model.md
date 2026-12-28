@@ -326,8 +326,10 @@ walks every foreign key to a person and requires each one to be swept or exclude
 reason, so a newly added table cannot escape the purge unnoticed.
 
 **Graduation** is the same machinery for a managed person who never had a login, such as a child
-who comes of age. The family sends a graduation invitation; the person proves their own email,
-creates a login, and the move-out runs in the same step. Their new family's recovery phrase is
+who comes of age. The family makes a graduation link and sends it themselves. The link holds the
+key to the record, so no email from DossierMD contains it, and making it again ends the previous
+one. The person opens the link, proves their own email and creates a login, and the move-out runs
+in the same step. A link can't move items kept private, so none is made while the person has any. Their new family's recovery phrase is
 shown only to them. Readings that phones and connectors store after the invitation was sent move
 too ([ADR-0087](/adr/0087-handover-link-opens-later-entries)).
 

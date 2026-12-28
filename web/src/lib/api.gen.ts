@@ -8713,6 +8713,9 @@ export interface paths {
          *     expiry. At most two links work at once: when resends keep failing, the newest link and the
          *     one from before the first failure. A server that sends no email replaces the link at once.
          *     Cancelling the invite stops every link. Accepted/revoked invites can't be resent.
+         *
+         *     A graduation link also gets a new key, so it is made again as a new one is: the same checks
+         *     apply, and the earlier link ends at once. No email carries that link.
          */
         post: operations["resend_invitation_units__family_id__invitations__invitation_id__resend_post"];
         delete?: never;
@@ -16926,6 +16929,11 @@ export interface components {
              * @default join
              */
             kind: string;
+            /**
+             * Needs Key
+             * @default false
+             */
+            needs_key: boolean;
             role?: components["schemas"]["Role"] | null;
             /** Valid */
             valid: boolean;
@@ -16964,6 +16972,8 @@ export interface components {
              * @default join
              */
             kind: string;
+            /** Link Key */
+            link_key?: string | null;
             /** Member Id */
             member_id: string | null;
             role: components["schemas"]["Role"];

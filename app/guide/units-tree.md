@@ -97,12 +97,13 @@ Two distinct kinds of "together":
     the exception class, never the address or SMTP text. A resend keeps the replaced link
     (`invitations.previous_token`, its original expiry) until the relay accepts the new mail,
     so a failed send never strands the invitee; every use still needs a pending `status`, so a
-    cancel stops both. The `AcceptInvitePage` previews the
+    cancel stops both. A graduation link is the exception: see "Move-out & graduation". The `AcceptInvitePage` previews the
     invite via the public
     `POST /capabilities/invite/preview` (whose `family_id` identifies the family for join invites
     only, so web can recover a lost accept response; `keep_connected` flags a graduation invite
     that will send a pending connection request and person suggestion, so the page discloses
-    the separate confirmations before sharing) then either
+    the separate confirmations before sharing; `needs_key` says the link must carry a key, so the
+    page calls a link without one incomplete before it shows a form) then either
     starts inbox proof with a uniform 202 (`POST /auth/opaque/invitations/start`). The newest
     code or mailed fragment link, with the OPAQUE registration of the recipient's own
     password, completes `/auth/opaque/invitations/finish` before any
@@ -145,6 +146,13 @@ Two distinct kinds of "together":
     `open_public_family_cipher`), so a new writer must open its batch with that person's
     `member_id` and hold only their entries. When a batch has no copy, accepting answers 409
     `graduation_entries_waiting`; a member who may edit clears it by opening the person's record.
+    The link holds the key to the record: `InvitationOut.link_key`, returned once beside `token`
+    and put in the fragment as `&gk=` (`invitationLink` on every client). The server keeps only
+    what it sealed and no email carries the link, so the inviter sends it themselves. A resend
+    runs the same checks, seals again under a new key and ends the previous link at once. Start
+    refuses a missing or wrong key (400 `graduation_key_invalid`) before a code is mailed. A
+    person with private items gets no link (409 `graduation_private_items`, naming the kinds),
+    checked when it is made and again on accept.
     The sender-held invitation alone authorizes none of these effects. Both optionally
     create a **pending** `UnitConnection` and person suggestion via `connection_authority.request_bridge`.
     Self move-out proposes new→old under the actual departing login; graduation proposes

@@ -45583,10 +45583,6 @@
         [
           "feature",
           "No require_flag dependency or inline registered feature evaluation runs on this reviewed handler/service path. Provider switched-off checks, when mentioned, are configuration checks rather than per-user feature-flag admission."
-        ],
-        [
-          "limiter",
-          "No registered rate/concurrency admission runs on this call path. Data size, row-count, quota and lock checks mentioned in the source review are not closed distributed request admission."
         ]
       ],
       "authentication": [
@@ -45610,7 +45606,7 @@
             "regression_node": ""
           }
         ],
-        "reason": "Locked owner/admin checks invitation.family_id, manager rank, pending status and person age, then rotates the hashed random token/expiry and _send_invite_email. No password/recovery KDF. The mail-budget work owns mail/recipient budgets; the invitation-proof work owns invitation proof separately. The foreground-admission work owns the missing shared foreground non-auth admission on this path; no additional missing KDF/ZIP/parser class is implied.",
+        "reason": "Locked owner/admin checks invitation.family_id, manager rank, pending status and person age, then rotates the hashed random token/expiry and _send_invite_email. No password/recovery KDF. The mail-budget work owns mail/recipient budgets; the invitation-proof work owns invitation proof separately. The foreground-admission work owns the missing shared foreground non-auth admission on this path; no additional missing KDF/ZIP/parser class is implied. A graduation link also needs the ingest seed and spends the closed graduation.invite.family budget before it unseals entries stored without keys, as a new one does.",
         "role": "owner|admin",
         "scope": null,
         "subject_rule": "Family crypto lock and refreshed active/token-version session precede owner/admin check for the path family."
@@ -45618,6 +45614,7 @@
       "capability": null,
       "cost": [
         "bounded-db",
+        "decrypt",
         "email"
       ],
       "endpoint": "app.api.units.resend_invitation",
@@ -45645,7 +45642,9 @@
         "owner_package": "admission-general",
         "reason": "bounded-db, email; missing closed-admission"
       },
-      "limiter_ids": [],
+      "limiter_ids": [
+        "graduation.invite.family"
+      ],
       "overlap_reasons": [],
       "payload_bounds": [],
       "realm": "patient-session",

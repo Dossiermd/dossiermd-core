@@ -12,11 +12,16 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.data.InvitationOut
 import com.dossiermd.ui.design.TextButton
 
-/** TWIN: web/src/lib/invites.ts ↔ iOS UI/Invites.swift. Sending is not proof of receipt. */
-fun inviteDeliveryMessage(delivery: String?, name: String?, email: String): String {
+/** TWIN: web/src/lib/invites.ts ↔ iOS UI/Invites.swift. Sending is not proof of receipt.
+ *  A handover email carries no link (the link holds the key to the record), and says so. */
+fun inviteDeliveryMessage(delivery: String?, name: String?, email: String, handover: Boolean = false): String {
     val who = name ?: "them"
     return when (delivery) {
-        "sent" -> "We've sent an invite email to $email. You can also copy the link and share it with $who."
+        "sent" -> if (handover) {
+            "We've emailed $email to expect a link from you. The email doesn't contain the link, so copy it and send it to $who yourself."
+        } else {
+            "We've sent an invite email to $email. You can also copy the link and share it with $who."
+        }
         "failed" -> "We couldn't send the invite email to $email. Copy the link and share it with $who."
         "not_configured" -> "No email was sent to $email. Copy the link and share it with $who."
         else -> "Copy the link and share it with $who."
@@ -62,9 +67,13 @@ fun capabilityFragment(token: String): String {
     return out.toString()
 }
 
-/** The copyable invitation link: the tokenless accept page with the token in the fragment. */
-fun invitationLink(token: String, origin: String = com.dossiermd.data.ApiEnvironment.baseUrl.trimEnd('/').removeSuffix("/api")): String =
-    "$origin/accept-invite#${capabilityFragment(token)}"
+/** The copyable invitation link: the tokenless accept page with the token in the fragment. A
+ *  handover link also carries its key there, as a parameter of its own (`handover_fragments`). */
+fun invitationLink(
+    token: String,
+    origin: String = com.dossiermd.data.ApiEnvironment.baseUrl.trimEnd('/').removeSuffix("/api"),
+    linkKey: String? = null,
+): String = "$origin/accept-invite#${capabilityFragment(token)}" + (linkKey?.let { "&gk=$it" } ?: "")
 
 /** One result for person invites, user invites and resends; the copy action never scrolls away. */
 @Composable
@@ -72,11 +81,11 @@ fun InviteLinkResult(invite: InvitationOut, name: String? = null) {
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(inviteInboxRequirement())
-        val link = invite.token?.let { invitationLink(it) }
+        val link = invite.token?.let { invitationLink(it, linkKey = invite.link_key) }
         if (link == null) {
             Text(inviteReplayMessage(invite.email))
         } else {
-            Text(inviteDeliveryMessage(invite.email_delivery, name, invite.email))
+            Text(inviteDeliveryMessage(invite.email_delivery, name, invite.email, handover = invite.link_key != null))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(link, modifier = Modifier.weight(1f)) // the whole link, wrapped — never an ellipsis
                 TextButton(onClick = { copyShareText(context, "Invite link", link, sensitive = true) }) { Text("Copy link") }

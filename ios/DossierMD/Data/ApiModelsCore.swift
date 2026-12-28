@@ -842,6 +842,8 @@ struct InvitationOut: Codable, Hashable, Identifiable {
     var expires_at: String
     // The RAW token, present only on create/resend (stored hashed at rest → null on list).
     var token: String?
+    // A handover link's key, shown once with the token; no email carries it.
+    var link_key: String? = nil
     var email_delivery: String? = nil
 }
 

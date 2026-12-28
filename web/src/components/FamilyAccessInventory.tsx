@@ -239,12 +239,13 @@ function InventoryBody({ familyId, role, owner, isCurrent }: {
             <InviteLinkResult
               title="New invite link"
               token={resent.token}
+              linkKey={resent.link_key}
               email={resent.email}
               delivery={resent.email_delivery}
               onDone={() => setResent(null)}
             >
               <p className="text-sm text-muted-foreground">
-                {resent.email_delivery === "sent" || resent.email_delivery === "not_configured"
+                {resent.kind === "graduation" || resent.email_delivery === "sent" || resent.email_delivery === "not_configured"
                   ? "The previous link no longer works."
                   : "An earlier link may still work until it expires. To stop every link, cancel this invitation."}
               </p>

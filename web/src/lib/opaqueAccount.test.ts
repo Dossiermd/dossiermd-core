@@ -420,7 +420,9 @@ describe("invitation acceptance for a new login, and the owner sharing the famil
     const res = await ceremony.finish(MAILED_CODE);
     expect(res).toMatchObject({ kind: "graduated", recovery_code: expect.any(String) });
     expect(bodyOf(server, "/auth/opaque/invitations/start").kind).toBe("graduation");
-    expect(server.requests.find((r) => r.path === "/auth/opaque/invitations/finish")!.headers["x-graduation-key"]).toBe("gk-fragment-key");
+    for (const step of ["start", "finish"]) {
+      expect(server.requests.find((r) => r.path === `/auth/opaque/invitations/${step}`)!.headers["x-graduation-key"]).toBe("gk-fragment-key");
+    }
     expectNeverOnWire(server, INVITEE_PASSWORD);
   });
 });

@@ -52,6 +52,12 @@ describe("captureCapability: the ten landings", () => {
     });
   });
 
+  it.each(["", "short", "has.a.dot.in.the.middle"])("treats a damaged handover key (%j) as missing and still opens the invitation", (gk) => {
+    expect(captureCapability(at(`/accept-invite#token=p-sentinel&gk=${gk}`))).toEqual({
+      purpose: "invite", token: "p-sentinel", cleanPath: "/accept-invite",
+    });
+  });
+
   it("extracts #token=...&k=... on report/document shares and never sends k to /capabilities/open", async () => {
     const k = "shareKeyBase64Url_1234567890abcdef";
     const captured = captureCapability(at(`/report#token=r-sentinel&k=${k}`));

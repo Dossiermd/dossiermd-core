@@ -318,8 +318,12 @@ def _is_closed_family_read(request) -> bool:
 
 
 def _is_graduation_invite(request) -> bool:
-    """Making a graduation link spends a closed family budget."""
-    return request.method == "POST" and request.url.path.endswith("/graduation-invite")
+    """Making a graduation link, or making it again, spends a closed family budget."""
+    path = request.url.path
+    return request.method == "POST" and (
+        path.endswith("/graduation-invite")
+        or ("/invitations/" in path and path.endswith("/resend"))
+    )
 
 
 def _is_supply_stock(request) -> bool:

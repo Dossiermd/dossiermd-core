@@ -517,8 +517,12 @@ async def _existing_tables(session: AsyncSession) -> set[str]:
     return set(await session.run_sync(_names))
 
 
+# The first two bytes of every value sealed under a family's private key.
+PRIVATE_HEADERS = (bytes([ENVELOPE_V2_1, SLOT_PRIVATE]), bytes([ENVELOPE_V3, SLOT_PRIVATE]))
+
+
 def _is_private_slot(blob: bytes) -> bool:
-    return len(blob) >= 2 and blob[0] in (ENVELOPE_V2_1, ENVELOPE_V3) and blob[1] == SLOT_PRIVATE
+    return blob[:2] in PRIVATE_HEADERS
 
 
 @asynccontextmanager

@@ -36,10 +36,13 @@ const INVITATION_UNAVAILABLE = "This invitation is no longer available. Ask the 
 const UNKNOWN_OUTCOME = "We couldn't confirm that. Try again — it's safe to repeat.";
 const MAY_HAVE_JOINED = "You may already have joined. Sign in to check.";
 const HANDOVER_ACCOUNT = "This email address already has an account, so it can't receive a handover. Ask the person who invited you to send the handover to a different email address.";
-const REOPEN_INVITATION = "To start again, open the invitation email again.";
+// A handover link holds the key to the record. Without all of it nothing can be moved, so the page
+// says so before it asks for a password. The server's `graduation_key_invalid` means the same.
+const LINK_INCOMPLETE = "Part of this link is missing, so it can't open the health record it's for. Ask the person who invited you to copy the whole link and send it again.";
+const REOPEN_INVITATION = "To start again, open your invitation link again.";
 // A new login's keys are built in the tab that started the invitation and kept in its memory
 // only, so a mailed link opened elsewhere has nothing to finish with.
-const FINISH_WHERE_STARTED = "Finish this in the browser tab where you started: enter the code from the email there. If that tab is closed, open the invitation email again and start over.";
+const FINISH_WHERE_STARTED = "Finish this in the browser tab where you started: enter the code from the email there. If that tab is closed, open your invitation link again and start over.";
 const LOST_GRADUATION = "Your account may have been created. Sign in to check, then create a new recovery phrase in Settings → Open security settings → Recovery phrase → Reissue recovery phrase.";
 
 function invitationGone(err: unknown): boolean {
@@ -82,6 +85,7 @@ export function AcceptInvitePage() {
   const [registration, setRegistration] = useState<RegistrationInput | null>(null);
   const [lostOutcome, setLostOutcome] = useState<"join" | "graduation" | null>(null);
   const [handoverAccount, setHandoverAccount] = useState(false);
+  const [linkIncomplete, setLinkIncomplete] = useState(false);
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [passwordError, setPasswordError] = useState<string>();
@@ -169,7 +173,6 @@ export function AcceptInvitePage() {
       // The password stays here: the server gets a blinded element, and later the keys built in
       // this tab.
       dropCeremony();
-      const key = (cap as { clientKey?: () => string | null | undefined }).clientKey?.() ?? null;
       const next = await startOpaqueInvitation({
         withHandle: cap.withHandle,
         kind: graduation ? "graduation" : "join",
@@ -178,7 +181,7 @@ export function AcceptInvitePage() {
         displayName: snapshot.display_name,
         country: snapshot.country,
         acceptance: snapshot.acceptance,
-        graduationKey: key,
+        graduationKey: cap.clientKey(),
       });
       ceremony.current = next;
       setProof({ id: next.challengeId, mode: "create" });
@@ -241,6 +244,10 @@ export function AcceptInvitePage() {
     } catch (err) {
       if (sessionEpoch() !== expectedEpoch && !(err instanceof ApiError && err.authAttemptEpoch === sessionEpoch())) return;
       if (retryRef.current.record(authenticated ? "accept" : "primary", err)) return;
+      if (err instanceof ApiError && (err.detail as { code?: string } | undefined)?.code === "graduation_key_invalid") {
+        setLinkIncomplete(true);
+        return;
+      }
       accountAcceptance.refreshChangedPolicy(err);
       setError(err instanceof ApiError && err.status === 401
         ? authenticated ? "Sign in again to continue." : INVALID_SIGNIN
@@ -442,7 +449,7 @@ export function AcceptInvitePage() {
 
   if (cap.status !== "ready") {
     return (
-      <AuthLayout title="Accept your invite" subtitle="Open the invite link from your email.">
+      <AuthLayout title="Accept your invite" subtitle="Open your invitation link again.">
         <Card>
           <CardContent className="pt-5 text-sm text-muted-foreground">
             <CapabilityStatus cap={cap} unavailable={<p>{INVITATION_UNAVAILABLE}</p>} />
@@ -478,6 +485,14 @@ export function AcceptInvitePage() {
             .
           </CardContent>
         </Card>
+      </AuthLayout>
+    );
+  }
+
+  if (linkIncomplete || (data.needs_key && !hints && !cap.clientKey())) {
+    return (
+      <AuthLayout title="This link is incomplete" subtitle="Your invitation has not been used.">
+        <Card><CardContent className="pt-5"><p role="alert">{LINK_INCOMPLETE}</p></CardContent></Card>
       </AuthLayout>
     );
   }

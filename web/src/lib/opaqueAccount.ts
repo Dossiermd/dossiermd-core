@@ -427,7 +427,7 @@ export async function startOpaqueInvitation(params: {
     ...(params.displayName ? { display_name: params.displayName } : {}),
     country: params.country,
     acceptance: params.acceptance,
-  }));
+  }, params.graduationKey));
   const credential = await buildOpaqueCredential({
     password: params.password,
     email: params.email,

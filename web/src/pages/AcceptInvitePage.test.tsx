@@ -729,6 +729,40 @@ it("a handover runs the same ceremony and shows the phrase the server returns", 
   }
 }, 30_000);
 
+const INCOMPLETE = /Part of this link is missing.*copy the whole link and send it again/;
+const KEY = "graduationKeyBase64Url_1234567890abcdef";
+
+it.each(["#token=t", "#token=t&gk=cut"])("says a handover link without its whole key is incomplete, before any form (%s)", async (hash) => {
+  mount({ ...graduation, needs_key: true }, undefined, undefined, `/accept-invite${hash}`);
+  expect((await screen.findByRole("alert")).textContent).toMatch(INCOMPLETE);
+  expect(screen.queryByLabelText("Password")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+});
+
+it("shows the form when the handover link has its key, and no key is asked of a join", async () => {
+  mount({ ...graduation, needs_key: true }, undefined, undefined, `/accept-invite#token=t&gk=${KEY}`);
+  expect(await screen.findByLabelText("Password")).toBeTruthy();
+  cleanup(); dropCapability();
+  mount({ ...join, needs_key: false });
+  expect(await screen.findByLabelText("Password")).toBeTruthy();
+});
+
+it("sends the handover key with the start, and says so when the server finds it wrong", async () => {
+  const { server } = await ceremonyServer(graduation);
+  const { json } = await import("@/lib/browserSession.fixtures");
+  server.extra.set("/auth/opaque/invitations/start", () => json({ detail: { code: "graduation_key_invalid", message: "This link is incomplete." } }, 400));
+  try {
+    mountCeremony(`/accept-invite#token=t&gk=${KEY}`);
+    fireEvent.change(await screen.findByLabelText("Password"), { target: { value: PW } });
+    await acceptAccountPolicy();
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect((await screen.findByRole("alert", undefined, { timeout: 8000 })).textContent).toMatch(INCOMPLETE);
+    expect(server.requests.find((r) => r.path === "/auth/opaque/invitations/start")!.headers["x-graduation-key"]).toBe(KEY);
+  } finally {
+    await endCeremony();
+  }
+}, 30_000);
+
 it("surfaces the server's refusal of a handover plainly", async () => {
   const { server } = await ceremonyServer(graduation);
   const { MAILED_CODE, expectNeverOnWire } = await import("@/test/opaqueServer");

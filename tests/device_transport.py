@@ -270,12 +270,13 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
         self.joins: dict[str, tuple[int, dict[str, Any]]] = {}
         self.join: tuple[int, dict[str, Any]] | None = None
         self.sign_ups: dict[str, tuple[int, dict[str, Any], str]] = {}
-        self.links: dict[str, str] = {}  # an opened handle, and the link it came from
+        self.links: dict[str, str] = {}  # an opened handle, and the token it came from
+        self.link_keys: dict[str, str] = {}  # a graduation link's token, and its key
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == "/capabilities/open":
             return await self._open_link(request)
-        if (key := self._handle_link(request).partition("&gk=")[2]) and (
+        if (key := self.link_keys.get(self._handle_link(request))) and (
             "x-graduation-key" not in request.headers
         ):
             request.headers["x-graduation-key"] = key
@@ -285,6 +286,11 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
         answer = await self._as_a_ceremony(request)
         if answer is None:
             answer = await self._send_sealed(request)
+        if request.url.path.endswith(("/graduation-invite", "/resend")) and answer.is_success:
+            await answer.aread()
+            made = answer.json()
+            if made.get("link_key"):
+                self.link_keys[made["token"]] = made["link_key"]
         device = self._device(request)
         if device is not None and request.url.path.endswith("/journal-entries"):
             return await self._journal(request, answer, device)
@@ -297,17 +303,13 @@ class DeviceTransport(SharingDevice, httpx.ASGITransport):
         return self.links.get(request.headers.get("x-capability-handle", ""), "")
 
     async def _open_link(self, request: httpx.Request) -> httpx.Response:
-        """Open a link as its page does: a graduation's key stays on the page."""
+        """Open a link as its page does: a graduation's key stays on the page, and goes with the
+        requests made through the handle."""
         await request.aread()
         try:
-            body = json.loads(request.content)
-            link = str(body["token"])
+            link = str(json.loads(request.content)["token"])
         except (KeyError, TypeError, ValueError):
             return await self._send_sealed(request)
-        if "&gk=" in link:
-            headers = {k: v for k, v in request.headers.items() if k != "content-length"}
-            body["token"] = link.partition("&gk=")[0]
-            request = httpx.Request(request.method, request.url, headers=headers, json=body)
         answer = await self._send_sealed(request)
         if answer.status_code == 200:
             await answer.aread()
