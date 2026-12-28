@@ -95,7 +95,11 @@ ORCHESTRATION_CASES = (
         ),
     ),
     OrchestrationCase(
-        ("app.services.file_scan._load", "app.services.file_scan.scan_stored_file"),
+        (
+            "app.services.file_scan._load",
+            "app.services.file_scan.scan_stored_file",
+            "app.tasks.HeldKeysDispatcher._scan",
+        ),
         ("row_lock", "scanner", "decompression", "dispatcher"),
         "commit coherent read/audit; scan unlocked; family-first full-revision apply",
         (
@@ -105,7 +109,6 @@ ORCHESTRATION_CASES = (
     OrchestrationCase(
         (
             "app.tasks.InlineDispatcher.scan_file",
-            "app.tasks.HeldKeysDispatcher.scan_file",
             "app.tasks.InlineDispatcher.propagate",
             "app.tasks.InlineDispatcher.parse_document",
             "app.tasks.InlineDispatcher.run_export",

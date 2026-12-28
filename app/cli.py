@@ -1181,13 +1181,16 @@ async def _import_archive(args: argparse.Namespace) -> None:
                     actor_user_id=actor_user_id,
                 )
                 await commit_and_run_followups(session)
-                unscanned = await dispatcher.still_pending(session)
-    print(json.dumps(outcome.counts, indent=2))
-    if unscanned:
+        # The import is saved: say so before the scans, which can take long.
+        print(json.dumps(outcome.counts, indent=2), flush=True)
+        if dispatcher.unscanned:
+            print(f"scanning {len(dispatcher.unscanned)} file(s) for malware", file=sys.stderr)
+            await dispatcher.scan_files(SessionLocal)
+    if dispatcher.unscanned:
         print(
-            f"warning: the malware scanner did not answer for {unscanned} imported file(s), which "
-            "stay hidden. A document is scanned after its person's documents are next opened in "
-            "the app; add a profile photo again.",
+            f"warning: {len(dispatcher.unscanned)} imported file(s) could not be scanned for "
+            "malware and stay hidden. Do not run the import again. A document is scanned after "
+            "its person's documents are next opened in the app; add a profile photo again.",
             file=sys.stderr,
         )
 

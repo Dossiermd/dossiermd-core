@@ -15,6 +15,7 @@ Pick the implementation once at startup (``app/main.py``); inject it via
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from collections.abc import Callable
@@ -22,7 +23,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any, Protocol, cast
 
-from sqlalchemy import event, func, select
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session, SessionTransaction
 from sqlalchemy.orm.attributes import set_committed_value
@@ -512,38 +513,59 @@ class ArqDispatcher(InlineDispatcher):
 class HeldKeysDispatcher(InlineDispatcher):
     """For an operator command, which holds the family's keys while it runs and then exits.
 
-    It scans with those keys, in its own process: a sealed ticket can be opened only by the
-    worker, or would be lost with the process."""
+    The command commits, then calls ``scan_files``, which opens each file with those keys: a
+    sealed ticket can be opened only by the worker, or would be lost with the process."""
+
+    #: Seconds to wait before each round over the files the scanner did not answer for.
+    ROUNDS = (0, 5, 15)
+    #: A scanner that is down stops a round after this many files in a row without an answer.
+    SILENT_AFTER = 5
 
     def __init__(self) -> None:
-        self._scans: list[tuple[str, uuid.UUID]] = []
+        self.unscanned: list[tuple[str, uuid.UUID, MalwareScanner]] = []
 
     async def scan_file(
         self, session: AsyncSession, kind: str, file_id: uuid.UUID, *, scanner: MalwareScanner
     ) -> None:
-        self._scans.append((kind, file_id))
-        _stage(session, CommittedFollowup("scan", None, file_id, scan_kind=kind), self, scanner)
+        session.info.get("pending_file_deks", {}).pop(file_id, None)
+        self.unscanned.append((kind, file_id, scanner))
 
-    async def still_pending(self, session: AsyncSession) -> int:
-        """How many of the files it was asked to scan have no verdict."""
-        from app.models.document import ScanStatus
-        from app.models.family import FamilyMember
+    async def scan_files(self, session_factory: Callable[[], AsyncSession]) -> None:
+        """Scan the committed files; ``unscanned`` keeps those that still have no verdict."""
+        for wait in self.ROUNDS:
+            if not self.unscanned:
+                return
+            await asyncio.sleep(wait)
+            left, silent = [], 0
+            for n, (kind, file_id, scanner) in enumerate(self.unscanned):
+                if silent == self.SILENT_AFTER:
+                    left += self.unscanned[n:]
+                    break
+                if await self._scan(session_factory, kind, file_id, scanner):
+                    silent = 0
+                else:
+                    silent += 1
+                    left.append((kind, file_id, scanner))
+            self.unscanned = left
 
-        pending = 0
-        for kind, model_id, status in (
-            ("document", Document.id, Document.scan_status),
-            ("member_photo", FamilyMember.id, FamilyMember.photo_scan_status),
-        ):
-            ids = [file_id for scanned, file_id in self._scans if scanned == kind]
-            pending += (
-                await session.scalar(
-                    select(func.count(model_id)).where(
-                        model_id.in_(ids), status == ScanStatus.pending
-                    )
+    async def _scan(
+        self,
+        session_factory: Callable[[], AsyncSession],
+        kind: str,
+        file_id: uuid.UUID,
+        scanner: MalwareScanner,
+    ) -> bool:
+        from app.services.file_scan import ScanKind, scan_stored_file
+
+        try:
+            async with session_factory() as session:
+                outcome = await scan_stored_file(
+                    session, cast(ScanKind, kind), file_id, scanner=scanner, dispatcher=self
                 )
-                or 0
-            )
-        return pending
+        except Exception as exc:  # noqa: BLE001 - one file never stops the others
+            logger.warning("scan of an imported file failed (%s)", type(exc).__name__)
+            return False
+        return outcome not in ("unreachable", "locked")
 
 
 async def dispatch_document_parse(

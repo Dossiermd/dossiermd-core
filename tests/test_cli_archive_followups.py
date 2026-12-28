@@ -1,9 +1,11 @@
 """An operator archive import scans its files after its commit, with the keys it holds."""
 
 import argparse
+import contextlib
 import json
 import uuid
 import zipfile
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
@@ -11,6 +13,7 @@ from sqlalchemy import select
 from app.models.document import Document, ScanStatus
 from app.models.family import FamilyMember
 from app.services.malware import ScannerUnavailable
+from app.tasks import HeldKeysDispatcher
 from tests.archive_helpers import archive_manifest
 from tests.test_portable import DOC, PNG
 from tests.test_tno_outward_reports import _member
@@ -34,6 +37,7 @@ def import_file(client, tmp_path, monkeypatch):
     monkeypatch.setattr(worker_ticket, "open_file_dek_ticket", only_the_worker)
     monkeypatch.setattr(worker_ticket, "open_vault_ticket", only_the_worker)
     monkeypatch.setattr(cli, "SessionLocal", db.SessionLocal)
+    monkeypatch.setattr(HeldKeysDispatcher, "ROUNDS", (0, 0, 0))
     monkeypatch.setattr(get_settings(), "clamav_host", "synthetic-clamd")
 
     async def run(kind, verdict):
@@ -114,7 +118,7 @@ def import_file(client, tmp_path, monkeypatch):
 @pytest.mark.parametrize("kind", ["document", "member_photo"])
 async def test_cli_archive_import_scans_committed_files(import_file, capsys, kind):
     assert await import_file(kind, lambda: "clean") is ScanStatus.clean
-    assert "malware scanner" not in capsys.readouterr().err
+    assert "could not be scanned" not in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("kind", ["document", "member_photo"])
@@ -123,4 +127,42 @@ async def test_cli_archive_import_says_when_files_were_not_scanned(import_file, 
         raise ScannerUnavailable()
 
     assert await import_file(kind, silent) is ScanStatus.pending
-    assert "the malware scanner did not answer for 1 imported file(s)" in capsys.readouterr().err
+    assert "warning: 1 imported file(s) could not be scanned" in capsys.readouterr().err
+
+
+async def test_cli_archive_import_tries_again_when_the_scanner_was_briefly_down(
+    import_file, capsys
+):
+    answers = [ScannerUnavailable(), "clean"]
+
+    def restarting():
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            # The operator already sees what was imported.
+            assert '"members": 1' in capsys.readouterr().out
+            raise answer
+        return answer
+
+    assert await import_file("member_photo", restarting) is ScanStatus.clean
+    assert "could not be scanned" not in capsys.readouterr().err
+
+
+async def test_a_scanner_that_is_down_is_not_asked_about_every_file(monkeypatch):
+    asked = []
+
+    async def unreachable(session, kind, file_id, **kwargs):
+        asked.append(file_id)
+        return "unreachable"
+
+    monkeypatch.setattr("app.services.file_scan.scan_stored_file", unreachable)
+    monkeypatch.setattr(HeldKeysDispatcher, "ROUNDS", (0, 0, 0))
+    dispatcher = HeldKeysDispatcher()
+    files = [uuid.uuid4() for _ in range(20)]
+    session = SimpleNamespace(info={"pending_file_deks": {files[0]: ("family", b"key")}})
+    for file_id in files:
+        await dispatcher.scan_file(session, "document", file_id, scanner=None)
+    assert session.info["pending_file_deks"] == {}
+
+    await dispatcher.scan_files(lambda: contextlib.nullcontext())
+    assert len(asked) == 3 * HeldKeysDispatcher.SILENT_AFTER
+    assert sorted(file_id for _, file_id, _ in dispatcher.unscanned) == sorted(files)
