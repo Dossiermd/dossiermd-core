@@ -73,7 +73,9 @@ internal fun doseCover(item: SupplementOut, day: String, time: String?, logged: 
     val times = reminderTimesOn(item, day)
     if (logged >= target || time !in times) return target - logged
     if (time in answered) return 0
-    return (times - answered.toSet()).indexOf(time) + 1 + maxOf(0, target - times.size) - (logged - answered.size)
+    // A reminder a dose answered still has its time here, even moved to another day since.
+    val untimed = maxOf(0, target - (times + answered).toSet().size)
+    return (times - answered.toSet()).indexOf(time) + 1 + untimed - (logged - answered.size)
 }
 
 /** Every timed dose in the 24 hours after [now], earliest first, by the server's own rules: an

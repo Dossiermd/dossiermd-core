@@ -98,7 +98,9 @@ func doseCover(_ item: SupplementOut, day: String, time: String, logged: Int, an
     let times = reminderTimesOn(item, day: day)
     guard logged < target, times.contains(time) else { return target - logged }
     guard let index = times.filter({ !answered.contains($0) }).firstIndex(of: time) else { return 0 }
-    return index + 1 + max(0, target - times.count) - (logged - answered.count)
+    // A reminder a dose answered still has its time here, even moved to another day since.
+    let untimed = max(0, target - Set(times + answered).count)
+    return index + 1 + untimed - (logged - answered.count)
 }
 
 /// Every timed dose from `from` on, soonest first, by the server's own rules: an active item with

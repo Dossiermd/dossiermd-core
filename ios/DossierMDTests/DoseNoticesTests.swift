@@ -122,6 +122,9 @@ final class DoseNoticesTests: XCTestCase {
         XCTAssertEqual(found.first?.cover, 1)
         let cycle = item(times: all, slots: own, extra: moved)
         XCTAssertEqual(["06:00", "08:00"].map { doseCover(cycle, day: "2026-12-23", time: $0, logged: 0) }, [1, 2])
+        // The morning's was moved to another day after its dose was logged: one more dose is enough.
+        let answered = item(times: all, slots: own, extra: ["reminder_times_by_day": ["2026-12-22": ["20:00"]]])
+        XCTAssertEqual(doseCover(answered, day: "2026-12-22", time: "20:00", logged: 1, answered: ["08:00"]), 1)
     }
 
     func testDosesWaitingInTheQueueCoverTheEarliestReminders() {

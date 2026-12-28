@@ -123,6 +123,9 @@ class DoseSlotsTest {
             listOf("08:00", "20:00").map { doseCover(item, "2026-10-19", it, 1) })
         assertEquals("a day not named has the usual times", listOf(0, 1),
             listOf("06:00", "08:00").map { doseCover(item, "2026-10-25", it, 1) })
+        // The morning's was moved to another day after its dose was logged: one more dose is enough.
+        val answered = item.copy(reminder_times_by_day = mapOf("2026-10-19" to listOf("20:00")))
+        assertEquals(1, doseCover(answered, "2026-10-19", "20:00", 1, listOf("08:00")))
     }
 
     @Test fun `queued doses cover a day only once enough are logged, that day, for that item`() {
