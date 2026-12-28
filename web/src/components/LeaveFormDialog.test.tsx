@@ -5,9 +5,9 @@ import { GuardedDialog, type GuardedWrite } from "./LeaveFormDialog";
 
 afterEach(cleanup);
 
-const idle: GuardedWrite = { busy: false, phase: "editing", snapshot: null };
-const sending: GuardedWrite = { busy: true, phase: "submitting", snapshot: {} };
-const lost: GuardedWrite = { busy: false, phase: "unknown", snapshot: {} };
+const idle: GuardedWrite = { busy: false, unconfirmed: false };
+const sending: GuardedWrite = { busy: true, unconfirmed: true };
+const lost: GuardedWrite = { busy: false, unconfirmed: true };
 
 function show(...writes: GuardedWrite[]) {
   const onOpenChange = vi.fn();
@@ -47,4 +47,15 @@ it("asks over a lost answer, and stops asking once the save is settled", () => {
   cancel();
   fireEvent.click(question()!);
   expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+});
+
+it("shows a hidden save again before it asks about it, but not over one on screen", () => {
+  const reveal = vi.fn(), { update } = show(idle, { ...lost, reveal });
+  cancel();
+  expect(question()).not.toBeNull();
+  expect(reveal).toHaveBeenCalledOnce();
+  update(idle);
+  update(lost, { ...lost, reveal });
+  cancel();
+  expect(reveal).toHaveBeenCalledOnce();
 });

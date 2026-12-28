@@ -589,7 +589,7 @@ private struct CycleDialog: View {
     }
     private func close() {
         guard !submit.saving else { return }
-        if submit.snapshot != nil { leaving = true } else { onDismiss() }
+        if submit.unconfirmed { leaving = true } else { onDismiss() }
     }
     /// A restored attempt (its person shown again, or the form reopened) shows exactly what was sent.
     private func reseed(from snapshot: WriteSnapshot) -> Bool {
@@ -654,7 +654,7 @@ private struct CycleDialog: View {
 
         .safeAreaInset(edge: .bottom) { recovery }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(submit.editsLocked)
+        .interactiveDismissDisabled(submit.unconfirmed)
         .formPresentation(isPresented)
         // A person switch hides the attempt (CreateSubmitStore); the shown person's own attempt
         // reseeds the form, else it starts afresh.

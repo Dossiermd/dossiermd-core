@@ -162,6 +162,20 @@ describe("entries for the right person", () => {
     expect(notes().value).toBe("");
     expect(notes().matches(":disabled")).toBe(false);
 
+    // Closing then still asks, about the night it shows again; what was typed stays with its person.
+    fireEvent.change(notes(), { target: { value: "Slept well" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
+    expect((screen.getByLabelText("Person") as HTMLSelectElement).value).toBe(childMember.id);
+    expect(notes().value).toBe("Woke twice");
+    fireEvent.change(screen.getByLabelText("Person"), { target: { value: demoMembers[0].id } });
+    expect(notes().value).toBe("Slept well");
+    // Only once: another look at someone else's night does not bring the older words back.
+    fireEvent.change(notes(), { target: { value: "Slept well, up once" } });
+    fireEvent.change(screen.getByLabelText("Person"), { target: { value: childMember.id } });
+    fireEvent.change(screen.getByLabelText("Person"), { target: { value: demoMembers[0].id } });
+    expect(notes().value).not.toBe("Slept well");
+
     // And the unconfirmed one is there again, with what was typed.
     fireEvent.change(person, { target: { value: childMember.id } });
     expect(notes().value).toBe("Woke twice");

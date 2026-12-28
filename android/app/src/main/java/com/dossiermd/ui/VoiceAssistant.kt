@@ -522,7 +522,7 @@ private fun VoiceAssistantContent(
         // TWIN: web VoiceAssistantDialog / iOS VoiceAssistant — an unresolved save locks
         // editing, but only an active request blocks leaving the retained draft.
         if (!write.busy && !undoing && !parsing) {
-            if (write.snapshot != null) leaving = true else close()
+            if (write.unconfirmed) leaving = true else close()
         }
     }
     LaunchedEffect(open) { if (!open) cancelListening() }
