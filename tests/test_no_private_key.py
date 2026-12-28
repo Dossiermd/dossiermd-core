@@ -373,28 +373,29 @@ async def test_a_hub_of_a_private_condition_is_not_saved_without_the_private_key
         assert await session.scalar(select(Hub.id).where(Hub.family_id == fid)) is None
 
 
-async def test_a_condition_can_be_deleted_when_its_hub_is_under_an_older_private_key(client):
-    token, fid, me, ids = await _seed(client, "no-private-hub-epoch@example.com")
+async def test_a_private_hub_copied_to_an_open_condition_hides_only_itself(client, keys):
+    token, fid, me, ids = await _seed(client, "no-private-hub-copy@example.com")
     base, headers = f"/families/{fid}", auth(token)
-    made = await client.post(
-        f"{base}/members/{me}/hubs",
-        json={"mode": "blank", "title": "Hidden hub", "record_id": ids["record"][True]},
-        headers=headers,
-    )
-    assert made.status_code == 201, made.text
-    hub_id = uuid.UUID(made.json()["id"])
-    async with db.SessionLocal() as session:
-        row = await session.get(Hub, hub_id)
-        # The key's epoch is in the header; no device holds this one.
-        older = row.payload_ciphertext[:2] + b"\x00\x63" + row.payload_ciphertext[4:]
-        row.payload_ciphertext = older
-        await session.commit()
-    gone = await client.delete(f"{base}/records/{ids['record'][True]}", headers=headers)
+    private = await add_condition(client, token, fid, me, "Migraine", private=True)
+    asthma = ids["record"][False]
+
+    async def create(**body) -> str:
+        r = await client.post(f"{base}/members/{me}/hubs", json=body, headers=headers)
+        assert r.status_code == 201, r.text
+        return r.json()["id"]
+
+    copy = await create(mode="fork", from_hub_id=f"r:{private}:0", record_id=asthma)
+    assert await _hub_slot(copy) == SLOT_PRIVATE
+    keys("none")
+    listed = await client.get(f"{base}/members/{me}/hubs", headers=headers)
+    assert [h["id"] for h in listed.json()] == [f"r:{asthma}:0"]
+    assert listed.headers[OMITTED] == "1"
+    opened = await client.get(f"{base}/hubs/r:{asthma}:0", headers=headers)
+    assert opened.status_code == 200, opened.text
+    # The condition's own saved hub can still go.
+    own = await create(mode="blank", title="Open hub", record_id=asthma)
+    gone = await client.delete(f"{base}/hubs/{own}", headers=headers)
     assert gone.status_code == 204, gone.text
-    async with db.SessionLocal() as session:
-        row = await session.get(Hub, hub_id)
-        assert row.inherited_private is True
-        assert row.payload_ciphertext == older
 
 
 async def test_an_export_is_never_silently_incomplete(client, keys):

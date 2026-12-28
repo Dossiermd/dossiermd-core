@@ -9,6 +9,7 @@ virtual hub back.
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import re
 import uuid
@@ -338,7 +339,12 @@ async def _record_views(
             .order_by(Hub.position, Hub.created_at, Hub.id)
         )
     ).scalars()
-    return _sole_shadows([row_view(cipher, row, rec) for row in rows])
+    views = []
+    for row in rows:
+        # A copy of a private condition's hub can sit on an open one: only it is left out.
+        with contextlib.suppress(*PRIVATE_UNREADABLE):
+            views.append(row_view(cipher, row, rec))
+    return _sole_shadows(views)
 
 
 async def list_views(
@@ -349,15 +355,10 @@ async def list_views(
     records = await condition_records(session, cipher, family_id, member_id, locked)
     by_id = {r.id: r for r in records}
     views = []
-    # A condition with a saved hub these keys can't open: its template hub may be that one, so
-    # it isn't offered as untouched.
-    hidden: set[uuid.UUID | None] = set()
     for r in await _rows(session, family_id, member_id):
         rec = by_id.get(r.record_id) if r.record_id is not None else None
-        try:
+        with contextlib.suppress(*PRIVATE_UNREADABLE):
             views.append(row_view(cipher, r, rec, locked=r.record_id in locked))
-        except PRIVATE_UNREADABLE:
-            hidden.add(r.record_id)
     views = _sole_shadows(views)
     dupes = collapsed_virtual_ids(records, views)
     shadowed = {
@@ -367,7 +368,7 @@ async def list_views(
     }
     position = max((v.position for v in views), default=-1) + 1
     for rec in records:
-        if rec.id in dupes or rec.id in hidden:
+        if rec.id in dupes:
             continue
         for n, t in enumerate(templates_for(rec)):
             if (rec.id, t.key) in shadowed:
@@ -460,11 +461,12 @@ async def get_view(
         if record is not None and record.record_type == RecordType.condition:
             try:
                 rec = _condition(cipher, record)
-                views = await _record_views(session, cipher, family_id, rec)
             except PRIVATE_UNREADABLE:
-                # The condition, or another hub of it. This one may still open.
-                return row_view(cipher, row, locked=True)
-            return next(v for v in views if v.id == str(row.id))
+                return row_view(cipher, row, locked=True)  # the hub itself may still open
+            views = await _record_views(session, cipher, family_id, rec)
+            found = next((v for v in views if v.id == str(row.id)), None)
+            # Not among them: this hub is the one that doesn't open, and opening it says so.
+            return found or row_view(cipher, row, rec)
         return row_view(cipher, row)
     # A pre-hub favourite: a bare condition record id → that record's first virtual hub.
     return await _virtual(session, cipher, family_id, as_uuid, 0, exclude_private=exclude_private)
