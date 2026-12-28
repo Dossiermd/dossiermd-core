@@ -165,6 +165,7 @@ async def log_supplement_v1(
         principal=caller.principal,
         taken_at=req.taken_at,
         dose=req.dose,
+        reminder_time=req.reminder_time if req.reminder_on in (None, taken_on) else None,
     )
     if reservation is not None:
         reservation.resource_id = intake.id

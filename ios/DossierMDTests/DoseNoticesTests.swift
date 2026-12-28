@@ -100,6 +100,11 @@ final class DoseNoticesTests: XCTestCase {
         let cancelled = slots([two], reminders: [Self.event("s", "2026-12-22", "08:00"), Self.event("s", "2026-12-23", "20:00")])
         XCTAssertEqual(cancelled.prefix(3).map(\.id),
                        ["dose:s:2026-12-22:08:00", "dose:s:2026-12-23:08:00", "dose:s:2026-12-23:20:00"])
+        // One dose logged and today's 20:00 cancelled: the dose is the morning's, unless it was logged from the 20:00.
+        let later = [Self.event("s", "2026-12-22", "08:00"), Self.event("s", "2026-12-23", "20:00")]
+        XCTAssertEqual(slots([item(times: ["08:00", "20:00"], today: 1)], reminders: later).first?.day, "2026-12-23")
+        let early = item(times: ["08:00", "20:00"], today: 1, extra: ["answered_times": ["20:00"]])
+        XCTAssertEqual(slots([early], reminders: later).first?.id, "dose:s:2026-12-22:08:00")
         // A Thursday dose moved to Wednesday reminds on Wednesday, then on Thursdays.
         let weekly = item(schedule: ["pattern": "weekdays", "weekdays": [3]])
         let moved = slots([weekly], reminders: [Self.event("s", "2026-12-23", "08:00", unit: "week", weekdays: "3")])
@@ -119,9 +124,27 @@ final class DoseNoticesTests: XCTestCase {
         XCTAssertEqual(covered([queuedDose("{}", supplement: "other"), queuedDose("{}", family: "family-2")]), [false, false, false])
         // 23:30 UTC is already the next day in the schedule's zone.
         XCTAssertEqual(covered([queuedDose(#"{"taken_at":"2026-12-22T23:30:00Z"}"#)]), [false, false, true])
+        // A dose logged from the evening reminder covers that one, not the missed morning one.
+        XCTAssertEqual(covered([queuedDose(#"{"taken_on":"2026-12-22","reminder_time":"20:00"}"#)]), [false, true, false])
+        XCTAssertEqual(covered([queuedDose(#"{"taken_on":"2026-12-22","reminder_time":"20:00","reminder_on":"2026-12-21"}"#)]),
+                       [true, false, false], "for yesterday's reminder, so it names none of today's")
         // One dose is on the server already, so one more covers the evening.
         let evening = slots([item(times: ["08:00", "20:00"], today: 1)])[0]
         XCTAssertTrue(doseCovered(evening.id, evening.scheduled(neutral: false), by: [now], familyId: "family-1"))
+    }
+
+    /// TWIN: Android DoseSlotsTest `each logged dose covers the day's earliest reminder`.
+    func testEachLoggedDoseCoversTheDaysEarliestReminder() {
+        func covers(_ item: SupplementOut, _ logged: Int) -> [Int] {
+            item.reminder_times.map { doseCover(item, day: "2026-12-22", time: $0, logged: logged) }
+        }
+        let twice = item(times: ["08:00", "20:00"])
+        XCTAssertEqual(covers(twice, 0), [1, 2])
+        XCTAssertEqual(covers(twice, 1), [0, 1], "one dose covers the morning only")
+        XCTAssertEqual(covers(twice, 2), [0, 0])
+        XCTAssertEqual(covers(item(times: ["20:00"], slots: [nil, "20:00"]), 1), [1], "the slot without a time comes first")
+        let weekdays = item(schedule: ["pattern": "weekdays", "weekdays": [4]])
+        XCTAssertEqual(covers(weekdays, 0), [1], "a reminder moved to a day without doses asks for one")
     }
 
     func testNoMoreThanTheLimitAndNeverADoseTheFeedLists() {
@@ -160,14 +183,16 @@ final class DoseNoticesTests: XCTestCase {
 
     func testTakenIsFiledOnTheNoticesDay() {
         let zone = TimeZone(identifier: "Europe/Zurich")!
-        let past = takenIntake(dueOn: "2026-12-21", now: morning, zone: zone)
+        let past = takenIntake(dueOn: "2026-12-21", reminderTime: "20:00", now: morning, zone: zone)
+        XCTAssertEqual(past.reminder_time, "20:00")
         XCTAssertEqual(past.taken_on, "2026-12-21")
         XCTAssertNil(past.taken_at, "when it was taken is not known")
         let today = takenIntake(dueOn: "2026-12-22", now: morning, zone: zone)
         XCTAssertEqual(today.taken_on, "2026-12-22")
         XCTAssertNotNil(today.taken_at)
         for dueOn in ["2026-12-23", nil] {
-            let now = takenIntake(dueOn: dueOn, now: morning, zone: zone)
+            let now = takenIntake(dueOn: dueOn, reminderTime: "20:00", now: morning, zone: zone)
+            XCTAssertEqual(now.reminder_on, dueOn, "the server compares it with the day it files the dose on")
             XCTAssertNil(now.taken_on)
             XCTAssertNotNil(now.taken_at)
         }
@@ -224,6 +249,7 @@ final class DoseNoticesTests: XCTestCase {
         XCTAssertEqual(request.content.categoryIdentifier, Reminders.supplementCategoryId)
         XCTAssertEqual(request.content.userInfo as NSDictionary, feed.content.userInfo as NSDictionary)
         XCTAssertEqual(request.content.userInfo["due_on"] as? String, "2026-12-22")
+        XCTAssertEqual(request.content.userInfo["reminder_time"] as? String, "08:00")
         let trigger = try XCTUnwrap(request.trigger as? UNCalendarNotificationTrigger)
         XCTAssertFalse(trigger.repeats)
         XCTAssertEqual(trigger.dateComponents.date, Self.at("2026-12-22T07:00:00Z"))
@@ -387,7 +413,7 @@ final class DoseNoticesTests: XCTestCase {
         XCTAssertEqual(f.deliveredIds, ["n1"])
     }
 
-    /// The server lists every reminder of a day until its last dose is logged.
+    /// The feed was read before the server had the dose.
     @MainActor
     func testLoggingOneOfTwoDosesDoesNotBringItsNoticeBack() async throws {
         let twice = ["08:00", "20:00"]
@@ -401,6 +427,147 @@ final class DoseNoticesTests: XCTestCase {
         await f.start().value
         XCTAssertTrue(f.deliveredIds.isEmpty)
         XCTAssertTrue(f.pendingIds.contains("dose:s:2026-12-22:20:00"))
+    }
+
+    // MARK: - ticked on a widget
+
+    @MainActor
+    private func tick(_ item: String = "s", at iso: String = "2026-12-22T06:30:00Z") -> PendingWidgetAction {
+        WidgetActionQueue.clear()
+        addTeardownBlock { WidgetActionQueue.clear() }
+        let tap = PendingWidgetAction(kind: .dose, supplementId: item, at: Self.at(iso))
+        XCTAssertTrue(WidgetActionQueue.enqueue(tap))
+        return tap
+    }
+
+    /// The tap waits in the widget's queue until the app next runs: its notice must not.
+    @MainActor
+    func testADoseWaitingInTheWidgetQueueTakesItsNoticeDown() async {
+        let f = fixture([item(times: ["08:00", "20:00"])])
+        await f.start().value
+        _ = tick()
+        await Reminders.doseLogged(f.repo)
+        XCTAssertFalse(f.pendingIds.contains(first))
+        XCTAssertTrue(f.pendingIds.contains("dose:s:2026-12-22:20:00"))
+        f.clock = Self.at("2026-12-22T07:06:00Z")
+        f.notes = [row("n1")] // The server doesn't have the dose yet.
+        await f.start().value
+        XCTAssertTrue(f.deliveredIds.isEmpty)
+        XCTAssertFalse(f.pendingIds.contains(first))
+        XCTAssertTrue(f.pendingIds.contains("dose:s:2026-12-22:20:00"))
+    }
+
+    /// Handed to the offline queue but not off the widget's yet, one tap is one dose.
+    @MainActor
+    func testATapInBothQueuesCountsOnce() async throws {
+        let f = fixture([item(times: ["08:00", "20:00"])])
+        await f.start().value
+        let tap = tick()
+        try await XCTUnwrap(f.repo.offlineQueue()).enqueue(OfflineQueue.PendingWrite(
+            idempotencyKey: tap.idempotencyKey, kind: "supplement_intake", familyId: "family-1",
+            pathSuffix: "supplements/s/log", bodyJson: "{}", capturedAtEpochMs: widgetEpochMs(tap.at)))
+        await Reminders.doseLogged(f.repo)
+        XCTAssertFalse(f.pendingIds.contains(first))
+        XCTAssertTrue(f.pendingIds.contains("dose:s:2026-12-22:20:00"))
+    }
+
+    /// A tap that keeps failing, or that was discarded, is no dose: its reminder comes back.
+    @MainActor
+    func testATapThatNeverArrivesBringsTheReminderBack() async {
+        for discarded in [false, true] {
+            let f = fixture([item()])
+            await f.start().value
+            let tap = tick()
+            await Reminders.doseLogged(f.repo)
+            XCTAssertFalse(f.pendingIds.contains(first))
+            if discarded { WidgetActionQueue.remove(tap) }
+            else { for _ in 0 ..< WidgetActionQueue.STUCK_AFTER { WidgetActionQueue.recordUndelivered(tap) } }
+            await f.start().value
+            XCTAssertTrue(f.pendingIds.contains(first), "discarded: \(discarded)")
+            await f.close()
+        }
+    }
+
+    /// The tap itself launches the app: no session is bound yet, and none will be soon. With an app lock
+    /// the login can't even be read until the unlock.
+    @MainActor
+    func testATapInAJustLaunchedAppTakesTheNoticeDown() async throws {
+        for locked in [false, true] {
+            let f = fixture([item()])
+            if locked {
+                f.tokens.setMemoryTokens(f.tokens.accessToken(), f.tokens.refreshToken())
+                try f.tokens.enablePinLock(PinLock.seal("246810", Data("sealed.refresh.token".utf8)), PinLock.sealFillerDuress())
+            }
+            await f.start().value
+            _ = tick()
+            let restarted = TokenStore(reminderDelivery: f.fake.delivery)
+            let api = ApiService(tokens: restarted, session: ReminderLifecycleURLProtocol.session())
+            let repo = DossierMDRepository(api: api, rawApi: api, tokens: restarted)
+            XCTAssertNil(restarted.reminderPublication.capture())
+            await Reminders.doseLogged(repo)
+            XCTAssertFalse(f.pendingIds.contains(first))
+            XCTAssertEqual(restarted.scheduledDoses()[first]?.takenDown, true)
+            XCTAssertEqual(f.pendingIds.count, 6)
+            await f.close()
+        }
+    }
+
+    /// The system runs the intent in the app's process, where the launch has told it what to do.
+    @MainActor
+    func testTheWidgetsTickReachesTheReminders() async throws {
+        let f = fixture([item(times: ["23:59"], schedule: ["tz": "UTC"])])
+        f.clock = Date()
+        await f.start().value
+        let now = Date(), id = "dose:s:\(todayIn("UTC", now: now)):23:59"
+        try XCTSkipIf(!f.pendingIds.contains(id), "the last minute of the day")
+        WidgetActionQueue.clear()
+        addTeardownBlock { WidgetSnapshotStore.clear() }
+        WidgetSnapshotStore.setLockState(lockArmed: false, hasSession: true)
+        XCTAssertNotNil(LogDoseIntent.queued, "set when the app launches")
+        _ = try await LogDoseIntent(supplementId: "s").perform()
+        XCTAssertEqual(WidgetActionQueue.pending().map(\.supplementId), ["s"])
+        XCTAssertFalse(f.pendingIds.contains(id))
+    }
+
+    // MARK: - after midnight
+
+    /// Logged offline late in the evening and refused after midnight: yesterday's dose is still open.
+    @MainActor
+    func testALateDoseRefusedAfterMidnightRemindsAgain() async throws {
+        // How many doses the server has for that day, and whether the refused log leaves one open.
+        // In the last one, that dose was logged from the later reminder.
+        for (times, time, sent, open) in [
+            (["23:59"], "23:59", 0, true), (["23:59"], "23:59", 1, false),
+            (["08:00", "23:59"], "23:59", 1, true), (["08:00", "23:59"], "23:59", 2, false),
+            (["23:30", "23:59"], "23:30", 1, true),
+        ] {
+            let late = "dose:s:2026-12-22:\(time)"
+            let f = fixture([item(times: times)])
+            f.clock = Self.at("2026-12-22T12:00:00Z")
+            f.regimen?.supplements = [item(times: times, today: times.count - 1,
+                                               extra: ["answered_times": times.filter { $0 != time }])]
+            await f.start().value
+            let queue = try XCTUnwrap(f.repo.offlineQueue())
+            let log = queuedDose(#"{"taken_at":"2026-12-22T22:30:00Z"}"#)
+            try await queue.enqueue(log)
+            await Reminders.doseLogged(f.repo)
+            XCTAssertFalse(f.pendingIds.contains(late))
+            f.clock = Self.at("2026-12-22T23:05:00Z") // 00:05 on the 23rd in Zurich
+            f.regimen?.supplements = [item(times: times)]
+            f.notes = [row("n1", "2026-12-22", time)]
+            f.earlierDoses = times.count - 1
+            await f.start().value
+            XCTAssertTrue(f.deliveredIds.isEmpty, "the log is still waiting")
+            try await queue.setFailure(log.idempotencyKey, 422, failureBody: nil)
+            f.earlierDoses = nil
+            await f.start().value
+            XCTAssertTrue(f.deliveredIds.isEmpty, "that day could not be read, so nothing is known yet")
+            f.earlierDoses = sent
+            await f.start().value
+            XCTAssertEqual(f.deliveredIds, open ? ["n1"] : [], "\(time) of \(times), \(sent) on the server")
+            XCTAssertEqual(Set(f.askedDays), ["2026-12-22"])
+            await f.close()
+        }
     }
 
     /// The notice goes out while a poll that read the clock just before it is still running.
