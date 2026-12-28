@@ -87,7 +87,9 @@ erDiagram
   store.
   **`family_member_keys`** holds each login's copy of those keys, wrapped to that login's own key
   pair, and **`vault_batches`** holds the batches written to the public key that no keyed request
-  has folded in yet ([ADR-0059](/adr/0059-tno-zero-standing-key)).
+  has folded in yet ([ADR-0059](/adr/0059-tno-zero-standing-key)). While a person has a graduation
+  link waiting, their batches also hold a copy sealed to that link
+  ([ADR-0087](/adr/0087-handover-link-opens-later-entries)).
 - **`audit_logs`** is append-only, apart from the retention prune of old rows. Every
   privileged action and every key unwrap is recorded, with the actor (a user, an operator, a
   named worker or the system), the family and a fixed reason chosen by the audit writer (the

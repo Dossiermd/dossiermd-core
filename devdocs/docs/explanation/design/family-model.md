@@ -322,7 +322,8 @@ reason, so a newly added table cannot escape the purge unnoticed.
 **Graduation** is the same machinery for a managed person who never had a login, such as a child
 who comes of age. The family sends a graduation invitation; the person proves their own email,
 creates a login, and the move-out runs in the same step. Their new family's recovery phrase is
-shown only to them.
+shown only to them. Readings that phones and connectors store after the invitation was sent move
+too ([ADR-0087](/adr/0087-handover-link-opens-later-entries)).
 
 **Leaving** (`POST /families/{id}/leave`) is open to any role, for the leaver's own membership.
 The leaver chooses what stays behind as `everything`, `placeholder`, `placeholder_hereditary` or

@@ -4,7 +4,7 @@ Every family's keys are on its members' devices. A family from before that has i
 ``wrapped_dek``, so the migration stops, changing nothing, when it finds one.
 
 Revision ID: 0028_drop_server_held_keys
-Revises: 0025_measurement_total_day
+Revises: 0026_graduation_link_keys
 Create Date: 2026-12-28
 """
 
@@ -13,7 +13,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0028_drop_server_held_keys"
-down_revision = "0025_measurement_total_day"
+down_revision = "0026_graduation_link_keys"
 branch_labels = None
 depends_on = None
 

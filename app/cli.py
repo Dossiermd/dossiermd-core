@@ -1651,9 +1651,10 @@ async def _revoke_active_tno_window(args: argparse.Namespace) -> None:
     For every family with ``key_unwrap`` audit activity in ``[--since, --until]``
     it revokes the API and AI-assistant tokens that carry a wrapped copy of the family's
     standard key, switches off emergency-access grants and deletes their sealed key shares,
-    deletes the 72-hour recovery escrow, and writes a ``security_alert`` audit row with the
-    reason ``rotation_required``. The family's keys and data are left exactly as they were:
-    the operator never holds them. An owner changes the keys in the app, on the Security page.
+    cancels graduation invitations, deletes the 72-hour recovery escrow, and writes a
+    ``security_alert`` audit row with the reason ``rotation_required``. The family's keys
+    and data are left exactly as they were: the operator never holds them. An owner changes
+    the keys in the app, on the Security page.
     """
     from datetime import UTC, datetime
 
@@ -1678,8 +1679,9 @@ async def _revoke_active_tno_window(args: argparse.Namespace) -> None:
         )
     )
     print(
-        "No key was rotated. Tokens, emergency-access key shares and recovery escrow of the "
-        "listed families were revoked; their owners must set those up again.",
+        "No key was rotated. Tokens, emergency-access key shares, graduation invitations and "
+        "recovery escrow of the listed families were revoked; their owners must set those up "
+        "again.",
         file=sys.stderr,
     )
 

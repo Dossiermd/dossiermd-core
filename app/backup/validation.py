@@ -61,7 +61,7 @@ _POLICY_FIELDS = {
     ),
     "vault_batches": (
         "family_id=families.id member_id?=family_members.id slot kem_capsule commit_tag "
-        "outsider id created_at updated_at"
+        "outsider !graduation_wrap? id created_at updated_at"
     ),
     "member_relationships": (
         "family_id=families.id from_member_id=family_members.id to_member_id=family_members.id "

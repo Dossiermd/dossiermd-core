@@ -145,6 +145,9 @@ def seal_graduation_bundle(
     if bundle.priv_vault_private_seed is not None:
         flags |= 0x04
         parts.append(bytes(bundle.priv_vault_private_seed))
+    if bundle.graduation_seed is not None:
+        flags |= 0x08
+        parts.append(bytes(bundle.graduation_seed))
     header = bundle.family_id.bytes + struct.pack(">HB", bundle.key_epoch, flags)
     aad = f"dm-grad-wrap-v1|{invitation_id}|{bundle.family_id}".encode("ascii")
     key = _hkdf_key(gk_secret, aad)
@@ -169,7 +172,7 @@ def open_graduation_bundle(
     if len(pt) < 19:
         raise ValueError("invalid graduation bundle length")
     key_epoch, flags = struct.unpack(">HB", pt[16:19])
-    if flags & ~0x07 or len(pt) != 19 + 32 * (1 + bin(flags).count("1")):
+    if flags & ~0x0F or len(pt) != 19 + 32 * (1 + bin(flags).count("1")):
         raise ValueError("invalid graduation bundle")
     off = 19
     dk_std = bytearray(pt[off : off + 32])
@@ -186,6 +189,10 @@ def open_graduation_bundle(
     if flags & 0x04:
         pvp_seed = bytearray(pt[off : off + 32])
         off += 32
+    grad_seed = None
+    if flags & 0x08:
+        grad_seed = bytearray(pt[off : off + 32])
+        off += 32
     return VaultKeyBundle(
         family_id=fam_id,
         key_epoch=key_epoch,
@@ -193,4 +200,5 @@ def open_graduation_bundle(
         dk_private=dk_priv,
         priv_vault_seed=pv_seed,
         priv_vault_private_seed=pvp_seed,
+        graduation_seed=grad_seed,
     )

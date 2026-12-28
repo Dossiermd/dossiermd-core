@@ -858,24 +858,22 @@ async def create_measurements_bulk(
     )
 
     if use_blind_pub:
-        single_member = (
-            next(iter({d.member_id for d in drafts}))
-            if len({d.member_id for d in drafts}) == 1
-            else None
-        )
-        async with open_public_family_cipher(session, family_id, member_id=single_member) as pub_c:
-            for m, d in zip(rows, drafts, strict=True):
-                write_measurement_value(
-                    cast(FamilyCipher, pub_c), m, reading=d.reading, mode=write_mode
-                )
-            session.add_all(rows)
-            await session.flush()
-            from sqlalchemy.orm.attributes import set_committed_value
+        # One batch per person: a person's graduation link opens only batches of their own.
+        for person in dict.fromkeys(d.member_id for d in drafts):
+            async with open_public_family_cipher(session, family_id, member_id=person) as pub_c:
+                for m, d in zip(rows, drafts, strict=True):
+                    if d.member_id == person:
+                        write_measurement_value(
+                            cast(FamilyCipher, pub_c), m, reading=d.reading, mode=write_mode
+                        )
+        session.add_all(rows)
+        await session.flush()
+        from sqlalchemy.orm.attributes import set_committed_value
 
-            for m in rows:
-                raw_cm = getattr(m, "_raw_custom_metric", None)
-                if raw_cm:
-                    set_committed_value(m, "custom_metric", raw_cm)
+        for m in rows:
+            raw_cm = getattr(m, "_raw_custom_metric", None)
+            if raw_cm:
+                set_committed_value(m, "custom_metric", raw_cm)
         await mark_rollups_stale(
             session, family_id, since=min(_rollup_day(m.measured_at) for m in rows)
         )

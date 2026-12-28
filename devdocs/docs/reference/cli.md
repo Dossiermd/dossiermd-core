@@ -157,10 +157,11 @@ For use after a suspected compromise of the API or worker. It finds every family
 
 - revokes every personal access token and AI-assistant connector token that carries a wrapped copy of the family's standard key
 - switches off every emergency-access grant and deletes its sealed key shares
+- cancels every graduation invitation that carries the family's standard key, so nothing new is sealed to its link
 - deletes the family's 72-hour recovery escrow
 - writes a `security_alert` audit row with the reason `rotation_required`
 
-It rotates no key and decrypts nothing: the family's keys and data stay as they were. The owners must create new tokens, switch emergency access on again and set up recovery again. Prints the window, `flagged_count` and `flagged_families` as JSON, and a reminder of the above on standard error.
+It rotates no key and decrypts nothing: the family's keys and data stay as they were. The owners must create new tokens, send graduation invitations again, switch emergency access on again and set up recovery again. Prints the window, `flagged_count` and `flagged_families` as JSON, and a reminder of the above on standard error.
 
 ## Backup and restore
 

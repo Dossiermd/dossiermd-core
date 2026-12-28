@@ -359,3 +359,7 @@ class Invitation(UUIDPrimaryKey, Timestamps, Base):
     expires_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))
     # TNO v3 Teen Graduation: key bundle wrapped under HKDF(gk, "dm-grad-wrap-v1|" + id).
     wrapped_graduation_bundle: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
+    # Graduation only: this link's own X-Wing public key (1,216 B) and the server MAC over it
+    # (32 B). Entries stored for this person without the family's keys are sealed to it too, so
+    # the link opens them (``vault_batches.graduation_wrap``). Its seed is only in the bundle.
+    graduation_key: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)

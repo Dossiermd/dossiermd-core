@@ -25901,10 +25901,10 @@
             "regression_node": "tests/test_family_owner.py::test_needs_a_fresh_confirmation_of_exactly_this_member"
           }
         ],
-        "reason": "super_admin only. Closed per-operator budget. Under the family crypto lock, the locked roster and the locked login: refuses while the family has any owner whose login is not being erased, for a login outside the family, and for one that is inactive, being erased, demo, unverified or (zero-standing-key family) without a usable key copy. A fresh destructive receipt for exactly this membership is consumed with the effect; the member becomes owner, their token version is bumped, and the audit row commits together. Grants the operator no family access; the family's logins are mailed.",
+        "reason": "super_admin only. Closed per-operator budget. Under the family crypto lock, the locked roster and the locked login: refuses while the family has any owner whose login is not being erased, for a login outside the family, and for one that is inactive, being erased, demo, unverified or without a usable key copy. A fresh destructive receipt for exactly this membership is consumed with the effect; the member becomes owner, their token version is bumped, and the audit row commits together. Grants the operator no family access; the family's logins are mailed.",
         "role": "super_admin",
         "scope": null,
-        "subject_rule": "super_admin only. Closed per-operator budget. Under the family crypto lock, the locked roster and the locked login: refuses while the family has any owner whose login is not being erased, for a login outside the family, and for one that is inactive, being erased, demo, unverified or (zero-standing-key family) without a usable key copy. A fresh destructive receipt for exactly this membership is consumed with the effect; the member becomes owner, their token version is bumped, and the audit row commits together. Grants the operator no family access; the family's logins are mailed."
+        "subject_rule": "super_admin only. Closed per-operator budget. Under the family crypto lock, the locked roster and the locked login: refuses while the family has any owner whose login is not being erased, for a login outside the family, and for one that is inactive, being erased, demo, unverified or without a usable key copy. A fresh destructive receipt for exactly this membership is consumed with the effect; the member becomes owner, their token version is bumped, and the audit row commits together. Grants the operator no family access; the family's logins are mailed."
       },
       "capability": null,
       "cost": [
@@ -41359,10 +41359,6 @@
         [
           "feature",
           "No require_flag dependency or inline registered feature evaluation runs on this reviewed handler/service path. Provider switched-off checks, when mentioned, are configuration checks rather than per-user feature-flag admission."
-        ],
-        [
-          "limiter",
-          "No registered rate/concurrency admission runs on this call path. Data size, row-count, quota and lock checks mentioned in the source review are not closed distributed request admission."
         ]
       ],
       "authentication": [
@@ -41386,7 +41382,7 @@
             "regression_node": ""
           }
         ],
-        "reason": "Locked owner/admin validates same-family unmanaged adult, rejects confirmed bridge/journal reservation, revokes older graduation invites and stores a hashed token before _send_invite_email. No new family or KDF is created in this mint request. The mail-budget work owns mail budgets and the invitation-proof work owns later inbox proof. The foreground-admission work owns the missing shared foreground non-auth admission on this path; no additional missing KDF/ZIP/parser class is implied.",
+        "reason": "Locked owner/admin validates same-family unmanaged adult, rejects confirmed bridge/journal reservation, revokes older graduation invites and stores a hashed token before _send_invite_email. No new family or KDF is created in this mint request. The mail-budget work owns mail budgets and the invitation-proof work owns later inbox proof. The foreground-admission work owns the missing shared foreground non-auth admission on this path; no additional missing KDF/ZIP/parser class is implied. It needs the ingest seed and spends the closed graduation.invite.family budget before it unseals entries stored without keys.",
         "role": "owner|admin",
         "scope": null,
         "subject_rule": "Family crypto lock and refreshed active/token-version session precede owner/admin check for the path family."
@@ -41394,6 +41390,7 @@
       "capability": null,
       "cost": [
         "bounded-db",
+        "decrypt",
         "email"
       ],
       "endpoint": "app.api.units.invite_member_to_graduate",
@@ -41421,7 +41418,9 @@
         "owner_package": "admission-general",
         "reason": "bounded-db, email; missing closed-admission"
       },
-      "limiter_ids": [],
+      "limiter_ids": [
+        "graduation.invite.family"
+      ],
       "overlap_reasons": [],
       "payload_bounds": [],
       "realm": "patient-session",

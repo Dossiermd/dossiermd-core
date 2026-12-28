@@ -138,6 +138,9 @@ class VaultBatch(UUIDPrimaryKey, Timestamps, Base):
     slot: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     kem_capsule: Mapped[bytes] = mapped_column(LargeBinary)
     commit_tag: Mapped[bytes] = mapped_column(LargeBinary)
+    # The batch's KEM secret sealed to the person's pending graduation link, when there is one
+    # (``Invitation.graduation_key``). It goes with the batch when a keyed request folds it.
+    graduation_wrap: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
     # Written by an outsider (forwarded mail, public intake, another family's share): counted
     # against its own smaller pending allowance, never the family's.
     outsider: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
