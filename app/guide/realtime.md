@@ -21,7 +21,7 @@ Two complementary mechanisms, each the right tool for its case:
   client reconnects with a fresh scope. Malformed/extra-key envelopes never leave the server.
   `sse_tickets` is account auth state (excluded from backup/export/erasure; the minute
   `prune_sse_tickets_job` deletes rows five minutes after expiry). `app.state.redis` is the shared ARQ pool. The
-  worker publishes from `parse_document_job`. Resources published today include
+  worker publishes when a queued document parse ends. Resources published today include
   `documents`, `events`, `notifications`, `measurements`, `lab-panels`, and —
   so the people list and tree update live when anyone adds/edits a person or
   relationship — `members`, `tree`, and `relationships` (member/relationship

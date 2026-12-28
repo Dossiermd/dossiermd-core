@@ -300,13 +300,13 @@ python -m app.cli rewrap-master --new-key <b64|hex|@file>  # rotate the KMS mast
 #   secret the server holds (TOTP, Email-in addresses, connector credentials) under the new key. Family
 #   keys are never under it. Run with the OLD DM_MASTER_KEY still set, then swap the env + restart
 #   AFTER it succeeds (the CLI prints this).
-python -m app.cli reindex --family <id> [--full]       # rebuild a family's RAG vector store (--full re-embeds
+python -m app.cli reindex --family <id> --recovery-code - [--full]  # rebuild a family's RAG vector store (--full re-embeds
 #   everything, e.g. after an embedding-model change; incremental otherwise)
 python -m app.cli export  --family <id> --format fhir  # readable export (json|fhir)
 python -m app.cli backup  --family <id> --out b.zip    # encrypted, restorable archive (v2 zip)
 python -m app.cli restore --in b.zip --recovery-code 'ABCDE-...'
 python -m app.cli archive --family <id> --out a.zip    # portable, browsable, re-importable
-python -m app.cli import-archive --family <id> --in a.zip  # merge an archive into a unit
+python -m app.cli import-archive --family <id> --in a.zip --recovery-code -  # merge an archive into a unit
 python -m app.cli grant-admin --email admin@example.com  # LEGACY patient is_superuser (--revoke to undo)
 python -m app.cli assign-owner --family <id> [--user <id>]  # give a family with no owner one of its members as owner (lists them without --user)
 python -m app.cli create-admin --email admin@example.com --role super_admin  # operator console account (admin_users realm)

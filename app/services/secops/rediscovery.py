@@ -47,7 +47,6 @@ WORKER_NAMES: frozenset[str] = frozenset(
         "reminders",
         "report-link",
         "report-schedule",
-        "rollup-backfill",
         "rag-indexer",
         "rag-retriever",
         "share-link",

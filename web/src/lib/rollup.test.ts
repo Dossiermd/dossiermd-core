@@ -142,7 +142,7 @@ describe("canRenderBuckets", () => {
 
 // The chart used to describe EVERY fallback as "Rebuilding
 // history … while the summary is prepared", including the overwhelmingly common case where
-// nothing was rebuilding and nothing ever would — `rollup_backfill` shipped off, so
+// nothing was rebuilding and nothing ever would — the rebuild shipped off, so
 // `complete` never became true and every 90D/1Y/All window was silently clamped to 30 days
 // behind a message promising a rebuild that was never scheduled.
 describe("fallbackReason", () => {

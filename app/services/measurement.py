@@ -3102,69 +3102,6 @@ def _rollup_eligible() -> tuple[ColumnElement[bool], ...]:
     )
 
 
-async def families_needing_rollups(session: AsyncSession, *, limit: int = 50) -> list[uuid.UUID]:
-    """Families whose rollup cache is missing or built at a different payload version.
-
-    Tier-0 only: it looks at which families have raw rows OR packed chunks and what their
-    state row says — no DEK is unwrapped for a family with nothing to do, which is what
-    keeps a fleet-wide sweep from becoming a key-unwrap storm. Demo families are
-    excluded (their data is fabricated and re-seeded wholesale). Capped so a large
-    instance spreads a rebuild over several runs rather than one long one. A family paused by an
-    unreadable reading comes back after ``ROLLUP_PAUSE``, behind every family that is not paused.
-    """
-    if not await _rollups_available(session) or not await _rollup_state_available(session):
-        return []
-    from app.models.clinical_data_repair import ClinicalDataRepairState
-    from app.models.family import Family
-    from app.models.family_key import FamilyKey
-
-    if await chunks_available(session):
-        # UNION (not UNION ALL) keeps a mixed raw+chunk family to one sweep entry.
-        with_data = (
-            select(Measurement.family_id)
-            .union(select(MeasurementChunk.family_id), select(MeasurementDailyRollup.family_id))
-            .subquery()
-        )
-    else:
-        # Upgrade compatibility: the worker can run while the optional compaction table
-        # has not landed yet, and raw-only discovery must continue to function then.
-        with_data = select(Measurement.family_id).distinct().subquery()
-    state = select(
-        MeasurementRollupState.family_id,
-        MeasurementRollupState.version,
-    ).subquery()
-    paused = select(ClinicalDataRepairState.id).where(
-        ClinicalDataRepairState.family_id == Family.id,
-        ClinicalDataRepairState.repair_key == ROLLUP_REPAIR_KEY,
-        ClinicalDataRepairState.phase == "paused",
-    )
-    resting = paused.where(
-        ClinicalDataRepairState.updated_at > datetime.datetime.now(tz=datetime.UTC) - ROLLUP_PAUSE
-    )
-    rows = await session.execute(
-        select(with_data.c.family_id)
-        .join(Family, Family.id == with_data.c.family_id)
-        .outerjoin(state, state.c.family_id == with_data.c.family_id)
-        .where(
-            (state.c.family_id.is_(None)) | (state.c.version != ROLLUP_PAYLOAD_VERSION),
-            *_rollup_eligible(),
-            # The worker holds no key for these: selected, they would fill the limit every run.
-            ~select(FamilyKey.id).where(FamilyKey.family_id == Family.id).exists(),
-            ~resting.exists(),
-        )
-        .order_by(case((paused.exists(), 1), else_=0))
-        .limit(limit)
-    )
-    ids = [r[0] for r in rows]
-    if not ids:
-        return []
-    # Import here: measurement_compaction imports this module.
-    from app.services.measurement_compaction import demo_family_ids
-
-    demo = await demo_family_ids(session)
-    return [fid for fid in ids if fid not in demo]
-
-
 async def _day_keys_in_window(
     session: AsyncSession,
     family_id: uuid.UUID,
@@ -3261,16 +3198,13 @@ async def backfill_rollups(
     *,
     since: datetime.date | None = None,
     window_days: int = 31,
-    pace_ms: int = 0,
     commit: bool = True,
-    resume_paused: bool = False,
 ) -> int:
     """Rebuild derived buckets in atomic windows, with a fresh locked key each time.
 
     A new full walk conservatively replays the prefix. Only this invocation's committed
     checkpoints certify it; old-version checkpoints and suffix-only walks never do.
     ``commit=False`` keeps every window inside the caller's transaction (demo seeding).
-    ``resume_paused`` retries, once, a family paused by an unreadable reading.
     """
     if window_days < 1:
         raise ValueError("window_days must be positive")
@@ -3307,10 +3241,6 @@ async def backfill_rollups(
                 .with_for_update()
                 .execution_options(populate_existing=True)
             )
-            if repair is not None and family is not None and resume_paused:
-                await session.delete(repair)
-                await session.flush()
-                repair = None
             if family is None or repair is not None:
                 if commit:
                     await session.rollback()
@@ -3462,8 +3392,6 @@ async def backfill_rollups(
                 return done
             done += len(keys)
             cursor, expected, started = window_end, state.built_through, True
-            if commit and pace_ms:
-                await asyncio.sleep(pace_ms / 1000)
         except BaseException as exc:
             if commit:
                 try:
@@ -3608,13 +3536,13 @@ async def _rebuild_sealed_window(
 async def rebuild_sealed_rollups(
     session: AsyncSession, family_id: uuid.UUID, principal: Principal
 ) -> None:
-    """Rebuild a ``tno_v3`` family's stale rollup cache with the keys of this request.
+    """Rebuild a family's stale rollup cache with the keys of this request.
 
-    The worker holds no key for such a family (``families_needing_rollups`` leaves it out), so a
-    chart read rebuilds it, for about ``_SEALED_REBUILD_SECONDS``, from the first day that may be
-    wrong. What is left goes on with the next read. Only for a login that may write to the family,
-    under the same rule as folding on a read. The read goes on whatever happens here, except that
-    the client is asked for the ingest seed when readings stored without keys wait for it.
+    No job holds a family's key, so a chart read rebuilds the cache, for about
+    ``_SEALED_REBUILD_SECONDS``, from the first day that may be wrong. What is left goes on with
+    the next read. Only for a login that may write to the family, under the same rule as folding
+    on a read. The read goes on whatever happens here, except that the client is asked for the
+    ingest seed when readings stored without keys wait for it.
 
     Ends the caller's transaction: call it before the request takes any lock or opens a cipher."""
     from fastapi import HTTPException
@@ -3935,7 +3863,7 @@ async def rollup_coverage(session: AsyncSession, family_id: uuid.UUID) -> dict:
 
     No state row is the pre-``mark_rollups_current`` case: a family predating that call.
     Those are complete only while they hold nothing to aggregate — otherwise they need
-    the backfill, which is what ``families_needing_rollups`` selects them for.
+    the rebuild (``rebuild_sealed_rollups``).
     """
     state = await get_rollup_state(session, family_id)
     rebuilding = await _rollup_rebuild_active(session, family_id)

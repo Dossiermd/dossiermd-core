@@ -204,13 +204,10 @@ scanning](enable-malware-scanning.md).
 
 ### `error: --recovery-code is required`
 
-`export` or `archive` was run without the family's recovery phrase. The server
+`export`, `archive`, `import-archive` or `reindex` was run without the family's recovery phrase. The server
 [holds no key](../../explanation/security/encryption-model.md#zero-standing-key-families) for the
 family. Add `--recovery-code '<24 words>'` with that family's recovery
 phrase, or have a member download the archive from **Your data** in the app.
-
-The commands that take no recovery phrase, such as `reindex`, `compact` and `import-archive`,
-cannot open a family.
 
 ### `the enrollment file's directory must be private to this user`
 

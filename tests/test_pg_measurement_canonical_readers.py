@@ -191,10 +191,10 @@ async def read_tuples(fid, member, *, session=None, isolation=None) -> list[tupl
 
 
 async def compact_fixture(fid) -> None:
-    from app.services.measurement_compaction import compact_family
+    from tests.compaction_helpers import compact_family
 
     async with db.SessionLocal() as session:
-        await compact_family(session, uuid.UUID(fid), mode="on", now=COMPACT_NOW)
+        await compact_family(session, uuid.UUID(fid), now=COMPACT_NOW)
 
 
 async def storage(fid) -> tuple[int, list[tuple[uuid.UUID, str | None]]]:

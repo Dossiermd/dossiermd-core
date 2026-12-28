@@ -16,6 +16,7 @@ from app.security.locks import acquire_family_crypto_lock
 from app.services import measurement_compaction as compaction
 from app.services.measurement import MeasurementDraft, MeasurementValue, create_measurements_bulk
 from app.services.measurement_codec import ChunkSample, pack_samples
+from tests.compaction_helpers import compact_family
 from tests.crypto_write_cases import (
     PRINCIPAL,
     TAKEN_AT,
@@ -82,7 +83,7 @@ async def _cache_source(session, seed):
     return rows, key
 
 
-async def _assert_result(session, seed, mode):
+async def _assert_result(session, seed):
     assert (
         await session.scalar(
             select(FamilyKey.key_version).where(FamilyKey.family_id == seed.family_id)
@@ -97,7 +98,7 @@ async def _assert_result(session, seed, mode):
             select(MeasurementChunk).where(MeasurementChunk.family_id == seed.family_id)
         )
     )
-    assert (len(rows), len(chunks)) == ((0, 2) if mode == "on" else (48, 0))
+    assert (len(rows), len(chunks)) == (0, 2)
     cells = [
         EncryptedCell(
             Measurement,
@@ -133,8 +134,7 @@ async def _assert_result(session, seed, mode):
         )
 
 
-@pytest.mark.parametrize("mode", ["on", "shadow"])
-async def test_compactor_gets_fresh_lease_after_each_group(db_session, monkeypatch, mode):
+async def test_compactor_gets_fresh_lease_after_each_group(db_session, monkeypatch):
     seed = await _seed_two_groups(db_session)
     cached = await _cache_source(db_session, seed)
     real_boundary, real_group = compaction.open_family_cipher, compaction._compact_group
@@ -163,20 +163,19 @@ async def test_compactor_gets_fresh_lease_after_each_group(db_session, monkeypat
     monkeypatch.setattr(compaction, "open_family_cipher", observe_boundary)
     monkeypatch.setattr(compaction, "_compact_group", rotate_between_groups)
     with writer_ordering_observer(db_session, seed):
-        stats = await compaction.compact_family(db_session, seed.family_id, mode=mode, now=NOW)
+        stats = await compact_family(db_session, seed.family_id, now=NOW)
     assert cached and groups == list(DAYS)
     assert stats.rows_packed == 48 and stats.chunks_written == 2
     assert [cipher.key_version for cipher in leases] == [1, 2]
     for cipher in leases:
         with pytest.raises(RuntimeError, match="cipher is no longer active"):
             cipher.encrypt_str("synthetic expired lease")
-    await _assert_result(db_session, seed, mode)
+    await _assert_result(db_session, seed)
 
 
 @pytest.mark.pg
 @pytest.mark.pg_race
-@pytest.mark.parametrize("mode", ["on", "shadow"])
-async def test_compactor_pg_audit_and_rotation_between_groups(pg_race, monkeypatch, mode):
+async def test_compactor_pg_audit_and_rotation_between_groups(pg_race, monkeypatch):
     async with pg_race.observer() as seed_session:
         seed = await _seed_two_groups(seed_session)
     material = await recovery.prepare_recovery_wrap(seed.family_id, family_engine=pg_race.engine)
@@ -241,9 +240,7 @@ async def test_compactor_pg_audit_and_rotation_between_groups(pg_race, monkeypat
 
             async def run_compactor():
                 with writer_ordering_observer(worker.session, seed):
-                    stats = await compaction.compact_family(
-                        worker.session, seed.family_id, mode=mode, now=NOW
-                    )
+                    stats = await compact_family(worker.session, seed.family_id, now=NOW)
                 assert stats.rows_packed == 48 and stats.chunks_written == 2
 
             async def rotate_in_gap():
@@ -264,6 +261,6 @@ async def test_compactor_pg_audit_and_rotation_between_groups(pg_race, monkeypat
             assert cached and groups == list(DAYS) and len(audit_pids) == 2
             assert [cipher.key_version for cipher in leases] == [1, 2]
             async with pg_race.observer() as observer:
-                await _assert_result(observer, seed, mode)
+                await _assert_result(observer, seed)
     finally:
         material.close()

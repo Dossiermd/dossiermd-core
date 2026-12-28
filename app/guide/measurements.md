@@ -80,8 +80,8 @@ too — direct OAuth connectors via the source-scoped
 `overwrite_chunk_readings` — so neither re-inserts a packed reading, unless the packed day can't be
 read: that day is never rewritten, and what a phone, LibreView or cloud sync brings is stored as rows
 beside it (if the day ever becomes readable, the row wins over a packed reading of the same source, unit and instant); a non-overwrite batch item
-still doesn't dedup, against rows or chunks) are packed by a nightly cron
-(`compact_measurements`, 03:30, gated in-body on `DM_MEASUREMENT_COMPACTION = off|shadow|on`,
+still doesn't dedup, against rows or chunks) are packed during chart reads
+(`pack_on_read` below, only with `DM_MEASUREMENT_COMPACTION=on`,
 default off in code, `on` in the hosted deployment and `.env.example`) into one immutable **`MeasurementChunk`** per (member, metric, custom_metric, unit,
 source, source_id, UTC day): a delta-encoded, zstd-compressed, encrypted document
 (`app/services/measurement_codec.py`; AAD `measurement_chunk:<id>`; Tier-0 = identity + window +
@@ -109,11 +109,10 @@ groups < 24 readings never pack. The compactor (`app/services/measurement_compac
 verifies every chunk in memory before commit, takes the per-family advisory crypto lock that
 `rotate_tno_family_keys` also takes (`app/security/locks.py` — never interleave chunking with a
 key change), and opens a fresh lease for each group, committing that group's `key_unwrap` audit
-through an independent Session BEFORE decrypting (shadow mode rolls every group back but keeps
-the audit trail). `pack_on_read` packs a family inside a keyed
+through an independent Session BEFORE decrypting. `pack_on_read` packs a family inside a keyed
 `GET /measurements/daily` whose cache is complete, for about a second at most once a minute, for a
 login that may write, under the same worker principal and audit rows. A group too small to pack is
-left out at discovery, so it never uses up a run's group cap. Chunks are **primary data**: in `BACKUP_TABLES` (ciphertext
+left out at discovery. Chunks are **primary data**: in `BACKUP_TABLES` (ciphertext
 verbatim, ids preserved), in `ENCRYPTED_MODELS` (the key change), and the portable archive
 **explodes them into plain readings** (import recreates rows; the compactor re-packs). Bulk
 `DELETE /measurements?source=` deletes matching chunks too. When adding a new raw-row reader
