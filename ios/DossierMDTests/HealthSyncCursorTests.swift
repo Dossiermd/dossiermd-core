@@ -673,13 +673,18 @@ final class HealthSyncCursorTests: XCTestCase {
         RepoStubURLProtocol.respond(Self.server())
         let session = self.session()
         var second: Task<HealthSyncResult, Error>?
+        var signedOut: Task<HealthSyncResult, Error>?
         health.duringRead = { [repo] in
             let refused = await ApiService.$backgroundWrite.withValue(true) {
                 (try? await repo!.syncHealth(session)) == nil
             }
             XCTAssertTrue(refused)
             second = Task { try await repo!.syncHealth(session) }
+            signedOut = Task { try await repo!.syncHealth(session) }
             try? await Task.sleep(nanoseconds: 50_000_000)
+            signedOut?.cancel()
+            let ended = await signedOut?.result
+            XCTAssertThrowsError(try ended?.get(), "a cancelled sync does not wait for its turn")
         }
 
         let first = try await repo.syncHealth(session)

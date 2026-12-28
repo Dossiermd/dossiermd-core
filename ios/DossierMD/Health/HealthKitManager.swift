@@ -210,7 +210,8 @@ final class HealthKitManager: HealthSyncing {
                         measuredAt: cgm ? Self.glucoseMinute(s.startDate) : s.startDate,
                         customMetric: m.custom, originApp: healthConnectOriginLabel(app), isCgm: cgm
                     )
-                })
+                // A CGM reading moved to its minute may now belong before a fingerstick.
+                }.sorted { $0.measuredAt < $1.measuredAt })
             }
         }
 

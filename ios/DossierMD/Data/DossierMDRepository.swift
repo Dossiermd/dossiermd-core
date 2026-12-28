@@ -3099,10 +3099,10 @@ final class DossierMDRepository: @unchecked Sendable {
     func syncHealth(_ session: Session, login: Int? = nil, reimport: Bool = false) async throws -> HealthSyncResult {
         let login = login ?? tokens.loginGeneration()
         // A background run has little time and starts again later, so it does not wait for its turn.
-        if ApiService.backgroundWrite {
-            guard await healthSyncLease.tryAcquire() else { throw RepositoryError("another health sync is running") }
-        } else {
-            await healthSyncLease.acquire()
+        // Everyone else asks again, because a sign-out must be able to end the wait.
+        while await !healthSyncLease.tryAcquire() {
+            if ApiService.backgroundWrite { throw RepositoryError("another health sync is running") }
+            try await Task.sleep(nanoseconds: 200_000_000)
         }
         do {
             let result = try await syncHealthNow(session, login: login, reimport: reimport)
