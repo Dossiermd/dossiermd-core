@@ -1361,19 +1361,11 @@ final class DossierMDRepository: @unchecked Sendable {
         let publication = withSweepState { vaultPublication }
         var retained = vault == nil
         var retainedStamp: OfflineVault.ScopeStamp?
-        // An ending given up after the hold must not leave later vault writes behind a retired guard.
-        defer { if retained { withSweepState { if vaultPublication === publication { vaultPublication = VaultRefreshGuard() } } } }
-        // Hold and retire the guard in one step: a background write landing between the two would
-        // make the scope active again, and this ending would then be refused.
-        // TWIN: Android beginReauthentication.
         if let vault {
-            try publication.publish {
-                let stamp = vault.scopeStamp()
-                _ = try vault.withReservedScope(stamp, active: { reservation.active }) {
-                    retained = try vault.retainForReauthentication(expected: stamp, leaveUnkept: leaveUnkept)
-                    if retained { retainedStamp = vault.scopeStamp() }
-                }
-                if retained { publication.cancel() }
+            let stamp = vault.scopeStamp()
+            _ = try vault.withReservedScope(stamp, active: { reservation.active }) {
+                retained = try vault.retainForReauthentication(expected: stamp, leaveUnkept: leaveUnkept)
+                if retained { retainedStamp = vault.scopeStamp() }
             }
         }
         guard retained, reservation.active else { return false }
