@@ -283,9 +283,12 @@ internal fun expenseUpdateBody(e: MedicalExpenseCreate): JsonObject = JsonObject
 
 /** An Insurance page edit's PATCH: the editor's [fields] and the person it covers (null = the whole
  *  family). Sent as written, because Retrofit's Gson would drop the nulls that clear a field.
+ *  [notOffered] names the links whose recorded id the list didn't hold: a long list can be read only
+ *  in part, so such a link is left out rather than cleared unseen.
  *  Twin: iOS Screens/InsuranceLogic.swift `pageEditBody`; web's dialogs' `submit`. */
-internal fun pageEditBody(fields: JsonObject, memberId: String?): RequestBody {
+internal fun pageEditBody(fields: JsonObject, memberId: String?, notOffered: Set<String>): RequestBody {
     fields.putText("member_id", memberId)
+    notOffered.filter { fields[it]?.isJsonNull == true }.forEach(fields::remove)
     return fields.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
 }
 
@@ -872,7 +875,8 @@ private fun ClaimsTab(
                     onDismiss = { if (!editWrite.busy) editing = null },
                     onSave = { body ->
                         editWrite.run("Could not save this claim. Your details are still here.",
-                            write = { repo.api.updateInsuranceClaim(fid, target.id, pageEditBody(claimUpdateBody(body), body.member_id)) },
+                            write = { repo.api.updateInsuranceClaim(fid, target.id, pageEditBody(claimUpdateBody(body), body.member_id,
+                                setOfNotNull("policy_id".takeIf { offered(target.policy_id.orEmpty(), known.map { p -> p.id }).isEmpty() })) },
                             onSuccess = { editing = null; onChanged() })
                     },
                 )
@@ -1022,7 +1026,11 @@ private fun ExpensesTab(
                     onDismiss = { if (!editWrite.busy) editing = null },
                     onSave = { body ->
                         editWrite.run("Could not save this expense. Your details are still here.",
-                            write = { repo.api.updateMedicalExpense(fid, target.id, pageEditBody(expenseUpdateBody(body), body.member_id)) },
+                            write = { repo.api.updateMedicalExpense(fid, target.id, pageEditBody(expenseUpdateBody(body), body.member_id,
+                                setOfNotNull(
+                                    "policy_id".takeIf { offered(target.policy_id.orEmpty(), offeredPolicies.map { p -> p.id }).isEmpty() },
+                                    "claim_id".takeIf { offered(target.claim_id.orEmpty(), offeredClaims.map { c -> c.id }).isEmpty() },
+                                )) },
                             onSuccess = { editing = null; onChanged() })
                     },
                 )

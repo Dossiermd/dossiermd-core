@@ -37,12 +37,14 @@ import com.dossiermd.data.TokenStore
 import com.dossiermd.data.isMetered
 import com.dossiermd.data.shouldConfirmLargeTransfer
 import com.dossiermd.ui.design.AlertDialog
+import com.dossiermd.ui.design.ReadFact
 import com.dossiermd.ui.design.RecordListBody
 import com.dossiermd.ui.design.RecordRow
 import com.dossiermd.ui.design.RecordSection
 import com.dossiermd.ui.design.RowTrail
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.TextButton
+import com.dossiermd.ui.design.readFact
 import com.dossiermd.ui.theme.Tone
 
 /**
@@ -165,16 +167,19 @@ fun ImportFromFileCard(
     var mobileConfirm by remember { mutableStateOf<PendingTransfer?>(null) }
     LaunchedEffect(Unit) { wifiOnly = TokenStore(context).bgWifiOnly() }
 
+    fun confirmedUpload(size: Long?, go: () -> Unit) {
+        if (shouldConfirmLargeTransfer(size, wifiOnly, isMetered(context))) {
+            mobileConfirm = PendingTransfer(size, "upload", go)
+        } else {
+            go()
+        }
+    }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), afterUnlock { uri ->
         val mid = memberId
         if (uri != null && mid != null && allowed && !importState.importing) {
             val size = pickedSizeBytes(context, listOf(uri))
-            val go = { vm.previewImport(session, mid, format, uri, onAuthorizationError) }
-            if (shouldConfirmLargeTransfer(size, wifiOnly, isMetered(context))) {
-                mobileConfirm = PendingTransfer(size, "upload", go)
-            } else {
-                go()
-            }
+            confirmedUpload(size) { vm.previewImport(session, mid, format, uri, onAuthorizationError) }
         }
     })
 
@@ -230,9 +235,11 @@ fun ImportFromFileCard(
     importState.preview?.let { preview ->
         ImportPreviewDialog(
             preview = preview,
-            // Read-safe: people's names and the picker; a failed roster only drops them.
-            members = members?.getOrNull().orEmpty(),
-            onChangePerson = { vm.changeImportPerson(session, it, onAuthorizationError) },
+            // Without the roster the dialog says "the person you chose" and offers no change.
+            members = (members.readFact() as? ReadFact.Known)?.value.orEmpty(),
+            onChangePerson = { id ->
+                if (id != preview.member_id) confirmedUpload(importState.fileBytes) { vm.changeImportPerson(session, id, onAuthorizationError) }
+            },
             reading = importState.importing,
             error = importState.message,
             committing = importState.committing,

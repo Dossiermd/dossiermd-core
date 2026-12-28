@@ -88,6 +88,10 @@ class PersonRelationshipRemovalTest {
         confirm()
         compose.awaitText("Couldn't remove this relationship.")
         assertEquals(listOf("s"), deletes().distinct())
+        // Leaving after a failure reads the list again: some of it may have been removed.
+        val reads = api.requests.count { it == "GET $base/relationships" }
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitUntil(10_000) { api.requests.count { it == "GET $base/relationships" } > reads }
     }
 
     @Test fun editDetailsSaysWhatIsWrongWithADateBeforeSave() {

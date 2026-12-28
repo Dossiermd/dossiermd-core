@@ -1261,14 +1261,18 @@ final class InboxFilingScreenTests: XCTestCase {
         fields.billed = ""
         fields.policyId = ""
         fields.serviceDate = ""
-        let claim = pageEditBody(claimUpdateBody(fields.body(editing: true, draftMode: false, policies: policies)), memberId: nil)
+        let claim = pageEditBody(claimUpdateBody(fields.body(editing: true, draftMode: false, policies: policies)),
+                                 memberId: nil, notOffered: [])
         for key in ["billed_amount", "policy_id", "service_date", "member_id"] { XCTAssertEqual(claim[key], .null, key) }
         var paid = ExpenseFields(existing: fullExpense, draft: nil, defaultDate: "2026-10-16")
         paid.claimId = ""
         let expense = pageEditBody(expenseUpdateBody(paid.body(editing: true, draftMode: false, policies: policies, claims: [fullClaim])),
-                                   memberId: "m1")
+                                   memberId: "m1", notOffered: ["policy_id"])
+        XCTAssertEqual(expense["policy_id"], .string("p1"), "a link that has a value is always sent")
         XCTAssertEqual(expense["claim_id"], .null)
         XCTAssertEqual(expense["member_id"], .string("m1"))
+        // A link the list didn't hold is left out, never cleared unseen.
+        XCTAssertNil(pageEditBody(["claim_id": .null], memberId: nil, notOffered: ["claim_id"])["claim_id"])
     }
 
     func testAPolicyOrClaimTheListsDoNotOfferIsSentAsNoneUntilTheyDo() {

@@ -746,7 +746,13 @@ fun PersonScreen(
                 destructive = true,
                 busy = relationshipDeleteWrite.busy,
                 error = relationshipDeleteWrite.error,
-                onDismiss = { if (!relationshipDeleteWrite.busy) { deleteRel = null; relationshipDeleteWrite.clear() } },
+                onDismiss = {
+                    if (!relationshipDeleteWrite.busy) {
+                        // A removal that failed or timed out part-way may have removed some links.
+                        if (relationshipDeleteWrite.error != null) relRefresh++
+                        deleteRel = null; relationshipDeleteWrite.clear()
+                    }
+                },
                 onConfirm = {
                     // The sibling link first, then each ticked parent link; one that fails doesn't stop the
                     // rest. A link that is already gone counts as removed.

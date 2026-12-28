@@ -196,6 +196,8 @@ internal data class ImportUiState(
     val message: String? = null,
     val preview: ImportPreviewOut? = null,
     val committing: Boolean = false,
+    /** The picked file's size, for the mobile data question before it is sent again. */
+    val fileBytes: Long? = null,
 )
 
 private data class ImportUiOwner(
@@ -2142,6 +2144,7 @@ class MainViewModel(
                     pinError = null
                     unlocking = false
                     invalidateUploadPresentation()
+                    dropImport()
                     forgetDoseLog()
                     clearSyncState()
                     clearAccountFormatState()
@@ -2381,6 +2384,7 @@ class MainViewModel(
         lockedOverShell = false
         unlocking = false
         invalidateUploadPresentation()
+        dropImport()
         forgetDoseLog()
         clearSyncState()
         // The sign-in form starts online: its POST goes through `KnownOfflineApi`, and nothing on
@@ -3330,7 +3334,7 @@ class MainViewModel(
                 message = result.exceptionOrNull()
                     ?.let { readBudgetMessage(it) ?: friendlyWriteError(it, "Couldn't read that file.") },
                 preview = result.getOrNull() ?: started.preview,
-                file = file,
+                file = file.takeIf { result.isSuccess || started.preview != null },
             )
         }
     }
@@ -3389,15 +3393,19 @@ class MainViewModel(
             current?.message,
             current?.preview,
             current?.committing == true,
+            current?.file?.bytes?.size?.toLong(),
         )
     }
 
     internal fun reconcileImportOwner(session: Session) {
         val current = importPresentation ?: return
-        if (current.owner != importOwner(session)) {
-            importGeneration++
-            importPresentation = null
-        }
+        if (current.owner != importOwner(session)) dropImport()
+    }
+
+    /** Forgets the staged import and the picked file; a read still running publishes nothing. */
+    private fun dropImport() {
+        importGeneration++
+        importPresentation = null
     }
 
     private fun importOwner(session: Session) = ImportUiOwner(

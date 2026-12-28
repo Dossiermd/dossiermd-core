@@ -126,6 +126,7 @@ struct ImportDataScreen: View {
                 members: roster.value ?? [],
                 reading: vm.importing,
                 error: vm.importMessage,
+                fileBytes: vm.importFileBytes,
                 committing: vm.importCommitting,
                 onChangePerson: { vm.changeImportPerson(session: session, memberId: $0) },
                 onCommit: {
@@ -153,12 +154,15 @@ struct ImportPreviewDialog: View {
     var members: [MemberDto] = []
     var reading = false
     var error: String?
+    var fileBytes: Int64?
     let committing: Bool
     /// Reads the same file again for the person picked.
     var onChangePerson: (String) -> Void = { _ in }
     let onCommit: () -> Void
     let onDismiss: () -> Void
     @State private var choosing = false
+    /// The person picked, held while "Use mobile data?" is open.
+    @State private var confirming: String?
     /// A person whose records live in another family is never an import target here.
     private var people: [MemberDto] { members.filter { $0.linked_unit_name == nil } }
     private var issues: [ImportIssue] { importPreviewIssues(preview) }
@@ -173,7 +177,7 @@ struct ImportPreviewDialog: View {
                 Text(importPersonLine(members.first { $0.id == preview.member_id }?.display_name)).font(.headline)
                 if people.count > 1 {
                     if choosing {
-                        ChipRow(options: people.map { ($0.id, $0.display_name) }, selected: preview.member_id, onSelect: onChangePerson)
+                        ChipRow(options: people.map { ($0.id, $0.display_name) }, selected: preview.member_id, onSelect: changePerson)
                             .disabled(reading || committing)
                         MutedText(reading ? "Reading the file…" : IMPORT_CHANGE_PERSON_HINT)
                     } else {
@@ -256,6 +260,26 @@ struct ImportPreviewDialog: View {
             Button("Cancel", action: onDismiss).buttonStyle(.bordered)
         }
         .onChange(of: preview.run_id) { choosing = false }
+        .confirmDialog(
+            "Use mobile data?",
+            isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+            message: mobileDataConfirmMessage(sizeBytes: fileBytes, verb: "upload"),
+            confirmLabel: "Upload now",
+            isDestructive: false
+        ) {
+            if let confirming { onChangePerson(confirming) }
+        }
+    }
+
+    /// Another person means sending the file again, so a large one asks on mobile data first.
+    private func changePerson(_ id: String) {
+        guard id != preview.member_id else { return }
+        if shouldConfirmLargeTransfer(sizeBytes: fileBytes, wifiOnly: TokenStore().bgWifiOnly(),
+                                      isMetered: NetworkStatus.shared.isExpensive) {
+            confirming = id
+        } else {
+            onChangePerson(id)
+        }
     }
 }
 

@@ -92,6 +92,16 @@ class InsurancePageEditTest {
         api.assertNoUnmatchedRequests()
     }
 
+    @Test fun aLinkTheListDoesNotHoldIsLeftAloneNotCleared() {
+        open(policies = """[{"id":"p9","insurer":"Other Mutual"}]""", tab = "Manage claims")
+        compose.awaitText("Edit claim")
+        clear("Billed (optional)")
+        compose.onNodeWithText("Save changes").performClick()
+        val body = patch("insurance-claims/c1")
+        assertTrue(!body.has("policy_id"))
+        body.assertCleared("billed_amount")
+    }
+
     @Test fun anEditWaitsForThePolicyListAndOffersRetryWhenItFailed() {
         open(policies = "{}", policiesStatus = 500, tab = "Manage claims")
         compose.awaitText("Edit claim")

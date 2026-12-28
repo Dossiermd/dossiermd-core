@@ -640,15 +640,17 @@ private struct ClaimsTab: View {
         .sheet(item: $editing) { target in
             // Over a list still loading, or one that failed, a save would clear the record's link unseen.
             InsuranceListsGate(lists: insuranceChoiceLists(knownPolicies, nil), title: "Edit claim",
-                               withClaims: false, onRetry: onChanged, onDismiss: { editing = nil }) { offered, _ in
+                               withClaims: false, onRetry: onChanged, onDismiss: { editing = nil }) { choices, _ in
                 ClaimDialog(
                     repo: repo, writeOwner: formWriteOwner(repo, fid, "", "insurance-claims"),
                     existing: target,
-                    policies: offered, members: members,
+                    policies: choices, members: members,
                     onDismiss: { editing = nil },
                     onSave: { snapshot in
                         let body = try JSONDecoder().decode(InsuranceClaimCreate.self, from: Data(snapshot.bodyJson.utf8))
-                        _ = try await repo.api.updateInsuranceClaim(snapshot.owner.familyId, target.id, pageEditBody(claimUpdateBody(body), memberId: body.member_id))
+                        let unseen = offered(target.policy_id, choices.map(\.id)).isEmpty ? Set(["policy_id"]) : []
+                        _ = try await repo.api.updateInsuranceClaim(snapshot.owner.familyId, target.id,
+                                                                    pageEditBody(claimUpdateBody(body), memberId: body.member_id, notOffered: unseen))
                     },
                     onSaved: { editing = nil; onChanged() }
                 )
@@ -787,15 +789,19 @@ private struct ExpensesTab: View {
         .sheet(item: $editing) { target in
             // Over a list still loading, or one that failed, a save would clear the record's link unseen.
             InsuranceListsGate(lists: insuranceChoiceLists(knownPolicies, knownClaims), title: "Edit expense",
-                               withClaims: true, onRetry: onChanged, onDismiss: { editing = nil }) { offered, offeredClaims in
+                               withClaims: true, onRetry: onChanged, onDismiss: { editing = nil }) { choices, claimChoices in
                 ExpenseDialog(
                     repo: repo, writeOwner: formWriteOwner(repo, fid, "", "medical-expenses"),
                     existing: target,
-                    policies: offered, claims: offeredClaims, members: members,
+                    policies: choices, claims: claimChoices, members: members,
                     onDismiss: { editing = nil },
                     onSave: { snapshot in
                         let body = try JSONDecoder().decode(MedicalExpenseCreate.self, from: Data(snapshot.bodyJson.utf8))
-                        _ = try await repo.api.updateMedicalExpense(snapshot.owner.familyId, target.id, pageEditBody(expenseUpdateBody(body), memberId: body.member_id))
+                        var unseen = Set<String>()
+                        if offered(target.policy_id, choices.map(\.id)).isEmpty { unseen.insert("policy_id") }
+                        if offered(target.claim_id, claimChoices.map(\.id)).isEmpty { unseen.insert("claim_id") }
+                        _ = try await repo.api.updateMedicalExpense(snapshot.owner.familyId, target.id,
+                                                                    pageEditBody(expenseUpdateBody(body), memberId: body.member_id, notOffered: unseen))
                     },
                     onSaved: { editing = nil; onChanged() }
                 )

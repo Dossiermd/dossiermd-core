@@ -139,6 +139,7 @@ final class MainViewModel: ObservableObject {
                         // Twin: Android publishSession. A → B → A must not revive a queued intent.
                         featureQueue?.retire(); featureQueue = nil; featureQueueOwner = nil
                         retireProfileReceipts()
+                        dropImport()
                     }
                 }
                 repo.applySessionPrefs(next.me)
@@ -160,7 +161,7 @@ final class MainViewModel: ObservableObject {
                 ActivePerson.shared.clear(); clearLeaveRecovery()
                 if case .LoggedOut = newValue {
                     clearAccountFormatState()
-                    clearImportPreview()
+                    dropImport()
                 }
             }
         }
@@ -2944,6 +2945,16 @@ final class MainViewModel: ObservableObject {
             onDone()
         }
     }
+
+    /// The staged import and its file belong to one user and family: they go with either.
+    /// Twin: Android `dropImport`.
+    private func dropImport() {
+        clearImportPreview()
+        importMessage = nil
+    }
+
+    /// The picked file's size, for the mobile data question before it is sent again.
+    var importFileBytes: Int64? { importFile.map { Int64($0.bytes.count) } }
 
     /// Dismiss a staged run without committing. There is no discard endpoint by design —
     /// abandonment IS the discard, and the server's expiry cron reaps the pending row.

@@ -166,9 +166,12 @@ func expenseUpdateBody(_ e: MedicalExpenseCreate) -> [String: JSONValue] {
 }
 
 /// An Insurance page edit's PATCH: the editor's fields and the person it covers (nil = the whole
-/// family). Twin: Android ui/InsuranceScreen.kt `pageEditBody`; web's dialogs' `submit`.
-func pageEditBody(_ fields: [String: JSONValue], memberId: String?) -> [String: JSONValue] {
+/// family). `notOffered` names the links whose recorded id the list didn't hold: a long list can be
+/// read only in part, so such a link is left out rather than cleared unseen.
+/// Twin: Android ui/InsuranceScreen.kt `pageEditBody`; web's dialogs' `submit`.
+func pageEditBody(_ fields: [String: JSONValue], memberId: String?, notOffered: Set<String>) -> [String: JSONValue] {
     fields.merging(["member_id": jsonText(memberId)]) { _, person in person }
+        .filter { !(notOffered.contains($0.key) && $0.value == .null) }
 }
 
 private func jsonText(_ s: String?) -> JSONValue { filled(s).map(JSONValue.string) ?? .null }
