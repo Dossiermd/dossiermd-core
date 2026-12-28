@@ -1,3 +1,4 @@
+import Combine
 import CryptoKit
 import XCTest
 @testable import DossierMD
@@ -70,8 +71,95 @@ import XCTest
         omitted.note("\(family)/members/\(ana)/hub-data", omitted: true, hubId: "hub-1")
         XCTAssertTrue(omitted.has(["hub-data/hub-1"], nil))
         XCTAssertFalse(omitted.has(["hub-data/hub-2"], nil))
-        omitted.clear(fid.uppercased())
+        omitted.clear()
         XCTAssertFalse(omitted.has(["hub-data/hub-1"], nil))
+    }
+
+    private func read(_ list: OpenList?) throws {
+        let list = try XCTUnwrap(list)
+        omitted.answered(list, omitted.begin(list))
+    }
+
+    /// A render makes spare lists that never read anything; they must not cause another render.
+    func testAListThatNeverReadAnnouncesNothing() async throws {
+        let list = OpenList()
+        omitted.show(fid, ["supplements": "supplements"])
+        _ = omitted.begin(list)
+        omitted.backOnline()
+        try await Task.sleep(nanoseconds: 50_000_000)
+        var announced = 0
+        let watch = omitted.objectWillChange.sink { announced += 1 }
+        for _ in 0..<3 { _ = OpenList() }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(announced, 0)
+        XCTAssertTrue(omitted.has(["supplements"], ana))
+        watch.cancel()
+        withExtendedLifetime(list) {}
+    }
+
+    private func waitForSweep(after recovery: Int) async throws {
+        for _ in 0..<200 where OfflineState.shared.recoveryVersion == recovery {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(OfflineState.shared.recoveryVersion, recovery + 1, "the open lists are read again")
+    }
+
+    func testTheNoteStaysWhenTheKeyArrivesUntilEveryOpenListIsReadAgain() async throws {
+        let recovery = OfflineState.shared.recoveryVersion
+        let records = OpenList()
+        var events: OpenList? = OpenList()
+        omitted.note("\(family)/records?member_id=\(ana)", omitted: true)
+        omitted.answered(records, omitted.begin(records))
+        try read(events)
+        omitted.keyArrived(fid.uppercased())
+        try await waitForSweep(after: recovery)
+        // A read beside the page's own, such as the background copy, says nothing about its rows.
+        omitted.note("\(family)/records?member_id=\(ana)", omitted: false)
+        XCTAssertTrue(omitted.has(["records"], ana))
+        // Under another page the short rows don't count, and on the way back they do.
+        try read(events)
+        omitted.cover(records, true)
+        XCTAssertFalse(omitted.has(["records"], ana))
+        // Nor when the connection comes back and the page on top is read again.
+        OfflineState.shared.markOffline(1)
+        OfflineState.shared.markOnline()
+        XCTAssertFalse(omitted.has(["records"], ana))
+        omitted.cover(records, false)
+        XCTAssertTrue(omitted.has(["records"], ana))
+        events = nil
+        omitted.answered(records, omitted.begin(records))
+        XCTAssertFalse(omitted.has(["records"], ana))
+    }
+
+    func testAReadSentBeforeTheKeyArrivedIsAskedForAgainOnce() async throws {
+        let sentAt = omitted.arrivals
+        let list = OpenList()
+        _ = omitted.begin(list) // the page's first read, still on its way
+        omitted.keyArrived(fid)
+        let recovery = OfflineState.shared.recoveryVersion
+        omitted.note("\(family)/records?member_id=\(ana)", omitted: true, sentAt: sentAt)
+        omitted.note("\(family)/events?member_id=\(ana)", omitted: true, sentAt: sentAt)
+        try await waitForSweep(after: recovery)
+        XCTAssertTrue(omitted.pageLeftOut(fid, "events", offset: 0), "paging still knows the page was short")
+        XCTAssertTrue(omitted.has(["records"], ana))
+        XCTAssertTrue(omitted.has(["events"], ana))
+        omitted.answered(list, omitted.begin(list))
+        XCTAssertFalse(omitted.has(["records", "events"], ana))
+    }
+
+    func testRowsFromAnOfflineCopyKeepTheirNoteOnlineUntilTheListIsRead() {
+        let list = OpenList()
+        omitted.show(fid, ["supplements": "supplements"])
+        XCTAssertFalse(omitted.has(["supplements"], ana))
+        OfflineState.shared.markOffline(1)
+        let offline = omitted.begin(list) // its first read, which can fail over to the copy
+        OfflineState.shared.markOnline()
+        XCTAssertTrue(omitted.has(["supplements"], ana))
+        // An answer asked for while offline is still the copy.
+        omitted.answered(list, offline)
+        XCTAssertTrue(omitted.has(["supplements"], ana))
+        omitted.answered(list, omitted.begin(list))
+        XCTAssertFalse(omitted.has(["supplements"], ana))
     }
 
     func testAWholeFamilysReadCountsForTheFamilyOnScreenOnly() {
@@ -92,7 +180,7 @@ import XCTest
     func testTheNoteStaysWithTheRowsWhenTheKeyArrives() async {
         let path = "\(family)/records?member_id=\(ana)"
         let read = await withReadObservation("records", ana) { PrivateOmitted.shared.note(path, omitted: true) }
-        PrivateOmitted.shared.clear(fid)
+        PrivateOmitted.shared.keyArrived(fid)
         XCTAssertTrue(read.observation.privateLeftOut)
         let other = await withReadObservation("supplements", ana) { PrivateOmitted.shared.note(path, omitted: true) }
         XCTAssertFalse(other.observation.privateLeftOut)
@@ -111,7 +199,7 @@ import XCTest
         OfflineState.shared.markOffline(1)
         XCTAssertTrue(omitted.has(["supplements"], ana))
         // The private key arriving doesn't change what the copy holds, and neither does a restart.
-        omitted.clear(fid)
+        omitted.keyArrived(fid)
         XCTAssertTrue(omitted.has(["supplements"], ana))
         omitted.clear()
         XCTAssertFalse(omitted.has(["supplements"], ana))

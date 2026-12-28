@@ -295,6 +295,7 @@ describe("vaultCustody", () => {
       userId,
       "2026-11-30",
       "Strictly client-only diary prose.",
+      { familyId: "f1", memberId: "p1" },
     );
     expect(sealed).toBeTruthy();
     expect(b64uDecode(sealed!)[0]).toBe(0x04);
@@ -462,7 +463,7 @@ describe("vaultCustody", () => {
     try {
       let caught: unknown = null;
       try {
-        await requireClientJournalCiphertext(userId, "2026-11-30", "Never send me in plaintext");
+        await requireClientJournalCiphertext(userId, "2026-11-30", "Never send me in plaintext", { familyId: "f1", memberId: "p1" });
       } catch (err) {
         caught = err;
       }
@@ -1201,7 +1202,7 @@ describe("vaultCustody", () => {
     expect(isOpaqueSession("11111111-2222-3333-4444-555555555555")).toBe(false);
     expect(await mustSealOwnJournal(userId)).toBe(true);
     await expect(
-      requireClientJournalCiphertext(userId, "2026-12-01", "Never in plain text."),
+      requireClientJournalCiphertext(userId, "2026-12-01", "Never in plain text.", { familyId: "f1", memberId: "p1" }),
     ).rejects.toMatchObject({ status: 428, nothingSent: true, message: "Unlock your vault before saving private diary notes." });
 
     // The session ending removes the mark.

@@ -565,7 +565,7 @@ enum VaultCustody {
             bundles[b.familyId.lowercased()] = b
         }
         lock.unlock()
-        for b in incoming where b.dkPrivate != nil { PrivateOmitted.shared.clear(b.familyId) }
+        for b in incoming where b.dkPrivate != nil { PrivateOmitted.shared.keyArrived(b.familyId) }
 
         if appLockEnabled {
             deleteHardwareBackgroundWrap()
@@ -953,7 +953,9 @@ enum VaultCustody {
     static func encryptJournalText(
         authorUserId: String,
         entryDateIso: String,
-        plaintext: String
+        plaintext: String,
+        familyId: String,
+        memberId: String
     ) -> String? {
         guard !authorUserId.isEmpty, !plaintext.isEmpty else { return nil }
         guard let vk = lock.withLock({ journalKeys[authorUserId.lowercased()] }) else { return nil }
@@ -961,17 +963,20 @@ enum VaultCustody {
             vkJournal: vk,
             text: plaintext,
             authorUserId: authorUserId,
-            entryDateIso: entryDateIso
+            entryDateIso: entryDateIso,
+            familyId: familyId,
+            memberId: memberId
         )
     }
 
-    static func decryptJournalText(
+    /// `familyId` and `entryId` open an entry that an earlier version edited.
+    static func openJournalText(
         authorUserId: String,
         entryDateIso: String,
         encryptedTextB64: String,
         familyId: String? = nil,
         entryId: String? = nil
-    ) -> String? {
+    ) -> TnoCrypto.OpenedJournal? {
         guard !authorUserId.isEmpty, !encryptedTextB64.isEmpty else { return nil }
         guard let vk = lock.withLock({ journalKeys[authorUserId.lowercased()] }) else { return nil }
         return try? TnoCrypto.decryptJournalProse(
@@ -984,22 +989,32 @@ enum VaultCustody {
         )
     }
 
-    static func decryptJournalEntry(_ entry: JournalEntryOut, familyId: String? = nil) -> JournalEntryOut {
+    static func decryptJournalText(
+        authorUserId: String,
+        entryDateIso: String,
+        encryptedTextB64: String,
+        familyId: String? = nil,
+        entryId: String? = nil
+    ) -> String? {
+        openJournalText(
+            authorUserId: authorUserId, entryDateIso: entryDateIso, encryptedTextB64: encryptedTextB64, familyId: familyId, entryId: entryId
+        )?.text
+    }
+
+    /// The entry with its words, and whether they were sealed for this journal. `familyId` and
+    /// `memberId` are the ones the app asked for, never the row's own.
+    static func decryptJournalEntry(_ entry: JournalEntryOut, familyId: String, memberId: String) -> JournalEntryOut {
         guard entry.text.isEmpty,
               let enc = entry.encrypted_text, !enc.isEmpty,
               let uid = entry.author_user_id, !uid.isEmpty else {
             return entry
         }
-        let plain: String?
-        if let familyId, !familyId.isEmpty, !entry.id.isEmpty,
-           let v2 = decryptJournalText(authorUserId: uid, entryDateIso: entry.entry_date, encryptedTextB64: enc, familyId: familyId, entryId: entry.id) {
-            plain = v2
-        } else {
-            plain = decryptJournalText(authorUserId: uid, entryDateIso: entry.entry_date, encryptedTextB64: enc)
-        }
-        guard let plain else { return entry }
+        guard let opened = openJournalText(
+            authorUserId: uid, entryDateIso: entry.entry_date, encryptedTextB64: enc, familyId: familyId, entryId: entry.id
+        ) else { return entry }
         var copy = entry
-        copy.text = plain
+        copy.text = opened.text
+        copy.words_from_here = opened.writtenIn(familyId, memberId)
         return copy
     }
 
