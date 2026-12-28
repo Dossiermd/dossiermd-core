@@ -407,6 +407,7 @@ async def update_record(
     The caller commits, then invalidates search and publishes."""
     from app.services.private_egress import SourceRef as EgressSource
     from app.services.private_egress import lock_source_egress_families, retire_source_egress
+    from app.services.schedule import reseal_record_events
 
     await lock_source_egress_families(
         session, family_id=family_id, sources=(EgressSource("medical_records", record_id, None),)
@@ -487,6 +488,8 @@ async def update_record(
             cipher, record, changes=content, force_reencrypt=privacy_flipped
         )
         changed = changed or content_changed
+        if privacy_flipped and not record.exclude_from_processing:
+            await reseal_record_events(session, cipher, record)
         out = decrypted_record_out(cipher, record)
 
     affected_families = frozenset({family_id})

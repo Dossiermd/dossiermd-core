@@ -9,6 +9,7 @@ Reminders are generated idempotently once an event enters its reminder window.
 from __future__ import annotations
 
 import calendar as _calendar
+import contextlib
 import datetime
 import json
 import uuid
@@ -44,7 +45,7 @@ from app.models.supplement import Supplement
 from app.models.treatment import TreatmentCycle
 from app.schemas import MINIMUM_ACCOUNT_AGE
 from app.security.boundary import family_cipher_scope, open_family_cipher
-from app.security.envelope import FamilyCipher
+from app.security.envelope import FamilyCipher, LockedPrivateEpochError
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.security.tno_metadata import blind_if_strict, is_blinded
@@ -719,6 +720,21 @@ async def reminder_series_name(
         session, family_id, member_id, principal, reminders=not editing
     )
     return stored_spelling(names, name)
+
+
+async def reseal_record_events(
+    session: AsyncSession, cipher: FamilyCipher, record: MedicalRecord
+) -> None:
+    """Move the events of a record that became public to the key they are now read with."""
+    for event in await session.scalars(
+        select(CalendarEvent).where(
+            CalendarEvent.family_id == record.family_id, CalendarEvent.record_id == record.id
+        )
+    ):
+        private = await effective_private(session, event)
+        # Text under a private key lost in a recovery stays as it is.
+        with contextlib.suppress(LockedPrivateEpochError):
+            _encrypt_into(cipher, event, decrypt_event(cipher, event), private=private)
 
 
 async def respell_reminder(

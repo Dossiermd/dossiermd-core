@@ -40,7 +40,7 @@ from app.schemas.inbound_mail import (
     InboxProposalOut,
 )
 from app.security.boundary import open_family_cipher
-from app.security.envelope import FamilyCipher
+from app.security.envelope import SLOT_PRIVATE, FamilyCipher
 from app.security.principal import Principal
 from app.services.documents import (
     UploadedFile,
@@ -357,7 +357,7 @@ async def _apply_appointments(
                 ),
                 private=private,
             )
-        elif link_doc_id is not None and private:
+        elif private and target.title_ciphertext[1] != SLOT_PRIVATE:
             # The email it now links to is private, so its text moves under the private key.
             _encrypt_into(cipher, target, decrypt_event(cipher, target), private=True)
         if uid_hash:

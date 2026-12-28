@@ -103,6 +103,31 @@ async def test_a_visit_linked_to_a_private_record_is_sealed_as_private_or_refuse
 
 
 @pytest.mark.asyncio
+async def test_making_the_record_public_again_moves_its_visits_to_the_standard_key(fam):
+    full = {"bundle": fam.keys(private=True)}
+    record_id = await _record(fam)
+    visit = _visit(fam, record_id)
+    event_id = (await fam.send("POST", "events", json=visit, **full))["id"]
+    own = await fam.send("POST", "events", json=visit | {"title": "Own"}, **full)
+    async with _db.SessionLocal() as s:
+        event = await s.get(CalendarEvent, uuid.UUID(own["id"]))
+        event.exclude_from_processing = True
+        await s.commit()
+
+    public = {"exclude_from_processing": False}
+    await fam.send("PATCH", f"records/{record_id}", json=public, **full)
+    slots = {r.exclude_from_processing: _slots(r) for r in await _rows()}
+    assert slots == {False: {SLOT_STANDARD}, True: {SLOT_PRIVATE}}
+    # Readable without the private key.
+    read = await fam.send("PATCH", f"events/{event_id}", json={"reminder_days_before": 3})
+    assert [read[k] for k in ("title", "notes", "location")] == [
+        "Oncology",
+        "Bring the scans",
+        "Ward 3",
+    ]
+
+
+@pytest.mark.asyncio
 async def test_a_visit_linked_to_a_public_record_needs_no_private_key(fam):
     visit = _visit(fam, await _record(fam, private=False))
     event = await fam.send("POST", "events", json=visit)
