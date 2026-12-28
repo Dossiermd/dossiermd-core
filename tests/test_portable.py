@@ -3164,8 +3164,8 @@ def _set_in(*path_and_value):
         ("lab_panels", _set_in(0, "results", 0, "Zinnia"), "row 1, results, row 1 is not"),
         ("lab_panels", _set_in(0, "results", 0, "value", "Zinnia"), "results, row 1: value is"),
         ("lab_panels", _set_in(0, "results", 0, "ref_low", float("nan")), "row 1: ref_low is"),
-        ("lab_panels", _set_in(0, "results", 0, "analyte", "Zinnia x"), "row 1: analyte is"),
-        ("lab_panels", _set_in(0, "results", 0, "notes", "Zinnia" * 400), "row 1: notes is"),
+        ("lab_panels", _set_in(0, "results", 0, "analyte", ["Zinnia"]), "row 1: analyte is"),
+        ("lab_panels", _set_in(0, "results", 0, "notes", "Zinnia \ud800"), "row 1: notes is"),
     ],
 )
 async def test_an_archive_with_a_malformed_row_is_refused_by_its_place(
@@ -3179,6 +3179,17 @@ async def test_an_archive_with_a_malformed_row_is_refused_by_its_place(
     assert "Zinnia" not in refused.text and "Zinnia" not in caplog.text
     members = (await client.get(f"/families/{unit}/members", headers=_auth(token))).json()
     assert len(members) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_lab_value_longer_than_a_typed_one_is_imported(client):
+    *_, blob = await _lab_and_workout_archive(client, "long-lab-src@example.com")
+    token, unit, _ = await _ctx(client, "long-lab-dst@example.com")
+    long = _rewrite_dataset(blob, "lab_panels", _set_in(0, "results", 0, "notes", "n" * 2500))
+    imported = await _import_file(client, token, unit, long)
+    assert imported.status_code == 200, imported.text
+    panels = await client.get(f"/families/{unit}/lab-panels", headers=_auth(token))
+    assert [r["notes"] for p in panels.json() for r in p["results"]] == ["n" * 2500]
 
 
 @pytest.mark.asyncio
@@ -3197,12 +3208,13 @@ async def test_unreadable_workout_values_are_left_out_and_counted(client):
             title="A long track file name " * 20,
             notes={"text": "x"},
             studio="s" * 2001,
+            instructor="Broken \ud800",
         )
         return rows
 
     imported = await _import_file(client, token, unit, _rewrite_dataset(blob, "workouts", change))
     assert imported.status_code == 200, imported.text
-    assert imported.json()["counts"]["workout_values_dropped"] == 5
+    assert imported.json()["counts"]["workout_values_dropped"] == 6
     members = (await client.get(f"/families/{unit}/members", headers=_auth(token))).json()
     listed = [
         row

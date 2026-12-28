@@ -34,9 +34,9 @@ import tempfile
 import uuid
 import zipfile
 from dataclasses import dataclass
-from typing import IO, TYPE_CHECKING, Any, get_args
+from typing import IO, TYPE_CHECKING, Annotated, Any, get_args
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
@@ -119,7 +119,7 @@ from app.models.supplement import (
     SupplementStockEvent,
 )
 from app.models.treatment import TreatmentCycle
-from app.schemas import CareProviderRole, DoseSchedule, LabResultIn, SupplyIn
+from app.schemas import CareProviderRole, DoseSchedule, SupplyIn
 from app.schemas.hubs import HubPayload
 from app.security.boundary import (
     family_cipher_scope,
@@ -291,13 +291,21 @@ _WORKOUT_INTEGER_BOUNDS = {
 }
 
 
+def _is_utf8(text: str) -> bool:
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _workout_payload(w: dict[str, Any]) -> tuple[dict[str, Any], int]:
     """An archived workout's payload values, and how many were left out as unusable: a wrong
     type or an impossible number would make every later read of the workout fail."""
 
     def usable(key: str, value: Any) -> bool:
         if key in _WORKOUT_TEXT_KEYS:
-            return isinstance(value, str) and len(value) <= _MAX_WORKOUT_TEXT
+            return isinstance(value, str) and len(value) <= _MAX_WORKOUT_TEXT and _is_utf8(value)
         whole = key in _WORKOUT_INTEGER_BOUNDS
         low, high = (_WORKOUT_INTEGER_BOUNDS if whole else _WORKOUT_NUMBER_BOUNDS)[key]
         # A comparison with NaN is false, so a non-finite number never passes.
@@ -3342,21 +3350,38 @@ def _read_json(z: zipfile.ZipFile, name: str) -> list[dict[str, Any]]:
     return _objects(json.loads(raw), name)
 
 
+_LabText = Annotated[str, Field(max_length=1_000_000)]  # a bound also refuses broken Unicode
+
+
+class _ArchivedLabResult(BaseModel):
+    """What the stored result needs. The lengths are wider than a typed one's (``LabResultIn``),
+    because an archive the server wrote must import whole."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    analyte: str = Field(default="custom", max_length=60)
+    value: float | None = None
+    value_text: _LabText | None = None
+    unit: _LabText | None = None
+    ref_low: float | None = None
+    ref_high: float | None = None
+    ref_text: _LabText | None = None
+    notes: _LabText | None = None
+
+
 def _check_lab_rows(panels: list[dict[str, Any]]) -> None:
-    """Hold every archived lab result to the rules of a typed one (``LabResultIn``), so a bad
-    value refuses the archive before anything is written. An unknown flag or range source is
-    not refused: the import reads it as none."""
+    """Refuse an archived lab result no later read could use, before anything is written. An
+    unknown flag or range source is not refused: the import reads it as none."""
     for number, panel in enumerate(panels, 1):
         where = f"data/lab_panels.json, row {number}, results"
         results = _objects(panel.get("results", []), where)
         for position, res in enumerate(results, 1):
-            typed = {k: v for k, v in res.items() if k not in ("flag", "ref_source")}
             try:
-                checked = LabResultIn.model_validate({"analyte": "custom", **typed})
+                checked = _ArchivedLabResult.model_validate(res)
             except ValidationError as exc:
                 fields = ", ".join(sorted({str(e["loc"][0]) for e in exc.errors()}))
                 raise ValueError(f"{where}, row {position}: {fields} is not valid") from None
-            res.update(checked.model_dump(exclude={"flag", "ref_source"}))
+            res.update(checked.model_dump())
 
 
 def _metadata_only(d: dict[str, Any]) -> bool:

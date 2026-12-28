@@ -1143,6 +1143,12 @@ async def test_backup_zip_round_trip(
         json={"name": "Harbour blend", "default_dose": 2, "default_unit": "capsule"},
     )
     assert quick_add.status_code == 201, quick_add.text
+    endless = await client.post(  # an infinite dose could not be written to a backup
+        f"/families/{unit_id}/supplement-catalog",
+        headers={**_auth(token), "content-type": "application/json"},
+        content='{"name": "Endless", "default_dose": 1e400}',
+    )
+    assert endless.status_code == 422, endless.text
     async with db.SessionLocal() as session:
         session.add(SupplementCatalogItem(name="Common item", source="seed"))
         await session.commit()
