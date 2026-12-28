@@ -61,6 +61,7 @@ from app.models.audit import AuditLog
 from app.models.family import FamilyMember, Membership, Role
 from app.models.family_key import FamilyKey
 from app.models.integration import ConnectorDeletion
+from app.models.schedule import CalendarEvent
 from app.models.user import User
 from app.security.boundary import (
     RecoveryKdf,
@@ -153,28 +154,33 @@ _PRIVATE_KIND_LABELS = {
     "treatment_cycles": "treatment cycles",
     "cycle_logs": "cycle days",
     "pregnancies": "pregnancies",
+    "pregnancy_logs": "pregnancies",
     "genetic_variants": "genetic variants",
     "hubs": "hubs",
 }
-# The kinds whose own form has a Keep private switch that can be turned off again. A document
-# stays private once it is, and an appointment can outlive the private item it belonged to.
-_SWITCHABLE_KINDS = {
-    "medical_records",
-    "lab_panels",
-    "supplements",
-    "treatment_cycles",
-    "cycle_logs",
-    "pregnancies",
-}
+# An appointment that is private in its own right, not through the item it belongs to.
+_OWN_PRIVATE_EVENTS = "own_private_events"
+# What no Keep private switch makes public again: a journal always is private, a document stays so,
+# a hub keeps what it took from its condition, and genetics has another switch with another meaning.
+_NO_SWITCH = {"journal_entries", "documents", "hubs", "genetic_variants", _OWN_PRIVATE_EVENTS}
 
 
 async def private_item_kinds(
     session: AsyncSession, family_id: uuid.UUID, member_id: uuid.UUID
 ) -> set[str]:
-    """The archive tables where this person has something sealed under the private key, which a
-    graduation link never carries. Reads the slot in each ciphertext's header, so it needs no
-    key and also sees what the inviting device can't open."""
-    checks = []
+    """The archive tables where this person has something private, which a graduation link
+    never carries. Reads the slot in each ciphertext's header, so it needs no key and also sees
+    what the inviting device can't open."""
+    checks = [
+        select(literal(_OWN_PRIVATE_EVENTS)).where(
+            exists().where(
+                CalendarEvent.family_id == family_id,
+                CalendarEvent.member_id == member_id,
+                CalendarEvent.exclude_from_processing,
+                CalendarEvent.treatment_cycle_id.is_(None),
+            )
+        )
+    ]
     for spec in encrypted_models():
         table = spec.model.__tablename__  # type: ignore[attr-defined]
         if table not in ARCHIVE_TABLES or not hasattr(spec.model, "member_id"):
@@ -188,7 +194,13 @@ async def private_item_kinds(
                         *(
                             func.substr(getattr(spec.model, f.attr), 1, 2).in_(PRIVATE_HEADERS)
                             for f in spec.fields
-                        )
+                        ),
+                        # An item with nothing written in it is private all the same.
+                        *(
+                            [spec.model.exclude_from_processing]  # type: ignore[attr-defined]
+                            if hasattr(spec.model, "exclude_from_processing")
+                            else []
+                        ),
                     ),
                 )
             )
@@ -198,7 +210,9 @@ async def private_item_kinds(
 
 def graduation_private_refusal(tables: set[str]) -> dict[str, str]:
     """Why no graduation link can be made, and what the inviter can do about it."""
-    found = [label for table, label in _PRIVATE_KIND_LABELS.items() if table in tables]
+    found = list(
+        dict.fromkeys(label for table, label in _PRIVATE_KIND_LABELS.items() if table in tables)
+    )
     reasons = []
     if "journal_entries" in tables:
         reasons.append("This person has journal entries, which are always private.")
@@ -206,11 +220,10 @@ def graduation_private_refusal(tables: set[str]) -> dict[str, str]:
         named = f" ({', '.join(found)})" if found else ""
         reasons.append(f"Some of this person's record is kept private{named}.")
     # Advice that would still end in a refusal is worse than none.
-    can_switch_off = tables & _SWITCHABLE_KINDS and not (
-        tables & (_PRIVATE_KIND_LABELS.keys() | {"journal_entries"}) - _SWITCHABLE_KINDS
-    )
     fix = (
-        "Turn off Keep private on those items and try again, or give" if can_switch_off else "Give"
+        "Turn off Keep private on those items and try again, or give"
+        if tables & (_PRIVATE_KIND_LABELS.keys() - {"calendar_events"}) and not tables & _NO_SWITCH
+        else "Give"
     )
     return {
         "code": "graduation_private_items",

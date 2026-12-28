@@ -17,6 +17,7 @@ import { FormError } from "@/components/ui/form-error";
 import { Field } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { LoadError, LoadingScreen, Spinner } from "@/components/ui/feedback";
+import { setSignupRunning } from "@/bootstrap/capability";
 import { api, ApiError, NetworkError, sessionEpoch } from "@/lib/api";
 import { newPasswordLengthError, startOpaqueInvitation, type OpaqueInviteCeremony } from "@/lib/opaqueAccount";
 import { clearPendingTwofaMuk } from "@/lib/vaultCustody";
@@ -111,8 +112,8 @@ export function AcceptInvitePage() {
   retryRef.current = retry;
   // The new login's ceremony: memory only.
   const ceremony = useRef<OpaqueInviteCeremony | null>(null);
-  const dropCeremony = () => { ceremony.current?.discard(); ceremony.current = null; };
-  useEffect(() => () => { ceremony.current?.discard(); }, []);
+  const dropCeremony = () => { ceremony.current?.discard(); ceremony.current = null; setSignupRunning(false); };
+  useEffect(() => () => { ceremony.current?.discard(); setSignupRunning(false); }, []);
 
   const lookup = useQuery({
     queryKey: capabilityKey(cap, "invite-preview"),
@@ -186,6 +187,7 @@ export function AcceptInvitePage() {
         graduationKey: cap.clientKey(),
       });
       ceremony.current = next;
+      setSignupRunning(true);
       setProof({ id: next.challengeId, mode: "create" });
     } else {
       setSignedIn(true);
@@ -357,6 +359,7 @@ export function AcceptInvitePage() {
         // The code completes the ceremony this tab started; the password is not sent.
         const res = await ceremony.current.finish(code!);
         ceremony.current = null;
+        setSignupRunning(false);
         setProof(null);
         setPassword("");
         setRegistration(null);

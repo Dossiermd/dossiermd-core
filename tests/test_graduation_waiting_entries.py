@@ -441,6 +441,22 @@ async def test_no_link_is_made_for_a_person_with_private_items(client, made):
     assert (await make()).status_code in (200, 201)
 
 
+async def test_a_private_item_with_nothing_written_in_it_also_refuses_the_link(client):
+    v = await _vault(client, "grad-bare-private-owner@example.com")
+    person = await _person(v, "Grown Kid")
+    due = datetime.date.today() + datetime.timedelta(days=90)
+    await v.post(
+        f"/families/{v.fid}/pregnancies",
+        {"member_id": person, "due_date": due.isoformat(), "exclude_from_processing": True},
+    )
+    path = f"/families/{v.fid}/members/{person}/graduation-invite"
+    refused = await client.post(
+        path, headers=v.headers("POST", path), json={"email": "grad-bare-private-kid@example.com"}
+    )
+    assert refused.status_code == 409, refused.text
+    assert "(pregnancies)" in refused.json()["detail"]["message"]
+
+
 async def test_a_journal_is_named_as_what_a_link_cannot_move(client):
     """Journal entries are always sealed under the private key, so no switch frees them."""
     v = await _vault(client, "grad-journal-owner@example.com")
@@ -480,7 +496,12 @@ async def test_every_kind_that_can_be_kept_private_has_a_name_for_the_inviter():
         # Nothing makes a document public again, so the next try would be refused too.
         ({"documents"}, False),
         ({"medical_records", "documents"}, False),
-        ({"medical_records", "calendar_events"}, False),
+        # A medication's reminders follow it; an appointment private in its own right doesn't.
+        ({"supplements", "calendar_events"}, True),
+        ({"supplements", "calendar_events", "own_private_events"}, False),
+        ({"pregnancy_logs"}, True),
+        # Its private item isn't this person's, so "those items" would name nothing.
+        ({"calendar_events"}, False),
         ({"medical_records", "journal_entries"}, False),
     ],
 )

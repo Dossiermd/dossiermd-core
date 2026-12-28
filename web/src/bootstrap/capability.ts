@@ -275,6 +275,7 @@ export const openPost: OpenPost = async (path, body, signal) => {
 
 let owner: CapabilityMemory | null = null;
 let rescue: string | null = null;
+let signupRunning = false;
 
 /** Capture and clear the current URL, then start the one open. Returns null when the URL
  *  carries no capability. A later capture replaces (and clears) any earlier owner. */
@@ -297,14 +298,19 @@ export function bootstrapCapability(
   return owner;
 }
 
+/** The accept page says when an invitation's new sign-up starts and ends in this tab. */
+export function setSignupRunning(running: boolean): void {
+  signupRunning = running;
+}
+
 /** A link pasted into a tab that already shows the app changes only the fragment, so nothing loads
  *  and its secret would stay in the address bar. Load it as a newly opened link. The one from a code
- *  email is only cleared while its invitation is open here: the sign-up it belongs to lives in this
- *  tab's memory, and the code still finishes it. */
+ *  email is only cleared while a sign-up runs here: that lives in this tab's memory, and the code still
+ *  finishes it. */
 export function openPastedLinks(win: Pick<Window, "location" | "history" | "addEventListener"> = window): void {
   win.addEventListener("hashchange", () => {
     const pasted = captureCapability(win.location);
-    if (pasted && "invite" in pasted && pasted.invite && owner?.purpose === "invite" && !owner.snapshot().invite) {
+    if (pasted && "invite" in pasted && pasted.invite && signupRunning) {
       win.history.replaceState(null, "", pasted.cleanPath);
     } else if (pasted || captureRescue(win.location)) win.location.reload();
   });

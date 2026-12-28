@@ -117,6 +117,7 @@ func friendlyWriteError(_ e: Error, _ fallback: String) -> String {
            detail["code"] as? String == "invalid_emergency_contact" { return EMERGENCY_CONTACT_NEEDS }
         if status == 503 && api.detail == "artifact_cleanup_deferred" { return EXPORT_DELETE_RETRY_MESSAGE }
         if status == 409 && api.detail == "export_authority_changed" { return "Prepare a new archive." }
+        if api.detail?.hasPrefix("person_reserved") == true { return PERSON_RESERVED_COPY }
         if let denied = policyDeniedMessage(api.detail) { return denied }
         if status == 403 && body.contains("read-only access") { return VIEW_ONLY_MESSAGE }
         if status == 422, let refusal = measurementRefusalFromBody(body) { return measurementRefusalMessage(refusal) }
