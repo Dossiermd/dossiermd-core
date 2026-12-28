@@ -166,9 +166,10 @@ Forward-to-ingest: each login gets a private address; forwarded mail waits in an
      An invite with an `RRULE` and no `RECURRENCE-ID` cancels the whole series (`cancel_series`).
      Its date is the first visit's, so it matches the open visit by UID on any date and shows
      that visit's date. When no visit is left to cancel, nothing is matched. A series
-     typed in by hand has no UID: it matches on the email's date only when a word agrees too. A
-     new date nearer to the last, cancelled visit than to the open one is most likely that visit
-     rebooked: it is proposed as new, and the open visit is offered as the one to update.
+     typed in by hand has no UID: it matches on the email's date only when a word agrees too.
+     `RECURRENCE-ID` names one visit of a series (`visit_on`, kept like the UID hash and never
+     sent to a client). When that visit was cancelled, its new date is a rebooked visit: it is
+     proposed as new, and the open visit is offered as the one to update.
      An invite that is in the email twice (inline and as a file) is one proposal.
      Matching reads appointments, so it happens when the owner opens the item, never in the
      worker (`load_matched_summary`); filing changes only the `event_id` the request names.

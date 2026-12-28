@@ -547,7 +547,8 @@ async def test_a_visit_added_with_the_cancelled_series_stays(client, monkeypatch
     ctx, msg, chosen = await _series_cancelled_by_email(
         client, monkeypatch, "file-kept@example.com", 14, raw
     )
-    added = {"proposal_id": (await _detail(client, ctx, msg))["proposals"][0]["proposal_id"]}
+    first = (await _detail(client, ctx, msg))["proposals"][0]
+    added = {"proposal_id": first["proposal_id"]}
     resp = await _file(
         client,
         ctx,

@@ -276,6 +276,7 @@ class InboundSummary(BaseModel):
     # proposal_id → SHA-256 of the .ics UID, written by processing and read by filing
     # to stamp CalendarEvent.external_uid_hash. Never returned by the API.
     proposal_uid_hashes: dict[str, str] = {}
+    proposal_visits_on: dict[str, datetime.date] = {}
 
 
 # --- the operator's view: counts, times and fixed codes only, never an address or content ---

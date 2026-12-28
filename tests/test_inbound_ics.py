@@ -119,6 +119,18 @@ def test_a_rule_without_one_visit_named_cancels_the_series(lines, method, kind) 
     assert proposals_from_json(proposals_to_json([proposal]), "2") == [proposal]
 
 
+@pytest.mark.parametrize(
+    "line",
+    ["RECURRENCE-ID:20261013T233000Z", "RECURRENCE-ID;VALUE=DATE:20261014"],
+)
+def test_the_visit_an_invite_names_is_kept(line) -> None:
+    [proposal] = parse_ics(
+        _cal(_event("DTSTART:20261016T093000Z", line)), "Europe/London", part_id="2"
+    )
+    assert (str(proposal.date), str(proposal.visit_on)) == ("2026-10-16", "2026-10-14")
+    assert proposals_from_json(proposals_to_json([proposal]), "2") == [proposal]
+
+
 def test_title_location_clinician_and_uid_hash() -> None:
     [p] = parse_ics(
         _cal(
@@ -496,6 +508,7 @@ async def test_no_ics_parse_while_parsing_is_off(monkeypatch) -> None:
                     "clinician": None,
                     "location": None,
                     "uid_hash": None,
+                    "visit_on": None,
                 }
             ],
         },

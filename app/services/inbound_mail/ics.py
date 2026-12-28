@@ -149,11 +149,19 @@ def parse_ics(
                 day = start
             else:
                 continue
+            visit_on: datetime.date | None = None
+            visit_prop = event.get("RECURRENCE-ID")
+            if visit_prop is not None:
+                visit_on = visit_prop.dt
+                if isinstance(visit_on, datetime.datetime):
+                    tzid = visit_prop.params.get("TZID")
+                    named = _with_zone(visit_on, tzid, zone)
+                    visit_on = _localise(named, default_tz, zone, forwarded_at, tzid)[0].date()
             status = str(event.get("STATUS", "") or "").strip().upper()
             kind: Literal["new", "cancel", "cancel_series"] = "new"
             if method == "CANCEL" or status == "CANCELLED":
                 # RECURRENCE-ID names one visit; the rule without it, the whole series.
-                series = "RRULE" in event and "RECURRENCE-ID" not in event
+                series = "RRULE" in event and visit_prop is None
                 kind = "cancel_series" if series else "cancel"
             uid = str(event.get("UID", "") or "").strip()
             organizer = event.get("ORGANIZER")
@@ -172,6 +180,7 @@ def parse_ics(
                     confidence=1.0,
                     source="ics",
                     uid_hash=hashlib.sha256(uid.encode()).hexdigest() if uid else None,
+                    visit_on=visit_on,
                 )
             )
         except Exception:  # noqa: BLE001, S112 - hostile event; no content in logs
@@ -190,6 +199,7 @@ _PROPOSAL_KEYS = {
     "clinician",
     "location",
     "uid_hash",
+    "visit_on",
 }
 
 
@@ -207,6 +217,7 @@ def proposals_to_json(proposals: list[Proposal]) -> list[dict[str, Any]]:
             "clinician": p.clinician,
             "location": p.location,
             "uid_hash": p.uid_hash,
+            "visit_on": p.visit_on.isoformat() if p.visit_on else None,
         }
         for p in proposals
     ]
@@ -247,7 +258,8 @@ def proposals_from_json(frame: object, part_id: str) -> list[Proposal]:
             isinstance(uid_hash, str) and re.fullmatch(r"[0-9a-f]{64}", uid_hash)
         ):
             raise ValueError
-        if not isinstance(item["date"], str):
+        visit_on = item["visit_on"]
+        if not isinstance(item["date"], str) or not isinstance(visit_on, str | None):
             raise ValueError
         out.append(
             Proposal(
@@ -263,6 +275,7 @@ def proposals_from_json(frame: object, part_id: str) -> list[Proposal]:
                 confidence=1.0,
                 source="ics",
                 uid_hash=uid_hash,
+                visit_on=None if visit_on is None else datetime.date.fromisoformat(visit_on),
             )
         )
     return out

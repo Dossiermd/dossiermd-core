@@ -139,7 +139,11 @@ async def load_matched_summary(
             family_id=msg.family_id,
             member_id=member_id,
             proposals=[
-                Proposal(**p.model_dump(), uid_hash=summary.proposal_uid_hashes.get(p.proposal_id))
+                Proposal(
+                    **p.model_dump(),
+                    uid_hash=summary.proposal_uid_hashes.get(p.proposal_id),
+                    visit_on=summary.proposal_visits_on.get(p.proposal_id),
+                )
                 for p in summary.proposals
             ],
             today=today,
@@ -575,6 +579,7 @@ async def process_inbound_message(
         suggestion_reason=suggestion.reason,
         proposals=[_proposal_out(p) for p in proposals],
         proposal_uid_hashes={p.proposal_id: p.uid_hash for p in proposals if p.uid_hash},
+        proposal_visits_on={p.proposal_id: p.visit_on for p in proposals if p.visit_on},
     )
     result = await _finish(
         session,

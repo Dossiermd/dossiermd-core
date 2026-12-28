@@ -75,4 +75,5 @@ class Proposal:
     confidence: float
     source: Literal["ics", "text"]
     uid_hash: str | None = None
+    visit_on: datetime.date | None = None  # RECURRENCE-ID: the visit of the series it is about
     match_event_id: uuid.UUID | None = None
