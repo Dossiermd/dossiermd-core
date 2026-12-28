@@ -192,6 +192,8 @@ export interface CycleStats {
   completedCycles: number;
   avgCycleLength: number | null;
   avgPeriodLength: number | null;
+  /** The length every phase and prediction uses: measured, else declared, else 28 days. */
+  cycleLength: number;
   cycleLengthRange: [number, number] | null;
   regularity: "regular" | "irregular" | "unknown";
   /** ISO date of the most recent period start. */
@@ -449,6 +451,7 @@ export function analyzeCycles(
     completedCycles: cycleLengths.length,
     avgCycleLength,
     avgPeriodLength,
+    cycleLength: cycleLen,
     cycleLengthRange,
     regularity,
     lastPeriodStart,
@@ -502,7 +505,7 @@ export function phaseOfDay(iso: string, s: CycleStats): Phase {
   let start: string | null = null;
   for (const ps of starts) if (daysBetween(iso, ps) >= 0) start = ps;
   if (start === null) return "unknown";
-  const cycleLen = s.avgCycleLength ?? DEFAULT_CYCLE;
+  const cycleLen = s.cycleLength;
   const day = daysBetween(iso, start) + 1; // 1-based cycle day
   const periodLen = s.avgPeriodLength ?? 5;
   const ovDay = cycleLen - LUTEAL; // ovulation cycle-day

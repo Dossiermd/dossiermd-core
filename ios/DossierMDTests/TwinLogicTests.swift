@@ -3749,6 +3749,9 @@ WORKOUT_SECONDS_VECTORS_V1_END */
             let iso = addDaysIso("2026-02-05", day)
             let on = analyzeCycles(long, iso, CycleOptions(suppressesOvulation: true))
             XCTAssertEqual(phaseOfDay(iso, on), on.phase, iso)
+            // One period only: the declared length counts until one is measured.
+            let first = analyzeCycles(Array(long.dropFirst()), iso, CycleOptions(expectedCycleLength: 35, suppressesOvulation: true))
+            XCTAssertEqual(phaseOfDay(iso, first), first.phase, iso)
         }
         // Without that contraception it is still named.
         let open = analyzeCycles(logs, "2026-02-01")

@@ -96,6 +96,8 @@ struct CycleStats {
     let completedCycles: Int
     let avgCycleLength: Int?
     let avgPeriodLength: Int?
+    // The length every phase and prediction uses: measured, else declared, else 28 days.
+    let cycleLength: Int
     let cycleLengthRange: (Int, Int)?
     let regularity: String // "regular" | "irregular" | "unknown"
     let lastPeriodStart: String?
@@ -351,6 +353,7 @@ func analyzeCycles(
         completedCycles: cycleLengths.count,
         avgCycleLength: avgCycleLength,
         avgPeriodLength: avgPeriodLength,
+        cycleLength: cycleLen,
         cycleLengthRange: cycleLengthRange,
         regularity: regularity,
         lastPeriodStart: lastPeriodStart,
@@ -409,7 +412,7 @@ func phaseOfDay(_ iso: String, _ s: CycleStats) -> Phase {
     var start: String? = nil
     for ps in starts where daysBetween(iso, ps) >= 0 { start = ps }
     guard let start else { return .UNKNOWN }
-    let cycleLen = s.avgCycleLength ?? DEFAULT_CYCLE
+    let cycleLen = s.cycleLength
     let day = daysBetween(iso, start) + 1 // 1-based cycle day
     let periodLen = s.avgPeriodLength ?? 5
     let ovDay = cycleLen - LUTEAL // ovulation cycle-day

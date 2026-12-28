@@ -113,6 +113,7 @@ const SAMPLE_STATS: CycleStats = {
   completedCycles: 11,
   avgCycleLength: 29,
   avgPeriodLength: 5,
+  cycleLength: 29,
   cycleLengthRange: [27, 31],
   regularity: "regular",
   lastPeriodStart: "2026-06-15",

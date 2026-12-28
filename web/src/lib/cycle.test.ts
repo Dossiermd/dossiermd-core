@@ -322,6 +322,9 @@ describe("symptom patterns over contraception that stops ovulation", () => {
       const iso = new Date(Date.UTC(2026, 1, 4 + day)).toISOString().slice(0, 10);
       const s = analyzeCycles(long, iso, { suppressesOvulation: true });
       expect([iso, phaseOfDay(iso, s)]).toEqual([iso, s.phase]);
+      // One period only: the declared length counts until one is measured.
+      const first = analyzeCycles(long.slice(1), iso, { suppressesOvulation: true, expectedCycleLength: 35 });
+      expect([iso, phaseOfDay(iso, first)]).toEqual([iso, first.phase]);
     }
   });
 

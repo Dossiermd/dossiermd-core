@@ -1605,6 +1605,9 @@ class TwinLogicTest {
             val iso = addDaysIso("2026-02-05", day)
             val on = analyzeCycles(long, iso, CycleOptions(suppressesOvulation = true))
             assertEquals(iso, on.phase, phaseOfDay(iso, on))
+            // One period only: the declared length counts until one is measured.
+            val first = analyzeCycles(long.drop(1), iso, CycleOptions(suppressesOvulation = true, expectedCycleLength = 35))
+            assertEquals(iso, first.phase, phaseOfDay(iso, first))
         }
         // Without that contraception it is still named.
         val open = analyzeCycles(logs, "2026-02-01")

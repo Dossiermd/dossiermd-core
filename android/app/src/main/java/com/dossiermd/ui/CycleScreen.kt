@@ -226,6 +226,8 @@ data class CycleStats(
     val completedCycles: Int,
     val avgCycleLength: Int?,
     val avgPeriodLength: Int?,
+    // The length every phase and prediction uses: measured, else declared, else 28 days.
+    val cycleLength: Int,
     val cycleLengthRange: Pair<Int, Int>?,
     val regularity: String, // "regular" | "irregular" | "unknown"
     val lastPeriodStart: String?,
@@ -454,6 +456,7 @@ fun analyzeCycles(
         completedCycles = cycleLengths.size,
         avgCycleLength = avgCycleLength,
         avgPeriodLength = avgPeriodLength,
+        cycleLength = cycleLen.toInt(),
         cycleLengthRange = cycleLengthRange,
         regularity = regularity,
         lastPeriodStart = lastPeriodStart,
@@ -508,7 +511,7 @@ fun phaseOfDay(iso: String, s: CycleStats): Phase {
     var start: String? = null
     for (ps in starts) if (daysBetween(iso, ps) >= 0) start = ps
     if (start == null) return Phase.UNKNOWN
-    val cycleLen = s.avgCycleLength ?: DEFAULT_CYCLE.toInt()
+    val cycleLen = s.cycleLength
     val day = daysBetween(iso, start) + 1 // 1-based cycle day
     val periodLen = s.avgPeriodLength ?: 5
     val ovDay = cycleLen - LUTEAL.toInt() // ovulation cycle-day
