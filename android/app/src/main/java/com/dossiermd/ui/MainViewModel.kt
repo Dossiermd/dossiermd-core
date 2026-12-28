@@ -3697,8 +3697,7 @@ class MainViewModel(
                 "Health Connect → Browse data, then sync here again."
     }
 
-    /** Clear previously-synced Health Connect readings + re-import de-duplicated daily
-     *  totals (fixes inflated steps/calories from before the de-dup fix). */
+    /** Send the last year from Health Connect again, each reading in place of the stored one. */
     fun resyncHealth(
         session: Session,
         integrationsOwner: IntegrationsUiOwner? = null,
@@ -3715,7 +3714,7 @@ class MainViewModel(
                 return@launch
             }
             result
-                .onSuccess { r -> recordHealthSync(session, r.count, false, nights = r.sleepImported); syncMessage = "Re-imported ${healthSyncFigure(r)}, de-duplicated." }
+                .onSuccess { r -> recordHealthSync(session, r.count, false, nights = r.sleepImported); syncMessage = "Re-imported ${healthSyncFigure(r)}." }
                 .onFailure { syncMessage = friendlyWriteError(it, "Re-import failed.") }
             syncing = false
         }

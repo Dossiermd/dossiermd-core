@@ -118,7 +118,7 @@ class HealthSyncCursorTest {
     private var batchFailure: Throwable? = null
     private var grantedPermissions = emptySet<String>()
     private var backgroundAvailable = true
-    /** Runs as the server receives a request, named "batch", "sleep", "workout", "sources" or "delete". */
+    /** Runs as the server receives a request, named "batch", "sleep", "workout" or "sources". */
     @Volatile private var onRequest: (String) -> Unit = {}
 
     /** Like Retrofit, which never sends a request its coroutine was cancelled before. */
@@ -174,6 +174,34 @@ class HealthSyncCursorTest {
         goOn.countDown()
         running.await()
         assertFalse(again.await().incremental)
+    }
+
+    /** "Re-import" deletes nothing: every reading of the year goes up to replace the one already stored, with
+     *  the family's keys, or the server could not find those that came from an archive. */
+    @Test fun aReimportReplacesTheYearWithTheKeys() = runBlocking {
+        heartRatePages = listOf(listOf(writerHeartRate("com.ouraring.oura")))
+        repo.syncHealth(session)
+        val before = batches.size
+        assertFalse(repo.resyncHealthFromScratch(session).incremental)
+        val sent = batches.drop(before).flatMap { it.measurements }
+        assertTrue(sent.any { it.metric_type == "heart_rate" })
+        assertTrue(sent.all { it.overwrite })
+        assertTrue(batchMarkers.drop(before).all { it.isEmpty() })
+        assertEquals(1, filedMeasurements.count { it.metric_type == "heart_rate" })
+        assertNotNull(repo.tokens.lastSync())
+    }
+
+    /** Without the keys the readings wait on the phone, and the next sync still sends the whole year. */
+    @Test fun aReimportWithoutTheKeysIsFinishedByTheNextSync() = runBlocking {
+        repo.syncHealth(session)
+        keyedBatchFailure = httpError(428)
+        assertTrue(repo.resyncHealthFromScratch(session).heldForKeys > 0)
+        assertNull(repo.tokens.lastSync())
+        keyedBatchFailure = null
+        val before = batches.size
+        assertFalse(repo.syncHealth(session).incremental)
+        assertTrue(batches.drop(before).flatMap { it.measurements }.all { it.overwrite })
+        assertNotNull(repo.tokens.lastSync())
     }
 
     @Test fun sleepUploadUsesIndependentAsleepStages() = runBlocking {
@@ -610,9 +638,6 @@ class HealthSyncCursorTest {
                     skipPlatformOrigin != null && it.source_app == skipPlatformOrigin
                 })
             }
-            override suspend fun deleteMeasurementsBySource(
-                familyId: String, memberId: String, source: String, sourceId: String?,
-            ) = received("delete")
             override suspend fun healthSources(familyId: String, memberId: String?): List<HealthSourceOut> {
                 received("sources")
                 sourceLookupFailure?.let { throw it }
@@ -1408,11 +1433,11 @@ class HealthSyncCursorTest {
         assertTrue(batches.isEmpty())
     }
 
-    @Test fun aSignOutWhileReimportingUploadsNothing() = runBlocking {
+    @Test fun aSignOutWhileReimportingStopsIt() = runBlocking {
         repo.tokens.setLastSync(Instant.now().minus(Duration.ofDays(1)).toString())
-        signOutDuring("delete")
+        signOutDuring("batch")
         assertStoppedAndLeftNothing(runCatching { repo.resyncHealthFromScratch(session) })
-        assertTrue(batches.isEmpty())
+        assertEquals("another request went out after the sign-out", 1, batches.size)
     }
 
     @Test fun aSignInThatReplacesTheLoginStopsASync() = runBlocking {

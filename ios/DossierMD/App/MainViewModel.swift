@@ -2997,7 +2997,7 @@ final class MainViewModel: ObservableObject {
         }
     }
 
-    /// Clear previously-synced HealthKit readings + re-import de-duplicated daily totals.
+    /// Send the last year from HealthKit again, each reading in place of the stored one.
     func resyncHealth(session: Session) {
         if syncing { return }
         syncing = true
@@ -3007,7 +3007,7 @@ final class MainViewModel: ObservableObject {
             do {
                 let r = try await repo.resyncHealthFromScratch(session)
                 if Task.isCancelled { return }
-                syncMessage = "Re-imported \(healthSyncFigure(r)), de-duplicated."
+                syncMessage = "Re-imported \(healthSyncFigure(r))."
             } catch {
                 if Task.isCancelled { return }
                 syncMessage = friendlyWriteError(error, "Re-import failed.")

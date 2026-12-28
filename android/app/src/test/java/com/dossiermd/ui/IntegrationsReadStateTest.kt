@@ -786,48 +786,6 @@ class IntegrationsReadStateTest {
         assertEquals("Synced 0 of 1 reading from Health Connect.", message)
     }
 
-    /**
-     * "Re-import" whose wipe failed (a proxy's 503). The wipe used to be best effort, so the first
-     * sync after it re-sent every reading with overwrite=false over rows never deleted, and the
-     * receipt still said "Re-imported …, de-duplicated." Now nothing is sent and the user is told.
-     */
-    @Test fun aReImportWhoseDeleteFailedSaysSoAndSendsNothing() {
-        val repo = newApi().repository()
-        val uploads = java.util.concurrent.atomic.AtomicInteger()
-        val vm = testViewModel(repo)
-        awaitSignedOut(vm)
-        runBlocking {
-            repo.tokens.setHealthSourceId("src-1")
-            repo.tokens.setHealthFirstSyncStarted(false)
-            repo.tokens.setLastSync(Instant.now().minus(Duration.ofDays(1)).toString())
-        }
-        val deletes = java.util.concurrent.atomic.AtomicInteger()
-        try {
-            val raw = repo.rawApi
-            repo.rebindApi(object : ApiService by raw {
-                override suspend fun deleteMeasurementsBySource(
-                    familyId: String, memberId: String, source: String, sourceId: String?,
-                ) {
-                    deletes.incrementAndGet()
-                    throw HttpException(Response.error<Any>(503, "<html>Bad gateway</html>".toResponseBody("text/html".toMediaType())))
-                }
-                override suspend fun batch(familyId: String, body: MeasurementBatch, backgroundWrite: String?): List<MeasurementOut> {
-                    uploads.incrementAndGet()
-                    return emptyList()
-                }
-                override suspend fun batchDevice(familyId: String, body: MeasurementBatch, backgroundWrite: String?): MeasurementBatchOut =
-                    MeasurementBatchOut(batch(familyId, body), 0)
-            })
-            useHealthConnect(repo, night = false, weighed = true)
-            compose.runOnIdle { vm.resyncHealth(session()) }
-            compose.waitUntil(10_000) { idleMainLooper(); deletes.get() > 0 && !vm.syncing }
-            assertEquals("Re-import failed.", vm.syncMessage)
-            assertEquals("no reading may be re-sent over rows that were never deleted", 0, uploads.get())
-        } finally {
-            runBlocking { repo.tokens.clearLastSync(); repo.tokens.clear() }
-        }
-    }
-
     @Test fun aSignOutDuringASyncLeavesNoSpinnerOrMessage() {
         val repo = newApi().onMethod("auth/logout", "POST", "{}").repository()
         val vm = testViewModel(repo)

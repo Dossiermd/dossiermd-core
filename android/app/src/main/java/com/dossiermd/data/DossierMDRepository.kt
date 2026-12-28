@@ -3238,30 +3238,21 @@ class DossierMDRepository(
      *  the batch endpoint (stamped with our registered source). [HealthSyncResult.incremental]
      *  is true when we'd synced before, so a zero count means "no NEW data" rather
      *  than "Health Connect is empty". */
-    /** Clear all previously-synced Health Connect readings + reset the cursor, then sync
-     *  afresh — so inflated/duplicated history (from before the de-dup fix) is replaced with
-     *  correct de-duplicated daily totals. */
+    /** Send the last year again ("Re-import"), each reading in place of the one already stored. Nothing is
+     *  deleted first: readings the phone no longer holds, or that are older than a year, stay. */
     suspend fun resyncHealthFromScratch(session: Session): HealthSyncResult =
-        tokens.duringLogin { healthSyncLock.withLock { resyncHealthFromScratchNow(session) } }
-
-    private suspend fun resyncHealthFromScratchNow(session: Session): HealthSyncResult {
-        val memberId = session.selfMemberId ?: error("no personal record to sync into")
-        // Scope the wipe to the registered Health Connect source so FILE imports (which also carry
-        // source='health_app' but a different/absent source_id) are NOT destroyed by "Re-import".
-        // A source we could not resolve therefore aborts: a null id is an UNSCOPED wipe.
-        val hcSourceId = ensureSource(session.activeFamilyId, memberId)
-        // The wipe is the precondition of the re-post, so its failure aborts before the cursor is
-        // cleared. The first sync below sends unique non-CGM rows with overwrite=false and the
-        // server dedups only overwrite rows, so re-posting over readings that were never deleted
-        // duplicates them. Over `rawApi`, like that sync's batch: through `api` the known-offline short-circuit
-        // failed the delete while the batch still went out.
-        rawApi.deleteMeasurementsBySource(session.activeFamilyId, memberId, "health_app", hcSourceId)
-        tokens.clearLastSync()
-        return syncHealthNow(session)
-    }
+        tokens.duringLogin {
+            healthSyncLock.withLock {
+                // Marked before the cursor goes, or an interruption here would leave a clean first sync,
+                // which adds the year beside the readings already stored.
+                tokens.setHealthFirstSyncStarted(true)
+                tokens.clearLastSync()
+                syncHealthNow(session)
+            }
+        }
 
     /** One sync at a time: the app and its background worker, both on a first sync, would store the same year twice,
-     *  and a sync that ends during a re-import would set the cursor again and leave the wiped year behind. */
+     *  and a sync that ends during a re-import would set the cursor again, so the year would not be sent. */
     private val healthSyncLock = kotlinx.coroutines.sync.Mutex()
 
     suspend fun syncHealth(session: Session): HealthSyncResult =
@@ -3399,7 +3390,9 @@ class DossierMDRepository(
             samples.forEach { newest.merge(series(it), it.measuredAt, ::maxOf) }
             if (!incremental && found == 0) tokens.setHealthFirstSyncStarted(true)
             found += rows.size
-            rows.forEach { (if (needsVaultKeysToReplace(it)) keyedRows else keylessRows) += it }
+            // A resumed or repeated year goes up with the keys too: without them the server finds only
+            // readings this login sent, and adds the rest beside those from an archive.
+            rows.forEach { (if (firstSyncResumed || needsVaultKeysToReplace(it)) keyedRows else keylessRows) += it }
             sendKeyless(HEALTH_BATCH)
             sendKeyed(HEALTH_BATCH)
         }

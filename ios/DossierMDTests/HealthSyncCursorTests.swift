@@ -12,8 +12,7 @@ import XCTest
 ///   the first attempt committed (the server dedups only `overwrite` rows).
 /// - A failed read of the existing cycle days aborts the import instead of overwriting the user's
 ///   own symptoms, notes and "Keep private" flag.
-/// - Re-import fails before it clears the cursor when it cannot resolve its source (an unscoped wipe
-///   would delete file imports too) or its delete fails (a year re-posted without dedup doubles it).
+/// - Re-import deletes nothing and sends the year with `overwrite` and the keys.
 /// - A failed source lookup registers nothing, and a first sync into an ADOPTED source dedups.
 /// - A cycle import that found days never reads as "no data": nothing saved throws, a partial save
 ///   reports found and imported.
@@ -673,55 +672,45 @@ final class HealthSyncCursorTests: XCTestCase {
         status: 503, contentType: "text/html", body: "<h1>Unavailable</h1>"
     )
 
-    private func deletes() -> Int { RepoStubURLProtocol.requests(pathSuffix: "/measurements", method: "DELETE").count }
     private func batches() -> Int { RepoStubURLProtocol.requests(pathSuffix: "/measurements/batch").count }
     private func registrations() -> Int {
         RepoStubURLProtocol.requests(pathSuffix: "/health-sources", method: "POST").count
     }
 
-    /// The scoped delete failed: nothing is re-posted and the cursor stays. Swallowed, the sync went on
-    /// to re-send a year with `overwrite=false` over the rows still on the server.
-    func testAReImportWhoseDeleteFailsSendsNothing() async throws {
+    /// "Re-import" deletes nothing: every reading of the year goes up to replace the one already stored,
+    /// with the family's keys, or the server could not find those that came from an archive.
+    func testAReImportReplacesTheYearWithTheKeys() async throws {
         health.samples = [Self.reading]
         tokens.setLastSync("2026-09-01T00:00:00Z")
-        let serve = Self.server()
-        RepoStubURLProtocol.respond { request in
-            if request.url?.path.hasSuffix("/measurements") == true, request.httpMethod == "DELETE" {
-                return Self.unavailable
-            }
-            return serve(request)
-        }
+        RepoStubURLProtocol.respond(Self.server())
 
-        do {
-            _ = try await repo.resyncHealthFromScratch(session())
-            XCTFail("a failed delete must fail the re-import")
-        } catch {}
+        let result = try await repo.resyncHealthFromScratch(session())
 
-        XCTAssertEqual(deletes(), 1)
-        XCTAssertEqual(batches(), 0, "readings were re-posted over rows the delete never removed")
-        XCTAssertEqual(tokens.lastSync(), "2026-09-01T00:00:00Z", "the cursor was cleared by a re-import that did nothing")
+        XCTAssertFalse(result.incremental, "only the last days were read")
+        XCTAssertEqual(overwriteFlags(), [true])
+        XCTAssertEqual(sentBatches().map(\.marked), [false])
+        XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/measurements", method: "DELETE").count, 0)
+        XCTAssertNotNil(tokens.lastSync())
     }
 
-    /// The source could not be resolved: nothing is deleted. A nil source id made the delete UNSCOPED,
-    /// wiping every health_app reading, file imports included.
-    func testAReImportThatCannotResolveItsSourceDeletesNothing() async throws {
+    /// Without the keys the readings wait on the phone, and the next sync still sends the whole year.
+    func testAReImportWithoutTheKeysIsFinishedByTheNextSync() async throws {
         health.samples = [Self.reading]
-        tokens.clearHealthSourceId()
         tokens.setLastSync("2026-09-01T00:00:00Z")
-        let serve = Self.server()
         RepoStubURLProtocol.respond { request in
-            if request.url?.path.hasSuffix("/health-sources") == true { return Self.unavailable }
-            return serve(request)
+            guard request.url?.path.hasSuffix("/measurements/batch") == true else { return Self.server()(request) }
+            return Self.json(428, #"{"detail":{"code":"vault_locked","family_id":"family-1"}}"#)
         }
+        let locked = try await repo.resyncHealthFromScratch(session())
+        XCTAssertEqual(locked.heldForKeys, 1)
+        XCTAssertNil(tokens.lastSync())
 
-        do {
-            _ = try await repo.resyncHealthFromScratch(session())
-            XCTFail("an unresolved source must fail the re-import")
-        } catch {}
-
-        XCTAssertEqual(deletes(), 0, "an unscoped delete would wipe file imports too")
-        XCTAssertEqual(batches(), 0)
-        XCTAssertEqual(tokens.lastSync(), "2026-09-01T00:00:00Z")
+        RepoStubURLProtocol.reset()
+        RepoStubURLProtocol.respond(Self.server())
+        let unlocked = try await repo.syncHealth(session())
+        XCTAssertFalse(unlocked.incremental)
+        XCTAssertEqual(overwriteFlags(), [true])
+        XCTAssertNotNil(tokens.lastSync())
     }
 
     // MARK: - source lookup
@@ -813,20 +802,20 @@ final class HealthSyncCursorTests: XCTestCase {
         XCTAssertEqual(sleepPosts(), 0)
     }
 
-    /// Re-import: the wipe was answered after the sign-out. The next login keeps its own cursor.
-    func testAReimportThatOutlivesASignOutSendsNothing() async throws {
+    /// Re-import: the upload was answered after the sign-out. The next login keeps its own cursor.
+    func testAReimportThatOutlivesASignOutLeavesTheNextCursor() async throws {
         health.samples = [Self.reading]
         let kept = "2026-09-01T00:00:00Z"
         RepoStubURLProtocol.respond { [self] request in
-            guard request.httpMethod == "DELETE" else { return Self.server()(request) }
+            guard request.url?.path.hasSuffix("/measurements/batch") == true else { return Self.server()(request) }
             switchLogin()
             tokens.setLastSync(kept)
-            return Self.json(200, #"{"deleted":0}"#)
+            return Self.server()(request)
         }
 
         do { _ = try await repo.resyncHealthFromScratch(session()); XCTFail("the login had ended") } catch {}
 
-        XCTAssertEqual(batches(), 0)
+        XCTAssertEqual(batches(), 1)
         XCTAssertEqual(tokens.lastSync(), kept)
     }
 

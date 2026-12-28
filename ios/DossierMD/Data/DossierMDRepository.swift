@@ -3071,24 +3071,17 @@ final class DossierMDRepository: @unchecked Sendable {
         return CycleImportResult(found: days.count, imported: imported)
     }
 
-    /// Clear all previously-synced health-store readings + reset the cursor, then sync
-    /// afresh — so inflated/duplicated history (from before the de-dup fix) is replaced with
-    /// correct de-duplicated daily totals.
+    /// Send the last year again ("Re-import"), each reading in place of the one already stored. Nothing is
+    /// deleted first: readings the phone no longer holds, or that are older than a year, stay.
+    /// TWIN: Android `resyncHealthFromScratch`.
     func resyncHealthFromScratch(_ session: Session) async throws -> HealthSyncResult {
-        guard let memberId = session.selfMemberId else {
-            throw RepositoryError("no personal record to sync into")
-        }
         let login = tokens.loginGeneration()
-        // Scope the wipe to the registered health-store source so FILE imports (which also carry
-        // source='health_app' but a different/absent source_id) are NOT destroyed by "Re-import".
-        // Both must succeed BEFORE the cursor is cleared (Android
-        // `resyncHealthFromScratch`): a nil source id made the delete UNSCOPED (file imports wiped
-        // too), and a swallowed delete let the sync re-post a year over the rows still there.
-        let hcSourceId = try await ensureSource(session.activeFamilyId, memberId, login)
-        try await api.deleteMeasurementsBySource(
-            session.activeFamilyId, memberId: memberId, source: "health_app", sourceId: hcSourceId
-        )
-        try tokens.withLogin(login) { tokens.clearLastSync() }
+        try tokens.withLogin(login) {
+            // Marked before the cursor goes, or an interruption here would leave a clean first sync,
+            // which adds the year beside the readings already stored.
+            UserDefaults.standard.set(true, forKey: Self.HEALTH_FIRST_SYNC_STARTED)
+            tokens.clearLastSync()
+        }
         return try await syncHealth(session, login: login)
     }
 
@@ -3150,8 +3143,11 @@ final class DossierMDRepository: @unchecked Sendable {
         // family's keys when this device holds them; in a background run no write does
         // (ApiService.backgroundWrite). A 428 means there are none right now: those rows stay on the
         // phone and hold the cursor. TWIN: Android syncHealth sendKeyless / sendKeyed.
-        let uploads = measurements.filter { !needsVaultKeysToReplace($0) }.chunked(2000).map { ($0, false) }
-            + measurements.filter(needsVaultKeysToReplace).chunked(2000).map { ($0, true) }
+        // A resumed or repeated year goes up with the keys too: without them the server finds only
+        // readings this login sent, and adds the rest beside those from an archive.
+        let keyedRow = { (row: MeasurementCreate) in firstSyncResumed || needsVaultKeysToReplace(row) }
+        let uploads = measurements.filter { !keyedRow($0) }.chunked(2000).map { ($0, false) }
+            + measurements.filter(keyedRow).chunked(2000).map { ($0, true) }
         for (chunk, keyed) in uploads {
             try tokens.withLogin(login)
             do {
@@ -3433,10 +3429,8 @@ final class DossierMDRepository: @unchecked Sendable {
     /// through the SAME `/measurements/batch` seam and the SAME registered Apple Health source
     /// [syncHealth] uses.
     ///
-    /// Sharing the source id is not tidiness: [resyncHealthFromScratch] deletes by
-    /// `source + sourceId` and then re-imports with `overwrite=false`, so readings written by any
-    /// other path would survive that wipe and be duplicated by the re-insert. It also keeps the
-    /// source's reading count / last-synced stamp — which the Apple Health card shows — honest.
+    /// Sharing the source id keeps the source's reading count / last-synced stamp, which the Apple
+    /// Health card shows, honest.
     ///
     /// Deliberately does NOT advance the sync cursor: this covers ONE metric, and moving the
     /// cursor would make the next windowed sync skip everything else in the same window.
