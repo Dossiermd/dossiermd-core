@@ -499,8 +499,8 @@ async def _refresh_replaced_mirrors(
 ) -> None:
     """An overwrite deleted the ``old`` mirrors and wrote new ones, which refreshed their own
     buckets. Refresh the rest: a mirror edited since, or left behind by an edit of its original,
-    sat in another day. Its family is locked already, because an overwrite is refused unless the
-    caller may write each mirror (``require_replaceable_mirrors``). ``own``: the same for the
+    sat in another day. Its family is locked already, because only mirrors the caller may write to
+    are deleted (``require_replaceable_mirrors``, ``unwritable_copies``). ``own``: the same for the
     readings themselves, when a day's total moved."""
     if old:
         new = await mirror_rollup_keys(session, created, own=own)

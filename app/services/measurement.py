@@ -1646,8 +1646,9 @@ async def overwrite_chunk_readings(
     (``find_held_copies``), but still replace this unit's own packed sample when it differs.
 
     ``replaced`` are the raw rows to delete: the ones the caller matched under the family's locks
-    AND checked with ``require_replaceable_mirrors``. They are never looked up again here, or a
-    delete could reach a row nobody authorised and cascade into another unit.
+    AND checked (``require_replaceable_mirrors``, ``unwritable_copies``). They are never
+    looked up again here, or a delete could reach a row nobody authorised and
+    cascade into another unit.
 
     A packed day that can't be read is never rewritten: the uploads are stored beside it."""
     from app.services.measurement_compaction import _cutoffs
