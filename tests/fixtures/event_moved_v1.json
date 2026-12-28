@@ -1,0 +1,8 @@
+{
+  "status": 409,
+  "detail": {
+    "code": "event_moved",
+    "message": "This event has moved to another date, so nothing was saved. Refresh to see it."
+  },
+  "action": "Refresh"
+}
