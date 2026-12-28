@@ -137,6 +137,12 @@ internal fun episodeChanges(e: EpisodeOut, draft: EpisodeDraft): Map<String, Any
     return changes
 }
 
+/** [changes] for a form that already sent the keys in [sent] without a confirmed answer: any of them may
+ *  be stored, so one put back as it was is sent as it was. TWIN: iOS `episodeResend`. */
+internal fun episodeResend(e: EpisodeOut, sent: Set<String>, changes: Map<String, Any?>): Map<String, Any?> =
+    mapOf("started_at" to e.started_at, "ended_at" to e.ended_at, "kind" to e.kind, "severity" to e.severity,
+        "notes" to e.notes, "fields" to e.fields).filterKeys { it in sent } + changes
+
 /** [changes] as a PATCH body that keeps its nulls: a null clears a field, and Gson drops them. */
 internal fun episodePatch(changes: Map<String, Any?>): RequestBody =
     GsonBuilder().serializeNulls().create().toJson(changes).toRequestBody("application/json; charset=utf-8".toMediaType())

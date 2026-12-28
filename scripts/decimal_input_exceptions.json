@@ -967,7 +967,8 @@
       "episodeDraft.minutes": ["Double ( measuredMillis ( $0 ) - started )"],
       "episodeDurationError": ["Double ( EPISODE_MAX_HOURS * 60 )"],
       "episodeInstant": ["Double ( millis )"],
-      "episodeMinutes": ["Double ( EPISODE_MAX_HOURS * 60 )"]
+      "episodeMinutes": ["Double ( EPISODE_MAX_HOURS * 60 )"],
+      "episodeResend.stored": ["Double ( $0 )"]
     },
     "ios/DossierMD/Screens/EpisodesScreen.swift": {
       "EpisodesScreen.content": ["Double ( $0 )"],

@@ -77,9 +77,9 @@ class EpisodeCardHierarchyTest {
     }
 
     private fun tapText(text: String) = compose.onNodeWithText(text).performClick()
+    private val hypo = EpisodeOut("hypo", "mem-1", "2026-09-05T08:00:20Z", "2026-09-05T08:20:20Z", "hypo", 5,
+        "Shaky after a run", mapOf("supplement_id" to "s-1"))
     private fun openHypo(large: Boolean = false) {
-        val hypo = EpisodeOut("hypo", "mem-1", "2026-09-05T08:00:20Z", "2026-09-05T08:20:20Z", "hypo", 5,
-            "Shaky after a run", mapOf("supplement_id" to "s-1"))
         api.on("$base/episodes", gson.toJson(listOf(hypo, earlier)))
         render(large)
         compose.onNodeWithText("Shaky after a run", substring = true).performScrollTo().performClick()
@@ -126,6 +126,38 @@ class EpisodeCardHierarchyTest {
         tapText("Save changes")
         compose.waitUntil(20_000) { patches().isNotEmpty() }
         Assert.assertEquals(listOf("""{"notes":null}"""), patches())
+    }
+
+    @Test fun undoingAnEditAfterALostAnswerIsSentToo() {
+        val path = "$base/episodes/hypo"
+        api.onMethod(path, "PATCH", "{}", statusCode = 503)
+        fun patches() = api.requestBodies.filter { it.first == "PATCH" && it.second == path }.map { it.third }
+        openHypo()
+        tapText("Edit"); compose.awaitText("Save changes")
+        compose.onNodeWithText("Shaky after a run").performScrollTo().performTextClearance()
+        tapText("Save changes")
+        compose.waitUntil(20_000) { patches().size == 1 }
+        compose.waitUntil(20_000) { compose.onAllNodes(hasText("Save changes") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Notes (optional)").performScrollTo().performTextInput("Shaky after a run")
+        api.onMethod(path, "PATCH", gson.toJson(earlier))
+        tapText("Save changes")
+        compose.waitUntil(20_000) { patches().size == 2 }
+        Assert.assertEquals(listOf("""{"notes":null}""", """{"notes":"Shaky after a run"}"""), patches())
+    }
+
+    @Test fun aFilterWhoseKindIsGoneCanBeCleared() {
+        api.onMethod("$base/episodes/hypo", "PATCH", gson.toJson(earlier))
+        api.on("$base/episodes", gson.toJson(listOf(hypo, earlier)))
+        render()
+        compose.onAllNodesWithText("Hypo (low blood sugar)")[0].performScrollTo().performClick()
+        compose.onNodeWithText("Shaky after a run", substring = true).performScrollTo().performClick()
+        compose.awaitText("Delete episode"); tapText("Edit"); compose.awaitText("Save changes")
+        api.on("$base/episodes", gson.toJson(listOf(earlier)))
+        compose.onNode(hasText("Migraine") and hasAnyAncestor(isDialog())).performClick()
+        tapText("Save changes")
+        compose.waitUntil(20_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("All").performScrollTo().performClick()
+        compose.awaitText("Migraine · 4/10")
     }
 
     @Test fun aViewerCanReadTheDetailsButNotChangeThem() {

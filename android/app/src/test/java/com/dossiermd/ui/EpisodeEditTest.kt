@@ -48,6 +48,12 @@ class EpisodeEditTest {
         assertTrue(episodeDraft(episode("2026-09-07T20:00:00Z")).ongoing)
     }
 
+    @Test fun a_value_put_back_after_a_save_without_an_answer_is_sent_as_it_was() {
+        assertEquals(emptyMap<String, Any?>(), episodeResend(stored, emptySet(), emptyMap()))
+        assertEquals(mapOf("severity" to 5, "ended_at" to stored.ended_at, "notes" to "New"),
+            episodeResend(stored, setOf("severity", "ended_at", "notes"), mapOf("notes" to "New")))
+    }
+
     @Test fun an_edit_sends_only_what_changed() {
         assertEquals(emptyMap<String, Any?>(), changed { this })
         assertEquals(mapOf("severity" to null, "notes" to null), changed { copy(severity = null, notes = " ") })

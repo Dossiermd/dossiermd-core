@@ -131,6 +131,8 @@ struct EpisodesScreen: View {
     @State private var opened: EpisodeOut?
     @State private var editing: EpisodeOut?
     @State private var editSubmit = CreateSubmit()
+    /// What this edit already sent: a send without an answer may be stored.
+    @State private var editSent: Set<String> = []
     // ONE retained keyed attempt for the add dialog PER PERSON, in the session's CreateSubmitStore:
     // an unresolved attempt reopens on exactly what was sent and Retry resends it. A person switch
     // only hides it: returning to that person shows the same attempt and
@@ -209,9 +211,10 @@ struct EpisodesScreen: View {
     }
 
     @MainActor private func saveEdit(_ e: EpisodeOut, _ draft: EpisodeDraft) {
-        let changes = episodeChanges(e, draft)
+        let changes = episodeResend(e, editSent, episodeChanges(e, draft))
         if changes.isEmpty { editing = nil; return }
         guard let key = editSubmit.begin() else { return }
+        editSent = Set(changes.keys)
         let fid = session.activeFamilyId
         Task { @MainActor in
             let failure = await runFormWrite(key: key, failure: "Could not save the episode.") { _ in
@@ -275,7 +278,7 @@ struct EpisodesScreen: View {
                 let kinds = list.reduce(into: [String]()) { acc, e in
                     if !acc.contains(e.kind) { acc.append(e.kind) }
                 }
-                if kinds.count > 1 {
+                if kinds.count > 1 || !kindFilter.isEmpty {
                     ChipRow(
                         options: [("", "All")] + kinds.map { ($0, episodeKindLabel($0)) },
                         selected: kindFilter
@@ -350,7 +353,7 @@ struct EpisodesScreen: View {
         .sheet(item: $opened) { e in
             EpisodeDetailSheet(
                 repo: repo, session: session, episode: e, editable: editable && !e.id.hasPrefix("pending:"),
-                onEdit: { afterDetails { editSubmit = CreateSubmit(); editing = e } },
+                onEdit: { afterDetails { editSubmit = CreateSubmit(); editSent = []; editing = e } },
                 onDelete: { afterDetails { confirmDelete = e } },
                 onDismiss: { opened = nil }
             )
@@ -358,7 +361,7 @@ struct EpisodesScreen: View {
         .sheet(item: $editing) { e in
             AddEpisodeDialog(
                 initial: e, edits: true, write: editSubmit, onRetry: {}, onStartNewAfterReview: {},
-                onDismiss: { if !editSubmit.saving { editing = nil } },
+                onDismiss: { if !editSubmit.saving { editing = nil; if !editSent.isEmpty { refresh += 1 } } },
                 onSave: { draft, _ in saveEdit(e, draft) }
             )
         }
@@ -725,7 +728,7 @@ private struct AddEpisodeDialog: View {
                 onStartNewAfterReview: write.phase == .PARKED ? onStartNewAfterReview : nil)
         }
         .leaveFormPrompt($leaving, onLeave: onDismiss)
-        .interactiveDismissDisabled(saving || write.unconfirmed)
+        .interactiveDismissDisabled(saving || write.unconfirmed || (edits && write.error != nil))
         .presentationDetents([.medium, .large])
     }
 }

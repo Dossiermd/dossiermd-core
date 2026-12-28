@@ -57,6 +57,13 @@ import XCTest
         XCTAssertTrue(episodeDraft(episode("2026-09-07T20:00:00Z")).ongoing)
     }
 
+    func testAValuePutBackAfterASaveWithoutAnAnswerIsSentAsItWas() {
+        let e = stored()
+        XCTAssertEqual(episodeResend(e, [], [:]), [:])
+        XCTAssertEqual(episodeResend(e, ["severity", "ended_at", "notes"], ["notes": .string("New")]),
+            ["severity": .number(5), "ended_at": .string("2026-09-07T22:30:20Z"), "notes": .string("New")])
+    }
+
     func testAnEditSendsOnlyWhatChanged() {
         XCTAssertEqual(changed(), [:])
         XCTAssertEqual(changed { $0.severity = nil; $0.notes = " " }, ["severity": .null, "notes": .null])

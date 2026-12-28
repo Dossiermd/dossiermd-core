@@ -313,7 +313,7 @@ fun EpisodesScreen(
             onRetry = { refresh++ },
         ) { list ->
             val kinds = list.map { it.kind }.distinct()
-            if (kinds.size > 1) {
+            if (kinds.size > 1 || kindFilter.isNotBlank()) {
                 ChipRow(
                     listOf("" to "All") + kinds.map { it to episodeKindLabel(it) },
                     kindFilter,
@@ -580,7 +580,8 @@ fun EpisodesScreen(
     }
 
     opened?.let { e ->
-        val changeable = editable && queuedWrites.none { it.id == e.id }
+        // Also after it has synced: this copy still has the queue's id, which the server doesn't know.
+        val changeable = editable && !e.id.startsWith("queued:")
         EpisodeDetailSheet(
             repo, session, e, person.display_name,
             onDismiss = { opened = null },
@@ -591,19 +592,23 @@ fun EpisodesScreen(
 
     editing?.let { e ->
         val editWrite = rememberFormWrite(listOf(session.me.id, fid, memberId, e.id, "edit"))
+        var sent by remember(e.id) { mutableStateOf(emptySet<String>()) }
         AddEpisodeDialog(
             personName = person.display_name,
             initial = e,
             edits = true,
             busy = editWrite.busy,
             error = editWrite.error,
-            onDismiss = { if (!editWrite.busy) editing = null },
+            onDismiss = { if (!editWrite.busy) { editing = null; if (sent.isNotEmpty()) refresh++ } },
             onSave = { draft ->
-                val changes = episodeChanges(e, draft)
+                val changes = episodeResend(e, sent, episodeChanges(e, draft))
                 if (changes.isEmpty()) editing = null
-                else editWrite.run("Could not save the episode.",
-                    write = { repo.api.updateEpisode(fid, e.id, episodePatch(changes)) },
-                    onSuccess = { editing = null; refresh++ })
+                else {
+                    sent = changes.keys
+                    editWrite.run("Could not save the episode.",
+                        write = { repo.api.updateEpisode(fid, e.id, episodePatch(changes)) },
+                        onSuccess = { editing = null; refresh++ })
+                }
             },
         )
     }

@@ -117,6 +117,20 @@ func episodeChanges(_ e: EpisodeOut, _ draft: EpisodeDraft) -> [String: JSONValu
     return changes
 }
 
+/// [changes] for a form that already sent the keys in [sent] without a confirmed answer: any of them may
+/// be stored, so one put back as it was is sent as it was. TWIN: Android `episodeResend`.
+func episodeResend(_ e: EpisodeOut, _ sent: Set<String>, _ changes: [String: JSONValue]) -> [String: JSONValue] {
+    let stored: [String: JSONValue] = [
+        "started_at": .string(e.started_at),
+        "ended_at": e.ended_at.map { .string($0) } ?? .null,
+        "kind": .string(e.kind),
+        "severity": e.severity.map { .number(Double($0)) } ?? .null,
+        "notes": e.notes.map { .string($0) } ?? .null,
+        "fields": e.fields.map { .object($0.mapValues { .string($0) }) } ?? .null,
+    ]
+    return stored.filter { sent.contains($0.key) }.merging(changes) { $1 }
+}
+
 private func episodeInstant(_ millis: Int64) -> String {
     let f = ISO8601DateFormatter()
     f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
