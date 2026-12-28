@@ -228,7 +228,6 @@ _SYNTHETIC_ID_DATASETS = frozenset(
 # stable, where a per-row guess would invent history.
 _ARCHIVE_CREATED_AT_DATASETS = frozenset(
     {
-        "assessments",
         "care_providers",
         "collections",
         "documents",
