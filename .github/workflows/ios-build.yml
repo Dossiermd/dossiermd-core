@@ -180,6 +180,13 @@ jobs:
             echo "_${count} error line(s) total — fix these on Linux, re-run this workflow._"
           } >> "$GITHUB_STEP_SUMMARY"
           grep -E "error: " build.log | sed "s|$GITHUB_WORKSPACE/||" | sort -u | head -60
+      - name: Upload pictures first
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pictures
+          path: ios/pictures
       - name: Upload build and optional XCTest evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
