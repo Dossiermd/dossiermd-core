@@ -364,14 +364,15 @@ enum CreateRetryFixtures {
             let previous = current() ?? ""
             // Text typed into a field that is not editing reaches the view but never the form's
             // state, and the next render puts the old value back.
-            for _ in 0..<50 where !field.isFirstResponder {
+            // Up to 30 s for focus and for the text: the first keyboard of a new app process is slow.
+            for _ in 0..<1500 where !field.isFirstResponder {
                 if field.becomeFirstResponder() { break }
                 try await Task.sleep(nanoseconds: 20_000_000)
             }
             XCTAssertTrue(field.isFirstResponder, "\(id): \(label) must take focus before typing")
             // Pasted over the whole current text: a SwiftUI field
             // with a custom binding hears a paste (it asks the delegate) but not a bare insertText.
-            // The paste lands on a later turn of the run loop, after focus has moved on.
+            // The paste lands on a later turn of the run loop: keep the focus until it has.
             if value.isEmpty, let input = field as? UITextInput {
                 input.selectedTextRange = input.textRange(from: input.beginningOfDocument, to: input.endOfDocument)
                 input.deleteBackward()
@@ -380,9 +381,9 @@ enum CreateRetryFixtures {
                 if let text = field as? UITextField { text.selectAll(nil); text.paste(nil) }
                 else if let text = field as? UITextView { text.selectAll(nil); text.paste(nil) }
             }
-            field.resignFirstResponder()
-            for _ in 0..<50 where current() != value { try await Task.sleep(nanoseconds: 20_000_000) }
+            for _ in 0..<1500 where current() != value { try await Task.sleep(nanoseconds: 20_000_000) }
             XCTAssertEqual(current(), value, "\(id): \(label) must hold what was typed")
+            field.resignFirstResponder()
             // The form kept it: after a render, a field still holds the typed value.
             try await Task.sleep(nanoseconds: 300_000_000)
             if !value.isEmpty {
