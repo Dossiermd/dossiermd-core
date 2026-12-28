@@ -209,6 +209,12 @@ class Measurement(UUIDPrimaryKey, Timestamps, Base):
             postgresql_where=text("total_day IS NOT NULL"),
             sqlite_where=text("total_day IS NOT NULL"),
         ),
+        Index(
+            "ix_measurements_left_behind",
+            "family_id",
+            postgresql_where=text("left_behind"),
+            sqlite_where=text("left_behind"),
+        ),
     )
 
     def aad_context(self, column: str) -> bytes:

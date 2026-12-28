@@ -551,18 +551,17 @@ async def mirror_measurements_bulk(
             reason=f"profile mirror {len(drafts)} measurements",
             write_mode=write_mode,
         )
-        await _drop_hidden_left_behind(session, drafts, family_id=sib.family_id)
+        await drop_replaced_left_behind(session, sib.family_id)
         session.info.setdefault("profile_mirror_families", set()).add(sib.family_id)
         made += len(drafts)
     return made
 
 
-async def _drop_hidden_left_behind(
-    session: AsyncSession, drafts: list[MeasurementDraft], *, family_id: uuid.UUID
-) -> None:
-    """The copies just written take the place of any left behind at their moments. One kept
-    would be listed again once the new copy goes."""
-    times = [d.measured_at for d in drafts]
+async def drop_replaced_left_behind(session: AsyncSession, family_id: uuid.UUID) -> None:
+    """A copy from another unit takes the place of one left behind at its moment, or of the total
+    left behind for its day. One kept would be listed again once the new copy goes."""
+    copy = aliased(Measurement)
+    writer = (ObservationSource.device, ObservationSource.health_app)
     old = (
         await session.execute(
             select(
@@ -572,10 +571,25 @@ async def _drop_hidden_left_behind(
                 Measurement.measured_at,
             ).where(
                 Measurement.family_id == family_id,
-                Measurement.member_id == drafts[0].member_id,
-                Measurement.measured_at.between(min(times), max(times)),
                 Measurement.left_behind,
-                ~listed_once(),
+                Measurement.source.in_(writer),
+                select(1)
+                .where(
+                    copy.member_id == Measurement.member_id,
+                    copy.metric_type == Measurement.metric_type,
+                    copy.origin_id.is_not(None),
+                    copy.source.in_(writer),
+                    copy.source_app.is_not_distinct_from(Measurement.source_app),
+                    copy.custom_metric.is_not_distinct_from(Measurement.custom_metric),
+                    # Every sealed name without an index of its own shares this one.
+                    copy.custom_metric.is_distinct_from("h1:v3blind"),
+                    or_(
+                        copy.measured_at == Measurement.measured_at,
+                        copy.total_day == Measurement.total_day,
+                    ),
+                )
+                .correlate(Measurement)
+                .exists(),
             )
         )
     ).all()
@@ -584,6 +598,7 @@ async def _drop_hidden_left_behind(
             session, family_id, [(r.member_id, r.metric_type, r.measured_at) for r in old]
         )
         await session.execute(delete(Measurement).where(Measurement.id.in_([r.id for r in old])))
+        await mark_rollups_stale(session, family_id, since=min(r.measured_at for r in old).date())
 
 
 def _decrypt_primaries(

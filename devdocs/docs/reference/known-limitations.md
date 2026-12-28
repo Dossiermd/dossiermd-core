@@ -765,8 +765,8 @@ item says what does not work or is simplified and, where there is one, the worka
   is erased.
 - When you delete a reading, its copies go from every unit you can edit. A unit you may only read, or
   have left, keeps its copy. A reading you change is not changed there either. If you can edit that
-  unit again later, its old copies stay as they are until the same reading is sent again. A day's total
-  or a typed reading that you deleted and entered again is then listed there beside the old copy.
+  unit again later, its old copies stay as they are until the same reading is sent again. A typed
+  reading that you deleted and entered again is then listed there beside the old copy.
 - A night or workout from a cloud connection stays deleted once you delete it, including after you
   reconnect. DossierMD keeps the night's date or the provider's workout ID, and nothing else from
   the entry, so it can skip that item. The encrypted backup carries this list; the portable archive

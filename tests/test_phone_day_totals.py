@@ -264,6 +264,19 @@ async def test_a_copy_left_goes_when_the_reading_is_sent_again(client, second):
         await _role_in(b, Role.owner)
 
 
+async def test_a_day_total_left_goes_when_the_day_is_sent_again(client):
+    """The phone sends the day's total at another time of the day, on another UTC day even."""
+    token, a, a_self, b = await _two_units(client, "left-day@example.com")
+    [mine] = await _send(client, token, a, total(a_self, 800, MORNING))
+    await _role_in(b, Role.viewer)
+    await _delete_reading(client, token, a, a_self, mine["id"])
+    assert await _values(client, token, b) == [800]
+    await _role_in(b, Role.owner)
+    await _send(client, token, a, total(a_self, 9000, NOON))
+    assert await _values(client, token, b) == [9000]
+    assert await _stored(b) == 1
+
+
 @pytest.mark.parametrize("deleted", [0, 1])
 async def test_a_read_only_unit_lists_the_reading_that_is_left(client, deleted):
     """``b`` has a copy from each of two units. The one whose original is deleted gives way."""

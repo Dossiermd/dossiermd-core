@@ -20,7 +20,12 @@ def upgrade() -> None:
         "ALTER TABLE measurements ADD COLUMN IF NOT EXISTS left_behind BOOLEAN "
         "DEFAULT false NOT NULL"
     )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ix_measurements_left_behind "
+        "ON measurements (family_id) WHERE left_behind"
+    )
 
 
 def downgrade() -> None:
+    op.execute("DROP INDEX IF EXISTS ix_measurements_left_behind")
     op.execute("ALTER TABLE measurements DROP COLUMN IF EXISTS left_behind")
