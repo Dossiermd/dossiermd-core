@@ -595,12 +595,12 @@ async def test_sealed_prepare_refuses_a_private_file(client):
     files = [uuid.UUID(d["id"]) for d in created.json()["documents"]]
     targets = (f"documents/{doc_id}", f"collections/{coll_id}")
 
-    async def prepare(target: str) -> int:
+    async def prepare(target: str) -> tuple[int, str]:
         answer = await dev.post(
             f"/families/{dev.fid}/{target}/share-links/prepare",
             {"expires_in_days": 7, "password": False},
         )
-        return answer.status_code
+        return answer.status_code, answer.json()["detail"]["code"]
 
     async with db.SessionLocal() as session:
         await session.execute(
@@ -609,7 +609,7 @@ async def test_sealed_prepare_refuses_a_private_file(client):
             .values(exclude_from_processing=True)
         )
         await session.commit()
-    assert [await prepare(target) for target in targets] == [404, 404]
+    assert {await prepare(target) for target in targets} == {(409, "private_source")}
     async with db.SessionLocal() as session:
         assert not list(
             await session.scalars(select(OutwardBlob.id).where(OutwardBlob.family_id == dev.fid))
