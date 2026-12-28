@@ -205,13 +205,21 @@ async def assemble_connected_tree(
         if root_family_id in (link.a_family_id, link.b_family_id)
     }
 
-    # Collapse linked members into one logical person.
+    leaving = {
+        m.id
+        for m in members.values()
+        if m.family_id != root_family_id and m.erasure_requested_at is not None
+    }
+
+    # Collapse linked members into one logical person, whose id is that of someone who may be
+    # shown wherever there is one.
     uf = _UnionFind()
     for member_id in members:
         uf.add(member_id)
     for link in links.values():
         if link.b_member_id and link.a_member_id in members and link.b_member_id in members:
-            uf.union(link.a_member_id, link.b_member_id)
+            ends = (uf.find(link.a_member_id), uf.find(link.b_member_id))
+            uf.union(*sorted(ends, key=leaving.__contains__))
 
     logical_of = {member_id: uf.find(member_id) for member_id in members}
     logical_edges = [
@@ -243,11 +251,7 @@ async def assemble_connected_tree(
         direct_units=direct_units,
         truncated=truncated,
         relationships=logical_edges,
-        leaving={
-            m.id
-            for m in members.values()
-            if m.family_id != root_family_id and m.erasure_requested_at is not None
-        },
+        leaving=leaving,
     )
 
 

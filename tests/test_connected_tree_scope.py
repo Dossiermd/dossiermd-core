@@ -418,6 +418,15 @@ async def test_a_linked_person_being_deleted_keeps_their_place(client):
     assert [r["family_id"] for r in dad["representations"]] == [s.a_unit]
 
 
+async def test_a_person_being_deleted_does_not_lend_their_id(client):
+    """Bob's household offered the link to Carl, so its row gave the joined person their id."""
+    s = await _three_households(client, "leaving-id")
+    assert s.brother in (await _tree(client, s.c_token, s.c_unit)).text
+    await _ask_to_delete(FamilyMember, s.brother)
+    answer = await _tree(client, s.c_token, s.c_unit)
+    assert s.brother not in answer.text and s.carl in answer.text
+
+
 async def test_disconnect_keeps_the_household_of_a_linked_person_being_deleted(client):
     s = await _three_households(client, "leaving-keep")
     await _ask_to_delete(FamilyMember, s.bob)
@@ -482,6 +491,16 @@ async def test_a_household_being_deleted_is_gone_for_connected_households(client
         assert answer.status_code == 404, (url, answer.text)
     tree = (await _tree(client, s.a_token, s.a_unit)).json()
     assert _names(tree) == {s.ann_name, "AnnDad", "AnnsPartner"}
+
+    # Still marked as linked: the server refuses to delete or hand over Ann's father until then.
+    async def badge() -> str:
+        people = await client.get(f"/families/{s.a_unit}/members", headers=_auth(s.a_token))
+        return next(m["linked_unit_name"] for m in people.json() if m["id"] == s.dad)
+
+    assert await badge() == "Connected family"
+    ac = await _connect(client, s.a_token, s.a_unit, s.c_token, s.c_unit)
+    await _confirm(client, await _propose(client, ac, s.c_token, s.lodger), s.a_token, s.dad)
+    assert await badge() == s.c_name
 
 
 async def test_max_degree_cannot_widen_what_a_farther_household_shows(client):

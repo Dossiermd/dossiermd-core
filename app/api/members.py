@@ -164,28 +164,32 @@ async def _attach_link_info(
             )
         )
     ).scalars()
-    member_other: dict[uuid.UUID, uuid.UUID] = {}
+    member_others: dict[uuid.UUID, list[uuid.UUID]] = {}
     for link in links:
         if link.a_family_id == family_id:
-            member_other[link.a_member_id] = link.b_family_id
+            member_others.setdefault(link.a_member_id, []).append(link.b_family_id)
         if link.b_family_id == family_id and link.b_member_id is not None:
-            member_other[link.b_member_id] = link.a_family_id
-    if not member_other:
+            member_others.setdefault(link.b_member_id, []).append(link.a_family_id)
+    if not member_others:
         return
     names = dict(
         (
             await session.execute(
                 select(Family.id, Family.name).where(
-                    Family.id.in_(set(member_other.values())),
+                    Family.id.in_({fid for fids in member_others.values() for fid in fids}),
                     Family.erasure_requested_at.is_(None),
                 )
             )
         ).all()
     )
     for m in members:
-        other = member_other.get(m.id)
-        if other is not None:
-            m.linked_unit_name = names.get(other)  # type: ignore[attr-defined]
+        others = member_others.get(m.id)
+        if others:
+            # A family being deleted is not named. The person stays marked as linked, because the
+            # link still refuses a delete or a claim until the deletion has run.
+            m.linked_unit_name = next(  # type: ignore[attr-defined]
+                (names[fid] for fid in others if fid in names), "Connected family"
+            )
 
 
 def _member_out(m: FamilyMember, caller_id: uuid.UUID) -> FamilyMemberOut:
