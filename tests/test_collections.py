@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import datetime
 import io
 import uuid
 import zipfile
@@ -189,51 +188,6 @@ async def test_download_collection_as_zip(lease_client):
     ids = {d["filename"]: d["id"] for d in col["documents"]}
     assert sorted(zf.namelist()) == sorted(f"{ids[n]}.bin" for n in ("IM0.dcm", "IM1.dcm"))
     assert zf.read(f"{ids['IM0.dcm']}.bin") == b"DICM" + bytes([0]) * 8  # decrypted round-trip
-
-
-@pytest.mark.security_foundation
-@pytest.mark.asyncio
-async def test_shared_collection_zip_admits_through_the_family_lease(lease_client, monkeypatch):
-    """A collection share link builds its ZIP behind the same admission as the signed-in
-    download: the family lease (``zip.family``, PostgreSQL only — the strict lane runs this on
-    ``pg_client``), then a process slot (``zip.process``), via ``/capabilities/document/content``.
-    Only a family whose keys the server holds has such a link: others share a sealed copy."""
-    from app.models.document import DocumentShareLink
-    from app.services.share_link import hash_token
-    from tests.capability_client import document_content
-    from tests.device_transport import open_families_on_the_server
-
-    client = lease_client
-    token, unit_id, self_id = await _ctx(client, f"shcol-{uuid.uuid4().hex[:8]}@example.com")
-    col = (
-        await client.post(
-            f"/families/{unit_id}/collections",
-            data={"member_id": self_id, "name": "MRI knee"},
-            files=[("files", ("IM0.dcm", b"DICM" + bytes([7]) * 8, "application/dicom"))],
-            headers=_auth(token),
-        )
-    ).json()
-    raw = uuid.uuid4().hex
-    creator = (await client.get("/me", headers=_auth(token))).json()["id"]
-    async with db.SessionLocal() as session:
-        session.add(
-            DocumentShareLink(
-                created_by_user_id=uuid.UUID(creator),
-                family_id=uuid.UUID(unit_id),
-                collection_id=uuid.UUID(col["id"]),
-                token=hash_token(raw),
-                expires_at=datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=1),
-            )
-        )
-        await session.commit()
-    open_families_on_the_server(monkeypatch.setattr)
-    public = await document_content(client, raw)
-    assert public.status_code == 200, public.text
-    assert public.headers["content-type"].startswith("application/zip")
-    doc_id = col["documents"][0]["id"]
-    with zipfile.ZipFile(io.BytesIO(public.content)) as zf:
-        assert zf.namelist() == [f"{doc_id}.bin"]
-        assert zf.read(f"{doc_id}.bin") == b"DICM" + bytes([7]) * 8
 
 
 @pytest.mark.asyncio

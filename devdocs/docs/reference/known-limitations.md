@@ -381,15 +381,14 @@ item says what does not work or is simplified and, where there is one, the worka
 ## Condition hubs
 
 - Hubs have one layout per person, shared by every login in the family, tiles that are ordered and
-  sized rather than placed freely, no scheduled hub reports and no frozen snapshot links. A hub
-  link always shows current data and follows later edits to the hub. Composite scores such as
+  sized rather than placed freely, and no scheduled hub reports. Composite scores such as
   readiness are not available as chart series.
-- Phones cannot print a hub; they share the hub link instead. Hub layouts cannot be edited offline.
+- A hub cannot be shared by link: a link opens a copy sealed on a family device, and hubs have no
+  sealed copy yet. Print it from the web app instead.
+- Phones cannot print a hub. Hub layouts cannot be edited offline.
 - Tiles for documents, medications and screening show current state and do not follow the hub's
   time window.
-- A custom hub window is at most 3660 days. A shared hub link's window is between 7 and 365 days,
-  counted back from today: a custom range is shared as its length, ending today. The share dialog
-  says so.
+- A custom hub window is at most 3660 days.
 - One hub request decrypts at most 200,000 rows (`DM_HUB_DECRYPT_BUDGET`). The count is
   conservative, so a tile can say "Too much data for this window" even when the readings shown
   would fit. Choose a shorter window.
@@ -646,7 +645,7 @@ item says what does not work or is simplified and, where there is one, the worka
   report is built when it is opened.
 - The doctor report carries the person's birth year, not the full birth date, so it shows an
   approximate age.
-- Document and report links offer expiry, a password and an optional recipient email. There is no
+- Document and report links offer expiry and a password. There is no
   per-link download permission, no watermark and no choice of individual values.
 - The phone apps create and share report links but have no report viewer and cannot print; the
   report opens in a browser.
@@ -666,8 +665,7 @@ item says what does not work or is simplified and, where there is one, the worka
 - A sharing confirmation is tied to the current access token, so a token refresh within its five
   minutes asks once more.
 - A collection download that is cut off part-way may not send its "link used" notification.
-- A hub link from a person with no account time zone, and an archive made by the CLI or the worker,
-  show dates in UTC.
+- An archive made by the CLI or the worker shows dates in UTC.
 - An intake link can be used up to 100 times (10 by default). A used-up link stops working and a
   new one is needed. A family can hold at most 100 unreviewed questionnaires. Intake links are not
   in backups or archives.

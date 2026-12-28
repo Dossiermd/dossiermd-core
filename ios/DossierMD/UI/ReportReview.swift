@@ -2,7 +2,7 @@ import SwiftUI
 
 // The report review: the canonical copy, the 409 review refusals, the pure
 // in-memory review state and the ONE review view every native consumer reuses (the person
-// share-link dialog, the Reports builder and the hub share dialog).
+// share-link dialog and the Reports builder).
 // TWIN: web/src/lib/reportReview.ts (+ components/ReportReview.tsx) ↔ Android ui/ReportReview.kt.
 // Copy and refusal vectors pinned by tests/fixtures/report_review_v1.json.
 //
@@ -64,7 +64,6 @@ struct ReviewScope: Equatable {
     let sections: [String]
     let windowDays: Int?
     let conditionIds: Set<String>
-    let hubRef: String?
     let expiresInDays: Int
     /// The reviewer's resolved display context (country/date/time styles/timezone).
     let format: String
@@ -150,7 +149,7 @@ func canFinishReview(_ state: ReportReviewState, _ rendererComplete: Bool) -> Bo
 
 /// Staged renderer boundary: the native report body is partial (no documents or
 /// treatments block yet), so every native consumer passes this and no native surface may
-/// finish a review — hub-only reports included. Row 3 lifts it with a complete renderer.
+/// finish a review. Row 3 lifts it with a complete renderer.
 let NATIVE_RENDERER_COMPLETE = false
 
 // MARK: - pure (end)
@@ -187,14 +186,13 @@ func reportIsEmpty(_ r: ReportOut) -> Bool {
         && r.cycle == nil && r.hub == nil
 }
 
-/// The preview request for exactly [scope]. A hub review is hub-only.
+/// The preview request for exactly [scope].
 func reportPreviewRequest(_ scope: ReviewScope) -> ReportPreviewRequest {
     ReportPreviewRequest(
-        sections: scope.hubRef == nil ? scope.sections : [],
-        condition_ids: scope.hubRef == nil ? scope.conditionIds.sorted() : [],
+        sections: scope.sections,
+        condition_ids: scope.conditionIds.sorted(),
         expires_in_days: scope.expiresInDays,
-        window_days: scope.windowDays,
-        hub_ref: scope.hubRef
+        window_days: scope.windowDays
     )
 }
 
@@ -358,12 +356,11 @@ struct ReportReview: View {
         }
         if let preview = review.state.preview {
             let report = preview.report
-            let hubTitle = report.hub?.objectValue?["title"]?.stringValue
             let excluded = REPORT_SECTIONS.map { $0.0 }.filter { available.contains($0) && !report.sections.contains($0) }
             RowItem(title: report.member_name, subtitle: "Person")
             RowItem(title: report.window_days.map { "Last \($0) days" } ?? "Default windows", subtitle: "Window")
-            RowItem(title: hubTitle ?? report.sections.map(reportReviewSectionLabel).joined(separator: ", "), subtitle: "Included")
-            if hubTitle == nil && !excluded.isEmpty {
+            RowItem(title: report.sections.map(reportReviewSectionLabel).joined(separator: ", "), subtitle: "Included")
+            if !excluded.isEmpty {
                 RowItem(title: excluded.map(reportReviewSectionLabel).joined(separator: ", "), subtitle: ReportReviewCopy.EXCLUDED_HEADING)
             }
             MutedText(ReportReviewCopy.UNSUPPORTED_DOMAINS)

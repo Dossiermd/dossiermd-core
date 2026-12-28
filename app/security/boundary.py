@@ -106,6 +106,10 @@ FOLD_ROW_ERROR_COUNT = 0
 FOLD_MAX_FAILURES = 3
 _FOLD_FAILURES: dict[uuid.UUID, int] = {}
 _FOLD_FAILURES_MAX_ENTRIES = 10_000
+#: A batch whose row the other family of a link or a share holds, and when to try it again. Its
+#: key change can take minutes; without the pause every keyed request would scan again meanwhile.
+_FOLD_BUSY_RETRY_S = 60.0
+_FOLD_BUSY_UNTIL: dict[uuid.UUID, float] = {}
 #: Rows of one transaction share its start time; the slack is for databases that stamp each row.
 _SAME_ARRIVAL = datetime.timedelta(minutes=1)
 #: A fold holds the family's lock: after this long on failed calls to one store it stops asking
@@ -130,17 +134,28 @@ def _note_batch_fold_failure(batch_id: uuid.UUID) -> None:
     _FOLD_FAILURES[batch_id] = _FOLD_FAILURES.get(batch_id, 0) + 1
 
 
-def _batch_fold_exhausted(batch_id: uuid.UUID) -> bool:
-    return _FOLD_FAILURES.get(batch_id, 0) >= FOLD_MAX_FAILURES
+def _note_batch_busy(batch_id: uuid.UUID) -> None:
+    now = time.monotonic()
+    for bid in [bid for bid, until in _FOLD_BUSY_UNTIL.items() if until <= now]:
+        del _FOLD_BUSY_UNTIL[bid]
+    _FOLD_BUSY_UNTIL[batch_id] = now + _FOLD_BUSY_RETRY_S
+
+
+def _batch_fold_on_hold(batch_id: uuid.UUID) -> bool:
+    """It failed too often, or its row was busy a moment ago."""
+    return (
+        _FOLD_FAILURES.get(batch_id, 0) >= FOLD_MAX_FAILURES
+        or _FOLD_BUSY_UNTIL.get(batch_id, 0.0) > time.monotonic()
+    )
 
 
 def _has_foldable_batch(cipher: _TnoFamilyCipher) -> bool:
-    """A pending batch this cipher could actually fold and that has not exhausted its tries.
+    """A pending batch this cipher could actually fold and that is not on hold.
 
     A private-slot batch needs the private seed and key; without them it can never be folded
     here, so it must not trigger a fold on every write either."""
     for bid, b_slot, _capsule, _tag in cipher._pending_batches.values():
-        if _batch_fold_exhausted(bid):
+        if _batch_fold_on_hold(bid):
             continue
         if b_slot == SLOT_PRIVATE:
             if cipher._priv_vault_private_seed is not None and cipher.has_private_key:
@@ -1171,7 +1186,7 @@ async def _acquire_family_cipher(
             if read_fold:
                 await _fold_for_read(session, family_id, cipher)
             else:
-                await _fold_vault_batches_with_cipher(session, family_id, cipher)
+                await _fold_vault_batches_with_cipher(session, family_id, cipher, skip_busy=True)
     except PrivateSlotUnavailableError:
         _release_family_cipher(session, cipher)
         if from_device:
@@ -1195,7 +1210,7 @@ async def _fold_for_read(session: AsyncSession, family_id: uuid.UUID, cipher: Fa
     failures_before = dict(_FOLD_FAILURES)
     try:
         async with session.begin_nested():
-            await _fold_vault_batches_with_cipher(session, family_id, cipher)
+            await _fold_vault_batches_with_cipher(session, family_id, cipher, skip_busy=True)
     except Exception as exc:  # noqa: BLE001 — the read itself must not fail on a fold
         logger.warning(
             "tno: a keyed read could not fold pending batches; serving the read (%s)",
@@ -1308,7 +1323,7 @@ async def _keyed_read_should_fold(
             )
         ).all()
     return any(
-        not _batch_fold_exhausted(bid) and (slot != SLOT_PRIVATE or has_priv) for bid, slot in rows
+        not _batch_fold_on_hold(bid) and (slot != SLOT_PRIVATE or has_priv) for bid, slot in rows
     )
 
 
@@ -1482,8 +1497,13 @@ async def _fold_vault_batches_with_cipher(
     session: AsyncSession,
     family_id: uuid.UUID,
     cipher: FamilyCipher,
+    *,
+    skip_busy: bool = False,
 ) -> int:
-    """Fold ``Envelope v3`` rows across all ``PublicFamilyCipher`` tables using ``cipher``."""
+    """Fold ``Envelope v3`` rows across all ``PublicFamilyCipher`` tables using ``cipher``.
+
+    ``skip_busy``: leave a row that belongs to two families for a later fold while the other
+    one holds it. Its key change does so for minutes, and only this family's lock is held here."""
     from app.models.assessment import Assessment
     from app.models.document import Document
     from app.models.inbound_mail import InboundMessage
@@ -1491,6 +1511,7 @@ async def _fold_vault_batches_with_cipher(
     from app.models.integration import Integration
     from app.models.lab import LabPanel, LabResult
     from app.models.measurement import Measurement
+    from app.models.member_link import MemberLink
     from app.models.record import MedicalRecord
     from app.models.share import SharedRecord
     from app.security.tno_metadata import blind_if_strict, is_blinded
@@ -1520,6 +1541,7 @@ async def _fold_vault_batches_with_cipher(
     folded = 0
     affected_keys = set()
     still_referenced_batch_ids: set[uuid.UUID] = set()
+    busy_batch_ids: set[uuid.UUID] = set()
 
     # 1. Measurements (value_ciphertext, notes_ciphertext, and h1:v3blind custom_metric)
     meas_rows = list(
@@ -1596,6 +1618,19 @@ async def _fold_vault_batches_with_cipher(
             [("cek_wrapped_recipient", lambda r, c: r.cek_context(c))],
             False,
         ),
+        # One entry per side: each family opens only the name sealed for it.
+        (
+            MemberLink,
+            MemberLink.b_family_id,
+            [("a_name_ciphertext", lambda r, c: r.aad_context(c))],
+            False,
+        ),
+        (
+            MemberLink,
+            MemberLink.a_family_id,
+            [("b_name_ciphertext", lambda r, c: r.aad_context(c))],
+            False,
+        ),
         (
             MedicalRecord,
             MedicalRecord.family_id,
@@ -1646,16 +1681,25 @@ async def _fold_vault_batches_with_cipher(
 
     for model, fam_col, col_specs, mask_member_name in table_specs:
         col_attrs = [getattr(model, col_name) for col_name, _ in col_specs]
+        sealed_one_way = (
+            fam_col == family_id,
+            or_(*(func.substr(attr, 1, 1) == _V3_PREFIX_BYTE for attr in col_attrs)),
+        )
+        may_skip = skip_busy and model in (MemberLink, SharedRecord)
         stmt = (
             select(model)
             .options(*(undefer(attr) for attr in col_attrs))
-            .where(
-                fam_col == family_id,
-                or_(*(func.substr(attr, 1, 1) == _V3_PREFIX_BYTE for attr in col_attrs)),
-            )
-            .with_for_update()
+            .where(*sealed_one_way)
+            .with_for_update(skip_locked=may_skip)
         )
         rows = list((await session.execute(stmt)).scalars())
+        if may_skip:
+            held = {row.id for row in rows}
+            for row_id, *blobs in await session.execute(
+                select(model.id, *col_attrs).where(*sealed_one_way)
+            ):
+                if row_id not in held:
+                    busy_batch_ids.update(bid for b in blobs if (bid := _v3_batch_uuid(b)))
         for row in rows:
             row_folded = False
             for col_name, ctx_fn in col_specs:
@@ -1745,6 +1789,9 @@ async def _fold_vault_batches_with_cipher(
     for b in batches:
         if b.id in still_referenced_batch_ids:
             _note_batch_fold_failure(b.id)
+            continue
+        if b.id in busy_batch_ids:
+            _note_batch_busy(b.id)
             continue
         slot_val = b.slot if b.slot in (SLOT_STANDARD, SLOT_PRIVATE) else SLOT_STANDARD
         if slot_val == SLOT_STANDARD and not has_std_seed:

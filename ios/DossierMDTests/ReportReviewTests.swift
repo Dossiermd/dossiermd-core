@@ -11,10 +11,10 @@ final class ReportReviewTests: XCTestCase {
     }
 
     private func scope(owner: String = "1|user-1", sections: [String] = ["records", "labs"],
-                       conditionIds: Set<String> = [], hubRef: String? = nil, windowDays: Int? = nil,
+                       conditionIds: Set<String> = [], windowDays: Int? = nil,
                        expiresInDays: Int = 14, format: String = "GB|dmy|h24|Europe/London") -> ReviewScope {
         ReviewScope(owner: owner, familyId: "f1", memberId: "m1", sections: sections, windowDays: windowDays,
-            conditionIds: conditionIds, hubRef: hubRef, expiresInDays: expiresInDays, format: format)
+            conditionIds: conditionIds, expiresInDays: expiresInDays, format: format)
     }
 
     private func reviewed(_ preview: ReportPreviewOut, _ s: ReviewScope? = nil) -> ReportReviewState {
@@ -116,12 +116,12 @@ final class ReportReviewTests: XCTestCase {
         let changes = [
             scope(owner: "2|user-1"), scope(owner: "1|user-2"),
             ReviewScope(owner: base.owner, familyId: "f2", memberId: "m1", sections: base.sections, windowDays: nil,
-                conditionIds: [], hubRef: nil, expiresInDays: 14, format: base.format),
+                conditionIds: [], expiresInDays: 14, format: base.format),
             ReviewScope(owner: base.owner, familyId: "f1", memberId: "m2", sections: base.sections, windowDays: nil,
-                conditionIds: [], hubRef: nil, expiresInDays: 14, format: base.format),
+                conditionIds: [], expiresInDays: 14, format: base.format),
             scope(sections: ["labs", "records"]), scope(sections: ["records"]),
             scope(conditionIds: ["c1"]), scope(windowDays: 30), scope(expiresInDays: 7),
-            scope(format: "US|mdy|h12|America/New_York"), scope(hubRef: "r:rec:0"),
+            scope(format: "US|mdy|h12|America/New_York"),
         ]
         for next in changes {
             let changed = changeReviewScope(state, next)
@@ -180,7 +180,6 @@ final class ReportReviewTests: XCTestCase {
         XCTAssertEqual(body.condition_ids, ["c1", "c2"])
         XCTAssertEqual(body.window_days, 30)
         XCTAssertEqual(body.expires_in_days, 7)
-        XCTAssertNil(body.hub_ref)
     }
 
     func testPartialRendererCannotFinish() throws {
@@ -191,12 +190,6 @@ final class ReportReviewTests: XCTestCase {
             XCTAssertNotNil(currentReviewToken(state))
             XCTAssertFalse(canFinishReview(state, NATIVE_RENDERER_COMPLETE))
         }
-        // A hub-only review is held too: the native body is partial for every report.
-        let hub = scope(sections: [], hubRef: "r:rec:0", windowDays: 90)
-        let state = continueReview(reviewed(try reviewFixturePreview(hereditary: false), hub))
-        XCTAssertFalse(canFinishReview(state, NATIVE_RENDERER_COMPLETE))
-        XCTAssertEqual(reportPreviewRequest(hub).sections, [])
-        XCTAssertEqual(reportPreviewRequest(hub).hub_ref, "r:rec:0")
     }
 
     func testLegacyWarningsStayVisible() throws {

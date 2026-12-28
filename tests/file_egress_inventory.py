@@ -59,8 +59,6 @@ READERS = {
     "read_meal_photo",
     "load_meal_photo_ciphertext",
     "zip_documents",
-    "read_through_link",
-    "read_collection_through_link",
     "load_artifact",
     "conditional_image_response",
 }

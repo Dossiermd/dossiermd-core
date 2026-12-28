@@ -65,7 +65,8 @@ async def test_sharing_overview_names_sealed_files_and_people(client, monkeypatc
     v = await _vault(client, "tno-sealed-overview@example.com")
     me = await _self_id(v)
     doc_id = await _sealed_document(v, me, "Biopsy_Results.pdf")
-    expires = datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(days=7)
+    now = datetime.datetime.now(tz=datetime.UTC)
+    expires = now + datetime.timedelta(days=7)
     async with _appdb.SessionLocal() as db:
         member = await db.get(FamilyMember, me)
         assert member is not None and member.display_name == ""
@@ -76,11 +77,16 @@ async def test_sharing_overview_names_sealed_files_and_people(client, monkeypatc
                 document_id=doc_id,
                 token=secrets.token_hex(16),
                 expires_at=expires,
+                activated_at=now,
             )
         )
         db.add(
             ProfileShareLink(
-                family_id=v.fid, member_id=me, token=secrets.token_hex(16), expires_at=expires
+                family_id=v.fid,
+                member_id=me,
+                token=secrets.token_hex(16),
+                expires_at=expires,
+                activated_at=now,
             )
         )
         template = ReportTemplate(family_id=v.fid, member_id=me, name="Monthly")

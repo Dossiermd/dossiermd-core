@@ -21,10 +21,10 @@ export const articles: HelpArticle[] = [
         </p>
         <h2>What connecting shows</h2>
         <p>
-          Connecting shares no health records. Once the request is accepted, owners and admins in
-          each family can see the other family's list of people — names, sex, birth year, whether
-          they have died, and who holds the account — so relatives can be matched. Either family
-          can disconnect later, but what has already been seen can't be taken back.
+          Connecting shares no health records. Neither family sees the other's people until one of
+          them offers to link a person: the other family then sees that person's name and birth
+          year before it answers. Either family can disconnect later, but what has already been
+          seen can't be taken back.
         </p>
         {/* Connection-code lifecycle/share copy twins: Android ui/help/HelpContent.kt ↔
             iOS Help/HelpContentB.swift. Frozen share sentence: connection_codes_v1.json. */}
@@ -86,8 +86,9 @@ export const articles: HelpArticle[] = [
         </p>
         <h2>What linking shows</h2>
         <p>
-          While your families are linked, your family tree shows everyone in their family — names,
-          sex, birth year, whether they've died and how they're related — and everyone with access
+          While your families are linked, your family tree shows everyone in their family — sex,
+          birth year, whether they've died, how they're related, and their names unless only their own
+          family can read them — and everyone with access
           to their family sees everyone in yours. From families linked only through them, you see
           just the close blood relatives of people in your family, and families that their family is
           linked with, now or later, see the people in yours who are their close blood relatives.
@@ -105,12 +106,11 @@ export const articles: HelpArticle[] = [
               connection and find the "Linked people" panel.
             </p>,
             <p>
-              Propose a link: pick one of your people, and the likely match on the other side (the app
-              suggests one by name).
+              Propose a link: pick one of your people. The other family sees their name and birth year.
             </p>,
             <p>
-              The other family gets a notification and <strong>confirms</strong> with their matching
-              person. Once both sides agree, the link is set.
+              The other family gets a notification, picks who that is among their own people, and{" "}
+              <strong>confirms</strong>. Once both sides agree, the link is set.
             </p>,
           ]}
         </Steps>
@@ -145,8 +145,8 @@ export const articles: HelpArticle[] = [
       <>
         <p>
           You can create a temporary link to any single document (a scan, a lab PDF, a report) that a
-          doctor can open <strong>without a DossierMD account</strong>. The file is decrypted only
-          when the link is opened, every access is logged, and you can revoke the link at any time.
+          doctor can open <strong>without a DossierMD account</strong>. Your device encrypts the
+          file before it is shared, every access is logged, and you can revoke the link at any time.
         </p>
         <h2>Create a link</h2>
         <Steps>
@@ -157,10 +157,9 @@ export const articles: HelpArticle[] = [
             </p>,
             <p>Choose how long the link should stay valid (1 to 90 days).</p>,
             <p>
-              Optionally enter the recipient's email — the app will <strong>email them the link</strong>{" "}
-              directly. The email does not include the password; give it to them by a text or a call.
+              Create the link, then copy it and send it to the recipient yourself. DossierMD does not
+              email it for you.
             </p>,
-            <p>Create the link, then copy the link (and password) for your own records.</p>,
           ]}
         </Steps>
         <p>You may be asked to confirm it's you first, with your password or a passkey.</p>
@@ -222,13 +221,12 @@ export const articles: HelpArticle[] = [
             <p>Sections: tick what to include, and set how long the link stays valid.</p>,
             <p>Review: check exactly what your doctor will see. Nothing is shared until you have reviewed it.</p>,
             <p>
-              Delivery: create a protected link, print or save a PDF, or email the link to a care-team
-              contact.
+              Delivery: create a protected link, or print or save a PDF.
             </p>,
           ]}
         </Steps>
         <p>
-          The email contains the link only. Send the password separately, by a text or a call.
+          Copy the link and send it yourself. Give the password separately, by a text or a call.
         </p>
         <p>
           The Android and iOS apps can't review and share a report yet. Use the web app to review and
@@ -239,7 +237,7 @@ export const articles: HelpArticle[] = [
           <p>
             Report links are <strong>password-protected by default</strong>, and the password is shown
             <strong> only once</strong>. Copy it before you close the
-            dialog, then give it to the recipient by a text or a call. The email does not include it.
+            dialog, then give it to the recipient by a text or a call.
           </p>
         </Callout>
         <h2>The hereditary section shares your relatives' data</h2>

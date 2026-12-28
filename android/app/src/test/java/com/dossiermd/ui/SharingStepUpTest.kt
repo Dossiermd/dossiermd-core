@@ -157,8 +157,7 @@ class SharingStepUpTest {
         assertTrue(java.io.File(ui, "ShareLinkForm.kt").readText()
             .contains("sharing.runSharing(com.dossiermd.data.offline.OfflinePolicy.LONG_REQUEST_DEADLINE_MS)"))
         val doctor = java.io.File(ui, "DoctorSharingFlow.kt").readText()
-        assertTrue(doctor.contains("com.dossiermd.data.offline.OfflinePolicy.LONG_REQUEST_DEADLINE_MS"))
-        assertTrue(doctor.contains("sharing.runSharing(sendDeadline)"))
+        assertTrue(doctor.contains("sharing.runSharing(OfflinePolicy.LONG_REQUEST_DEADLINE_MS)"))
     }
 
     @Test fun thePromptWaitsOutsideTheFormDeadlineAndTheSameKeyRetries() = runBlocking {

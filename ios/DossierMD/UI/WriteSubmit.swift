@@ -4,6 +4,11 @@ import Foundation
 let KEYED_WRITE_UNKNOWN = "We couldn't confirm whether this was saved. Your details are still here."
 let KEYED_WRITE_EXPIRED = "This attempt is too old to retry safely. Check your saved history before starting a new entry."
 let KEYED_WRITE_SPENT = "This attempt can't be retried. Check your saved history before starting a new entry."
+/// The server's 409 `event_moved`: the event now has another date, so its answer was not taken.
+/// TWIN: web lib/useFormWrite.ts / Android ui/FormWriteState.kt `EVENT_MOVED`
+/// (tests/fixtures/event_moved_v1.json).
+let EVENT_MOVED = "This event has moved to another date, so nothing was saved. Refresh to see it."
+func isEventMoved(_ failure: Error?) -> Bool { conflictCode(failure) == "event_moved" }
 struct WriteOwner: Equatable, Sendable {
     let epoch: Int?
     let userId: String

@@ -705,7 +705,6 @@ async def test_report_schedule_mints_link_and_advances(client):
             "template_id": tpl["id"],
             "recipient_email": "gp@example.org",
             "cadence": "weekly",
-            "shows_password": True,
         },
         headers=_auth(token),
     )

@@ -58,6 +58,8 @@ describe("connectedTreeToGraphData badges", () => {
       // A blood relative who lives only in a farther household: the server never sends that
       // household's id, so they arrive with no representation at all.
       node("farther", []),
+      { ...node("sealed", [{ family_id: "fam-direct", member_id: "m-s", is_self: false, has_photo: false }]), display_name: null },
+      { ...node("sealed-farther", []), display_name: null },
     ],
     edges: [],
   };
@@ -76,5 +78,13 @@ describe("connectedTreeToGraphData badges", () => {
   it("a person with no representation still reads as from another family", () => {
     expect(byId("farther").badge).toBe("another family");
     expect(byId("farther").ownMemberId).toBeNull();
+  });
+
+  it("says whose relative someone is when their name can't be read, once", () => {
+    expect([byId("sealed").display_name, byId("sealed").badge]).toEqual(["Relative from Vale family", null]);
+    expect([byId("sealed-farther").display_name, byId("sealed-farther").badge]).toEqual([
+      "Relative from another family",
+      null,
+    ]);
   });
 });

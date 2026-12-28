@@ -208,7 +208,7 @@ async def test_existing_capability_rechecks_private_source(client, monkeypatch, 
         path = f"/families/{case.recipient_id}/family-history"
         headers = {"Authorization": f"Bearer {case.recipient_token}"}
     else:
-        path = f"/capabilities/{purpose}/" + ("meta" if surface == "meta" else "content")
+        path = f"/capabilities/{purpose}/" + ("meta" if surface == "meta" else "sealed")
         headers = opened
     with no_policy_effects(monkeypatch) as effects:
         if operation == "connected_mint" and surface == "read":

@@ -216,7 +216,6 @@ def _planted(
 _SCHEDULE_PAUSED: dict[str, Any] = {
     "active": False,
     "last_status": ACCESS_PAUSED_STATUS,
-    "password_hash": None,
     "kdf_salt": None,
     "kdf_params": None,
     "auth_verifier": None,

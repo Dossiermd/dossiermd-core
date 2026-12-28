@@ -246,26 +246,38 @@ final class OfflineVault: @unchecked Sendable {
         store(userId, familyId, VaultDatasets.FOOD_ENTRIES, String(decoding: next, as: UTF8.self), syncedAt: saved.syncedAt)
     }
 
-    private var careEditCount: Int64 = 0
+    private var editCounts: [String: Int64] = [:]
 
-    /// Moves with every care contact changed here. A list asked for before that may hold the old one,
-    /// so it is not stored. TWIN: Android OfflineVault.careEdits.
-    var careEdits: Int64 { lock.lock(); defer { lock.unlock() }; return careEditCount }
+    /// Moves with every change made here to the rows of `dataset`. A list asked for before that may
+    /// hold the old row, so it is not stored. TWIN: Android OfflineVault.edits.
+    func edits(_ dataset: String) -> Int64 { lock.lock(); defer { lock.unlock() }; return editCounts[dataset] ?? 0 }
 
-    /// Puts a care contact DossierMD has confirmed in the stored list, or takes it out (`row` nil), so
-    /// the old number is gone even if the next refresh never lands. A list that can't be written is
-    /// deleted. TWIN: Android OfflineVault.editCareTeam.
-    func editCareTeam(_ userId: String, _ familyId: String, _ id: String, _ row: CareProviderOut?) {
+    /// Something here changed `dataset`, and the answer did not say which rows.
+    func noteEdit(_ dataset: String) { lock.lock(); defer { lock.unlock() }; editCounts[dataset, default: 0] += 1 }
+
+    /// Puts a care contact, record or medication DossierMD has confirmed in the stored list, or takes it
+    /// out (`row` nil), so the old one is gone even if the next refresh never lands. A list that can't be
+    /// written is deleted. TWIN: Android OfflineVault.editRows.
+    func editRows<Row: Encodable>(_ userId: String, _ familyId: String, _ dataset: String, _ id: String, _ row: Row?) {
         lock.lock()
         defer { lock.unlock() }
         guard let scope = activeScope(), scope.user == userId, scope.family == familyId else { return }
-        careEditCount += 1
-        guard let saved = read(userId, familyId, VaultDatasets.CARE_PROVIDERS),
-              let stored = try? JSONDecoder().decode([CareProviderOut].self, from: Data(saved.json.utf8)),
-              let next = try? JSONEncoder().encode(stored.filter { $0.id != id } + [row].compactMap { $0 }) else { return }
-        if !store(userId, familyId, VaultDatasets.CARE_PROVIDERS, String(decoding: next, as: UTF8.self), syncedAt: saved.syncedAt) {
-            remove(userId, familyId, VaultDatasets.CARE_PROVIDERS)
+        editCounts[dataset, default: 0] += 1
+        guard let saved = read(userId, familyId, dataset) else { return }
+        guard let next = try? Self.edited(saved.json, dataset, id, row),
+              store(userId, familyId, dataset, next, syncedAt: saved.syncedAt) else {
+            return remove(userId, familyId, dataset)
         }
+    }
+
+    private static func edited<Row: Encodable>(_ json: String, _ dataset: String, _ id: String, _ row: Row?) throws -> String {
+        let copy = try JSONSerialization.jsonObject(with: Data(json.utf8))
+        var whole = copy as? [String: Any]
+        guard var rows = (dataset == VaultDatasets.RECORDS ? whole?["rows"] : copy) as? [[String: Any]] else { throw CocoaError(.coderReadCorrupt) }
+        rows.removeAll { $0["id"] as? String == id }
+        if let row, let added = try JSONSerialization.jsonObject(with: JSONEncoder().encode(row)) as? [String: Any] { rows.append(added) }
+        whole?["rows"] = rows
+        return String(decoding: try JSONSerialization.data(withJSONObject: whole ?? rows), as: UTF8.self)
     }
 
     /// The datasets of one (user, family) whose name starts with [prefix], with their `synced_at`
