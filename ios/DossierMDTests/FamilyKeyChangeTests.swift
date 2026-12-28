@@ -608,11 +608,10 @@ final class FamilyKeyChangeTests: XCTestCase {
         XCTAssertTrue(saved.selfLocked)
         XCTAssertFalse(saved.selfUnknown)
         XCTAssertEqual(saved.selfMemberId, "member-1")
-        // An older copy that names nobody proves nothing.
+        // Also that it has none; a copy without people can't say.
         fixture.vault.write("user-1", "family-1", VaultDatasets.MEMBERS, #"[{"id":"member-0","display_name":"Ana","journal_visibility":"private"}]"#)
         let older = try await fixture.repository.loadSession(refreshVault: false, applyPreferences: false)
-        XCTAssertTrue(older.selfUnknown)
-        // Offline there is nothing newer; a copy without people can't say who the login is.
+        XCTAssertFalse(older.selfUnknown)
         let offline = await fixture.repository.loadSessionOffline()
         XCTAssertEqual(offline?.selfUnknown, false)
         fixture.vault.write("user-1", "family-1", VaultDatasets.MEMBERS, "null")

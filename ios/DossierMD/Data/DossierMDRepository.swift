@@ -1159,11 +1159,11 @@ final class DossierMDRepository: @unchecked Sendable {
         }
         // Until the key is here the saved copy says which person this login is, so going offline
         // doesn't show someone else's records first.
-        let selfId: String?
+        let own: SelfPerson?
         if let members {
-            selfId = members.first(where: { $0.is_self })?.id
+            own = SelfPerson(id: members.first(where: { $0.is_self })?.id)
         } else {
-            selfId = vault.flatMap { savedSelf($0, me.id, unit.id) }?.id
+            own = vault.flatMap { savedSelf($0, me.id, unit.id) }
         }
         try requireCurrent()
         let flags = try await bounded { [rawApi] in try await rawApi.featureFlags(unit.id) }
@@ -1194,12 +1194,12 @@ final class DossierMDRepository: @unchecked Sendable {
         let session = Session(
             me: me,
             activeFamilyId: unit.id,
-            selfMemberId: selfId,
+            selfMemberId: own?.id,
             featureFlags: flags,
             role: unit.role ?? "member",
             usage: usage,
             flagResolution: .resolved, sessionEpoch: tokens.formEpoch(), selfLocked: members == nil,
-            selfUnknown: members == nil && selfId == nil
+            selfUnknown: own == nil
         )
         // The claimed entries go out now. Idempotency keys are user-scoped server-side, so an entry
         // that did land before the session expired is answered with its original receipt.
@@ -1310,16 +1310,16 @@ final class DossierMDRepository: @unchecked Sendable {
     }
 
     /// The login's own person, or that it has none.
-    private struct SavedSelf { let id: String? }
+    private struct SelfPerson { let id: String? }
 
-    /// What the saved copy says about the login's own person. Nil when it can't say: no people are
-    /// saved, or the server has refused that person since.
-    private func savedSelf(_ v: OfflineVault, _ userId: String, _ familyId: String) -> SavedSelf? {
+    /// What the saved copy says about the login's own person; one the server has refused since is
+    /// none. Nil when no people can be read there. A copy from before the login got its person says
+    /// "none" until the session is read with the family's key: the saved records stay in reach.
+    private func savedSelf(_ v: OfflineVault, _ userId: String, _ familyId: String) -> SelfPerson? {
         guard let saved: [MemberDto] = readVault(v, userId, familyId, VaultDatasets.MEMBERS) else { return nil }
-        guard let id = saved.first(where: { $0.is_self })?.id else { return SavedSelf(id: nil) }
         // Read-safe: when the list of refusals doesn't open, nobody saved may be shown.
-        guard let refused = try? v.refusedPeople.of(userId, familyId), refused[id] == nil else { return nil }
-        return SavedSelf(id: id)
+        guard let refused = try? v.refusedPeople.of(userId, familyId) else { return nil }
+        return SelfPerson(id: saved.first(where: { $0.is_self && refused[$0.id] == nil })?.id)
     }
 
     private func readVault<T: Decodable>(

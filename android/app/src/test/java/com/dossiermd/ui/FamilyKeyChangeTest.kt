@@ -695,8 +695,10 @@ class FamilyKeyChangeTest {
         assertTrue(saved.selfLocked)
         assertFalse(saved.selfUnknown)
         assertEquals("mem-1", saved.selfMemberId)
-        // An older copy that names nobody, or somebody the server has refused since, proves nothing.
+        // Also that it has none; a copy without people can't say.
         vault.write(owner, second, VaultDatasets.MEMBERS, """[{"id":"mem-0","display_name":"Ana"}]""")
+        assertFalse(runBlocking { withCopy.loadSession(refreshVault = false) }.selfUnknown)
+        vault.write(owner, second, VaultDatasets.MEMBERS, "null")
         assertTrue(runBlocking { withCopy.loadSession(refreshVault = false) }.selfUnknown)
         // A background check has no page to say why: it stops, as before.
         assertTrue(runBlocking { runCatching { repo.loadSession(refreshVault = false, background = true) } }.isFailure)
