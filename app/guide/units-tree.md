@@ -139,7 +139,11 @@ Two distinct kinds of "together":
     `POST /auth/register-and-graduate` starts independent inbox proof;
     `/auth/invitations/verify` completes it with the bound ceremony password before
     creating the login, running move-out and revealing the recovery phrase once to the
-    graduate. While entries stored without the family's keys wait to be unsealed, it answers 409
+    graduate. Making the link folds every waiting one-way batch, so it needs the ingest seed (428
+    without). Each link has its own key (`Invitation.graduation_key`, ADR-0087): the person's
+    later one-way batches are sealed to it too (`VaultBatch.graduation_wrap`, written only in
+    `open_public_family_cipher`), so a new writer must open its batch with that person's
+    `member_id` and hold only their entries. When a batch has no copy, accepting answers 409
     `graduation_entries_waiting`; a member who may edit clears it by opening the person's record.
     The sender-held invitation alone authorizes none of these effects. Both optionally
     create a **pending** `UnitConnection` and person suggestion via `connection_authority.request_bridge`.

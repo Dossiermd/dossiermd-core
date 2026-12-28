@@ -3,7 +3,7 @@
 Links made before this have no such name: a pending one is dismissed and sent again.
 
 Revision ID: 0027_link_names
-Revises: 0025_measurement_total_day
+Revises: 0026_graduation_link_keys
 Create Date: 2026-12-27
 """
 
@@ -12,7 +12,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0027_link_names"
-down_revision = "0025_measurement_total_day"
+down_revision = "0026_graduation_link_keys"
 branch_labels = None
 depends_on = None
 

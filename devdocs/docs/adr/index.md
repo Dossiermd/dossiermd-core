@@ -128,6 +128,7 @@ or address.
 | 0067 | [An encrypted field's associated data names its column](/adr/0067-column-bound-field-context) | 2026-12-14 |
 | 0075 | [Remove the HashiCorp Vault key backend](/adr/0075-remove-the-vault-key-backend) | 2026-12-22 |
 | 0078 | [An owner changes a family's keys](/adr/0078-an-owner-changes-the-family-keys) | 2026-12-22 |
+| 0087 | [A handover link opens entries stored after it was sent](/adr/0087-handover-link-opens-later-entries) | 2026-12-27 |
 | 0089 | [A linked person's name is sealed for the other family](/adr/0089-linked-names-sealed-for-the-other-family) | 2026-12-27 |
 
 ### Accounts and access
@@ -292,4 +293,5 @@ or address.
 | 0084 | [The operator app signs in with a key on the phone, paired from the console](/adr/0084-operator-app-phone-keys) | 2026-12-23 |
 | 0085 | [The quick start always runs the parser runner](/adr/0085-quick-start-runs-the-parser) | 2026-12-23 |
 | 0086 | [The server has no LibreView connection](/adr/0086-no-server-side-libreview) | 2026-12-23 |
+| 0087 | [A handover link opens entries stored after it was sent](/adr/0087-handover-link-opens-later-entries) | 2026-12-27 |
 | 0089 | [A linked person's name is sealed for the other family](/adr/0089-linked-names-sealed-for-the-other-family) | 2026-12-27 |
