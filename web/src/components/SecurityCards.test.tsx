@@ -1322,6 +1322,34 @@ describe("ZeroKnowledgeCustodyCard (C4/D5 copy, C6 no SEV-SNP badge, token swap)
     twofa.mockRestore();
   });
 
+  it("sends a mailed sign-in code with the challenge, once, and never with the change", async () => {
+    vi.spyOn(api, "vaultKeys").mockResolvedValue(vaultKeysOff as never);
+    vi.spyOn(api, "vaultEpoch").mockResolvedValue({ epoch: null, pub_recovery: null, tno_mode: "enforce" } as never);
+    const exchange = vi.spyOn(api, "exchangeSigninLink").mockResolvedValue({ attempt_grant: "grant", expires_in: 300 } as never);
+    const setStrictSpy = vi.spyOn(api, "setStrictTno")
+      .mockResolvedValueOnce(challenge as never)
+      .mockResolvedValueOnce({ family_id: "fam-1", strict_tno: true, recovery_escrow_active: false, has_secret_key: false } as never);
+    vi.mocked(opaqueClientFinishLogin).mockResolvedValueOnce({
+      ke3: new Uint8Array(32).fill(0x33), muk: new Uint8Array(32), sessionKey: new Uint8Array(32),
+    } as never);
+
+    const user = renderCard();
+    await screen.findByText("72-hour recovery is on");
+    await user.click(screen.getByRole("button", { name: "Turn off 72-hour recovery" }));
+    const dialog = await screen.findByRole("dialog", { name: "Turn off 72-hour recovery?" });
+    await user.click(within(dialog).getByRole("button", { name: "Enter sign-in code" }));
+    await user.type(within(dialog).getByLabelText("Sign-in code"), "00000-00000-00000-00000-000001");
+    await user.click(within(dialog).getByRole("button", { name: "Continue" }));
+    await within(dialog).findByText("Sign-in code accepted. Enter your password to continue.");
+    await user.type(within(dialog).getByLabelText("Current password"), PASSWORD);
+    await user.click(within(dialog).getByRole("button", { name: "Turn off 72-hour recovery" }));
+    await waitFor(() => expect(setStrictSpy).toHaveBeenCalledTimes(2));
+    expect(setStrictSpy.mock.calls[0][0]).toMatchObject({
+      attempt_grant: "grant", preauth_nonce: exchange.mock.calls[0][0].preauth_nonce,
+    });
+    expect(setStrictSpy.mock.calls[1][0]).not.toHaveProperty("attempt_grant");
+  });
+
   it("changes nothing when the current password is wrong, and says so in the prompt", async () => {
     vi.spyOn(api, "vaultKeys").mockResolvedValue(vaultKeysOff as never);
     vi.spyOn(api, "vaultEpoch").mockResolvedValue({ epoch: null, pub_recovery: null, tno_mode: "enforce" } as never);

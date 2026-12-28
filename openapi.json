@@ -43590,6 +43590,19 @@
       "StrictTnoIn": {
         "additionalProperties": false,
         "properties": {
+          "attempt_grant": {
+            "anyOf": [
+              {
+                "maxLength": 43,
+                "minLength": 43,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Grant"
+          },
           "change_id": {
             "anyOf": [
               {
@@ -43667,6 +43680,19 @@
               }
             ],
             "title": "Passkey Handle"
+          },
+          "preauth_nonce": {
+            "anyOf": [
+              {
+                "maxLength": 43,
+                "minLength": 43,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preauth Nonce"
           },
           "rebind_blinded_element": {
             "anyOf": [
@@ -63432,7 +63458,7 @@
     },
     "/auth/strict-tno": {
       "post": {
-        "description": "Owner toggle for strict mode (wiping 72h ``Pub_Recovery`` escrow, pausing\nscheduled email reports, and revoking hosted OAuth MCP grants) + optional 2-step 31-character\nClient Secret Key enrollment.\n\nHeld on a new device like every credential change, and the step that carries the OPAQUE\nproof also needs the enrolled second factor: the KE3 proves the password only.",
+        "description": "Owner toggle for strict mode (wiping 72h ``Pub_Recovery`` escrow, pausing\nscheduled email reports, and revoking hosted OAuth MCP grants) + optional 2-step 31-character\nClient Secret Key enrollment.\n\nHeld on a new device like every credential change, and the step that carries the OPAQUE\nproof also needs the enrolled second factor: the KE3 proves the password only. A mailed\ncode's grant goes with ``rebind_ke1``, the step that waits.",
         "operationId": "configure_strict_tno_auth_strict_tno_post",
         "parameters": [
           {

@@ -897,6 +897,8 @@ struct OpaqueRebindRequest: Codable, Hashable {
 struct OpaqueChangePasswordStartIn: Codable, Hashable {
     var ke1: String
     var blinded_element: String
+    var preauth_nonce: String? = nil
+    var attempt_grant: String? = nil
 }
 
 struct OpaqueChangePasswordStartOut: Codable, Hashable {
@@ -1435,6 +1437,9 @@ struct FamilyKeyChangeOut: Codable, Hashable {
 }
 
 struct StrictTnoIn: Codable, Hashable {
+    // A mailed sign-in code's admission: only beside `rebind_ke1`, the step that waits.
+    var preauth_nonce: String? = nil
+    var attempt_grant: String? = nil
     var family_id: String
     var strict_tno: Bool? = nil
     var rebind_blinded_element: String? = nil

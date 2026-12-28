@@ -1058,6 +1058,9 @@ private struct ZeroKnowledgeCustodyCard: View {
     @UntilLock private var currentSecretKey = ""
     @UntilLock private var confirmPassword = ""
     @State private var errorMsg: String?
+    /// A mailed sign-in code goes with the start of the exchange, the step that waits.
+    @StateObject private var ownerCode = SigninLinkState()
+    @StateObject private var retries = AuthRetryState()
 
     /// The server answered and has no recovery key: leaving strict mode only unblocks AI assistants.
     private var noServerRecovery: Bool {
@@ -1110,8 +1113,9 @@ private struct ZeroKnowledgeCustodyCard: View {
                                 .textFieldStyle(.roundedBorder)
                             SecondFactorFields(totpEnabled: twoFactorEnabled == true, code: $factorCode, reauth: reauth)
                                 .textFieldStyle(.roundedBorder)
+                            WaitSigninCode(repo: repo, state: ownerCode, waiting: !retries.canRetry("proof"), disabled: busy)
                             Button {
-                                guard !busy, !strictConfirmPassword.isEmpty,
+                                guard !busy, ownerCode.canSubmit(retries, "proof"), !strictConfirmPassword.isEmpty,
                                       (!vk.has_secret_key || !strictConfirmSecretKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) else { return }
                                 busy = true
                                 errorMsg = nil
@@ -1131,7 +1135,8 @@ private struct ZeroKnowledgeCustodyCard: View {
                                             unlockKeys: {
                                                 if VaultCustody.getUnlockedTier1ForEscrow(familyId) != nil { return true }
                                                 return try await repo.unlockVaultInPlace(
-                                                    familyId: familyId, email: cleanEmail, password: password, secretKey: secretKey)
+                                                    familyId: familyId, email: cleanEmail, password: password, secretKey: secretKey,
+                                                    admission: ownerCode.takeProof(repo))
                                             },
                                             sealRecoveryCopy: {
                                                 // The epoch as loaded, else read now (web `toggleStrict` does the
@@ -1158,7 +1163,9 @@ private struct ZeroKnowledgeCustodyCard: View {
                                                 )
                                                 return TnoCrypto.b64uEncode(sealed)
                                             },
-                                            challenge: { try await repo.api.setStrictTno($0) },
+                                            challenge: { body in
+                                                try await repo.api.setStrictTno(ownerCode.takeProof(repo)?.applying(to: body) ?? body)
+                                            },
                                             apply: { try await repo.setStrictTno($0) },
                                             secondFactor: {
                                                 try await reauth.secondFactor(repo.api, familyId: familyId, totpCode: code)
@@ -1169,9 +1176,11 @@ private struct ZeroKnowledgeCustodyCard: View {
                                         strictConfirmSecretKey = ""
                                         factorCode = ""
                                         pendingStrictToggle = nil
+                                        ownerCode.clear()
                                         refreshTick += 1
                                     } catch {
                                         reauth.learn(error)
+                                        retries.record("proof", error)
                                         errorMsg = strictModeFailureMessage(error)
                                     }
                                 }
@@ -1180,7 +1189,7 @@ private struct ZeroKnowledgeCustodyCard: View {
                             }
                             .buttonStyle(.brandProminent)
                             .disabled(
-                                busy || strictConfirmPassword.isEmpty || factorMissing ||
+                                busy || !ownerCode.canSubmit(retries, "proof") || strictConfirmPassword.isEmpty || factorMissing ||
                                     (vk.has_secret_key && strictConfirmSecretKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                             )
                             Button {
@@ -1188,6 +1197,7 @@ private struct ZeroKnowledgeCustodyCard: View {
                                 strictConfirmPassword = ""
                                 strictConfirmSecretKey = ""
                                 factorCode = ""
+                                ownerCode.clear()
                                 errorMsg = nil
                             } label: {
                                 Text("Cancel").frame(maxWidth: .infinity)
@@ -1255,8 +1265,9 @@ private struct ZeroKnowledgeCustodyCard: View {
                             .textFieldStyle(.roundedBorder)
                         SecondFactorFields(totpEnabled: twoFactorEnabled == true, code: $factorCode, reauth: reauth)
                             .textFieldStyle(.roundedBorder)
+                        WaitSigninCode(repo: repo, state: ownerCode, waiting: !retries.canRetry("proof"), disabled: busy)
                         Button {
-                            guard !busy, !confirmPassword.isEmpty,
+                            guard !busy, ownerCode.canSubmit(retries, "proof"), !confirmPassword.isEmpty,
                                   (!vk.has_secret_key || !currentSecretKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) else { return }
                             busy = true
                             errorMsg = nil
@@ -1274,13 +1285,12 @@ private struct ZeroKnowledgeCustodyCard: View {
                                         secretKey: oldSecretKey
                                     )
                                     let (blindScalar, blindedElem) = try TnoCrypto.oprfBlindRandom(password: password, secretKey: sk)
-                                    let step1 = try await repo.api.setStrictTno(
-                                        StrictTnoIn(
-                                            family_id: familyId,
-                                            rebind_blinded_element: TnoCrypto.b64uEncode(blindedElem),
-                                            rebind_ke1: TnoCrypto.b64uEncode(st.ke1)
-                                        )
+                                    let start = StrictTnoIn(
+                                        family_id: familyId,
+                                        rebind_blinded_element: TnoCrypto.b64uEncode(blindedElem),
+                                        rebind_ke1: TnoCrypto.b64uEncode(st.ke1)
                                     )
+                                    let step1 = try await repo.api.setStrictTno(ownerCode.takeProof(repo)?.applying(to: start) ?? start)
                                     guard let rKe2 = step1.rebind_ke2, !rKe2.isEmpty,
                                           let rCid = step1.rebind_ceremony_id, !rCid.isEmpty else {
                                         throw TnoCryptoError.authenticationFailed
@@ -1314,9 +1324,11 @@ private struct ZeroKnowledgeCustodyCard: View {
                                     factorCode = ""
                                     previewSecretKey = nil
                                     keyUnconfirmed = false
+                                    ownerCode.clear()
                                     refreshTick += 1
                                 } catch {
                                     reauth.learn(error)
+                                    retries.record("proof", error)
                                     errorMsg = secretKeyFailureMessage(error, sent: sent)
                                     if sent && outcomeUnknown(error) {
                                         keyUnconfirmed = true
@@ -1329,7 +1341,7 @@ private struct ZeroKnowledgeCustodyCard: View {
                         }
                         .buttonStyle(.brandProminent)
                         .disabled(
-                            busy || confirmPassword.isEmpty || factorMissing ||
+                            busy || !ownerCode.canSubmit(retries, "proof") || confirmPassword.isEmpty || factorMissing ||
                                 (vk.has_secret_key && currentSecretKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         )
                         Button {
@@ -1338,6 +1350,7 @@ private struct ZeroKnowledgeCustodyCard: View {
                             confirmPassword = ""
                             currentSecretKey = ""
                             factorCode = ""
+                            ownerCode.clear()
                             errorMsg = nil
                         } label: {
                             Text(keyUnconfirmed ? SECRET_KEY_SAVED : "Cancel").frame(maxWidth: .infinity)
@@ -1345,7 +1358,8 @@ private struct ZeroKnowledgeCustodyCard: View {
                         .buttonStyle(.bordered)
                         .disabled(busy)
                     }
-                    if let err = errorMsg {
+                    AuthRetryNotice(state: retries, action: "proof")
+                    if !retries.showsRetry("proof"), let err = errorMsg {
                         WriteErrorText(message: err)
                     }
                 }
@@ -1361,7 +1375,7 @@ private struct ZeroKnowledgeCustodyCard: View {
             if me?.mfa_enrolled == true { twoFactorEnabled = (try? await repo.api.twofaStatus())?.enabled }
         }
         .reauthPasskeyUpFront(reauth, me: me, twoFactorEnabled: twoFactorEnabled)
-        .onDisappear { factorCode = "" }
+        .onDisappear { ownerCode.clear(); factorCode = "" }
     }
 
     /// The authenticator app is on and its code is still blank.

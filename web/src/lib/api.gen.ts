@@ -2450,7 +2450,8 @@ export interface paths {
          *     Client Secret Key enrollment.
          *
          *     Held on a new device like every credential change, and the step that carries the OPAQUE
-         *     proof also needs the enrolled second factor: the KE3 proves the password only.
+         *     proof also needs the enrolled second factor: the KE3 proves the password only. A mailed
+         *     code's grant goes with ``rebind_ke1``, the step that waits.
          */
         post: operations["configure_strict_tno_auth_strict_tno_post"];
         delete?: never;
@@ -25413,6 +25414,8 @@ export interface components {
         };
         /** StrictTnoIn */
         StrictTnoIn: {
+            /** Attempt Grant */
+            attempt_grant?: string | null;
             /**
              * Change Id
              * @description Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.
@@ -25435,6 +25438,8 @@ export interface components {
             } | null;
             /** Passkey Handle */
             passkey_handle?: string | null;
+            /** Preauth Nonce */
+            preauth_nonce?: string | null;
             /** Rebind Blinded Element */
             rebind_blinded_element?: string | null;
             /** Rebind Ceremony Id */

@@ -58,10 +58,11 @@ describe("password confirmation call sites", () => {
   });
 
   // A mailed code's grant lifts the wait, and the wait is on the start of the password proof. Only a
-  // sign-in, and a request a passkey confirms without a password, take the grant themselves.
+  // sign-in, a request a passkey confirms without a password, and the two starts that the recovery
+  // card sends itself (72-hour recovery, Secret Key) take the grant themselves.
   it("a password-confirmed form hands its grant to the proof, never to its own body", () => {
     const takers = files.flatMap((f) => (f.text.match(/\b(?:owner|admission)\.take\(\)/g) ?? []).map(() => f.path.replace(/^.*\/src\//, "")));
-    expect(takers.sort()).toEqual(["components/SecurityCards.tsx", "lib/useRecentAuth.tsx", "pages/LoginPage.tsx"]);
+    expect(takers.sort()).toEqual([...Array(3).fill("components/SecurityCards.tsx"), "lib/useRecentAuth.tsx", "pages/LoginPage.tsx"]);
   });
 
   it("no component puts a typed password under a re-auth field itself", () => {

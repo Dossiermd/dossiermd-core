@@ -1261,6 +1261,8 @@ export function ZeroKnowledgeCustodyCard() {
   // The OPAQUE exchange proves the password only; the enrolled second factor rides the commit.
   const strictFactor = useSecondFactor(activeUnit?.id, strictPrompt !== null);
   const keyFactor = useSecondFactor(activeUnit?.id, !!mintedSecretKey);
+  // A mailed sign-in code goes with the start of the exchange, the step that waits.
+  const admission = useReauthOwner();
 
   const vaultKeys = useQuery({
     queryKey: ["vault-keys", owner],
@@ -1283,6 +1285,7 @@ export function ZeroKnowledgeCustodyCard() {
     setStrictPassword("");
     setStrictSecretKey("");
     strictFactor.reset();
+    admission.clear();
   };
   const toggleStrict = useMutation({
     mutationFn: async (nextStrict: boolean) => {
@@ -1356,6 +1359,7 @@ export function ZeroKnowledgeCustodyCard() {
       const challenge = await api.setStrictTno({
         family_id: activeUnit.id,
         rebind_ke1: b64uEncode(cState.ke1),
+        ...admission.take(),
       });
       let proof: { rebind_ceremony_id: string; rebind_ke3: string } | null = null;
       // An account with no OPAQUE record gets no challenge; the server then applies its own
@@ -1417,6 +1421,7 @@ export function ZeroKnowledgeCustodyCard() {
         family_id: activeUnit.id,
         rebind_blinded_element: b64uEncode(blindedElement),
         rebind_ke1: b64uEncode(cState.ke1),
+        ...admission.take(),
       });
 
       const rebindCeremonyId = step1.rebind_ceremony_id ?? null;
@@ -1496,6 +1501,7 @@ export function ZeroKnowledgeCustodyCard() {
       setMintedSecretKey(null);
       setKeyUnconfirmed(false);
       keyFactor.reset();
+      admission.clear();
       void qc.invalidateQueries({ queryKey: ["vault-keys"] });
     },
     onError: (err) => {
@@ -1594,6 +1600,7 @@ export function ZeroKnowledgeCustodyCard() {
                   />
                 </Field>
                 <SecondFactorFields id="strict-sk" factor={keyFactor} disabled={enrollSecretKey.isPending} />
+                <OwnerCodeFields owner={admission} disabled={enrollSecretKey.isPending} />
               </div>
               <Button
                 size="sm"
@@ -1618,6 +1625,7 @@ export function ZeroKnowledgeCustodyCard() {
                   setConfirmPassword("");
                   setCurrentSecretKey("");
                   keyFactor.reset();
+                  admission.clear();
                 }}
               >
                 {keyUnconfirmed ? SECRET_KEY_SAVED : "Cancel"}
@@ -1669,6 +1677,7 @@ export function ZeroKnowledgeCustodyCard() {
               </Field>
             )}
             <SecondFactorFields id="strict-toggle" factor={strictFactor} disabled={toggleStrict.isPending} />
+            <OwnerCodeFields owner={admission} disabled={toggleStrict.isPending} />
             <FormError message={toggleStrict.isError
               ? reauthErrorMessage(toggleStrict.error) ?? (toggleStrict.error instanceof Error ? toggleStrict.error.message : "Could not save this change. Try again.")
               : null} />
