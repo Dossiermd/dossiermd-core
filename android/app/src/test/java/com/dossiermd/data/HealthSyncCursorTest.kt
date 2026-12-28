@@ -7,6 +7,7 @@ import androidx.health.connect.client.aggregate.AggregationResultGroupedByPeriod
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.BloodGlucoseRecord
 import androidx.health.connect.client.records.DistanceRecord
+import androidx.health.connect.client.records.ExerciseRoute
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.Record
@@ -565,12 +566,15 @@ class HealthSyncCursorTest {
         assertNotNull(repo.tokens.lastSync())
     }
 
-    private fun run(start: Instant, id: String, type: Int = ExerciseSessionRecord.EXERCISE_TYPE_RUNNING) = ExerciseSessionRecord(
+    private fun run(
+        start: Instant, id: String, type: Int = ExerciseSessionRecord.EXERCISE_TYPE_RUNNING, route: ExerciseRoute? = null,
+    ) = ExerciseSessionRecord(
         start, null, start.plusSeconds(1_800), null,
         originMetadata("com.strava").also {
             Metadata::class.java.getDeclaredField("id").apply { isAccessible = true }.set(it, id)
         },
         type,
+        exerciseRoute = route,
     )
 
     @Test fun twoWorkoutsOfOneLengthOnOneDayAreBothSentWithTheirIds() = runBlocking {
@@ -592,6 +596,23 @@ class HealthSyncCursorTest {
         listedWorkouts = listOf(WorkoutSessionOut("1", "mem-1", day, "running", duration_min = 30.0))
         repo.syncHealth(session)
         assertEquals(listOf("second"), workoutBodies.map { it.external_id })
+    }
+
+    @Test fun ofTwoCopiesTheOneWithTheTrackIsStoredAndPausesCountAsTheWorkout() = runBlocking {
+        val track = ExerciseRoute(listOf(ExerciseRoute.Location(runStart.plusSeconds(300), 51.5, -0.1)))
+        exerciseRecords = listOf(run(runStart, "watch"), run(runStart.plusSeconds(20), "strava", route = track))
+        repo.syncHealth(session)
+        assertEquals(listOf("strava"), workoutBodies.map { it.external_id })
+
+        workoutBodies.clear()
+        repo.tokens.clearLastSync()
+        exerciseRecords = listOf(run(runStart, "watch"))
+        listedWorkouts = listOf(
+            WorkoutSessionOut("1", "mem-1", workoutDay(runStart), "running", duration_min = 8.0,
+                started_at = "$runStart", ended_at = "${runStart.plusSeconds(1_800)}"),
+        )
+        repo.syncHealth(session)
+        assertTrue(workoutBodies.isEmpty())
     }
 
     private fun workoutDay(at: Instant) = at.atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()

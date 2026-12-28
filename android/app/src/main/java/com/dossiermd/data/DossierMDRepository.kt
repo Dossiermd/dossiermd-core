@@ -3521,12 +3521,16 @@ class DossierMDRepository(
                             ?: runCatching {
                                 java.time.Duration.between(start, Instant.parse(it.ended_at)).toMinutes()
                             }.getOrDefault(0L)
-                        StoredWorkout(it.external_id, it.activity_type, it.performed_on, start, mins)
+                        StoredWorkout(
+                            it.external_id, it.activity_type, it.performed_on, start,
+                            end = runCatching { Instant.parse(it.ended_at) }.getOrNull(), minutes = mins,
+                        )
                     }
                     ?.toMutableList()
             }
             val known = existing
-            hcWorkouts.forEach { w ->
+            // Of two copies of one workout the first is stored: let it be the one with the GPS track.
+            hcWorkouts.sortedBy { it.route.isEmpty() }.forEach { w ->
                 val minutes = java.time.Duration.between(w.start, w.end).toMinutes()
                 if (minutes <= 0) return@forEach
                 if (known == null) {
@@ -3535,7 +3539,7 @@ class DossierMDRepository(
                     return@forEach
                 }
                 val day = w.start.atZone(zone).toLocalDate().toString()
-                val workout = StoredWorkout(w.id.ifEmpty { null }, w.activityType, day, w.start, minutes)
+                val workout = StoredWorkout(w.id.ifEmpty { null }, w.activityType, day, w.start, w.end, minutes)
                 if (known.any { it.id != null && it.id == workout.id || it.overlaps(workout) }) return@forEach
                 // One workout typed in by hand stands for one session, not for each like it that day.
                 val typedIn = known.indexOfFirst { it.isTypedIn(workout) }
@@ -3618,16 +3622,20 @@ class DossierMDRepository(
 
     /** A workout on the record, as far as the Health Connect sync needs it to know it again. */
     private class StoredWorkout(
-        val id: String?, val activity: String, val day: String, val start: Instant?, val minutes: Long,
+        val id: String?, val activity: String, val day: String,
+        val start: Instant?, end: Instant?, val minutes: Long,
     ) {
+        // [minutes] can be moving time, which leaves out the pauses.
+        private val end = end ?: start?.plusSeconds(minutes * 60)
+
         /** One workout recorded twice, by two apps or here and on a watch: one type, and at least
          *  half of the longer one is in both. */
         fun overlaps(other: StoredWorkout): Boolean {
-            if (activity != other.activity || start == null || other.start == null) return false
-            val end = start.plusSeconds(minutes * 60)
-            val otherEnd = other.start.plusSeconds(other.minutes * 60)
-            val shared = java.time.Duration.between(maxOf(start, other.start), minOf(end, otherEnd)).seconds
-            return shared > 0 && shared * 2 >= maxOf(minutes, other.minutes) * 60
+            if (activity != other.activity || start == null || end == null) return false
+            if (other.start == null || other.end == null) return false
+            val shared = java.time.Duration.between(maxOf(start, other.start), minOf(end, other.end)).seconds
+            val longer = maxOf(java.time.Duration.between(start, end), java.time.Duration.between(other.start, other.end))
+            return shared > 0 && shared * 2 >= longer.seconds
         }
 
         /** This one was typed in without a start, and has the type, day and length of [other]. */

@@ -1252,7 +1252,7 @@ function RecentWorkoutsFeed({
         {shown.map((s) => {
           const mins = sessionDurationMinutes(s);
           const vol = sessionVolume(s);
-          const dist = s.total_distance_m ?? sessionDistanceM(s);
+          const dist = s.has_route && s.total_distance_m != null ? s.total_distance_m : sessionDistanceM(s);
           const sets = countedSetCount(s);
           const prs = prCounts.get(s.id) ?? 0;
           const titleLine = [
@@ -2598,7 +2598,7 @@ export function SessionCard({
   const unitSystem: UnitSystem = user?.unit_system === "imperial" ? "imperial" : "metric";
   const vol = sessionVolume(s);
   // Prefer the route's Tier-0 summary (moving time / distance) for GPS sessions.
-  const dist = s.total_distance_m ?? sessionDistanceM(s);
+  const dist = s.has_route && s.total_distance_m != null ? s.total_distance_m : sessionDistanceM(s);
   const secs = sessionDurationSeconds(s);
   const elapsedSeconds = sessionElapsedSeconds(s);
   const knownMoving = (s.moving_seconds != null && Number.isFinite(s.moving_seconds) && s.moving_seconds >= 0) || movingTimeLabel(s.source, s.duration_min) === "Moving";
