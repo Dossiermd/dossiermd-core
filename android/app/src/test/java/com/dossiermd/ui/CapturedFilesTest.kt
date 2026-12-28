@@ -48,9 +48,11 @@ class CapturedFilesTest {
     private val estimated = CopyOnWriteArrayList<String>()
     private var uploads = 0
     private var deleteStatus = 204
+    private var estimateStatus = 200
 
     private var open by mutableStateOf(true)
     private var photoId by mutableStateOf<String?>(null)
+    private val sentPhotoId = mutableStateOf<String?>(null)
 
     @Before fun setup() {
         OfflineState.markOnline()
@@ -65,6 +67,7 @@ class CapturedFilesTest {
         }
         api.onMethodResponse("$base/food-estimate", "POST") { request ->
             estimated.add(request.body.readUtf8())
+            if (estimateStatus != 200) json("""{"detail":"image_unreadable"}""", estimateStatus) else
             json("""{"items":[{"name":"Fictional porridge","serving_unit":"g","quantity":1,"nutrients":{"calories":320},"source":"photo_estimate","confidence":0.8}],"ai_disclosure":"Check these fictional estimates."}""")
         }
     }
@@ -111,7 +114,7 @@ class CapturedFilesTest {
         compose.renderScreen(heightDp = 1200) {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides phone) {
                 if (open) EstimateTab(repo, FAMILY_ID, "mem-1", "2026-10-16", "breakfast", null, true, photoId,
-                    { photoId = it }, { photoId = null }, {})
+                    { photoId = it }, { photoId = null }, {}, sentPhotoId = sentPhotoId)
             }
         }
     }
@@ -134,6 +137,31 @@ class CapturedFilesTest {
         val body = JsonParser.parseString(estimated.single()).asJsonObject
         assertEquals("photo-1", body["meal_photo_id"].asString)
         assertTrue("the text must not go along", body["description"]?.isJsonNull ?: true)
+    }
+
+    /** The person is asked to describe the meal, so the photo must not win over what they type next. */
+    @Test fun aPhotoThatCannotBeEstimatedMakesWayForTheText() {
+        photoId = "photo-1"
+        estimateStatus = 422
+        showEstimate()
+        compose.onNodeWithText("Estimate", substring = false).performClick()
+        await { photoId == null && deleted.size == 1 }
+
+        compose.onNode(hasText("Describe your meal", substring = false) and hasSetTextAction()).performTextReplacement("Fictional porridge")
+        compose.onNodeWithText("Estimate", substring = false).performClick()
+        await { estimated.size == 2 }
+        val body = JsonParser.parseString(estimated.last()).asJsonObject
+        assertEquals("Fictional porridge", body["description"].asString)
+        assertTrue(body["meal_photo_id"]?.isJsonNull ?: true)
+    }
+
+    @Test fun startingOverDropsThePhotoAsWell() {
+        photoId = "photo-1"
+        showEstimate()
+        compose.onNodeWithText("Estimate", substring = false).performClick()
+        compose.awaitText("Start over")
+        compose.onNodeWithText("Start over").performClick()
+        await { photoId == null && deleted.size == 1 }
     }
 
     @Test fun aMealPhotoLeavesThePhoneOnceReadAndTheServerWhenReplacedOrRemoved() {
@@ -174,7 +202,10 @@ class CapturedFilesTest {
         compose.awaitText("Start a new entry")
         compose.onNodeWithText("Start a new entry").performClick()
         compose.onNodeWithText("Start new entry", substring = false).performClick()
-        compose.onNodeWithText("Start over").performClick()
+        // Another tab and back: the form starts empty, but still shows the photo.
+        compose.runOnIdle { open = false }
+        compose.waitForIdle()
+        compose.runOnIdle { open = true }
         compose.onNodeWithText("Remove photo").performClick()
         await { photoId == null }
         compose.settleFakeApi()

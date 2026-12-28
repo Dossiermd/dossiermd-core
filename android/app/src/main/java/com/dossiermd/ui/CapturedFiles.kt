@@ -17,7 +17,7 @@ internal class CapturedFiles(private val context: Context) {
     /** Where the camera app writes the next photo. The FileProvider only exposes the cache's `docs/` and
      *  `exports/` subdirectories. */
     fun newPhoto(): Uri {
-        val file = File.createTempFile("photo_", ".jpg", LocalPhi.cacheDir(context, "docs"))
+        val file = File.createTempFile(LocalPhi.PHOTO_PREFIX, ".jpg", LocalPhi.cacheDir(context, "docs"))
         return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file).also { files[it] = file }
     }
 

@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -91,6 +92,9 @@ internal fun EstimateTab(
     onDiscardPhoto: () -> Unit,
     onSaved: () -> Unit,
     retainedMemory: CreateFormMemory? = null,
+    // The photo a meal was sent with, so not one to delete: the meal may be saved although its answer
+    // was lost. Held next to [photoId], so it lasts as long.
+    sentPhotoId: MutableState<String?> = remember { mutableStateOf(null) },
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -112,8 +116,6 @@ internal fun EstimateTab(
     val locked = busy || write.editsLocked || photoWrite.editsLocked
     var consentOpen by remember { mutableStateOf(false) }
     val captured = rememberCapturedFiles()
-    // The photo a batch was sent with. A saved meal may show it, even when the answer was lost.
-    var batchedPhotoId by memory.state<String?>("estimate-batched-photo") { null }
     // Held so granting consent can re-run the request that triggered the 409.
     var retryAfterConsent by remember { mutableStateOf(false) }
 
@@ -121,7 +123,7 @@ internal fun EstimateTab(
     fun discardPhoto() {
         val id = photoId ?: return
         onDiscardPhoto()
-        if (id == batchedPhotoId) return
+        if (id == sentPhotoId.value) return
         // Started at once and not cancelled, so closing the dialog doesn't stop it.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             withContext(NonCancellable) { runCatching { repo.api.deleteMealPhoto(familyId, id) } }
@@ -137,7 +139,7 @@ internal fun EstimateTab(
                     familyId,
                     FoodEstimateRequest(
                         member_id = memberId,
-                        // The server takes one of the two. TWIN: web and iOS send only the photo as well.
+                        // The server takes one of the two, and the photo wins. TWIN: iOS requestEstimate.
                         description = if (photoId == null) description.trim().ifBlank { null } else null,
                         meal_photo_id = photoId,
                     ),
@@ -151,6 +153,7 @@ internal fun EstimateTab(
                     rows.addAll(out.items.map { EstimateRow(it) })
                     if (out.items.isEmpty()) {
                         message = "We couldn't pick anything out of that — try naming the foods."
+                        discardPhoto() // or it would win over the text again
                     }
                 },
                 onFailure = { e ->
@@ -161,6 +164,8 @@ internal fun EstimateTab(
                         consentOpen = true
                     } else {
                         message = estimateErrorMessage(http?.code(), body)
+                        // Both ask for a description instead, and the photo would win over it again.
+                        if (http?.code() == 422 || message == PHOTO_UNAVAILABLE) discardPhoto()
                     }
                 },
             )
@@ -295,7 +300,7 @@ internal fun EstimateTab(
             message?.let { MutedText(it) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
-                    onClick = { rows.clear(); message = null },
+                    onClick = { rows.clear(); message = null; discardPhoto() },
                     enabled = !locked,
                     modifier = Modifier.weight(1f),
                 ) { Text("Start over") }
@@ -307,7 +312,7 @@ internal fun EstimateTab(
                             member_id = memberId, logged_on = day, meal = meal, meal_photo_id = photoId,
                             entries = entries.map { requireNotNull(it) },
                         )
-                        batchedPhotoId = photoId
+                        sentPhotoId.value = photoId
                         val prior = write.snapshot
                         val attempt = WriteSnapshot(WriteOwner(repo.tokens.formEpoch.value,
                             repo.offlineScope()?.first.orEmpty(), familyId, memberId, "food-entries/batch"),

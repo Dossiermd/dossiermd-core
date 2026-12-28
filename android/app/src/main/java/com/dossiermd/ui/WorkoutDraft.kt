@@ -106,12 +106,18 @@ object LocalPhi {
      *  with the attachment), so a lock can't delete every file. */
     const val OPENED_FILE_MS = 60 * 60 * 1000L
 
-    /** An archive opened for an import. No other app reads it, so one that a killed app left behind goes
-     *  at the next start, whatever its age. */
+    /** An archive opened for an import. */
     const val IMPORT_PREFIX = "import-"
 
-    fun clearImports(context: Context) {
+    /** A photo taken for an upload. */
+    const val PHOTO_PREFIX = "photo_"
+
+    /** No other app reads imports, photos and scans, so those that a killed app left behind go at the next
+     *  start, whatever their age. */
+    fun clearLeftBehind(context: Context) {
         cacheDir(context, "exports").listFiles { file -> file.name.startsWith(IMPORT_PREFIX) }?.forEach { it.delete() }
+        cacheDir(context, "docs").listFiles { file -> file.name.startsWith(PHOTO_PREFIX) }?.forEach { it.delete() }
+        cacheDir(context, SCANS_DIR).listFiles()?.forEach { it.delete() }
     }
 
     /** Delete the cached decrypted files older than [OPENED_FILE_MS], at an app lock and when the app
