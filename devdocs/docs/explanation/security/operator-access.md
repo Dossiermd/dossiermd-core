@@ -191,8 +191,8 @@ offers; it does not hand the console the data.
 ## Audit logging
 
 Every decryption goes through one function, `open_family_cipher`, which writes a `key_unwrap`
-audit row naming the principal and the family, with a count when one request unwraps the key
-more than once. It does not store the caller's reason (see
+audit row naming the principal and the family, with a count when one transaction of a
+request unwraps the key more than once. It does not store the caller's reason (see
 [ADR-0008](/adr/0008-one-audited-plaintext-boundary)). Background work runs under named worker
 principals, such as `malware-scan` or `share-link`, so a decryption is always attributed to
 something specific. Security events, sign-ins, factor changes, shares and console actions are
